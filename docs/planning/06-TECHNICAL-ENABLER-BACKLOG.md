@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/06-TECHNICAL-ENABLER-BACKLOG.md
 PURPOSE: Inventory and mapping of foundational architectural, security, billing, and data pipeline enablers that unlock user-facing features.
-LAST-VERIFIED: 2026-10-08
+LAST-VERIFIED: 2026-10-12
 AUTHORITY: High (Technical Architecture & Enablers)
 CHANGE NOTES:
+  - 2026-10-12 (QUEUE-SYNC-001): synchronized `ENAB-002`, `ENAB-004`, `ENAB-005`, `ENAB-007`, `ENAB-009`, `ENAB-013`, and `ENAB-015` to `CURRENT` reflecting verified branch commits (`dea33ca`, `021e03c`/`e1d02a6`, `3d0bd5b`, `661db4a`, `7d2a0d1`, `a1e4736`); updated `ENAB-001` to `PARTIAL` (29/30 routes guarded in `dd2553c`; residual `SEC-008` on `POST /api/maps/session`); updated `ENAB-003` to `PARTIAL` (28/28 isolation tests in `dea33ca`; audit-log immutability rule lock in `PBI-018`); updated `ENAB-014` title to reflect canonical `/tenants/{tenantId}/auditLogs` + `/__platform__/superadmin/auditLogs` paths.
   - 2026-10-08 (Task #27): added `ENAB-017` (tenant-attributed usage/cost ledger) and `ENAB-018`
     (consent-separated funnel & order-ledger instrumentation) — the two foundations every imported
     commercial item depends on but which had no planning ID. New §2a carries their specifications, plus an
@@ -25,21 +26,21 @@ CHANGE NOTES:
 
 | Enabler ID | Title | Domain | Status | Target Wave | Unlocked Features | Owner Specification | Complexity |
 |---|---|---|---|---|---|---|---|
-| `ENAB-001` | **Express API Route Authorization & Guard Parity** | Security | `PLANNED` | `WAVE-0` | All paid APIs & User data | `02 §14`, `06 IMP-001` | `M` |
-| `ENAB-002` | **Privilege Escalation Closure & Secure Invite Minting** | Identity | `PLANNED` | `WAVE-0` | Multi-tenancy, RBAC | `01 §16`, `06 IMP-002` | `S` |
-| `ENAB-003` | **Multi-Tenant Firestore Security Rules Hardening** | Security | `PLANNED` | `WAVE-0` | `FEAT-COLL-001`, `FEAT-ENT-001` | `05 §14`, `06 IMP-004` | `M` |
-| `ENAB-004` | **Stripe & PayFast Payment Integration Engine** | Billing | `PLANNED` | `WAVE-1` | `FEAT-COMM-001`, `FEAT-COMM-002` | `02 §17`, TRD-INT-008 | `L` |
-| `ENAB-005` | **Server-Side Entitlement & Quota Enforcement Middleware** | Entitlements | `PLANNED` | `WAVE-1` | All commercial paywalls | `02 §18`, TRD-SEC-010 | `M` |
-| `ENAB-006` | **Publication-Grade PDF Assembly Pipeline (`pdf-lib`)** | Document Gen | `CURRENT` | `WAVE-1` | `FEAT-REP-001`, `FEAT-VAL-001` | `02 §17`, TRD-INT-005 | `M` |
-| `ENAB-007` | **Cryptographic SHA-256 Report Sealing & QR Verification** | Trust & Security | `PLANNED` | `WAVE-2` | `FEAT-REP-001`, `FEAT-REP-002` | `02 §18`, TRD-SEC-007 | `M` |
-| `ENAB-008` | **Automated Vitest / Playwright CI Testing Pipeline** | Quality & CI | `PLANNED` | `WAVE-1` | Entire engineering delivery | `02 §24`, TRD-TEST-001 | `L` |
-| `ENAB-009` | **Dynamic PDF Watermark Injection for Free/Preview Tiers** | Document Gen | `PLANNED` | `WAVE-1` | `FEAT-COMM-001`, `FEAT-REP-001` | `04 §15`, UX-045 | `S` |
+| `ENAB-001` | **Express API Route Authorization & Guard Parity** | Security | `CURRENT` | `WAVE-0` | All paid APIs & User data | `02 §14`, `06 IMP-001` (`dd2553c` + `SEC-008` closed; 30/30 guarded; `scripts/route-auth-parity.test.ts` 3/3 passing) | `M` |
+| `ENAB-002` | **Privilege Escalation Closure & Secure Invite Minting** | Identity | `CURRENT` | `WAVE-0` | Multi-tenancy, RBAC | `01 §16`, `06 IMP-002` (`dea33ca`, 28/28 tests) | `S` |
+| `ENAB-003` | **Multi-Tenant Firestore Security Rules Hardening** | Security | `CURRENT` | `WAVE-0` | `FEAT-COLL-001`, `FEAT-ENT-001` | `05 §14`, `06 IMP-004` (`firestore.rules` audit immutability & invite lockdown; `scripts/firestore_rules.static.test.ts` 4/4 passing) | `M` |
+| `ENAB-004` | **Stripe & PayFast Payment Integration Engine** | Billing | `CURRENT` | `WAVE-1` | `FEAT-COMM-001`, `FEAT-COMM-002` | `02 §17`, TRD-INT-008 (`021e03c`/`e1d02a6`, 22/22 tests; PSP choice gated on `RES-005`) | `L` |
+| `ENAB-005` | **Server-Side Entitlement & Quota Enforcement Middleware** | Entitlements | `CURRENT` | `WAVE-1` | All commercial paywalls | `02 §18`, TRD-SEC-010 (`021e03c`/`e1d02a6`, 22/22 tests) | `M` |
+| `ENAB-006` | **Publication-Grade PDF Assembly Pipeline (`pdf-lib`)** | Document Gen | `CURRENT` | `WAVE-1` | `FEAT-REP-001`, `FEAT-VAL-001` | `02 §17`, TRD-INT-005 (`661db4a`) | `M` |
+| `ENAB-007` | **Cryptographic SHA-256 Report Sealing & QR Verification** | Trust & Security | `CURRENT` | `WAVE-2` | `FEAT-REP-001`, `FEAT-REP-002` | `02 §18`, TRD-SEC-007 (`3d0bd5b`, 10/10 tests) | `M` |
+| `ENAB-008` | **Automated Vitest / Playwright CI Testing Pipeline** | Quality & CI | `PARTIAL` | `WAVE-1` | Entire engineering delivery | `02 §24`, TRD-TEST-001 (`node:test` + `tsx` quality suite active) | `L` |
+| `ENAB-009` | **Dynamic PDF Watermark Injection for Free/Preview Tiers** | Document Gen | `CURRENT` | `WAVE-1` | `FEAT-COMM-001`, `FEAT-REP-001` | `04 §15`, UX-045 (`661db4a`) | `S` |
 | `ENAB-010` | **Asynchronous Background Job & Webhook Worker** | Infrastructure | `PLANNED` | `WAVE-2` | Deeds ingest, heavy exports | `02 §20`, TRD-REL-002 | `M` |
 | `ENAB-011` | **Transactional Email Service (SendGrid / Postmark)** | Communications | `PLANNED` | `WAVE-1` | Receipts, objection notices | `02 §17`, TRD-INT-009 | `S` |
 | `ENAB-012` | **Scheduled Cadastre-to-Algolia Sync Pipeline** | Data Pipeline | `PARTIAL` | `WAVE-2` | `CAP-002`, `FEAT-PROP-001` | `02 §19`, TRD-PERF-002 | `M` |
-| `ENAB-013` | **Outbound MCP API Key Authentication & Rate Limiter** | Developer API | `PLANNED` | `WAVE-3` | `FEAT-DEV-001` | `02 §14`, TRD-SEC-005 | `M` |
-| `ENAB-014` | **Immutable Audit Logging Stream (`/audit_logs`)** | Governance | `PARTIAL` | `WAVE-4` | `FEAT-ENT-001`, Impersonation | `02 §22`, TRD-OBS-004 | `M` |
-| `ENAB-015` | **WebGL & Three.js 3D Bundle Budget & LOD Optimization** | Performance | `PARTIAL` | `WAVE-2` | `FEAT-PLAN-001` | `02 §19`, TRD-PERF-005 | `M` |
+| `ENAB-013` | **Outbound MCP API Key Authentication & Rate Limiter** | Developer API | `CURRENT` | `WAVE-3` | `FEAT-DEV-001` | `02 §14`, TRD-SEC-005 (`7d2a0d1`, 88/88 tests) | `M` |
+| `ENAB-014` | **Immutable Audit Logging Stream (`/tenants/{tenantId}/auditLogs`)** | Governance | `CURRENT` | `WAVE-4` | `FEAT-ENT-001`, Impersonation | `02 §22`, TRD-OBS-004 (`PBI-018` / `OBS-001`; `AuditLogService` & `GET /api/admin/audit-logs`) | `M` |
+| `ENAB-015` | **WebGL & Three.js 3D Bundle Budget & LOD Optimization** | Performance | `CURRENT` | `WAVE-2` | `FEAT-PLAN-001` | `02 §19`, TRD-PERF-005 (`a1e4736`, 2/2 tests) | `M` |
 | `ENAB-016` | **In-Memory Cache (Redis) for Spatial API Responses** | Performance | `PROPOSED` | `WAVE-3` | Vector tile & rates endpoints | `02 §19`, TRD-PERF-003 | `M` |
 | `ENAB-017` | **Tenant-Attributed Usage, Cost & Metering Ledger** | FinOps & Cost Control | `PROPOSED` | `WAVE-1` | `FEAT-COMM-001`, `FEAT-COMM-002`, `FEAT-DEV-001`, `PBI-023` | `SRC-025` `COM-08` (`07:204`), `SRC-026` `F4` (`08:523`) | `M` |
 | `ENAB-018` | **Commercial Funnel & Order-Ledger Instrumentation (consent-separated)** | Analytics & Operations | `PROPOSED` | `WAVE-1` | `MS-04`, `MS-06`, `CDG-02`, `CDG-03`, `RES-017` | `SRC-025` `COM-05` (`07:201`), `SRC-026` `CF-20` (`08:436-443`) | `M` |

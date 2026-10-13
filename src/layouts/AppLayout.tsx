@@ -37,6 +37,15 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-10-09 (OPT-060 / A11Y-022): the offline connectivity badge no longer carries `animate-pulse`
+ *     on its own container. Pulse animated the button's opacity (measured min 0.51), and axe composites
+ *     element opacity into both colours, so a compliant `rose-50/rose-700` pair (5.49:1 at rest) fell to
+ *     2.56–4.31:1 for roughly half of every 2 s cycle — a WCAG 1.4.3 failure that existed only while the
+ *     badge was trying to get attention. The salience affordance moved to the icon's `animate-bounce`
+ *     (transform only, opacity untouched), which is why the button now reports `animationName: none`
+ *     while the icon still reports `bounce`. Do not re-add an opacity animation to a text container: if a
+ *     pulse is wanted here again it must animate a non-text property (border/shadow), which needs a
+ *     keyframe this file deliberately does not add.
  *   - 2026-10-04 (app-map QA): moved sidebarCollapsed useState above the
  *     !isAuthReady early return — hooks after a conditional return caused
  *     React #310 (more hooks than previous render) on every guest load.
@@ -298,7 +307,7 @@ export const AppLayout = () => {
               className={cn(
               "inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
               (isAnyOffline || !isOnline) 
-                ? "bg-rose-50 text-rose-700 border-rose-200 animate-pulse shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
+                ? "bg-rose-50 text-rose-700 border-rose-200 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
                 : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
             )}
               onClick={checkAllServices}

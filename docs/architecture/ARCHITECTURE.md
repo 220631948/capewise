@@ -1,5 +1,16 @@
-# Cape Town Urban Property Intelligence
-## Architecture & Google Maps Platform Integration Plan
+<!--
+FILE: docs/architecture/ARCHITECTURE.md
+PURPOSE: Architecture & Google Maps Platform (GMP) / Places integration plan and proxy design.
+LAST-VERIFIED: 2026-10-09
+AUTHORITY: Supporting (Specialized Integration Plan)
+CANONICAL-SYSTEM-BASELINE: ARCHITECTURE.md
+-->
+
+# Architecture & Google Maps Platform Integration Plan
+
+> [!NOTE]
+> This document specifies the specialized **Google Maps Platform (GMP) and Google Places integration plan** and API proxy design.
+> For the platform-wide system architecture baseline, consult the root [`ARCHITECTURE.md`](../../ARCHITECTURE.md) and [`docs/DOCUMENTATION_MAP.md`](../DOCUMENTATION_MAP.md).
 
 This document outlines the production-grade architecture for integrating the Google Maps Platform (GMP) and Google Places into the existing Cape Town Urban Property Intelligence GIS application. The architecture relies on an Express API (or Firebase Functions) to protect the API key, handle rate limiting, and cache responses using Firestore.
 

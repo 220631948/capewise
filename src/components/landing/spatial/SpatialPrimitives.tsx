@@ -35,11 +35,23 @@
  *   Output: rendered inline UI primitives
  *
  * CHANGE NOTES:
+ *   - 2026-10-09: Reduced-motion contract closed for the three animated
+ *     primitives that ignored it. GeoBadge keeps the pulse dot at the same
+ *     h-1.5 w-1.5 box and drops only the `animate-pulse` utility (no layout
+ *     shift). SpatialMetric and SpatialSectionHeader reveals now use
+ *     `initial={reduceMotion ? false : {...}}` + `duration: 0`, matching the
+ *     HeroSection pattern, so content is immediately visible rather than
+ *     waiting on an in-view animation. `whileInView` targets are unchanged:
+ *     with `initial={false}` the element starts at its natural (visible)
+ *     state, so the reveal is a no-op under reduce.
  *   - 2026-09-10: Created as part of spatial UI primitive system.
  *
  * AI AGENT NOTES:
- *   - surface-* and primary-* token families only (AGENTS.md §9)
+ *   - surface-* and primary-* token families only (AGENTS.md §7)
  *   - All interactive elements >=44px touch targets
+ *   - The "reduced-motion safe variants" responsibility above is a contract,
+ *     not a description: any new animation here must read useReducedMotion()
+ *     (CSS utilities gated per-utility, framer-motion reveals per initial).
  * ============================================================
  */
 
@@ -72,20 +84,28 @@ export const GeoBadge: React.FC<GeoBadgeProps> = ({
   icon: Icon,
   pulse = false,
   className = "",
-}) => (
-  <span
-    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider backdrop-blur-sm ${GEO_BADGE_STYLES[variant]} ${className}`}
-  >
-    {pulse && (
-      <span
-        className="h-1.5 w-1.5 animate-pulse rounded-full bg-current"
-        aria-hidden="true"
-      />
-    )}
-    {Icon && !pulse && <Icon className="h-3.5 w-3.5" aria-hidden="true" />}
-    {label}
-  </span>
-);
+}) => {
+  const reduceMotion = useReducedMotion();
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider backdrop-blur-sm ${GEO_BADGE_STYLES[variant]} ${className}`}
+    >
+      {/* Reduced motion drops only the animate-pulse utility — the dot keeps its
+          h-1.5 w-1.5 box, so the badge never shifts (AGENTS.md §9.C zero-CLS rule). */}
+      {pulse && (
+        <span
+          className={`h-1.5 w-1.5 rounded-full bg-current ${
+            reduceMotion ? "" : "animate-pulse"
+          }`}
+          aria-hidden="true"
+        />
+      )}
+      {Icon && !pulse && <Icon className="h-3.5 w-3.5" aria-hidden="true" />}
+      {label}
+    </span>
+  );
+};
 
 // ── LayerChip ─────────────────────────────────────────────────────────────────
 export interface LayerChipProps {
@@ -161,29 +181,33 @@ export const SpatialMetric: React.FC<SpatialMetricProps> = ({
   accent = "primary",
   className = "",
   delay = 0,
-}) => (
-  <motion.div
-    initial={{ opacity: 0, y: 10 }}
-    whileInView={{ opacity: 1, y: 0 }}
-    viewport={{ once: true }}
-    transition={{ delay, duration: 0.4 }}
-    className={`text-center ${className}`}
-  >
-    <div
-      className={`font-mono text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-br ${
-        METRIC_ACCENT_CLASSES[accent] ?? METRIC_ACCENT_CLASSES.primary
-      } sm:text-5xl`}
+}) => {
+  const reduceMotion = useReducedMotion();
+
+  return (
+    <motion.div
+      initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={reduceMotion ? { duration: 0 } : { delay, duration: 0.4 }}
+      className={`text-center ${className}`}
     >
-      {value}
-    </div>
-    <div className="mt-1 text-xs font-bold uppercase tracking-wider text-surface-300">
-      {label}
-    </div>
-    {subLabel && (
-      <div className="mt-0.5 text-[11px] text-surface-500">{subLabel}</div>
-    )}
-  </motion.div>
-);
+      <div
+        className={`font-mono text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-br ${
+          METRIC_ACCENT_CLASSES[accent] ?? METRIC_ACCENT_CLASSES.primary
+        } sm:text-5xl`}
+      >
+        {value}
+      </div>
+      <div className="mt-1 text-xs font-bold uppercase tracking-wider text-surface-300">
+        {label}
+      </div>
+      {subLabel && (
+        <div className="mt-0.5 text-[11px] text-surface-500">{subLabel}</div>
+      )}
+    </motion.div>
+  );
+};
 
 // ── GeoConnection ─────────────────────────────────────────────────────────────
 // Decorative animated dashed line that communicates data flow between items.
@@ -265,31 +289,35 @@ export const SpatialSectionHeader: React.FC<SpatialSectionHeaderProps> = ({
   id,
   center = true,
   children,
-}) => (
-  <motion.div
-    initial={{ opacity: 0, y: 16 }}
-    whileInView={{ opacity: 1, y: 0 }}
-    viewport={{ once: true }}
-    transition={{ duration: 0.45 }}
-    className={`mb-14 max-w-3xl ${center ? "mx-auto text-center" : ""}`}
-  >
-    <span className="mb-3 inline-block rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 font-mono text-xs font-bold uppercase tracking-widest text-primary-400">
-      {eyebrow}
-    </span>
-    <h2
-      id={id}
-      className="mb-4 font-display text-3xl font-bold tracking-tight text-balance text-white sm:text-4xl md:text-5xl"
+}) => {
+  const reduceMotion = useReducedMotion();
+
+  return (
+    <motion.div
+      initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={reduceMotion ? { duration: 0 } : { duration: 0.45 }}
+      className={`mb-14 max-w-3xl ${center ? "mx-auto text-center" : ""}`}
     >
-      {title}
-    </h2>
-    {subtitle && (
-      <p className="text-base font-light leading-relaxed text-balance text-surface-300 sm:text-lg">
-        {subtitle}
-      </p>
-    )}
-    {children}
-  </motion.div>
-);
+      <span className="mb-3 inline-block rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 font-mono text-xs font-bold uppercase tracking-widest text-primary-400">
+        {eyebrow}
+      </span>
+      <h2
+        id={id}
+        className="mb-4 font-display text-3xl font-bold tracking-tight text-balance text-white sm:text-4xl md:text-5xl"
+      >
+        {title}
+      </h2>
+      {subtitle && (
+        <p className="text-base font-light leading-relaxed text-balance text-surface-300 sm:text-lg">
+          {subtitle}
+        </p>
+      )}
+      {children}
+    </motion.div>
+  );
+};
 
 // ── SpatialStepBadge ──────────────────────────────────────────────────────────
 // Numbered step indicator for workflow/pipeline sections.

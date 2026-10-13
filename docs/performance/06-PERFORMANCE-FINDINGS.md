@@ -128,7 +128,7 @@ have never been measured, and this file does not pretend otherwise.
 | PERF-022 | Google Maps key rejects non-allowlisted referrers → console error + Best Practices penalty | errors/best-practices | 006 (local origins only) | P3 (was P2; demoted by origin census) | **RESOLVED-AS-DEV-ONLY** — 0/22 published reports affected |
 | PERF-023 | Workstation connection-health probe fires on public routes that render no consumer of it | network/waste | 001, 002, 003, 004 (+ `/app/*` every 5 min) | P3 | **FIXED 2026-10-09 (OPT-053)** — was PROVEN, scope corrected same day; see section |
 | PERF-024 | Workstation basemap pulls a **fourth** Esri host — the audit's largest unregistered third-party payload | network/payload | 006 (+007 3D, story-map style) | P2 | PROVEN (host never registered before 2026-10-08) |
-| PERF-025 | Landing page at desktop viewport throws `InvalidStateError: The source image could not be decoded` on the deployed host | errors/best-practices | 001 desktop (and 008, which lands on the same document) | P2 | **ROOT CAUSE NAMED 2026-10-08**: the hero's `demotiles-terrain` `raster-dem` source declares `tiles: ['https://demotiles.maplibre.org/terrain-tiles/tiles.json']`, so every "tile" MapLibre fetches is a tileJSON **document**, not an image, and image decode fails on each one. Reproduced with **zero app code**: `.qa/ab31` arm 3 (two ESRI rasters + that DEM + `hillshade`) logged **19** `The source image could not be decoded` errors over 87 `demotiles.maplibre.org` requests, while the identical arm with a real `{z}/{x}/{y}.png` template logged **0** decode errors (`docs/performance/artifacts/hero-map/ab33-demgate.json`). PROVEN on deployed origin; visible-content impact still unchecked. **Scope widened by direct endpoint probing 2026-10-08 18:50 SAST — the plan's proposed fix is partly falsified:** the source's own TileJSON advertises `tiles: ["…/terrain-tiles/{z}/{x}/{y}.png"]`, `bounds [-180,-85.05,180,85.05]`, `maxzoom 12`, and that advertisement is **false**. Probes: `0/0/0.png` → 200 `image/png` 1907 B; `3/4/2.png` → 200 2617 B; `4/8/5.png` → 200 4151 B; but `4/0/0`, `4/4/4`, `4/8/9` (Cape Town) and every z≥5 tile tried — including the Mont Blanc demo area `12/2102/1461` — → **404 with a 9379-byte HTML body**. So `demotiles.maplibre.org/terrain-tiles` is a small **region-limited** demo pyramid, and no correct template can make it deliver elevation over Cape Town: retargeting the template merely converts JSON-decode failures into HTML-404-decode failures. A working keyless global alternative was verified: `https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png` (`encoding: 'terrarium'`) returned 200 `image/png` at **every** zoom over Cape Town `[18.4241,-33.9249]` — z8 91873 B/1.57 s, z9 72872 B/1.62 s, z10 71636 B/1.41 s, z11 32031 B/1.15 s, z12 31741 B/1.20 s, z13 39298 B/1.19 s, z14 81059 B/1.39 s, z15 68631 B/1.46 s. **That is not automatically a win:** the campaign separately measured 237–347 DEM requests at the shipped hero camera (`ab32-arms.json`, `ab33-demgate.json`), so hundreds of 32–92 KB tiles would be a severe landing-page payload regression versus today's broken-but-empty state. **DECISION PENDING MEASUREMENT**, not opinion — see `09` OPT-055 variant matrix (overzoom-capped terrarium vs near-full-zoom terrarium vs dropping terrain, which removes a shipped visual feature and must not be treated as free. **Scope is single-site, not shared:** the only other correct-looking declaration of this same source — `src/components/landing/storyMapStyle.ts:72-78`, `hillshadeSrc` with `url: '…/terrain-tiles/tiles.json'` and `maxzoom: 14` — lives in a **dead module**: a `grep` for `storyMapStyle|buildKeylessLandingStyle` across `src/` matches that file and nothing else, so no route builds that style and no user ever sees it. It is therefore not a second live instance to fix in parallel (it does additionally over-declare `maxzoom: 14` against a pyramid that does not reach z5). No bundle-cost claim is made for it: an unreferenced module is expected to be tree-shaken and that has not been measured |
+| PERF-025 | Landing page at desktop viewport throws `InvalidStateError: The source image could not be decoded` on the deployed host | errors/best-practices | 001 desktop (and 008, which lands on the same document) | P2 | **ROOT CAUSE NAMED 2026-10-08**: the hero's `demotiles-terrain` `raster-dem` source declares `tiles: ['https://demotiles.maplibre.org/terrain-tiles/tiles.json']`, so every "tile" MapLibre fetches is a tileJSON **document**, not an image, and image decode fails on each one. Reproduced with **zero app code**: `.qa/ab31` arm 3 (two ESRI rasters + that DEM + `hillshade`) logged **19** `The source image could not be decoded` errors over 87 `demotiles.maplibre.org` requests, while the identical arm with a real `{z}/{x}/{y}.png` template logged **0** decode errors (`docs/performance/artifacts/hero-map/ab33-demgate.json`). PROVEN on deployed origin; visible-content impact still unchecked. **Scope widened by direct endpoint probing 2026-10-08 18:50 SAST — the plan's proposed fix is partly falsified:** the source's own TileJSON advertises `tiles: ["…/terrain-tiles/{z}/{x}/{y}.png"]`, `bounds [-180,-85.05,180,85.05]`, `maxzoom 12`, and that advertisement is **false**. Probes: `0/0/0.png` → 200 `image/png` 1907 B; `3/4/2.png` → 200 2617 B; `4/8/5.png` → 200 4151 B; but `4/0/0`, `4/4/4`, `4/8/9` (Cape Town) and every z≥5 tile tried — including the Mont Blanc demo area `12/2102/1461` — → **404 with a 9379-byte HTML body**. So `demotiles.maplibre.org/terrain-tiles` is a small **region-limited** demo pyramid, and no correct template can make it deliver elevation over Cape Town: retargeting the template merely converts JSON-decode failures into HTML-404-decode failures. A working keyless global alternative was verified: `https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png` (`encoding: 'terrarium'`) returned 200 `image/png` at **every** zoom over Cape Town `[18.4241,-33.9249]` — z8 91873 B/1.57 s, z9 72872 B/1.62 s, z10 71636 B/1.41 s, z11 32031 B/1.15 s, z12 31741 B/1.20 s, z13 39298 B/1.19 s, z14 81059 B/1.39 s, z15 68631 B/1.46 s. **That is not automatically a win:** the campaign separately measured 237–347 DEM requests at the shipped hero camera (`ab32-arms.json`, `ab33-demgate.json`), so hundreds of 32–92 KB tiles would be a severe landing-page payload regression versus today's broken-but-empty state. **DECISION PENDING MEASUREMENT**, not opinion — see `09` OPT-055 variant matrix (overzoom-capped terrarium vs near-full-zoom terrarium vs dropping terrain, which removes a shipped visual feature and must not be treated as free. **Scope is single-site, not shared:** the only other correct-looking declaration of this same source — `src/components/landing/storyMapStyle.ts:72-78`, `hillshadeSrc` with `url: '…/terrain-tiles/tiles.json'` and `maxzoom: 14` — lives in a **dead module**: a `grep` for `storyMapStyle|buildKeylessLandingStyle` across `src/` matches that file and nothing else, so no route builds that style and no user ever sees it. It is therefore not a second live instance to fix in parallel (it does additionally over-declare `maxzoom: 14` against a pyramid that does not reach z5). No bundle-cost claim is made for it: an unreferenced module is expected to be tree-shaken and that has not been measured. **Status corrected 2026-10-09 by OPT-055 Step 2: the exception DOES NOT REPRODUCE LOCALLY — 0 decode errors across 4 variants × 3 runs × 3 capture channels, warm and cold, with the collector attached on desktop and NOT attached on mobile — so this finding's evidence base is deployed-origin only. The variant matrix was measured and the fix decision was NOT taken: V1 (terrarium `maxzoom 9`) costs +1,187 KB of page transfer on the landing page to buy a visual difference the delivered screenshots cannot demonstrate (V0 vs V1 is inside the same-build control spread). See this finding's 2026-10-09 update below and `09` OPT-055 Result |
 | PERF-026 | `/sources/:sourceId` sat 0.096 below the CLS "poor" boundary on mobile, reproducibly, and was never baselined | rendering stability | 007 | P2 | **FIXED 2026-10-09 (OPT-056)** — cause attributed to a footer displaced twice by a 363.6 px state swap |
 | PERF-027 | The landing hero's desktop request count is dominated by Esri tiles because its map canvas is **2.5× the viewport**; the `demotiles` half of that count **did not reproduce** and the DEM source is inert | network/asset efficiency | 001 desktop (map scene only — `decideScene` gives mobile the fallback) | P2 | **A/B DONE 2026-10-08: `demotiles` mechanism WITHDRAWN, 400-vs-0 conflict UNRESOLVED; canvas 1440×2231 is the measured driver. Neither DEM variant shipped — see section** |
 | PERF-028 | The hero's layer-visibility effect compares toggle ids against MapLibre layer ids, so the sets never intersect: **measured** — all six layers are visible at rest, and the **first** toggle click sets **all six** to `visibility: none` while `aria-pressed` still reports the unclicked toggles as on | rendering correctness **+ a11y state (measured)** | 001 desktop (map scene) | **P1** | **MEASURED 2026-10-08** (`docs/performance/artifacts/hero-map/ab29-interact.json`, live `getLayoutProperty` read at each click) + code read (`TerrainHeroMap.tsx:498-511`, `heroCanvasTypes.ts:61`). The earlier "pinned to `visibility: none`" wording in this row was **wrong at rest and is retracted** — see section. **IMPLEMENTED + VALIDATED 2026-10-08 18:40 SAST** (shipped `be7357d`): the `as LayerToggleId` cast is gone and the effect iterates `TOGGLE_IDS` through a `TOGGLE_LAYERS` ownership map (`TerrainHeroMap.tsx:141,143,557-569`, deps `[visibleLayersState, heroReady]`), seeded from the parent's pressed set (`HeroSection.tsx:254-256` → `:282`). Closing evidence `artifacts/hero-map/ab37-toggle.json`: production build, 4 steps, **52/52 assertions PASS**, 0 page errors — Parcels OFF hides *only* `hero-parcels-fill`/`-stroke` and flips *only* its own `aria-pressed`, OFF→ON restores both, and Analysis behaves the same for the two ring layers. Bounds: local `vite preview` (not the deployed origin), `hillshade`/`hero-labels` intentionally unmanaged, counterfactual (removing `heroReady`) not run, `hero-inspected-point` never exercised. Accessibility consequence tracked as A11Y-021 in `03` §row, now VALIDATED. |
@@ -639,6 +639,77 @@ test lands in). **Regression risk** S→M — a change to a hero image path touc
 audit's only published CLS regression history (PERF-021), so it must be re-measured on both viewports, not only on
 the one where the error appears.
 
+**Dated update (2026-10-09, OPT-055 Step 2) — the error does not reproduce locally, and the measured cost of the
+obvious fix is +1.19 MB on the landing page.** Instrument: `.qa/opt055/variant-probe.mjs`, tracked copy in
+`docs/performance/artifacts/probe/opt055/`. Its own `note` field states the boundary: page-own (unthrottled)
+LCP/CLS and CDP byte counts, **not comparable with Lighthouse simulate-throttled rows**. Four variants, 3 runs each
+(V2: 2 used, one dropped by the harness's own truncation guard at 32 requests / load 1 7.78), desktop 1350×900 and
+mobile 412×915, warm and cold.
+
+| variant (desktop, medians) | DEM req | DEM KB | page KB | total req | CLS | LCP ms | host load 1 |
+|---|---|---|---|---|---|---|---|
+| **V0** shipped (`tiles: […tiles.json]`) | **60** (59 / 60 / 96) | **0.8** | 1,099 | 139 (130 / 139 / 159) | 0.00793 | 1,372 (1,368–1,452) | 13.9–16.0 |
+| **V1** terrarium `maxzoom 9` | 15 | **1,199.8** | **2,286** (2,228–2,314) | 111 | 0.00801 | 1,196 (1,040–1,236) | 16.7–26.5 |
+| **V2** terrarium `maxzoom 14` | 85 (85 / 86) | 1,569.7 | 2,610 (2,610–2,676) | 125 (125 / 142) | 0.00801 | **2,608** (2,608–2,752) | 11.2–13.0 |
+| **V3** no DEM, no hillshade, no `setTerrain()` | 0 | 0 | 1,058 (1,038–1,140) | 112 (107–119) | 0.00275 (0–0.00801) | 1,204 (1,184–1,348) | 10.7–13.0 |
+
+Cold (`--nocache`, 2 desktop runs): **V0 48 and 56 DEM requests for 22.6 and 26.3 KB**; **V1 15 requests for
+1,284.9 and 1,285.2 KB**. Mobile is byte-identical across all four variants (35 requests, 719 KB, CLS 0.01044) —
+`src/components/landing/HeroSection.tsx:130` sends anything at `max-width: 767px` to the static fallback, so no
+mobile arm mounted a map and the mobile half of this matrix measures nothing about terrain.
+
+**Decode errors: 0 in every cell of the matrix, warm and cold, both viewports.** Three channels were read on the
+desktop arm (`map.on('error')`, page console, worker console) with `errorCollectorAttached: true`; on the mobile arm
+the collector was **not** attached, so the mobile zero is uninstrumented and is not evidence. Two cautions about the
+fields in these reports: `positiveControlAllPassed` is the **CLS observer's** control (force a shift, require the
+observer to see it) — it says nothing about the error channels; and `consoleErrorLines` is non-zero locally (a 404,
+plus a Firestore backend timeout and an `ERR_CONNECTION_CLOSED` on one cold run) without a single decode error.
+
+**Why the deployed failure does not reproduce here — one visible difference, mechanism unresolved.** Locally every
+`demotiles.maplibre.org` response is **HTTP 200** (`demHosts[].status` = `{"200": 59}` warm, `{"200": 48}` cold).
+The deployed-origin endpoint probes of 2026-10-08 18:50 SAST got **404 with a 9379-byte HTML body** for the same
+Cape Town tiles. From this host the 404-with-HTML branch never fires, so the path that produces the deployed
+exception cannot be entered here. Whether the difference is the CDN edge, the network, or the client is **NOT
+established**, and no claim is made about it. Consequence for this finding: **PERF-025's evidence base is
+deployed-origin only** (the 2-of-2 desktop rows in `08` §7.4 and the zero-app-code `ab33-demgate.json` reproduction),
+and a local green run must never be reported as its closure.
+
+**Local Lighthouse is not a substitute either.** Both desktop attempts against the local preview returned a **null
+LHR** (`artifacts/probe/opt055/lh/`, `lh2/` — every `categories` and `metrics` value `null`), so there is no local
+Lighthouse desktop number at all. The local *mobile* rows did return data — perf 0.59, a11y 1.00, SEO 1.00 and
+**best-practices 0.96** — and that 96 is a coincidence, not a reproduction: its `consoleErrors` are a `404` and
+"No CSP found in enforcement mode", not `InvalidStateError`. The deployed desktop 96 and the local mobile 96 have
+different causes and must not be merged.
+
+**The visual premise of the recommended fix failed its own check, and that is the reason no fix shipped.** The
+delivered recommendation was "ship V1 — it is the only variant with visible relief, and V0's `tiles.json` key blacks
+out the hero basemap". Measured on the four tracked screenshots, with a **same-variant control** (`shot-v0` vs
+`shot-v0b`, two runs of the identical build):
+
+| screenshot | map-region mean (0–255) | bright fraction (>40/255) |
+|---|---|---|
+| `shot-v0` (shipped, broken DEM) | 27.33 | 2.22 % |
+| `shot-v0b` (**control** — same build, second run) | 27.55 | 2.32 % |
+| `shot-v1` (terrarium) | 27.94 | 2.32 % |
+| `shot-v3` (no terrain) | **32.90** | **4.96 %** |
+
+Rectangle 950×300 at +380+120 of the 1350×900 frame, chosen to sit inside the canvas and away from the headline text.
+V0 and V1 differ by 0.61 mean units — **less than the 0.22-unit control spread covers**, i.e. indistinguishable.
+V3 is the only arm that differs materially, and it differs by being *brighter*, which is what removing a darkening
+hillshade does; it is not what revealing a hidden basemap looks like. `compare -metric AE -fuzz 6 %` agrees on the
+capture being unusable as an A/B: V0↔V1 2.98 %, V1↔V3 2.98 %, **V0↔V0b (same build) 2.91 %** — the same-variant pair
+differs as much as the cross-variant pairs, and the difference image shows the ghost is in the **text layout phase**,
+not in the map. **These four screenshots cannot support any visual claim, in either direction.**
+
+**Status: MEASURED; fix decision NOT taken.** The measurement is what the plan asked for and it changed the
+question. V1 buys −45 same-URL requests and +1,187 KB of page transfer (1,099 → 2,286) on the most-visited indexable
+document, against a `07` transfer ceiling this page already fails; the benefit that would pay for it is exactly the
+benefit this evidence cannot demonstrate. V3 is the cheapest arm and is the option this finding prohibits by default
+(it deletes a shipped visual feature). Under the campaign's standing rule — no change whose benefit is unmeasured,
+and never remove content to make a number better — **neither is shippable on this evidence**, so the malformed
+`tiles:` key stays as measured debt with a named cause, and `09` OPT-055 records the one instrument that would
+settle the visual question.
+
 ---
 
 ### PERF-026 · `/sources/:sourceId` shifts at 0.096 on mobile — four thousandths below the failing line, and nobody has ever measured it before
@@ -647,6 +718,11 @@ the one where the error appears.
 is gone on three agreeing runs, and the sibling branch never regressed. The 0.243 headline that this finding was
 originally filed against turned out to belong to a *different* branch and an already-shipped fix; see "The headline
 was wrong about which branch it described" below.
+
+**Evidence pointer.** The `.qa/opt056/…` paths cited throughout this section are the scratch originals; the copies
+that travel with the repository are **`docs/performance/artifacts/probe/opt056/`** (probe source `cls-ab.mjs`,
+`contrast.mjs`, the before/after session-CLS JSONs for all three fixtures, the five a11y reads, the six reduced
+Lighthouse reports, and `routes-ab.json`).
 
 **Category** rendering stability (CLS) · **Affected** PAGE-007 `/sources/C0160000000000` (indexable, in sitemap)
 · **Severity** P2 · **Status** **FIXED 2026-10-09 (OPT-056)** — was MEASURED with cause UNATTRIBUTED.
@@ -1209,3 +1285,149 @@ the product; shrinking it by degrading the map is not an optimisation. That half
 
 **Owner**: **OPT-054** Step 0 (this finding is that step's outcome). **Priority** P1 · **Complexity** XS.
 **Status: VALIDATED 2026-10-09.**
+
+---
+
+## PERF-031 · **RETRACTED** — the 0.22 / 0.33 "late landing-page shift" was the probe's own positive control, not a page event
+
+**Category** rendering stability (CLS) — **reclassified to measurement-integrity** · **Affected** no route; affected
+the instrument · **Severity** ~~P2~~ → **not a defect** · **Status** **RETRACTED 2026-10-09, same day it was filed.
+HARNESS ARTIFACT.** · **Owner** was **OPT-061**, now closed rejected.
+
+> **Why this section stays in the file.** The audit's own rule is that a retraction is evidence and must not be
+> buried. What is kept below: the claim as originally filed, the numbers that appeared to support it, and the two
+> checks that destroyed it. What is corrected: every consequence drawn from it.
+
+**The claim as filed (2026-10-09, ~11:40 SAST).** Every `.qa/opt055/*` run carries a `cls.parts` array alongside the
+headline `cls.value`, and the parts contained a second entry the value did not:
+
+| arm | reported `cls.value` (desktop) | extra part | at | reported (mobile) | extra part | at |
+|---|---|---|---|---|---|---|
+| V0 shipped | 0.00793 / 0.00793 / 0.00775 | **0.22222** `div` | 33,996–35,892 ms | 0.01044 ×3 | **0.32787** `div` | 42,215–42,266 ms |
+| V1 terrarium | 0.00801 / 0.00305 / 0.00801 | 0.22222 `div` | 44,226–57,360 ms | 0.01044 ×3 | 0.32787 `div` | 42,286–42,336 ms |
+| V2 terrarium-z14 | 0 / 0.00801 / 0.00801 | 0.22222 `div` | 37,377–37,965 ms | 0.01044 ×3 | 0.32787 `div` | 42,317–44,187 ms |
+| V3 no terrain | 0 / 0.00801 / 0.00275 | 0.22222 `div` | 30,928–30,968 ms | 0.01044 / 0 / 0 | 0.32787 `div` | 42,236–42,309 ms |
+| OPT-059 **before** Step 2 | 0.00305 / 0.00775 / 0.00793 | 0.22222 `div` | 31,233–32,398 ms | 0.00696 / 0.01044 / 0.01044 | 0.32787 `div` | 42,226–42,288 ms |
+
+From that table the filed conclusion was: a deterministic, build-independent shift of exactly 0.22222 / 0.32787,
+firing after the reads, therefore `/`'s session CLS is **0.2301 desktop / 0.3383 mobile** — over the 0.10 line on the
+most-visited indexable page, while every published number said 0.0077. **That conclusion was wrong.**
+
+**Disproof 1 — an independent instrument does not see it.** `.qa/cls-attrib.mjs` (the tool that closed PERF-021) was
+run against `/` on a current-tree build with a **65-second** settle window and no injected content. It reports
+**desktop CLS 0.0080 with a single 6,111 ms event** (the hero `h1` text moving `dy=-6`, plus header/button width
+changes) and **mobile CLS 0.0104 with a single 4,375 ms event**. Nothing at 31 s, nothing at 42 s, nothing at 57 s.
+The 0.0080 / 0.0104 match the published 0.0077 / 0.0104, so the published numbers were never the truncated ones.
+
+**Disproof 2 — the values are the viewport arithmetic of the probe's own control.** `.qa/opt055/variant-probe.mjs`
+line ~228:
+
+```js
+// positive control: force a layout shift and require the observer to see it, else "CLS 0" is meaningless
+const ctrlBefore = await page.evaluate(() => window.__cls);
+await page.evaluate(() => { const d = document.createElement('div');
+  d.style.cssText = 'height:300px;…'; document.body.prepend(d); });
+```
+
+The probe **prepends a 300 px block to `document.body`** to prove its CLS observer works, and `cls.value` is
+deliberately sampled *before* that injection — which is exactly why the value excludes it and the parts array
+includes it. The magnitudes are then fixed by viewport height, not by the page:
+
+- desktop 1350×900: distance fraction 300/900 = 0.33333, impact fraction 600/900 = 0.66667 → **0.33333 × 0.66667 = 0.22222**
+- mobile 412×915: 300/915 = **0.327868…** → recorded **0.32787**
+
+Two "mysterious" constants, both exactly derivable from the viewport height of the harness. The "34 of 34 runs"
+reproducibility that made the claim look airtight is the reproducibility of a `waitForTimeout` sequence, and the
+desktop spread (31–57 s) is simply when each arm reached that point in its own timeline.
+
+**What was wrong in the filed version, item by item.**
+
+1. *"The event is not caused by anything OPT-055 or OPT-059 changed"* — correct observation, wrong subject: it is not
+   caused by the application at all.
+2. *"A shift value that repeats to five decimal places across five builds is a deterministic geometry change"* — the
+   reasoning was sound and the conclusion was right; the geometry was the harness's, injected on purpose.
+3. *"`/`'s session CLS is 0.2301 desktop / 0.3383 mobile, over the 0.10 line"* — **withdrawn.** Those sums added a
+   self-inflicted shift to a valid total. `/` remains 0.0077 / 0.0104 as published, corroborated by an independent
+   65 s instrument.
+4. *The "same measurement trap as PERF-026, at four times the magnitude"* — **withdrawn.** PERF-026's
+   entry-vs-session distinction is unaffected: `.qa/opt056/cls-ab.mjs` injects nothing (checked: no
+   `createElement`/`prepend` in that instrument), so the `/sources/:sourceId` 0.19352 session value stands on its own
+   frame-rate trace.
+
+**What survives, and is the actually useful part.**
+
+- **A positive control that mutates the DOM must be excluded from every derived metric, and the exclusion must be
+  visible in the artifact.** `variant-probe.mjs` does exclude it from `cls.value` — correctly — but writes it into
+  `cls.parts`, where a reader six hours later cannot tell an injected control from an observed event. Fix for any
+  future probe: tag control-generated entries (e.g. `injected: true`) or write the control's shift to a separate
+  field.
+- **Reproducibility is not evidence of externality.** A harness bug reproduces perfectly; that is the least
+  distinguishing property it has.
+- **The cheap disproof was available before filing.** One `grep -n "prepend\|createElement" <the probe>` against the
+  instrument that produced the artifact answers "is this ours?" in seconds. It was run only after a second
+  instrument happened to disagree.
+- **Related but separate, still true:** the landing-page best-practices 96 seen on the *local* Lighthouse mobile row
+  is a 404 plus a missing CSP, not PERF-025's decode error (see PERF-025's 2026-10-09 update). That stays.
+
+**No action required on the application.** `05`, `07`, `09` and `11` carried the withdrawn session-CLS figures; each
+is corrected in place. **Filed and retracted the same day; retained as a measurement-integrity record.**
+
+---
+
+### ⚠ SUPERSEDED — the original filing of this finding, retained verbatim for the audit trail
+
+**Everything from here to the end of this section is the text as first written on 2026-10-09 and is contradicted by
+the retraction above.** It is kept because the retraction is only meaningful if the mistake is readable: the table is
+real data, the reasoning was valid on its face, and the conclusion was wrong. Do not cite any number below without
+the retraction above it.
+
+| arm | reported `cls.value` (desktop) | the part it excludes | at | reported (mobile) | the part it excludes | at |
+|---|---|---|---|---|---|---|
+| V0 shipped | 0.00793 / 0.00793 / 0.00775 | **0.22222** `div` | 33,996–35,892 ms | 0.01044 ×3 | **0.32787** `div` | 42,215–42,266 ms |
+| V1 terrarium | 0.00801 / 0.00305 / 0.00801 | 0.22222 `div` | 44,226–57,360 ms | 0.01044 ×3 | 0.32787 `div` | 42,286–42,336 ms |
+| V2 terrarium-z14 | 0 / 0.00801 / 0.00801 | 0.22222 `div` | 37,377–37,965 ms | 0.01044 ×3 | 0.32787 `div` | 42,317–44,187 ms |
+| V3 no terrain | 0 / 0.00801 / 0.00275 | 0.22222 `div` | 30,928–30,968 ms | 0.01044 / 0 / 0 | 0.32787 `div` | 42,236–42,309 ms |
+| OPT-059 **before** Step 2 | 0.00305 / 0.00775 / 0.00793 | 0.22222 `div` | 31,233–32,398 ms | 0.00696 / 0.01044 / 0.01044 | 0.32787 `div` | 42,226–42,288 ms |
+
+**What the numbers say.**
+
+1. **The event is not caused by anything OPT-055 or OPT-059 changed.** The magnitude is *identical* — 0.22222
+   desktop, 0.32787 mobile — in every variant, including the arm with no terrain source at all and the pre-Step-2
+   build. A shift value that repeats to five decimal places across five builds is a deterministic geometry change,
+   not a data-dependent one: the same element, the same displacement, every time.
+2. **It is late, and it is outside the measurement window.** Desktop lands 31–57 s after navigation start (the
+   spread tracks host contention, not build), mobile at 42.2–44.2 s. The probe's own reads are at 14 s and 30 s, so
+   `cls.value` — and every Lighthouse CLS this campaign has published for `/` — is a **pre-event** number. This is
+   the same entry-vs-session trap that turned `/sources/:sourceId`'s "0.0964" into a 0.19352 session value
+   (PERF-026), now caught on the landing page at four times the magnitude.
+3. **Consequence for the published record:** `/`'s CLS is not 0.0077. Over a 60-second session it is
+   **0.2301 desktop** and **0.3383 mobile** — both **over the 0.10 CWV line**, on the site's most-visited indexable
+   page. Those two sums are arithmetic on measured parts (`0.00793 + 0.22222`, `0.01044 + 0.32787`), not a new
+   measurement, and they are only valid for a session that stays open that long.
+
+**Root cause: UNKNOWN — recorded as unknown, not inferred.** The tag is `div` with no further attribution in these
+artifacts, and the audit already has two precedents for what happens when a plausible cause is guessed here
+(PERF-022's diagnosis died on measurement; PERF-026's attribution was missing entirely). The candidates that the
+timing makes *tempting* — a carousel or testimonial auto-advance, a scroll-reveal that changes a container's height,
+the hero's camera choreography finishing, a lazily-mounted section below the fold — are **not** supported by
+anything in these files, and the desktop spread (31→57 s) versus the mobile cluster (42.2 s) means a single
+wall-clock timer explains the mobile arm but not the desktop one. No cause is claimed.
+
+**Escalation condition.** This stays P2 while the shifting node is unknown. It becomes **P1 immediately if the node
+is above the fold** — a 0.22–0.33 displacement of visible hero content at 30+ s is a mis-targeted-click risk for a
+reader who is still looking at the headline, not a metric curiosity. It is P3 if the node turns out to be a
+below-the-fold section that only a scrolling user can see.
+
+**Prohibited fixes, named before anyone implements them:** (a) "fixing" it by capping the measurement window or
+reporting only the 30 s value — the audit's own `07` rule now says measure CLS over the session; (b) wrapping the
+late content in a fixed-height container chosen from a screenshot, which is how PERF-026's neighbour nearly shipped
+a clipped card; (c) deleting the auto-advancing/revealing content because it shifts, if it turns out to be the
+cause — that is hiding useful content for a score.
+
+**Evidence:** `docs/performance/artifacts/probe/opt055/{v0,v1,v2,v3,v0-nocache,opt059-prefix}.json`, field
+`runs[].cls.parts`. Attribution tooling that already exists and closed PERF-021: `.qa/cls-attrib.mjs`,
+`.qa/cls-cause.mjs`.
+
+**Complexity** S (attribution) then XS–S (the reservation, if one is warranted). **Priority** P2 pending
+attribution. **Related:** PERF-026 / OPT-056 (same measurement trap, smaller magnitude), PERF-021 (the route's CLS
+history), `07` CLS row (the session-window rule), OPT-061 (new).

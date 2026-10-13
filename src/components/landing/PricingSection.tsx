@@ -33,6 +33,14 @@
  *   Output: Rendered access cards with direct onboarding routes
  *
  * CHANGE NOTES:
+ *   - 2026-10-10: the 11px `ctaNote` under each card moved from `text-surface-500`
+ *     to `text-surface-700`. Composited-pixel measurement of the rendered page put
+ *     it at 3.37:1 and 3.48:1 — below the 4.5:1 that text under 18.66px requires
+ *     (WCAG 1.4.3) — because it sits on the card's `primary-500/10` glow, which
+ *     raises the local background, not the token. The other 244 painted text
+ *     elements on the page measured at or above threshold, so this is the only
+ *     class instance changed; the same `text-surface-500` elsewhere was NOT swept,
+ *     because a muted token is only a defect on a lightened background.
  *   - 2026-10-09: Rebuilt as an honest access block. Removed advertised
  *     price figures, the annual/monthly discount toggle, the free-trial CTAs
  *     and the enterprise-provisioning bullets — no working checkout exists
@@ -59,7 +67,7 @@
  */
 
 import React from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
 import { Check, ArrowRight } from "lucide-react";
 import { DataSourceChip } from "@/components/landing/DataSourceChip";
@@ -88,8 +96,8 @@ const ACCESS_TIERS: AccessTier[] = [
     description:
       "Open the Cape Town map in your browser and inspect parcels right away.",
     features: [
-      "Cadastral parcels, valuation and zoning layers for the City of Cape Town",
-      "Valuation figures carried from the CoCT General Valuation 2025 roll",
+      "Cadastral and zoning layers for the City of Cape Town, with rate figures computed from this product's FY2025 band table",
+      "Illustrative figures from this product's own FY2025 rate band table — not retrieved from the City valuation roll",
       "Pan, zoom and read parcel detail without signing up",
       "Sources: CoCT Open Data and ArcGIS FeatureServer",
     ],
@@ -134,6 +142,8 @@ const ACCESS_TIERS: AccessTier[] = [
 ];
 
 export const PricingSection: React.FC = () => {
+  const reduceMotion = useReducedMotion();
+
   return (
     <section
       className="relative z-10 border-t border-surface-900 bg-surface-950 py-24 px-4 sm:py-32 sm:px-6"
@@ -161,10 +171,10 @@ export const PricingSection: React.FC = () => {
           {ACCESS_TIERS.map((tier, idx) => (
             <motion.div
               key={tier.id}
-              initial={{ opacity: 0, y: 20 }}
+              initial={reduceMotion ? false : { opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
-              transition={{ delay: idx * 0.1, duration: 0.4 }}
+              transition={reduceMotion ? { duration: 0 } : { delay: idx * 0.1, duration: 0.4 }}
               className={`relative flex flex-col justify-between rounded-3xl p-8 backdrop-blur-xl transition-all ${
                 tier.featured
                   ? "border-2 border-primary-500/70 bg-surface-900/90 shadow-2xl shadow-primary-500/10"
@@ -216,7 +226,9 @@ export const PricingSection: React.FC = () => {
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 {tier.ctaNote && (
-                  <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-500">
+                  // surface-700, not the muted surface-500: at 11px this note needs 4.5:1 and the
+                  // composited reading over the card's primary-500 glow measured 3.37:1 / 3.48:1.
+                  <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-700">
                     {tier.ctaNote}
                   </p>
                 )}
@@ -227,7 +239,7 @@ export const PricingSection: React.FC = () => {
 
         {/* Trust footer */}
         <div className="mt-12 flex flex-wrap items-center justify-center gap-4">
-          <GeoBadge label="CoCT General Valuation 2025" variant="open" />
+          <GeoBadge label="FY2025 bands (this product's own table)" variant="open" />
           <GeoBadge label="EPSG:4326 · WGS84" variant="crs" />
           <GeoBadge label="SHA-256 report fingerprint" variant="tier" />
         </div>

@@ -8,6 +8,16 @@ paths:
   - "src/mcp/**"
 ---
 
+## Source of record (adapter — introduces no facts)
+
+Upstream chain this file compresses, in precedence order:
+
+1. `AGENTS.md §5`
+2. `docs/engineering/domains/municipal-valuation.md`
+
+AGENTS.md §2: adapters may compress, never extend. Any line below that is not traceable to the chain above is a defect — promote the fact upstream, then delete it here. Do not fix drift by editing this file.
+
+
 # CoCT Valuation (adapter)
 
 - Never hardcode rate factors, tariffs, or exemptions; delegate to `coctFY2025()` / `computeValuationMatrix()`. Delegation is POLICY, not a verified source fact — known hardcode debt: `server.ts:5991,6114,6397,6480,6563`, `LiveMvpGisCard.tsx:105,137`, `postgres-planning-schema.sql:299`.

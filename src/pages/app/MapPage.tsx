@@ -4276,11 +4276,19 @@ export const MapPage = () => {
             {/* Dynamic Right Offset Helper for Drawer Layering */}
             {(() => null)()}
             <div className="flex-1 relative w-full h-full">
-              {/* Top-Center Docked Primary GIS HUD Toolbar */}
+              {/* Top-Center Docked Primary GIS HUD Toolbar (INV-01 Canonical Overlay Architecture) */}
               <DockedHUDToolbar
-                className="hidden sm:flex absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto shadow-md"
+                className="flex absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto shadow-md max-w-[calc(100vw-1rem)]"
                 is3dActive={is3DMap}
-                onToggle3d={() => setIs3DMap(!is3DMap)}
+                onToggle3d={() => {
+                  const next3D = !is3DMap;
+                  setIs3DMap(next3D);
+                  setViewState(prev => ({
+                    ...prev,
+                    pitch: next3D ? 60 : 0,
+                    bearing: next3D ? -20 : 0,
+                  }));
+                }}
                 selectionMode={spatialSelection.mode}
                 onSelectionModeChange={handleSelectionModeChange}
                 selectedCount={spatialSelection.selectedCount}
@@ -4297,132 +4305,7 @@ export const MapPage = () => {
                 onToggleMeasure={() => setIsMeasuringMode(prev => !prev)}
               />
 
-            {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
-            {/* Floating Action Buttons / GIS Control Tower on the RIGHT side of the Map Canvas */}
-            <div 
-              id="floating-gis-controls" 
-              className="absolute top-16 right-4 z-30 transition-all duration-300 ease-in-out flex flex-col items-end gap-6 pointer-events-auto"
-            >
-              {/* Collapsed Panel Handle */}
-              {!isToolsOpen ? (
-                <button
-                  onClick={() => {
-                    setIsToolsOpen(true);
-                    if (isBufferPanelOpen) setIsBufferPanelOpen(false);
-                  }}
-                  className="bg-surface-50/95 dark:bg-surface-950/95 border border-surface-200 dark:border-surface-800 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-bold text-xs shadow-md min-h-[44px] min-w-[44px] px-3 rounded-xl flex items-center gap-1.5 cursor-pointer select-none transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-                  aria-label="GIS Tools — Draw and Measure"
-                  title="Open GIS Drawing & Measure Tools"
-                >
-                  <PenTool className="w-4 h-4 text-primary-500" />
-                  <span className="text-[10px] tracking-wide uppercase font-black">GIS Tools</span>
-                </button>
-              ) : (
-                /* Expanded Floating GIS Dashboard */
-                <div 
-                  className="bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 shadow-xl rounded-2xl p-4 flex flex-col gap-3.5 w-72 max-w-[calc(100vw-2rem)] max-h-[min(380px,calc(100dvh-32rem))] overflow-y-auto transition-all duration-300 ease-in-out"
-                >
-                  <div className="flex items-center justify-between border-b border-surface-100 dark:border-surface-800 pb-2">
-                    <div className="flex items-center gap-1.5">
-                      <PenTool className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-                      <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase">GIS Tools</span>
-                    </div>
-                    <button
-                      onClick={() => setIsToolsOpen(false)}
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-                      aria-label="Close GIS Tools"
-                      title="Close GIS Tools"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Drawing & Measures */}
-                  <div className="space-y-2">
-                    <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest block">Draw & Measure</span>
-                    <Suspense fallback={null}>
-                    <DrawToolbar
-                      activeMode={drawMode}
-                      onModeChange={handleModeChange}
-                      isSelected={!!selectedDrawingId}
-                      onDelete={handleDeleteDrawing}
-                      onProperties={() => setShowStyleEditor(!showStyleEditor)}
-                      onAnnotate={() =>
-                        setShowAnnotationEditor(!showAnnotationEditor)
-                      }
-                      hasSelectedFeature={!!selectedErf || !!selectedDrawingId}
-                      showBuffer={showBuffer}
-                      onToggleBuffer={() => setShowBuffer(!showBuffer)}
-                      showGeoprocessing={showGeoprocessing}
-                      onToggleGeoprocessing={() => setShowGeoprocessing(!showGeoprocessing)}
-                      onBookmarkClick={() => setBookmarkDialogOpen(true)}
-                      onSaveMapClick={() => setSaveMapDialogOpen(true)}
-                      layerOpacity={activeLayers.length > 0 ? activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length : 1}
-                      onLayerOpacityChange={(opacity) => {
-                        if (activeLayers.length > 0) {
-                          setLayerOpacities(prev => {
-                            const next = { ...prev };
-                            activeLayers.forEach(id => {
-                              next[id] = opacity;
-                            });
-                            return next;
-                          });
-                        }
-                      }}
-                    />
-                    </Suspense>
-                  </div>
-
-                  {/* Layer Opacity Controller */}
-                  <div className="space-y-2 border-t border-surface-100 dark:border-surface-800 pt-3">
-                    <div className="flex justify-between items-center">
-                      <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest block">Active Data Opacity</span>
-                      <span className="text-[10px] font-mono font-medium text-surface-500">
-                        {Math.round((activeLayers.length > 0 ? (activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length) : 1) * 100)}%
-                      </span>
-                    </div>
-                    <label htmlFor="active-data-opacity-slider" className="sr-only">Active Data Opacity</label>
-                    <input
-                      id="active-data-opacity-slider"
-                      name="active-data-opacity"
-                      type="range"
-                      aria-label="Active Data Opacity"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={activeLayers.length > 0 ? activeLayers.reduce((acc, id) => acc + (layerOpacities[id] ?? 1), 0) / activeLayers.length : 1}
-                      onChange={(e) => {
-                        const newOpacity = parseFloat(e.target.value);
-                        if (activeLayers.length === 0) {
-                          return;
-                        }
-                        activeLayers.forEach(id => pendingOpacityRef.current.set(id, newOpacity));
-                        if (opacityRafRef.current !== null) {
-                          return;
-                        }
-                        opacityRafRef.current = requestAnimationFrame(() => {
-                          opacityRafRef.current = null;
-                          if (pendingOpacityRef.current.size === 0) {
-                            return;
-                          }
-                          const pending = new globalThis.Map(pendingOpacityRef.current);
-                          pendingOpacityRef.current.clear();
-                          setLayerOpacities(prev => {
-                            const next = { ...prev };
-                            pending.forEach((opacity, id) => {
-                              next[id] = opacity;
-                            });
-                            return next;
-                          });
-                        });
-                      }}
-                      className="w-full h-1.5 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500"
-                      title="Adjust Opacity for all active layers"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
+              {/* Redundant #floating-gis-controls retired in favor of DockedHUDToolbar to eliminate overlay collisions */}
 
             {showSpatialBuilder && (
               <div 
@@ -4438,34 +4321,8 @@ export const MapPage = () => {
               </div>
             )}
             
-            {is3DMap && (
-              <div className="absolute inset-0 z-10 w-full h-full">
-                <Suspense fallback={null}>
-                <CoreMapViewer 
-                  mapState={{
-                    center: { lat: viewState.latitude, lng: viewState.longitude },
-                    zoom: viewState.zoom,
-                    pitch: viewState.pitch,
-                    bearing: viewState.bearing,
-                    mapType: baseMap,
-                    is3D: true
-                  }}
-                  geoJsonData={drawingAnnotationMarkers}
-                  onMapStateChange={(newState) => {
-                    setViewState({
-                      ...viewState,
-                      longitude: newState.center.lng,
-                      latitude: newState.center.lat,
-                      zoom: newState.zoom,
-                      pitch: newState.pitch,
-                      bearing: newState.bearing
-                    });
-                  }}
-                />
-                </Suspense>
-              </div>
-            )}
-            <div style={{ display: is3DMap ? 'none' : 'block', width: '100%', height: '100%' }}>
+            {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
+            <div className="w-full h-full">
               {!webglAvailable ? (
                 <div className="absolute inset-0 flex items-center justify-center bg-surface-950 p-6 z-10 text-white">
                   <div className="text-center max-w-md bg-surface-900 border border-surface-800 p-8 rounded-2xl shadow-2xl">
@@ -4789,6 +4646,11 @@ export const MapPage = () => {
           ]} 
           tileSize={256} 
           maxzoom={19}
+          attribution={
+            baseMap === 'terrain'
+              ? '© OpenTopoMap (CC-BY-SA)'
+              : '© Esri, Maxar, Earthstar Geographics'
+          }
         >
           <Layer 
             id="open-mapgl-basemap-layer" 
@@ -4809,6 +4671,7 @@ export const MapPage = () => {
             tiles={["https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"]}
             tileSize={256}
             maxzoom={19}
+            attribution="© Esri, Maxar, Earthstar Geographics"
           >
             <Layer
               id="open-mapgl-hybrid-labels-layer"
@@ -6083,7 +5946,7 @@ export const MapPage = () => {
                 </Suspense>
               )}
               <MapCanvasControls showNavigation={false} showFullscreen={false} showScale={!showGeoprocessing} />
-              <AttributionControl position="bottom-right" compact={true} style={{ marginRight: '8px', marginBottom: '8px' }} />
+              <AttributionControl position="bottom-right" compact={false} style={{ marginRight: '8px', marginBottom: '8px' }} />
             </Map>
           )}
           <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />

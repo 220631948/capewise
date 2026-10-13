@@ -1,0 +1,363 @@
+/**
+ * ============================================================
+ * FILE: scripts/pbi019.tenant_invites.test.ts
+ * PURPOSE:
+ *   Comprehensive test suite for PBI-019 / FEAT-ADM-002 / SEC-002
+ *   (Multi-Seat Tenant Organization Invitations & Atomic Redemption).
+ * ============================================================
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  TenantInviteService,
+  InMemoryTenantInviteStore,
+  TenantInviteError,
+  type TenantInviteRecord,
+} from '../src/services/tenancy/TenantInviteService.ts';
+
+test('TenantInviteService - createInvite generates secure CSPRNG code with role ceiling and tenant confinement', async () => {
+  const store = new InMemoryTenantInviteStore();
+  const service = new TenantInviteService(store);
+
+  // 1. tenant_admin of tenant-alpha mints standard_user invite
+  const alphaAdmin = { uid: 'adm-1', role: 'tenant_admin', tenantId: 'tenant-alpha' };
+  const invite = await service.createInvite(alphaAdmin, {
+    role: 'standard_user',
+    tenantName: 'Alpha Org',
+    maxUses: 5,
+    expiresInHours: 72,
+    targetEmail: 'newhire@alpha.com',
+  });
+
+  assert.ok(invite.code.startsWith('INV-'));
+  assert.strictEqual(invite.tenantId, 'tenant-alpha');
+  assert.strictEqual(invite.tenantName, 'Alpha Org');
+  assert.strictEqual(invite.role, 'standard_user');
+  assert.strictEqual(invite.active, true);
+  assert.strictEqual(invite.usedCount, 0);
+  assert.strictEqual(invite.maxUses, 5);
+  assert.deepStrictEqual(invite.claimedBy, []);
+  assert.strictEqual(invite.createdByUid, 'adm-1');
+  assert.strictEqual(invite.targetEmail, 'newhire@alpha.com');
+  assert.ok(new Date(invite.expiresAt).getTime() > Date.now());
+
+  // 2. Reject tenant_admin attempting to mint super_admin invite
+  await assert.rejects(
+    async () => {
+      await service.createInvite(alphaAdmin, {
+        role: 'super_admin' as any,
+      });
+    },
+    (err: any) => {
+      assert.strictEqual(err instanceof TenantInviteError, true);
+      assert.strictEqual(err.code, 'ROLE_ESCALATION_FORBIDDEN');
+      assert.strictEqual(err.statusCode, 403);
+      return true;
+    }
+  );
+
+  // 3. Reject tenant_admin attempting to mint invite for another tenant
+  await assert.rejects(
+    async () => {
+      await service.createInvite(alphaAdmin, {
+        tenantId: 'tenant-beta',
+        role: 'standard_user',
+      });
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'TENANT_MISMATCH');
+      assert.strictEqual(err.statusCode, 403);
+      return true;
+    }
+  );
+
+  // 4. Reject invalid parameters
+  await assert.rejects(
+    async () => {
+      await service.createInvite(alphaAdmin, { maxUses: 0 });
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'INVALID_INVITE_PARAMS');
+      return true;
+    }
+  );
+});
+
+test('TenantInviteService - redeemInvite enforces email lock, expiry, and anti-rebinding', async () => {
+  const store = new InMemoryTenantInviteStore();
+  const service = new TenantInviteService(store);
+  const alphaAdmin = { uid: 'adm-1', role: 'tenant_admin', tenantId: 'tenant-alpha' };
+
+  // Create invite with targetEmail lock
+  const lockedInvite = await service.createInvite(alphaAdmin, {
+    role: 'standard_user',
+    targetEmail: 'alice@alpha.com',
+    maxUses: 2,
+    expiresInHours: 24,
+  });
+
+  // 1. Unknown code fails with 404 INVITE_NOT_FOUND
+  await assert.rejects(
+    async () => {
+      await service.redeemInvite('INV-NON-EXISTENT', { uid: 'user-1' });
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'INVITE_NOT_FOUND');
+      assert.strictEqual(err.statusCode, 404);
+      return true;
+    }
+  );
+
+  // 2. Email mismatch fails with 403 INVITE_EMAIL_MISMATCH
+  await assert.rejects(
+    async () => {
+      await service.redeemInvite(lockedInvite.code, {
+        uid: 'user-bob',
+        email: 'bob@other.com',
+      });
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'INVITE_EMAIL_MISMATCH');
+      assert.strictEqual(err.statusCode, 403);
+      return true;
+    }
+  );
+
+  // 3. Cross-tenant rebinding fails with 409 CROSS_TENANT_REBIND_FORBIDDEN
+  await assert.rejects(
+    async () => {
+      await service.redeemInvite(lockedInvite.code, {
+        uid: 'user-alice',
+        email: 'alice@alpha.com',
+        existingTenantId: 'tenant-gamma',
+      });
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'CROSS_TENANT_REBIND_FORBIDDEN');
+      assert.strictEqual(err.statusCode, 409);
+      return true;
+    }
+  );
+
+  // 4. Successful redemption
+  const result = await service.redeemInvite(lockedInvite.code, {
+    uid: 'user-alice',
+    email: 'ALICE@alpha.com', // Case-insensitive match
+  });
+  assert.strictEqual(result.alreadyClaimed, false);
+  assert.strictEqual(result.invite.usedCount, 1);
+  assert.ok(result.invite.claimedBy.includes('user-alice'));
+
+  // 5. Idempotent repeat redemption by same user
+  const repeat = await service.redeemInvite(lockedInvite.code, {
+    uid: 'user-alice',
+    email: 'alice@alpha.com',
+  });
+  assert.strictEqual(repeat.alreadyClaimed, true);
+  assert.strictEqual(repeat.invite.usedCount, 1); // Not incremented again
+});
+
+test('TenantInviteService - atomic concurrency guarantees exact seat quota under race conditions', async () => {
+  const store = new InMemoryTenantInviteStore();
+  const service = new TenantInviteService(store);
+  const alphaAdmin = { uid: 'adm-1', role: 'tenant_admin', tenantId: 'tenant-alpha' };
+
+  // Single-use invite (maxUses: 1)
+  const singleUseInvite = await service.createInvite(alphaAdmin, {
+    maxUses: 1,
+    expiresInHours: 24,
+  });
+
+  // Concurrent redemptions by 3 different users
+  const results = await Promise.allSettled([
+    service.redeemInvite(singleUseInvite.code, { uid: 'user-1' }),
+    service.redeemInvite(singleUseInvite.code, { uid: 'user-2' }),
+    service.redeemInvite(singleUseInvite.code, { uid: 'user-3' }),
+  ]);
+
+  const fulfilled = results.filter(r => r.status === 'fulfilled');
+  const rejected = results.filter(r => r.status === 'rejected');
+
+  assert.strictEqual(fulfilled.length, 1, 'Exactly one concurrent redemption must succeed for maxUses: 1');
+  assert.strictEqual(rejected.length, 2, 'Two redemptions must be rejected due to exhaustion');
+
+  for (const rej of rejected) {
+    const err = (rej as PromiseRejectedResult).reason;
+    assert.strictEqual(err.code, 'INVITE_EXHAUSTED');
+    assert.strictEqual(err.statusCode, 409);
+  }
+
+  // Verify final store state
+  const updatedInvite = await store.getInvite(singleUseInvite.code);
+  assert.ok(updatedInvite);
+  assert.strictEqual(updatedInvite.usedCount, 1);
+  assert.strictEqual(updatedInvite.claimedBy.length, 1);
+});
+
+test('TenantInviteService - list and revoke invites with strict tenant isolation', async () => {
+  const store = new InMemoryTenantInviteStore();
+  const service = new TenantInviteService(store);
+  const alphaAdmin = { uid: 'adm-1', role: 'tenant_admin', tenantId: 'tenant-alpha' };
+  const betaAdmin = { uid: 'adm-2', role: 'tenant_admin', tenantId: 'tenant-beta' };
+  const superAdmin = { uid: 'sup-1', role: 'super_admin' };
+
+  const invA = await service.createInvite(alphaAdmin, { tenantName: 'Alpha' });
+  const invB = await service.createInvite(betaAdmin, { tenantName: 'Beta' });
+
+  // alphaAdmin only sees invA
+  const alphaList = await service.listInvites(alphaAdmin);
+  assert.strictEqual(alphaList.length, 1);
+  assert.strictEqual(alphaList[0].code, invA.code);
+
+  // alphaAdmin cannot revoke invB
+  await assert.rejects(
+    async () => {
+      await service.revokeInvite(alphaAdmin, invB.code);
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'TENANT_MISMATCH');
+      return true;
+    }
+  );
+
+  // alphaAdmin revokes invA
+  const revoked = await service.revokeInvite(alphaAdmin, invA.code);
+  assert.strictEqual(revoked.active, false);
+  assert.ok(revoked.revokedAt);
+  assert.strictEqual(revoked.revokedByUid, 'adm-1');
+
+  // Attempting to redeem revoked invite fails with 410 INVITE_EXPIRED_OR_REVOKED
+  await assert.rejects(
+    async () => {
+      await service.redeemInvite(invA.code, { uid: 'user-new' });
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'INVITE_EXPIRED_OR_REVOKED');
+      return true;
+    }
+  );
+
+  // superAdmin can list all and revoke beta invite
+  const allList = await service.listInvites(superAdmin);
+  assert.strictEqual(allList.length, 2);
+  const revokedB = await service.revokeInvite(superAdmin, invB.code);
+  assert.strictEqual(revokedB.active, false);
+
+  // tenant_admin without a bound tenantId is strictly rejected across create/list/revoke
+  const unboundAdmin = { uid: 'adm-unbound', role: 'tenant_admin', tenantId: undefined };
+  await assert.rejects(
+    async () => {
+      await service.createInvite(unboundAdmin, { role: 'standard_user' });
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'TENANT_REQUIRED');
+      assert.strictEqual(err.statusCode, 403);
+      return true;
+    }
+  );
+  await assert.rejects(
+    async () => {
+      await service.listInvites(unboundAdmin);
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'TENANT_REQUIRED');
+      assert.strictEqual(err.statusCode, 403);
+      return true;
+    }
+  );
+  await assert.rejects(
+    async () => {
+      await service.revokeInvite(unboundAdmin, invA.code);
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'TENANT_REQUIRED');
+      assert.strictEqual(err.statusCode, 403);
+      return true;
+    }
+  );
+
+  // Reject arbitrary non-canonical role injection (QDR-012)
+  await assert.rejects(
+    async () => {
+      await service.createInvite(alphaAdmin, { role: 'root_god_mode' as any });
+    },
+    (err: any) => {
+      assert.strictEqual(err.code, 'INVALID_ROLE');
+      assert.strictEqual(err.statusCode, 400);
+      return true;
+    }
+  );
+
+  // Verify 48-bit (12-char hex) CSPRNG code format INV-XXXXXXXXXXXX
+  assert.strictEqual(/^INV-[0-9A-F]{12}$/.test(invA.code), true, `Expected INV-<12 hex chars>, got ${invA.code}`);
+});
+
+test('server.ts - no hardcoded COCT-MEM-998 or PRO-CAPE-101 fallback invite creation', () => {
+  const serverPath = path.resolve(process.cwd(), 'server.ts');
+  const serverContent = fs.readFileSync(serverPath, 'utf8');
+
+  // The server must NOT contain fallback auto-seeding for COCT-MEM-998 or PRO-CAPE-101
+  assert.ok(
+    !serverContent.includes('COCT-MEM-998'),
+    'server.ts must not contain hardcoded demo invite COCT-MEM-998'
+  );
+  assert.ok(
+    !serverContent.includes('PRO-CAPE-101'),
+    'server.ts must not contain hardcoded demo invite PRO-CAPE-101'
+  );
+});
+
+test('server.ts & functions/src/invite.ts - registers POST/GET/DELETE /api/admin/invites, canonicalizes /api/add-member, and unifies Callable provisioning', () => {
+  const serverPath = path.resolve(process.cwd(), 'server.ts');
+  const serverContent = fs.readFileSync(serverPath, 'utf8');
+
+  // Check admin invite routes
+  assert.ok(
+    serverContent.includes("app.post('/api/admin/invites'"),
+    'POST /api/admin/invites must be registered in server.ts'
+  );
+  assert.ok(
+    serverContent.includes("app.get('/api/admin/invites'"),
+    'GET /api/admin/invites must be registered in server.ts'
+  );
+  assert.ok(
+    serverContent.includes("app.delete('/api/admin/invites/:code'"),
+    'DELETE /api/admin/invites/:code must be registered in server.ts'
+  );
+
+  // Check /api/add-member canonical roles (no 'owner' or 'superadmin' aliases)
+  const addMemberMatch = serverContent.match(/app\.post\(\s*['"]\/api\/add-member['"][\s\S]*?(?=app\.(?:get|post|put|delete|use)|$)/);
+  assert.ok(addMemberMatch, '/api/add-member handler must exist in server.ts');
+  const addMemberBlock = addMemberMatch[0];
+  assert.ok(
+    !addMemberBlock.includes("'owner'") && !addMemberBlock.includes("'superadmin'"),
+    '/api/add-member must not permit legacy owner/superadmin strings in ASSIGNABLE_ROLES'
+  );
+
+  // Check functions/src/invite.ts provisions tenants, users, user_profiles, and layer_preferences inside transaction
+  const fnInvitePath = path.resolve(process.cwd(), 'functions/src/invite.ts');
+  const fnInviteContent = fs.readFileSync(fnInvitePath, 'utf8');
+  assert.ok(
+    fnInviteContent.includes("db.collection('users').doc(callerUid)") &&
+    fnInviteContent.includes("db.collection('user_profiles').doc(callerUid)") &&
+    fnInviteContent.includes("db.collection('layer_preferences').doc(callerUid)"),
+    'functions/src/invite.ts must synchronize users, user_profiles, and layer_preferences atomically'
+  );
+  assert.ok(
+    fnInviteContent.includes('CROSS_TENANT_REBIND_FORBIDDEN'),
+    'functions/src/invite.ts must enforce CROSS_TENANT_REBIND_FORBIDDEN across both users and user_profiles'
+  );
+});
+
+test('TenantInviteManager.tsx - UI panel exists and renders accessible invite workflow', () => {
+  const compPath = path.resolve(process.cwd(), 'src/components/admin/TenantInviteManager.tsx');
+  assert.ok(fs.existsSync(compPath), 'TenantInviteManager.tsx must exist');
+  const content = fs.readFileSync(compPath, 'utf8');
+
+  assert.ok(content.includes('data-testid="create-invite-form"'), 'Must have create-invite-form testid');
+  assert.ok(content.includes('data-testid="invite-list-table"'), 'Must have invite-list-table testid');
+  assert.ok(content.includes('/api/admin/invites'), 'Must call /api/admin/invites endpoint');
+});
+

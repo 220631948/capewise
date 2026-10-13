@@ -13,11 +13,14 @@
  *   - Expose window.maplibregl and window.pmtilesProtocol for diagnostic interrogation
  *
  * ARCHITECTURE ROLE:
- *   Central MapLibre GL runtime configurator imported by every lazy
- *   map-creating module (MapPage, TerrainHeroMap, SpatialStoryMap,
- *   LandingMiniMap, Map3DPage, OverviewMiniMap, MapFlythrough). Removed
- *   from the eager entry (main.tsx) 2026-09-14 so maplibre-gl + pmtiles
- *   stay out of the landing initial bundle and load only with map chunks.
+ *   Central MapLibre GL runtime configurator. The six modules that create a
+ *   map import it for its side effect or its exports: MapPage,
+ *   MapCanvasZone, Map3DPage, OverviewMiniMap, MapFlythrough and
+ *   TerrainHeroMap (verified by grep for `@/utils/maplibreConfig`,
+ *   2026-10-10). SpatialStoryMap is NOT a consumer — it renders a stylised
+ *   SVG and deliberately never imports maplibre-gl. Removed from the eager
+ *   entry (main.tsx) 2026-09-14 so maplibre-gl + pmtiles stay out of the
+ *   landing initial bundle and load only with map chunks.
  *
  * KEY ELEMENTS:
  *   - maplibregl (named and default export)

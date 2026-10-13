@@ -77,7 +77,12 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
           <h2 className="font-bold">Collaboration</h2>
         </div>
         {onClose && (
-          <button onClick={onClose} className="p-1 hover:bg-surface-100 rounded-md text-surface-500">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close collaboration panel"
+            className="p-1 hover:bg-surface-100 rounded-md text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 transition-colors"
+          >
             <X className="w-4 h-4" />
           </button>
         )}
@@ -116,8 +121,10 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({ onClose 
               <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 flex justify-between items-center text-sm">
                 <span className="text-surface-700 font-mono turncate overflow-hidden">{meetingUrl}</span>
                 <button 
+                  type="button"
                   onClick={copyLink}
-                  className="p-1.5 hover:bg-surface-100 rounded-md text-surface-500 transition-colors"
+                  aria-label={copied ? "Meeting link copied to clipboard" : "Copy meeting link to clipboard"}
+                  className="p-1.5 hover:bg-surface-100 rounded-md text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 transition-colors"
                   title="Copy link"
                 >
                   {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}

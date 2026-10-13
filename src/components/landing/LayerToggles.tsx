@@ -15,8 +15,9 @@
  *
  * ARCHITECTURE ROLE:
  *   Consumed by HeroSection (orchestrator) over TerrainHeroMap's bridge.
- *   Stateless presenter over bridge.layers; sibling of SandboxPanel and
- *   HeroCopy. No route wiring, no maplibre-gl import, no runtime turf.
+ *   Stateless presenter over bridge.layers; sibling of HeroCopy. No route
+ *   wiring, no maplibre-gl import, no runtime turf. (The header used to name
+ *   SandboxPanel as a sibling too — that component was deleted in Batch 1.)
  *
  * KEY ELEMENTS:
  *   - LayerToggles (named + default export, React.FC<LayerTogglesProps>)
@@ -37,9 +38,16 @@
  *   - LAYER_META order is fixed (buildings, parcels, analysis, flows) so the
  *     UI order never depends on object key iteration of the layers record
  *   - A missing bridge.layers entry defaults to false (toggle renders off)
+ *   - 2026-10-11: The knob's `bg-white` became `bg-surface-50` — AGENTS.md §7 forbids raw `white` for
+ *     surfaces and the landing rule at src/index.css:377 allows only the surface, primary, state and
+ *     fynbos token families. Visually equivalent here: the .public-editorial pin (src/index.css:384) keeps
+ *     surface-50 at #F8FAFC on these routes, so the knob does not flip dark.
+ *   - 2026-10-10: The token guardrail cited AGENTS.md Sec.9; §9 is "Engineering
+ *     Baselines". The token contract (surface-* / primary-*, no raw hex) is §7.
+ *     Citation corrected, rule itself unchanged.
  *
  * AI AGENT NOTES:
- *   - Design tokens only (surface-* / primary-*); no raw hex (AGENTS.md Sec.9)
+ *   - Design tokens only (surface-* / primary-*); no raw hex (AGENTS.md §7)
  *   - Interactive rows min-h-[44px]; disabled rows drop to opacity-50
  *   - aria-checked stays boolean (never "mixed") for valid role="switch"
  * ============================================================
@@ -86,7 +94,7 @@ export const LayerToggles: React.FC<LayerTogglesProps> = ({ bridge }) => {
       <div className="relative z-10 flex items-center justify-between px-2 pb-2 pt-1">
         <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-surface-300">Layers</div>
         <span
-          className={`h-1.5 w-1.5 rounded-full ${ready ? "bg-state-success animate-pulse" : "bg-surface-600"}`}
+          className={`h-1.5 w-1.5 rounded-full ${ready ? "bg-state-success animate-pulse motion-reduce:animate-none" : "bg-surface-600"}`}
           aria-hidden="true"
         />
       </div>
@@ -110,7 +118,7 @@ export const LayerToggles: React.FC<LayerTogglesProps> = ({ bridge }) => {
               className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors duration-200 ${visible ? "bg-primary-500" : "bg-surface-700"}`}
             >
               <span
-                className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${visible ? "translate-x-4" : ""}`}
+                className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-surface-50 shadow-sm transition-transform duration-200 ${visible ? "translate-x-4" : ""}`}
               />
             </span>
           </button>

@@ -9,6 +9,17 @@ paths:
   - "server.ts"
 ---
 
+## Source of record (adapter — introduces no facts)
+
+Upstream chain this file compresses, in precedence order:
+
+1. `AGENTS.md §6`
+2. `src/backend/AGENTS.md`
+3. `docs/engineering/domains/tenancy-and-authorization.md`
+
+AGENTS.md §2: adapters may compress, never extend. Any line below that is not traceable to the chain above is a defect — promote the fact upstream, then delete it here. Do not fix drift by editing this file.
+
+
 # Tenancy & Map Preferences (adapter)
 
 - No self-escalation: `role`/`tenantId` immutable on `update` unless writer is `super_admin`; `create` guarded by the denylist in `isSelfEscalatingCreate()` (firestore.rules:183-193). A new privileged role alias must be added to EVERY denylist location (`isPrivilegedRoleValue` + `roles.hasAny`).

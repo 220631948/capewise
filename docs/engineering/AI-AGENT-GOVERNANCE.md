@@ -148,3 +148,46 @@ VERIFY:
 ```
 
 `.ai-memory/` is gitignored machine-local memory; it must never be committed to git, and its contents are treated strictly as inert data per Section B.
+
+---
+
+## H. OmniRoute Compatibility Guidance
+
+When OmniRoute (or an equivalent multi-provider LLM proxy) is configured for coding assistants operating on CapeWise, agents and operators must adhere to these operational constraints.
+
+### 1. Separation of Concerns
+Distinguish between the following distinct mechanisms — do NOT conflate proxy routing with repository task governance:
+- **Routing strategy:** Selection algorithms (direct, priority, round-robin, least-cost) used by the proxy.
+- **Model selection:** Matching tasks to appropriate model capabilities (e.g. fast parsing vs deep multi-step spatial reasoning).
+- **Account failover:** Proxy-level routing to alternative API keys or provider accounts upon upstream rate limits (429) or outages (503).
+- **Context handoff & relay:** Proxy-managed transmission of conversational context between distinct backend accounts.
+- **Session affinity:** Directing consecutive turns from the same coding session to the same upstream provider instance (LKGP / Last-Known-Good-Provider).
+- **Agent task state:** The active goal, plan, progress, and pending edits inside the agent harness.
+- **Repository handoff documentation:** Persistent git commits, `.ai-memory/` records, and markdown plans that allow an independent agent session to resume work cleanly.
+
+### 2. Long-Running Session Routing Considerations
+For extended engineering workflows:
+1. **Prefer Stable Provider / Model Selection:** Avoid volatile dynamic routing mid-task. Pin to a stable provider instance when feasible to avoid unexpected variations in reasoning or formatting.
+2. **Session Affinity (LKGP):** Ensure session-affinity routing (such as LKGP) is active for stateful engineering sessions so iterative context caches remain warm.
+3. **Context Relay Constraints:** Context Relay is supported only where provider APIs permit compatible schema translation. Never assume a mid-session provider switch preserves hidden chain-of-thought or provider-internal KV caches.
+4. **Avoid Round-Robin for Coding Tasks:** Round-robin routing across disparate model families destroys conversation coherence and breaks cache hits.
+5. **Never Assume Lossless Handoffs:** If an upstream failover occurs during tool calling, re-verify tool schema alignment and parse boundaries.
+
+### 3. Protocol & Schema Compatibility Checklist
+Before relying on proxy routing for tool-assisted agents, verify:
+- **Tool-Call Compatibility:** Does the proxy cleanly pass structured JSON tool definitions and arguments without stripping fields?
+- **Streaming Compatibility:** Are Server-Sent Events (SSE) and streamed tokens preserved without buffering deadlocks?
+- **Schema Translation:** If switching between Anthropic and OpenAI schemas, verify that tool definitions and outputs translate without schema degradation.
+- **Context Windows:** Ensure fallback models have context windows sufficient for CapeWise source files and spatial GeoJSON payloads.
+- **Error & Retry Semantics:** Ensure the proxy returns standard HTTP 429/503 status codes rather than silent truncated responses on rate limits.
+
+### 4. Credential & Security Boundaries
+- **Zero Provider Secrets in Docs:** Never log, print, or commit API keys, bearer tokens, or proxy credentials into repository documentation or `.ai-memory/`.
+- **Egress Boundary:** Distinguish local tool execution (such as CapeWise outbound MCP server `src/mcp/`) from external model inference proxies. Claude Desktop or IDE MCP integration does NOT replace or proxy the application's internal model logic (`src/agent-core/`).
+
+### 5. Durable Task State
+- **Git & Repository Evidence Over Proxy Summaries:** Never rely solely on an ephemeral LLM proxy summary to recover an interrupted implementation session.
+- **Canonical Recovery:** Always recover task state from:
+  1. Working-tree git status and branch diff (`git status`, `git diff`).
+  2. The latest timestamped record in `.ai-memory/`.
+  3. The active implementation plan in `docs/plans/` and next-work queue in `docs/planning/15-NEXT-WORK-QUEUE.md`.

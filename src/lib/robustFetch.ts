@@ -195,7 +195,8 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
   }
 }
 
-export async function fetchJson(url: string, options: RequestInit = {}): Promise<unknown> {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function fetchJson<T = any>(url: string, options: RequestInit = {}): Promise<T> {
     const response = await robustFetch(url, options);
     
     if (!response.ok) {

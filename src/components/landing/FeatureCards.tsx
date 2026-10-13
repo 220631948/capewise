@@ -55,8 +55,26 @@
  *     server-side audit logging is VERIFIED-ABSENT
  *     (docs/audits/IMPLEMENTATION_VERIFICATION_MATRIX.md:44).
  *   - 2026-10-09: provenance title restated as a per-export SHA-256 content
- *     fingerprint of the exact bytes; absolute-completeness wording and implied
+ *     fingerprint; absolute-completeness wording and implied
  *     Surveyor-General endorsement removed (REP-001 PARTIAL, :36).
+ *   - 2026-10-10: that entry said "of the exact bytes", which is wrong and contradicted
+ *     the card's own body copy — `ReportPreflightService.ts:256,292` hash
+ *     `JSON.stringify(payloadToHash)` and `dossierPdfService.ts` has no hashing call, so
+ *     the fingerprint covers the report data, never the delivered file's bytes. Header
+ *     corrected to match the code.
+ *   - 2026-10-11: two leftovers from that same pass were still in the rendered output. A
+ *     rates-card chip printed an internal function name as marketing copy — this file
+ *     imports nothing from `SpatialComputationService`, so the chip read as a claim that
+ *     the landing page runs the model; it now labels the band table. The integrity card
+ *     asserted lookup runs "against Algolia", but `src/lib/algolia.ts:121-122` uses the
+ *     real client only when the build bakes in a non-placeholder app id and search key
+ *     and is not a dev serve; every other case goes to `/api/search` (:99-102). Both
+ *     paths are now stated.
+ *   - 2026-10-10: the `<section>` gained `aria-labelledby="features-heading"` and
+ *     the matching `id` was passed to `SpatialSectionHeader` (which already renders
+ *     `id` on its `h2`, SpatialPrimitives.tsx:306). It was the only landing section
+ *     with no accessible name, so a screen reader announcing regions reported it as
+ *     an unnamed landmark. Same pattern as PricingSection / SpatialWorkflowStrip.
  *   - 2026-10-09: the rates card attributed its band table to "the City's FY2025
  *     band table"; it is this product's own table, so the copy now says so and both
  *     /app/map CTAs gained "(sign in)". "Cadastre" in the table card's title is
@@ -81,6 +99,9 @@
  *     TRUST rule); delegate any genuinely needed figure to coctFY2025()
  *   - Never name a third-party product as an integration or certification
  *     unless integration code exists; "works with"/"inspired by" only
+ *   - techMeta chips are marketing copy: no internal identifiers, and nothing that
+ *     implies this page executes the model. A conditional integration must state
+ *     which path runs when it is not configured
  *   - No invented performance, accuracy or completeness figures, and no
  *     Approved/Compliant/Guaranteed or determination framing (AGENTS.md §10, §14)
  *   - CTAs must be guest-reachable (/app/map, /sources) or say sign-in needed
@@ -162,7 +183,7 @@ const FEATURES: FeatureItem[] = [
     href: "/app/map",
     ctaText: "Explore Rate Model (sign in)",
     techMeta: [
-      { label: "coctFY2025()", color: "emerald" },
+      { label: "FY2025 band model", color: "emerald" },
       { label: "Sliding Tier", color: "primary" },
       { label: "Residential Exemption", color: "cyan" },
     ],
@@ -205,7 +226,7 @@ const FEATURES: FeatureItem[] = [
   {
     icon: ShieldCheck,
     title: "Report Fingerprints & Parcel Search",
-    desc: "Every exported report carries a SHA-256 fingerprint of its exact bytes, so you can prove a file has not changed since it left CapeWise. Erf number and address lookup run against Algolia and the CoCT open-data services.",
+    desc: "Every report snapshot carries a SHA-256 fingerprint of the data behind it, so you can tell whether the figures changed after you exported. It does not certify the contents and does not bind the exported file's bytes. Erf number and address lookup runs against the Algolia index when the build provides a non-placeholder app id and search key, and against the server-side search API otherwise.",
     badge: "Integrity & Search",
     href: "/app/deals",
     ctaText: "View Due Diligence (sign in)",
@@ -222,17 +243,21 @@ const FEATURES: FeatureItem[] = [
 
 export const FeatureCards: React.FC = () => {
   return (
-    <section className="relative z-10 py-24 sm:py-32 px-4 sm:px-6 border-t border-surface-900">
+    <section
+      aria-labelledby="features-heading"
+      className="relative z-10 py-24 sm:py-32 px-4 sm:px-6 border-t border-surface-900"
+    >
       <div className="max-w-7xl mx-auto">
         <SpatialSectionHeader
           eyebrow="Architecture & Workflows"
+          id="features-heading"
           title={
             <>
               Cadastral mapping, rates modelling and{" "}
               <span className="text-primary-400">acquisition workflow in one workspace.</span>
             </>
           }
-          subtitle="A deterministic spatial platform purpose-built for property acquisitions, municipal planning, and due diligence across Cape Town and the Western Cape."
+          subtitle="Cadastral and zoning layers for Cape Town and the Western Cape in one workspace, with rate figures computed from this product's FY2025 band table rather than read from a valuation layer. Coverage is partial, and a lookup that comes back short is shown as unresolved."
         >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />
@@ -253,7 +278,7 @@ export const FeatureCards: React.FC = () => {
                 <div>
                   <div className="mb-4 flex items-center justify-between">
                     <div
-                      className={`w-fit rounded-xl p-3 ${feature.iconBg} shadow-inner transition-colors group-hover:${feature.iconBg.replace("/10", "/20")}`}
+                      className={`w-fit rounded-xl p-3 ${feature.iconBg} shadow-inner transition-all group-hover:brightness-125`}
                     >
                       <Icon
                         className={`h-6 w-6 ${feature.iconColor}`}

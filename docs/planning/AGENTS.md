@@ -1,8 +1,10 @@
 <!--
 FILE: docs/planning/AGENTS.md
 PURPOSE: Scoped instructions for the CapeWise 16-document master planning suite and task queue.
-LAST-VERIFIED: 2026-10-09
-CHANGE NOTES: 2026-10-09: Created per Master Task v3.0 directory-scoped instruction architecture.
+LAST-VERIFIED: 2026-10-12
+CHANGE NOTES:
+  - 2026-10-12: Reconciled §1 16-document list with `00-PLANNING-INDEX.md` §4 (`CONFLICT-GOV-01`).
+  - 2026-10-09: Created per Master Task v3.0 directory-scoped instruction architecture.
 -->
 
 # CapeWise Planning Instructions (`docs/planning/AGENTS.md`)
@@ -15,22 +17,22 @@ This file governs the strategic planning suite, task queues, and capability trac
 
 The planning suite coordinates portfolio releases, priorities, and implementation traceability:
 
-- `00-PLANNING-INDEX.md`: Master index and system structure.
-- `01-EXECUTIVE-SUMMARY.md`: Strategic vision and platform milestones.
-- `02-CURRENT-CAPABILITY-MATRIX.md`: Ground-truth assessment of verified capabilities today.
-- `03-SYSTEM-ARCHITECTURE.md`: Architecture overview and roadmap targets.
-- `04-DATA-PIPELINE-STRATEGY.md`: Ingestion, cadastral, and spatial pipeline plans.
-- `05-AI-ML-STRATEGY.md`: Spatial AI agent, hybrid planner, and Gemini integration roadmap.
-- `06-COMMERCIAL-STRATEGY.md`: Monetization, subscription tiers, and entitlement specs.
-- `07-SECURITY-COMPLIANCE.md`: DevSecOps, POPIA privacy, and tenancy roadmap.
-- `08-INFRASTRUCTURE-DEVOPS.md`: Cloud deployment, Azure App Service, and CI/CD targets.
-- `09-OBSERVABILITY-MONITORING.md`: Tracing, health probes, and logging strategy.
-- `10-DEVELOPMENT-METHODOLOGY.md`: SDD engineering processes and test-driven standards.
-- `11-DEPENDENCY-GRAPH.md`: Subsystem dependency map and critical path analysis.
-- `12-QUALITY-GATES.md`: Quality regression gates and merge thresholds.
-- `13-TRACEABILITY-MATRIX.md`: End-to-end traceability (Requirements → Specs → Code → Tests).
-- `14-SPECIFICATION-UPDATE-REGISTER.md`: Audit ledger for specification changes.
-- `15-NEXT-WORK-QUEUE.md`: Prioritized task queue for development waves.
+- [`00-PLANNING-INDEX.md`](00-PLANNING-INDEX.md): Planning System Master Index — entry point, ontology, hierarchy, ID registry, governance workflow.
+- [`01-EVIDENCE-AND-SOURCE-REGISTER.md`](01-EVIDENCE-AND-SOURCE-REGISTER.md): Evidence & Source Register — comprehensive audit of all documents, code forensics, and conflict resolutions.
+- [`02-CURRENT-CAPABILITY-MATRIX.md`](02-CURRENT-CAPABILITY-MATRIX.md): Current Capability Matrix — forensic evaluation of existing CapeWise functionality (`CAP-001`+).
+- [`03-FEATURE-PORTFOLIO.md`](03-FEATURE-PORTFOLIO.md): Master Feature Portfolio — domain-organized capability catalogue (`FEAT-*`) across 12 product domains.
+- [`04-COMMERCIAL-FEATURE-PORTFOLIO.md`](04-COMMERCIAL-FEATURE-PORTFOLIO.md): Commercial Feature Portfolio — monetization mechanisms, buyer personas, willingness-to-pay hypotheses, packaging.
+- [`05-PRODUCT-BACKLOG.md`](05-PRODUCT-BACKLOG.md): Actionable Product Backlog — ranked backlog items (`PBI-001`+), multi-dimensional prioritization scores.
+- [`06-TECHNICAL-ENABLER-BACKLOG.md`](06-TECHNICAL-ENABLER-BACKLOG.md): Technical Enabler Backlog — architecture, security, billing, jobs, test infrastructure (`ENAB-001`+).
+- [`07-RESEARCH-VALIDATION-BACKLOG.md`](07-RESEARCH-VALIDATION-BACKLOG.md): Research & Validation Backlog — legal, statutory, data, and market research questions (`RES-001`+).
+- [`08-DATA-AND-LICENSING-BACKLOG.md`](08-DATA-AND-LICENSING-BACKLOG.md): Data & Licensing Backlog — data provider catalog, commercial usage rights, freshness, fallbacks (`DATA-001`+).
+- [`09-DEPENDENCY-MAP.md`](09-DEPENDENCY-MAP.md): System Dependency Map — critical path diagrams, Mermaid dependency graphs, cross-domain blockers.
+- [`10-DELIVERY-WAVES.md`](10-DELIVERY-WAVES.md): Long-Horizon Delivery Waves — strategic execution sequence across Waves 0 through 7 and commercial decision gates (`CDG-01`..`03`).
+- [`11-RISK-ASSUMPTION-DECISION-REGISTER.md`](11-RISK-ASSUMPTION-DECISION-REGISTER.md): Risk, Assumption & Decision Register — `RISK-xxx`, `ASM-xxx`, `DEC-xxx`, and Open Questions (`OQ-xxx`).
+- [`12-QUALITY-GATES.md`](12-QUALITY-GATES.md): Quality Gates & Delivery Standards — 15 mandatory verification gates, Definition of Ready, Definition of Done.
+- [`13-TRACEABILITY-MATRIX.md`](13-TRACEABILITY-MATRIX.md): End-to-End Traceability Matrix — bidirectional traceability (Goals → Requirements → Features → Backlog → Waves) and commercial-import crosswalk.
+- [`14-SPECIFICATION-UPDATE-REGISTER.md`](14-SPECIFICATION-UPDATE-REGISTER.md): Specification Update Register — formal amendment queue (`SPEC-UPDATE-xxx`) for the core 01–06 specs.
+- [`15-NEXT-WORK-QUEUE.md`](15-NEXT-WORK-QUEUE.md): Next Work Queue — immediate operational triage (`NOW READY`, `NEXT`, `RESEARCH FIRST`, `BLOCKED`, `LATER`, `DEFERRED`).
 
 ---
 

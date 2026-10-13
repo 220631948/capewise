@@ -7,6 +7,17 @@ paths:
   - ".env*"
 ---
 
+## Source of record (adapter — introduces no facts)
+
+Upstream chain this file compresses, in precedence order:
+
+1. `AGENTS.md §6, §17`
+2. `docs/engineering/SECURITY_AND_GIT_GATES.md`
+3. `docs/engineering/domains/tenancy-and-authorization.md`
+
+AGENTS.md §2: adapters may compress, never extend. Any line below that is not traceable to the chain above is a defect — promote the fact upstream, then delete it here. Do not fix drift by editing this file.
+
+
 # Security rules (adapter)
 
 - Roles (`super_admin` > `tenant_admin` > `standard_user`); tenant isolation on `tenantId`. DB invariant: `request.resource.data.role == resource.data.role` unless writer is `super_admin`. On `create`, the privileged-role denylist in `firestore.rules` blocks self-escalation; new role aliases must be added to EVERY denylist location.
