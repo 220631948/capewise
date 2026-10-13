@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/15-NEXT-WORK-QUEUE.md
 PURPOSE: The active operational execution queue categorizing immediate engineering priorities into NOW READY, NEXT, RESEARCH FIRST, BLOCKED, LATER, and DEFERRED, plus program alignment against the PROPOSED 13-week overlay in Document 10.
-LAST-VERIFIED: 2026-10-12
+LAST-VERIFIED: 2026-10-13 (PBI-014 planning/readiness amendment only; historical test claims not rerun)
 AUTHORITY: High (Active Work Dispatch)
 CHANGE NOTES:
+  - 2026-10-13 (QDR-025): linked conditional PBI-014 plan, moved implementation from NOW READY to BLOCKED, retained priority 39/60 and aligned complexity M; stale intake/overlay references to completed work now identified as historical.
   - 2026-10-12 (QUEUE-SYNC-001): reconciled active work queues with `02`, `05`, `06`, and `10`:
     (1) kept `PBI-001` at `#1` in `§1.A NOW READY` scoped specifically to the residual `SEC-008` unauthenticated `POST /api/maps/session` guard (`server.ts:3982`);
     (2) promoted `PBI-018` (`#2`, score `41/60`, `FEAT-ENT-001` / `ENAB-014` / `OBS-001`) and `PBI-019` (`#3`, score `40/60`, `FEAT-ADM-002` / `SEC-002`) into `§1.A NOW READY` backed by `SPEC-UPDATE-013`-compliant TDD plans in `docs/plans/`;
@@ -38,7 +39,9 @@ CHANGE NOTES:
 
 | Queue Pos | Work Item ID | Title | Domain | Priority | Complexity | Owner Plan |
 |---|---|---|---|---|---|---|
-| **#1** | `PBI-014` | **Deals Pipeline Stage Validation & Team Activity (`FEAT-COLL-001`)** | Collaboration | `P2` (39/60) | `S` | Backlog item ready for TDD plan |
+| — | None currently verified by this planning cycle | Reassess through the intake protocol | — | — | — | No automatic substitution of a blocked item. |
+
+**PBI-014 planning exception:** QDR-019 selected the former #1 for documentation remediation despite its missing plan. QDR-025 authorized the 16-document package. The [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) is now authored; it has open Task 0 gates and cannot satisfy this zero-blockers heading. Implementation remains in §1.D below. No new task is automatically selected.
 
 ---
 
@@ -67,12 +70,15 @@ CHANGE NOTES:
 
 | Work Item ID | Title | Target Domain | Hard Blocker | Resolution Path |
 |---|---|---|---|---|
+| `PBI-014` | **Deals Pipeline Stage Validation & Team Activity (`FEAT-COLL-001`)** — planning priority #1, `P2` 39/60, complexity `M`, maturity `PARTIAL` | Collaboration | [ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) Proposed/open decisions; retained IMP-012; commercial quota/availability and RES-013/RES-017/MS-08 disposition; separate execution authority | Complete Task 0 of the [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) using [09's gate table](09-DEPENDENCY-MAP.md). No product execution until explicit unblocking and DoR evidence. |
 | `PBI-016` | **Environmental Flood & Coastal Setback Screener (`FEAT-SPAT-002`)** | Spatial GIS | `DATA-007` (CoCT Flood & Coastal Lines) | Ingest and validate `DATA-007` GeoJSON/PMTiles source layer before implementation. |
 
 ---
 
-### E. `RECENTLY COMPLETED (WAVE 0–2)` — Verified in Current Branch (`feat/jules-automation-pipeline`)
+### E. `RECENTLY COMPLETED (WAVE 0–2)` — Historical verification recorded for `feat/jules-automation-pipeline`
 *Completed PBIs synchronized across `02`, `03`, `05`, `06`, and `15` during `QUEUE-SYNC-001` (2026-10-12).*
+
+The verification counts below are retained dated ledger claims, not tests rerun by this planning task. The current branch may differ; consult Git and actual test evidence before relying on them.
 
 | Work Item ID | Title | Parent Feature | Branch Commit | Verification Evidence |
 |---|---|---|---|---|
@@ -98,7 +104,7 @@ CHANGE NOTES:
 
 When an autonomous implementation agent enters this repository:
 
-1. **Step 1:** Select the top item from the `NOW READY` table (`PBI-001` residual `SEC-008`, followed by `PBI-018` and `PBI-019`).
+1. **Step 1:** Select only a currently eligible item from §1.A `NOW READY`. Its old PBI-001/018/019 sequence is superseded by their §1.E ledger status. If no eligible row exists, stop for selection/unblocking; PBI-014's completed planning package does not authorize coding.
 2. **Step 2:** Open the linked implementation plan in `docs/plans/` (or `06-IMPLEMENTATION-PLAN.md`).
 3. **Step 3:** Confirm all pre-flight quality checks pass:
    - `git status` shows clean branch based on latest upstream.
@@ -117,7 +123,7 @@ When an autonomous implementation agent enters this repository:
 
 [`10-DELIVERY-WAVES.md` §4](10-DELIVERY-WAVES.md) adds a `PROPOSED` 13-week commercial execution overlay (`MS-01`…`MS-13`) and three decision gates (`CDG-01`…`CDG-03`). It does **not** replace this queue and adds no new work items.
 
-| `NOW READY` position | Work item | Sits inside | Gate it must clear |
+| Historical position (not active dispatch) | Work item recorded in §1.E | Sits inside | Gate recorded by overlay |
 |---|---|---|---|
 | #1 | `PBI-001` (residual `SEC-008`) | `MS-01` | `GATE-04`…`GATE-06` |
 | #2 | `PBI-018` (`FEAT-ENT-001` / `OBS-001`) | `WAVE-4` (`MS-02` / `MS-13`) | `GATE-05`, `GATE-06` |
