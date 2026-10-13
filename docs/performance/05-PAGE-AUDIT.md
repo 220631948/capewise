@@ -72,6 +72,9 @@ marketing page, desktop-only mount), PERF-003 (unsized/late-mounted shell conten
 (console `InvalidStateError`).
 **Priority** — **P1** (highest traffic, worst CLS, cheapest payload win).
 
+**Dated note (2026-10-09) — a scare about this row's CLS, retracted the same day.** OPT-055's artifacts seemed to show a further 0.22222 desktop / 0.32787 mobile shift firing at 31–57 s that every read here excludes, which would have made `/` 0.2301 / 0.3383 on a 60 s session — over the 0.10 line. **It was the harness**: `.qa/opt055/variant-probe.mjs` prepends a 300 px div as its CLS positive control and samples the headline value before injecting it, so the two constants are exactly 300/900 × 600/900 = 0.22222 and 300/915 = 0.32787. An independent 65-second instrument with no injected content (`.qa/cls-attrib.mjs`) reports `/` at **0.0080 desktop / 0.0104 mobile**, one early event each and nothing late. **This row and the 0.0077 / 0.0104 residual stand unchanged.** Full record: `06` §PERF-031 (retracted), `09` §OPT-061 (closed rejected).
+attribution.
+
 ---
 
 # PAGE-002 — `/sign-in`

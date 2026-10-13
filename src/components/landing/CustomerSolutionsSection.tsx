@@ -41,10 +41,34 @@
  *     and a query-latency figure). No benchmark, dataset or test in this repo
  *     produces any of them; each is replaced by a qualitative statement only.
  *   - 2026-10-09: evidence copy restated as per-export SHA-256 content
- *     fingerprints (integrity of the exact bytes, nothing more). Absolute
+ *     fingerprints. Absolute
  *     provenance, "immutable" and encryption-seal framing removed — server-side
  *     audit logging is VERIFIED-ABSENT and dossier hashing PARTIAL per
  *     docs/audits/IMPLEMENTATION_VERIFICATION_MATRIX.md:36,44.
+ *   - 2026-10-10: corrected the scope of that claim. It said "integrity of the exact
+ *     bytes", which the code does not do: `ReportPreflightService.ts:256,292` hash
+ *     `JSON.stringify(payloadToHash)` (the report record) and `dossierPdfService.ts`
+ *     contains no hashing call at all, so the delivered PDF's bytes are never
+ *     fingerprinted. Copy now names the data as the fingerprint's object and drops the
+ *     "the file was not altered after export" promise that claim was built on.
+ *   - 2026-10-11: the persona panel's decorative strings still described computations
+ *     this section does not perform, after the pass above had already removed that
+ *     vocabulary from the body copy. The valuers pill named an internal rate-model
+ *     function while this file imports nothing from `SpatialComputationService`, and the
+ *     "Spatial Compute Pipeline" chips listed a registry join that no code in `src/`
+ *     performs — the steps now name the three operations the card's own copy claims
+ *     (cadastre lookup, band model, demo clustering). The planners headline dropped its
+ *     precision claim, which the body directly below it contradicts (partial Lo19/Lo27
+ *     coverage, verify a control point). The section title no longer claims the whole
+ *     property lifecycle: PERSONAS has four entries, so it says four roles. The static
+ *     "Export integrity" row became "Fingerprint covers: Report / dossier data", matching
+ *     `ReportPreflightService.ts:256,292` (hashes `JSON.stringify(payloadToHash)`) and
+ *     `server.ts:6551` (hashes `canonicalJson`) — neither hashes a delivered file's bytes.
+ *   - 2026-10-11 (batch 14): the mini-map footer claimed a "500m buffer computed in-browser"
+ *     over a fixed `r=95` circle. The buffer *is* computed (`LandingMiniMap.tsx:113-127`) and
+ *     is *never drawn* here — it only leaves through `onMetrics`, which this mount does not
+ *     pass — and four different `center` props render one identical picture. Footer now reads
+ *     "Illustrative schematic · … · no live data".
  *   - 2026-10-09: zoning-rights copy downgraded from instant full-scheme
  *     calculation to screening language. PlanningScreeningService covers six
  *     scheme codes and falls back to SR1 defaults (same file:126-129), recorded
@@ -76,6 +100,9 @@
  *   - Never re-add invented performance or accuracy figures, completeness
  *     rates, or encryption-seal / absolute-provenance / determination framing
  *     (AGENTS.md §10, §14)
+ *   - enginePill / spatialPipeline / headline strings describe what the PRODUCT does,
+ *     not what this render does: never name an internal function, and never list a step
+ *     no code performs (there is no parcel-to-registry join anywhere in `src/`)
  *   - Do not imply City of Cape Town, Surveyor-General or Google endorsement;
  *     automated results are advisory (docs/GIS_DATA_GOVERNANCE.md:97-98)
  *   - CTAs must be guest-reachable (/app/map, /sources) or labelled sign-in
@@ -165,12 +192,12 @@ const PERSONAS: PersonaSolution[] = [
     icon: Calculator,
     headline: "Sliding-tier municipal property rates modelled from the FY2025 band table",
     description:
-      "Run a parcel's monthly rates through the City's FY2025 sliding bands, then line it up against comparable sales and deed history. The arithmetic runs through coctFY2025(); the comparable-sales and deed inputs are demo data until a licensed feed is connected.",
+      "Run a parcel's monthly rates through this product's own FY2025 band model, then line it up against comparable sales and deed history. Those bands are a table in the code, not an enacted tariff list — confirm current rates with the City. Comparable-sales and deed inputs are demo data until a licensed feed is connected.",
     capabilities: [
       "Sliding-tier rate model with the residential exemption",
-      "Algolia cadastre search & sub-area price indicators",
+      "Cadastre search by erf or address, badged by source",
       "Comparable clustering with distance weighting (demo data)",
-      "Exportable Excel & CSV workbooks",
+      "CSV and GeoJSON exports that open cleanly in Excel",
     ],
     statMetric: "Modelled, not determined",
     statLabel: "Confirm current tariffs with the City",
@@ -180,8 +207,8 @@ const PERSONAS: PersonaSolution[] = [
     center: [18.4112, -33.931],
     erfNumber: "Erf 4410",
     zoningCode: "MU2",
-    spatialPipeline: ["Parcel Registry Join", "FY2025 Rate Table", "Comparable Cluster"],
-    enginePill: "coctFY2025() rate model",
+    spatialPipeline: ["Cadastre lookup (erf/address)", "FY2025 band model", "Comparable cluster (demo)"],
+    enginePill: "FY2025 band model · advisory",
     accentClass: "border-emerald-500/40 bg-emerald-500/5",
     iconBg: "bg-emerald-500/10",
     iconColor: "text-emerald-400",
@@ -193,15 +220,15 @@ const PERSONAS: PersonaSolution[] = [
     icon: Scale,
     headline: "Traceable evidence records and reviewable due diligence packages",
     description:
-      "Trace each finding back to the source it came from, and see plainly where there is none. Every exported report carries a SHA-256 fingerprint of its own bytes: enough to prove the file was not altered after export, not enough to certify its contents or to imply any endorsement by the City or the Surveyor-General.",
+      "Trace each finding back to the source it came from, and see plainly where there is none. Each export is recorded with a SHA-256 fingerprint of the report data it was built from — enough to show that two reports drawn from the same record agree, not enough to certify the delivered file's bytes, its contents, or any endorsement by the City or the Surveyor-General.",
     capabilities: [
       "Report preflight checks before you export",
       "SHA-256 content fingerprints on exported reports",
       "Deed history where a licensed source is connected",
-      "Erf diagram references cross-checked against loaded cadastral data",
+      "General plan diagram layer for reference — no automated diagram-to-cadastre comparison",
     ],
     statMetric: "Per-export hash",
-    statLabel: "Same bytes, same fingerprint",
+    statLabel: "Same data, same fingerprint",
     statAccent: "cyan",
     ctaText: "Evidence Workbench (sign in)",
     ctaLink: "/app/dashboard",
@@ -223,7 +250,7 @@ const PERSONAS: PersonaSolution[] = [
     role: "Town Planners & GIS",
     badge: "EPSG:4326",
     icon: Compass,
-    headline: "High-precision spatial analysis over open geodata services",
+    headline: "Bring-your-own-layer spatial analysis over open geodata",
     description:
       "Bring your own layers: GeoJSON imports, proxied ArcGIS REST services and CoCT open-data feeds, rendered in WGS84. We also read the local Hartebeesthoek94 (Lo19/Lo27) frame — coverage is partial, so verify a known control point before relying on a transform.",
     capabilities: [
@@ -268,8 +295,8 @@ export const CustomerSolutionsSection: React.FC = () => {
           id="solutions-heading"
           title={
             <>
-              Built for the entire{" "}
-              <span className="text-primary-400">property lifecycle.</span>
+              Built for four roles across the{" "}
+              <span className="text-primary-400">property decision chain.</span>
             </>
           }
           subtitle="Whether you are scoping land development, modelling municipal rates, or assembling due diligence packages."
@@ -392,7 +419,7 @@ export const CustomerSolutionsSection: React.FC = () => {
                 </React.Suspense>
                 <div className="flex items-center justify-between px-3 py-2 font-mono text-[10px] text-surface-400">
                   <span>
-                    Sample parcel · {current.erfNumber} · {current.zoningCode} · 500m buffer computed in-browser
+                    Illustrative schematic · {current.erfNumber} · {current.zoningCode} · no live data
                   </span>
                   <Link
                     to="/app/map"
@@ -439,10 +466,10 @@ export const CustomerSolutionsSection: React.FC = () => {
                     </div>
                   ))}
                   <div className="flex items-center justify-between">
-                    <span>Export integrity:</span>
+                    <span>Fingerprint covers:</span>
                     <span className="flex items-center gap-1 font-mono font-semibold text-state-success">
                       <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                      SHA-256 fingerprint
+                      Report / dossier data
                     </span>
                   </div>
                 </div>

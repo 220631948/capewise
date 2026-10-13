@@ -11,6 +11,16 @@ paths:
   - ".env.example"
 ---
 
+## Source of record (adapter — introduces no facts)
+
+Upstream chain this file compresses, in precedence order:
+
+1. `AGENTS.md §12`
+2. `docs/engineering/domains/cloud-and-deployment.md`
+
+AGENTS.md §2: adapters may compress, never extend. Any line below that is not traceable to the chain above is a defect — promote the fact upstream, then delete it here. Do not fix drift by editing this file.
+
+
 # Cloud & Deployment (adapter)
 
 - Firebase serves the static SPA only; Express API runs on Azure App Service (`GET /api/health` = 200); no Firebase backend in prod, none planned (no Blaze upgrade).

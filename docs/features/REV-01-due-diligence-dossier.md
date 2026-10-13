@@ -7,10 +7,13 @@ CHANGE NOTES: 2026-10-09: reconciled supplied v0.2 with the preserved working tr
 
 # REV-01: Evidence-Sealed Property Due-Diligence Dossier
 
-- **Maturity:** PARTIAL reporting/provenance foundation, proposed paid workflow.
+- **Maturity:** PARTIAL (Supplied v0.2 brief); canonical Level A engineering spec is active.
 - **Priority:** P1, blocked by P0 statutory/GIS/report assurance and commerce gates.
-- **Owner / estimate:** TBD after code and data-rights inspection.
-- **Related:** [Reporting provenance](../REPORTING_AND_PROVENANCE.md), [App flows](../APP_FLOWS.md), [GIS governance](../GIS_DATA_GOVERNANCE.md), [Commercial](../COMMERCIAL_MODEL.md), [ADR-003](../decisions/ADR-003-report-artifacts.md).
+- **Authoritative Specifications:**
+  - Canonical Level A Spec: [`docs/features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md`](reports-evidence/FEAT-REP-001-due-diligence-dossier.md)
+  - Cryptographic Report Sealing: [`docs/features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md`](reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md)
+  - TDD Execution Plan: [`docs/plans/2026-10-07-feat-rep-001-due-diligence-dossier.md`](../plans/2026-10-07-feat-rep-001-due-diligence-dossier.md)
+- **Related Governance:** [Reporting provenance](../REPORTING_AND_PROVENANCE.md), [App flows](../APP_FLOWS.md), [GIS governance](../GIS_DATA_GOVERNANCE.md), [Commercial](../COMMERCIAL_MODEL.md), [ADR-003](../decisions/ADR-003-report-artifacts.md).
 
 ## User problem
 

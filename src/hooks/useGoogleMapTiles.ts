@@ -43,6 +43,7 @@
  * ============================================================
  */
 import { useState, useEffect } from 'react';
+import { auth } from '@/lib/firebase';
 
 export type GoogleMapType = 'satellite' | 'roadmap' | 'terrain' | 'hybrid';
 
@@ -73,10 +74,17 @@ export function useGoogleMapTiles(mapType: GoogleMapType = 'satellite') {
         return; // Recently failed; rely on basemap fallback until TTL expires
       }
       try {
+        const token = await auth.currentUser?.getIdToken().catch(() => null);
+        if (!token) {
+          return; // Unauthenticated guest gracefully falls back to standard vector basemap
+        }
         const apiMapType = mapType;
         const res = await fetch('/api/maps/session', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
             body: JSON.stringify({ mapType: apiMapType }),
             signal: controller.signal
         });

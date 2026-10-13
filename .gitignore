@@ -83,6 +83,7 @@ test-results/
 !ARCHITECTURE.md
 !DESIGN.md
 !CONTRIBUTING.md
+!PROJECT_STRUCTURE.md
 !docs/**/*.md
 !HANDOVER.md
 # Tracked product docs must stay committable even though *.md is ignored above

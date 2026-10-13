@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CapeWise GIS — Urban Property Intelligence & Municipal GIS Platform</title>
-    <meta name="description" content="CapeWise Urban Property Intelligence & Enterprise WebGIS platform for the City of Cape Town statutory valuation, zoning DMS 2015, and spatial buffer analysis." />
+    <title>CapeWise GIS — Urban Property Intelligence</title>
+    <meta name="description" content="CapeWise maps Cape Town cadastral, zoning and infrastructure layers, computes geodesic buffers and models municipal rates — advisory spatial intelligence for property due diligence." />
     <meta name="author" content="CapeWise Geospatial Technologies" />
     <meta name="keywords" content="Cape Town GIS, Western Cape property valuation, cadastral parcels, DMS 2015, municipal rates, spatial analytics" />
     <meta name="theme-color" content="#0e98d9" />
@@ -16,14 +16,14 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://capewise.co.za/" />
     <meta property="og:title" content="CapeWise GIS — Urban Property Intelligence" />
-    <meta property="og:description" content="Enterprise WebGIS and statutory municipal property valuation intelligence for Cape Town and the Western Cape." />
+    <meta property="og:description" content="Advisory WebGIS for Cape Town property due diligence: cadastral and zoning layers, geodesic buffers and a municipal rates model." />
     <meta property="og:image" content="https://capewise.co.za/capewise-banner.png" />
 
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://capewise.co.za/" />
     <meta name="twitter:title" content="CapeWise GIS — Urban Property Intelligence" />
-    <meta name="twitter:description" content="Enterprise WebGIS and statutory municipal property valuation intelligence for Cape Town and the Western Cape." />
+    <meta name="twitter:description" content="Advisory WebGIS for Cape Town property due diligence: cadastral and zoning layers, geodesic buffers and a municipal rates model." />
     <meta name="twitter:image" content="https://capewise.co.za/capewise-banner.png" />
 
     <!-- Preconnect & Fonts (non-blocking async load; falls back to system fonts when offline) -->
@@ -34,8 +34,11 @@
          the ones actually contacted during /app/map boot: Esri raster basemaps, CoCT ArcGIS
          FeatureServers, and the MapLibre sprite/glyph host used by the map style
          (src/pages/app/MapPage.tsx:3504,3545). apis.google.com is loaded by
-         src/components/workspace/PropertyWorkspacePanel.tsx. -->
+         src/components/workspace/PropertyWorkspacePanel.tsx. server.arcgisonline.com is contacted
+         by the landing hero only (156 requests on / desktop, 0 on mobile — the map does not mount
+         there), and was missing from this list until 2026-10-09. -->
     <link rel="preconnect" href="https://services.arcgisonline.com" crossorigin />
+    <link rel="preconnect" href="https://server.arcgisonline.com" crossorigin />
     <link rel="preconnect" href="https://services6.arcgis.com" crossorigin />
     <link rel="preconnect" href="https://demotiles.maplibre.org" crossorigin />
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
@@ -77,8 +80,20 @@
         Input: static markup. Output: browser-parsed document for React.
 
       CHANGE NOTES:
+        - 2026-10-11: <title> was shortened to match the og:title / twitter:title
+          already on this page. The dropped suffix implied municipal authority the
+          product does not have; the 2026-10-09 meta pass rewrote the descriptions
+          but missed this one string, leaving the tab title contradicting the page's
+          own share cards. src/pages/Landing.tsx useRouteMeta was changed in the
+          same edit — the two must stay identical. (Note kept free of the removed
+          wording: Vite ships HTML comments verbatim, so quoting it would put the
+          claim back into the served document.)
         - 2026-09-05 perf: preconnect/dns-prefetch for tile + glyph
           origins used by the landing GIS sandbox (hints only, no preload).
+        - 2026-10-09 (OPT-054/PERF-024): added the missing
+          server.arcgisonline.com preconnect — that host fans out 156 tile
+          requests on / desktop (measured from the archived Lighthouse
+          report), while the list only covered services.arcgisonline.com.
         - 2026-09-07: Added synchronous anti-flash theme detection script
           in head for seamless dark-mode startup before React hydration.
 

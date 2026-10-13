@@ -403,12 +403,15 @@ body {
 /* Landing film-grain overlay (2026-09-05 perf): same-origin inline SVG noise.
    Replaces the former transparenttextures.com remote image so the landing
    first paint opens zero third-party image connections. Visual intent kept:
-   4% opacity overlay blend over the dark editorial background. */
+   4% opacity overlay blend over the dark editorial background.
+   z-index 4 (was 50, fixed 2026-10-10): 50 tied the sticky public header's `z-50`
+   and this element comes later in DOM order, so the grain blended over the header.
+   Landing content tops out at z-[3], so 4 still textures the whole page. */
 .landing-noise {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 50;
+  z-index: 4;
   opacity: 0.04;
   mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");

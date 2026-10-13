@@ -1,8 +1,10 @@
 <!--
 FILE: docs/planning/03-FEATURE-PORTFOLIO.md
 PURPOSE: Master product capability catalogue mapping all existing, partial, planned, and proposed CapeWise features across 12 product domains.
-LAST-VERIFIED: 2026-10-07
+LAST-VERIFIED: 2026-10-12
 AUTHORITY: High (Product Capability Taxonomy)
+CHANGE NOTES:
+  - 2026-10-12: Added `FEAT-ADM-002` (`Multi-Seat Tenant Organization Invitations`) under §13 Domain 12 (resolving `CONFLICT-010` item 7 in `13-TRACEABILITY-MATRIX.md:232`); synchronized statuses of Wave 1–2 features (`FEAT-COMM-001`, `FEAT-COMM-003`, `FEAT-VAL-001`, `FEAT-VAL-002`, `FEAT-PLAN-001`, `FEAT-SPAT-001`, `FEAT-REP-001`, `FEAT-REP-002`, `FEAT-DEV-001`) and `FEAT-ENT-001` audit path (`/tenants/{tenantId}/auditLogs`).
 -->
 
 # Document 03 — Master Feature Portfolio
@@ -17,19 +19,19 @@ AUTHORITY: High (Product Capability Taxonomy)
 
 | Domain Code | Product Domain | Total Features | CURRENT | PARTIAL | PLANNED | PROPOSED | RESEARCH | BLOCKED |
 |---|---|---|---|---|---|---|---|---|
-| `COMM` | Commercial & Monetization | 5 | 0 | 0 | 3 | 2 | 0 | 0 |
+| `COMM` | Commercial & Monetization | 5 | 2 | 0 | 2 | 1 | 0 | 0 |
 | `PROP` | Property Intelligence & Identity | 6 | 2 | 1 | 1 | 1 | 1 | 0 |
-| `VAL` | Valuation & Rates Intelligence | 5 | 2 | 2 | 1 | 0 | 0 | 0 |
-| `PLAN` | Town Planning & Zoning (DMS 2015) | 6 | 2 | 2 | 2 | 0 | 0 | 0 |
-| `SPAT` | Spatial Analysis & GIS Geoprocessing | 5 | 2 | 1 | 1 | 1 | 0 | 0 |
-| `REP` | Reports & Evidence Dossiers | 5 | 2 | 1 | 2 | 0 | 0 | 0 |
+| `VAL` | Valuation & Rates Intelligence | 5 | 4 | 0 | 1 | 0 | 0 | 0 |
+| `PLAN` | Town Planning & Zoning (DMS 2015) | 6 | 3 | 1 | 2 | 0 | 0 | 0 |
+| `SPAT` | Spatial Analysis & GIS Geoprocessing | 5 | 3 | 0 | 1 | 1 | 0 | 0 |
+| `REP` | Reports & Evidence Dossiers | 5 | 4 | 0 | 1 | 0 | 0 | 0 |
 | `COLL` | Collaboration & Portfolio CRM | 5 | 2 | 1 | 1 | 1 | 0 | 0 |
-| `DEV` | Developer Platform & MCP | 4 | 1 | 1 | 1 | 1 | 0 | 0 |
+| `DEV` | Developer Platform & MCP | 4 | 2 | 0 | 1 | 1 | 0 | 0 |
 | `ENT` | Enterprise & Governance | 4 | 0 | 1 | 2 | 1 | 0 | 0 |
 | `AI` | AI Agent & Spatial Intelligence | 4 | 1 | 1 | 1 | 1 | 0 | 0 |
 | `DATA` | Data Platform & Cadastre Ingestion | 5 | 2 | 1 | 1 | 0 | 1 | 0 |
 | `ADM` | Administration & Platform Security | 4 | 1 | 2 | 1 | 0 | 0 | 0 |
-| **TOTAL** | **All 12 Product Domains** | **58** | **17** | **14** | **17** | **8** | **2** | **0** |
+| **TOTAL** | **All 12 Product Domains** | **58** | **26** | **8** | **15** | **7** | **2** | **0** |
 
 ---
 
@@ -39,13 +41,13 @@ AUTHORITY: High (Product Capability Taxonomy)
 - **Domain:** Commercial & Monetization (`COMM`)
 - **Customer Problem:** CapeWise offers high-value property intelligence for free without usage caps or monetization, creating zero revenue and high server hosting liabilities.
 - **Target User:** Commercial Property Developers, Estate Agents, Town Planners, Investors.
-- **Business Outcome:** Unlocks paid ARR via Stripe / PayFast subscription billing (Free, Professional @ R850/mo, Team @ R2,450/mo, Enterprise).
-- **Status:** `PLANNED` (Target Wave 1)
+- **Business Outcome:** Unlocks paid ARR via provider-agnostic subscription billing (`RES-005` merchant choice open per `CONFLICT-011`).
+- **Status:** `CURRENT` (Provider-agnostic checkout store & `requireEntitlement` middleware implemented in `021e03c` / `e1d02a6`, 22/22 contract tests; live PSP merchant selection gated on `RES-005`)
 - **Sources:** `SRC-025`, `SRC-026`, `SRC-027`
 - **Traceability:** `PRD-FR-035` · `FLOW-003` · Unlocks all commercial features · Relates to `CAP-021`, `CAP-022`
-- **Commercial Value:** Critical (Direct monetization engine; unlocks R50k–R250k MRR).
+- **Commercial Value:** Critical (Direct monetization engine; unlocks R50k–R250k MRR `HYPOTHESIS`).
 - **Strategic Value:** Foundational (Enables product sustainability).
-- **Implementation Summary:** Integrate Stripe / PayFast checkout, webhook receiver in Express, Firestore subscription collection, and server-side entitlement middleware (`requireEntitlement`).
+- **Implementation Summary:** Provider-agnostic `PaymentGateway`, Firestore `/subscriptions` & `/transactions` store, and server-side `requireEntitlement` middleware active in `server.ts`.
 
 ### `FEAT-COMM-002`: Pay-Per-Export Transactional Checkout
 - **Domain:** Commercial & Monetization (`COMM`)
@@ -63,13 +65,13 @@ AUTHORITY: High (Product Capability Taxonomy)
 - **Domain:** Commercial & Monetization (`COMM`)
 - **Customer Problem:** Real estate agencies and planning consultancies present due diligence dossiers to clients but cannot display their corporate branding, logos, or disclaimers.
 - **Target User:** Real Estate Agencies (Pam Golding, Rawson), Town Planning Consultancies.
-- **Business Outcome:** Strong upgrade incentive for Professional to Team/Enterprise tier (R2,450/mo+).
-- **Status:** `PROPOSED` (Target Wave 4)
+- **Business Outcome:** Strong upgrade incentive for Professional to Team/Enterprise tier (R2,450/mo+ `HYPOTHESIS`).
+- **Status:** `CURRENT` (Implemented on `683f431` / `PBI-017`, 3/3 contract tests passed)
 - **Sources:** `SRC-026`
 - **Traceability:** `PRD-FR-037` · `FLOW-010` · Relates to `CAP-010`
 - **Commercial Value:** Medium (Drives tier expansion and enterprise lock-in).
 - **Strategic Value:** High (Viral brand distribution through shared PDF dossiers).
-- **Implementation Summary:** Tenant-level logo and disclaimer asset storage in Azure Blob; dynamically injected into PDF header/footer.
+- **Implementation Summary:** Tenant-level corporate branding (`agencyName`, `primaryColorHex`, `logoUrl`, `customDisclaimer`) injected into PDF header/footer (`dossierPdfService.ts`).
 
 ---
 
@@ -119,25 +121,25 @@ AUTHORITY: High (Product Capability Taxonomy)
 - **Domain:** Valuation & Rates Intelligence (`VAL`)
 - **Customer Problem:** City of Cape Town General Valuation Roll (GV2025) increases rates liabilities; property owners have 45–60 days to submit Section 49 objections with comparable sales evidence.
 - **Target User:** Homeowners, Commercial Landlords, Property Managers.
-- **Business Outcome:** Generates high-velocity seasonal revenue spikes (R350–R750 per objection pack) during active municipal objection windows.
-- **Status:** `PLANNED` (Target Wave 2)
+- **Business Outcome:** Generates high-velocity seasonal revenue spikes (R350–R750 per objection pack `HYPOTHESIS`) during active municipal objection windows.
+- **Status:** `CURRENT` (Implemented on `beac6c9` / `PBI-010`, 3/3 contract tests passed)
 - **Sources:** `SRC-002`, `SRC-025`, `SRC-027` (REV-01)
 - **Traceability:** `PRD-FR-012` · `FLOW-007` · Relates to `CAP-004`, `CAP-008`
 - **Commercial Value:** High Seasonal (High conversion velocity during municipal review cycles).
 - **Strategic Value:** High (Mass market viral customer acquisition).
-- **Implementation Summary:** Prefill CoCT Section 49 objection form with statutory rates differential, comparable transfers, and export to PDF.
+- **Implementation Summary:** Prefills CoCT Section 49 objection packet with canonical `coctFY2025()` rates differential, comparable transfers, and PDF export.
 
 ### `FEAT-VAL-002`: Automated Valuation Model (AVM) & Spatial Comparables Finder
 - **Domain:** Valuation & Rates Intelligence (`VAL`)
 - **Customer Problem:** Property owners and buyers lack objective, algorithmic property valuation estimates backed by recent spatial comparables.
 - **Target User:** Real Estate Investors, Mortgage Brokers, Buyers.
 - **Business Outcome:** Daily retention anchor for Professional tier subscribers.
-- **Status:** `PARTIAL` (Target Wave 2)
+- **Status:** `CURRENT` (Spatial comparable matching algorithm implemented on `c7a3345` / `PBI-011`, 1/1 contract test passed; licensed live Deeds feed remains `DATA-004`)
 - **Sources:** `SRC-023`, `SRC-025`
 - **Traceability:** `PRD-FR-014` · `FLOW-008` · Relates to `CAP-008`
 - **Commercial Value:** High (Core feature of Pro subscription).
 - **Strategic Value:** High (Competitive differentiator against manual spreadsheets).
-- **Implementation Summary:** Expand `ComparableSalesFinder.tsx` with time-adjusted regression and confidence scoring.
+- **Implementation Summary:** Spatial comparable sales matching algorithm and similarity scoring wired in `ComparableSalesFinder.tsx` and valuation services.
 
 ### `FEAT-VAL-003`: Statutory Rates Matrix Calculator (`coctFY2025`)
 - **Domain:** Valuation & Rates Intelligence (`VAL`)
@@ -159,13 +161,13 @@ AUTHORITY: High (Product Capability Taxonomy)
 - **Domain:** Town Planning & Zoning (`PLAN`)
 - **Customer Problem:** Architects, developers, and town planners spend days calculating permissible bulk, floor factor, setback envelopes, and height restrictions under DMS 2015.
 - **Target User:** Property Developers, Architects, Town Planning Consultancies.
-- **Business Outcome:** Strongest visual differentiator; primary conversion driver for Developer tier (R2,450/mo).
-- **Status:** `PARTIAL` (Target Wave 2)
+- **Business Outcome:** Strongest visual differentiator; primary conversion driver for Developer tier (R2,450/mo `HYPOTHESIS`).
+- **Status:** `CURRENT` (3D envelope & massing UI polish implemented on `a1e4736` / `PBI-008`, 2/2 contract tests passed; steep-slope adaptation held at `RES-006`)
 - **Sources:** `SRC-001`, `SRC-023`, `SRC-025`, `SRC-027` (REV-02)
 - **Traceability:** `PRD-FR-018` · `FLOW-019` · Relates to `CAP-005`, `CAP-006`
 - **Commercial Value:** Very High (Saves developers R10,000+ per preliminary site appraisal).
 - **Strategic Value:** Dominant Moat (No competitor in South Africa offers browser-based DMS 2015 3D massing).
-- **Implementation Summary:** Core engine active in `ZoningEnvelopeMassingService.ts` (1,272 lines); complete MapLibre 3D layer integration and export.
+- **Implementation Summary:** Core engine active in `ZoningEnvelopeMassingService.ts` (1,272 lines) and `MassingSimulator.tsx`.
 
 ### `FEAT-PLAN-002`: Heritage Protection Overlay Zone (HPOZ) & Section 34 Screener
 - **Domain:** Town Planning & Zoning (`PLAN`)
@@ -187,13 +189,13 @@ AUTHORITY: High (Product Capability Taxonomy)
 - **Domain:** Spatial Analysis & GIS (`SPAT`)
 - **Customer Problem:** Urban infill developers evaluating contiguous land parcels must manually sum erfs, re-calculate combined zoning bulk, and estimate consolidated land cost.
 - **Target User:** Commercial Property Developers, Land Acquisition Managers.
-- **Business Outcome:** Unlocks high-ticket Developer and Enterprise subscriptions (R2,450/mo to R12,000/mo).
-- **Status:** `PARTIAL` (Target Wave 2)
+- **Business Outcome:** Unlocks high-ticket Developer and Enterprise subscriptions (R2,450/mo to R12,000/mo `HYPOTHESIS`).
+- **Status:** `CURRENT` (Implemented on `85858a1` / `PBI-009`, 2/2 contract tests passed)
 - **Sources:** `SRC-023`, `SRC-025`, `SRC-027` (REV-04)
 - **Traceability:** `PRD-FR-022` · `FLOW-006` · Relates to `CAP-007`
 - **Commercial Value:** Very High (Targeted at professional land acquisition teams).
 - **Strategic Value:** High (Drives sticky, collaborative project workflows).
-- **Implementation Summary:** Service implemented in `siteAssemblyService.ts` (374 lines); integrate Turf union UI with consolidated feasibility card.
+- **Implementation Summary:** Service implemented in `siteAssemblyService.ts` and `SiteAssemblyStudio.tsx` with Turf union and consolidated feasibility calculation.
 
 ### `FEAT-SPAT-002`: Environmental Hazard & Climate Screener (Floods & Coastal Setbacks)
 - **Domain:** Spatial Analysis & GIS (`SPAT`)
@@ -215,25 +217,25 @@ AUTHORITY: High (Product Capability Taxonomy)
 - **Domain:** Reports & Evidence Dossiers (`REP`)
 - **Customer Problem:** Property buyers and conveyancers compile due diligence from 5 different uncoordinated sources (deeds, municipal rates, zoning certificates, environmental maps), taking hours of manual copy-pasting.
 - **Target User:** Property Buyers, Commercial Brokers, Conveyancing Attorneys.
-- **Business Outcome:** **Primary year-round commercial revenue driver** (sold as single exports @ R350–R450 or included in Pro subscriptions).
-- **Status:** `PARTIAL` (Target Wave 2)
+- **Business Outcome:** **Primary year-round commercial revenue driver** (sold as single exports or included in Pro subscriptions).
+- **Status:** `CURRENT` (Implemented on `661db4a` / `PBI-007`, integrated with `requireEntitlement` & `ReportSealStore`)
 - **Sources:** `SRC-025`, `SRC-026`
 - **Traceability:** `PRD-FR-025` · `FLOW-010` · Relates to `CAP-010`, `CAP-023`
 - **Commercial Value:** Critical (The core recurring product of CapeWise).
 - **Strategic Value:** Critical (The definitive standard for Cape Town property dossiers).
-- **Implementation Summary:** Modernize `dossierPdfService.ts` to include SHA-256 cryptographic hash seal, verification QR code, statutory disclaimer, and full municipal data summary.
+- **Implementation Summary:** `dossierPdfService.ts` compiles SHA-256 cryptographic hash seal, verification URL, statutory disclaimer, and full municipal data summary.
 
 ### `FEAT-REP-002`: Cryptographic Report Verification Service
 - **Domain:** Reports & Evidence Dossiers (`REP`)
 - **Customer Problem:** PDF reports can be tampered with or edited to misrepresent property zoning or rates in bank loan or municipal submissions.
 - **Target User:** Banks, Conveyancers, Municipal Officials.
 - **Business Outcome:** Establishes institutional trust; creates viral inbound acquisition loops as third parties verify reports.
-- **Status:** `PLANNED` (Target Wave 2)
+- **Status:** `CURRENT` (Implemented on `3d0bd5b` / `PBI-006`, 10/10 contract tests passed)
 - **Sources:** `SRC-025`, `SRC-026`
 - **Traceability:** `PRD-NFR-008` · `FLOW-010` · Relates to `CAP-023`
 - **Commercial Value:** High (Institutional trust anchor).
-- **Strategic Value:** Very High (Public verification URL `/verify/:sealId` serves as marketing funnel).
-- **Implementation Summary:** Compute SHA-256 digest of PDF data payload; store in Firestore `/report_seals`; serve read-only verification page.
+- **Strategic Value:** Very High (Public verification URL `/api/reports/verify/:sealId` serves as verification anchor).
+- **Implementation Summary:** Computes SHA-256 digest of PDF data payload, stores in Firestore `/report_seals` via `ReportSealStore`, and serves public verification endpoint.
 
 ---
 
@@ -243,8 +245,8 @@ AUTHORITY: High (Product Capability Taxonomy)
 - **Domain:** Collaboration & Portfolio Management (`COLL`)
 - **Customer Problem:** Property acquisition teams track potential purchases in chaotic spreadsheets without spatial context or shared underwriting assumptions.
 - **Target User:** Land Acquisition Teams, Commercial Broking Houses.
-- **Business Outcome:** Drives multi-seat Team subscriptions (R2,450/mo to R5,000/mo).
-- **Status:** `CURRENT` / `PARTIAL` (Target Wave 3)
+- **Business Outcome:** Drives multi-seat Team subscriptions (R2,450/mo to R5,000/mo `HYPOTHESIS`).
+- **Status:** `PARTIAL` (Target Wave 3 — `PBI-014`)
 - **Sources:** `SRC-023`, `SRC-026`
 - **Traceability:** `PRD-FR-028` · `FLOW-008` · Relates to `CAP-009`
 - **Commercial Value:** High (SaaS retention engine).
@@ -259,13 +261,13 @@ AUTHORITY: High (Product Capability Taxonomy)
 - **Domain:** Developer Platform & APIs (`DEV`)
 - **Customer Problem:** Developers and enterprise AI agents (Claude, Cursor, ChatGPT) cannot query Cape Town parcel cadastre, zoning, and valuation programmatically.
 - **Target User:** AI Developers, PropTech Startups, Enterprise Data Teams.
-- **Business Outcome:** Unlocks API and developer subscription plans (R1,500/mo+).
-- **Status:** `PARTIAL` (Target Wave 3)
+- **Business Outcome:** Unlocks API and developer subscription plans (R1,500/mo+ `HYPOTHESIS`).
+- **Status:** `CURRENT` (API key auth & 60 req/min rate limiter implemented on `7d2a0d1` / `PBI-012`, 88/88 contract tests passed)
 - **Sources:** `SRC-023`, `SRC-027` (REV-06)
 - **Traceability:** `PRD-FR-032` · `FLOW-014` · Relates to `CAP-014`
 - **Commercial Value:** Medium (Developer tier ARR).
 - **Strategic Value:** Dominant (Positions CapeWise as the spatial API standard for AI agents in Africa).
-- **Implementation Summary:** Native MCP server built in `capewiseMcpServer.ts` (583 lines); add API key authentication and rate limiting.
+- **Implementation Summary:** Native MCP server built in `capewiseMcpServer.ts` (583 lines) with API key authentication and rate limiting.
 
 ---
 
@@ -274,14 +276,14 @@ AUTHORITY: High (Product Capability Taxonomy)
 ### `FEAT-ENT-001`: Immutable Audit Logging & Tenancy Governance
 - **Domain:** Enterprise & Governance (`ENT`)
 - **Customer Problem:** Enterprise clients and government entities cannot procure software that lacks audit trails for property inquiries, report exports, and user impersonation.
-- **Target User:** Enterprise Compliance Officers, Municipal Auditors.
-- **Business Outcome:** Mandatory prerequisite for Enterprise annual contracts (R50,000+ ARR).
-- **Status:** `PARTIAL` (Target Wave 4)
+- **Target User:** Enterprise Compliance Officers, Municipal Auditors, Tenant Administrators.
+- **Business Outcome:** Mandatory prerequisite for Enterprise annual contracts (R50,000+ ARR `HYPOTHESIS`).
+- **Status:** `PARTIAL` (Target Wave 4 — `PBI-018`, `ENAB-014`, `OBS-001`)
 - **Sources:** `SRC-012`, `SRC-026`
 - **Traceability:** `PRD-NFR-005` · `FLOW-015` · Relates to `CAP-018`
 - **Commercial Value:** High (Prerequisite for enterprise sales).
 - **Strategic Value:** High (Compliance barrier to entry for competitors).
-- **Implementation Summary:** Implement append-only Firestore audit stream (`/audit_logs`) and super-admin impersonation tracking.
+- **Implementation Summary:** Implement append-only Firestore audit stream (`/tenants/{tenantId}/auditLogs/{logId}` and `/__platform__/superadmin/auditLogs/{logId}`), `GET /api/admin/audit-logs`, and `RBACDiagnosticView.tsx` wiring (`docs/plans/2026-10-12-pbi-001-sec-008-maps-session-auth-and-pbi-018-audit-logging.md`).
 
 ---
 
@@ -321,15 +323,27 @@ AUTHORITY: High (Product Capability Taxonomy)
 
 ### `FEAT-ADM-001`: Full RBAC & Route Authorization Parity
 - **Domain:** Administration & Platform Security (`ADM`)
-- **Customer Problem:** 76 Express endpoints currently lack inline route guards; `/api/onboard` allows unauthorized claim escalation, risking platform breach.
+- **Customer Problem:** 76 Express endpoints previously lacked inline route guards; `/api/onboard` allowed unauthorized claim escalation, risking platform breach.
 - **Target User:** Platform Administrator, Security Auditor.
 - **Business Outcome:** Platform safety, zero data leaks, zero unauthorized API access.
-- **Status:** `PARTIAL` (Target Wave 0 — Top Priority)
+- **Status:** `PARTIAL` (29/30 private endpoints guarded in `dd2553c` and `/api/onboard` rebind guard in `dea33ca`; residual `SEC-008` on `POST /api/maps/session` at `server.ts:3982`)
 - **Sources:** `SRC-012`, `SRC-013`, `SRC-023`
 - **Traceability:** `PRD-NFR-002` · `TRD-SEC-001` · Relates to `CAP-016`
 - **Commercial Value:** Foundational (Prerequisite for any paid transactions).
 - **Strategic Value:** Non-negotiable (Trust zero).
-- **Implementation Summary:** Fix `/api/onboard` escalation; apply `requireAuth` and role validation middleware across all Express endpoints (`IMP-001`).
+- **Implementation Summary:** Close `POST /api/maps/session` (`SEC-008`) in `server.ts:3982` and `scripts/route-auth-parity.test.ts` (`docs/plans/2026-10-12-pbi-001-sec-008-maps-session-auth-and-pbi-018-audit-logging.md`).
+
+### `FEAT-ADM-002`: Multi-Seat Tenant Organization Invitations & Atomic Redemption
+- **Domain:** Administration & Platform Security (`ADM`)
+- **Customer Problem:** Tenant administrators need to invite colleagues with bounded single-use or multi-use invitation codes (`standard_user` or `tenant_admin`), but `server.ts:7418-7450` currently auto-seeds fallback codes (`PRO-CAPE-101`), performs non-transactional `usedCount` updates (`SEC-002`), and diverges from `functions/src/invite.ts`.
+- **Target User:** Organization Tenant Administrators (`tenant_admin`), Team Members (`standard_user`), Platform Support Administrators (`super_admin`).
+- **Business Outcome:** Enables secure multi-seat Team and Enterprise organization workspaces (`WAVE-4`).
+- **Status:** `PARTIAL` (Target Wave 4 — `PBI-019`, `SEC-002`)
+- **Sources:** `SRC-007`, `SRC-012`, `SRC-025` (`COM-06`), `SRC-026` (`CFR-007`), `ADR-001`
+- **Traceability:** `PRD-FR-004` · `TRD-SEC-003` · `FLOW-012` · Relates to `CAP-016`, `CAP-017`
+- **Commercial Value:** High (Unlocks multi-seat Team & Enterprise tier upgrades).
+- **Strategic Value:** Critical (Prevents privilege escalation and cross-tenant hijacking).
+- **Implementation Summary:** Remove fallback invite seeds, unify `/tenant_invites/{code}` inside `db.runTransaction` across `server.ts` and `functions/src/invite.ts`, add `POST/GET/DELETE /api/admin/invites`, and wire `AdminPage.tsx` (`docs/plans/2026-10-12-pbi-019-feat-adm-002-tenant-invite-workflow.md`).
 
 ---
 *End of Document 03 — Master Feature Portfolio*

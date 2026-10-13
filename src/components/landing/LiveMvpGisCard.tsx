@@ -41,6 +41,16 @@
  *     Rendered demonstration sandbox with computed metrics, SVG schematic, and nav links
  *
  * CHANGE NOTES:
+ *   - 2026-10-11 (batch 15): the Environmental Resilience card said "multi-hazard screening (1:50-year storm)
+ *     runs in the product" while this same card's "Inspect on Map" link passes `activateLayers:
+ *     ['planning_hotspots','planning_floodlines']` (:619). Traced that layer: `mapLayerRegistry.ts:1123-1145`
+ *     names it "Catchment Floodlines (1:100yr)" / "Statutory 1:100-year flood lines", `MapPage.tsx:2214` feeds it
+ *     from `ClimateResilienceService.getFloodlinesGeoJSON()`, which reads
+ *     `DatasetAdapterService.queryFeatures('coct_flood_zones')` — a hardcoded 5-vertex polygon at
+ *     `DatasetAdapterService.ts:324-338`. So the advertised return period contradicted the layer the click opens,
+ *     and "no published CoCT floodline layer is connected" is the accurate statement. Copy now says both.
+ *     NOT changed (outside landing scope, reported to owner): the registry's own "Statutory"/"CoCT" labels on that
+ *     fixture, and `floodRiskService.ts:124` printing "Authoritative 1:50 year" against 1:100yr fixture geometry.
  *   - Embedded LandingMiniMap (h=260, buffer + erf overlay)
  *   - Live SHA-256 via crypto.subtle (replaces static sha256Digest)
  *   - Buffer latency via performance.now() surfaced in buffer tab + mini-map HUD
@@ -55,6 +65,16 @@
  *     scheme-approval / bylaw-compliance / tariff-accuracy / conveyancing-lock wording, fixed service-charge
  *     figures and the fabricated buffer-area formula removed; buffer area now computed with @turf/area on the
  *     mini-map's real circle; /app/planning CTA labelled "(sign in)" (RequireAuth bounces logged-out visitors)
+ *   - 2026-10-11 fabricated statistic removed: the Hotspots card rendered `hotspotsData?.features?.length ?? 4`,
+ *     so whenever ServiceHotspotService rejected (`:181` sets null) or had not yet resolved, the panel displayed a
+ *     hard "4 Hotspot Nodes" as if measured. Now shows the real count, or "-- Hotspot Nodes" while pending or
+ *     failed — the same `--` sentinel this card already uses for unavailable latency and area. Until this fix the
+ *     RESPONSIBILITIES line "sample data, never presented as live" was contradicted by its own JSX.
+ *   - 2026-10-11 the "Token drift fixed: emerald->state-success ... rose->state-error" line above is a STALE
+ *     completion claim: this file still renders `text-rose-400` and `text-emerald-400` in the Hotspots and
+ *     15-Min City cards, and `bg-emerald-500` in LandingMiniMap's HUD. Landing scope as a whole carries 52
+ *     `text-white` and 22 emerald/amber/rose/bg-white usages across 9 files, so the remap was never complete.
+ *     Sweeping them is an owner decision (LPD-005 class), not something to do inside an unrelated fix.
  *
  * AI AGENT NOTES:
  *   - Truthfulness invariant: this card makes NO network data connection. Never restore live-feed claims and
@@ -205,7 +225,10 @@ export const LiveMvpGisCard: React.FC = () => {
   }, [current]);
 
   const bufferAreaSqm = useMemo(() => {
-    // Real spherical area (m²) of the same 500m turf circle the mini-map draws (was a fabricated constant formula).
+    // Real spherical area (m²) of the 500m turf circle the mini-map COMPUTES and hands
+    // back through onMetrics (was a fabricated constant formula). It is NOT what the
+    // mini-map draws: that ring is a fixed r=95 SVG circle with no projection, so never
+    // cite this figure as the drawn area or as evidence the underlay is to scale.
     return bufferFeature ? Math.round(area(bufferFeature)) : null;
   }, [bufferFeature]);
 
@@ -303,7 +326,7 @@ export const LiveMvpGisCard: React.FC = () => {
                 <div className="text-sm font-bold text-state-success font-mono">
                   {bufferLatencyMs !== null ? `${bufferLatencyMs.toFixed(2)} ms` : "-- ms"}
                 </div>
-                <div className="text-[11px] text-surface-300 font-mono">{"<"} 8 ms target</div>
+                <div className="text-[11px] text-surface-300 font-mono">Measured in your browser</div>
               </div>
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-wider text-surface-400">Buffer Area</div>
@@ -318,7 +341,7 @@ export const LiveMvpGisCard: React.FC = () => {
             </div>
             <div className="mt-3 flex items-center gap-2 rounded-xl bg-state-success/10 border border-state-success/20 px-3 py-2 text-[11px] text-state-success">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              Deterministic offline math - Null-island guarded
+              Geodesic maths, computed in the browser · Null-island guarded
             </div>
           </div>
           <div className="rounded-2xl bg-surface-950/60 border border-surface-800 p-4">
@@ -552,7 +575,7 @@ export const LiveMvpGisCard: React.FC = () => {
                   <div>
                     <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Failure Clusters (sample)</span>
                     <div className="text-2xl font-bold text-rose-400 font-mono mt-1">
-                      {hotspotsData?.features?.length ?? 4} Hotspot Nodes
+                      {hotspotsData ? `${hotspotsData.features?.length ?? 0} Hotspot Nodes` : "-- Hotspot Nodes"}
                     </div>
                     <p className="text-surface-300 text-[11px] mt-1">
                       Sample nodes standing in for water, sewer and stormwater service requests near {current.suburb.split(',')[0]}.
@@ -587,7 +610,9 @@ export const LiveMvpGisCard: React.FC = () => {
                       Catchment Floodline
                     </div>
                     <p className="text-surface-300 text-[11px] mt-1">
-                      Floodline exposure is illustrative here; multi-hazard screening (1:50-year storm) runs in the product.
+                      Floodline exposure is illustrative here. Multi-hazard screening does run in the product, but
+                      on hand-authored sample flood geometry — no published CoCT floodline layer is connected, and
+                      the map overlay this card opens is labelled 1:100-year.
                     </p>
                   </div>
                   <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
@@ -662,7 +687,7 @@ export const LiveMvpGisCard: React.FC = () => {
             to="/register-tenant"
             className="flex-1 sm:flex-none min-h-[44px] px-6 py-3 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-100 hover:text-white font-semibold text-xs sm:text-sm transition-all border border-surface-700 text-center inline-flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
-            Start Tenant Free Trial
+            Create a workspace
           </Link>
         </div>
       </div>

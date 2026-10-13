@@ -49,7 +49,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { ShieldAlert, Activity, Users, FileWarning, Clock, StopCircle } from 'lucide-react';
-import { db } from '@/lib/firebase';
+import { db, auth } from '@/lib/firebase';
 import { collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { useProfile } from '@/contexts/useProfile';
@@ -59,6 +59,7 @@ export const RBACDiagnosticView: React.FC = () => {
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [activeSessions, setActiveSessions] = useState<any[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
   
   const { isImpersonating, impersonatingAdminUid, stopImpersonation } = useImpersonation();
   const { profile } = useProfile();
@@ -75,16 +76,9 @@ export const RBACDiagnosticView: React.FC = () => {
       const snap = await getDocs(q);
       const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       const failedLogs = items.filter((d: any) => typeof d.status === 'number' && d.status >= 400).slice(0, 5);
-      setLogs(failedLogs.length > 0 ? failedLogs : [
-        { id: '1', status: 403, method: 'POST', url: '/api/auth/impersonate', error: "The target user account 'usr-3' does not exist in the system.", timestamp: new Date(Date.now() - 3600000).toISOString() },
-        { id: '2', status: 403, method: 'GET', url: '/api/resource', error: "Insufficient permissions for tenant data.", timestamp: new Date(Date.now() - 7200000).toISOString() }
-      ]);
+      setLogs(failedLogs);
     } catch {
-      // Fallback
-      setLogs([
-        { id: '1', status: 403, method: 'POST', url: '/api/auth/impersonate', error: "The target user account 'usr-3' does not exist in the system.", timestamp: new Date(Date.now() - 3600000).toISOString() },
-        { id: '2', status: 403, method: 'GET', url: '/api/resource', error: "Insufficient permissions for tenant data.", timestamp: new Date(Date.now() - 7200000).toISOString() }
-      ]);
+      setLogs([]);
     } finally {
       setLoadingLogs(false);
     }
@@ -92,22 +86,37 @@ export const RBACDiagnosticView: React.FC = () => {
 
   const fetchActiveSessions = async () => {
     setLoadingSessions(true);
+    setSessionError(null);
     try {
-      // Query recent auth events from audit_logs
-      const q = query(collection(db, 'audit_logs'), orderBy('timestamp', 'desc'), limit(20));
-      const snap = await getDocs(q);
-      const sessions = snap.docs
-        .map(d => ({ id: d.id, ...d.data() }))
-        .filter((d: any) => d.action === 'IMPERSONATE_START')
-        .slice(0, 5);
-      setActiveSessions(sessions.length > 0 ? sessions : [
-        { id: 'session-1', actorUid: 'superadmin123', targetId: 'tenantadmin456', action: 'IMPERSONATE_START', timestamp: new Date(Date.now() - 1800000).toISOString(), status: 'Active' }
-      ]);
-    } catch {
-      // Fallback
-      setActiveSessions([
-        { id: 'session-1', actorUid: 'superadmin123', targetId: 'tenantadmin456', action: 'IMPERSONATE_START', timestamp: new Date(Date.now() - 1800000).toISOString(), status: 'Active' }
-      ]);
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) {
+        setSessionError('Authentication required to view audit logs');
+        setActiveSessions([]);
+        return;
+      }
+      const res = await fetch('/api/admin/audit-logs?limit=50', {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      });
+      if (!res.ok) {
+        setSessionError(`Audit log service returned HTTP ${res.status}`);
+        setActiveSessions([]);
+        return;
+      }
+      const data = await res.json();
+      const sessions = (data.logs || []).map((d: any) => ({
+        id: d.id,
+        actorUid: d.actor?.uid || 'Unknown',
+        targetId: d.resourceId || d.actor?.email || d.tenantId || 'N/A',
+        action: d.action,
+        timestamp: d.timestamp,
+        status: d.outcome === 'success' ? 'Logged' : d.outcome
+      }));
+      setActiveSessions(sessions);
+    } catch (err: any) {
+      setSessionError(err?.message || 'Failed to fetch audit records');
+      setActiveSessions([]);
     } finally {
       setLoadingSessions(false);
     }
@@ -140,8 +149,12 @@ export const RBACDiagnosticView: React.FC = () => {
         <div className="mt-4 space-y-3">
           {loadingSessions ? (
             <p className="text-xs text-surface-400">Loading sessions...</p>
+          ) : sessionError ? (
+            <div data-testid="audit-log-error" className="p-3 rounded-lg border border-red-200 dark:border-red-900/30 bg-red-50/50 dark:bg-red-900/10 text-xs text-red-600 dark:text-red-400">
+              {sessionError}
+            </div>
           ) : activeSessions.length === 0 && !isImpersonating ? (
-            <p className="text-xs text-surface-400">No active impersonation sessions tracked.</p>
+            <p data-testid="audit-log-empty" className="text-xs text-surface-400">No active audit log records tracked.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs text-surface-700 dark:text-surface-400">

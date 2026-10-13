@@ -115,64 +115,168 @@ export const validateInviteCode = onCall(async (request) => {
   }
 
   const cleanCode = inviteCode.trim().toUpperCase();
+  const callerUid = request.auth.uid;
+  const callerEmail = request.auth.token.email;
 
   try {
     const inviteDocRef = db.collection('tenant_invites').doc(cleanCode);
-    const inviteSnap = await inviteDocRef.get();
+    const userDocRef = db.collection('users').doc(callerUid);
+    const profileDocRef = db.collection('user_profiles').doc(callerUid);
+    const layerPrefsRef = db.collection('layer_preferences').doc(callerUid);
 
-    if (!inviteSnap.exists) {
-      throw new HttpsError('not-found', 'The entered invitation code is invalid.');
-    }
+    const result = await db.runTransaction(async (tx) => {
+      const [inviteSnap, userSnap, profileSnap] = await Promise.all([
+        tx.get(inviteDocRef),
+        tx.get(userDocRef),
+        tx.get(profileDocRef),
+      ]);
 
-    const inviteData = inviteSnap.data();
-    if (!inviteData) {
-      throw new HttpsError('not-found', 'Invitation code data is empty.');
-    }
-
-    const { active, maxClaims, claimsCount, tenantId, role, expiresAt, claimedBy = [] } = inviteData;
-
-    // Check active state
-    if (active === false) {
-      throw new HttpsError('failed-precondition', 'This invitation code is no longer active.');
-    }
-
-    // Check expiration
-    if (expiresAt) {
-      const expiryDate = expiresAt.toDate ? expiresAt.toDate() : new Date(expiresAt);
-      if (new Date() > expiryDate) {
-        throw new HttpsError('failed-precondition', 'This invitation code has expired.');
+      if (!inviteSnap.exists) {
+        throw new HttpsError('not-found', 'The entered invitation code is invalid.');
       }
-    }
 
-    // Check claims limit
-    if (maxClaims !== undefined && claimsCount !== undefined && claimsCount >= maxClaims) {
-      throw new HttpsError('resource-exhausted', 'This invitation code has already been fully claimed.');
-    }
+      const inviteData = inviteSnap.data();
+      if (!inviteData) {
+        throw new HttpsError('not-found', 'Invitation code data is empty.');
+      }
 
-    // Check if current user has already claimed it
-    if (claimedBy.includes(request.auth.uid)) {
-      throw new HttpsError('already-exists', 'You have already claimed this invitation code.');
-    }
+      const {
+        active,
+        maxClaims,
+        claimsCount,
+        maxUses,
+        usedCount,
+        tenantId,
+        tenantName,
+        role = 'standard_user',
+        expiresAt,
+        claimedBy = [],
+        targetEmail,
+        email,
+        revokedAt,
+      } = inviteData;
 
-    // Succeeded! Increment claim counters and track users atomically
-    await inviteDocRef.update({
-      claimsCount: admin.firestore.FieldValue.increment(1),
-      claimedBy: admin.firestore.FieldValue.arrayUnion(request.auth.uid)
+      // Check revocation
+      if (revokedAt) {
+        throw new HttpsError('failed-precondition', 'This invitation code has been revoked.');
+      }
+
+      // Check active state
+      if (active === false) {
+        throw new HttpsError('failed-precondition', 'This invitation code is no longer active.');
+      }
+
+      // Check expiration
+      if (expiresAt) {
+        const expiryDate = expiresAt.toDate ? expiresAt.toDate() : new Date(expiresAt);
+        if (new Date() > expiryDate) {
+          throw new HttpsError('failed-precondition', 'This invitation code has expired.');
+        }
+      }
+
+      // Check email lock
+      const lockEmail = targetEmail || email;
+      if (lockEmail) {
+        if (!callerEmail || lockEmail.toLowerCase() !== callerEmail.toLowerCase()) {
+          throw new HttpsError('permission-denied', `This invite is restricted to email: ${lockEmail}`);
+        }
+      }
+
+      // Check caller's existing tenant in both users/{uid} and user_profiles/{uid} to prevent silent cross-tenant rebinding
+      const existingUserTenant = userSnap.exists ? userSnap.data()?.tenantId : undefined;
+      const existingProfileTenant = profileSnap.exists ? profileSnap.data()?.tenantId : undefined;
+      const currentTenant = existingUserTenant || existingProfileTenant;
+      if (currentTenant && currentTenant !== tenantId) {
+        throw new HttpsError(
+          'failed-precondition',
+          `CROSS_TENANT_REBIND_FORBIDDEN: User already belongs to tenant "${currentTenant}". Cross-tenant rebinding is prohibited.`
+        );
+      }
+
+      const resolvedRole = role || 'standard_user';
+      const resolvedTenantName = tenantName || tenantId;
+      const tenantDocRef = db.collection('tenants').doc(tenantId);
+
+      // Idempotency: already claimed
+      const claimedList = Array.isArray(claimedBy) ? claimedBy : [];
+      if (claimedList.includes(callerUid)) {
+        return { tenantId, tenantName: resolvedTenantName, role: resolvedRole, alreadyClaimed: true };
+      }
+
+      // Check claims limit (canonical usedCount/maxUses, fallback to claimsCount/maxClaims)
+      const effectiveUsed = typeof usedCount === 'number' ? usedCount : (claimsCount ?? 0);
+      const effectiveMax = typeof maxUses === 'number' ? maxUses : (maxClaims ?? 1);
+
+      if (effectiveUsed >= effectiveMax) {
+        throw new HttpsError('resource-exhausted', 'This invitation code has already been fully claimed.');
+      }
+
+      const nextUsed = effectiveUsed + 1;
+      const nextClaimed = [...claimedList, callerUid];
+      const nowIso = new Date().toISOString();
+      const nextActive = nextUsed < effectiveMax;
+
+      tx.update(inviteDocRef, {
+        usedCount: nextUsed,
+        claimsCount: nextUsed,
+        claimedBy: nextClaimed,
+        lastUsedAt: nowIso,
+        active: nextActive,
+      });
+
+      const serverNow = admin.firestore.FieldValue.serverTimestamp();
+      const displayName = request.auth?.token.name || callerEmail?.split('@')[0] || 'Cape Analyst';
+
+      tx.set(tenantDocRef, {
+        id: tenantId,
+        name: resolvedTenantName,
+        updatedAt: serverNow,
+      }, { merge: true });
+
+      tx.set(userDocRef, {
+        uid: callerUid,
+        email: callerEmail || '',
+        displayName,
+        role: resolvedRole,
+        roles: [resolvedRole],
+        tenantId,
+        status: 'active',
+        lastLoginAt: serverNow,
+        updatedAt: serverNow,
+      }, { merge: true });
+
+      tx.set(profileDocRef, {
+        uid: callerUid,
+        fullName: displayName,
+        role: resolvedRole,
+        tenantId,
+        tenantName: resolvedTenantName,
+        defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+        defaultZoom: 12,
+        defaultBasemap: 'hybrid',
+        theme: 'analyst-neutral',
+        updatedAt: serverNow,
+      }, { merge: true });
+
+      tx.set(layerPrefsRef, {
+        ownerUid: callerUid,
+        tenantId,
+        lastBasemap: 'hybrid',
+        opacityOverrides: {},
+        layerOrder: ['osm', 'parcels', 'zoning'],
+        updatedAt: serverNow,
+      }, { merge: true });
+
+      return { tenantId, tenantName: resolvedTenantName, role: resolvedRole, alreadyClaimed: false };
     });
 
+    const { tenantId, role } = result;
+
     // Assign tenantId & role to user JWT custom claims securely
-    await admin.auth().setCustomUserClaims(request.auth.uid, {
+    await admin.auth().setCustomUserClaims(callerUid, {
       tenantId,
       role: role || 'standard_user'
     });
-
-    // Also update user's profile document inside Firestore for state synchronization
-    const profileRef = db.collection('user_profiles').doc(request.auth.uid);
-    await profileRef.set({
-      tenantId,
-      role: role || 'standard_user',
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
-    }, { merge: true });
 
     return {
       success: true,

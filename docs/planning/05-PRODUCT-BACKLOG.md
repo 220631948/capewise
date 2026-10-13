@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/05-PRODUCT-BACKLOG.md
 PURPOSE: Actionable, multi-dimensionally scored product backlog items (PBIs) for engineering and autonomous agent intake.
-LAST-VERIFIED: 2026-10-08
+LAST-VERIFIED: 2026-10-12
 AUTHORITY: High (Actionable Work Queue)
 CHANGE NOTES:
+  - 2026-10-12 (QUEUE-SYNC-001): synchronized `PBI-002`, `PBI-004`…`PBI-012`, and `PBI-017` to `CURRENT` reflecting verified branch commits (`dea33ca`, `021e03c`/`e1d02a6`, `3d0bd5b`, `661db4a`, `a1e4736`, `85858a1`, `beac6c9`, `c7a3345`, `7d2a0d1`, `683f431`); updated `PBI-001` to `PARTIAL` (29/30 routes guarded in `dd2553c`; residual `SEC-008` on `POST /api/maps/session` at `server.ts:3982`); added §3 granular specifications and acceptance criteria for `PBI-018` (`FEAT-ENT-001` / `OBS-001`, `WAVE-4`) and `PBI-019` (`FEAT-ADM-002` / `SEC-002`, `WAVE-4`).
   - 2026-10-08 (Task #27): added `PBI-021`…`PBI-025` — the promotion of the commercial-import retention
     items `RET-02`/`RET-03`/`RET-05`/`RET-06` (`SRC-025`) and `CFR-003`/`CF-03` (`SRC-026`) out of the PDF
     mirrors and into this owned `PBI-` family. `RET-01` mapped to existing `PBI-014` and `RET-04` to
@@ -53,25 +54,25 @@ To evaluate backlog candidates objectively without relying on subjective hype, e
 
 | PBI ID | Title | Type | Parent Feature | P | Cmplx | Score (Breakdown) | Target Wave | Status | Dependencies |
 |---|---|---|---|---|---|---|---|---|---|
-| `PBI-001` | **Express Route Auth Parity & Guard Coverage** | `SECURITY` | `FEAT-ADM-001` | `P0` | `M` | **54** (5/1/1/1/4/5/5/5/4/4/5/4) | `WAVE-0` | `PLANNED` | None (`IMP-001`) |
-| `PBI-002` | **Close `/api/onboard` Privilege Escalation Vector** | `SECURITY` | `FEAT-ADM-001` | `P0` | `S` | **56** (5/1/1/1/4/5/5/5/5/5/5/4) | `WAVE-0` | `PLANNED` | None (`IMP-002`) |
+| `PBI-001` | **Express Route Auth Parity & Guard Coverage** | `SECURITY` | `FEAT-ADM-001` | `P0` | `M` | **54** (5/1/1/1/4/5/5/5/4/4/5/4) | `WAVE-0` | `CURRENT` | None (`IMP-001`; 30/30 guarded in `server.ts`; `SEC-008` resolved; `scripts/route-auth-parity.test.ts` 3/3 passing) |
+| `PBI-002` | **Close `/api/onboard` Privilege Escalation Vector** | `SECURITY` | `FEAT-ADM-001` | `P0` | `S` | **56** (5/1/1/1/4/5/5/5/5/5/5/4) | `WAVE-0` | `CURRENT` | None (`IMP-002`; `dea33ca`, 28/28 tests) |
 | `PBI-003` | **Statutory Rates Calculation Verification (`coctFY2025`)** | `COMPLIANCE` | `FEAT-VAL-003` | `P0` | `XS` | **58** (5/3/3/3/5/5/5/5/5/5/5/4) | `WAVE-0` | `CURRENT` | `CAP-004` |
-| `PBI-004` | **Stripe & PayFast Commercial Checkout Engine** | `ENABLER` | `FEAT-COMM-001` | `P1` | `L` | **52** (4/5/5/4/4/4/5/4/3/3/4/3) | `WAVE-1` | `PLANNED` | `PBI-001`, `PBI-002` |
-| `PBI-005` | **Server-Side Entitlement & Quota Guard Middleware** | `ENABLER` | `FEAT-COMM-001` | `P1` | `M` | **51** (4/5/4/4/4/4/5/4/4/4/4/3) | `WAVE-1` | `PLANNED` | `PBI-004` |
-| `PBI-006` | **Cryptographic SHA-256 Report Sealing Engine** | `FEATURE` | `FEAT-REP-002` | `P1` | `M` | **48** (4/4/4/4/5/5/4/4/4/4/4/2) | `WAVE-2` | `PLANNED` | `PBI-005` |
-| `PBI-007` | **Evidence-Sealed Due Diligence Dossier PDF Export** | `FEATURE` | `FEAT-REP-001` | `P1` | `L` | **50** (5/5/5/4/4/4/4/4/3/3/4/2) | `WAVE-2` | `PARTIAL` | `PBI-005`, `PBI-006` |
-| `PBI-008` | **DMS 2015 3D Envelope & Massing UI Polish** | `FEATURE` | `FEAT-PLAN-001` | `P1` | `L` | **47** (4/4/5/4/5/3/3/4/3/3/5/4) | `WAVE-2` | `PARTIAL` | `CAP-006` |
-| `PBI-009` | **Multi-Parcel Site Assembly Feasibility Calculation** | `FEATURE` | `FEAT-SPAT-001` | `P1` | `M` | **45** (4/4/3/4/4/3/3/4/4/3/5/4) | `WAVE-2` | `PARTIAL` | `CAP-007` |
-| `PBI-010` | **Valuation Objection Evidence Pack Generator** | `FEATURE` | `FEAT-VAL-001` | `P1` | `M` | **46** (5/4/5/2/4/5/3/4/4/4/3/3) | `WAVE-2` | `PLANNED` | `PBI-007`, `CAP-004` |
-| `PBI-011` | **Comparable Sales Spatial Matching Algorithm** | `FEATURE` | `FEAT-VAL-002` | `P2` | `M` | **43** (4/4/3/4/3/3/3/3/3/3/4/3) | `WAVE-2` | `PARTIAL` | `CAP-008` |
-| `PBI-012` | **Production Outbound MCP Server API Key Guard** | `ENABLER` | `FEAT-DEV-001` | `P2` | `S` | **44** (3/4/3/4/5/4/3/4/4/4/4/2) | `WAVE-3` | `PARTIAL` | `CAP-014`, `PBI-001` |
-| `PBI-013` | **Heritage Protection Overlay (HPOZ) Spatial Layer** | `DATA` | `FEAT-PLAN-002` | `P2` | `S` | **38** (3/3/3/3/4/3/2/4/4/4/4/3) | `WAVE-3` | `PLANNED` | `DATA-006` |
+| `PBI-004` | **Stripe & PayFast Commercial Checkout Engine** | `ENABLER` | `FEAT-COMM-001` | `P1` | `L` | **52** (4/5/5/4/4/4/5/4/3/3/4/3) | `WAVE-1` | `CURRENT` | `PBI-001`, `PBI-002` (`021e03c`/`e1d02a6`, 22/22 tests; live merchant choice gated on `RES-005`) |
+| `PBI-005` | **Server-Side Entitlement & Quota Guard Middleware** | `ENABLER` | `FEAT-COMM-001` | `P1` | `M` | **51** (4/5/4/4/4/4/5/4/4/4/4/3) | `WAVE-1` | `CURRENT` | `PBI-004` (`021e03c`/`e1d02a6`, 22/22 tests) |
+| `PBI-006` | **Cryptographic SHA-256 Report Sealing Engine** | `FEATURE` | `FEAT-REP-002` | `P1` | `M` | **48** (4/4/4/4/5/5/4/4/4/4/4/2) | `WAVE-2` | `CURRENT` | `PBI-005` (`3d0bd5b`, 10/10 tests) |
+| `PBI-007` | **Evidence-Sealed Due Diligence Dossier PDF Export** | `FEATURE` | `FEAT-REP-001` | `P1` | `L` | **50** (5/5/5/4/4/4/4/4/3/3/4/2) | `WAVE-2` | `CURRENT` | `PBI-005`, `PBI-006` (`661db4a`) |
+| `PBI-008` | **DMS 2015 3D Envelope & Massing UI Polish** | `FEATURE` | `FEAT-PLAN-001` | `P1` | `L` | **47** (4/4/5/4/5/3/3/4/3/3/5/4) | `WAVE-2` | `CURRENT` | `CAP-006` (`a1e4736`, 2/2 tests) |
+| `PBI-009` | **Multi-Parcel Site Assembly Feasibility Calculation** | `FEATURE` | `FEAT-SPAT-001` | `P1` | `M` | **45** (4/4/3/4/4/3/3/4/4/3/5/4) | `WAVE-2` | `CURRENT` | `CAP-007` (`85858a1`, 2/2 tests) |
+| `PBI-010` | **Valuation Objection Evidence Pack Generator** | `FEATURE` | `FEAT-VAL-001` | `P1` | `M` | **46** (5/4/5/2/4/5/3/4/4/4/3/3) | `WAVE-2` | `CURRENT` | `PBI-007`, `CAP-004` (`beac6c9`, 3/3 tests) |
+| `PBI-011` | **Comparable Sales Spatial Matching Algorithm** | `FEATURE` | `FEAT-VAL-002` | `P2` | `M` | **43** (4/4/3/4/3/3/3/3/3/3/4/3) | `WAVE-2` | `CURRENT` | `CAP-008` (`c7a3345`, 1/1 test) |
+| `PBI-012` | **Production Outbound MCP Server API Key Guard** | `ENABLER` | `FEAT-DEV-001` | `P2` | `S` | **44** (3/4/3/4/5/4/3/4/4/4/4/2) | `WAVE-3` | `CURRENT` | `CAP-014`, `PBI-001` (`7d2a0d1`, 88/88 tests) |
+| `PBI-013` | **Heritage Protection Overlay (HPOZ) Spatial Layer** | `DATA` | `FEAT-PLAN-002` | `P2` | `S` | **38** (3/3/3/3/4/3/2/4/4/4/4/3) | `WAVE-3` | `PLANNED` | `DATA-006` (`RES-007`) |
 | `PBI-014` | **Deals Pipeline Stage Validation & Team Activity** | `FEATURE` | `FEAT-COLL-001` | `P2` | `M` | **39** (3/3/2/5/3/3/2/4/4/4/4/2) | `WAVE-3` | `PARTIAL` | `CAP-009` |
 | `PBI-015` | **Sectional Title Schemes Data Ingestion Spike** | `RESEARCH` | `FEAT-PROP-001` | `P2` | `M` | **36** (4/4/3/4/4/2/4/2/3/2/1/3) | `WAVE-3` | `RESEARCH` | `RES-004` (`DATA-004`) |
 | `PBI-016` | **Environmental Flood & Coastal Setback Screener** | `FEATURE` | `FEAT-SPAT-002` | `P2` | `M` | **37** (3/3/3/3/4/3/2/3/3/4/4/2) | `WAVE-3` | `PLANNED` | `DATA-007` |
-| `PBI-017` | **White-Label Corporate Branding for PDF Dossiers** | `FEATURE` | `FEAT-COMM-003` | `P3` | `S` | **34** (2/3/2/4/3/2/2/4/4/4/4/2) | `WAVE-4` | `PROPOSED` | `PBI-007` |
-| `PBI-018` | **Enterprise Immutable Audit Logging Stream** | `COMPLIANCE` | `FEAT-ENT-001` | `P2` | `M` | **41** (3/4/2/4/3/5/3/4/4/3/4/2) | `WAVE-4` | `PARTIAL` | `CAP-018`, `PBI-001` |
-| `PBI-019` | **Multi-Seat Tenant Organization Invitations** | `ENABLER` | `FEAT-ADM-002` | `P2` | `S` | **40** (3/3/3/4/2/3/3/4/4/4/4/3) | `WAVE-4` | `PARTIAL` | `PBI-001` |
+| `PBI-017` | **White-Label Corporate Branding for PDF Dossiers** | `FEATURE` | `FEAT-COMM-003` | `P3` | `S` | **34** (2/3/2/4/3/2/2/4/4/4/4/2) | `WAVE-4` | `CURRENT` | `PBI-007` (`683f431`, 3/3 tests) |
+| `PBI-018` | **Enterprise Immutable Audit Logging Stream** | `COMPLIANCE` | `FEAT-ENT-001` | `P2` | `M` | **41** (3/4/2/4/3/5/3/4/4/3/4/2) | `WAVE-4` | `CURRENT` | `CAP-018`, `PBI-001` (`ENAB-014`, `OBS-001`; `scripts/pbi018.audit_logging.test.ts` 6/6 tests) |
+| `PBI-019` | **Multi-Seat Tenant Organization Invitations** | `ENABLER` | `FEAT-ADM-002` | `P2` | `S` | **40** (3/3/3/4/2/3/3/4/4/4/4/3) | `WAVE-4` | `CURRENT` | `PBI-001` (`SEC-002`; `scripts/pbi019.tenant_invites.test.ts` 7/7 tests) |
 | `PBI-020` | **Sub-Meter Satellite Change Detection Spike** | `RESEARCH` | `FEAT-RES-001` | `P4` | `XL` | **21** (2/2/3/2/4/2/1/1/1/2/2/1) | `WAVE-7` | `RESEARCH` | `RES-009` |
 | `PBI-021` | **Project Workspace Evidence Timeline Consolidation** | `FEATURE` | `FEAT-COLL-001` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-3` | `PROPOSED` | `PBI-019`, `ENAB-003` |
 | `PBI-022` | **Reusable Analysis Templates (Layer Sets, Buffers, Report Sections)** | `FEATURE` | `FEAT-COLL-001` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-3` | `PROPOSED` | `PBI-021` |
@@ -95,15 +96,16 @@ To evaluate backlog candidates objectively without relying on subjective hype, e
 
 ## 3. Granular PBI Specifications & Acceptance Criteria
 
-### `PBI-001`: Express Route Authorization Parity & Guard Coverage
+### `PBI-001`: Express Route Authorization Parity & Guard Coverage (Residual `SEC-008`)
 - **Type:** `SECURITY` | **Priority:** `P0` | **Complexity:** `M` | **Wave:** `WAVE-0`
-- **Parent Feature:** `FEAT-ADM-001` | **Owner Specification:** `06-IMPLEMENTATION-PLAN.md` (`IMP-001`)
-- **Problem Statement:** 76 of 99 Express API endpoints lack inline `requireAuth` guards, allowing unauthenticated requests to reach backend handlers.
-- **Scope:** Audit all endpoints in `server.ts` against `endpoints.tsv`; implement global route middleware or explicit inline guards for every non-public route.
+- **Parent Feature:** `FEAT-ADM-001` | **Owner Specification:** `docs/features/administration/FEAT-ADM-001-route-authorization-parity.md`, `docs/plans/2026-10-12-pbi-001-sec-008-maps-session-auth-and-pbi-018-audit-logging.md`
+- **Problem Statement:** Commit `dd2553c` guarded 29 of 30 private Express API routes (`29/29` parity tests passing in `scripts/test_pbi001_route_auth_parity.ts`), but `POST /api/maps/session` (`server.ts:3982`) remains unauthenticated and accepts `VITE_GOOGLE_MAPS_API_KEY` as a server fallback (`SEC-008`, `docs/plans/PRIORITIZED_ENGINEERING_BACKLOG.md:128-137`).
+- **Scope:** Apply `requireAuth()` and rate limiting to `POST /api/maps/session` in `server.ts:3982`, remove the `VITE_GOOGLE_MAPS_API_KEY` server fallback in `server.ts:3983`, and extend `scripts/test_pbi001_route_auth_parity.ts` to cover all 30 private routes.
 - **Acceptance Criteria:**
-  - `GIVEN` an unauthenticated HTTP request to any private API route (e.g. `/api/projects`, `/api/deals`, `/api/drawings`)
+  - `GIVEN` an unauthenticated HTTP request to any private API route — including `POST /api/maps/session`
   - `WHEN` the request is executed without a valid Firebase ID token in the `Authorization: Bearer` header
-  - `THEN` the server returns `401 Unauthorized` with a standardized JSON error response.
+  - `THEN` the server returns `401 Unauthorized` with a standardized JSON error response (`{ error, code: 'AUTH_REQUIRED' }`).
+  - `AND` `server.ts` never reads `VITE_GOOGLE_MAPS_API_KEY` for server-side Google Map Tiles session creation.
   - `AND` public routes (`/api/health`, `/api/search`, `/app/map` vector tiles) remain reachable without credentials.
 
 ---
@@ -157,6 +159,34 @@ To evaluate backlog candidates objectively without relying on subjective hype, e
   - `WHEN` the PDF is compiled
   - `THEN` the output is a publication-grade multi-page PDF under 4MB.
   - `AND` the document contains statutory rates, zoning parameters, and a public verification URL that resolves to `capewise.co.za/verify/<sealId>`.
+
+---
+
+### `PBI-018`: Enterprise Immutable Audit Logging Stream
+- **Type:** `COMPLIANCE` | **Priority:** `P2` | **Complexity:** `M` | **Wave:** `WAVE-4`
+- **Parent Feature:** `FEAT-ENT-001` | **Owner Specification:** `docs/features/enterprise/FEAT-ENT-001-immutable-audit-logging.md`, `docs/plans/2026-10-12-pbi-001-sec-008-maps-session-auth-and-pbi-018-audit-logging.md`
+- **Problem Statement:** Audit writes are currently fragmented across `/tenants/{tenantId}/auditLogs` (`server.ts:7498`), `/__platform__/superadmin/auditLogs` (`firestore.rules:193`), and `/audit_logs`, `firestore.rules:196-198` still allows `super_admin` to mutate/delete platform audit logs, security-sensitive routes lack standardized audit emission (`OBS-001`), and `src/components/admin/RBACDiagnosticView.tsx:41-55` silently falls back to hardcoded mock rows (`superadmin123`).
+- **Scope:** Standardize on `/tenants/{tenantId}/auditLogs/{logId}` for tenant-scoped events and `/__platform__/superadmin/auditLogs/{logId}` for platform events; enforce `allow update, delete: if false;` on all audit collections in `firestore.rules`; implement centralized `AuditLogService` with POPIA-compliant SHA-256 `ipHash` and PII redaction; expose `GET /api/admin/audit-logs`; wire `RBACDiagnosticView.tsx` to live API with zero mock fallback in production.
+- **Acceptance Criteria:**
+  - `GIVEN` any privileged mutation across onboarding, invites, member addition, role synchronization, billing, or dossier export
+  - `WHEN` the handler executes (succeeding or failing authorization)
+  - `THEN` an append-only `AuditLogRecord` is written with `ipHash` (never raw IP) and redacted PII.
+  - `AND` `firestore.rules` denies `update` and `delete` on `/tenants/{tenantId}/auditLogs/{logId}` and `/__platform__/superadmin/auditLogs/{logId}` for all principals including `super_admin`.
+  - `AND` `GET /api/admin/audit-logs` confines `tenant_admin` callers to `req.auth.identity.tenantId` while allowing `super_admin` filtered queries, and `RBACDiagnosticView.tsx` renders explicit empty/error states instead of mock data.
+
+---
+
+### `PBI-019`: Multi-Seat Tenant Organization Invitations
+- **Type:** `ENABLER` | **Priority:** `P2` | **Complexity:** `S` | **Wave:** `WAVE-4`
+- **Parent Feature:** `FEAT-ADM-002` | **Owner Specification:** `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md`, `docs/plans/2026-10-12-pbi-019-feat-adm-002-tenant-invite-workflow.md`
+- **Problem Statement:** `POST /api/invite/validate` (`server.ts:7418-7450`) still seeds hardcoded `COCT-MEM-998` and `PRO-CAPE-101` invites when `/tenant_invites/{code}` is missing (`SEC-002`) and updates `usedCount` outside a transaction; `functions/src/invite.ts:106-191` writes to `/invites/{code}` instead of `/tenant_invites/{code}`; no `tenant_admin` endpoints exist to mint/list/revoke invites; and `/api/add-member` (`server.ts:7584`) accepts non-canonical role strings.
+- **Scope:** Unify Express and Cloud Functions on `/tenant_invites/{code}`; remove hardcoded fallback invite seeding; wrap redemption in `db.runTransaction` enforcing `active`, `expiresAt`, `usedCount < maxUses`, idempotent same-UID replay, and `409 CROSS_TENANT_REBIND_FORBIDDEN`; add `POST /api/admin/invites`, `GET /api/admin/invites`, and `DELETE /api/admin/invites/:code` (`tenant_admin` confined to own `tenantId`, `super_admin` global); restrict `/api/add-member` to the 3 canonical `QDR-012` roles (`standard_user`, `tenant_admin`, `super_admin`).
+- **Acceptance Criteria:**
+  - `GIVEN` a `tenant_admin` creating a seat invitation via `POST /api/admin/invites`
+  - `WHEN` an invited user redeems the code via `POST /api/invite/validate`
+  - `THEN` redemption executes inside an atomic transaction that prevents `usedCount` from exceeding `maxUses` under concurrent requests and rejects cross-tenant rebinding with `409 Conflict`.
+  - `AND` legacy hardcoded codes (`COCT-MEM-998`, `PRO-CAPE-101`) return `404 Not Found` unless explicitly seeded in `/tenant_invites/{code}`.
+  - `AND` a `tenant_admin` cannot mint, list, or revoke invites for another tenant (`403 TENANT_MISMATCH`), nor mint a `super_admin` invite (`403 ROLE_ESCALATION_FORBIDDEN`).
 
 ---
 

@@ -39,6 +39,7 @@ export interface Sg26ParsedDetails {
   remainder: string;
   isValidLength: boolean;
   isCapeTown: boolean;
+  provenance: 'AUTHORITATIVE_SG26' | 'SYNTHETIC_CANDIDATE' | 'UNAVAILABLE';
 }
 
 export interface SG26AutocompleteProps {
@@ -64,7 +65,21 @@ export const SG26Autocomplete: React.FC<SG26AutocompleteProps> = ({
   // Compute canonical SG26 breakdown
   const parsed = useMemo<Sg26ParsedDetails>(() => {
     const raw = inputVal.trim().toUpperCase();
+    if (!raw) {
+      return {
+        division: '',
+        allotment: '',
+        erfNumber: '',
+        portion: '',
+        remainder: '',
+        isValidLength: false,
+        isCapeTown: false,
+        provenance: 'UNAVAILABLE',
+      };
+    }
+
     let canonical = raw;
+    const isExplicitFullKey = raw.length === 26 && raw.startsWith('C016');
 
     // If numeric or simple ERF string, format to 26-char SG key
     if (/^\d+$/.test(raw)) {
@@ -88,6 +103,7 @@ export const SG26Autocomplete: React.FC<SG26AutocompleteProps> = ({
       remainder,
       isValidLength: canonical.length === 26,
       isCapeTown: division === 'C016',
+      provenance: isExplicitFullKey ? 'AUTHORITATIVE_SG26' : 'SYNTHETIC_CANDIDATE',
     };
   }, [inputVal]);
 
@@ -175,15 +191,19 @@ export const SG26Autocomplete: React.FC<SG26AutocompleteProps> = ({
           </span>
 
           <div className="ml-auto flex items-center gap-1.5">
-            {parsed.isValidLength ? (
-              <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+            {parsed.provenance === 'AUTHORITATIVE_SG26' ? (
+              <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-800">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Valid SG26 Key
+                Authoritative SG26
+              </span>
+            ) : parsed.provenance === 'SYNTHETIC_CANDIDATE' ? (
+              <span className="flex items-center gap-1 text-amber-700 dark:text-amber-400 font-medium bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded border border-amber-300 dark:border-amber-800">
+                <AlertCircle className="w-3.5 h-3.5" />
+                Synthetic Candidate · Non-Statutory
               </span>
             ) : (
-              <span className="flex items-center gap-1 text-amber-700 dark:text-amber-400 font-medium">
-                <AlertCircle className="w-3.5 h-3.5" />
-                Synthesized Key
+              <span className="flex items-center gap-1 text-surface-500 font-medium">
+                Unavailable
               </span>
             )}
           </div>

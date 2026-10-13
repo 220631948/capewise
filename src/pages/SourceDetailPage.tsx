@@ -30,6 +30,36 @@
  *     rendered source detail; back navigation to /sources
  *
  * CHANGE NOTES:
+ *   - 2026-10-09 (OPT-056 / PERF-026, CLS on /sources/:id — closes the branch the 2026-10-08 fix below
+ *     left open): the in-flight placeholder and the settled not-found state now render into ONE reserved
+ *     shell (the `min-h-screen` box the not-found branch already owned), so the placeholder can no longer
+ *     change `<main>`'s height. Measured on the docs fixture `/sources/C0160000000000` (an id NOT in the
+ *     synchronous seed; pristine-HEAD build on :4221 vs patched build on :4222, same Playwright/Chrome
+ *     harness, 16 s settle, `.qa/opt056/before-docsfixture-settle16.json` / `after-docsfixture-final.json`):
+ *     BEFORE session CLS **0.19352 mobile / 0.05937 desktop**, made of two `footer` entries of 0.0964 each —
+ *     (a) +308 ms the not-found shell (main 915, footer top 1,057) was replaced by the 116 px `div.p-12`
+ *     (main 551.4, footer top 693.4) = footer up 363.6 px into the viewport, and (b) +7,284 ms the failed
+ *     catalogue read ("[SafeFirestore] Unauthenticated. Blocked getDocs") flipped it back = footer down
+ *     363.6 px out again. AFTER (3 agreeing runs, `.qa/opt056/after-docsfixture-run{1,2,3}.json`):
+ *     **0.00476-0.00485 mobile / 0.00116-0.00124 desktop** and `footer` appears in NO shift source; what
+ *     remains is the inner block re-centring inside the unchanged shell (0.00225 / 0.00193).
+ *     Same protocol on the seeded fixture `/sources/cct_open_data_portal`: 0.00052/0.00036 before →
+ *     0.00052/0.00032 after (detail content byte-identical: h1 "City of Cape Town Open Data Portal",
+ *     innerText 1,028, 11 links), i.e. the 2026-10-08 branch is not regressed. The claim in the note below
+ *     that "no min-h reservation can help" was true of the DETAIL branch (content-driven 1,723.5 px) and is
+ *     superseded for this branch, whose settled height is exactly 100 vh. The 0.243 headline was also
+ *     re-derived locally: rebuilding `b5691cd^` and probing the seeded fixture yields TWO `footer` entries of
+ *     0.24262 = session CLS 0.48582 mobile / 0.15026 desktop (`.qa/opt056/before-prefix-seeded-settle16.json`),
+ *     so the 0.24319 in `.qa/ab42-attrib.json` was a 6 s window that closed before the read settled; that build
+ *     is what the `!source` gate below removed, and it measures 0.00052 on HEAD.
+ *   - 2026-10-09 (same change, a11y found by the gate, not by inspection): the placeholder's
+ *     `text-surface-500` measured 4.24:1 against the shell's `bg-surface-950` (rgb(2,6,23)) at 14 px — under
+ *     AA 1.4.3 — so it is now `text-surface-400` (7.87:1); both themes resolve identically here because
+ *     `.public-editorial` re-pins the scale. The not-found heading moved h2 → h1: the route had no level-one
+ *     heading in its empty state (`page-has-heading-one`, axe best-practice, A11Y-012 class). `a11y-assert
+ *     --forbid all` at the settled state now exits 0 (0 nodes, both viewports, both fixtures); at the default
+ *     2500 ms settle it still exits 1 on `page-has-heading-one` only, because no heading exists while the
+ *     record name is unknown — that node is unchanged from HEAD (which failed 2 rules there).
  *   - 2026-10-08 (OPT-056 / PERF-026, CLS on /sources/:id): the loading branch is now gated on
  *     `isLoading && !source`. Measured cause (node-identity rAF attribution, .qa/ab42-attrib.json): this page
  *     paints the FULL detail view first (`useSourceCatalog` seeds `sources` with VERIFIED_SOURCES synchronously
@@ -48,6 +78,11 @@
  *
  * AI AGENT NOTES:
  *   - Handles the not-found case with a graceful empty state
+ *   - Any transient state on this route must render INSIDE the reserved `min-h-screen` shell above:
+ *     a placeholder outside it re-creates the measured 363.6 px footer shift (PERF-026).
+ *   - Do not hoist `isLoading` into a full-page skeleton: the not-found terminal is 100 vh while the
+ *     detail terminal is content-driven (1,723.5 px mobile / 1,261.3 px desktop), so reserving the
+ *     detail height would move the footer on the anonymous path instead.
  * ============================================================
  */
 import React from 'react';
@@ -71,15 +106,19 @@ export const SourceDetailPage = () => {
          'Provenance, refresh status and metadata for a Cape Town spatial dataset in the CapeWise catalogue.',
    });
 
-   if (isLoading && !source) return <div className="p-12 text-center text-surface-500 font-mono" role="status" aria-label="Loading source metadata">Loading source metadata…</div>;
-
+   // OPT-056: the in-flight placeholder and the settled not-found state render into ONE reserved
+   // shell, so <main> keeps its height across the swap and the footer never moves. See CHANGE NOTES.
    if (!source) {
       return (
          <div className="bg-surface-950 min-h-screen pt-20 pb-12 flex items-center justify-center text-surface-100">
-            <div className="text-center space-y-4">
-               <h2 className="text-2xl font-semibold text-white">Source not found</h2>
-               <Button variant="secondary" onClick={() => navigate('/sources')}>Return to Catalog</Button>
-            </div>
+            {isLoading ? (
+               <div className="text-center text-surface-400 font-mono" role="status" aria-label="Loading source metadata">Loading source metadata…</div>
+            ) : (
+               <div className="text-center space-y-4">
+                  <h1 className="text-2xl font-semibold text-white">Source not found</h1>
+                  <Button variant="secondary" onClick={() => navigate('/sources')}>Return to Catalog</Button>
+               </div>
+            )}
          </div>
       );
    }

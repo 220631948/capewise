@@ -41,10 +41,19 @@
  *     Deferred initial checkAllServices via requestIdleCallback (6000ms timeout) so
  *     6s+ ArcGIS ?f=json probes do not block initial map load and LCP budget.
  *   - 2026-09-08: Memoized getServiceStatus and ConnectionHealthContext value with useMemo to eliminate unneeded re-render cascades in AppLayout and child routes.
+ *   - 2026-10-09 (OPT-053 / PERF-023): the probe is now **consumer-aware, not route-aware**. `useConnectionHealth`
+ *     registers the calling component for its lifetime; the idle + 5-minute interval effect only arms while at least
+ *     one consumer is mounted, so `/`, `/sign-in`, `/sign-up` and `/register-tenant` issue 0 arcgis/health requests
+ *     instead of 3. `checkAllServices()` itself stays unconditional — a manual refresh must work at any count.
+ *     The effect depends on the zero/non-zero **transition** (`hasConsumers`), never on the raw count: depending on
+ *     the count re-armed the schedule on every extra consumer mount and measured 2 probes on `/sources` instead of 1.
  *
  * AI AGENT NOTES:
  *   - Firestore reachability treats permission-denied as operational.
  *   - Keep health check timeouts under 3000ms.
+ *   - Do NOT relocate the provider into `AppLayout` to save these requests: `/sources` and `/sources/:sourceId` are
+ *     public routes that render consumers, and `useConnectionHealth()` throws without a provider — that swap turns an
+ *     8 kB saving into a white screen on an indexable page (PERF-023's named prohibited fix).
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
@@ -68,6 +77,7 @@ interface ConnectionHealthContextType {
   services: ServiceHealth[];
   checkAllServices: () => Promise<void>;
   getServiceStatus: (id: string) => ServiceStatus;
+  registerConsumer: () => () => void;
 }
 
 const ConnectionHealthContext = createContext<ConnectionHealthContextType | undefined>(undefined);
@@ -106,6 +116,21 @@ const INITIAL_SERVICES: ServiceHealth[] = [
 export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [services, setServices] = useState<ServiceHealth[]>(INITIAL_SERVICES);
   const isCheckingRef = useRef(false);
+  const consumerCountRef = useRef(0);
+  // State, not just the ref, so the scheduling effect re-runs when the count leaves zero.
+  const [consumerCount, setConsumerCount] = useState(0);
+  // The effect must react to the zero/non-zero TRANSITION only: depending on the raw count
+  // would re-arm (and double-fire) the probe on every additional consumer mount.
+  const hasConsumers = consumerCount > 0;
+
+  const registerConsumer = useCallback(() => {
+    consumerCountRef.current += 1;
+    setConsumerCount(consumerCountRef.current);
+    return () => {
+      consumerCountRef.current -= 1;
+      setConsumerCount(consumerCountRef.current);
+    };
+  }, []);
 
   const checkService = async (service: ServiceHealth): Promise<ServiceHealth> => {
     try {
@@ -232,6 +257,10 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
   }, []);
 
   useEffect(() => {
+    // Nothing on this route reads connection state, so nothing is probed. The effect
+    // re-runs when a consumer mounts, which is what arms the check on /sources and /app/*.
+    if (!hasConsumers) return;
+
     // Schedule health checks during idle time after map/route is fully painted
     const scheduleIdleCheck = () => {
       if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
@@ -262,7 +291,7 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
       }
       clearInterval(interval);
     };
-  }, [checkAllServices]);
+  }, [checkAllServices, hasConsumers]);
 
   const getServiceStatus = useCallback((id: string) => {
     return services.find(s => s.id === id)?.status || 'offline';
@@ -271,8 +300,9 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
   const value = useMemo(() => ({
     services,
     checkAllServices,
-    getServiceStatus
-  }), [services, checkAllServices, getServiceStatus]);
+    getServiceStatus,
+    registerConsumer
+  }), [services, checkAllServices, getServiceStatus, registerConsumer]);
 
   return (
     <ConnectionHealthContext.Provider value={value}>
@@ -283,6 +313,15 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
 
 export const useConnectionHealth = () => {
   const context = useContext(ConnectionHealthContext);
+  const registerConsumer = context?.registerConsumer;
+
+  // Registration is what tells the provider that some mounted component actually reads
+  // connection state. Hook order stays unconditional, so the throw below is still reached.
+  useEffect(() => {
+    if (!registerConsumer) return;
+    return registerConsumer();
+  }, [registerConsumer]);
+
   if (context === undefined) {
     throw new Error('useConnectionHealth must be used within a ConnectionHealthProvider');
   }

@@ -183,19 +183,31 @@ service cloud.firestore {
       );
     }
 
-    // ─── System Collections (public read) ────────────────────────────
+    // ─── System Collections (authenticated read) ──────────────────────
     match /system/{docId} {
-      allow read: if true;
+      allow read: if isAuth();
       allow write: if false;
     }
 
-    // ─── Platform Superadmin Audit Logs ──────────────────────────────
+    // ─── Platform Superadmin Audit Logs (Server Admin SDK writes only; immutable) ────
     match /__platform__/superadmin/auditLogs/{logId} {
-      allow read, write: if isSuperAdmin();
+      allow get, list: if isSuperAdmin();
+      allow create: if false; // Written exclusively by server Admin SDK
+      allow update, delete: if false; // Strictly immutable audit trail
     }
 
     match /audit_logs/{logId} {
-      allow read, write: if isSuperAdmin();
+      allow get, list: if isSuperAdmin();
+      allow create, update, delete: if false; // Deprecated legacy collection locked
+    }
+
+    // ─── Tenant Organization Invitations (Server Admin SDK transactional access only) ────
+    match /tenant_invites/{code} {
+      allow read, write: if false; // Server Admin SDK transactional redemption only
+    }
+
+    match /invites/{inviteCode} {
+      allow read, write: if false; // Legacy invites locked
     }
 
     // ─── Users Collection (mirror with anti-role-escalation guard) ────
@@ -258,15 +270,15 @@ service cloud.firestore {
       }
 
       match /auditLogs/{logId} {
-        allow read: if isTenantAdmin(tenantId) || isSuperAdmin();
-        allow create: if isTenantMember(tenantId);
-        allow update, delete: if false;
+        allow get, list: if isTenantAdmin(tenantId) || isSuperAdmin();
+        allow create: if false; // Written exclusively by server Admin SDK
+        allow update, delete: if false; // Strictly immutable audit trail
       }
 
       match /system_internal/auditLogs/{logId} {
-        allow read: if isTenantAdmin(tenantId) || isSuperAdmin();
-        allow create: if isTenantMember(tenantId);
-        allow update, delete: if false;
+        allow get, list: if isTenantAdmin(tenantId) || isSuperAdmin();
+        allow create: if false; // Written exclusively by server Admin SDK
+        allow update, delete: if false; // Strictly immutable audit trail
       }
 
       match /system_internal/quotaUsage {
@@ -365,7 +377,7 @@ service cloud.firestore {
 
     // ─── Verified Locations ──────────────────────────────────────────
     match /verified_locations/{locationId} {
-      allow read: if true;
+      allow read: if isAuth();
       allow create: if isAuth() && request.resource.data.get('verifiedBy', '') == request.auth.uid;
       allow update: if isAuth() && resource.data.get('verifiedBy', '') == request.auth.uid && request.resource.data.get('verifiedBy', '') == request.auth.uid;
       allow delete: if isSuperAdmin();
