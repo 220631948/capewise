@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/09-DEPENDENCY-MAP.md
 PURPOSE: System-wide dependency analysis, Mermaid structural graphs, critical path identification, and unblocking sequences.
-LAST-VERIFIED: 2026-10-08
+LAST-VERIFIED: 2026-10-13 (PBI-014 amendment only; original dependency census preserved)
 AUTHORITY: High (Dependency & Critical Path Mapping)
 CHANGE NOTES:
+  - 2026-10-13 (QDR-025): added PBI-014 execution-gate table, replaced its dangling DEC-007 reference with canonical authority, retained undisposed IMP-012 and research/commercial gates.
   - 2026-10-08 (Task #27): added §4 (dependency map for the promoted retention set `PBI-014`/`PBI-017`/
     `PBI-021`…`PBI-025`, with `RES-005` and `RES-017` called out as cross-cutting open gates) and §5
     (import items deliberately NOT placed on any dependency path, each with its reason and its hold point).
@@ -71,6 +72,21 @@ graph TD
 
 ## 2. Multi-Domain Dependency Matrix
 
+### PBI-014 execution gates (2026-10-13)
+
+The [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) can be authored under QDR-025 while implementation remains **BLOCKED**. This table supplements §4's retention dependency; no accepted decision or research record is marked closed.
+
+| Gate | Evidence / issue | Required disposition / owner |
+|---|---|---|
+| Architecture and field/lifecycle policy | ADR-005 Proposed; value/assignee/metadata rights, requirement mutation, create/archive, membership authority/races and legacy/capacity limits remain open. | Explicit acceptance/disposition by PLATFORM and PO; QA/SEC reviews proof. |
+| IMP-012 | Spine `06-IMPLEMENTATION-PLAN.md:322` retains this prerequisite; hook reads/writes Firestore only. Local source evidence does not waive a cross-store dependency. | PLATFORM records retain/narrow/remove with evidence before Task 1. |
+| Deal entitlement/quota | ENAB-005's existing subscription/export policy is not proof of the spec's Free-three or deals entitlement. | PO/GTM decides availability/quota; PLATFORM defines atomic enforcement; no invented pricing/paywall. |
+| Required audit / membership | ENAB-014 logging catches persistence failure; ENAB-001/003 CURRENT labels do not prove transaction-safe authority or revocation. | PLATFORM accepts consistent membership and atomic required-audit contract; actual API/emulator denial/retry tests. |
+| Retention and measurement | §4 requires RES-013; MS-08/RES-017 may constrain retention/event scope. | PO/GTM records disposition, or explicitly authorizes separated technical scope and gate disposition. No engineering-test waiver. |
+| Execution authority and evidence | Documentation approval authorizes this package only. Runtime/emulator/browser/operational checks not performed here. | Separate implementation scope, DoR evidence and operational/test authorization; recheck current source and Git. |
+
+The matrix below describes broader dependencies; for PBI-014, apply this gate table alongside it. A plan link does not make an item NOW READY.
+
 | Downstream Target Feature | Required Technical Enablers | Required External Datasets | Required Research Spikes | Precedent Architecture Decisions |
 |---|---|---|---|---|
 | `FEAT-REP-001` (Due Diligence Dossier) | `ENAB-004`, `ENAB-005`, `ENAB-006`, `ENAB-007` | `DATA-001`, `DATA-002`, `DATA-003` | `RES-001`, `RES-003` | `DEC-001` (Dossier as year-round anchor) |
@@ -79,7 +95,7 @@ graph TD
 | `FEAT-SPAT-001` (Site Assembly Studio) | `ENAB-005`, `ENAB-006` | `DATA-001`, `DATA-003`, `DATA-005` | None | `DEC-004` (Turf.js spatial union) |
 | `FEAT-PROP-001` (Sectional Title Units)| `ENAB-005`, `ENAB-012` | `DATA-004`, `DATA-005` | `RES-004` (**HARD BLOCKER**) | `DEC-005` (Parent erf container) |
 | `FEAT-DEV-001` (Outbound MCP Server) | `ENAB-001`, `ENAB-013` | `DATA-001`, `DATA-002`, `DATA-003` | None | `DEC-006` (Token-metered stdio/SSE) |
-| `FEAT-COLL-001` (Deals CRM & Pipeline)| `ENAB-001`, `ENAB-003`, `ENAB-005` | None (User-generated) | None | `DEC-007` (Firestore tenant isolation) |
+| `FEAT-COLL-001` (Deals CRM & Pipeline)| `ENAB-001`, `ENAB-003`, `ENAB-005`, `ENAB-014`; IMP-012 disposition open | None (user-generated; legacy review remains) | `RES-013`; RES-017/MS-08 disposition | [ADR-001](../decisions/ADR-001-identity-and-tenancy.md), QDR-020..024; [ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) **Proposed**; execution gates above. Previous DEC-007 reference was dangling. |
 | `FEAT-ENT-001` (Audit Logs & Governance)| `ENAB-001`, `ENAB-014` | None | None | `DEC-008` (Append-only audit stream) |
 
 ---
