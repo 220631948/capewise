@@ -18,6 +18,7 @@
     "security:gate": "bash scripts/quality/security-gate.sh",
     "compliance:check": "bash scripts/quality/compliance-check.sh",
     "docs:links": "node scripts/qa/verify-doc-links.mjs",
+    "docs:specs": "node scripts/qa/verify-specification-suite.mjs",
     "governance:gate": "node scripts/qa/verify-user-facing-governance-leaks.mjs",
     "prepare": "git config core.hooksPath .githooks || true",
     "deploy:hosting": "./scripts/deploy-firebase.sh",
