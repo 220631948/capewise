@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/05-PRODUCT-BACKLOG.md
 PURPOSE: Actionable, multi-dimensionally scored product backlog items (PBIs) for engineering and autonomous agent intake.
-LAST-VERIFIED: 2026-10-12
+LAST-VERIFIED: 2026-10-13 (PBI-014 only; other backlog evidence remains dated)
 AUTHORITY: High (Actionable Work Queue)
 CHANGE NOTES:
+  - 2026-10-13 (QDR-025): added PBI-014 granular scope, acceptance links and execution blockers; unchanged P2 score 39, complexity M and PARTIAL maturity.
   - 2026-10-12 (QUEUE-SYNC-001): synchronized `PBI-002`, `PBI-004`…`PBI-012`, and `PBI-017` to `CURRENT` reflecting verified branch commits (`dea33ca`, `021e03c`/`e1d02a6`, `3d0bd5b`, `661db4a`, `a1e4736`, `85858a1`, `beac6c9`, `c7a3345`, `7d2a0d1`, `683f431`); updated `PBI-001` to `PARTIAL` (29/30 routes guarded in `dd2553c`; residual `SEC-008` on `POST /api/maps/session` at `server.ts:3982`); added §3 granular specifications and acceptance criteria for `PBI-018` (`FEAT-ENT-001` / `OBS-001`, `WAVE-4`) and `PBI-019` (`FEAT-ADM-002` / `SEC-002`, `WAVE-4`).
   - 2026-10-08 (Task #27): added `PBI-021`…`PBI-025` — the promotion of the commercial-import retention
     items `RET-02`/`RET-03`/`RET-05`/`RET-06` (`SRC-025`) and `CFR-003`/`CF-03` (`SRC-026`) out of the PDF
@@ -95,6 +96,18 @@ To evaluate backlog candidates objectively without relying on subjective hype, e
 ---
 
 ## 3. Granular PBI Specifications & Acceptance Criteria
+
+### `PBI-014`: Deals Pipeline Stage Validation & Team Activity
+
+- **Type:** `FEATURE` | **Priority:** `P2` (39/60) | **Complexity:** `M` | **Wave:** `WAVE-3` | **Maturity:** `PARTIAL`.
+- **Parent / owner:** [FEAT-COLL-001 canonical requirements](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md); [conditional implementation plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md); [ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) **Proposed**.
+- **Problem:** direct deal writes and swallowed persistence errors can imply successful workflow changes without persisted server validation/activity (`src/hooks/useDeals.ts:153-224`, inspected baseline 39a7878).
+- **Approved requirements:** same-tenant visibility; owner ordinary stage changes; active adjacency, explicit lost, under-contract close, reasoned admin terminal reopen to negotiation. All targets due diligence or later, including reopen, require the three coded verified zoning/rates/title analyst attestations plus applicable additional required items. Mandatory missing/duplicate/pending/waived items block. Immutable activity covers stage/value/assignee changes.
+- **Acceptance:** canonical `AC-014-01..10` map to plan Tasks 0–7: graph/authorization/checklist cases; atomic activity/required audit; replay/version/membership/rules denial; every UI path, truthful rollback and mixed bulk outcomes; bounded two-session visibility; legacy/capacity preservation. Unit/in-memory success alone cannot prove emulator authorization or browser behavior.
+- **Readiness:** planning package authored under [QDR-025](../engineering/DECISION-RECORDS.md#qdr-025--pbi-014-scoped-documentation-authorization); implementation `BLOCKED`. Resolve ADR-005 open decisions, IMP-012 disposition, commercial policy and RES-013/RES-017/MS-08 disposition, then obtain separate execution authorization. Existing `CAP-009` describes partial functionality, not clearance of these gates.
+- **Non-goals:** PDF/rates changes, pricing decisions, comments, data transformation, production operations and unrelated source modernization. No tests, migrations or product edits were executed by this planning assignment.
+
+---
 
 ### `PBI-001`: Express Route Authorization Parity & Guard Coverage (Residual `SEC-008`)
 - **Type:** `SECURITY` | **Priority:** `P0` | **Complexity:** `M` | **Wave:** `WAVE-0`
