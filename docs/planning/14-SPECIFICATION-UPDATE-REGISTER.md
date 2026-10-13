@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-LAST-VERIFIED: 2026-10-12
+LAST-VERIFIED: 2026-10-13 (SPEC-UPDATE-015 only; earlier records preserved)
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
+  - 2026-10-13 (QDR-025): recorded SPEC-UPDATE-015 documentation amendment; preserved original spine census and existing accepted records. ADR-005 remains Proposed; implementation BLOCKED.
   - 2026-10-12 (QUEUE-SYNC-001): added `SPEC-UPDATE-014` (`ACCEPTED`) recording the creation of `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md` (`PBI-019` / `SEC-002`), the tenant-subcollection and compliance-viewer alignment of `FEAT-ENT-001` (`PBI-018` / `OBS-001`), the `SEC-008` residual scope update on `FEAT-ADM-001` (`PBI-001`), and the Wave 0–2 ledger synchronization across `02`, `03`, `05`, `06`, `10`, `13`, and `15`.
   - 2026-10-08 (Task #27): added §3 recording three citation/attribution defects found in the `ACCEPTED` rows
     once the commercial PDFs became citable mirrors — `SPEC-UPDATE-002` attributes an R350 price to `SRC-026`
@@ -40,6 +41,8 @@ CHANGE NOTES:
 | `SPEC-UPDATE-012` | `01-PRODUCT-REQUIREMENTS.md`, `06-IMPLEMENTATION-PLAN.md` | namespace governance | **Declare mirror-owned ID families non-authoring in the spine** | `IMP-001`, `REV-##`, `COM-##` collide between the spine and the mirrors (`09:146`, `08:159`, `04` §2). See §3 and `CONFLICT-010` items 4/5. | `PROPOSED` | Medium |
 | `SPEC-UPDATE-013` | `docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md` | Whole document | **Rewrite PBI-004 + PBI-005 Plan to PBI-001 Evidentiary Standard** | Replaced Vitest with node:test/tsx, eliminated router package split (AGENTS.md §12), decoupled hardcoded SDKs to preserve RES-005 neutrality (CONFLICT-011), added Firestore billing security rules, and resolved billing-cycle reset and claim fallback design decisions. | `ACCEPTED` | High |
 | `SPEC-UPDATE-014` | `FEAT-ADM-002`, `FEAT-ENT-001`, `FEAT-ADM-001`, `02`, `03`, `05`, `06`, `10`, `13`, `15` | Multi-document | **Author `FEAT-ADM-002` Spec, Align `FEAT-ENT-001` Audit Storage, and Reconcile Wave 0–2 Ledgers (`QUEUE-SYNC-001`)** | Authored `FEAT-ADM-002` (`PBI-019` / `SEC-002`, closing `CONFLICT-010` item 7), aligned `FEAT-ENT-001` (`PBI-018` / `OBS-001`) to `/tenants/{tenantId}/auditLogs` + `/__platform__/superadmin/auditLogs` in `WAVE-4`, recorded `PBI-001` residual `SEC-008` (`POST /api/maps/session`), and synchronized Wave 0–2 statuses across all planning ledgers. | `ACCEPTED` | High |
+
+| `SPEC-UPDATE-015` | FEAT-COLL-001 pair; specification 03/05/06; planning 03/05/09/11/13/14/15; dated plan; ADR-005/index; QDR register | PBI-014 scoped package | **Reconcile ten-stage/checklist/activity requirements and author conditional plan** | Owner decisions QDR-019..025, inspected baseline 39a7878, supplied-evidence critical review. Preserve PARTIAL; correct PRD-FR-012 / DB-ENT-016 trace and queue M complexity; expose unresolved gates. | `ACCEPTED` for documentation only; architecture **Proposed**, implementation **BLOCKED** | High |
 
 ---
 
@@ -143,6 +146,16 @@ side-effect of a docs reconciliation. They are annotated here instead.
   3. Record `PBI-001` as `PARTIAL` (29/30 guarded; residual `SEC-008` on `POST /api/maps/session`), promote `PBI-018` and `PBI-019` to `NOW READY` backed by `SPEC-UPDATE-013`-compliant TDD plans, and move completed Wave 0–2 PBIs (`PBI-002`, `PBI-004`…`012`, `PBI-017`) to `§1.E RECENTLY COMPLETED`.
 - **Rationale & Evidence:** `server.ts:3982,7396-7585`, `functions/src/invite.ts:106-191`, `firestore.rules:193-264`, `CONFLICT-010` item 7, `SEC-002`, `SEC-008`, `OBS-001`.
 - **Status:** `ACCEPTED` | **Severity:** High (Queue Integrity, Security & Specification Completeness)
+
+---
+### `SPEC-UPDATE-015`: PBI-014 conditional planning package
+
+- **Authorization:** [QDR-025](../engineering/DECISION-RECORDS.md#qdr-025--pbi-014-scoped-documentation-authorization), 2026-10-13, exactly 16 documentation files. No product source/test/schema/migration/configuration/operational/Git authority.
+- **Artifacts:** [canonical feature](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md), [superseded historical brief](../features/collaboration/FEAT-COLL-001-deals-pipeline-stage-validation.md), [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md), [ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) and ADR index, QDR register, scoped specification 03/05/06 amendments and planning 03/05/09/11/13/14/15.
+- **Approved policies:** same-tenant visibility, owner ordinary stage moves, explicit lost/close/admin reopen; stable three verified analyst attestations with no waivers or missing-item pass; gate all later targets/reopen; immutable stage/value/assignee activity. QDR records own these policies; the plan does not independently accept architecture.
+- **Preservation:** original frozen-spine census and earlier ACCEPTED/APPROVED decisions remain; dated additive amendments distinguish historical findings, approved intent and Proposed interfaces. No historical runtime PASS is refreshed by authoring.
+- **Execution status:** feature `PARTIAL`, plan authored, implementation `BLOCKED`; queue no longer advertises zero blockers. Resolve ADR-005 acceptance/open decisions, IMP-012, commercial quota/availability and RES-013/RES-017/MS-08 disposition; obtain separate implementation permission.
+- **Validation boundary:** scope, headers, links, structure, traceability and coherent status review only. Policy/API/rules/emulator/browser/build/security execution is NOT RUN in this documentation assignment. Coordinator's final report records the actual documentation checks.
 
 ---
 *End of Document 14 — Specification Update Register*

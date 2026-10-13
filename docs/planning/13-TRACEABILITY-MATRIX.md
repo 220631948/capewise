@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/13-TRACEABILITY-MATRIX.md
 PURPOSE: Comprehensive end-to-end traceability matrix linking strategic goals, PRD requirements, technical requirements, application flows, features, PBIs, enablers, and delivery waves, plus the commercial-import crosswalk (Task #27).
-LAST-VERIFIED: 2026-10-12
+LAST-VERIFIED: 2026-10-13 (PBI-014 trace only; imported crosswalk remains dated)
 AUTHORITY: High (Requirements Traceability & Governance)
 CHANGE NOTES:
+  - 2026-10-13 (QDR-025): corrected deals PRD-FR-012 trace, added DB-ENT-016 and conditional plan/acceptance proof map, retained research and architecture gates.
   - 2026-10-12 (QUEUE-SYNC-001): recorded creation of `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md` in `03-FEATURE-PORTFOLIO.md` §13 (`COM-06` row in §4 — closes dangling `FEAT-ADM-002` reference from `CONFLICT-010` item 7) and aligned `PBI-018` (`FEAT-ENT-001`) to `WAVE-4` (`CFR-017` row in §3.1; external SIEM/SSO/SOC2 remain `DEFERRED` in `WAVE-5`).
   - 2026-10-08 (Task #27): added §2–§7, the full crosswalk of all three commercial PDF mirrors. **185 mirror
     items, each appearing exactly once as a row** (verified programmatically): 116 `CFR-001…116` from
@@ -38,7 +39,7 @@ CHANGE NOTES:
 | **Automated Property Valuation**| `PRD-FR-014` (Comps)| `TRD-INT-003` (Evidence) | `FLOW-008` (Comps/Deals) | `FEAT-VAL-002` | `PBI-011` | None | `DATA-004` (Deeds Feed) | `WAVE-2` |
 | **AI Developer Ecosystem** | `PRD-FR-032` (MCP) | `TRD-SEC-005` (MCP Boundary)| `FLOW-014` (Agent/MCP) | `FEAT-DEV-001` | `PBI-012` | `ENAB-013` (API Auth) | `DATA-001`, `002`, `003` | `WAVE-3` |
 | **Heritage Risk Screening** | `PRD-FR-020` (Heritage)| `TRD-INT-001` (GIS Sources)| `FLOW-018` (Planning) | `FEAT-PLAN-002`| `PBI-013` | None | `DATA-006` (HPOZ Layer) | `WAVE-3` |
-| **Investment Pipeline CRM** | `PRD-FR-028` (Deals) | `TRD-ARCH-002` (State Sync)| `FLOW-008` (Deals Board) | `FEAT-COLL-001`| `PBI-014` | `ENAB-001`, `ENAB-003` | None | `WAVE-3` |
+| **Investment Pipeline CRM** | `PRD-FR-012` (Deals) | `TRD-ARCH-002`, `TRD-SEC-003`; `DB-ENT-016` | `FLOW-008` (Deals Board) | `FEAT-COLL-001` | `PBI-014` | `ENAB-001`, `ENAB-003`, `ENAB-005`, `ENAB-014`; IMP-012 disposition | `RES-013`; RES-017/MS-08 disposition | `WAVE-3`; implementation BLOCKED |
 | **Sectional Title Disambiguation**| `PRD-FR-008` (Erf/Unit)| `TRD-INT-001` (Deeds Feed)| `FLOW-005` (Search) | `FEAT-PROP-001`| `PBI-015` | `ENAB-012` | `DATA-004` (Deeds Scheme)| `WAVE-3` |
 | **Climate Hazard Screening** | `PRD-FR-024` (Climate)| `TRD-INT-001` (GIS Sources)| `FLOW-009` (Analytics) | `FEAT-SPAT-002`| `PBI-016` | None | `DATA-007` (Flood Lines) | `WAVE-3` |
 | **Agency Branding Moat** | `PRD-FR-037` (Branding)| `TRD-INT-005` (PDF Gen) | `FLOW-010` (Export PDF) | `FEAT-COMM-003`| `PBI-017` | `ENAB-006` | None | `WAVE-4` |
@@ -355,6 +356,24 @@ remain useful as pricing hypotheses, not facts." (`07:382`).
 against application code (this task is docs-only by mandate), so every "mapped" row asserts only that a planning
 ID exists for the concept — **not** that the capability is implemented. `CURRENT` was never inferred from a
 mirror's "PDF-claimed status" anywhere in §3–§6.
+
+---
+## 8. PBI-014 requirements to planned proof (2026-10-13)
+
+Owner sources: [canonical FEAT-COLL-001](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md), [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md), [Proposed ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md), [QDR-019..025](../engineering/DECISION-RECORDS.md#qdr-019--pbi-014-planning-selection). PRD-FR-028 is evidence provenance; the prior deals attribution was incorrect. This amendment changes no import crosswalk row or commercial figure.
+
+| Requirement / contract | Acceptance | Plan task / future proof |
+|---|---|---|
+| PRD-FR-012, FLOW-008, FR-COLL-002/006 | AC-014-01/04 | Tasks 1–3 graph, owner/admin authority, terminal reopen and atomic history; Task 5 all UI stage paths. |
+| FR-COLL-001/008, TRD-SEC-003, DB-CON-004, DB-ENT-016 | AC-014-02/08 | Tasks 3–4 real membership/API/client-rules tests; Task 6 two-tenant board/activity isolation. |
+| FR-COLL-003, QDR-023/024 | AC-014-03/04 | Task 1 stable three-code no-waiver/missing/duplicate/custom gate and reopen cases; Tasks 4–5 protected metadata and attestation recovery. |
+| FR-COLL-005/007, DB-ENT-016 | AC-014-05/06 | Tasks 2–3 digest-bound replay, stale version, no-op and atomic activity/receipt/required audit failure/retry. |
+| Reliability/accessibility, FR-COLL-002 | AC-014-07/09 | Tasks 4–6 mixed bulk, newest-snapshot rollback, keyboard/focus/announcements, ten UI states, bounded pagination and two-session latency measurement. |
+| FR-COLL-009, legacy/capacity | AC-014-10 | Task 0 accepted decisions; Tasks 2–3 preserve ambiguous legacy/overflow records; Task 7 compatibility and rollback barrier. |
+| IMP-012, ENAB-005, RES-013/RES-017/MS-08 | Definition of Ready | Task 0 explicit dispositions and execution authority. No dependency/research PASS inferred from plan completion. |
+| FR-COLL-004 dossier memo | Separate existing feature scope | PDF/rates changes and implementation certification excluded from this assignment. |
+
+All proof above is **planned / NOT RUN**. Documentation linkage is evidence of planning traceability, not implementation, deployed security, statutory authenticity or commercial validation.
 
 ---
 *End of Document 13 — End-to-End Traceability Matrix*
