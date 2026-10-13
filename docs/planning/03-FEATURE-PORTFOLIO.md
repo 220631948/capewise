@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/03-FEATURE-PORTFOLIO.md
 PURPOSE: Master product capability catalogue mapping all existing, partial, planned, and proposed CapeWise features across 12 product domains.
-LAST-VERIFIED: 2026-10-12
+LAST-VERIFIED: 2026-10-13 (FEAT-COLL-001 only; other feature census remains dated 2026-10-12)
 AUTHORITY: High (Product Capability Taxonomy)
 CHANGE NOTES:
+  - 2026-10-13 (QDR-025): linked canonical PBI-014 requirements/conditional plan, corrected its PRD trace, retained PARTIAL and exposed implementation gates.
   - 2026-10-12: Added `FEAT-ADM-002` (`Multi-Seat Tenant Organization Invitations`) under §13 Domain 12 (resolving `CONFLICT-010` item 7 in `13-TRACEABILITY-MATRIX.md:232`); synchronized statuses of Wave 1–2 features (`FEAT-COMM-001`, `FEAT-COMM-003`, `FEAT-VAL-001`, `FEAT-VAL-002`, `FEAT-PLAN-001`, `FEAT-SPAT-001`, `FEAT-REP-001`, `FEAT-REP-002`, `FEAT-DEV-001`) and `FEAT-ENT-001` audit path (`/tenants/{tenantId}/auditLogs`).
 -->
 
@@ -246,12 +247,14 @@ CHANGE NOTES:
 - **Customer Problem:** Property acquisition teams track potential purchases in chaotic spreadsheets without spatial context or shared underwriting assumptions.
 - **Target User:** Land Acquisition Teams, Commercial Broking Houses.
 - **Business Outcome:** Drives multi-seat Team subscriptions (R2,450/mo to R5,000/mo `HYPOTHESIS`).
-- **Status:** `PARTIAL` (Target Wave 3 — `PBI-014`)
+- **Status:** `PARTIAL` (Target Wave 3 — `PBI-014`; plan authored, implementation `BLOCKED`)
 - **Sources:** `SRC-023`, `SRC-026`
-- **Traceability:** `PRD-FR-028` · `FLOW-008` · Relates to `CAP-009`
+- **Traceability:** `PRD-FR-012` · `FLOW-008` · `DB-ENT-016` · `IMP-016` · Relates to `CAP-009`. Previous PRD-FR-028 attribution referred to evidence provenance, not deals.
 - **Commercial Value:** High (SaaS retention engine).
 - **Strategic Value:** High (Creates network effects across real estate firms).
-- **Implementation Summary:** Kanban pipeline exists in `DealsPage.tsx`; wire team activity stream and stage transition validation.
+- **Implementation Summary:** Existing Kanban and direct-write hook do not establish server stage/checklist validation or atomic stage/value/assignee activity (`src/hooks/useDeals.ts:153-224`, inspected at 39a7878). No new runtime proof was executed.
+- **Specification / Plan:** [canonical FEAT-COLL-001](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md), [conditional PBI-014 plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md), [ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) **Proposed**. Competing stage brief is superseded, preserved as history.
+- **Execution gates:** ADR-005 acceptance/open field/lifecycle/membership/legacy/capacity decisions; retained IMP-012 disposition; commercial quota/availability and RES-013/RES-017/MS-08 disposition; separate implementation authorization. See [09](09-DEPENDENCY-MAP.md). User policies QDR-020..024 are approved; documentation approval is not architecture acceptance.
 
 ---
 

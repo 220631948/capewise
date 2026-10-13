@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/11-RISK-ASSUMPTION-DECISION-REGISTER.md
 PURPOSE: Comprehensive RAID register capturing technical, legal, data, commercial, and operational risks, assumptions, decisions, and open questions.
-LAST-VERIFIED: 2026-10-08
+LAST-VERIFIED: 2026-10-13 (PBI-014 amendment only; original register preserved)
 AUTHORITY: High (Risk Governance & Decision Register)
 CHANGE NOTES:
+  - 2026-10-13 (QDR-025): appended scoped PBI-014 risks/open decisions and approved-policy links; no existing DEC status changed and ADR-005 remains Proposed.
   - 2026-10-08 (Task #27, commercial-import reconciliation): annotated — **not rewritten** — `DEC-006`
     (its `APPROVED` dual-adapter PSP decision contradicts the still-OPEN `RES-005`, is not supported by any
     mirror, and `SRC-026` proposes the opposite "one payment provider" shape; recorded as `CONFLICT-011`,
@@ -92,6 +93,21 @@ CHANGE NOTES:
 | `OQ-001` | Should CapeWise offer a public freemium tier with watermarks or require an account before any map view? | Major impact on top-of-funnel visitor traffic and SEO indexing. | Retain public guest map access as lead magnet; require account and payment only for in-depth data and unwatermarked exports. | Product Lead | 2026-10-15 |
 | `OQ-002` | What is the commercial liability if a user relies on a CapeWise zoning massing study and council rejects the departure? | Legal liability and user trust. | Mandatory prominent legal disclaimer stating output is an analytical estimate and does not replace an official Zoning Certificate or Town Planner submission. | Legal Counsel | 2026-10-20 |
 | `OQ-003` | Will deeds transfer data providers permit caching records in CapeWise’s internal database? | Recurring data procurement costs vs API latency. | Vendor negotiations with LexisNexis / WinDeed (`RES-004`). | Data Lead | 2026-11-01 |
+
+---
+## 5. PBI-014 scoped risks and open decisions (2026-10-13)
+
+[QDR-019..025](../engineering/DECISION-RECORDS.md#qdr-019--pbi-014-planning-selection) records the owner's planning selection, policy decisions and exact documentation authorization. [ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) is **Proposed**, not another approved DEC record. The [plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) starts with gate closure.
+
+| PBI-014 risk / uncertainty | Evidence / impact | Mitigation / gate |
+|---|---|---|
+| Workflow bypass and false success | Broad direct updates and caught persistence failures (`useDeals.ts:181-224`, baseline 39a7878) can make client state diverge from persisted state. | Proposed shared server commands; actual rules/API denial and every-path browser recovery tests. |
+| Partial activity/audit commit or duplicate retry | `AuditLogService.ts:298-309` catches persistence failure; a separate event write cannot guarantee coupling. | Atomic deal/history/activity/receipt/required audit; digest-bound replay and transaction failure/retry proof. |
+| Gate or assignment authority bypass | Gap-only timestamp checklist, missing codes, reopened legacy deals and stale membership can evade naive checks. | Approved stable three-item/no-waiver gate for later targets/reopen; accepted authority/requirement lifecycle; revocation tests. |
+| Legacy incompatibility and document growth | Optional workflow version/history/tenant in the inspected model; preserved history grows. | Reject ambiguous records for review, no guessed initialization/truncation; accept capacity/retention and rollback boundaries. |
+| Unproven commercial/research readiness | Deal quota/availability unresolved; retained IMP-012 and RES-013/RES-017/MS-08 gates. | Named dispositions in [09](09-DEPENDENCY-MAP.md); explicit owner decisions and separate implementation approval. |
+
+Severity is **high for unauthorized writes, tenant disclosure or evidence loss**; likelihood was not measured. No test or live incident frequency is inferred from source reads. Open decisions remain: value/assignment/metadata permissions; mandatory/custom requirement lifecycle; create/archive semantics; membership authority/race handling; legacy versions and capacity; entitlement/quota; IMP-012 and research disposition. The approved policies resolve stage/checklist/visibility intent, not these architecture gates.
 
 ---
 *End of Document 11 — Risk, Assumption & Decision Register*

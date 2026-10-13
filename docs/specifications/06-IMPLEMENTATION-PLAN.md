@@ -6,6 +6,7 @@ LAST-VERIFIED: 2026-10-07 against the other five specification documents, plus s
   firestore.rules, src/db/*, package.json scripts, .github/workflows/ci.yml, and the debt registers in
   docs/ai/spatial-compliance-matrix.md and docs/engineering/domains/*.
 CHANGE NOTES:
+  - 2026-10-13 (PBI-014 only, QDR-025): appended conditional IMP-016 execution amendment; retained IMP-012 dependency and original historical task census. ADR-005 Proposed; no product execution authorized.
   - First version. Owns IMP-* identifiers; honours the IMP numbers already cited by
     05-BACKEND-SCHEMA.md section 24 (IMP-002/003/004/010..019) rather than renumbering them.
   - Phase numbers 1..7 are the same phases used in 01-PRODUCT-REQUIREMENTS.md section 25 and
@@ -597,3 +598,20 @@ non-zero on any unclassified route or any route whose actual middleware is weake
 class; wire it into the `validate` job; then work the manifest's unresolved rows in the order
 mutating → cost-bearing → admin → read.
 
+## PBI-014 amendment — conditional IMP-016 execution (2026-10-13)
+
+The dated [PBI-014 plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) is the detailed future execution surface for this scoped amendment, approved for authoring by [QDR-025](../engineering/DECISION-RECORDS.md#qdr-025--pbi-014-scoped-documentation-authorization). The original IMP task inventory and recommended-next-task census above remain historical evidence; dispatch comes from [15 Next Work Queue](../planning/15-NEXT-WORK-QUEUE.md).
+
+**Status:** plan authored; implementation `BLOCKED`; feature maturity remains `PARTIAL`. [ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) is **Proposed**, with no effective implementation commit. Documentation approval grants no product/test/rules/schema/deployment/Git action.
+
+| Order | Future task / proof boundary |
+|---|---|
+| 0 | Accept/dispose ADR-005 open decisions; retain/narrow/remove IMP-012 with evidence; resolve commercial and RES-013/RES-017/MS-08 scope; obtain implementation and test/operational authorization. Stop here while a gate remains open. |
+| 1–2 | Pure graph/checklist/authority policy and command service; independently specified unit cases for stage graph, missing/duplicate/waived requirements, replay, authorization, stale versions and preserved legacy/capacity failures. |
+| 3–4 | Transaction/audit adapter and authenticated strict API; actual Firestore/rules emulator cases for atomic failure, retry, revocation, protected-write denial, delete/recreate, cross-tenant access and mixed bulk outcomes. |
+| 5–6 | Route every existing UI path through commands; bounded same-tenant board and immutable activity; real authorized browser sessions prove rollback, recovery, accessibility, monotonic reconciliation and peer visibility. |
+| 7 | Compatibility, applicable quality/security gates, header/docs synchronization, evidence and separately authorized release review. No automatic deployment. |
+
+The original `IMP-016 → IMP-012` dependency at §9 is **retained pending disposition**. Firestore-only hook evidence cannot silently waive it. Existing enabler `CURRENT` labels do not prove operation-specific deal entitlements, transaction-safe audit or current membership consistency. The proposed architecture keeps routes in `server.ts`, reuses the current stack and avoids a second policy model.
+
+Trace: PRD-FR-012 → FLOW-008 → DB-ENT-016 → IMP-016 / PBI-014; canonical FR-COLL-001..009 → AC-014-01..10 → plan Tasks 0–7. All runtime commands in the plan are future instructions and were **NOT RUN** in this assignment. See [09 Dependency Map](../planning/09-DEPENDENCY-MAP.md) for the unresolved gate owners.
