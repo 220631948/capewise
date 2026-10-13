@@ -184,3 +184,64 @@ So the domain is **not** "returning no response" — it resolves, answers, and s
 **Alternatives considered:** close OPT-004 as NOT ACHIEVABLE on a shared host; defer to a scheduled idle window; unblock OPT-003 with an Auth-emulator fixture (rejected — emulator tokens, claims and rules differ, so it would measure a different system).
 **State: APPROVED** (both halves).
 **Date:** 2026-10-09
+
+## QDR-019 — PBI-014 planning selection
+
+**Decision:** select PBI-014 for read-only planning remediation; use queue §1.A as current priority and treat intake/alignment references to completed PBI-001/018/019 as stale. Queue listing is not implementation authorization.
+**Alternatives offered:** use PBI-014 under this explicit planning exception; follow older intake entries instead.
+**State: APPROVED.**
+**Evidence:** queue #1 had no linked plan despite its NOW READY heading; user selected the planning interpretation on 2026-10-13.
+**Residual uncertainty:** DoR and implementation dependencies remain unproven.
+**Date:** 2026-10-13
+
+## QDR-020 — PBI-014 tenant visibility and stage authority
+
+**Decision:** preserve same-tenant deal reads and team activity; ordinary stage moves belong to the owner; tenant admins may reopen any terminal deal in their tenant; platform-admin actions are explicit and audited.
+**Alternatives offered:** retain tenant visibility and scoped command authority; use the brief's owner-private model.
+**State: APPROVED.**
+**Evidence:** `firestore.rules:337-342` versus the historical stage brief §5/§3. Assignment alone is not stage authority. Field-level value/assignee/checklist and lifecycle design is Proposed in ADR-005, not approved by this answer.
+**Date:** 2026-10-13
+
+## QDR-021 — PBI-014 transition graph
+
+**Decision:** adjacent forward/backward moves across active stages, explicit mark-lost from any active stage, `under_contract → closed`; closed/lost reject ordinary moves. Tenant/platform admin reopen targets negotiation with a trimmed reason of at least 10 characters.
+**Alternatives offered:** explicit lost/reopen actions with active adjacency; rely on ordered-stage adjacency alone.
+**State: APPROVED.**
+**Evidence:** canonical ten stages and ordered helpers in `src/types/domain.ts:346-357,488-500`; the helpers are not the complete graph.
+**Residual uncertainty:** command transaction/permission mechanics await architectural acceptance; checklist exceptions are governed by QDR-023/024.
+**Date:** 2026-10-13
+
+## QDR-022 — PBI-014 checklist and activity scope
+
+**Decision:** include checklist gating and immutable activity for stage, value and assignee changes in PBI-014.
+**Alternatives offered:** retain both tracked requirements; adopt the historical brief's stage-only scope.
+**State: APPROVED.**
+**Evidence:** canonical FEAT-COLL-001 FR-003/FR-005 versus historical brief §5.
+**Implication:** generic client value/assignee writes cannot bypass activity; pricing, comments and PDF changes are separate scope.
+**Date:** 2026-10-13
+
+## QDR-023 — PBI-014 mandatory checklist attestations
+
+**Decision:** require stable codes for zoning confirmed, rates evaluated and title deed inspected; all three must be verified, no waivers, missing items block. Applicable additional required items also block. Verification means analyst attestation, not automatic proof of statutory correctness.
+**Alternatives offered:** all three verified/no waivers/missing blocks; tenant-admin waivers with audit reason; gate only existing generated gap items.
+**State: APPROVED.**
+**Evidence:** canonical FR-003, timestamp-ID gap generation in AddDealDialog and pending/verified/waived type in domain.ts.
+**Residual uncertainty:** legacy records cannot be auto-attested or mapped from display titles; their treatment remains a review gate.
+**Date:** 2026-10-13
+
+## QDR-024 — PBI-014 gate coverage including reopen
+
+**Decision:** the approved checklist gate applies to entry into due diligence or any later pipeline stage, including privileged reopen to negotiation. Targets below due diligence and marking lost remain allowed without that gate.
+**Alternatives offered:** gate later stages/reopening too; gate only due-diligence entry and exempt reopening.
+**State: APPROVED.**
+**Rationale:** entry-only checking permits an incomplete terminal legacy deal to reopen beyond the gate. Missing/duplicate/waived requirements remain blocking.
+**Date:** 2026-10-13
+
+## QDR-025 — PBI-014 scoped documentation authorization
+
+**Decision:** authorize the presented 16-document package: two feature specs; dated plan; Proposed ADR-005 and ADR index; this QDR register; specification 03/05/06 amendments; planning 03/05/09/11/13/14/15. Preserve PARTIAL maturity, expose implementation blockers and align queue complexity to the backlog's M.
+**Alternatives offered:** APPROVE; REVISE; REJECT; STOP. **State: APPROVED.**
+**Boundary:** no product source/test/dependency/schema/migration/infrastructure/deployment edits, live access, Git mutations or other file writes. ADR-005 is not accepted. Existing accepted records and unrelated concurrent work must be preserved.
+**Approval baseline:** branch `feat/jules-automation-pipeline`, HEAD `39a78784dc6d084fe2626151cd7eb8345f840c2a`; target hashes matched before edits. Concurrent TenantInviteService work is outside this package.
+**Residual uncertainty:** documentation approval permits conditional planning, not implementation or a declaration that dependencies are cleared.
+**Date:** 2026-10-13
