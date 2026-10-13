@@ -1360,7 +1360,7 @@ Phase numbers are the implementation phases defined in
   denied by the rules `tenantId` pin (`firestore.rules:222`) — so claims and profile diverge after
   a switch. See FLOW-013.
 
-## PBI-014 amendment — FLOW-008 (2026-10-13)
+## PBI-014 amendment — Deals Workflow (2026-10-13)
 
 This amendment is authorized by [QDR-025](../engineering/DECISION-RECORDS.md#qdr-025--pbi-014-scoped-documentation-authorization). It supplements the preserved historical FLOW-008 census; it does not claim that the following workflow is implemented. Current requirements belong to [FEAT-COLL-001](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md), with the [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) and [Proposed ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md).
 
