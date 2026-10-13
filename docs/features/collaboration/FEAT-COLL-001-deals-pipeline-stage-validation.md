@@ -1,22 +1,42 @@
 <!--
 FILE: docs/features/collaboration/FEAT-COLL-001-deals-pipeline-stage-validation.md
-PURPOSE: Feature Specification for Deals Pipeline Stage Transition Validation and Per-Deal Team Activity Stream (PBI-014 / FEAT-COLL-001).
-LAST-VERIFIED: 2026-10-12
-AUTHORITY: High (Product Feature Specification)
+PURPOSE: Preserved superseded PBI-014 brief; points to the canonical requirements and conditional implementation plan.
+LAST-VERIFIED: 2026-10-13 (documentation reconciliation at 39a7878)
+AUTHORITY: Historical brief only; no current requirement authority
 CHANGE NOTES:
-  - 2026-10-12: Created alongside PLAN-2026-10-12-PBI-014 to resolve the dangling FEAT-COLL-001 specification reference (03 §8 carried only an implementation summary). Codifies Express-enforced stage transitions, Firestore rules lockdown, per-deal activity subcollection, terminal reopen guard, and batch semantics.
+  - 2026-10-13: owner-approved supersession; retained historical body, removed unsupported readiness authority and redirected current requirements.
+  - Historical 2026-10-12 attribution claimed an accompanying plan and DEC-PBI014 interview; neither was located during discovery. This is not proof of an earlier plan or approval.
 -->
 
 # FEAT-COLL-001 — Deals Pipeline Stage Validation & Team Activity
 
 ## Document Control
-- **Status:** `PLANNED` (Target Wave 3 — `PBI-014`, queue `15` §1.A #1)
+- **Status:** `SUPERSEDED` as a specification; feature implementation remains `PARTIAL`.
 - **Priority:** `P2` (39/60 in `05-PRODUCT-BACKLOG.md` §2)
-- **Spec Level:** LEVEL B (Implementation-Ready Brief)
+- **Spec Level:** Historical Level B brief; not implementation-ready.
 - **Owner:** Collaboration / PLATFORM lane (`10-DELIVERY-WAVES.md` §3)
 - **Parent Portfolio Row:** `03-FEATURE-PORTFOLIO.md` §8 (`FEAT-COLL-001`)
-- **Traceability:** `PRD-FR-028` · `FLOW-008` · Relates to `CAP-009`, `ENAB-001`, `ENAB-003`, `MS-08`/`MS-09`
-- **Related ADR:** `docs/decisions/ADR-001-identity-and-tenancy.md` (QDR-012 roles)
+- **Current Traceability:** `PRD-FR-012` · `FLOW-008` · `DB-ENT-016` · `CAP-009` · `PBI-014`.
+- **Current Owner:** [canonical FEAT-COLL-001 specification](FEAT-COLL-001-deals-pipeline-crm.md).
+- **Current Plan:** [2026-10-13 PBI-014 plan](../../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md).
+- **Current Decisions:** [QDR-019..025](../../engineering/DECISION-RECORDS.md#qdr-019--pbi-014-planning-selection); [ADR-005](../../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) remains Proposed. Identity authority remains [ADR-001](../../decisions/ADR-001-identity-and-tenancy.md); QDR-012 is not a role matrix.
+
+## Supersession record — 2026-10-13
+
+The owner approved documentation remediation after resolving conflicts in this brief. Preserve the body below as history; do not execute it or combine it with current requirements.
+
+| Historical claim | Current governing disposition |
+|---|---|
+| Owner-private deals | Same-tenant deal and activity reads (QDR-020). |
+| Ordered helpers are the transition policy | Explicit adjacency, mark-lost exit, terminal freeze and admin reopen (QDR-021). |
+| Stage-only activity and no model additions | Stage/value/assignee activity, append-only history and version/receipt contracts (QDR-022; architecture Proposed). |
+| Actor-creatable activity | Proposed server-only immutable activity; client create/update/delete denied. |
+| Checklist absent from scope | Three required verified attestations, no waivers, missing items block, gate also covers later stages and reopen (QDR-023/024). |
+| Implementation-ready / pre-existing plan/interview | Conditional plan now exists; no prior interview provenance was verified and implementation remains blocked. |
+| Static rules checks prove denial | Runtime rules-emulator denials and separate Admin API authorization are required. |
+
+<details>
+<summary>Historical body retained for provenance — superseded and non-executable</summary>
 
 ---
 
@@ -87,3 +107,5 @@ interface DealActivityEvent {
 
 ---
 *End of Feature Specification FEAT-COLL-001*
+
+</details>
