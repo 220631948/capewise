@@ -27,8 +27,19 @@ CHANGE NOTES:
     It explicitly does **not** license pointing canonical at `capewise-fd-dev.web.app`: that is a
     `web.app` preview host, migrating canonical to it would fragment whatever index exists, and §12 says
     authenticated/private surfaces must not be optimised for indexing without a product decision. Status:
-    **UNRESOLVED — needs the owner** (is `capewise.co.za` intended to be production? whose nginx is it?
-    is a Firebase Hosting domain + managed cert pending?). Evidence commands are in the bullet above.
+    **OWNER DECISION RECORDED 2026-10-09 (QDR-016) — `capewise.co.za` IS the canonical production origin.**
+    Keep all 10 `<loc>` values and the canonical/og:url declarations; do **not** migrate them to the
+    `web.app` preview host. The open questions above are now answered by direct probe:
+    `dig +short capewise.co.za` → `41.185.8.50`; `http://` → `301` → `https://` (`nginx/1.20.1`);
+    `https://` → `200`, 5436 bytes, `<title>Domain Hosted by 1-grid</title>`; certificate
+    `CN=10-1.co.za`, SAN `DNS:10-1.co.za, DNS:www.10-1.co.za`, issuer Let's Encrypt `E8`.
+    So the domain is registered and pointed at a **1-grid parking page served under another domain's
+    certificate** — it was never dead, and the earlier `000` was curl's TLS-verification failure against a
+    mismatched SAN, which the row already declined to interpret as "dead". Positive control in the same run:
+    `https://capewise-fd-dev.web.app/sitemap.xml` → `200 application/xml`.
+    **Remaining work is infrastructure, not code:** attach `capewise.co.za` to the Firebase Hosting site so
+    Google gets CapeWise content on a matching managed certificate. That is an out-of-scope, authorization-
+    required operation for this campaign; no sitemap or canonical edit is warranted by it.
   - 2026-10-08: SEO-004 and SEO-007 struck as SUPERSEDED (old evidence retained — these rows are the record
     of what was measured, not a live status board). New **SEO-013 P1**: the deployed sitemap advertises only
     `capewise.co.za` URLs from a `capewise-fd-dev.web.app` host, and `/app/map` is now sitemap-listed without
@@ -86,7 +97,7 @@ Verified in `index.html` and by live probe:
 | SEO-010 | **P3** | `/favicon.ico` is absent and answers `200 text/html`; `apple-touch-icon` points at `/icon.svg` (SVG is not honoured as a touch icon by iOS) | `curl -w '%{content_type}' /favicon.ico` → `text/html`; `index.html:47-48` |
 | SEO-011 | **P3** | Alias URLs (`/signin`, `/signup`, bare `/admin-*`) create extra crawlable paths for the same content | `App.tsx:209,211,292-296`; currently masked because SEO-001 canonicalises everything to `/` |
 | SEO-012 | **P2** | The source-catalogue detail pages are unreachable to a crawler — no anchor links into `/sources/:sourceId` anywhere | DOM probe of `/sources` finds no `a[href^="/sources/"]`; navigation is `<button onClick>` at `SourcesPage.tsx:293,338,383,428`. Full write-up in §"Dated implementation note (2026-10-07)". Filed here 2026-10-08 because it existed only as prose, outside the register. Fix is 09 §OPT-047, held for an owner decision |
-| SEO-013 | **P1** | **The shipped sitemap is host-mismatched, and it invites an application route.** `/sitemap.xml` is served from `capewise-fd-dev.web.app` but all 10 `<loc>` values are `capewise.co.za` URLs, and that host returned no response from this machine. The `robots.txt` on web.app advertises the foreign-host sitemap. Separately `/app/map` is now both `Allow:`-ed and sitemap-listed with `priority 0.9` — an application surface, which this audit\'s own scope says not to index unless the product explicitly asks. | `curl https://capewise-fd-dev.web.app/sitemap.xml` → `200 application/xml`, 1810 B, **byte-identical to `public/sitemap.xml`**; host census of `<loc>` = `{"capewise.co.za":10}`; `robots.txt` line `Sitemap: https://capewise.co.za/sitemap.xml`; `curl -o /dev/null -w '%{http_code}' https://capewise.co.za/` → `000` (no response obtained *here* — see the header note, this is not a claim the domain is dead). The 5 `/sources/<id>` paths are **not** stale: each id exists in `src/hooks/useSourceCatalog.ts`. |
+| SEO-013 | **P1** | **DECIDED 2026-10-09 (QDR-016): `capewise.co.za` is the canonical production origin — keep all 10 `<loc>` values; the remaining work is Firebase Hosting custom-domain provisioning (infrastructure, authorization required), not a sitemap edit.** Probe evidence in the header note above. Original finding stands and is still open on the infrastructure side: the shipped sitemap is host-mismatched, and it invites an application route. `/sitemap.xml` is served from `capewise-fd-dev.web.app` but all 10 `<loc>` values are `capewise.co.za` URLs, and that host returned no response from this machine. The `robots.txt` on web.app advertises the foreign-host sitemap. Separately `/app/map` is now both `Allow:`-ed and sitemap-listed with `priority 0.9` — an application surface, which this audit\'s own scope says not to index unless the product explicitly asks. | `curl https://capewise-fd-dev.web.app/sitemap.xml` → `200 application/xml`, 1810 B, **byte-identical to `public/sitemap.xml`**; host census of `<loc>` = `{"capewise.co.za":10}`; `robots.txt` line `Sitemap: https://capewise.co.za/sitemap.xml`; `curl -o /dev/null -w '%{http_code}' https://capewise.co.za/` → `000` (no response obtained *here* — see the header note, this is not a claim the domain is dead). The 5 `/sources/<id>` paths are **not** stale: each id exists in `src/hooks/useSourceCatalog.ts`. |
 
 ### Detail on the two that actually cost traffic
 

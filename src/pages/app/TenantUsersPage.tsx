@@ -69,6 +69,7 @@ import { RBACGuard } from '@/components/auth/RBACGuard';
 import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
+import { TenantInviteManager } from '@/components/admin/TenantInviteManager';
 
 export const TenantUsersPage: React.FC = () => {
   const navigate = useNavigate();
@@ -197,7 +198,14 @@ export const TenantUsersPage: React.FC = () => {
           {canManage && (
             <Button 
               size="lg" 
-              onClick={() => navigate('/app/team/invite')}
+              onClick={() => {
+                const el = document.getElementById('tenant-invite-manager');
+                if (el) {
+                  el.scrollIntoView({ behavior: 'smooth' });
+                  const input = el.querySelector('input');
+                  if (input) (input as HTMLElement).focus();
+                }
+              }}
               className="bg-primary-600 hover:bg-primary-700 text-white shadow-md text-sm font-bold min-h-[44px] px-5 rounded-xl cursor-pointer flex items-center gap-2"
             >
               <UserPlus className="w-4 h-4" /> 
@@ -395,6 +403,12 @@ export const TenantUsersPage: React.FC = () => {
 
         </div>
       </div>
+
+      {canManage && (
+        <div className="pt-8 border-t border-surface-200">
+          <TenantInviteManager />
+        </div>
+      )}
       <ConfirmDialog
         open={!!userToRemove}
         onOpenChange={(o) => !o && setUserToRemove(null)}

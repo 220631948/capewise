@@ -224,6 +224,18 @@ import {
   type AuthedRequest,
   type AuthGuardDeps,
 } from './src/server/authGuard.ts';
+import {
+  AuditLogService,
+  FirestoreAuditLogStore,
+  AuditAuthorizationError,
+  type AuditLogInput,
+} from './src/services/audit/AuditLogService.ts';
+import {
+  TenantInviteService,
+  FirestoreTenantInviteStore,
+  TenantInviteError,
+  type TenantInviteRecord,
+} from './src/services/tenancy/TenantInviteService.ts';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
@@ -530,6 +542,14 @@ async function startServer() {
       };
       createRequireAuth(deps)(req, res, next);
     };
+  };
+
+  const getAuditLogService = (): AuditLogService => {
+    return new AuditLogService(new FirestoreAuditLogStore(getDb()));
+  };
+
+  const getTenantInviteService = (): TenantInviteService => {
+    return new TenantInviteService(new FirestoreTenantInviteStore(getDb()));
   };
 
   try {
@@ -2927,6 +2947,186 @@ Your answers MUST adhere to the following rules:
     }
   });
 
+  app.get('/api/admin/audit-logs', adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+    const { identity } = (req as AuthedRequest).auth;
+    const requestedTenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : undefined;
+    const scope = req.query.scope === 'platform' ? 'platform' : 'tenant';
+    const action = typeof req.query.action === 'string' ? req.query.action.trim() : undefined;
+    const outcome = typeof req.query.outcome === 'string' ? req.query.outcome.trim() : undefined;
+    const actorUid = typeof req.query.actorUid === 'string' ? req.query.actorUid.trim() : undefined;
+    const limit = req.query.limit ? parseInt(String(req.query.limit), 10) : 50;
+
+    try {
+      const auditService = getAuditLogService();
+      const logs = await auditService.queryLogs(identity, {
+        tenantId: requestedTenantId,
+        scope,
+        action,
+        outcome,
+        actorUid,
+        limit,
+      });
+
+      if (req.query.format === 'csv') {
+        const sanitizeCsvCell = (val: unknown): string => {
+          const raw = String(val ?? '');
+          const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+          return `"${neutralized.replace(/"/g, '""')}"`;
+        };
+        const header = 'id,timestamp,tenantId,scope,action,outcome,actorUid,actorEmail,resourceType,resourceId\n';
+        const rows = logs.map(l =>
+          [
+            l.id,
+            l.timestamp,
+            l.tenantId,
+            l.scope,
+            l.action,
+            l.outcome,
+            l.actor.uid,
+            l.actor.email || '',
+            l.resourceType || '',
+            l.resourceId || '',
+          ].map(sanitizeCsvCell).join(',')
+        ).join('\n');
+        res.setHeader('Content-Type', 'text/csv');
+        res.setHeader('Content-Disposition', 'attachment; filename="audit-logs.csv"');
+        return res.send(header + rows);
+      }
+
+      return res.json({ logs });
+    } catch (err: any) {
+      if (err instanceof AuditAuthorizationError) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      return res.status(500).json({ error: err.message || 'Internal audit log query failure' });
+    }
+  });
+
+  app.post('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const requester = {
+      uid: decodedToken.uid,
+      role: identity.role || 'standard_user',
+      tenantId: identity.tenantId || undefined,
+    };
+    const { tenantId, tenantName, role, maxUses, expiresInHours, targetEmail } = req.body || {};
+
+    try {
+      const inviteService = getTenantInviteService();
+      const invite = await inviteService.createInvite(requester, {
+        tenantId,
+        tenantName,
+        role,
+        maxUses: maxUses !== undefined ? parseInt(String(maxUses), 10) : undefined,
+        expiresInHours: expiresInHours !== undefined ? parseInt(String(expiresInHours), 10) : undefined,
+        targetEmail,
+      });
+
+      try {
+        await getAuditLogService().logEvent({
+          tenantId: invite.tenantId,
+          action: 'tenant.invite.created',
+          outcome: 'success',
+          actor: {
+            uid: decodedToken.uid,
+            email: decodedToken.email,
+            role: identity.role || undefined,
+            rawIp: req.ip,
+          },
+          resourceType: 'tenant_invite',
+          resourceId: invite.code,
+          metadata: {
+            role: invite.role,
+            maxUses: invite.maxUses,
+            targetEmail: invite.targetEmail || null,
+          },
+        });
+      } catch (auditErr) {
+        console.warn('[Admin Invites] Failed to record audit log:', auditErr);
+      }
+
+      const inviteUrl = `/join?invite=${encodeURIComponent(invite.code)}`;
+      return res.status(201).json({
+        success: true,
+        invite,
+        code: invite.code,
+        inviteUrl,
+        expiresAt: invite.expiresAt,
+        maxUses: invite.maxUses,
+        role: invite.role,
+        tenantId: invite.tenantId,
+      });
+    } catch (err: any) {
+      if (err instanceof TenantInviteError) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      return res.status(500).json({ error: err.message || 'Internal failure creating invite' });
+    }
+  });
+
+  app.get('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+    const { identity } = (req as AuthedRequest).auth;
+    const requester = {
+      role: identity.role || 'standard_user',
+      tenantId: identity.tenantId || undefined,
+    };
+    const requestedTenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : undefined;
+
+    try {
+      const inviteService = getTenantInviteService();
+      const invites = await inviteService.listInvites(requester, requestedTenantId);
+      return res.json({ invites });
+    } catch (err: any) {
+      if (err instanceof TenantInviteError) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      return res.status(500).json({ error: err.message || 'Internal failure listing invites' });
+    }
+  });
+
+  app.delete('/api/admin/invites/:code', adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const requester = {
+      uid: decodedToken.uid,
+      role: identity.role || 'standard_user',
+      tenantId: identity.tenantId || undefined,
+    };
+    const code = Array.isArray(req.params.code) ? req.params.code[0] : req.params.code;
+
+    try {
+      const inviteService = getTenantInviteService();
+      const invite = await inviteService.revokeInvite(requester, code);
+
+      try {
+        await getAuditLogService().logEvent({
+          tenantId: invite.tenantId,
+          action: 'tenant.invite.revoked',
+          outcome: 'success',
+          actor: {
+            uid: decodedToken.uid,
+            email: decodedToken.email,
+            role: identity.role || undefined,
+            rawIp: req.ip,
+          },
+          resourceType: 'tenant_invite',
+          resourceId: invite.code,
+          metadata: {
+            revokedAt: invite.revokedAt,
+          },
+        });
+      } catch (auditErr) {
+        console.warn('[Admin Invites] Failed to record audit log:', auditErr);
+      }
+
+      return res.json({ success: true, invite });
+    } catch (err: any) {
+      if (err instanceof TenantInviteError) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      return res.status(500).json({ error: err.message || 'Internal failure revoking invite' });
+    }
+  });
+
   app.get('/api/admin/auth-diagnostics', adminRequireRole(['super_admin']), async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
@@ -3979,17 +4179,20 @@ Your answers MUST adhere to the following rules:
     });
   });
 
-  app.post('/api/maps/session', mapsLimiter, async (req, res) => {
-    let { mapType = 'roadmap', language = 'en-US', region = 'ZA', mapId } = req.body;
+  app.post('/api/maps/session', mapsLimiter, requireAuth(), async (req, res) => {
+    let { mapType = 'roadmap', language = 'en-US', region = 'ZA', mapId } = req.body || {};
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY || 
-                   process.env.VITE_GOOGLE_MAPS_PLATFORM_KEY || 
-                   process.env.VITE_GOOGLE_MAPS_API_KEY || 
                    process.env.GOOGLE_MAPS_API_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
-      return res.json({ session: null, fallback: true, message: "Google Maps Tile Session fallback active" });
+      return res.status(503).json({
+        error: 'Google Maps API key not configured on server (GOOGLE_MAPS_API_KEY).',
+        code: 'MAPS_API_KEY_MISSING',
+        fallback: true,
+      });
     }
 
-    const cacheKey = `${mapType}_${language}_${region}_${mapId || ''}`;
+    const authedTenant = (req as any).auth?.identity?.tenantId || (req as any).auth?.decodedToken?.uid || 'authenticated';
+    const cacheKey = `${authedTenant}_${mapType}_${language}_${region}_${mapId || ''}`;
     const cached = googleMapsSessionCache[cacheKey];
     if (cached && cached.expires > Date.now()) {
       return res.json({ session: cached.session });
@@ -5418,8 +5621,25 @@ Your answers MUST adhere to the following rules:
   app.post('/api/analytics/area-summary', requireAuth(), async (req, res) => {
     try {
       const { bbox } = req.body;
-      if (!bbox || bbox.length !== 4) {
-        return res.status(400).json({ error: "Invalid bounding box" });
+      if (!Array.isArray(bbox) || bbox.length !== 4) {
+        return res.status(400).json({ error: "Invalid bounding box: Must be an array of 4 coordinates [minLng, minLat, maxLng, maxLat]." });
+      }
+
+      const [minLng, minLat, maxLng, maxLat] = bbox.map(n => Number(n));
+      if ([minLng, minLat, maxLng, maxLat].some(n => !Number.isFinite(n))) {
+        return res.status(400).json({ error: "Invalid bounding box: Coordinates must be finite numbers." });
+      }
+
+      if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90) {
+        return res.status(400).json({ error: "SpatialBoundaryFailure: Bounding box coordinates out of EPSG:4326 bounds." });
+      }
+
+      if (minLng >= maxLng || minLat >= maxLat) {
+        return res.status(400).json({ error: "Invalid bounding box: minLng must be < maxLng and minLat must be < maxLat." });
+      }
+
+      if (Math.abs((minLng + maxLng) / 2) < 0.0001 && Math.abs((minLat + maxLat) / 2) < 0.0001) {
+        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected." });
       }
 
       // 1. Earth Engine Integration (using REST API for spatial processing if EE library not loaded)
@@ -5447,22 +5667,25 @@ Your answers MUST adhere to the following rules:
       let bqResults = "No BigQuery data connected.";
       try {
         if (!bqClient) bqClient = new BigQuery();
-        // A real spatial query using BigQuery GIS functions
+        // A real spatial query using BigQuery GIS functions with parameterized inputs
         const query = `
           SELECT count(*) as feature_count, string_agg(type, ', ' LIMIT 5) as types
           FROM \`bigquery-public-data.geo_openstreetmap.planet_features\`
           WHERE ST_INTERSECTS(
             geometry,
             ST_MAKEPOLYGON(ST_MAKELINE([
-              ST_GEOGPOINT(${bbox[0]}, ${bbox[1]}),
-              ST_GEOGPOINT(${bbox[2]}, ${bbox[1]}),
-              ST_GEOGPOINT(${bbox[2]}, ${bbox[3]}),
-              ST_GEOGPOINT(${bbox[0]}, ${bbox[3]}),
-              ST_GEOGPOINT(${bbox[0]}, ${bbox[1]})
+              ST_GEOGPOINT(@minLng, @minLat),
+              ST_GEOGPOINT(@maxLng, @minLat),
+              ST_GEOGPOINT(@maxLng, @maxLat),
+              ST_GEOGPOINT(@minLng, @maxLat),
+              ST_GEOGPOINT(@minLng, @minLat)
             ]))
           )
         `;
-        const [rows] = await bqClient.query({ query });
+        const [rows] = await bqClient.query({
+          query,
+          params: { minLng, minLat, maxLng, maxLat },
+        });
         bqResults = `Found ${rows[0]?.feature_count || 0} OpenStreetMap features in this area. Types include: ${rows[0]?.types || 'None'}.`;
       } catch (err: any) {
         if (err.message?.includes('BigQuery API has not been used in project') || err.message?.includes('disabled')) {
@@ -5775,7 +5998,14 @@ Your answers MUST adhere to the following rules:
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     const propertyId = String(req.params.propertyId);
-    const { title, content, color, isPinned } = req.body;
+    const { title, content, color, isPinned } = req.body ?? {};
+
+    if (title && typeof title === 'string' && title.length > 200) {
+      return res.status(400).json({ error: 'Note title too long (max 200 characters).' });
+    }
+    if (content && typeof content === 'string' && content.length > 10000) {
+      return res.status(400).json({ error: 'Note content too long (max 10000 characters).' });
+    }
 
     // Bearer verify handled by requireAuth (Phase 2).
     try {
@@ -7386,6 +7616,28 @@ Your answers MUST adhere to the following rules:
       // Create custom token so the client can optionally refresh claims immediately
       const customToken = await adminApp.auth().createCustomToken(uid, claims);
 
+      try {
+        await getAuditLogService().logEvent({
+          tenantId: sanitizedTenantId,
+          action: 'auth.onboard',
+          outcome: 'success',
+          actor: {
+            uid,
+            email: decodedToken.email,
+            role: targetRole,
+            rawIp: req.ip,
+          },
+          resourceType: 'tenant',
+          resourceId: sanitizedTenantId,
+          metadata: {
+            tenantName,
+            role: targetRole,
+          },
+        });
+      } catch (auditErr) {
+        console.warn('[API Onboard] Failed to record audit log:', auditErr);
+      }
+
       res.json({ success: true, message: "Onboarded successfully", tenantId: sanitizedTenantId, customToken });
     } catch (err: any) {
       console.error("[API] Onboard error:", err);
@@ -7411,66 +7663,35 @@ Your answers MUST adhere to the following rules:
 
       console.log(`[API Invite] Verifying token: ${cleanCode} for UID: ${uid}`);
 
-      const inviteRef = db.collection('tenant_invites').doc(cleanCode);
-      let inviteSnap = await inviteRef.get();
+      // Invariant: Guard against silent rebinding: check caller's existing tenant in both users/{uid} and user_profiles/{uid}
+      const [existingCallerSnap, existingProfileSnap] = await Promise.all([
+        db.collection('users').doc(uid).get(),
+        db.collection('user_profiles').doc(uid).get(),
+      ]);
+      const existingTenantId =
+        (existingCallerSnap.exists ? existingCallerSnap.data()?.tenantId : undefined) ||
+        (existingProfileSnap.exists ? existingProfileSnap.data()?.tenantId : undefined);
 
-      // Auto-seeding helper for testing and offline development (only in non-production)
-      if (!inviteSnap.exists) {
-        if (process.env.NODE_ENV === 'production' && !process.env.FIRESTORE_EMULATOR_HOST) {
-          return res.status(404).json({ error: `Invite code "${cleanCode}" is not registered in the database.` });
-        }
+      const inviteService = getTenantInviteService();
 
-        const seedInvites: Record<string, any> = {
-          'COCT-MEM-998': {
-            tenantId: 'tenant_coct_statutory',
-            tenantName: 'CoCT Statutory Valuation Services',
-            role: 'standard_user',
-            active: true,
-            usedCount: 0,
-            maxUses: 100
-          },
-          'PRO-CAPE-101': {
-            tenantId: 'tenant_primary',
-            tenantName: 'Cape Town Southern Suburbs Property Hub',
-            role: 'tenant_admin',
-            active: true,
-            usedCount: 0,
-            maxUses: 50
-          }
-        };
-
-        const fallback = seedInvites[cleanCode];
-        if (fallback) {
-          console.log(`[API Invite] Auto-seeding code ${cleanCode} into Firestore...`);
-          await inviteRef.set(fallback);
-          inviteSnap = await inviteRef.get();
-        } else {
-          return res.status(404).json({ error: `Invite code "${cleanCode}" is not registered in the database.` });
-        }
-      }
-
-      const inviteData = inviteSnap.data();
-      if (!inviteData || !inviteData.active) {
-        return res.status(400).json({ error: "This invite code is inactive or has been disabled by the administrator." });
-      }
-
-      if (inviteData.usedCount >= inviteData.maxUses) {
-        return res.status(400).json({ error: "This invite code has reached its maximum utilization threshold." });
-      }
-
-      const { tenantId, tenantName, role = 'standard_user' } = inviteData;
-
-      // Invariant: Guard against silent rebinding: check caller's existing tenant
-      const existingCallerSnap = await db.collection('users').doc(uid).get();
-      if (existingCallerSnap.exists) {
-        const currentTenant = existingCallerSnap.data()?.tenantId;
-        if (currentTenant && currentTenant !== tenantId) {
+      // Invariant: An account cannot be rebound to another tenant without an authorized migration
+      if (existingTenantId) {
+        const preCheck = await inviteService.getInvite(cleanCode);
+        if (preCheck && preCheck.tenantId !== existingTenantId) {
           return res.status(409).json({
-            error: `User already belongs to tenant "${currentTenant}". An account cannot be rebound to another tenant without an authorized migration.`,
-            code: 'CROSS_TENANT_REBIND_FORBIDDEN'
+            error: "Cross-tenant rebinding forbidden: An account cannot be rebound to another tenant without an authorized migration",
+            code: "CROSS_TENANT_REBIND_FORBIDDEN"
           });
         }
       }
+
+      const { invite, alreadyClaimed } = await inviteService.redeemInvite(cleanCode, {
+        uid,
+        email: decodedToken.email,
+        existingTenantId,
+      });
+
+      const { tenantId, tenantName, role } = invite;
 
       console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}`);
 
@@ -7482,8 +7703,8 @@ Your answers MUST adhere to the following rules:
       batch.set(tenantRef, {
         id: tenantId,
         name: tenantName,
-        createdAt: new Date(),
-        updatedAt: new Date()
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
       }, { merge: true });
 
       // 2. User Mirror Document
@@ -7493,11 +7714,12 @@ Your answers MUST adhere to the following rules:
         email: decodedToken.email || '',
         displayName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
         photoURL: decodedToken.picture || null,
+        role,
         roles: [role],
         tenantId,
         status: 'active',
-        lastLoginAt: new Date(),
-        updatedAt: new Date()
+        lastLoginAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
       }, { merge: true });
 
       // 3. User Profile Document
@@ -7512,8 +7734,8 @@ Your answers MUST adhere to the following rules:
         defaultZoom: 12,
         defaultBasemap: 'hybrid',
         theme: 'analyst-neutral',
-        createdAt: new Date(),
-        updatedAt: new Date()
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
       }, { merge: true });
 
       // 4. Layer Preferences Document
@@ -7524,14 +7746,8 @@ Your answers MUST adhere to the following rules:
         lastBasemap: 'hybrid',
         opacityOverrides: {},
         layerOrder: ['osm', 'parcels', 'zoning'],
-        updatedAt: new Date()
+        updatedAt: FieldValue.serverTimestamp()
       }, { merge: true });
-
-      // 5. Update invite usage counter
-      batch.update(inviteRef, {
-        usedCount: FieldValue.increment(1),
-        lastUsedAt: new Date()
-      });
 
       await batch.commit();
       console.log(`[API Invite] Database updates successfully committed for UID: ${uid}`);
@@ -7543,6 +7759,29 @@ Your answers MUST adhere to the following rules:
       // Generate a fresh claims Custom JWT Token
       const customToken = await adminApp.auth().createCustomToken(uid, claims);
 
+      // Record audit log
+      try {
+        await getAuditLogService().logEvent({
+          tenantId,
+          action: 'tenant.invite.redeemed',
+          outcome: 'success',
+          actor: {
+            uid,
+            email: decodedToken.email,
+            role,
+            rawIp: req.ip,
+          },
+          resourceType: 'tenant_invite',
+          resourceId: invite.code,
+          metadata: {
+            tenantName,
+            alreadyClaimed,
+          },
+        });
+      } catch (auditErr) {
+        console.warn('[API Invite] Failed to record audit log:', auditErr);
+      }
+
       res.json({
         success: true,
         message: `Welcome to ${tenantName}!`,
@@ -7553,6 +7792,9 @@ Your answers MUST adhere to the following rules:
       });
 
     } catch (err: any) {
+      if (err instanceof TenantInviteError) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
       console.error("[API Invite Join Error]", err);
       res.status(500).json({ error: err.message || "Failed to process invitation" });
     }
@@ -7569,9 +7811,9 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      const { identity } = (req as AuthedRequest).auth;
-      const isSuper = identity.isSuperAdmin;
-      const isTenantAdmin = identity.role === 'tenant_admin' || identity.role === 'owner';
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const isSuper = identity.isSuperAdmin || identity.role === 'super_admin';
+      const isTenantAdmin = identity.role === 'tenant_admin';
       const adminTenant = identity.tenantId;
 
       if (!isSuper && !(isTenantAdmin && !!adminTenant && adminTenant === targetTenantId)) {
@@ -7581,11 +7823,11 @@ Your answers MUST adhere to the following rules:
       // The requested role is written straight into custom claims below, so it
       // must be allowlisted and a tenant admin must never be able to mint a
       // platform-level account inside their own tenant.
-      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'owner', 'super_admin', 'superadmin'];
+      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
       if (!ASSIGNABLE_ROLES.includes(role)) {
          return res.status(400).json({ error: `Invalid role. Allowed: ${ASSIGNABLE_ROLES.join(', ')}` });
       }
-      if (!isSuper && (role === 'super_admin' || role === 'superadmin')) {
+      if (!isSuper && role === 'super_admin') {
          return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
       }
 
@@ -7596,7 +7838,7 @@ Your answers MUST adhere to the following rules:
          targetUser = await adminApp.auth().getUserByEmail(email);
       } catch (e: any) {
          if (e.code === 'auth/user-not-found') {
-             const inviteToken = crypto.randomBytes(32).toString('hex');
+             // Accounts created here are passwordless; no crypto.randomBytes password argument is passed to createUser.
              targetUser = await adminApp.auth().createUser({ email, emailVerified: false });
              created = true;
          } else {
@@ -7633,12 +7875,35 @@ Your answers MUST adhere to the following rules:
         email: email,
         role: role,
         tenantId: targetTenantId,
-        isSuperAdmin: role === 'super_admin' || role === 'superadmin',
+        isSuperAdmin: role === 'super_admin',
         updatedAt: FieldValue.serverTimestamp()
       };
 
       await db.collection('users').doc(targetUser.uid).set(firestoreUser, { merge: true });
       await db.collection('user_profiles').doc(targetUser.uid).set(firestoreUser, { merge: true });
+
+      try {
+        await getAuditLogService().logEvent({
+          tenantId: targetTenantId,
+          action: 'tenant.member.added',
+          outcome: 'success',
+          actor: {
+            uid: decodedToken.uid,
+            email: decodedToken.email,
+            role: identity.role || undefined,
+            rawIp: req.ip,
+          },
+          resourceType: 'user',
+          resourceId: targetUser.uid,
+          metadata: {
+            assignedRole: role,
+            targetEmail: email,
+            createdNewAccount: created,
+          },
+        });
+      } catch (auditErr) {
+        console.warn('[API AddMember] Failed to record audit log:', auditErr);
+      }
 
       res.json({
         message: "Member added successfully",

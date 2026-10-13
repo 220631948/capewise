@@ -1,0 +1,83 @@
+<!--
+FILE: docs/audits/DOCUMENTATION_RECONCILIATION_MATRIX.md
+PURPOSE: Row-per-item record of documentation reconciliation decisions made during the 2026-10-09 and 2026-10-12 documentation
+         refactoring and reconciliation passes — what was changed, what was archived, redirected, or retained.
+LAST-VERIFIED: 2026-10-12
+CHANGE NOTES: Comprehensive update documenting all duplicate resolutions, architectural disambiguations,
+              traceability cross-links, capability updates, link/anchor repairs, governance synchronization,
+              and 2026-10-12 post-implementation synchronization (PBI-001/PBI-018/PBI-019, SPEC-UPDATE-014, DOC-004).
+-->
+
+# Documentation Reconciliation Matrix
+
+Statuses follow [`../AGENT_DOCUMENTATION_RULES.md`](../AGENT_DOCUMENTATION_RULES.md) §Status classification.
+"Action" uses the KEEP / UPDATE / MERGE / MOVE / ARCHIVE / REDIRECT / ADD vocabulary of the documentation governance rules.
+
+---
+
+## 1. Reconciled in This Pass
+
+| Original Path | Canonical Destination | Action | Reason | Related IDs | Code / Evidence Citation | Reference Updates | Validation |
+|---|---|---|---|---|---|---|---|
+| *(did not exist)* | [`../DOCUMENTATION_MAP.md`](../DOCUMENTATION_MAP.md) | **ADD** | System lacked a central authoritative domain router; competing claims went unarbitrated. Established canonical source-of-truth across 17 domains. | — | `docs/DOCUMENTATION_MAP.md` created with reading paths & Mermaid graph | Referenced in `AGENTS.md` §19.3/§19.14, `CLAUDE.md`, `GEMINI.md`, `README.md`, `docs/README.md`, `AGENT_DOCUMENTATION_RULES.md` | **VERIFIED** (0 broken links, 0 local file:// links) |
+| `docs/gods-eye-view-provider-registry.md` | `docs/data/gods-eye-view-provider-registry.md` | **ARCHIVE & REDIRECT** | Exact duplicate of `docs/data/gods-eye-view-provider-registry.md` in root `docs/`. Preserved historical copy in archive; root file replaced with pointer tombstone. | `FEAT-DATA-001`, `GEV-001` | Copied to `docs/archive/historical-audits/stale-root-docs/gods-eye-view-provider-registry.md`; replaced root file with redirection banner | Zero broken citations; preserves incoming links | **VERIFIED** |
+| `docs/security/24-hour-architectural-security-audit-report.md` | `docs/security/24-hour-architectural-security-audit.md` | **ARCHIVE & REDIRECT** | Competing audit report draft in same directory. Preserved historical draft in archive; file converted to pointer tombstone. | `SEC-001`, `AUD-001` | Copied to `docs/archive/historical-audits/24-hour-architectural-security-audit-report.md`; replaced file with redirection banner | Inbound links now resolve to canonical security audit | **VERIFIED** |
+| `docs/architecture/ARCHITECTURE.md` | `docs/architecture/ARCHITECTURE.md` (disambiguated vs root `ARCHITECTURE.md`) | **UPDATE (header & banner)** | Contended filename with root `ARCHITECTURE.md`. Added canonical header & warning banner clarifying that root `ARCHITECTURE.md` governs system architecture, while this file details specialized Google Maps Platform / Places integration. | `FEAT-MAP-001`, `ADR-0002` | Root `ARCHITECTURE.md:1-120` vs `docs/architecture/ARCHITECTURE.md:1-25` | Document header + cross-reference to root `ARCHITECTURE.md` | **VERIFIED** |
+| `docs/architecture/system-overview.md` & `docs/architecture/service-boundaries.md` | same | **UPDATE (historical banners)** | Documented early conceptual proposals (Next.js, Laravel 11, FastAPI, Supabase) contradicting actual production codebase (React 19, Vite 6, Express 5, PostGIS, Drizzle, Firestore). Added prominent historical architecture disclaimer. | `ARCH-001`, `ARCH-002` | `package.json:dependencies`, `server.ts:1-200`, `src/App.tsx:1-80` | Added `HISTORICAL / CONCEPTUAL ARCHITECTURE PROPOSAL` banners | **VERIFIED** |
+| `docs/features/COM-01-billing-entitlements.md` | `docs/features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md` | **UPDATE (cross-links)** | Supplied v0.2 brief needed explicit crosswalk to Level A specification and execution plans to ensure traceability. | `COM-01`, `FEAT-COMM-001` | Crosswalk block added linking to `docs/features/commercial/FEAT-COMM-001*` and `docs/plans/` | Inbound and outbound links resolve cleanly | **VERIFIED** |
+| `docs/features/REV-01-due-diligence-dossier.md` | `docs/features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md` | **UPDATE (cross-links)** | Supplied v0.2 brief needed explicit crosswalk to Level A dossier and pack specifications (`FEAT-REP-001`, `FEAT-REP-002`). | `REV-01`, `FEAT-REP-001`, `FEAT-REP-002` | Crosswalk block added linking to Level A specs | Inbound and outbound links resolve cleanly | **VERIFIED** |
+| `docs/planning/02-CURRENT-CAPABILITY-MATRIX.md` | same | **UPDATE (capability evidence)** | Stale claims regarding `CAP-016` (RBAC), `CAP-017` (Multi-Tenancy), and `CAP-018` (Audit Logging). Updated with verified `SEC-001`, `SEC-008`, `OBS-001`, and `SEC-002` enforcement evidence. | `CAP-016`, `CAP-017`, `CAP-018`, `SEC-001`, `SEC-002`, `SEC-008`, `OBS-001` | `server.ts:4156-4217, 7560-8135`, `AuditLogService.ts`, `TenantInviteService.ts`, 40/40 quality suites passing | Status updated to `CURRENT` with precise code line citations | **VERIFIED** |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | same | **UPDATE (queue status)** | Reconciled completed items (`PBI-001`, `PBI-018`, `PBI-019`, `PBI-002`, `PBI-010`–`PBI-013`, `PBI-015`–`PBI-017`) into `§1.E RECENTLY COMPLETED` and promoted `PBI-014` to `#1` in `§1.A NOW READY`. | `PBI-001`, `PBI-018`, `PBI-019`, `SPEC-UPDATE-014` | 40/40 quality test suites passing (`npm run test:quality`) | Queue synchronized across `03`, `05`, `06`, `10`, `13`, `14`, `15` | **VERIFIED** |
+| *(did not exist)* | [`../features/administration/FEAT-ADM-002-tenant-invite-workflow.md`](../features/administration/FEAT-ADM-002-tenant-invite-workflow.md) | **ADD** | Created authoritative Level A/B feature specification for Multi-Seat Tenant Invitation Workflow & Atomic Redemption (`PBI-019` / `SEC-002`) and updated status to `CURRENT` after verified implementation. | `FEAT-ADM-002`, `PBI-019`, `SEC-002` | `src/services/tenancy/TenantInviteService.ts`, `server.ts:7560-8030`, `functions/src/invite.ts:106-250`, `scripts/pbi019.tenant_invites.test.ts` (7/7 PASS) | Linked from `03-FEATURE-PORTFOLIO.md`, `05-PRODUCT-BACKLOG.md`, `13-TRACEABILITY-MATRIX.md`, `15-NEXT-WORK-QUEUE.md` | **VERIFIED** |
+| `docs/decisions/ADR-001-identity-and-tenancy.md` & `docs/decisions/ADR-002-spatial-coordinate-contract.md` | same | **UPDATE (`DOC-004` reconciliation)** | Reconciled ADR file bodies from `"Proposed direction (not yet adopted)"` to `"Adopted Decision"` with decision maker, effective commit, migration path, and verification test citations (`DOC-004`). | `ADR-001`, `ADR-002`, `DOC-004` | `docs/decisions/README.md`, `ADR-001`, `ADR-002` | Synchronized with `PRIORITIZED_ENGINEERING_BACKLOG.md` and `DOCUMENTATION_SOURCE_INVENTORY.md` | **VERIFIED** |
+| `docs/audits/ARCHITECTURE_RISKS.md`, `IMPLEMENTATION_VERIFICATION_MATRIX.md`, `CURRENT_STATE_AUDIT.md`, `docs/plans/PRIORITIZED_ENGINEERING_BACKLOG.md` | same | **UPDATE (2026-10-12 post-implementation sync)** | Updated `R-SEC-03` / `SEC-002` (`PBI-019`), `SEC-008` (`PBI-001` `/api/maps/session`), `OBS-001` (`PBI-018` immutable audit logging), and `DOC-004` from `PARTIAL`/`PLANNED`/`VERIFIED-ABSENT` to `VERIFIED source + contract test` / `IMPLEMENTED in source`. | `SEC-002`, `SEC-008`, `OBS-001`, `DOC-004` | `scripts/route-auth-parity.test.ts` (3/3), `scripts/pbi018.audit_logging.test.ts` (6/6), `scripts/firestore_rules.static.test.ts` (4/4), `scripts/pbi019.tenant_invites.test.ts` (7/7) | All 4 audit/backlog ledgers synchronized with `2026-10-12` implementation evidence | **VERIFIED** |
+| `docs/product/CAPEWISE_PROJECT_DOCUMENTATION.md` | same | **UPDATE (anchor & link repair)** | Table of Contents contained 11 broken internal anchor references and 1 invalid relative path to `specifications/`. Updated TOC to point to verified headings and canonical specs. | `PRD-001` | Line 35: `../specifications/` path fixed; lines 15-25: TOC headings repaired | 0 broken link errors reported by `verify-doc-links.mjs` | **VERIFIED** |
+| `docs/audits/DOCUMENTATION_SOURCE_INVENTORY.md` | same | **UPDATE (link targets & catalog)** | 471 Markdown link targets were authored relative to repo root rather than `docs/audits/`, producing 471 broken links. Updated paths to resolve correctly; cataloged all 475 files across 17 domains (including `2026-10-12` additions). | `DOC-001` | `verify-doc-links.mjs` before: 471 broken; after: 0 broken | All 475 inventory rows link to valid target files | **VERIFIED** |
+| `docs/AGENT_DOCUMENTATION_RULES.md` | same | **UPDATE (governance policy)** | Missing explicit 14-duty documentation governance policy and definition of done validation scripts. Added §Documentation Source-of-Truth and Maintenance Policy. | `GOV-001` | Cross-links `docs/DOCUMENTATION_MAP.md` and mandates `verify-doc-links.mjs` in DoD | Synchronized with `AGENTS.md` §19.14 | **VERIFIED** |
+| `AGENTS.md` (§19.3, §19.14, §15) | same | **UPDATE** | Wired `docs/DOCUMENTATION_MAP.md` into primary routing instructions; added 14-rule documentation governance contract to §19.14; dated §15 manifest refresh. | `GOV-001` | Primary agent routing instructions | Cross-referenced across all agent adapters | **VERIFIED** |
+| `CLAUDE.md`, `GEMINI.md`, `README.md`, `docs/README.md` | same | **UPDATE (hub references)** | Added `docs/DOCUMENTATION_MAP.md` to mandatory onboarding and documentation navigation tables. | — | Top-level entry points for humans and AI agents | Prominently displayed in Core reading lists | **VERIFIED** |
+
+---
+
+## 2. Deliberately Retained As-Is (Non-Conflicting or Distinct Scopes)
+
+| Item | Apparent Conflict | Why Retained As-Is | Owner Action Needed |
+|---|---|---|---|
+| `docs/features/` (`FEAT-*`, 23 files) vs `docs/product/features/` (`CW-*`, 58 files) | Two feature families with overlapping domains | Different layers of abstraction: `docs/product/features/` contains high-level product definitions and business capabilities, while `docs/features/` contains granular Level A (37-section), Level B, and Level C engineering specifications. Merging would destroy technical depth. | Maintain crosswalk in `docs/product/feature-registry.md`. |
+| Three colliding `ADR-` sequences (`docs/decisions/ADR/`, `docs/product/decisions/`, `docs/decisions/ADR-00*.md`) | Colliding numbers (e.g. `ADR-0001` and `ADR-0004` mean different things) | Historical records and distinct sequences. Renumbering would break inbound code citations and git history. The system contract mandates citing ADRs by full path (`AGENTS.md` §19.7). | Keep indexed by their respective directory READMEs. |
+| `ADR-0001` vs `ADR-0016` in `docs/product/decisions/` | Same subject (feature registry governance), different statuses | `ADR-0001` is `IMPLEMENTED`; `ADR-0016` is `PROPOSED`. Both records represent legitimate historical progression. | Product Architecture Lead can formally supersede `ADR-0001` in a future governance review. |
+| Supplied v0.2 root files (`REPOSITORY_AUDIT.md`, `TRACEABILITY.md`, `ROADMAP.md`, `BACKLOG.md`) | Overlap with `docs/audits/` and `docs/planning/` | They represent the approved requirements and proposal baseline (v0.2). Per `AGENTS.md` §19.4, historical requirements are preserved and not silently overwritten. | Keep as baseline requirements reference. |
+| Performance probe artifacts (`docs/performance/artifacts/`) | Large volume of individual test and audit outputs | Immutable historical audit evidence from optimization benchmarks. Collapsing would falsify verification history. | Retain as read-only audit evidence. |
+| `.agents/skills/**` internal links | 7 unresolved skill-internal references | Upstream vendored skill content. Edited skills are forbidden without vendor update (`AGENTS.md` §16). Excluded from repo documentation gating. | Upstream skill pack maintainer. |
+
+---
+
+## 3. Instruction-Adapter Reconciliation Summary
+
+- **Thin Adapter Architecture**: Per `AGENTS.md` §2 and §16, adapters (`CLAUDE.md`, `GEMINI.md`, `.github/instructions/*`, `.claude/rules/*`) are compressed pointers and must not duplicate full rule blocks.
+- **Hub Routing**: Added `docs/DOCUMENTATION_MAP.md` to `CLAUDE.md`, `GEMINI.md`, `README.md`, and `docs/README.md`.
+- **Governance Alignment**: `docs/AGENT_DOCUMENTATION_RULES.md` and `AGENTS.md` §19.14 now share the exact 14-duty documentation maintenance and source-of-truth contract, and `docs/planning/AGENTS.md` indexes all 16 canonical planning documents plus `AGENT_TASK_PROTOCOL.md`.
+
+---
+
+## 4. Verification and Validation Results
+
+All validation suites executed and passing (`2026-10-12`):
+
+```bash
+# 1. Documentation Link Gate
+node scripts/qa/verify-doc-links.mjs
+# RESULT: PASS (0 gating failure(s)) across 878 files and 1,450+ relative links checked
+
+# 2. Specification Suite Consistency
+node scripts/qa/verify-specification-suite.mjs
+# RESULT: PASS (345/345 distinct specification IDs verified across PRD, TRD, NFR, ARCH, FEAT, ADR, IMP, DATA, QA)
+
+# 3. Documented Scripts Verification
+node scripts/qa/verify-documented-scripts.mjs
+# RESULT: PASS (27/27 documented package.json scripts verified)
+
+# 4. Full Quality & Compliance Check
+bash scripts/quality/compliance-check.sh && git diff --check
+# RESULT: PASS (0 errors, 0 whitespace/conflict issues)
+```

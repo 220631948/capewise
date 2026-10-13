@@ -14,8 +14,14 @@
  *     fresh object per call prevents cross-map mutation)
  *
  * ARCHITECTURE ROLE:
- *   Pure shared style atom under src/components/landing; consumed by
- *   TerrainHeroMap and SpatialStoryMap; never imported by app shell.
+ *   ORPHAN — currently has NO importers. Verified 2026-10-11 by grepping
+ *   `storyMapStyle` across `src/`: the only hit is this file itself. Neither
+ *   TerrainHeroMap nor SpatialStoryMap imports it (SpatialStoryMap renders
+ *   plain SVG and deliberately never imports maplibre-gl; TerrainHeroMap
+ *   builds its own style). The previous text here asserted both as consumers
+ *   and was false, which is how a dead file gets "fixed" under the illusion
+ *   it drives the hero. Deletion is NOT approved — it is pending an owner
+ *   decision (03-HANDOVER.md, "third orphan").
  *
  * KEY ELEMENTS:
  *   - buildStoryMapStyle (exported function)
@@ -34,8 +40,18 @@
  *   - 2026-09-05: extracted shared style during Phase 7 spatial-story
  *     pinned-canvas build so every landing map shares keyless sources
  *     and identical attribution copy.
+ *   - 2026-10-11: ARCHITECTURE ROLE corrected. It named TerrainHeroMap and
+ *     SpatialStoryMap as consumers; neither imports this file (verified by
+ *     grep across src/). No code changed and nothing renders differently —
+ *     this file is not reachable from any route.
  *
  * AI AGENT NOTES:
+ *   - Before adopting this style, resolve it against the hero's own style: the
+ *     `hillshadeSrc` raster-dem below is the same family of declaration the
+ *     2026-10-09 LANDING-P0 pass removed from the hero for PERF-025. Do not
+ *     re-add terrain to a landing map without re-running that verification
+ *     (03-HANDOVER.md maintenance invariant: a raster-dem needs a tile URL
+ *     template or a url: TileJSON, and never `tiles:` at a tiles.json).
  *   - Keyless ONLY: Esri World_Dark_Gray_Canvas raster tiles + demotiles
  *     DEM (preview endpoint; self-host note identical to LandingMiniMap).
  *   - Attribution control must be mounted on every consuming map

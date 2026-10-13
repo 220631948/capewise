@@ -10,6 +10,16 @@ paths:
   - "server.ts"
 ---
 
+## Source of record (adapter — introduces no facts)
+
+Upstream chain this file compresses, in precedence order:
+
+1. `AGENTS.md §3`
+2. `docs/engineering/domains/spatial-and-projections.md`
+
+AGENTS.md §2: adapters may compress, never extend. Any line below that is not traceable to the chain above is a defect — promote the fact upstream, then delete it here. Do not fix drift by editing this file.
+
+
 # Spatial Invariants (adapter)
 
 - All storage/API/Turf data is WGS84 `[lon, lat]`; reject `[0,0]`; lng `[-180,180]`. `toEPSG3857` clamps lat to `[-85.0511, 85.0511]` (Web Mercator bound, intentional); `calculateBuffer` allows full `[-90, 90]`.

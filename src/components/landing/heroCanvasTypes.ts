@@ -133,5 +133,4 @@ export interface HeroSceneDataBundle {
   parcels: FeatureCollection<Polygon, ParcelAttributes>;
   rings: FeatureCollection<Polygon, RingProperties>;
   flows: FeatureCollection<LineString, FlowProperties>;
-  macroFlows: FeatureCollection<LineString, FlowProperties>;
 }

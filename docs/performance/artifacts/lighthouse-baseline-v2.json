@@ -1,6 +1,6 @@
 {
  "tag": "baseline-v2",
- "generated": "2026-10-08T11:50:27.917Z",
+ "generated": "2026-10-09T15:05:26.442Z",
  "repeats": 3,
  "cache": "cold",
  "runTimeoutMs": 180000,
@@ -10,94 +10,64 @@
  "cores": 12,
  "detachedErrors": [
   {
-   "at": "2026-10-08T10:42:19.585Z",
-   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed",
-   "protocolMethod": "Runtime.evaluate",
-   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
-  },
-  {
-   "at": "2026-10-08T10:45:03.694Z",
-   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed",
-   "protocolMethod": "Runtime.evaluate",
-   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
-  },
-  {
-   "at": "2026-10-08T10:47:23.074Z",
-   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed",
-   "protocolMethod": "Runtime.evaluate",
-   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
-  },
-  {
-   "at": "2026-10-08T10:52:11.001Z",
-   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed",
-   "protocolMethod": "Runtime.evaluate",
-   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
-  },
-  {
-   "at": "2026-10-08T10:56:39.789Z",
-   "message": "Protocol error (Runtime.enable): Protocol error (Runtime.enable): Target closed",
-   "protocolMethod": "Runtime.enable",
-   "stack": "Error: Protocol error (Runtime.enable): Protocol error (Runtime.enable): Target closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._getOrCreateIsolatedContextId (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:63:5)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:171:46)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
-  },
-  {
-   "at": "2026-10-08T11:15:16.889Z",
-   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed",
-   "protocolMethod": "Runtime.evaluate",
-   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
-  },
-  {
-   "at": "2026-10-08T11:25:34.940Z",
-   "message": "Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.",
-   "protocolMethod": "Page.enable",
-   "stack": "Error: Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at runNextTicks (node:internal/process/task_queues:69:3)\n    at process.processTimers (node:internal/timers:538:9)"
-  },
-  {
-   "at": "2026-10-08T11:27:58.416Z",
-   "message": "Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.",
-   "protocolMethod": "Page.enable",
-   "stack": "Error: Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._getOrCreateIsolatedContextId (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:62:5)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:171:46)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
-  },
-  {
-   "at": "2026-10-08T11:29:51.479Z",
-   "message": "Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.",
-   "protocolMethod": "Page.enable",
-   "stack": "Error: Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._getOrCreateIsolatedContextId (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:62:5)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:171:46)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
-  },
-  {
-   "at": "2026-10-08T11:31:44.131Z",
-   "message": "Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.",
-   "protocolMethod": "Page.enable",
-   "stack": "Error: Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._getOrCreateIsolatedContextId (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:62:5)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:171:46)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
-  },
-  {
-   "at": "2026-10-08T11:33:06.715Z",
-   "message": "Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.",
-   "protocolMethod": "Page.enable",
-   "stack": "Error: Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at runNextTicks (node:internal/process/task_queues:69:3)\n    at process.processTimers (node:internal/timers:538:9)"
-  },
-  {
-   "at": "2026-10-08T11:34:28.616Z",
+   "at": "2026-10-09T14:19:48.268Z",
    "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed",
    "protocolMethod": "Runtime.evaluate",
    "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
   },
   {
-   "at": "2026-10-08T11:44:58.598Z",
+   "at": "2026-10-09T14:27:15.511Z",
+   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed",
+   "protocolMethod": "Runtime.evaluate",
+   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
+  },
+  {
+   "at": "2026-10-09T14:28:08.530Z",
+   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed",
+   "protocolMethod": "Runtime.evaluate",
+   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
+  },
+  {
+   "at": "2026-10-09T14:38:52.934Z",
+   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed",
+   "protocolMethod": "Runtime.evaluate",
+   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
+  },
+  {
+   "at": "2026-10-09T14:42:05.946Z",
    "message": "Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.",
    "protocolMethod": "Page.enable",
-   "stack": "Error: Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._getOrCreateIsolatedContextId (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:62:5)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:171:46)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
+   "stack": "Error: Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at runNextTicks (node:internal/process/task_queues:69:3)\n    at process.processTimers (node:internal/timers:538:9)"
   },
   {
-   "at": "2026-10-08T11:47:05.343Z",
+   "at": "2026-10-09T14:44:44.100Z",
+   "message": "Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.",
+   "protocolMethod": "Page.enable",
+   "stack": "Error: Protocol error (Page.enable): Protocol error (Page.enable): Session closed. Most likely the page has been closed.\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at runNextTicks (node:internal/process/task_queues:69:3)\n    at process.processTimers (node:internal/timers:538:9)"
+  },
+  {
+   "at": "2026-10-09T14:49:08.241Z",
    "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed",
    "protocolMethod": "Runtime.evaluate",
    "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
   },
   {
-   "at": "2026-10-08T11:50:19.808Z",
-   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed",
+   "at": "2026-10-09T14:51:50.081Z",
+   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed",
    "protocolMethod": "Runtime.evaluate",
-   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Inspected target navigated or closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
+   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
+  },
+  {
+   "at": "2026-10-09T14:59:29.000Z",
+   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed",
+   "protocolMethod": "Runtime.evaluate",
+   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
+  },
+  {
+   "at": "2026-10-09T15:05:25.954Z",
+   "message": "Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed",
+   "protocolMethod": "Runtime.evaluate",
+   "stack": "Error: Protocol error (Runtime.evaluate): Protocol error (Runtime.evaluate): Target closed\n    at LighthouseError.fromProtocolMessage (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/lib/lh-error.js:160:19)\n    at file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/session.js:132:29\n    at async ExecutionContext._evaluateInContext (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:123:22)\n    at async ExecutionContext.evaluateAsync (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/execution-context.js:175:14)\n    at async checkForQuiet (file:///home/mr/Desktop/firebase-project/node_modules/lighthouse/core/gather/driver/wait-for-condition.js:239:7)"
   }
  ],
  "rows": [
@@ -112,121 +82,121 @@
    "failedRuns": [],
    "short": false,
    "requested": "/",
-   "landed": "/",
-   "bounced": false,
-   "hostLoad1": 5.37,
+   "landed": "blank",
+   "bounced": true,
+   "hostLoad1": 5.8,
    "hostCores": 12,
-   "hostWaitedMs": 15019,
+   "hostWaitedMs": 165040,
    "perf": {
-    "value": 0.55,
-    "min": 0.48,
-    "max": 0.58,
-    "spread": 0.09999999999999998,
-    "n": 3
+    "value": 0.36,
+    "min": 0.36,
+    "max": 0.36,
+    "spread": 0,
+    "n": 1
    },
    "a11y": {
     "value": 1,
     "min": 1,
     "max": 1,
     "spread": 0,
-    "n": 3
+    "n": 1
    },
    "bp": {
     "value": 1,
     "min": 1,
     "max": 1,
     "spread": 0,
-    "n": 3
+    "n": 1
    },
    "seo": {
     "value": 1,
     "min": 1,
     "max": 1,
     "spread": 0,
-    "n": 3
+    "n": 1
    },
    "fcp": {
-    "value": 2954.553,
-    "min": 1471.638,
-    "max": 7991.6355,
-    "spread": 6519.9975,
-    "n": 3
+    "value": 1518.9955,
+    "min": 1518.9955,
+    "max": 1518.9955,
+    "spread": 0,
+    "n": 1
    },
    "lcp": {
-    "value": 5213.564,
-    "min": 4696.638,
-    "max": 8183.6795,
-    "spread": 3487.0415000000003,
-    "n": 3
+    "value": 7601.495500000001,
+    "min": 7601.495500000001,
+    "max": 7601.495500000001,
+    "spread": 0,
+    "n": 1
    },
    "tbt": {
-    "value": 826.5,
-    "min": 0,
-    "max": 913,
-    "spread": 913,
-    "n": 3
+    "value": 15821,
+    "min": 15821,
+    "max": 15821,
+    "spread": 0,
+    "n": 1
    },
    "cls": {
-    "value": 0.006886605209013711,
-    "min": 0.0004873845331621715,
-    "max": 0.009653943390193041,
-    "spread": 0.00916655885703087,
-    "n": 3
+    "value": 0.010362906802900359,
+    "min": 0.010362906802900359,
+    "max": 0.010362906802900359,
+    "spread": 0,
+    "n": 1
    },
    "si": {
-    "value": 7991.6355,
-    "min": 7392.759215968474,
-    "max": 8884.753853312748,
-    "spread": 1491.9946373442745,
-    "n": 3
+    "value": 12716.958575414035,
+    "min": 12716.958575414035,
+    "max": 12716.958575414035,
+    "spread": 0,
+    "n": 1
    },
    "tti": {
-    "value": 7610.351000000001,
-    "min": 7561.2880000000005,
-    "max": 8191.179500000001,
-    "spread": 629.8915000000006,
-    "n": 3
+    "value": 23270.4455,
+    "min": 23270.4455,
+    "max": 23270.4455,
+    "spread": 0,
+    "n": 1
    },
    "ttfb": {
-    "value": 46,
-    "min": 35,
-    "max": 47,
-    "spread": 12,
-    "n": 3
+    "value": 56,
+    "min": 56,
+    "max": 56,
+    "spread": 0,
+    "n": 1
    },
    "mainThread": {
-    "value": 22131.275999999914,
-    "min": 21284.91199999976,
-    "max": 23893.415999999976,
-    "spread": 2608.5040000002155,
-    "n": 3
+    "value": 31958.640000000058,
+    "min": 31958.640000000058,
+    "max": 31958.640000000058,
+    "spread": 0,
+    "n": 1
    },
    "bootup": {
-    "value": 3984.531999999924,
-    "min": 3888.37599999989,
-    "max": 4088.6039999998984,
-    "spread": 200.22800000000825,
-    "n": 3
+    "value": 16483.260000000028,
+    "min": 16483.260000000028,
+    "max": 16483.260000000028,
+    "spread": 0,
+    "n": 1
    },
    "unusedJs": {
-    "value": 900,
-    "min": 870,
-    "max": 1160,
-    "spread": 290,
-    "n": 3
+    "value": 1650,
+    "min": 1650,
+    "max": 1650,
+    "spread": 0,
+    "n": 1
    },
    "requests": {
-    "value": 44,
-    "min": 44,
-    "max": 44,
-    "spread": 0,
+    "value": 0,
+    "min": 0,
+    "max": 45,
+    "spread": 45,
     "n": 3
    },
    "transfer": {
-    "value": 769855,
-    "min": 769847,
-    "max": 770509,
-    "spread": 662,
+    "value": 0,
+    "min": 0,
+    "max": 774346,
+    "spread": 774346,
     "n": 3
    },
    "domNodes": null,
@@ -235,22 +205,81 @@
     "No CSP found in enforcement mode"
    ],
    "failingAudits": [
-    "first-contentful-paint",
+    "total-blocking-time",
+    "max-potential-fid",
+    "mainthread-work-breakdown",
+    "bootup-time",
     "valid-source-maps",
     "unused-javascript",
-    "cache-insight",
     "forced-reflow-insight",
     "lcp-breakdown-insight",
     "network-dependency-tree-insight",
-    "render-blocking-insight",
-    "largest-contentful-paint",
-    "speed-index",
     "interactive",
-    "mainthread-work-breakdown",
-    "bootup-time",
-    "total-blocking-time",
-    "max-potential-fid"
-   ]
+    "speed-index",
+    "largest-contentful-paint",
+    "cache-insight",
+    "render-blocking-insight"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "fcp": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "tbt": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "cls": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "si": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "ttfb": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "mainThread": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "bootup": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "unusedJs": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "requests": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "transfer": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": []
   },
   {
    "id": "PAGE-001",
@@ -265,144 +294,101 @@
    "requested": "/",
    "landed": "/",
    "bounced": false,
-   "hostLoad1": 5.56,
+   "hostLoad1": 5.96,
    "hostCores": 12,
-   "hostWaitedMs": 150162,
-   "perf": {
-    "value": 0.3,
-    "min": 0.28,
-    "max": 0.36,
-    "spread": 0.07999999999999996,
-    "n": 3
-   },
-   "a11y": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 3
-   },
-   "bp": {
-    "value": 0.96,
-    "min": 0.96,
-    "max": 0.96,
-    "spread": 0,
-    "n": 3
-   },
-   "seo": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 3
-   },
-   "fcp": {
-    "value": 1735.183,
-    "min": 1259.363,
-    "max": 2161.986,
-    "spread": 902.6229999999998,
-    "n": 3
-   },
-   "lcp": {
-    "value": 6010.183,
-    "min": 4184.363,
-    "max": 7186.986,
-    "spread": 3002.6229999999996,
-    "n": 3
-   },
-   "tbt": {
-    "value": 77580.9999999998,
-    "min": 72980.99999999997,
-    "max": 78080.00000000006,
-    "spread": 5099.000000000087,
-    "n": 3
-   },
-   "cls": {
-    "value": 0.002934175367557096,
-    "min": 0.002506476425769286,
-    "max": 0.008024191047083781,
-    "spread": 0.0055177146213144955,
-    "n": 3
-   },
-   "si": {
-    "value": 28263.66877319334,
-    "min": 28254.075593862584,
-    "max": 29213.48953158377,
-    "spread": 959.4139377211868,
-    "n": 3
-   },
-   "tti": {
-    "value": 89836.1829999998,
-    "min": 86502.36299999998,
-    "max": 90087.98600000008,
-    "spread": 3585.623000000094,
-    "n": 3
-   },
-   "ttfb": {
-    "value": 37,
-    "min": 30,
-    "max": 71,
-    "spread": 41,
-    "n": 3
-   },
-   "mainThread": {
-    "value": 176330.54399999508,
-    "min": 164333.71599999844,
-    "max": 176588.64000000161,
-    "spread": 12254.924000003171,
-    "n": 3
-   },
-   "bootup": {
-    "value": 28701.66400000001,
-    "min": 24491.715999999797,
-    "max": 29143.699999999873,
-    "spread": 4651.984000000077,
-    "n": 3
-   },
-   "unusedJs": {
-    "value": 1950,
-    "min": 900,
-    "max": 1950,
-    "spread": 1050,
-    "n": 3
-   },
+   "hostWaitedMs": 210059,
+   "perf": null,
+   "a11y": null,
+   "bp": null,
+   "seo": null,
+   "fcp": null,
+   "lcp": null,
+   "tbt": null,
+   "cls": null,
+   "si": null,
+   "tti": null,
+   "ttfb": null,
+   "mainThread": null,
+   "bootup": null,
+   "unusedJs": null,
    "requests": {
-    "value": 912,
-    "min": 778,
-    "max": 997,
-    "spread": 219,
+    "value": 0,
+    "min": 0,
+    "max": 0,
+    "spread": 0,
     "n": 3
    },
    "transfer": {
-    "value": 1380802,
-    "min": 1299543,
-    "max": 1467429,
-    "spread": 167886,
+    "value": 0,
+    "min": 0,
+    "max": 0,
+    "spread": 0,
     "n": 3
    },
    "domNodes": null,
    "lcpElement": null,
-   "consoleErrors": [
-    "InvalidStateError: The source image could not be decoded. @ undefined:0"
-   ],
-   "failingAudits": [
-    "speed-index",
-    "total-blocking-time",
-    "max-potential-fid",
-    "errors-in-console",
-    "interactive",
-    "mainthread-work-breakdown",
-    "bootup-time",
-    "valid-source-maps",
-    "unused-javascript",
-    "forced-reflow-insight",
-    "lcp-breakdown-insight",
-    "network-dependency-tree-insight",
-    "render-blocking-insight",
-    "largest-contentful-paint",
-    "cache-insight",
-    "first-contentful-paint"
-   ]
+   "consoleErrors": [],
+   "failingAudits": [],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "fcp": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "lcp": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "tbt": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "cls": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "si": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "tti": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "ttfb": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "mainThread": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "bootup": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "unusedJs": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "requests": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "transfer": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": []
   },
   {
    "id": "PAGE-002",
@@ -417,13 +403,1519 @@
    "requested": "/sign-in",
    "landed": "/sign-in",
    "bounced": false,
-   "hostLoad1": 6,
+   "hostLoad1": 5.91,
    "hostCores": 12,
-   "hostWaitedMs": 120145,
+   "hostWaitedMs": 105024,
+   "perf": {
+    "value": 0.63,
+    "min": 0.63,
+    "max": 0.67,
+    "spread": 0.040000000000000036,
+    "n": 2
+   },
+   "a11y": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "bp": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "seo": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "fcp": {
+    "value": 1112.164,
+    "min": 1112.164,
+    "max": 1588.114,
+    "spread": 475.95000000000005,
+    "n": 2
+   },
+   "lcp": {
+    "value": 5877.5975,
+    "min": 5877.5975,
+    "max": 6720.7885000000015,
+    "spread": 843.1910000000016,
+    "n": 2
+   },
+   "tbt": {
+    "value": 386,
+    "min": 386,
+    "max": 427,
+    "spread": 41,
+    "n": 2
+   },
+   "cls": {
+    "value": 0.00005479266195797663,
+    "min": 0.00005479266195797663,
+    "max": 0.00005479266195797663,
+    "spread": 0,
+    "n": 2
+   },
+   "si": {
+    "value": 3559.518829175296,
+    "min": 3559.518829175296,
+    "max": 4930.6394395954885,
+    "spread": 1371.1206104201924,
+    "n": 2
+   },
+   "tti": {
+    "value": 6600.969500000001,
+    "min": 6600.969500000001,
+    "max": 7020.788500000002,
+    "spread": 419.8190000000013,
+    "n": 2
+   },
+   "ttfb": {
+    "value": 37,
+    "min": 37,
+    "max": 277,
+    "spread": 240,
+    "n": 2
+   },
+   "mainThread": {
+    "value": 1858.6719999999957,
+    "min": 1858.6719999999957,
+    "max": 1880.1159999999932,
+    "spread": 21.44399999999746,
+    "n": 2
+   },
+   "bootup": {
+    "value": 770.2359999999984,
+    "min": 770.2359999999984,
+    "max": 790.2679999999993,
+    "spread": 20.03200000000095,
+    "n": 2
+   },
+   "unusedJs": {
+    "value": 1500,
+    "min": 1500,
+    "max": 1730,
+    "spread": 230,
+    "n": 2
+   },
+   "requests": {
+    "value": 32,
+    "min": 32,
+    "max": 32,
+    "spread": 0,
+    "n": 2
+   },
+   "transfer": {
+    "value": 661290,
+    "min": 661290,
+    "max": 662310,
+    "spread": 1020,
+    "n": 2
+   },
+   "domNodes": null,
+   "lcpElement": null,
+   "consoleErrors": [
+    "No CSP found in enforcement mode"
+   ],
+   "failingAudits": [
+    "valid-source-maps",
+    "unused-javascript",
+    "forced-reflow-insight",
+    "network-dependency-tree-insight",
+    "render-blocking-insight",
+    "largest-contentful-paint",
+    "cache-insight",
+    "interactive",
+    "max-potential-fid",
+    "speed-index",
+    "total-blocking-time"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "stable",
+     "spreadPct": 6.3
+    },
+    "fcp": {
+     "verdict": "rejected",
+     "spreadPct": 42.8
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 14.3
+    },
+    "tbt": {
+     "verdict": "stable",
+     "spreadPct": 10.6
+    },
+    "cls": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "si": {
+     "verdict": "rejected",
+     "spreadPct": 38.5
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 6.4
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 648.6
+    },
+    "mainThread": {
+     "verdict": "stable",
+     "spreadPct": 1.2
+    },
+    "bootup": {
+     "verdict": "stable",
+     "spreadPct": 2.6
+    },
+    "unusedJs": {
+     "verdict": "stable",
+     "spreadPct": 15.3
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0.2
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 21,
+     "kb": 410,
+     "firstParty": true
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "(non-host)",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    }
+   ]
+  },
+  {
+   "id": "PAGE-002",
+   "route": "/sign-in",
+   "label": "Sign in",
+   "auth": "public",
+   "formFactor": "desktop",
+   "runs": 2,
+   "wantedRuns": 2,
+   "failedRuns": [],
+   "short": false,
+   "requested": "/sign-in",
+   "landed": "/sign-in",
+   "bounced": false,
+   "hostLoad1": 5.19,
+   "hostCores": 12,
+   "hostWaitedMs": 0,
+   "perf": {
+    "value": 0.41,
+    "min": 0.41,
+    "max": 0.52,
+    "spread": 0.11000000000000004,
+    "n": 2
+   },
+   "a11y": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "bp": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "seo": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "fcp": {
+    "value": 1295.551,
+    "min": 1295.551,
+    "max": 1742.993,
+    "spread": 447.442,
+    "n": 2
+   },
+   "lcp": {
+    "value": 3917.9930000000004,
+    "min": 3917.9930000000004,
+    "max": 3920.5510000000004,
+    "spread": 2.5579999999999927,
+    "n": 2
+   },
+   "tbt": {
+    "value": 342,
+    "min": 342,
+    "max": 770,
+    "spread": 428,
+    "n": 2
+   },
+   "cls": {
+    "value": 0.001014740937124475,
+    "min": 0.001014740937124475,
+    "max": 0.0010223257133327413,
+    "spread": 0.0000075847762082664315,
+    "n": 2
+   },
+   "si": {
+    "value": 2886.059604138187,
+    "min": 2886.059604138187,
+    "max": 3622.880599917496,
+    "spread": 736.8209957793092,
+    "n": 2
+   },
+   "tti": {
+    "value": 6943.019999999999,
+    "min": 6943.019999999999,
+    "max": 7675.5605,
+    "spread": 732.540500000001,
+    "n": 2
+   },
+   "ttfb": {
+    "value": 48,
+    "min": 48,
+    "max": 64,
+    "spread": 16,
+    "n": 2
+   },
+   "mainThread": {
+    "value": 1768.6879999999976,
+    "min": 1768.6879999999976,
+    "max": 2410.3399999999956,
+    "spread": 641.651999999998,
+    "n": 2
+   },
+   "bootup": {
+    "value": 643.0199999999995,
+    "min": 643.0199999999995,
+    "max": 1035.595999999998,
+    "spread": 392.57599999999843,
+    "n": 2
+   },
+   "unusedJs": {
+    "value": 1050,
+    "min": 1050,
+    "max": 1050,
+    "spread": 0,
+    "n": 2
+   },
+   "requests": {
+    "value": 32,
+    "min": 32,
+    "max": 32,
+    "spread": 0,
+    "n": 2
+   },
+   "transfer": {
+    "value": 661217,
+    "min": 661217,
+    "max": 662321,
+    "spread": 1104,
+    "n": 2
+   },
+   "domNodes": null,
+   "lcpElement": null,
+   "consoleErrors": [
+    "No CSP found in enforcement mode"
+   ],
+   "failingAudits": [
+    "valid-source-maps",
+    "unused-javascript",
+    "network-dependency-tree-insight",
+    "render-blocking-insight",
+    "interactive",
+    "largest-contentful-paint",
+    "speed-index",
+    "first-contentful-paint",
+    "cache-insight",
+    "total-blocking-time",
+    "max-potential-fid",
+    "mainthread-work-breakdown"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "rejected",
+     "spreadPct": 26.8
+    },
+    "fcp": {
+     "verdict": "rejected",
+     "spreadPct": 34.5
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 0.1
+    },
+    "tbt": {
+     "verdict": "rejected",
+     "spreadPct": 125.1
+    },
+    "cls": {
+     "verdict": "stable",
+     "spreadPct": 0.7
+    },
+    "si": {
+     "verdict": "rejected",
+     "spreadPct": 25.5
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 10.6
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 33.3
+    },
+    "mainThread": {
+     "verdict": "rejected",
+     "spreadPct": 36.3
+    },
+    "bootup": {
+     "verdict": "rejected",
+     "spreadPct": 61.1
+    },
+    "unusedJs": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0.2
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 21,
+     "kb": 410,
+     "firstParty": true
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "(non-host)",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    }
+   ]
+  },
+  {
+   "id": "PAGE-003",
+   "route": "/sign-up",
+   "label": "Sign up",
+   "auth": "public",
+   "formFactor": "mobile",
+   "runs": 2,
+   "wantedRuns": 2,
+   "failedRuns": [],
+   "short": false,
+   "requested": "/sign-up",
+   "landed": "/sign-up",
+   "bounced": false,
+   "hostLoad1": 5.02,
+   "hostCores": 12,
+   "hostWaitedMs": 0,
+   "perf": {
+    "value": 0.5,
+    "min": 0.5,
+    "max": 0.63,
+    "spread": 0.13,
+    "n": 2
+   },
+   "a11y": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "bp": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "seo": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "fcp": {
+    "value": 1239.667,
+    "min": 1239.667,
+    "max": 3800.7974999999997,
+    "spread": 2561.1304999999998,
+    "n": 2
+   },
+   "lcp": {
+    "value": 6369.008,
+    "min": 6369.008,
+    "max": 6709.7215,
+    "spread": 340.71349999999984,
+    "n": 2
+   },
+   "tbt": {
+    "value": 253,
+    "min": 253,
+    "max": 1236,
+    "spread": 983,
+    "n": 2
+   },
+   "cls": {
+    "value": 0.00005479266195797663,
+    "min": 0.00005479266195797663,
+    "max": 0.0004873845331621715,
+    "spread": 0.0004325918712041949,
+    "n": 2
+   },
+   "si": {
+    "value": 4079.152746887611,
+    "min": 4079.152746887611,
+    "max": 4419.258914827717,
+    "spread": 340.1061679401055,
+    "n": 2
+   },
+   "tti": {
+    "value": 6633.782499999999,
+    "min": 6633.782499999999,
+    "max": 6970.677,
+    "spread": 336.89450000000033,
+    "n": 2
+   },
+   "ttfb": {
+    "value": 42,
+    "min": 42,
+    "max": 304,
+    "spread": 262,
+    "n": 2
+   },
+   "mainThread": {
+    "value": 1648.784,
+    "min": 1648.784,
+    "max": 3538.9159999999856,
+    "spread": 1890.1319999999855,
+    "n": 2
+   },
+   "bootup": {
+    "value": 636.9480000000004,
+    "min": 636.9480000000004,
+    "max": 1470.9159999999924,
+    "spread": 833.967999999992,
+    "n": 2
+   },
+   "unusedJs": {
+    "value": 1570,
+    "min": 1570,
+    "max": 1880,
+    "spread": 310,
+    "n": 2
+   },
+   "requests": {
+    "value": 31,
+    "min": 31,
+    "max": 31,
+    "spread": 0,
+    "n": 2
+   },
+   "transfer": {
+    "value": 658677,
+    "min": 658677,
+    "max": 658693,
+    "spread": 16,
+    "n": 2
+   },
+   "domNodes": null,
+   "lcpElement": null,
+   "consoleErrors": [
+    "No CSP found in enforcement mode"
+   ],
+   "failingAudits": [
+    "mainthread-work-breakdown",
+    "bootup-time",
+    "valid-source-maps",
+    "unused-javascript",
+    "forced-reflow-insight",
+    "network-dependency-tree-insight",
+    "render-blocking-insight",
+    "largest-contentful-paint",
+    "max-potential-fid",
+    "total-blocking-time",
+    "cache-insight",
+    "interactive",
+    "speed-index",
+    "first-contentful-paint"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "rejected",
+     "spreadPct": 26
+    },
+    "fcp": {
+     "verdict": "rejected",
+     "spreadPct": 206.6
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 5.3
+    },
+    "tbt": {
+     "verdict": "rejected",
+     "spreadPct": 388.5
+    },
+    "cls": {
+     "verdict": "rejected",
+     "spreadPct": 789.5
+    },
+    "si": {
+     "verdict": "stable",
+     "spreadPct": 8.3
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 5.1
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 623.8
+    },
+    "mainThread": {
+     "verdict": "rejected",
+     "spreadPct": 114.6
+    },
+    "bootup": {
+     "verdict": "rejected",
+     "spreadPct": 130.9
+    },
+    "unusedJs": {
+     "verdict": "stable",
+     "spreadPct": 19.7
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 20,
+     "kb": 406,
+     "firstParty": true
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "(non-host)",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    }
+   ]
+  },
+  {
+   "id": "PAGE-003",
+   "route": "/sign-up",
+   "label": "Sign up",
+   "auth": "public",
+   "formFactor": "desktop",
+   "runs": 2,
+   "wantedRuns": 2,
+   "failedRuns": [],
+   "short": false,
+   "requested": "/sign-up",
+   "landed": "/sign-up",
+   "bounced": false,
+   "hostLoad1": 5.36,
+   "hostCores": 12,
+   "hostWaitedMs": 0,
+   "perf": {
+    "value": 0.32,
+    "min": 0.32,
+    "max": 0.43,
+    "spread": 0.10999999999999999,
+    "n": 2
+   },
+   "a11y": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "bp": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "seo": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "fcp": {
+    "value": 1561.775,
+    "min": 1561.775,
+    "max": 2249.281,
+    "spread": 687.5059999999999,
+    "n": 2
+   },
+   "lcp": {
+    "value": 6604.474,
+    "min": 6604.474,
+    "max": 7570.446200000001,
+    "spread": 965.9722000000011,
+    "n": 2
+   },
+   "tbt": {
+    "value": 434,
+    "min": 434,
+    "max": 652.0000000000009,
+    "spread": 218.0000000000009,
+    "n": 2
+   },
+   "cls": {
+    "value": 0.000030629680024397315,
+    "min": 0.000030629680024397315,
+    "max": 0.00004629880304633773,
+    "spread": 0.000015669123021940415,
+    "n": 2
+   },
+   "si": {
+    "value": 4694.018174878614,
+    "min": 4694.018174878614,
+    "max": 10455.38184951132,
+    "spread": 5761.363674632705,
+    "n": 2
+   },
+   "tti": {
+    "value": 6860.733,
+    "min": 6860.733,
+    "max": 8317.315000000002,
+    "spread": 1456.5820000000022,
+    "n": 2
+   },
+   "ttfb": {
+    "value": 360,
+    "min": 360,
+    "max": 576,
+    "spread": 216,
+    "n": 2
+   },
+   "mainThread": {
+    "value": 1887.4959999999937,
+    "min": 1887.4959999999937,
+    "max": 2610.095999999993,
+    "spread": 722.5999999999995,
+    "n": 2
+   },
+   "bootup": {
+    "value": 728.6679999999988,
+    "min": 728.6679999999988,
+    "max": 1047.2159999999976,
+    "spread": 318.54799999999886,
+    "n": 2
+   },
+   "unusedJs": {
+    "value": 450,
+    "min": 450,
+    "max": 1740,
+    "spread": 1290,
+    "n": 2
+   },
+   "requests": {
+    "value": 31,
+    "min": 31,
+    "max": 31,
+    "spread": 0,
+    "n": 2
+   },
+   "transfer": {
+    "value": 658772,
+    "min": 658772,
+    "max": 658772,
+    "spread": 0,
+    "n": 2
+   },
+   "domNodes": null,
+   "lcpElement": null,
+   "consoleErrors": [
+    "No CSP found in enforcement mode"
+   ],
+   "failingAudits": [
+    "valid-source-maps",
+    "unused-javascript",
+    "lcp-breakdown-insight",
+    "network-dependency-tree-insight",
+    "render-blocking-insight",
+    "largest-contentful-paint",
+    "speed-index",
+    "interactive",
+    "total-blocking-time",
+    "cache-insight",
+    "first-contentful-paint",
+    "max-potential-fid",
+    "mainthread-work-breakdown"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "rejected",
+     "spreadPct": 34.4
+    },
+    "fcp": {
+     "verdict": "rejected",
+     "spreadPct": 44
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 14.6
+    },
+    "tbt": {
+     "verdict": "rejected",
+     "spreadPct": 50.2
+    },
+    "cls": {
+     "verdict": "rejected",
+     "spreadPct": 51.2
+    },
+    "si": {
+     "verdict": "rejected",
+     "spreadPct": 122.7
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 21.2
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 60
+    },
+    "mainThread": {
+     "verdict": "rejected",
+     "spreadPct": 38.3
+    },
+    "bootup": {
+     "verdict": "rejected",
+     "spreadPct": 43.7
+    },
+    "unusedJs": {
+     "verdict": "rejected",
+     "spreadPct": 286.7
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 20,
+     "kb": 406,
+     "firstParty": true
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "(non-host)",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    }
+   ]
+  },
+  {
+   "id": "PAGE-004",
+   "route": "/register-tenant",
+   "label": "Public tenant registration",
+   "auth": "public",
+   "formFactor": "mobile",
+   "runs": 2,
+   "wantedRuns": 2,
+   "failedRuns": [],
+   "short": false,
+   "requested": "/register-tenant",
+   "landed": "/register-tenant",
+   "bounced": false,
+   "hostLoad1": 5.78,
+   "hostCores": 12,
+   "hostWaitedMs": 0,
    "perf": {
     "value": 0.58,
     "min": 0.58,
-    "max": 0.59,
+    "max": 0.6,
+    "spread": 0.020000000000000018,
+    "n": 2
+   },
+   "a11y": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "bp": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "seo": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "fcp": {
+    "value": 4928.3330000000005,
+    "min": 4928.3330000000005,
+    "max": 7561.639999999999,
+    "spread": 2633.306999999999,
+    "n": 2
+   },
+   "lcp": {
+    "value": 7329.62475,
+    "min": 7329.62475,
+    "max": 7672.941499999999,
+    "spread": 343.31674999999905,
+    "n": 2
+   },
+   "tbt": {
+    "value": 0,
+    "min": 0,
+    "max": 138,
+    "spread": 138,
+    "n": 2
+   },
+   "cls": {
+    "value": 0,
+    "min": 0,
+    "max": 0.0004873845331621715,
+    "spread": 0.0004873845331621715,
+    "n": 2
+   },
+   "si": {
+    "value": 6084.6860369586775,
+    "min": 6084.6860369586775,
+    "max": 7561.639999999999,
+    "spread": 1476.953963041322,
+    "n": 2
+   },
+   "tti": {
+    "value": 7479.120675,
+    "min": 7479.120675,
+    "max": 7684.07165,
+    "spread": 204.95097499999974,
+    "n": 2
+   },
+   "ttfb": {
+    "value": 57,
+    "min": 57,
+    "max": 268,
+    "spread": 211,
+    "n": 2
+   },
+   "mainThread": {
+    "value": 1147.144000000001,
+    "min": 1147.144000000001,
+    "max": 1559.6159999999988,
+    "spread": 412.47199999999793,
+    "n": 2
+   },
+   "bootup": {
+    "value": 466.2040000000004,
+    "min": 466.2040000000004,
+    "max": 630.9999999999997,
+    "spread": 164.79599999999925,
+    "n": 2
+   },
+   "unusedJs": {
+    "value": 1580,
+    "min": 1580,
+    "max": 1800,
+    "spread": 220,
+    "n": 2
+   },
+   "requests": {
+    "value": 29,
+    "min": 29,
+    "max": 29,
+    "spread": 0,
+    "n": 2
+   },
+   "transfer": {
+    "value": 656572,
+    "min": 656572,
+    "max": 656615,
+    "spread": 43,
+    "n": 2
+   },
+   "domNodes": null,
+   "lcpElement": null,
+   "consoleErrors": [
+    "No CSP found in enforcement mode"
+   ],
+   "failingAudits": [
+    "valid-source-maps",
+    "unused-javascript",
+    "lcp-breakdown-insight",
+    "network-dependency-tree-insight",
+    "render-blocking-insight",
+    "largest-contentful-paint",
+    "first-contentful-paint",
+    "speed-index",
+    "interactive",
+    "cache-insight",
+    "forced-reflow-insight"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "stable",
+     "spreadPct": 3.4
+    },
+    "fcp": {
+     "verdict": "rejected",
+     "spreadPct": 53.4
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 4.7
+    },
+    "tbt": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "cls": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "si": {
+     "verdict": "stable",
+     "spreadPct": 24.3
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 2.7
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 370.2
+    },
+    "mainThread": {
+     "verdict": "rejected",
+     "spreadPct": 36
+    },
+    "bootup": {
+     "verdict": "rejected",
+     "spreadPct": 35.3
+    },
+    "unusedJs": {
+     "verdict": "stable",
+     "spreadPct": 13.9
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 18,
+     "kb": 404,
+     "firstParty": true
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "(non-host)",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    }
+   ]
+  },
+  {
+   "id": "PAGE-004",
+   "route": "/register-tenant",
+   "label": "Public tenant registration",
+   "auth": "public",
+   "formFactor": "desktop",
+   "runs": 2,
+   "wantedRuns": 2,
+   "failedRuns": [],
+   "short": false,
+   "requested": "/register-tenant",
+   "landed": "/register-tenant",
+   "bounced": false,
+   "hostLoad1": 5.2,
+   "hostCores": 12,
+   "hostWaitedMs": 0,
+   "perf": {
+    "value": 0.52,
+    "min": 0.52,
+    "max": 0.56,
+    "spread": 0.040000000000000036,
+    "n": 2
+   },
+   "a11y": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "bp": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "seo": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "fcp": {
+    "value": 1140.5615,
+    "min": 1140.5615,
+    "max": 1758.883,
+    "spread": 618.3215,
+    "n": 2
+   },
+   "lcp": {
+    "value": 3915.5615,
+    "min": 3915.5615,
+    "max": 4833.883,
+    "spread": 918.3215,
+    "n": 2
+   },
+   "tbt": {
+    "value": 306,
+    "min": 306,
+    "max": 340,
+    "spread": 34,
+    "n": 2
+   },
+   "cls": {
+    "value": 0.0005461745500708383,
+    "min": 0.0005461745500708383,
+    "max": 0.0005461745500708383,
+    "spread": 0,
+    "n": 2
+   },
+   "si": {
+    "value": 2689.1864858386257,
+    "min": 2689.1864858386257,
+    "max": 2761.796309203277,
+    "spread": 72.60982336465122,
+    "n": 2
+   },
+   "tti": {
+    "value": 5776.352625000001,
+    "min": 5776.352625000001,
+    "max": 5916.116775,
+    "spread": 139.76414999999906,
+    "n": 2
+   },
+   "ttfb": {
+    "value": 41,
+    "min": 41,
+    "max": 68,
+    "spread": 27,
+    "n": 2
+   },
+   "mainThread": {
+    "value": 1456.6679999999994,
+    "min": 1456.6679999999994,
+    "max": 1522.871999999997,
+    "spread": 66.20399999999745,
+    "n": 2
+   },
+   "bootup": {
+    "value": 542.0999999999995,
+    "min": 542.0999999999995,
+    "max": 586.8999999999994,
+    "spread": 44.799999999999955,
+    "n": 2
+   },
+   "unusedJs": {
+    "value": 1050,
+    "min": 1050,
+    "max": 1150,
+    "spread": 100,
+    "n": 2
+   },
+   "requests": {
+    "value": 29,
+    "min": 29,
+    "max": 29,
+    "spread": 0,
+    "n": 2
+   },
+   "transfer": {
+    "value": 656553,
+    "min": 656553,
+    "max": 656576,
+    "spread": 23,
+    "n": 2
+   },
+   "domNodes": null,
+   "lcpElement": null,
+   "consoleErrors": [
+    "No CSP found in enforcement mode"
+   ],
+   "failingAudits": [
+    "valid-source-maps",
+    "unused-javascript",
+    "network-dependency-tree-insight",
+    "render-blocking-insight",
+    "largest-contentful-paint",
+    "interactive",
+    "speed-index",
+    "first-contentful-paint",
+    "cache-insight",
+    "total-blocking-time",
+    "max-potential-fid"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "stable",
+     "spreadPct": 7.7
+    },
+    "fcp": {
+     "verdict": "rejected",
+     "spreadPct": 54.2
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 23.5
+    },
+    "tbt": {
+     "verdict": "stable",
+     "spreadPct": 11.1
+    },
+    "cls": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "si": {
+     "verdict": "stable",
+     "spreadPct": 2.7
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 2.4
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 65.9
+    },
+    "mainThread": {
+     "verdict": "stable",
+     "spreadPct": 4.5
+    },
+    "bootup": {
+     "verdict": "stable",
+     "spreadPct": 8.3
+    },
+    "unusedJs": {
+     "verdict": "stable",
+     "spreadPct": 9.5
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 18,
+     "kb": 404,
+     "firstParty": true
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "(non-host)",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    }
+   ]
+  },
+  {
+   "id": "PAGE-005",
+   "route": "/sources",
+   "label": "Public data catalogue",
+   "auth": "public",
+   "formFactor": "mobile",
+   "runs": 2,
+   "wantedRuns": 2,
+   "failedRuns": [],
+   "short": false,
+   "requested": "/sources",
+   "landed": "/sources",
+   "bounced": false,
+   "hostLoad1": 4.43,
+   "hostCores": 12,
+   "hostWaitedMs": 1,
+   "perf": {
+    "value": 0.6,
+    "min": 0.6,
+    "max": 0.61,
     "spread": 0.010000000000000009,
     "n": 2
    },
@@ -449,961 +1941,73 @@
     "n": 2
    },
    "fcp": {
-    "value": 7489.4725,
-    "min": 7489.4725,
-    "max": 7502.691000000001,
-    "spread": 13.218500000000859,
+    "value": 1248.266,
+    "min": 1248.266,
+    "max": 6327.286249999999,
+    "spread": 5079.02025,
     "n": 2
    },
    "lcp": {
-    "value": 7846.373,
-    "min": 7846.373,
-    "max": 7896.1515,
-    "spread": 49.77850000000035,
+    "value": 6724.367499999999,
+    "min": 6724.367499999999,
+    "max": 7849.8944999999985,
+    "spread": 1125.5269999999991,
     "n": 2
    },
    "tbt": {
-    "value": 0,
-    "min": 0,
-    "max": 0,
-    "spread": 0,
+    "value": 44.5,
+    "min": 44.5,
+    "max": 573.9999999999991,
+    "spread": 529.4999999999991,
     "n": 2
    },
    "cls": {
     "value": 0,
     "min": 0,
-    "max": 0,
-    "spread": 0,
+    "max": 0.02182111167063406,
+    "spread": 0.02182111167063406,
     "n": 2
    },
    "si": {
-    "value": 7489.4725,
-    "min": 7489.4725,
-    "max": 7502.691000000001,
-    "spread": 13.218500000000859,
+    "value": 3531.6989802011217,
+    "min": 3531.6989802011217,
+    "max": 6613.63493998067,
+    "spread": 3081.9359597795487,
     "n": 2
    },
    "tti": {
-    "value": 7861.373,
-    "min": 7861.373,
-    "max": 7896.151500000001,
-    "spread": 34.77850000000126,
+    "value": 6969.843500000001,
+    "min": 6969.843500000001,
+    "max": 7854.994499999999,
+    "spread": 885.150999999998,
     "n": 2
    },
    "ttfb": {
-    "value": 44,
-    "min": 44,
-    "max": 44,
-    "spread": 0,
+    "value": 58,
+    "min": 58,
+    "max": 266,
+    "spread": 208,
     "n": 2
    },
    "mainThread": {
-    "value": 1888.6319999999978,
-    "min": 1888.6319999999978,
-    "max": 1986.3999999999946,
-    "spread": 97.76799999999685,
+    "value": 3725.703999999948,
+    "min": 3725.703999999948,
+    "max": 3862.4239999999368,
+    "spread": 136.7199999999889,
     "n": 2
    },
    "bootup": {
-    "value": 672.3080000000009,
-    "min": 672.3080000000009,
-    "max": 856.2959999999988,
-    "spread": 183.9879999999979,
+    "value": 960.2479999999869,
+    "min": 960.2479999999869,
+    "max": 1306.0799999999804,
+    "spread": 345.8319999999935,
     "n": 2
    },
    "unusedJs": {
-    "value": 1060,
-    "min": 1060,
-    "max": 1310,
-    "spread": 250,
-    "n": 2
-   },
-   "requests": {
-    "value": 38,
-    "min": 38,
-    "max": 38,
-    "spread": 0,
-    "n": 2
-   },
-   "transfer": {
-    "value": 670934,
-    "min": 670934,
-    "max": 671661,
-    "spread": 727,
-    "n": 2
-   },
-   "domNodes": null,
-   "lcpElement": null,
-   "consoleErrors": [
-    "No CSP found in enforcement mode"
-   ],
-   "failingAudits": [
-    "valid-source-maps",
-    "unused-javascript",
-    "cache-insight",
-    "forced-reflow-insight",
-    "network-dependency-tree-insight",
-    "first-contentful-paint",
-    "largest-contentful-paint",
-    "speed-index",
-    "interactive",
-    "render-blocking-insight"
-   ]
-  },
-  {
-   "id": "PAGE-002",
-   "route": "/sign-in",
-   "label": "Sign in",
-   "auth": "public",
-   "formFactor": "desktop",
-   "runs": 2,
-   "wantedRuns": 2,
-   "failedRuns": [],
-   "short": false,
-   "requested": "/sign-in",
-   "landed": "/sign-in",
-   "bounced": false,
-   "hostLoad1": 6,
-   "hostCores": 12,
-   "hostWaitedMs": 15073,
-   "perf": {
-    "value": 0.38,
-    "min": 0.38,
-    "max": 0.53,
-    "spread": 0.15000000000000002,
-    "n": 2
-   },
-   "a11y": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "bp": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "seo": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "fcp": {
-    "value": 1115.8519999999999,
-    "min": 1115.8519999999999,
-    "max": 1559.645,
-    "spread": 443.7930000000001,
-    "n": 2
-   },
-   "lcp": {
-    "value": 5027.855750000001,
-    "min": 5027.855750000001,
-    "max": 5925.526300000001,
-    "spread": 897.6705500000007,
-    "n": 2
-   },
-   "tbt": {
-    "value": 357,
-    "min": 357,
-    "max": 744.9999999999991,
-    "spread": 387.9999999999991,
-    "n": 2
-   },
-   "cls": {
-    "value": 0.0002982779796166153,
-    "min": 0.0002982779796166153,
-    "max": 0.0010204936167493505,
-    "spread": 0.0007222156371327353,
-    "n": 2
-   },
-   "si": {
-    "value": 2544.552406509696,
-    "min": 2544.552406509696,
-    "max": 2855.653023290872,
-    "spread": 311.1006167811761,
-    "n": 2
-   },
-   "tti": {
-    "value": 6782.08,
-    "min": 6782.08,
-    "max": 7087.152499999998,
-    "spread": 305.0724999999984,
-    "n": 2
-   },
-   "ttfb": {
-    "value": 33,
-    "min": 33,
-    "max": 52,
-    "spread": 19,
-    "n": 2
-   },
-   "mainThread": {
-    "value": 1876.1999999999955,
-    "min": 1876.1999999999955,
-    "max": 3049.7159999999867,
-    "spread": 1173.5159999999912,
-    "n": 2
-   },
-   "bootup": {
-    "value": 777.4840000000005,
-    "min": 777.4840000000005,
-    "max": 1164.3479999999956,
-    "spread": 386.86399999999514,
-    "n": 2
-   },
-   "unusedJs": {
-    "value": 900,
-    "min": 900,
-    "max": 1350,
-    "spread": 450,
-    "n": 2
-   },
-   "requests": {
-    "value": 38,
-    "min": 38,
-    "max": 38,
-    "spread": 0,
-    "n": 2
-   },
-   "transfer": {
-    "value": 670946,
-    "min": 670946,
-    "max": 671603,
-    "spread": 657,
-    "n": 2
-   },
-   "domNodes": null,
-   "lcpElement": null,
-   "consoleErrors": [
-    "No CSP found in enforcement mode"
-   ],
-   "failingAudits": [
-    "mainthread-work-breakdown",
-    "valid-source-maps",
-    "unused-javascript",
-    "network-dependency-tree-insight",
-    "render-blocking-insight",
-    "largest-contentful-paint",
-    "total-blocking-time",
-    "interactive",
-    "speed-index",
-    "max-potential-fid",
-    "cache-insight",
-    "first-contentful-paint"
-   ]
-  },
-  {
-   "id": "PAGE-003",
-   "route": "/sign-up",
-   "label": "Sign up",
-   "auth": "public",
-   "formFactor": "mobile",
-   "runs": 2,
-   "wantedRuns": 2,
-   "failedRuns": [],
-   "short": false,
-   "requested": "/sign-up",
-   "landed": "/sign-up",
-   "bounced": false,
-   "hostLoad1": 3.41,
-   "hostCores": 12,
-   "hostWaitedMs": 0,
-   "perf": {
-    "value": 0.6,
-    "min": 0.6,
-    "max": 0.7,
-    "spread": 0.09999999999999998,
-    "n": 2
-   },
-   "a11y": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "bp": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "seo": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "fcp": {
-    "value": 1113.743,
-    "min": 1113.743,
-    "max": 1134.3805,
-    "spread": 20.637500000000045,
-    "n": 2
-   },
-   "lcp": {
-    "value": 6403.948000000001,
-    "min": 6403.948000000001,
-    "max": 6516.039500000001,
-    "spread": 112.09149999999954,
-    "n": 2
-   },
-   "tbt": {
-    "value": 297,
-    "min": 297,
-    "max": 649,
-    "spread": 352,
-    "n": 2
-   },
-   "cls": {
-    "value": 0,
-    "min": 0,
-    "max": 0.00005479266195797663,
-    "spread": 0.00005479266195797663,
-    "n": 2
-   },
-   "si": {
-    "value": 3438.1188234216124,
-    "min": 3438.1188234216124,
-    "max": 3526.3927599700955,
-    "spread": 88.2739365484831,
-    "n": 2
-   },
-   "tti": {
-    "value": 6780.269,
-    "min": 6780.269,
-    "max": 6932.280500000001,
-    "spread": 152.01150000000052,
-    "n": 2
-   },
-   "ttfb": {
-    "value": 38,
-    "min": 38,
-    "max": 261,
-    "spread": 223,
-    "n": 2
-   },
-   "mainThread": {
-    "value": 1964.4919999999947,
-    "min": 1964.4919999999947,
-    "max": 2639.183999999985,
-    "spread": 674.6919999999905,
-    "n": 2
-   },
-   "bootup": {
-    "value": 668.3960000000015,
-    "min": 668.3960000000015,
-    "max": 1058.5399999999977,
-    "spread": 390.14399999999614,
-    "n": 2
-   },
-   "unusedJs": {
-    "value": 1550,
-    "min": 1550,
-    "max": 1580,
-    "spread": 30,
-    "n": 2
-   },
-   "requests": {
-    "value": 37,
-    "min": 37,
-    "max": 37,
-    "spread": 0,
-    "n": 2
-   },
-   "transfer": {
-    "value": 667932,
-    "min": 667932,
-    "max": 668004,
-    "spread": 72,
-    "n": 2
-   },
-   "domNodes": null,
-   "lcpElement": null,
-   "consoleErrors": [
-    "No CSP found in enforcement mode"
-   ],
-   "failingAudits": [
-    "valid-source-maps",
-    "unused-javascript",
-    "forced-reflow-insight",
-    "network-dependency-tree-insight",
-    "render-blocking-insight",
-    "largest-contentful-paint",
-    "cache-insight",
-    "interactive",
-    "total-blocking-time",
-    "max-potential-fid",
-    "speed-index",
-    "mainthread-work-breakdown"
-   ]
-  },
-  {
-   "id": "PAGE-003",
-   "route": "/sign-up",
-   "label": "Sign up",
-   "auth": "public",
-   "formFactor": "desktop",
-   "runs": 2,
-   "wantedRuns": 2,
-   "failedRuns": [],
-   "short": false,
-   "requested": "/sign-up",
-   "landed": "/sign-up",
-   "bounced": false,
-   "hostLoad1": 5.99,
-   "hostCores": 12,
-   "hostWaitedMs": 60067,
-   "perf": {
-    "value": 0.39,
-    "min": 0.39,
-    "max": 0.45,
-    "spread": 0.06,
-    "n": 2
-   },
-   "a11y": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "bp": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "seo": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "fcp": {
-    "value": 1132.9415,
-    "min": 1132.9415,
-    "max": 1261.9035,
-    "spread": 128.962,
-    "n": 2
-   },
-   "lcp": {
-    "value": 5861.482500000001,
-    "min": 5861.482500000001,
-    "max": 6685.343,
-    "spread": 823.8604999999989,
-    "n": 2
-   },
-   "tbt": {
-    "value": 555,
-    "min": 555,
-    "max": 812,
-    "spread": 257,
-    "n": 2
-   },
-   "cls": {
-    "value": 0.0002906932034083488,
-    "min": 0.0002906932034083488,
-    "max": 0.0010550250369778104,
-    "spread": 0.0007643318335694615,
-    "n": 2
-   },
-   "si": {
-    "value": 2441.2361486633017,
-    "min": 2441.2361486633017,
-    "max": 2837.232979684462,
-    "spread": 395.99683102116023,
-    "n": 2
-   },
-   "tti": {
-    "value": 7035.378000000002,
-    "min": 7035.378000000002,
-    "max": 7090.985000000001,
-    "spread": 55.60699999999815,
-    "n": 2
-   },
-   "ttfb": {
-    "value": 45,
-    "min": 45,
-    "max": 47,
-    "spread": 2,
-    "n": 2
-   },
-   "mainThread": {
-    "value": 2681.6599999999867,
-    "min": 2681.6599999999867,
-    "max": 2985.4959999999846,
-    "spread": 303.83599999999797,
-    "n": 2
-   },
-   "bootup": {
-    "value": 935.2039999999986,
-    "min": 935.2039999999986,
-    "max": 1127.0959999999977,
-    "spread": 191.89199999999914,
-    "n": 2
-   },
-   "unusedJs": {
-    "value": 1200,
-    "min": 1200,
-    "max": 1200,
-    "spread": 0,
-    "n": 2
-   },
-   "requests": {
-    "value": 37,
-    "min": 37,
-    "max": 37,
-    "spread": 0,
-    "n": 2
-   },
-   "transfer": {
-    "value": 667175,
-    "min": 667175,
-    "max": 667236,
-    "spread": 61,
-    "n": 2
-   },
-   "domNodes": null,
-   "lcpElement": null,
-   "consoleErrors": [
-    "No CSP found in enforcement mode"
-   ],
-   "failingAudits": [
-    "mainthread-work-breakdown",
-    "valid-source-maps",
-    "unused-javascript",
-    "network-dependency-tree-insight",
-    "render-blocking-insight",
-    "largest-contentful-paint",
-    "interactive",
-    "total-blocking-time",
-    "speed-index",
-    "cache-insight",
-    "max-potential-fid",
-    "first-contentful-paint"
-   ]
-  },
-  {
-   "id": "PAGE-004",
-   "route": "/register-tenant",
-   "label": "Public tenant registration",
-   "auth": "public",
-   "formFactor": "mobile",
-   "runs": 2,
-   "wantedRuns": 2,
-   "failedRuns": [],
-   "short": false,
-   "requested": "/register-tenant",
-   "landed": "/register-tenant",
-   "bounced": false,
-   "hostLoad1": 5,
-   "hostCores": 12,
-   "hostWaitedMs": 0,
-   "perf": {
-    "value": 0.55,
-    "min": 0.55,
-    "max": 0.57,
-    "spread": 0.019999999999999907,
-    "n": 2
-   },
-   "a11y": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "bp": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "seo": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "fcp": {
-    "value": 1112.9655,
-    "min": 1112.9655,
-    "max": 7496.840000000001,
-    "spread": 6383.874500000001,
-    "n": 2
-   },
-   "lcp": {
-    "value": 6044.273800000001,
-    "min": 6044.273800000001,
-    "max": 7646.840000000001,
-    "spread": 1602.5662000000002,
-    "n": 2
-   },
-   "tbt": {
-    "value": 138,
-    "min": 138,
-    "max": 1045,
-    "spread": 907,
-    "n": 2
-   },
-   "cls": {
-    "value": 0.0004873845331621715,
-    "min": 0.0004873845331621715,
-    "max": 0.0004873845331621715,
-    "spread": 0,
-    "n": 2
-   },
-   "si": {
-    "value": 2772.4281627958226,
-    "min": 2772.4281627958226,
-    "max": 7496.840000000001,
-    "spread": 4724.4118372041785,
-    "n": 2
-   },
-   "tti": {
-    "value": 7067.065500000001,
-    "min": 7067.065500000001,
-    "max": 7807.091000000002,
-    "spread": 740.0255000000016,
-    "n": 2
-   },
-   "ttfb": {
-    "value": 50,
-    "min": 50,
-    "max": 68,
-    "spread": 18,
-    "n": 2
-   },
-   "mainThread": {
-    "value": 2031.9039999999948,
-    "min": 2031.9039999999948,
-    "max": 3256.555999999981,
-    "spread": 1224.6519999999862,
-    "n": 2
-   },
-   "bootup": {
-    "value": 761.9919999999996,
-    "min": 761.9919999999996,
-    "max": 1395.5159999999935,
-    "spread": 633.5239999999939,
-    "n": 2
-   },
-   "unusedJs": {
-    "value": 1150,
-    "min": 1150,
+    "value": 1440,
+    "min": 1440,
     "max": 1500,
-    "spread": 350,
-    "n": 2
-   },
-   "requests": {
-    "value": 35,
-    "min": 35,
-    "max": 37,
-    "spread": 2,
-    "n": 2
-   },
-   "transfer": {
-    "value": 665852,
-    "min": 665852,
-    "max": 666337,
-    "spread": 485,
-    "n": 2
-   },
-   "domNodes": null,
-   "lcpElement": null,
-   "consoleErrors": [
-    "No CSP found in enforcement mode"
-   ],
-   "failingAudits": [
-    "mainthread-work-breakdown",
-    "valid-source-maps",
-    "unused-javascript",
-    "cache-insight",
-    "forced-reflow-insight",
-    "network-dependency-tree-insight",
-    "first-contentful-paint",
-    "largest-contentful-paint",
-    "speed-index",
-    "interactive",
-    "render-blocking-insight",
-    "max-potential-fid",
-    "bootup-time",
-    "total-blocking-time"
-   ]
-  },
-  {
-   "id": "PAGE-004",
-   "route": "/register-tenant",
-   "label": "Public tenant registration",
-   "auth": "public",
-   "formFactor": "desktop",
-   "runs": 2,
-   "wantedRuns": 2,
-   "failedRuns": [],
-   "short": false,
-   "requested": "/register-tenant",
-   "landed": "/register-tenant",
-   "bounced": false,
-   "hostLoad1": 5.79,
-   "hostCores": 12,
-   "hostWaitedMs": 15032,
-   "perf": {
-    "value": 0.39,
-    "min": 0.39,
-    "max": 0.45,
-    "spread": 0.06,
-    "n": 2
-   },
-   "a11y": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "bp": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "seo": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "fcp": {
-    "value": 1251.622,
-    "min": 1251.622,
-    "max": 1567.5855000000001,
-    "spread": 315.96350000000007,
-    "n": 2
-   },
-   "lcp": {
-    "value": 5734.1862,
-    "min": 5734.1862,
-    "max": 5786.407499999999,
-    "spread": 52.221299999999246,
-    "n": 2
-   },
-   "tbt": {
-    "value": 437,
-    "min": 437,
-    "max": 672,
-    "spread": 235,
-    "n": 2
-   },
-   "cls": {
-    "value": 0.00004629880304633773,
-    "min": 0.00004629880304633773,
-    "max": 0.0002982779796166153,
-    "spread": 0.0002519791765702776,
-    "n": 2
-   },
-   "si": {
-    "value": 2787.8298361974075,
-    "min": 2787.8298361974075,
-    "max": 3978.2703631065956,
-    "spread": 1190.440526909188,
-    "n": 2
-   },
-   "tti": {
-    "value": 6855.843499999999,
-    "min": 6855.843499999999,
-    "max": 7020.095000000001,
-    "spread": 164.25150000000212,
-    "n": 2
-   },
-   "ttfb": {
-    "value": 35,
-    "min": 35,
-    "max": 54,
-    "spread": 19,
-    "n": 2
-   },
-   "mainThread": {
-    "value": 2009.4199999999914,
-    "min": 2009.4199999999914,
-    "max": 2721.4719999999866,
-    "spread": 712.0519999999951,
-    "n": 2
-   },
-   "bootup": {
-    "value": 816.0000000000002,
-    "min": 816.0000000000002,
-    "max": 1047.2759999999978,
-    "spread": 231.27599999999757,
-    "n": 2
-   },
-   "unusedJs": {
-    "value": 1300,
-    "min": 1300,
-    "max": 1350,
-    "spread": 50,
-    "n": 2
-   },
-   "requests": {
-    "value": 35,
-    "min": 35,
-    "max": 35,
-    "spread": 0,
-    "n": 2
-   },
-   "transfer": {
-    "value": 665167,
-    "min": 665167,
-    "max": 665824,
-    "spread": 657,
-    "n": 2
-   },
-   "domNodes": null,
-   "lcpElement": null,
-   "consoleErrors": [
-    "No CSP found in enforcement mode"
-   ],
-   "failingAudits": [
-    "valid-source-maps",
-    "unused-javascript",
-    "network-dependency-tree-insight",
-    "render-blocking-insight",
-    "largest-contentful-paint",
-    "speed-index",
-    "interactive",
-    "total-blocking-time",
-    "cache-insight",
-    "max-potential-fid",
-    "first-contentful-paint",
-    "mainthread-work-breakdown"
-   ]
-  },
-  {
-   "id": "PAGE-005",
-   "route": "/sources",
-   "label": "Public data catalogue",
-   "auth": "public",
-   "formFactor": "mobile",
-   "runs": 2,
-   "wantedRuns": 2,
-   "failedRuns": [],
-   "short": false,
-   "requested": "/sources",
-   "landed": "/sources",
-   "bounced": false,
-   "hostLoad1": 5.93,
-   "hostCores": 12,
-   "hostWaitedMs": 256253,
-   "perf": {
-    "value": 0.55,
-    "min": 0.55,
-    "max": 0.57,
-    "spread": 0.019999999999999907,
-    "n": 2
-   },
-   "a11y": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "bp": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "seo": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "fcp": {
-    "value": 1117.163,
-    "min": 1117.163,
-    "max": 5023.044,
-    "spread": 3905.881,
-    "n": 2
-   },
-   "lcp": {
-    "value": 5065.809200000001,
-    "min": 5065.809200000001,
-    "max": 7558.241,
-    "spread": 2492.4317999999994,
-    "n": 2
-   },
-   "tbt": {
-    "value": 286,
-    "min": 286,
-    "max": 1344.5,
-    "spread": 1058.5,
-    "n": 2
-   },
-   "cls": {
-    "value": 0,
-    "min": 0,
-    "max": 0.01255072416185346,
-    "spread": 0.01255072416185346,
-    "n": 2
-   },
-   "si": {
-    "value": 3834.6534814055667,
-    "min": 3834.6534814055667,
-    "max": 5023.044,
-    "spread": 1188.3905185944332,
-    "n": 2
-   },
-   "tti": {
-    "value": 7565.741,
-    "min": 7565.741,
-    "max": 8015.0905,
-    "spread": 449.34950000000026,
-    "n": 2
-   },
-   "ttfb": {
-    "value": 31,
-    "min": 31,
-    "max": 40,
-    "spread": 9,
-    "n": 2
-   },
-   "mainThread": {
-    "value": 4621.675999999935,
-    "min": 4621.675999999935,
-    "max": 5456.567999999956,
-    "spread": 834.8920000000207,
-    "n": 2
-   },
-   "bootup": {
-    "value": 1574.0199999999743,
-    "min": 1574.0199999999743,
-    "max": 1812.467999999979,
-    "spread": 238.44800000000464,
-    "n": 2
-   },
-   "unusedJs": {
-    "value": 900,
-    "min": 900,
-    "max": 1050,
-    "spread": 150,
+    "spread": 60,
     "n": 2
    },
    "requests": {
@@ -1414,10 +2018,10 @@
     "n": 2
    },
    "transfer": {
-    "value": 697402,
-    "min": 697402,
-    "max": 698847,
-    "spread": 1445,
+    "value": 696038,
+    "min": 696038,
+    "max": 699743,
+    "spread": 3705,
     "n": 2
    },
    "domNodes": null,
@@ -1430,15 +2034,143 @@
     "bootup-time",
     "valid-source-maps",
     "unused-javascript",
+    "forced-reflow-insight",
     "network-dependency-tree-insight",
     "render-blocking-insight",
-    "total-blocking-time",
     "largest-contentful-paint",
     "max-potential-fid",
-    "interactive",
     "cache-insight",
+    "total-blocking-time",
+    "interactive",
     "speed-index",
     "first-contentful-paint"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "stable",
+     "spreadPct": 1.7
+    },
+    "fcp": {
+     "verdict": "rejected",
+     "spreadPct": 406.9
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 16.7
+    },
+    "tbt": {
+     "verdict": "rejected",
+     "spreadPct": 1189.9
+    },
+    "cls": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "si": {
+     "verdict": "rejected",
+     "spreadPct": 87.3
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 12.7
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 358.6
+    },
+    "mainThread": {
+     "verdict": "stable",
+     "spreadPct": 3.7
+    },
+    "bootup": {
+     "verdict": "rejected",
+     "spreadPct": 36
+    },
+    "unusedJs": {
+     "verdict": "stable",
+     "spreadPct": 4.2
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0.5
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 25,
+     "kb": 436,
+     "firstParty": true
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "firestore.googleapis.com",
+     "count": 3,
+     "kb": 1,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "services6.arcgis.com",
+     "count": 2,
+     "kb": 8,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "(non-host)",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "www.transparenttextures.com",
+     "count": 1,
+     "kb": 1,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev-api.azurewebsites.net",
+     "count": 1,
+     "kb": 1,
+     "firstParty": false
+    }
    ]
   },
   {
@@ -1454,14 +2186,14 @@
    "requested": "/sources",
    "landed": "/sources",
    "bounced": false,
-   "hostLoad1": 5.51,
+   "hostLoad1": 3.97,
    "hostCores": 12,
-   "hostWaitedMs": 60292,
+   "hostWaitedMs": 0,
    "perf": {
-    "value": 0.33,
-    "min": 0.33,
-    "max": 0.39,
-    "spread": 0.06,
+    "value": 0.32,
+    "min": 0.32,
+    "max": 0.44,
+    "spread": 0.12,
     "n": 2
    },
    "a11y": {
@@ -1486,73 +2218,73 @@
     "n": 2
    },
    "fcp": {
-    "value": 1109.271,
-    "min": 1109.271,
-    "max": 1416.7060000000001,
-    "spread": 307.4350000000002,
+    "value": 1268.047,
+    "min": 1268.047,
+    "max": 1568.3609999999999,
+    "spread": 300.31399999999985,
     "n": 2
    },
    "lcp": {
-    "value": 6345.2824,
-    "min": 6345.2824,
-    "max": 6678.466600000001,
-    "spread": 333.1842000000006,
+    "value": 6713.7725,
+    "min": 6713.7725,
+    "max": 6763.039000000001,
+    "spread": 49.26650000000063,
     "n": 2
    },
    "tbt": {
-    "value": 694.5,
-    "min": 694.5,
-    "max": 1222,
-    "spread": 527.5,
+    "value": 470.00000000000045,
+    "min": 470.00000000000045,
+    "max": 1786.5,
+    "spread": 1316.4999999999995,
     "n": 2
    },
    "cls": {
-    "value": 0.0015762324248247738,
-    "min": 0.0015762324248247738,
-    "max": 0.0015762324248247738,
+    "value": 0.001565539914993898,
+    "min": 0.001565539914993898,
+    "max": 0.001565539914993898,
     "spread": 0,
     "n": 2
    },
    "si": {
-    "value": 4110.313821502093,
-    "min": 4110.313821502093,
-    "max": 4367.9860177211895,
-    "spread": 257.6721962190968,
+    "value": 3519.4942553190226,
+    "min": 3519.4942553190226,
+    "max": 4137.824968836641,
+    "spread": 618.3307135176187,
     "n": 2
    },
    "tti": {
-    "value": 7662.785500000002,
-    "min": 7662.785500000002,
-    "max": 8091.412,
-    "spread": 428.6264999999985,
+    "value": 6990.343500000001,
+    "min": 6990.343500000001,
+    "max": 7198.675000000001,
+    "spread": 208.33150000000023,
     "n": 2
    },
    "ttfb": {
-    "value": 48,
-    "min": 48,
-    "max": 50,
-    "spread": 2,
+    "value": 41,
+    "min": 41,
+    "max": 51,
+    "spread": 10,
     "n": 2
    },
    "mainThread": {
-    "value": 3951.023999999946,
-    "min": 3951.023999999946,
-    "max": 5144.015999999948,
-    "spread": 1192.9920000000016,
+    "value": 3289.707999999966,
+    "min": 3289.707999999966,
+    "max": 5621.607999999945,
+    "spread": 2331.8999999999787,
     "n": 2
    },
    "bootup": {
-    "value": 1381.5959999999825,
-    "min": 1381.5959999999825,
-    "max": 2057.9279999999744,
-    "spread": 676.3319999999919,
+    "value": 1216.1439999999784,
+    "min": 1216.1439999999784,
+    "max": 2294.0039999999685,
+    "spread": 1077.8599999999901,
     "n": 2
    },
    "unusedJs": {
-    "value": 1170,
-    "min": 1170,
-    "max": 1500,
-    "spread": 330,
+    "value": 990,
+    "min": 990,
+    "max": 1350,
+    "spread": 360,
     "n": 2
    },
    "requests": {
@@ -1563,10 +2295,10 @@
     "n": 2
    },
    "transfer": {
-    "value": 698756,
-    "min": 698756,
-    "max": 699405,
-    "spread": 649,
+    "value": 698995,
+    "min": 698995,
+    "max": 699700,
+    "spread": 705,
     "n": 2
    },
    "domNodes": null,
@@ -1575,6 +2307,7 @@
     "No CSP found in enforcement mode"
    ],
    "failingAudits": [
+    "total-blocking-time",
     "mainthread-work-breakdown",
     "bootup-time",
     "valid-source-maps",
@@ -1582,12 +2315,138 @@
     "network-dependency-tree-insight",
     "render-blocking-insight",
     "largest-contentful-paint",
+    "max-potential-fid",
     "speed-index",
     "interactive",
-    "total-blocking-time",
-    "max-potential-fid",
     "cache-insight",
     "first-contentful-paint"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "rejected",
+     "spreadPct": 37.5
+    },
+    "fcp": {
+     "verdict": "stable",
+     "spreadPct": 23.7
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 0.7
+    },
+    "tbt": {
+     "verdict": "rejected",
+     "spreadPct": 280.1
+    },
+    "cls": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "si": {
+     "verdict": "stable",
+     "spreadPct": 17.6
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 3
+    },
+    "ttfb": {
+     "verdict": "stable",
+     "spreadPct": 24.4
+    },
+    "mainThread": {
+     "verdict": "rejected",
+     "spreadPct": 70.9
+    },
+    "bootup": {
+     "verdict": "rejected",
+     "spreadPct": 88.6
+    },
+    "unusedJs": {
+     "verdict": "rejected",
+     "spreadPct": 36.4
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0.1
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 25,
+     "kb": 436,
+     "firstParty": true
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "firestore.googleapis.com",
+     "count": 3,
+     "kb": 1,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "services6.arcgis.com",
+     "count": 2,
+     "kb": 8,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "(non-host)",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "www.transparenttextures.com",
+     "count": 1,
+     "kb": 1,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev-api.azurewebsites.net",
+     "count": 1,
+     "kb": 1,
+     "firstParty": false
+    }
    ]
   },
   {
@@ -1603,14 +2462,14 @@
    "requested": "/app/map",
    "landed": "/app/map",
    "bounced": false,
-   "hostLoad1": 5.81,
+   "hostLoad1": 5.44,
    "hostCores": 12,
-   "hostWaitedMs": 75104,
+   "hostWaitedMs": 120023,
    "perf": {
-    "value": 0.3,
+    "value": 0.28,
     "min": 0.27,
-    "max": 0.38,
-    "spread": 0.10999999999999999,
+    "max": 0.29,
+    "spread": 0.019999999999999962,
     "n": 3
    },
    "a11y": {
@@ -1635,73 +2494,73 @@
     "n": 3
    },
    "fcp": {
-    "value": 4075.4455,
-    "min": 1149.917,
-    "max": 8556.728,
-    "spread": 7406.811,
+    "value": 4238.511,
+    "min": 4203.741,
+    "max": 8700.89975,
+    "spread": 4497.1587500000005,
     "n": 3
    },
    "lcp": {
-    "value": 11269.286399999999,
-    "min": 11155.952799999997,
-    "max": 11368.638500000003,
-    "spread": 212.68570000000545,
+    "value": 11167.8029,
+    "min": 10673.782000000003,
+    "max": 12703.250300000003,
+    "spread": 2029.4683000000005,
     "n": 3
    },
    "tbt": {
-    "value": 103360,
-    "min": 102022.5,
-    "max": 103420.50000000001,
-    "spread": 1398.0000000000146,
+    "value": 98631,
+    "min": 98099.5,
+    "max": 99162,
+    "spread": 1062.5,
     "n": 3
    },
    "cls": {
-    "value": 0.00002072481704614209,
-    "min": 0,
-    "max": 0.00002072481704614209,
-    "spread": 0.00002072481704614209,
+    "value": 0.008404532900529286,
+    "min": 0.008404532900529286,
+    "max": 0.008404532900529286,
+    "spread": 0,
     "n": 3
    },
    "si": {
-    "value": 7578.924460143515,
-    "min": 7077.604683636118,
-    "max": 8860.366498077745,
-    "spread": 1782.7618144416265,
+    "value": 8836.595028687416,
+    "min": 7828.806886847371,
+    "max": 10799.202074824767,
+    "spread": 2970.395187977396,
     "n": 3
    },
    "tti": {
-    "value": 130676.95199999999,
-    "min": 129662.94550000002,
-    "max": 134803.067,
-    "spread": 5140.121499999994,
+    "value": 127460.24100000001,
+    "min": 126843.761,
+    "max": 127799.36200000002,
+    "spread": 955.6010000000242,
     "n": 3
    },
    "ttfb": {
-    "value": 42,
-    "min": 38,
-    "max": 61,
-    "spread": 23,
+    "value": 59,
+    "min": 37,
+    "max": 265,
+    "spread": 228,
     "n": 3
    },
    "mainThread": {
-    "value": 131095.64000000182,
-    "min": 130571.17200000146,
-    "max": 135268.02800000305,
-    "spread": 4696.856000001586,
+    "value": 127205.32000000124,
+    "min": 126751.38000000165,
+    "max": 127596.51200000268,
+    "spread": 845.132000001031,
     "n": 3
    },
    "bootup": {
-    "value": 10080.559999999954,
-    "min": 10061.56399999998,
-    "max": 11024.588000000036,
-    "spread": 963.0240000000558,
+    "value": 9617.615999999978,
+    "min": 9615.075999999988,
+    "max": 10028.831999999962,
+    "spread": 413.75599999997394,
     "n": 3
    },
    "unusedJs": {
-    "value": 2550,
-    "min": 2550,
+    "value": 2400,
+    "min": 2400,
     "max": 2700,
-    "spread": 150,
+    "spread": 300,
     "n": 3
    },
    "requests": {
@@ -1712,10 +2571,10 @@
     "n": 3
    },
    "transfer": {
-    "value": 1378529,
-    "min": 1378521,
-    "max": 1378720,
-    "spread": 199,
+    "value": 1377731,
+    "min": 1355331,
+    "max": 1378216,
+    "spread": 22885,
     "n": 3
    },
    "domNodes": null,
@@ -1724,22 +2583,154 @@
     "No CSP found in enforcement mode"
    ],
    "failingAudits": [
-    "first-contentful-paint",
     "largest-contentful-paint",
     "total-blocking-time",
     "interactive",
     "mainthread-work-breakdown",
     "bootup-time",
     "valid-source-maps",
-    "label-content-name-mismatch",
     "unused-javascript",
     "cache-insight",
-    "forced-reflow-insight",
     "lcp-breakdown-insight",
     "network-dependency-tree-insight",
-    "render-blocking-insight",
+    "speed-index",
     "max-potential-fid",
-    "speed-index"
+    "first-contentful-paint",
+    "render-blocking-insight",
+    "forced-reflow-insight"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "stable",
+     "spreadPct": 7.1
+    },
+    "fcp": {
+     "verdict": "rejected",
+     "spreadPct": 106.1
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 18.2
+    },
+    "tbt": {
+     "verdict": "stable",
+     "spreadPct": 1.1
+    },
+    "cls": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "si": {
+     "verdict": "rejected",
+     "spreadPct": 33.6
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 0.7
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 386.4
+    },
+    "mainThread": {
+     "verdict": "stable",
+     "spreadPct": 0.7
+    },
+    "bootup": {
+     "verdict": "stable",
+     "spreadPct": 4.3
+    },
+    "unusedJs": {
+     "verdict": "stable",
+     "spreadPct": 12.5
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 1
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 1.7
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 66,
+     "kb": 1054,
+     "firstParty": true
+    },
+    {
+     "host": "services.arcgisonline.com",
+     "count": 16,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "firestore.googleapis.com",
+     "count": 5,
+     "kb": 1,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 2,
+     "kb": 78,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "services6.arcgis.com",
+     "count": 2,
+     "kb": 8,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "demotiles.maplibre.org",
+     "count": 2,
+     "kb": 46,
+     "firstParty": false
+    },
+    {
+     "host": "(non-host)",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev-api.azurewebsites.net",
+     "count": 1,
+     "kb": 1,
+     "firstParty": false
+    }
    ]
   },
   {
@@ -1755,14 +2746,14 @@
    "requested": "/app/map",
    "landed": "/app/map",
    "bounced": false,
-   "hostLoad1": 6,
+   "hostLoad1": 5.72,
    "hostCores": 12,
-   "hostWaitedMs": 45058,
+   "hostWaitedMs": 90018,
    "perf": {
-    "value": 0.33,
-    "min": 0.28,
+    "value": 0.32,
+    "min": 0.32,
     "max": 0.33,
-    "spread": 0.04999999999999999,
+    "spread": 0.010000000000000009,
     "n": 3
    },
    "a11y": {
@@ -1787,73 +2778,73 @@
     "n": 3
    },
    "fcp": {
-    "value": 1149.6655,
-    "min": 1142.7820000000002,
-    "max": 1881.3939999999998,
-    "spread": 738.6119999999996,
+    "value": 1224.932,
+    "min": 1222.307,
+    "max": 1297.5605,
+    "spread": 75.25350000000003,
     "n": 3
    },
    "lcp": {
-    "value": 11167.7727,
-    "min": 10598.6725,
-    "max": 11496.925,
-    "spread": 898.2524999999987,
+    "value": 11459.486800000002,
+    "min": 11359.064999999999,
+    "max": 11738.4043,
+    "spread": 379.33930000000146,
     "n": 3
    },
    "tbt": {
-    "value": 53817.00000000001,
-    "min": 53105.00000000001,
-    "max": 54380.5,
-    "spread": 1275.4999999999927,
+    "value": 49138.49999999999,
+    "min": 45842,
+    "max": 52265,
+    "spread": 6423,
     "n": 3
    },
    "cls": {
-    "value": 0.000004358329522938576,
-    "min": 0.000004358329522938576,
-    "max": 0.0003440262917238226,
-    "spread": 0.000339667962200884,
+    "value": 0.001767432918000305,
+    "min": 0.001767432918000305,
+    "max": 0.001767432918000305,
+    "spread": 0,
     "n": 3
    },
    "si": {
-    "value": 7919.626746951311,
-    "min": 7732.866122613307,
-    "max": 8540.95818716045,
-    "spread": 808.0920645471424,
+    "value": 10012.483893965928,
+    "min": 5582.980720099114,
+    "max": 11899.44222493617,
+    "spread": 6316.461504837057,
     "n": 3
    },
    "tti": {
-    "value": 78187.9655,
-    "min": 77951.782,
-    "max": 78404.82800000001,
-    "spread": 453.0460000000021,
+    "value": 69007.0105,
+    "min": 66304.107,
+    "max": 74229.332,
+    "spread": 7925.224999999991,
     "n": 3
    },
    "ttfb": {
-    "value": 53,
-    "min": 41,
-    "max": 60,
-    "spread": 19,
+    "value": 60,
+    "min": 53,
+    "max": 63,
+    "spread": 10,
     "n": 3
    },
    "mainThread": {
-    "value": 77562.52800000053,
-    "min": 76969.55999999988,
-    "max": 78287.6480000003,
-    "spread": 1318.0880000004254,
+    "value": 70083.53600000023,
+    "min": 65295.76400000037,
+    "max": 73994.1920000004,
+    "spread": 8698.428000000036,
     "n": 3
    },
    "bootup": {
-    "value": 10294.264000000021,
-    "min": 10242.567999999967,
-    "max": 10887.436000000005,
-    "spread": 644.8680000000386,
+    "value": 10241.151999999976,
+    "min": 9926.959999999968,
+    "max": 10742.039999999963,
+    "spread": 815.0799999999945,
     "n": 3
    },
    "unusedJs": {
-    "value": 2100,
-    "min": 1870,
-    "max": 2100,
-    "spread": 230,
+    "value": 2550,
+    "min": 1800,
+    "max": 2700,
+    "spread": 900,
     "n": 3
    },
    "requests": {
@@ -1864,10 +2855,10 @@
     "n": 3
    },
    "transfer": {
-    "value": 1351237,
-    "min": 1350629,
-    "max": 1911755,
-    "spread": 561126,
+    "value": 1350242,
+    "min": 1350136,
+    "max": 1910629,
+    "spread": 560493,
     "n": 3
    },
    "domNodes": null,
@@ -1877,20 +2868,153 @@
    ],
    "failingAudits": [
     "largest-contentful-paint",
-    "speed-index",
     "total-blocking-time",
     "interactive",
     "mainthread-work-breakdown",
     "bootup-time",
     "valid-source-maps",
-    "label-content-name-mismatch",
     "unused-javascript",
-    "cache-insight",
     "forced-reflow-insight",
+    "lcp-breakdown-insight",
     "network-dependency-tree-insight",
     "render-blocking-insight",
+    "speed-index",
     "max-potential-fid",
+    "cache-insight",
     "first-contentful-paint"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "stable",
+     "spreadPct": 3.1
+    },
+    "fcp": {
+     "verdict": "stable",
+     "spreadPct": 6.1
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 3.3
+    },
+    "tbt": {
+     "verdict": "stable",
+     "spreadPct": 13.1
+    },
+    "cls": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "si": {
+     "verdict": "rejected",
+     "spreadPct": 63.1
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 11.5
+    },
+    "ttfb": {
+     "verdict": "stable",
+     "spreadPct": 16.7
+    },
+    "mainThread": {
+     "verdict": "stable",
+     "spreadPct": 12.4
+    },
+    "bootup": {
+     "verdict": "stable",
+     "spreadPct": 8
+    },
+    "unusedJs": {
+     "verdict": "rejected",
+     "spreadPct": 35.3
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "rejected",
+     "spreadPct": 41.5
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 66,
+     "kb": 1054,
+     "firstParty": true
+    },
+    {
+     "host": "services.arcgisonline.com",
+     "count": 48,
+     "kb": 548,
+     "firstParty": false
+    },
+    {
+     "host": "firestore.googleapis.com",
+     "count": 4,
+     "kb": 1,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "services6.arcgis.com",
+     "count": 2,
+     "kb": 8,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "demotiles.maplibre.org",
+     "count": 2,
+     "kb": 19,
+     "firstParty": false
+    },
+    {
+     "host": "(non-host)",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev-api.azurewebsites.net",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    }
    ]
   },
   {
@@ -1906,14 +3030,14 @@
    "requested": "/sources/C0160000000000",
    "landed": "/sources/C0160000000000",
    "bounced": false,
-   "hostLoad1": 5.53,
+   "hostLoad1": 5.37,
    "hostCores": 12,
-   "hostWaitedMs": 15030,
+   "hostWaitedMs": 75031,
    "perf": {
-    "value": 0.59,
-    "min": 0.59,
-    "max": 0.86,
-    "spread": 0.27,
+    "value": 0.58,
+    "min": 0.58,
+    "max": 0.94,
+    "spread": 0.36,
     "n": 2
    },
    "a11y": {
@@ -1938,87 +3062,87 @@
     "n": 2
    },
    "fcp": {
-    "value": 1271.9135,
-    "min": 1271.9135,
-    "max": 3730.6369999999997,
-    "spread": 2458.7234999999996,
+    "value": 1345.3175,
+    "min": 1345.3175,
+    "max": 7807.1849999999995,
+    "spread": 6461.867499999999,
     "n": 2
    },
    "lcp": {
-    "value": 1271.9135,
-    "min": 1271.9135,
-    "max": 5598.813249999999,
-    "spread": 4326.899749999999,
+    "value": 1345.3175,
+    "min": 1345.3175,
+    "max": 7918.835,
+    "spread": 6573.5175,
     "n": 2
    },
    "tbt": {
-    "value": 257,
-    "min": 257,
-    "max": 342,
-    "spread": 85,
+    "value": 0,
+    "min": 0,
+    "max": 195,
+    "spread": 195,
     "n": 2
    },
    "cls": {
-    "value": 0.09640284869658694,
-    "min": 0.09640284869658694,
-    "max": 0.09689023322974911,
-    "spread": 0.00048738453316217456,
+    "value": 0.00005479266195797663,
+    "min": 0.00005479266195797663,
+    "max": 0.0004873845331621715,
+    "spread": 0.0004325918712041949,
     "n": 2
    },
    "si": {
-    "value": 4798.830674861596,
-    "min": 4798.830674861596,
-    "max": 6598.915255989514,
-    "spread": 1800.0845811279178,
+    "value": 4345.249437988341,
+    "min": 4345.249437988341,
+    "max": 7807.1849999999995,
+    "spread": 3461.9355620116585,
     "n": 2
    },
    "tti": {
-    "value": 7620.285,
-    "min": 7620.285,
-    "max": 7635.744499999999,
-    "spread": 15.459499999999025,
+    "value": 7080.008500000002,
+    "min": 7080.008500000002,
+    "max": 7918.835000000001,
+    "spread": 838.8264999999992,
     "n": 2
    },
    "ttfb": {
-    "value": 49,
-    "min": 49,
-    "max": 271,
-    "spread": 222,
+    "value": 59,
+    "min": 59,
+    "max": 492,
+    "spread": 433,
     "n": 2
    },
    "mainThread": {
-    "value": 1509.5919999999985,
-    "min": 1509.5919999999985,
-    "max": 2318.603999999989,
-    "spread": 809.0119999999904,
+    "value": 1020.7640000000007,
+    "min": 1020.7640000000007,
+    "max": 1213.1679999999983,
+    "spread": 192.4039999999976,
     "n": 2
    },
    "bootup": {
-    "value": 637.3200000000011,
-    "min": 637.3200000000011,
-    "max": 893.5039999999967,
-    "spread": 256.18399999999565,
+    "value": 441.32400000000075,
+    "min": 441.32400000000075,
+    "max": 548.144,
+    "spread": 106.81999999999925,
     "n": 2
    },
    "unusedJs": {
     "value": 0,
     "min": 0,
-    "max": 1050,
-    "spread": 1050,
+    "max": 2050,
+    "spread": 2050,
     "n": 2
    },
    "requests": {
-    "value": 46,
-    "min": 46,
-    "max": 46,
+    "value": 40,
+    "min": 40,
+    "max": 40,
     "spread": 0,
     "n": 2
    },
    "transfer": {
-    "value": 675782,
-    "min": 675782,
-    "max": 684272,
-    "spread": 8490,
+    "value": 674409,
+    "min": 674409,
+    "max": 675070,
+    "spread": 661,
     "n": 2
    },
    "domNodes": null,
@@ -2030,15 +3154,110 @@
     "valid-source-maps",
     "network-dependency-tree-insight",
     "render-blocking-insight",
-    "speed-index",
-    "interactive",
     "unused-javascript",
     "cache-insight",
+    "interactive",
+    "speed-index",
     "max-potential-fid",
-    "total-blocking-time",
-    "mainthread-work-breakdown",
-    "largest-contentful-paint",
-    "first-contentful-paint"
+    "first-contentful-paint",
+    "largest-contentful-paint"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "rejected",
+     "spreadPct": 62.1
+    },
+    "fcp": {
+     "verdict": "rejected",
+     "spreadPct": 480.3
+    },
+    "lcp": {
+     "verdict": "rejected",
+     "spreadPct": 488.6
+    },
+    "tbt": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "cls": {
+     "verdict": "rejected",
+     "spreadPct": 789.5
+    },
+    "si": {
+     "verdict": "rejected",
+     "spreadPct": 79.7
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 11.8
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 733.9
+    },
+    "mainThread": {
+     "verdict": "stable",
+     "spreadPct": 18.8
+    },
+    "bootup": {
+     "verdict": "stable",
+     "spreadPct": 24.2
+    },
+    "unusedJs": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0.1
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 30,
+     "kb": 422,
+     "firstParty": true
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    }
    ]
   },
   {
@@ -2054,311 +3273,13 @@
    "requested": "/sources/C0160000000000",
    "landed": "/sources/C0160000000000",
    "bounced": false,
-   "hostLoad1": 4.81,
+   "hostLoad1": 5.97,
    "hostCores": 12,
-   "hostWaitedMs": 0,
+   "hostWaitedMs": 45033,
    "perf": {
-    "value": 0.38,
-    "min": 0.38,
-    "max": 0.45,
-    "spread": 0.07,
-    "n": 2
-   },
-   "a11y": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "bp": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "seo": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "fcp": {
-    "value": 1126.7045,
-    "min": 1126.7045,
-    "max": 1169.976,
-    "spread": 43.27150000000006,
-    "n": 2
-   },
-   "lcp": {
-    "value": 4576.7045,
-    "min": 4576.7045,
-    "max": 4619.976,
-    "spread": 43.27149999999983,
-    "n": 2
-   },
-   "tbt": {
-    "value": 526,
-    "min": 526,
-    "max": 1584,
-    "spread": 1058,
-    "n": 2
-   },
-   "cls": {
-    "value": 0.0470711273829062,
-    "min": 0.0470711273829062,
-    "max": 0.0470711273829062,
-    "spread": 0,
-    "n": 2
-   },
-   "si": {
-    "value": 3091.4875822187214,
-    "min": 3091.4875822187214,
-    "max": 3498.3223453489627,
-    "spread": 406.8347631302413,
-    "n": 2
-   },
-   "tti": {
-    "value": 7289.540000000001,
-    "min": 7289.540000000001,
-    "max": 7519.320500000001,
-    "spread": 229.78049999999985,
-    "n": 2
-   },
-   "ttfb": {
-    "value": 53,
-    "min": 53,
-    "max": 59,
-    "spread": 6,
-    "n": 2
-   },
-   "mainThread": {
-    "value": 2342.671999999986,
-    "min": 2342.671999999986,
-    "max": 4245.351999999979,
-    "spread": 1902.679999999993,
-    "n": 2
-   },
-   "bootup": {
-    "value": 864.5519999999971,
-    "min": 864.5519999999971,
-    "max": 1744.831999999993,
-    "spread": 880.279999999996,
-    "n": 2
-   },
-   "unusedJs": {
-    "value": 1080,
-    "min": 1080,
-    "max": 1120,
-    "spread": 40,
-    "n": 2
-   },
-   "requests": {
-    "value": 46,
-    "min": 46,
-    "max": 46,
-    "spread": 0,
-    "n": 2
-   },
-   "transfer": {
-    "value": 682319,
-    "min": 682319,
-    "max": 683642,
-    "spread": 1323,
-    "n": 2
-   },
-   "domNodes": null,
-   "lcpElement": null,
-   "consoleErrors": [
-    "No CSP found in enforcement mode"
-   ],
-   "failingAudits": [
-    "mainthread-work-breakdown",
-    "valid-source-maps",
-    "unused-javascript",
-    "network-dependency-tree-insight",
-    "render-blocking-insight",
-    "largest-contentful-paint",
-    "interactive",
-    "speed-index",
-    "total-blocking-time",
-    "max-potential-fid",
-    "cache-insight",
-    "first-contentful-paint",
-    "bootup-time"
-   ]
-  },
-  {
-   "id": "PAGE-008",
-   "route": "/definitely-not-a-route",
-   "label": "Unmatched route / fallback",
-   "auth": "public",
-   "formFactor": "mobile",
-   "runs": 2,
-   "wantedRuns": 2,
-   "failedRuns": [],
-   "short": false,
-   "requested": "/definitely-not-a-route",
-   "landed": "/",
-   "bounced": true,
-   "hostLoad1": 5.74,
-   "hostCores": 12,
-   "hostWaitedMs": 225342,
-   "perf": {
-    "value": 0.64,
-    "min": 0.64,
-    "max": 0.7,
-    "spread": 0.05999999999999994,
-    "n": 2
-   },
-   "a11y": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "bp": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "seo": {
-    "value": 1,
-    "min": 1,
-    "max": 1,
-    "spread": 0,
-    "n": 2
-   },
-   "fcp": {
-    "value": 1119.341,
-    "min": 1119.341,
-    "max": 1133.759,
-    "spread": 14.41800000000012,
-    "n": 2
-   },
-   "lcp": {
-    "value": 3983.759,
-    "min": 3983.759,
-    "max": 4419.341,
-    "spread": 435.58200000000033,
-    "n": 2
-   },
-   "tbt": {
-    "value": 564,
-    "min": 564,
-    "max": 1011,
-    "spread": 447,
-    "n": 2
-   },
-   "cls": {
-    "value": 0.0010053882712393316,
-    "min": 0.0010053882712393316,
-    "max": 0.009900311600650205,
-    "spread": 0.008894923329410873,
-    "n": 2
-   },
-   "si": {
-    "value": 2827.722320438782,
-    "min": 2827.722320438782,
-    "max": 3687.3452888337847,
-    "spread": 859.6229683950028,
-    "n": 2
-   },
-   "tti": {
-    "value": 7200.142000000002,
-    "min": 7200.142000000002,
-    "max": 7902.899500000001,
-    "spread": 702.7574999999997,
-    "n": 2
-   },
-   "ttfb": {
-    "value": 32,
-    "min": 32,
-    "max": 274,
-    "spread": 242,
-    "n": 2
-   },
-   "mainThread": {
-    "value": 17849.191999999384,
-    "min": 17849.191999999384,
-    "max": 22704.091999999982,
-    "spread": 4854.900000000598,
-    "n": 2
-   },
-   "bootup": {
-    "value": 3434.275999999905,
-    "min": 3434.275999999905,
-    "max": 4347.387999999896,
-    "spread": 913.1119999999914,
-    "n": 2
-   },
-   "unusedJs": {
-    "value": 900,
-    "min": 900,
-    "max": 1350,
-    "spread": 450,
-    "n": 2
-   },
-   "requests": {
-    "value": 44,
-    "min": 44,
-    "max": 44,
-    "spread": 0,
-    "n": 2
-   },
-   "transfer": {
-    "value": 769894,
-    "min": 769894,
-    "max": 770559,
-    "spread": 665,
-    "n": 2
-   },
-   "domNodes": null,
-   "lcpElement": null,
-   "consoleErrors": [
-    "No CSP found in enforcement mode"
-   ],
-   "failingAudits": [
-    "mainthread-work-breakdown",
-    "bootup-time",
-    "valid-source-maps",
-    "unused-javascript",
-    "forced-reflow-insight",
-    "network-dependency-tree-insight",
-    "render-blocking-insight",
-    "total-blocking-time",
-    "max-potential-fid",
-    "interactive",
-    "largest-contentful-paint",
-    "cache-insight",
-    "speed-index"
-   ]
-  },
-  {
-   "id": "PAGE-008",
-   "route": "/definitely-not-a-route",
-   "label": "Unmatched route / fallback",
-   "auth": "public",
-   "formFactor": "desktop",
-   "runs": 2,
-   "wantedRuns": 2,
-   "failedRuns": [],
-   "short": false,
-   "requested": "/definitely-not-a-route",
-   "landed": "/",
-   "bounced": true,
-   "hostLoad1": 5.63,
-   "hostCores": 12,
-   "hostWaitedMs": 60095,
-   "perf": {
-    "value": 0.3,
-    "min": 0.3,
-    "max": 0.34,
+    "value": 0.63,
+    "min": 0.63,
+    "max": 0.67,
     "spread": 0.040000000000000036,
     "n": 2
    },
@@ -2370,9 +3291,9 @@
     "n": 2
    },
    "bp": {
-    "value": 0.96,
-    "min": 0.96,
-    "max": 0.96,
+    "value": 1,
+    "min": 1,
+    "max": 1,
     "spread": 0,
     "n": 2
    },
@@ -2384,111 +3305,569 @@
     "n": 2
    },
    "fcp": {
-    "value": 1121.795,
-    "min": 1121.795,
-    "max": 1701.039,
-    "spread": 579.2439999999999,
+    "value": 1134.1480000000001,
+    "min": 1134.1480000000001,
+    "max": 1459.733,
+    "spread": 325.5849999999998,
     "n": 2
    },
    "lcp": {
-    "value": 6351.039000000001,
-    "min": 6351.039000000001,
-    "max": 6596.795,
-    "spread": 245.7559999999994,
+    "value": 3834.148,
+    "min": 3834.148,
+    "max": 4609.733,
+    "spread": 775.585,
     "n": 2
    },
    "tbt": {
-    "value": 75342.00000000023,
-    "min": 75342.00000000023,
-    "max": 75942.00000000009,
-    "spread": 599.9999999998545,
+    "value": 185,
+    "min": 185,
+    "max": 192,
+    "spread": 7,
     "n": 2
    },
    "cls": {
-    "value": 0.0012727328783776837,
-    "min": 0.0012727328783776837,
-    "max": 0.002962297518239529,
-    "spread": 0.0016895646398618453,
+    "value": 0.00029818742489491135,
+    "min": 0.00029818742489491135,
+    "max": 0.0007793844616825723,
+    "spread": 0.00048119703678766096,
     "n": 2
    },
    "si": {
-    "value": 25956.069597237707,
-    "min": 25956.069597237707,
-    "max": 26323.26041845271,
-    "spread": 367.1908212150047,
+    "value": 2307.9907420303343,
+    "min": 2307.9907420303343,
+    "max": 2406.963194027257,
+    "spread": 98.9724519969227,
     "n": 2
    },
    "tti": {
-    "value": 88535.03900000022,
-    "min": 88535.03900000022,
-    "max": 90656.79500000009,
-    "spread": 2121.755999999863,
+    "value": 6127.131325,
+    "min": 6127.131325,
+    "max": 6714.932500000001,
+    "spread": 587.8011750000005,
     "n": 2
    },
    "ttfb": {
-    "value": 53,
-    "min": 53,
-    "max": 54,
-    "spread": 1,
+    "value": 48,
+    "min": 48,
+    "max": 72,
+    "spread": 24,
     "n": 2
    },
    "mainThread": {
-    "value": 174608.4040000076,
-    "min": 174608.4040000076,
-    "max": 176631.1480000075,
-    "spread": 2022.7439999998896,
+    "value": 1166.3320000000026,
+    "min": 1166.3320000000026,
+    "max": 1295.0600000000009,
+    "spread": 128.72799999999825,
     "n": 2
    },
    "bootup": {
-    "value": 23103.743999999933,
-    "min": 23103.743999999933,
-    "max": 27256.355999999785,
-    "spread": 4152.611999999852,
+    "value": 453.224,
+    "min": 453.224,
+    "max": 487.0439999999997,
+    "spread": 33.81999999999971,
     "n": 2
    },
    "unusedJs": {
-    "value": 2100,
-    "min": 2100,
-    "max": 2100,
-    "spread": 0,
+    "value": 1050,
+    "min": 1050,
+    "max": 1090,
+    "spread": 40,
     "n": 2
    },
    "requests": {
-    "value": 1097,
-    "min": 1097,
-    "max": 1172,
-    "spread": 75,
+    "value": 40,
+    "min": 40,
+    "max": 40,
+    "spread": 0,
     "n": 2
    },
    "transfer": {
-    "value": 1551727,
-    "min": 1551727,
-    "max": 1574254,
-    "spread": 22527,
+    "value": 674386,
+    "min": 674386,
+    "max": 675267,
+    "spread": 881,
     "n": 2
    },
    "domNodes": null,
    "lcpElement": null,
    "consoleErrors": [
-    "InvalidStateError: The source image could not be decoded. @ undefined:0"
+    "No CSP found in enforcement mode"
    ],
    "failingAudits": [
-    "speed-index",
-    "total-blocking-time",
-    "max-potential-fid",
-    "errors-in-console",
+    "valid-source-maps",
+    "unused-javascript",
+    "network-dependency-tree-insight",
+    "largest-contentful-paint",
     "interactive",
+    "speed-index",
+    "cache-insight",
+    "render-blocking-insight",
+    "first-contentful-paint",
+    "max-potential-fid",
+    "total-blocking-time"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "stable",
+     "spreadPct": 6.3
+    },
+    "fcp": {
+     "verdict": "rejected",
+     "spreadPct": 28.7
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 20.2
+    },
+    "tbt": {
+     "verdict": "stable",
+     "spreadPct": 3.8
+    },
+    "cls": {
+     "verdict": "rejected",
+     "spreadPct": 161.4
+    },
+    "si": {
+     "verdict": "stable",
+     "spreadPct": 4.3
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 9.6
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 50
+    },
+    "mainThread": {
+     "verdict": "stable",
+     "spreadPct": 11
+    },
+    "bootup": {
+     "verdict": "stable",
+     "spreadPct": 7.5
+    },
+    "unusedJs": {
+     "verdict": "stable",
+     "spreadPct": 3.8
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0.1
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 30,
+     "kb": 422,
+     "firstParty": true
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    }
+   ]
+  },
+  {
+   "id": "PAGE-008",
+   "route": "/definitely-not-a-route",
+   "label": "Unmatched route / fallback",
+   "auth": "public",
+   "formFactor": "mobile",
+   "runs": 2,
+   "wantedRuns": 2,
+   "failedRuns": [],
+   "short": false,
+   "requested": "/definitely-not-a-route",
+   "landed": "/",
+   "bounced": true,
+   "hostLoad1": 5.14,
+   "hostCores": 12,
+   "hostWaitedMs": 1,
+   "perf": {
+    "value": 0.48,
+    "min": 0.48,
+    "max": 0.76,
+    "spread": 0.28,
+    "n": 2
+   },
+   "a11y": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "bp": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "seo": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 2
+   },
+   "fcp": {
+    "value": 1341.5684999999999,
+    "min": 1341.5684999999999,
+    "max": 1807.851,
+    "spread": 466.28250000000025,
+    "n": 2
+   },
+   "lcp": {
+    "value": 3816.5685000000003,
+    "min": 3816.5685000000003,
+    "max": 5502.4785,
+    "spread": 1685.9099999999999,
+    "n": 2
+   },
+   "tbt": {
+    "value": 459,
+    "min": 459,
+    "max": 1063,
+    "spread": 604,
+    "n": 2
+   },
+   "cls": {
+    "value": 0.010222544636450687,
+    "min": 0.010222544636450687,
+    "max": 0.010362906802900359,
+    "spread": 0.00014036216644967153,
+    "n": 2
+   },
+   "si": {
+    "value": 3538.891772282978,
+    "min": 3538.891772282978,
+    "max": 8677.4079962837,
+    "spread": 5138.516224000723,
+    "n": 2
+   },
+   "tti": {
+    "value": 7254.402,
+    "min": 7254.402,
+    "max": 8368.512700000001,
+    "spread": 1114.110700000001,
+    "n": 2
+   },
+   "ttfb": {
+    "value": 375,
+    "min": 375,
+    "max": 715,
+    "spread": 340,
+    "n": 2
+   },
+   "mainThread": {
+    "value": 4098.163999999968,
+    "min": 4098.163999999968,
+    "max": 6255.235999999974,
+    "spread": 2157.0720000000065,
+    "n": 2
+   },
+   "bootup": {
+    "value": 1472.4639999999854,
+    "min": 1472.4639999999854,
+    "max": 2090.0759999999887,
+    "spread": 617.6120000000033,
+    "n": 2
+   },
+   "unusedJs": {
+    "value": 1050,
+    "min": 1050,
+    "max": 1200,
+    "spread": 150,
+    "n": 2
+   },
+   "requests": {
+    "value": 39,
+    "min": 39,
+    "max": 39,
+    "spread": 0,
+    "n": 2
+   },
+   "transfer": {
+    "value": 765674,
+    "min": 765674,
+    "max": 765727,
+    "spread": 53,
+    "n": 2
+   },
+   "domNodes": null,
+   "lcpElement": null,
+   "consoleErrors": [
+    "No CSP found in enforcement mode"
+   ],
+   "failingAudits": [
     "mainthread-work-breakdown",
     "bootup-time",
     "valid-source-maps",
     "unused-javascript",
     "forced-reflow-insight",
     "network-dependency-tree-insight",
+    "interactive",
+    "cache-insight",
     "render-blocking-insight",
     "largest-contentful-paint",
-    "cache-insight",
+    "total-blocking-time",
+    "max-potential-fid",
+    "speed-index",
+    "server-response-time",
+    "document-latency-insight",
+    "lcp-breakdown-insight",
     "first-contentful-paint"
+   ],
+   "expectLanding": false,
+   "reliability": {
+    "perf": {
+     "verdict": "rejected",
+     "spreadPct": 58.3
+    },
+    "fcp": {
+     "verdict": "rejected",
+     "spreadPct": 34.8
+    },
+    "lcp": {
+     "verdict": "rejected",
+     "spreadPct": 44.2
+    },
+    "tbt": {
+     "verdict": "rejected",
+     "spreadPct": 131.6
+    },
+    "cls": {
+     "verdict": "stable",
+     "spreadPct": 1.4
+    },
+    "si": {
+     "verdict": "rejected",
+     "spreadPct": 145.2
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 15.4
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 90.7
+    },
+    "mainThread": {
+     "verdict": "rejected",
+     "spreadPct": 52.6
+    },
+    "bootup": {
+     "verdict": "rejected",
+     "spreadPct": 41.9
+    },
+    "unusedJs": {
+     "verdict": "stable",
+     "spreadPct": 14.3
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "capewise-fd-dev.web.app",
+     "count": 28,
+     "kb": 511,
+     "firstParty": true
+    },
+    {
+     "host": "fonts.gstatic.com",
+     "count": 3,
+     "kb": 100,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "capewise-fd-dev.firebaseapp.com",
+     "count": 2,
+     "kb": 94,
+     "firstParty": false
+    },
+    {
+     "host": "www.googleapis.com",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "fonts.googleapis.com",
+     "count": 1,
+     "kb": 2,
+     "firstParty": false
+    },
+    {
+     "host": "(non-host)",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    }
    ]
+  },
+  {
+   "id": "PAGE-008",
+   "route": "/definitely-not-a-route",
+   "label": "Unmatched route / fallback",
+   "auth": "public",
+   "formFactor": "desktop",
+   "runs": 2,
+   "wantedRuns": 2,
+   "failedRuns": [],
+   "short": false,
+   "requested": "/definitely-not-a-route",
+   "landed": "/",
+   "bounced": true,
+   "hostLoad1": 5.47,
+   "hostCores": 12,
+   "hostWaitedMs": 120034,
+   "perf": null,
+   "a11y": null,
+   "bp": null,
+   "seo": null,
+   "fcp": null,
+   "lcp": null,
+   "tbt": null,
+   "cls": null,
+   "si": null,
+   "tti": null,
+   "ttfb": null,
+   "mainThread": null,
+   "bootup": null,
+   "unusedJs": null,
+   "requests": {
+    "value": 0,
+    "min": 0,
+    "max": 0,
+    "spread": 0,
+    "n": 2
+   },
+   "transfer": {
+    "value": 0,
+    "min": 0,
+    "max": 0,
+    "spread": 0,
+    "n": 2
+   },
+   "domNodes": null,
+   "lcpElement": null,
+   "consoleErrors": [],
+   "failingAudits": [],
+   "expectLanding": false,
+   "reliability": {
+    "perf": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "fcp": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "lcp": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "tbt": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "cls": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "si": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "tti": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "ttfb": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "mainThread": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "bootup": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "unusedJs": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "requests": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "transfer": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": []
   }
  ]
 }

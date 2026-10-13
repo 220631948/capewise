@@ -48,7 +48,7 @@ CHANGE NOTES: 2026-10-09: reconciled supplied v0.2 with the preserved working tr
 
 ### Ownership and authority
 
-Product owner owns intended behavior/pricing; architecture owner reviews ADRs; domain engineers own technical contracts; QA owns evidence classification; documentation maintainers own navigation and link consistency. Names remain TBD rather than invented. AGENTS.md owns agent policy; adapters only reference/compress it. For current implementation use inspected source/config/tests and dated probes; for intended behavior use explicit owner decisions, approved ADRs and approved specifications. Never rewrite a requirement merely because code is incomplete.
+Product owner owns intended behavior/pricing; architecture owner reviews ADRs; domain engineers own technical contracts; QA owns evidence classification; documentation maintainers own navigation and link consistency. Names remain TBD rather than invented. AGENTS.md owns agent policy; adapters only reference/compress it. **For "which document governs concern X", use [DOCUMENTATION_MAP.md](DOCUMENTATION_MAP.md) — it owns concern arbitration; this file owns lifecycle/status, `docs/README.md` owns directory placement, and AGENTS.md §2 owns precedence.** For current implementation use inspected source/config/tests and dated probes; for intended behavior use explicit owner decisions, approved ADRs and approved specifications. Never rewrite a requirement merely because code is incomplete.
 
 ### Status classification and evidence
 
@@ -67,9 +67,30 @@ Changes to behavior, contracts, APIs, schemas, authorization, evidence, CRS, dep
 ### Validation and Definition of Done
 
 - All expected source documents are accounted for by content comparison and explicit decision in the [inventory](audits/DOCUMENTATION_SOURCE_INVENTORY.md).
-- Local links/anchors resolve; fences/headings are consistent; diagram syntax is checked where functional tooling exists, with blocked tools recorded.
+- Local links/anchors resolve; fences/headings are consistent; diagram syntax is checked where functional tooling exists, with blocked tools recorded. Run `node scripts/qa/verify-doc-links.mjs` — it fails on unresolvable relative links, on `file:///`/root-absolute targets that cannot work in another checkout, and it also scans unstaged Markdown so a brand-new document cannot pass unseen.
 - Current claims have inspected source/probe evidence and bounded confidence; intended requirements and Proposed ADRs retain their status.
 - Agent adapters resolve to AGENTS.md without a competing hierarchy, relaxed safety gates or unintended authority.
 - Secret scanning covers changed/new Markdown, including untracked/ignored files; commands/logs remain redacted.
 - Final hash/status comparison confirms existing non-documentation files and Git HEAD were unchanged; docs-writer checklist review is recorded.
 - PASS/FAIL/SKIPPED/BLOCKED outcomes and remaining portability/runtime limits appear in the [integration report](audits/DOCUMENTATION_INTEGRATION_REPORT.md). A blocked gate prevents an unqualified fully-complete claim.
+
+---
+
+## Documentation Source-of-Truth and Maintenance Policy
+
+All AI coding assistants (Antigravity, Gemini, Claude, Copilot) operating in this repository MUST comply with the following 14 directives:
+
+1. **Authoritative Arbitration Entry Point:** When determining which document governs any architectural, product, engineering, GIS, security, or commercial concern, consult [`docs/DOCUMENTATION_MAP.md`](DOCUMENTATION_MAP.md). It is the single canonical source-of-truth matrix for the CapeWise platform.
+2. **Current Codebase Verification Before Claiming State:** Ground-truth implementation is defined strictly by executable source code, tests, and configuration—never by unverified documentation claims or historical audit narratives.
+3. **Strict Invariant Enforcement:** Respect non-negotiable platform invariants: EPSG:4326 `[longitude, latitude]` spatial interchange, Null-Island `[0,0]` rejection, `coctFY2025()` statutory municipal valuation math, and three-tier role-based multi-tenancy.
+4. **Distinguish Implemented vs Planned Capabilities:** Never classify a planned feature, roadmap item, or proposed specification as implemented simply because a specification file exists. Maintain distinct lifecycle statuses (`ACTIVE_AUTHORITATIVE`, `ACTIVE_SUPPORTING`, `PLANNED`, `PROPOSED`, `HISTORICAL`, `SUPERSEDED`).
+5. **No Evidence Fabrication:** Never invent file paths, line references, statutory zoning classifications, municipal valuation figures, benchmark scores, test outputs, or tenant permissions.
+6. **Mandatory Documentation Synchronization on Code Edits:** Whenever application behavior, APIs, database models, security boundaries, or configurations change, the authoring agent MUST update the corresponding documentation and implementation plans in `docs/` within the same task turn.
+7. **Preserve Approved Architectural Decisions (ADRs):** Approved ADRs establish permanent architectural boundaries. They may only be superseded by formal successor ADRs with recorded rationales and trade-offs.
+8. **Archive Over Deletion:** Never delete documentation files merely because they are old or describe past iterations. Relocate superseded or historical materials to `docs/archive/` and update source inventories and cross-references.
+9. **Eliminate Duplicate Authorities:** If identical or competing documents exist, identify the canonical active document, consolidate unique details, archive the redundant copy, and leave a permanent redirection pointer.
+10. **Zero Broken Links & Valid Anchors:** All documentation changes must maintain 100% relative link integrity. Run `node scripts/qa/verify-doc-links.mjs` before concluding work; zero broken active links and zero absolute machine links (`file:///`) are permitted.
+11. **Secrets & PII Redaction:** Never commit, log, display, or embed API keys, OAuth credentials, service account tokens, private emails, or tenant PII in documentation or markdown code blocks.
+12. **Honest Quality Gate Reporting:** Never assert that tests or quality gates passed without running them and reporting actual terminal output. If a gate cannot run due to environment limits, record it explicitly as `BLOCKED` or `UNTESTED`.
+13. **Subagent Documentation Review:** Prior to task completion, dispatch or invoke the `docs-writer` subagent to audit documentation integrity, review affected matrices, and record changes.
+14. **Maintain Auditable Session State:** After completing code changes, record session progress, modified files, and verification tails in `.ai-memory/` according to AI agent governance guidelines.

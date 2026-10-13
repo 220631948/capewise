@@ -10,7 +10,7 @@
  * RESPONSIBILITIES:
  *   - Initialize and manage one MapLibre GL map instance
  *   - Render layer stack: Esri dark raster, buildings,
- *     parcels, analysis rings, data flows, and labels
+ *     parcels, analysis rings, data flows
  *   - Expose HeroCanvasBridge imperative API via forwardRef
  *   - Animate camera choreography on viewport intersection
  *   - Handle inspect-point click interactions
@@ -89,6 +89,16 @@
  *     Parcel fills previously matched on `residential|business|industrial` while `heroSceneData` emits CoCT-style
  *     `MU|GB1|GR1|SR2|GN1` codes, so every parcel fell through to the grey default and the "Zoning Coverage"
  *     story was visually absent. The match expression now keys the real fixture codes.
+ *   - 2026-10-11 a11y: the one-shot `querySelectorAll('a, button')` sweep that predates this file's
+ *     aria-hidden wrapper could not see the attribution links, because maplibre-gl 6.11.2 builds them in
+ *     `_updateData`, bound to `styledata`/`sourcedata`/`terrain` (attribution_control.ts:76-78,118) — all
+ *     after this effect returns. Re-enabling `attributionControl` on 2026-10-09 (above) is what put
+ *     focusable nodes in here at all, so the licence fix silently reintroduced a WCAG 2.4.3 violation:
+ *     keyboard focus landing inside an `aria-hidden="true"` subtree. The sweep now runs continuously via a
+ *     childList-only MutationObserver (attribute writes cannot re-trigger it), also covers `summary`
+ *     (MapLibre's compact toggle is a `<details>`/`<summary>` pair, attribution_control.ts:67-68), and is
+ *     disconnected in the effect cleanup. NOT measured in a browser: this scene is opt-in, so the campaign's
+ *     axe runs never rendered this subtree and cannot show the before or after state.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 invariant: reject [0,0] via isValidLngLat
@@ -300,7 +310,11 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
         zoom: 14,
         pitch: 55,
         bearing: 0,
-        heading: selection.address,
+        // The clicked parcel comes from heroSceneData's generated grid: the erf number
+        // and street address are invented, but they render as a heading that looks like a
+        // real CoCT cadastral record. Labelling it here is what makes the card truthful;
+        // do not drop the prefix when reformatting this copy.
+        heading: `Sample parcel · ${selection.address}`,
         body: selection.zoning,
         stat: '',
         statLabel: '',
@@ -472,12 +486,24 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
         attributionControl: { compact: true },
       });
 
-      // a11y: decorative WebGL hero canvas inside aria-hidden container must not be focusable
+      // a11y: this canvas is decorative and its container carries aria-hidden="true", so nothing
+      // inside it may be focusable. One sweep is not enough: MapLibre builds its attribution links
+      // from styledata/sourcedata handlers (maplibre-gl 6.11.2 attribution_control.ts:76-78,118),
+      // which fire after this effect returns. The observer keeps the invariant true for nodes the
+      // library injects later. Only childList is watched, so the attribute writes cannot re-trigger
+      // it, and the attribution text stays visible — which is what the data licences require.
+      const stripFocusability = (root: HTMLElement) => {
+        root
+          .querySelectorAll<HTMLElement>('a[href], button, summary, input, select, textarea')
+          .forEach((el) => el.setAttribute('tabindex', '-1'));
+      };
       map.keyboard.disable();
       map.getContainer().setAttribute('tabindex', '-1');
       const cv = map.getCanvasContainer().querySelector('canvas');
       if (cv) cv.setAttribute('tabindex', '-1');
-      container.querySelectorAll('a, button').forEach((el) => el.setAttribute('tabindex', '-1'));
+      stripFocusability(container);
+      const focusGuard = new MutationObserver(() => stripFocusability(container));
+      focusGuard.observe(container, { childList: true, subtree: true });
 
       const HERO_GEOJSON_SOURCES = ['hero-parcels', 'hero-flows'];
       const heroContentReady = () =>
@@ -540,6 +566,7 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
         isReadyRef.current = false;
         isAnimatingRef.current = false;
         cancelAnimationFrame(rafIdRef.current);
+        focusGuard.disconnect();
         map.remove();
         mapRef.current = null;
       };

@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/13-TRACEABILITY-MATRIX.md
 PURPOSE: Comprehensive end-to-end traceability matrix linking strategic goals, PRD requirements, technical requirements, application flows, features, PBIs, enablers, and delivery waves, plus the commercial-import crosswalk (Task #27).
-LAST-VERIFIED: 2026-10-08
+LAST-VERIFIED: 2026-10-12
 AUTHORITY: High (Requirements Traceability & Governance)
 CHANGE NOTES:
+  - 2026-10-12 (QUEUE-SYNC-001): recorded creation of `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md` in `03-FEATURE-PORTFOLIO.md` §13 (`COM-06` row in §4 — closes dangling `FEAT-ADM-002` reference from `CONFLICT-010` item 7) and aligned `PBI-018` (`FEAT-ENT-001`) to `WAVE-4` (`CFR-017` row in §3.1; external SIEM/SSO/SOC2 remain `DEFERRED` in `WAVE-5`).
   - 2026-10-08 (Task #27): added §2–§7, the full crosswalk of all three commercial PDF mirrors. **185 mirror
     items, each appearing exactly once as a row** (verified programmatically): 116 `CFR-001…116` from
     `SRC-026`, 49 source IDs from `SRC-025` (`COM/REV/GROW/RET/ENT/RISK/MOAT`), 20 `RM-001…020` from `SRC-027`,
@@ -89,7 +90,7 @@ is carried below with its `HYPOTHESIS` label; none was converted into a planning
 | `CFR-014` (`CF-14`) | CRM / office export integrations | **not promoted** | Its own gate is "three paying firms request the same connector" (`08:383`); no firms exist. Held at new `RES-019` |
 | `CFR-015` (`CF-15`) | Metered spatial API / MCP product | **mapped** | `FEAT-DEV-001`, `PBI-012`, `ENAB-013`, `ENAB-017`; commercial layer not promoted — "Auth, scopes, metering first" |
 | `CFR-016` (`CF-16`) | Professional-review handoff | **not promoted** | Legality of a referral/coordination fee is unstated even by the source (`08:401`) and its citation is defective (`08:403-404`). Held at new `RES-014` |
-| `CFR-017` (`CF-17`) | Enterprise procurement & trust readiness | **mapped** | `FEAT-ENT-001`, `PBI-018`, `ENAB-014`; already `DEFERRED` in `15` §5. Evidence pack held at new `RES-020`; annual-agreement basis **HYPOTHESIS** (`08:672`) |
+| `CFR-017` (`CF-17`) | Enterprise procurement & trust readiness | **mapped** | Core immutable audit logging (`FEAT-ENT-001`, `PBI-018`, `ENAB-014`) aligned to `WAVE-4`; SSO/SAML & SOC2/SLA procurement pack remains `DEFERRED` in `15` §5 (`WAVE-5`, held at `RES-020`); annual-agreement basis **HYPOTHESIS** (`08:672`) |
 | `CFR-018` (`CF-18`) | Neighbourhood / risk evidence briefs | **mapped** | `FEAT-SPAT-002`, `PBI-016`, `DATA-007`; sold-as-brief packaging not promoted, no amount printed (`08:673`) |
 | `CFR-019` (`CF-19`) | Partner embeds, referral attribution, leads | **not promoted** | Public index surface is blocked on gap **G-2** (canonical origin unverified); referral attribution depends on `RES-017`. POPIA s.69 constraint applies (`08:510`) |
 | `CFR-020` (`CF-20`) | Revenue, retention & customer operations | **promoted** | New `ENAB-018` (`06` §1/§2a) + `RES-017`. The claim "GA4 consent already exists" was checked against `AGENTS.md` §6 and holds; "product KPIs do not" is why `ENAB-018` is `PROPOSED` |
@@ -229,7 +230,7 @@ input only (no targets printed); `CFB-104` discovery → `RES-003`/`RES-011`/`RE
 | `COM-03` | One-off report credits / wallet (`07:199`) | **mapped** | `FEAT-COMM-002`, `PBI-004`; wallet/credit model not specified anywhere — recorded as an unresolved packaging question inside `RES-012` |
 | `COM-04` | Trials, upgrades, in-product paywalls (`07:200`) | **mapped** | `ENAB-005`, `ENAB-009`, `SPEC-UPDATE-006`, `SPEC-UPDATE-007` |
 | `COM-05` | Revenue & funnel analytics (`07:201`) | **promoted (as enabler)** | `ENAB-018` + `RES-017` (gap G-1 says none exists) |
-| `COM-06` | Seat-based organisation billing (`07:202`) | **mapped** | `PBI-019`, `MS-09`; the R6,000/mo Team model in `10` §4 remains **modelled, not quoted**. (`PBI-019`'s own parent `FEAT-ADM-002` is a dangling ID — `CONFLICT-010` item 7) |
+| `COM-06` | Seat-based organisation billing (`07:202`) | **mapped** | `PBI-019`, `FEAT-ADM-002`, `MS-09`; the R6,000/mo Team model in `10` §4 remains **modelled, not quoted**. (`FEAT-ADM-002` specification authored 2026-10-12 at `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md` and registered in `03-FEATURE-PORTFOLIO.md` §13, resolving `CONFLICT-010` item 7 for `FEAT-ADM-002`) |
 | `COM-07` | Enterprise contract / admin surface (`07:203`) | **not promoted** | `WAVE-5` entry criterion unmet (`15` §5 `DEFERRED`); → `RES-020` |
 | `COM-08` | Data-cost ledger & cost controls (`07:204`) | **promoted (as enabler)** | `ENAB-017` — previously had no planning ID |
 | `REV-01` | Evidence-Sealed Due Diligence Dossier (**blueprint sense**) (`07:223`, `07:626`) | **mapped** | `FEAT-REP-001`, `PBI-007`, `DEC-001`. ⚠ **Label collision:** mirror 09's `REV-01` is the rates-objection pack — cite the mirror (`CONFLICT-010` item 4) |

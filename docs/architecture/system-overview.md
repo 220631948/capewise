@@ -1,4 +1,18 @@
-# System Overview: Cape Town Urban Property Intelligence
+<!--
+FILE: docs/architecture/system-overview.md
+PURPOSE: Historical conceptual architectural proposal (Next.js / Laravel / FastAPI / Celery).
+LAST-VERIFIED: 2026-10-09
+LIFECYCLE: HISTORICAL / CONCEPTUAL PROPOSAL
+CANONICAL-PRODUCTION-STACK: ARCHITECTURE.md (React 19 + Vite + Express + Drizzle/PostGIS + Firestore)
+-->
+
+# System Overview: Cape Town Urban Property Intelligence (Historical Conceptual Proposal)
+
+> [!WARNING]
+> **HISTORICAL / CONCEPTUAL ARCHITECTURE PROPOSAL**
+> This document describes an unadopted, conceptual microservices topology proposal (Next.js App Router, Laravel 11, FastAPI, Celery, Redis).
+> **Ground Truth Production Stack:** The actual repository implements **React 19 + Vite 6 SPA**, **Express 5 (`server.ts`)**, **Drizzle ORM (`pg`) + PostGIS**, and **Firebase Auth / Firestore**.
+> Consult root [`ARCHITECTURE.md`](../../ARCHITECTURE.md) and [`docs/DOCUMENTATION_MAP.md`](../DOCUMENTATION_MAP.md) for the authoritative system baseline.
 
 ## 1. Overview
 The **Cape Town Urban Property Intelligence** platform is an advanced, local-first GIS SaaS designed for property developers, urban planners, and municipal analysts. It transitions from a monolithic prototype to a heterogeneous, enterprise-grade architecture. The system is designed to provide statutory valuation tracking, comparable sales modeling, real-time spatial analytics, and zoning intelligence using the City of Cape Town's statutory valuation bands.

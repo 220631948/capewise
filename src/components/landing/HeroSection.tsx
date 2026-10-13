@@ -11,12 +11,15 @@
  *   is a tilted 2.5D basemap and the copy says so. Features a floating panel
  *   with headline, CTAs, and data-provenance badges, plus a bottom-anchored
  *   spatial command HUD (mode switcher, layer toggles, CRS/engine readout).
- *   Reduced-motion, mobile (<768px), SSR, and WebGL-unavailable environments
- *   render an equal-information static SVG fallback (ReducedMotionFallback).
+ *   The static scene is the DEFAULT everywhere; the WebGL canvas only mounts after an
+ *   explicit "Load interactive terrain" opt-in, because auto-mounting it starved the
+ *   below-fold sections (see the scene gate below and 00-DISCOVERY.md §4e).
+ *   Reduced-motion, SSR and WebGL-unavailable environments also render the static SVG
+ *   fallback (ReducedMotionFallback).
  *
  * RESPONSIBILITIES:
- *   - Resolve scene choice via decideScene(): TerrainHeroMap for capable
- *     viewports, ReducedMotionFallback otherwise
+ *   - Hold the scene state: "fallback" by default, "map" only on user opt-in
+ *   - Offer the opt-in control only when WebGL is actually available (hasWebgl)
  *   - Provide Dual-Mode spatial toggle (Macro Orbit vs District Massing)
  *   - Control vector layer visibility (Buildings, Parcels, Analysis, Flows)
  *     via bridge ref forwarded to LayerToggles
@@ -30,7 +33,7 @@
  *
  * KEY ELEMENTS:
  *   - HeroSection (exported functional React component)
- *   - decideScene (imperative scene resolution gate)
+ *   - hasWebgl (capability probe that gates the opt-in control)
  *   - SpatialCommandHUD (bottom-anchored mode + layer + telemetry bar)
  *   - LiveFiguresButton (hybrid static/live CoCT catalog checker)
  *   - InspectCard (active waypoint detail overlay)
@@ -39,11 +42,10 @@
  *   - react (useRef, useState, useEffect, useMemo, useCallback)
  *   - motion/react (motion, useReducedMotion)
  *   - lucide-react (Globe, Building2, MapPin, X, AlertTriangle, ShieldCheck,
- *     ArrowRight, Layers, Compass, Activity)
- *   - react-router (Link)
+ *     Layers, Compass, Activity)
  *   - @/components/ui/Button
  *   - @/components/ui/SkeletonBlock
- *   - @/components/landing/{LayerToggles, ReducedMotionFallback,
+ *   - @/components/landing/{LayerToggles, ReducedMotionFallback, HeroCopy,
  *     TerrainHeroMap, LiveMvpGisCard} (all heavy canvases React.lazy)
  *   - @/components/landing/heroCanvasTypes (HeroCanvasBridge, SpatialStageMode)
  *   - @/components/landing/heroInspectPoints (HERO_INSPECT_POINTS)
@@ -53,9 +55,28 @@
  *     User interactions: mode switch, layer toggles, inspect waypoints
  *   Output:
  *     Imperative commands dispatched to TerrainHeroMap through HeroCanvasBridge;
- *     accessible route navigation via HeroCopy and CTA Link components
+ *     route navigation delegated to HeroCopy, which owns both hero CTAs
  *
  * CHANGE NOTES:
+ *   - 2026-10-11 (batch 16): the scene-control button read "Load interactive terrain" and its cost note read
+ *     "Interactive terrain streams map tiles…", six months after TerrainHeroMap dropped the `raster-dem` source,
+ *     its hillshade and the `setTerrain` call (that file's CHANGE NOTES, 2026-10-09 LANDING-P0). The prose at the
+ *     top of THIS header asserted "the copy says so" while these two strings still promised terrain — a stale header
+ *     claim, which §8 treats as part of the defect. Now "Load interactive map" / "The interactive map streams tiles
+ *     from third-party providers…". Only the component identifier is still called TerrainHeroMap (rename is out of
+ *     this batch's scope). Also found here: `storyMapStyle.ts` has ZERO importers and still declares
+ *     `hillshadeSrc` → `https://demotiles.maplibre.org/terrain-tiles/tiles.json` — dead, unbundled, and reported
+ *     rather than deleted (§9 change-scope discipline).
+ *   - 2026-10-10: HeroCopy is now actually mounted (the header claimed it since 2026-09-10 while the
+ *     JSX carried a duplicate inline H1/subtitle/CTA block). The inline narrative and its two CTAs were
+ *     removed in favour of <HeroCopy />, so the hero has one copy surface; this also retired the local
+ *     Link/ArrowRight imports. The opt-in control and the cost disclosure stayed here — they drive scene
+ *     state, so they are not marketing copy.
+ *   - 2026-10-09: Landing campaign — WebGL hero is no longer automatic. The static scene is the
+ *     default and the canvas mounts only on the "Load interactive terrain" opt-in (probed with
+ *     hasWebgl); the Spatial Command HUD renders only when the canvas exists, so no control is
+ *     offered that writes to a missing map. "Planning Observatory" (auth-gated dead end) replaced
+ *     by an honest public secondary CTA to /sources plus the opt-in control.
  *   - 2026-09-10: Full redesign — split-layout with left narrative panel, right
  *     map canvas, bottom spatial command HUD, floating inspect cards.
  *   - 2026-09-10: Fixed all broken imports: ShieldCheck, ArrowRight, Button,
@@ -94,16 +115,15 @@ import {
   X,
   AlertTriangle,
   ShieldCheck,
-  ArrowRight,
   Layers,
   Compass,
   Activity,
 } from "lucide-react";
-import { Link } from "react-router";
 import { Button } from "@/components/ui/Button";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { LayerToggles } from "@/components/landing/LayerToggles";
 import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
+import { HeroCopy } from "@/components/landing/HeroCopy";
 import { HERO_INSPECT_POINTS } from "@/components/landing/heroInspectPoints";
 import type {
   HeroCanvasBridge,
@@ -127,19 +147,20 @@ const LiveMvpGisCard = React.lazy(() =>
 );
 
 // ── Scene decision gate ──────────────────────────────────────────────────────
-type SceneKind = "undecided" | "map" | "fallback";
+type SceneKind = "map" | "fallback";
 
-function decideScene(): "map" | "fallback" {
-  if (typeof window === "undefined") return "fallback";
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return "fallback";
-  if (window.matchMedia("(max-width: 767px)").matches) return "fallback";
+// The static SVG scene is the default at EVERY viewport. Auto-mounting the WebGL hero starved the rest
+// of the page: on the deployed origin the six lazy sections below the fold appeared 19.6–43.1 s after
+// load with the canvas mounted, versus 1.75 s with it suppressed (same width, same build —
+// .ai-memory/evidence/2026-10-09-landing-discovery/lazy-body-report.txt). Interactivity is opt-in.
+function hasWebgl(): boolean {
+  if (typeof window === "undefined") return false;
   try {
     const c = document.createElement("canvas");
-    if (!c.getContext("webgl") && !c.getContext("experimental-webgl")) return "fallback";
+    return Boolean(c.getContext("webgl") || c.getContext("experimental-webgl"));
   } catch {
-    return "fallback";
+    return false;
   }
-  return "map";
 }
 
 // ── Layer metadata ───────────────────────────────────────────────────────────
@@ -182,10 +203,8 @@ const LAYER_META: Array<{
 
 // ── Main Component ───────────────────────────────────────────────────────────
 export const HeroSection: React.FC = () => {
-  const [scene, setScene] = React.useState<SceneKind>(() => {
-    if (typeof window === "undefined") return "fallback";
-    return decideScene();
-  });
+  const [scene, setScene] = React.useState<SceneKind>("fallback");
+  const [webglAvailable] = React.useState(hasWebgl);
   const [activePointId, setActivePointId] = React.useState<string | null>(null);
   const [spatialMode, setSpatialMode] = React.useState<SpatialStageMode>("district");
   const [mapReady, setMapReady] = React.useState(false);
@@ -202,13 +221,6 @@ export const HeroSection: React.FC = () => {
   // so its Turf/motion chunk never contends with LCP/TBT on initial paint.
   const [sandboxNear, setSandboxNear] = React.useState(false);
   const sandboxRef = React.useRef<HTMLDivElement | null>(null);
-
-  React.useEffect(() => {
-    if (typeof window !== "undefined") {
-      const resolved = decideScene();
-      if (resolved !== scene) setScene(resolved);
-    }
-  }, []);
 
   React.useEffect(() => {
     const el = sandboxRef.current;
@@ -328,60 +340,40 @@ export const HeroSection: React.FC = () => {
             </span>
           </motion.div>
 
-          {/* Primary H1 */}
-          <motion.h1
-            initial={reduceMotion ? false : { opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={reduceMotion ? { duration: 0 } : { delay: 0.1, duration: 0.6 }}
-            className="mb-5 font-display text-4xl font-extrabold leading-[1.04] tracking-tight text-balance text-white drop-shadow-lg sm:text-5xl lg:text-6xl xl:text-[4.25rem]"
-          >
-            Evidence-Led Spatial Intelligence &amp;{" "}
-            <span className="text-transparent bg-clip-text bg-gradient-to-br from-primary-200 via-primary-400 to-cyan-400">
-              Urban Property Due Diligence.
-            </span>
-          </motion.h1>
+          {/* Narrative — the single copy surface (HeroCopy owns headline,
+              subtitle and both conversion CTAs) */}
+          <HeroCopy />
 
-          {/* Subtitle */}
-          <motion.p
-            initial={reduceMotion ? false : { opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={reduceMotion ? { duration: 0 } : { delay: 0.2, duration: 0.5 }}
-            className="mb-8 max-w-xl text-base font-light leading-relaxed text-balance text-surface-200 sm:text-lg drop-shadow"
-          >
-            Reconcile municipal property valuations, statutory zoning constraints,
-            C3 infrastructure data, and deterministic spatial buffers — all in one
-            evidence-led intelligence canvas.
-          </motion.p>
+          {/* Scene control: a capability toggle, not marketing copy, so it stays
+              with the section that owns the canvas and its cost disclosure. */}
+          {webglAvailable && (
+            <motion.div
+              initial={reduceMotion ? false : { opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={reduceMotion ? { duration: 0 } : { delay: 0.4, duration: 0.5 }}
+              className="flex flex-col gap-3 sm:flex-row sm:items-center"
+            >
+              <Button
+                size="lg"
+                variant="ghost"
+                aria-pressed={scene === "map"}
+                onClick={() => setScene(scene === "map" ? "fallback" : "map")}
+                className="min-h-[48px] w-full rounded-xl px-5 text-sm font-semibold text-surface-300 hover:bg-surface-800/60 hover:text-surface-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:w-auto"
+              >
+                <Layers className="mr-2 h-4 w-4" aria-hidden="true" />
+                {scene === "map" ? "Use static view" : "Load interactive map"}
+              </Button>
+            </motion.div>
+          )}
 
-          {/* CTA group */}
-          <motion.div
-            initial={reduceMotion ? false : { opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={reduceMotion ? { duration: 0 } : { delay: 0.3, duration: 0.5 }}
-            className="flex flex-col gap-3 sm:flex-row sm:items-center"
-          >
-            <Button
-              asChild
-              size="lg"
-              className="min-h-[48px] rounded-xl border-0 bg-primary-600 px-7 py-3.5 text-base font-bold text-white shadow-xl shadow-primary-600/30 transition-transform hover:scale-105 hover:bg-primary-500 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              <Link to="/app/map">
-                Explore Live Map
-                <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
-              </Link>
-            </Button>
-            <Button
-              asChild
-              size="lg"
-              variant="outline"
-              className="min-h-[48px] rounded-xl border border-cyan-500/40 px-7 py-3.5 text-base font-semibold text-cyan-200 backdrop-blur-xl transition-transform hover:scale-105 hover:border-cyan-500/70 hover:bg-cyan-500/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              <Link to="/app/planning">
-                Planning Observatory
-                <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
-              </Link>
-            </Button>
-          </motion.div>
+          {/* Honest cost disclosure for the opt-in, and the reason it is not automatic (§4e) */}
+          {webglAvailable && (
+            <p className="mt-3 max-w-md text-xs leading-relaxed text-surface-400">
+              {scene === "map"
+                ? "The interactive map streams tiles from third-party providers — attribution shown on the map."
+                : "Optional: loads the 3D map engine and streams live tiles. Skipped by default to keep this page fast on a phone."}
+            </p>
+          )}
 
           {/* Inspect-point waypoint chips */}
           <motion.div
@@ -461,6 +453,9 @@ export const HeroSection: React.FC = () => {
         )}
 
         {/* ── Bottom Spatial Command HUD ─────────────────────────── */}
+        {/* Only rendered with the canvas mounted: every control here writes to the map bridge, so
+            showing them over the static scene would advertise actions that do nothing. */}
+        {scene === "map" && (
         <div className="relative z-[3] mx-4 mb-6 mt-auto sm:mx-6">
           <div className="rounded-2xl border border-surface-50/10 bg-surface-950/88 p-3 shadow-2xl backdrop-blur-md sm:p-4">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -550,6 +545,7 @@ export const HeroSection: React.FC = () => {
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* ── Floating layer toggles panel (desktop, top-right) ──────────── */}
@@ -572,11 +568,12 @@ export const HeroSection: React.FC = () => {
             Interactive GIS Sandbox
           </span>
           <h2 className="mt-2 font-display text-2xl font-bold text-white sm:text-3xl">
-            Test Real-Time Spatial Computation
+            Compute a buffer, check zoning, model rates
           </h2>
           <p className="mx-auto mt-1 max-w-xl text-sm text-surface-300">
-            Compute multi-ring buffers, evaluate zoning compatibility, and model
-            municipal utility rates directly on the live cadastre.
+            A worked Cape Town example you can drive: a 500 m geodesic buffer,
+            zoning compatibility and the municipal rates model. Sample data, not a
+            live municipal query.
           </p>
         </div>
 

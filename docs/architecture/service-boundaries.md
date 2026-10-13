@@ -1,4 +1,18 @@
-# Service Boundaries & API Contracts
+<!--
+FILE: docs/architecture/service-boundaries.md
+PURPOSE: Historical conceptual service boundaries specification (Next.js / Laravel / FastAPI).
+LAST-VERIFIED: 2026-10-09
+LIFECYCLE: HISTORICAL / CONCEPTUAL PROPOSAL
+CANONICAL-PRODUCTION-BOUNDARIES: ARCHITECTURE.md, docs/API_CONTRACTS.md, docs/specifications/02-TECHNICAL-REQUIREMENTS.md
+-->
+
+# Service Boundaries & API Contracts (Historical Conceptual Proposal)
+
+> [!WARNING]
+> **HISTORICAL / CONCEPTUAL ARCHITECTURE PROPOSAL**
+> This document describes boundaries for an unadopted heterogeneous microservices architecture (Next.js + Laravel 11 + FastAPI).
+> **Production Service Boundaries:** CapeWise is implemented as a **Vite/React SPA** communicating with an **Express 5 API (`server.ts`)**, leveraging direct **PostGIS / Drizzle ORM** queries and **Firebase / Firestore**.
+> Consult [`docs/API_CONTRACTS.md`](../API_CONTRACTS.md) and [`docs/specifications/02-TECHNICAL-REQUIREMENTS.md`](../specifications/02-TECHNICAL-REQUIREMENTS.md) for actual API routes and contracts.
 
 ## 1. Overview
 This document defines the strict service boundaries, responsibilities, and communication protocols between the three primary applications in the heterogeneous stack: the **Next.js Frontend**, the **Laravel Business API**, and the **FastAPI Spatial Engine**.
