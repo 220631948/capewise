@@ -7,6 +7,7 @@ LAST-VERIFIED: 2026-10-08 against firestore.rules, storage.rules, src/db/schema.
   src/db/drizzle.config.ts, src/db/index.ts, src/db/operations.ts,
   src/db/postgres-planning-schema.sql, src/types/capewise.ts, server.ts.
 CHANGE NOTES:
+  - 2026-10-13 (PBI-014 only, QDR-025): appended DB-ENT-016 workflow amendment; original schema census preserved. All new persistence interfaces are Proposed in ADR-005; no schema/migration/test execution.
   - 2026-10-08 (Task #6 factual re-derivation only — no data-model decision changed):
     §14 guard row corrected for a mixed-denominator defect: "31 of 99 endpoints guard at registration,
     5 inside the handler, 63 with no detectable identity check" → **28 of 99** unique `/api/*` paths
@@ -886,3 +887,20 @@ writes. Migration: none. API: audit writes move server-side. Risk: low.
    guessed here.
 8. Is `src/jobs/job-system.ts` executed by anything in production, given no scheduler/queue
    dependency exists?
+
+## PBI-014 amendment — DB-ENT-016 (2026-10-13)
+
+[QDR-025](../engineering/DECISION-RECORDS.md#qdr-025--pbi-014-scoped-documentation-authorization) authorizes this documentation amendment. It preserves the original schema census and adds a conditional target contract, not a deployed schema fact. See [FEAT-COLL-001](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md), [Proposed ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) and its [plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md).
+
+**Observed baseline (39a7878):** `src/types/domain.ts:447-485` carries ten-stage deals, owner, optional tenant, value, assignees, optional stage history and an evidence dossier. `src/hooks/useDeals.ts:153-224` writes directly and can report local success after persistence failure. `firestore.rules:337-342` has broad owner/admin writes and no deal-activity subcollection match. The inspected hook does not establish a PostgreSQL deal dependency; this observation does not remove the spine's IMP-012 prerequisite.
+
+| Proposed record | Responsibility / boundary |
+|---|---|
+| `deals/{dealId}` | Required resolved tenant, server owner, safe workflowVersion; canonical stage and coded requirements in the existing dossier. Protected fields are never accepted from generic client patches. |
+| `deals/{dealId}/activity/{commandId}` | Immutable, server-authored actor/tenant/time/version and field changes; no client create/update/delete. Stage/value/assignee changes require an event. |
+| `deals/{dealId}/commandReceipts/{commandId}` | Actor-bound canonical request digest and accepted result; identical currently authorized replay returns this result, changed-content reuse fails. No cross-tenant replay disclosure. |
+| Existing tenant/platform audit paths | Required privileged audit participates in the same transaction; a catch-and-return logger is insufficient. Preserve existing redaction and scope contracts. |
+
+One transaction must couple deal state, preserved/appended stage history, activity, receipt and required privileged audit. Membership reads must use the accepted authoritative source with explicit race semantics. No external effects belong in retried callbacks. State/version/tenant ambiguity, legacy unknown checklist codes and capacity overflow must fail with review/recovery while preserving data; never fabricate history, infer attestations or silently truncate it.
+
+**Open gates:** field permissions, required-item lifecycle, creation/archive semantics, membership authority, legacy version policy, storage/retention limits, commercial quota and IMP-012 disposition. Proposed limits and query/index shapes in the plan require acceptance and actual emulator/operational proof. This amendment neither changes firestore.rules/indexes nor runs a migration. Trace: PRD-FR-012 / FLOW-008 / TRD-ARCH-002 / TRD-SEC-003 / DB-CON-004 → DB-ENT-016 → IMP-016 / PBI-014.
