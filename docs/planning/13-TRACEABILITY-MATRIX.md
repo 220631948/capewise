@@ -4,7 +4,7 @@ PURPOSE: Comprehensive end-to-end traceability matrix linking strategic goals, P
 LAST-VERIFIED: 2026-10-13 (PBI-014 trace only; imported crosswalk remains dated)
 AUTHORITY: High (Requirements Traceability & Governance)
 CHANGE NOTES:
-  - 2026-10-13 (QDR-025): corrected deals PRD-FR-012 trace, added DB-ENT-016 and conditional plan/acceptance proof map, retained research and architecture gates.
+  - 2026-10-13 (QDR-025): corrected deals PRD-FR-012 trace, added DB-ENT-016 and conditional plan/acceptance proof map including checklist exemptions, committed reopen replay and unknown-response recovery; retained research and architecture gates.
   - 2026-10-12 (QUEUE-SYNC-001): recorded creation of `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md` in `03-FEATURE-PORTFOLIO.md` §13 (`COM-06` row in §4 — closes dangling `FEAT-ADM-002` reference from `CONFLICT-010` item 7) and aligned `PBI-018` (`FEAT-ENT-001`) to `WAVE-4` (`CFR-017` row in §3.1; external SIEM/SSO/SOC2 remain `DEFERRED` in `WAVE-5`).
   - 2026-10-08 (Task #27): added §2–§7, the full crosswalk of all three commercial PDF mirrors. **185 mirror
     items, each appearing exactly once as a row** (verified programmatically): 116 `CFR-001…116` from
@@ -366,9 +366,9 @@ Owner sources: [canonical FEAT-COLL-001](../features/collaboration/FEAT-COLL-001
 |---|---|---|
 | PRD-FR-012, FLOW-008, FR-COLL-002/006 | AC-014-01/04 | Tasks 1–3 graph, owner/admin authority, terminal reopen and atomic history; Task 5 all UI stage paths. |
 | FR-COLL-001/008, TRD-SEC-003, DB-CON-004, DB-ENT-016 | AC-014-02/08 | Tasks 3–4 real membership/API/client-rules tests; Task 6 two-tenant board/activity isolation. |
-| FR-COLL-003, QDR-023/024 | AC-014-03/04 | Task 1 stable three-code no-waiver/missing/duplicate/custom gate and reopen cases; Tasks 4–5 protected metadata and attestation recovery. |
-| FR-COLL-005/007, DB-ENT-016 | AC-014-05/06 | Tasks 2–3 digest-bound replay, stale version, no-op and atomic activity/receipt/required audit failure/retry. |
-| Reliability/accessibility, FR-COLL-002 | AC-014-07/09 | Tasks 4–6 mixed bulk, newest-snapshot rollback, keyboard/focus/announcements, ten UI states, bounded pagination and two-session latency measurement. |
+| FR-COLL-003, QDR-023/024 | AC-014-03/04 | Tasks 1/3 stable three-code no-waiver/missing/duplicate/custom target gate, reopen cases and decoder-preserved mark-lost/earlier-target exemptions; Tasks 4–5 protected metadata and attestation recovery. |
+| FR-COLL-005/007, DB-ENT-016 | AC-014-05/06 | Tasks 2–3 digest-bound replay, committed reopen replay without eligibility recheck, stale version, no-op and atomic activity/receipt/required audit failure/retry. |
+| Reliability/accessibility, FR-COLL-002 | AC-014-07/09 | Tasks 4–6 distinct accepted/rejected/unknown bulk outcomes, after-commit lost-response reconciliation with original command IDs, newest-snapshot confirmed-rejection rollback, keyboard/focus/announcements, ten UI states, bounded pagination and two-session latency measurement. |
 | FR-COLL-009, legacy/capacity | AC-014-10 | Task 0 accepted decisions; Tasks 2–3 preserve ambiguous legacy/overflow records; Task 7 compatibility and rollback barrier. |
 | IMP-012, ENAB-005, RES-013/RES-017/MS-08 | Definition of Ready | Task 0 explicit dispositions and execution authority. No dependency/research PASS inferred from plan completion. |
 | FR-COLL-004 dossier memo | Separate existing feature scope | PDF/rates changes and implementation certification excluded from this assignment. |
