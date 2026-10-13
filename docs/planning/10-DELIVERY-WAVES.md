@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/10-DELIVERY-WAVES.md
 PURPOSE: Long-horizon strategic delivery waves sequencing CapeWise engineering, commercialization, and data expansion across Waves 0 through 7, plus the PROPOSED 13-week commercial execution overlay (MS-01…MS-13), the Day-30/60/90 commercial decision gates (CDG-01…CDG-03), and the owner accountability lanes.
-LAST-VERIFIED: 2026-10-08
+LAST-VERIFIED: 2026-10-12
 AUTHORITY: High (Delivery Sequencing & Horizon Architecture)
 CHANGE NOTES:
+  - 2026-10-12 (QUEUE-SYNC-001): resolved the `WAVE-4` vs `WAVE-5` discrepancy for `PBI-018` / `FEAT-ENT-001` (`ENAB-014` / `OBS-001`) — core immutable audit logging (`/tenants/{tenantId}/auditLogs` + `/__platform__/superadmin/auditLogs` + `GET /api/admin/audit-logs`) ships in `WAVE-4` alongside multi-seat tenancy (`PBI-019` / `FEAT-ADM-002`), while external SIEM streaming, SAML 2.0 / SSO, and SOC2 / ISO-27001 readiness remain in `WAVE-5`. Updated §5 `CDG-01` precondition states to reflect verified branch implementations (`dd2553c`, `dea33ca`, `021e03c`/`e1d02a6`, `3d0bd5b`, `661db4a`) while keeping `CDG-01` blocked on `SEC-008`, `SEC-002`, `RES-005`, and `G-1`.
   - 2026-10-08 (Task #27, commercial-import reconciliation): gap **G-4 closed** — `MS-08` now names real
     planning IDs (`PBI-021`…`PBI-024` plus existing `PBI-014`/`PBI-017`, `ENAB-003`/`ENAB-005`/`ENAB-017`) with
     testable acceptance criteria instead of a placeholder over an unreconciled backlog; `MS-08` remains
@@ -42,10 +43,10 @@ Wave 3: Professional Workflow & Retention Moat
    │ (DMS 2015 3D Massing, Site Assembly Studio, Comps Finder, Pro Subscriptions)
    ▼
 Wave 4: Developer Platform & Team Workspaces
-   │ (Outbound MCP Server, Multi-Seat Tenancy, Deals Pipeline CRM, White-label)
+   │ (Outbound MCP Server, Multi-Seat Tenancy, Immutable Audit Logs, Deals CRM, White-label)
    ▼
 Wave 5: Enterprise Governance & Custom Data
-   │ (Immutable Audit Logs, SSO / SAML, Bespoke Data Ingest, SLA Guarantees)
+   │ (External SIEM Export, SSO / SAML, Bespoke Data Ingest, SOC2 / SLA Guarantees)
    ▼
 Wave 6: Provincial & National Geospatial Expansion
    │ (Western Cape Municipalities: Stellenbosch, Drakenstein, George + eThekwini)
@@ -129,27 +130,28 @@ Wave 7: Advanced Spatial AI & Autonomous Underwriting
 ---
 
 ### `WAVE-4`: Developer Platform & Team Workspaces
-- **Strategic Objective:** Expand from single-seat professionals to multi-seat teams, agency white-labeling, and programmatic developer licensing.
+- **Strategic Objective:** Expand from single-seat professionals to multi-seat teams, agency white-labeling, immutable tenant/platform audit logging, and programmatic developer licensing.
 - **Entry Criteria:** Stable multi-tenant architecture and proven Pro subscription retention.
 - **Scope:**
-  - Team collaboration: Multi-user organization workspaces with role assignments (`FEAT-COLL-001`, `FEAT-ADM-002`).
-  - White-label corporate branding on PDF dossiers for real estate agencies (`FEAT-COMM-003`).
+  - Team collaboration: Multi-user organization workspaces with atomic invite redemption and role assignments (`FEAT-COLL-001`, `FEAT-ADM-002`, `PBI-019`).
+  - Core immutable audit logging stream (`/tenants/{tenantId}/auditLogs` + `/__platform__/superadmin/auditLogs`) and compliance viewer (`FEAT-ENT-001`, `PBI-018`, `ENAB-014`, `OBS-001`).
+  - White-label corporate branding on PDF dossiers for real estate agencies (`FEAT-COMM-003`, `PBI-017`).
   - Metered API access and developer self-service dashboard for MCP / REST queries (`FEAT-DEV-001`).
   - Deals Pipeline CRM stage validation and shared team activity feed.
 - **Technical Enablers:** `ENAB-010`, `ENAB-014`.
 - **Data Requirements:** No new data.
-- **Exit Criteria:** Team administrators can invite colleagues, assign seats, and share saved projects seamlessly; API keys enforce rate limits.
+- **Exit Criteria:** Team administrators can invite colleagues, assign seats, inspect immutable tenant audit trails, and share saved projects seamlessly; API keys enforce rate limits.
 - **Commercial Outcome:** Increases Average Revenue Per Account (ARPA) from R850/mo to R2,450/mo.
 - **Risks:** Cross-tenant data leakage; strictly prevented by `ENAB-003` security rules.
-- **Features Unlocked:** `FEAT-COLL-001`, `FEAT-COMM-003`, `FEAT-ENT-001`.
+- **Features Unlocked:** `FEAT-COLL-001`, `FEAT-ADM-002`, `FEAT-COMM-003`, `FEAT-ENT-001`.
 
 ---
 
 ### `WAVE-5`: Enterprise Platform & Governance
-- **Strategic Objective:** Capture high-ticket institutional contracts (financial institutions, major REITs, municipal entities) with enterprise-grade compliance.
+- **Strategic Objective:** Capture high-ticket institutional contracts (financial institutions, major REITs, municipal entities) with enterprise-grade compliance and external SIEM integration.
 - **Entry Criteria:** 100+ active commercial organization accounts.
 - **Scope:**
-  - Immutable audit logging stream and super-admin impersonation tracking (`FEAT-ENT-001`).
+  - External SIEM log forwarding (Datadog / Splunk / BigQuery cold storage) extending the `WAVE-4` immutable audit stream (`FEAT-ENT-001`).
   - SAML 2.0 / Single Sign-On (SSO) integration (Okta, Azure AD).
   - Custom enterprise data ingestion pipelines (importing internal client parcel portfolios).
   - Enterprise Service Level Agreements (99.9% uptime, dedicated support).
@@ -158,7 +160,7 @@ Wave 7: Advanced Spatial AI & Autonomous Underwriting
 - **Exit Criteria:** Enterprise SOC2 / ISO-27001 readiness audit completed.
 - **Commercial Outcome:** Unlocks R50,000–R250,000 annual enterprise software agreements.
 - **Risks:** Long B2B sales cycles (6–12 months); mitigated by maintaining self-serve growth engine.
-- **Features Unlocked:** `FEAT-ENT-001`.
+- **Features Unlocked:** `FEAT-ENT-001` (Enterprise SIEM & SOC2 tier).
 
 ---
 
@@ -266,15 +268,15 @@ Every precondition below must carry a pasted verification result. Status shown i
 
 | Precondition | Mapped control | Current state |
 |---|---|---|
-| Authentication & tenancy cannot be escalated | `GATE-04`, `GATE-05`, `GATE-06`, `IMP-001`–`IMP-004` | `PARTIAL` — route parity is `MS-01`; the escalation path is **not** the documented unauthenticated `/api/onboard` (both `/api/onboard` and `/api/invite/validate` already carry `requireAuth()`), it is the hard-coded invite-seed block inside a production path — `CONFLICT-009`, still open |
+| Authentication & tenancy cannot be escalated | `GATE-04`, `GATE-05`, `GATE-06`, `IMP-001`–`IMP-004` | `PARTIAL` — 29/30 private routes guarded (`dd2553c`) and `/api/onboard` privilege escalation closed (`dea33ca`, 28/28 tests); residual `SEC-008` (`POST /api/maps/session` at `server.ts:3982`) and `SEC-002` (`/api/invite/validate` fallback seed at `server.ts:7418-7450`) remain open (`PBI-001` residual & `PBI-019`) |
 | Statutory numbers are canonical | `GATE-12`, `IMP-005`, `coctFY2025()` delegation | `PARTIAL` — four disclosed inline-factor sites remain in `server.ts` / `LiveMvpGisCard.tsx` / `postgres-planning-schema.sql` (`AGENTS.md` §5) |
 | GIS output is geometrically correct | `GATE-03` (EPSG:4326, Null-Island rejection) | `CURRENT` for the interchange contract; per-release regression required |
-| Every assertion is evidence-backed or labelled | provenance model D9, `docs/architecture/provenance-model.md` | `PARTIAL` — applies to agent path; PDF export provenance is `MS-05` work |
-| Entitlements are enforced server-side | `GATE-15`, `ENAB-005`, `PBI-005` | `MISSING` — no entitlement middleware exists (`CONFLICT-002`) |
-| Money can be taken and reconciled | `ENAB-004`, `ENAB-010`, `RES-005` | `MISSING`, and the merchant choice is `RESEARCH_REQUIRED` |
+| Every assertion is evidence-backed or labelled | provenance model D9, `docs/architecture/provenance-model.md` | `CURRENT` — agent provenance model D9 and SHA-256 PDF report sealing (`3d0bd5b`, `661db4a`, 10/10 tests) active |
+| Entitlements are enforced server-side | `GATE-15`, `ENAB-005`, `PBI-005` | `CURRENT` — `requireEntitlement` middleware and transactional quota enforcement active (`021e03c`/`e1d02a6`, 22/22 tests) |
+| Money can be taken and reconciled | `ENAB-004`, `ENAB-010`, `RES-005` | `PARTIAL` — provider-agnostic billing engine & webhook reconciliation (`021e03c`/`e1d02a6`, 22/22 tests) implemented, but live merchant selection (`RES-005` / `CONFLICT-011`) remains `RESEARCH_REQUIRED` |
 | Funnel can be measured at all | G-1 | `MISSING` |
 
-**Gate rule (hard):** charging before `GATE-15` + `ENAB-005` exist means unpaid users reach paid assets and paid users have no quota guarantee. `CDG-01` therefore **fails by default today** and is recorded as failing — that is the finding, not an obstacle to route around.
+**Gate rule (hard):** charging before `SEC-008`, `SEC-002`, `RES-005`, and `G-1` close remains prohibited. `CDG-01` therefore **still fails by default today** until the residual auth/invite gaps (`PBI-001`, `PBI-019`), merchant evaluation (`RES-005`), and funnel ledger (`ENAB-018`) close.
 
 ### `CDG-02` — "Is there a business?" (offset: Day 60, after `MS-07`)
 Operator-proposed thresholds, all `PROPOSED` with zero baseline: ≥R7,500 MRR · ≥R10,000 cumulative transaction value · ≥8 paying Pro accounts · ≥5 % preview→purchase.

@@ -2,7 +2,8 @@
 FILE: docs/performance/03-ACCESSIBILITY-AUDIT.md
 PURPOSE: WCAG 2.2 AA audit of CapeWise performed with automated axe evidence AND static-code inspection,
   because the automated half alone reports 96-100 while real AA failures exist in the shared chrome.
-LAST-VERIFIED: 2026-10-09. Automated evidence: artifacts/lh-page-00{1,2,5,8}-*.json (axe via Lighthouse
+LAST-VERIFIED: 2026-10-09 (A11Y-022 §14 and A11Y-023 §15 added; the `/app/map` 2.5.3 rows in §13 were re-run against a
+same-build A/B the same day). Automated evidence: artifacts/lh-page-00{1,2,5,8}-*.json (axe via Lighthouse
   13.5.0; node counts re-read directly from each report's details.items) plus the 2026-10-08
   a11y-assert gate matrix (artifacts/diagnostics/a11y-*-{light,dark}.json). Code evidence: static inspection
   of index.html, src/layouts/*, src/App.tsx, src/components/{ui,layout,map,search}/*, src/pages/*auth*
@@ -32,6 +33,13 @@ CHANGE NOTES:
     unenforceable `--forbid` id aborts with the missing tag named. Consequence for the record
     books: **the 2026-10-08 "10/10 `a11y-assert` gates GREEN" pass never tested WCAG 2.5.3** —
     it is not contradicted by these findings, it simply did not cover them.
+  - 2026-10-09 (A11Y-023 **FILED → FIXED**, §15): closing PERF-026 on `/sources/:sourceId` produced two accessibility
+    defects that **the retest gate found, not a code read**: the route's loading placeholder was `text-surface-500`
+    over the `bg-surface-950` shell at **4.24:1** (AA 1.4.3 fail in both themes) and its not-found state used `<h2>`,
+    leaving the indexable route with **no level-one heading**. Now `text-surface-400` (7.87:1) and `<h1>`. Two things
+    recorded because they generalise: the contrast node only exists during the loading phase, so axe returns **2 rules
+    at a 2500 ms settle and 1 at 9000 ms on the same unpatched build** (same phase-dependence trap as A11Y-022), and
+    **Lighthouse reported accessibility 100 for this route on both builds** while the failure was on screen.
   - 2026-10-09 (A11Y-022 filed, §14): the OPT-054 attribution fix's own a11y retest surfaced a second,
     unrelated `color-contrast (serious)` node on the shared-chrome offline badge. Six axe reads of one live
     element prove the defect is **the `animate-pulse` opacity cycle, not the colour pair**: unanimated the
@@ -128,7 +136,7 @@ source, and after A11Y-010 shipped the rule measures **0 nodes at both viewports
 | A11Y-019 | 2.4.6 (AA) / 1.3.1 | P2 | `/sign-in`, `/sign-up`, `/register-tenant` (guest branch) | `SignInPage.tsx:208`, `SignUpPage.tsx:146`, `RegisterTenantPage.tsx:121` (authed branch has `h1` at `:155`) | code | No `h1` on three public pages; each opens on an `<h2>` ("Access Terminal", "Create Credentials", "Organization Registration"). Heading levels must be fixed **without** changing visual size — the sizes come from classes, so this is a tag change. |
 | A11Y-020 | 4.1.2 (A) | P2 | `/register-tenant` | `RegisterTenantPage.tsx:199-206`, spinner `:200`, `:180` | code (latent) | While submitting, the button's only content becomes an unnamed `<Loader2>` SVG — the accessible name disappears mid-action. `ui/Button.tsx:81` already implements a `loading` prop that sets `aria-busy`; this page hand-rolls instead. |
 | A11Y-021 | 4.1.2 (A) Name, Role, Value | **P1** | `/` (PAGE-001, hero layer toggles) | `TerrainHeroMap.tsx:538` (`visibleLayersState.includes(id as LayerToggleId)`), `HeroSection.tsx:187-192` + the `aria-pressed` publish, mount without `visibleLayers` — **these are the pre-fix locations**; the shipped correction is `TerrainHeroMap.tsx:141` (`TOGGLE_IDS`) + `:143` (`TOGGLE_LAYERS`) + the `:557-569` effect, seeded by `HeroSection.tsx:254-256` → passed at `:282`, published at `:511` | **browser, measured** — `artifacts/hero-map/ab29-interact.json` (6 steps, one page load) | The announced state of every hero toggle is **false**. The effect compares MapLibre layer ids against the disjoint `LayerToggleId` union, so `visible` is always `false` once it runs: at rest all six overlay layers are visible, and the **first** click sets **all six** to `visibility: none`, recorded as never returning across the six steps — while `aria-pressed` still reports the toggles that were never clicked as pressed. A screen-reader user is therefore told "Buildings on, Parcels on, Analysis on, Flows on" over a map whose overlay content is gone, and cannot use the control state to find what is actually displayed. This is a Name/Role/**Value** failure, not a missing-label one: the roles and names are correct and the value is wrong. The `as` cast means the repo's own `tsc --strict` gate cannot catch it (verified in isolation, exit 0), and no axe rule fires — automated scanning is blind to a state that is syntactically valid but semantically false. Remediation is owned by OPT-058 / PERF-028: a per-toggle `Record<LayerToggleId, readonly string[]>` map plus passing the parent's state down so `aria-pressed === that toggle's own layers visible`. Status: **VALIDATED 2026-10-08 18:40 SAST** — shipped in `be7357d` and measured by `artifacts/hero-map/ab37-toggle.json` (production build, 4 steps, **52/52 assertions PASS**, 0 page errors): at rest `hero-buildings-fill`/`-parcels-fill`/`-parcels-stroke`/`-flow-lines` are all `visible` with all four chips `aria-pressed=true`; clicking **Parcels** sets **only** `hero-parcels-fill` + `hero-parcels-stroke` to `none` and flips **only** that chip to `false` (buildings/analysis/flows unaffected), and clicking it again restores both layers and the `true`; a second step clicking **Analysis** likewise moves only the two ring layers and only its own chip. So the announced value now tracks the rendered content instead of contradicting it. **Honest bounds:** (i) measured on a local `vite preview` of a production build, not on the deployed origin; (ii) `hillshade` and `hero-labels` are deliberately **unmanaged** (basemap chrome with no owning label) so they stay default-visible — the fix does not give the toggles control over them; (iii) the counterfactual was not run, i.e. ab37 shows the shipped behaviour passes, not that removing the `heroReady` re-apply would fail; (iv) `hero-inspected-point` is `MISSING` at all four steps because the inspect chip was never clicked, so that path remains untested. Automated scanning is still blind to this class of defect — no axe rule fired before the fix and none is expected to fire after it, which is why the click probe, not a scan, is the closing evidence. |
-| A11Y-022 | 1.4.3 Contrast (Minimum) (AA) | **P2** | every `/app/*` route (shared chrome), observed on `/app/map` | `src/layouts/AppLayout.tsx:296-303` (offline branch: `bg-rose-50 text-rose-700 … animate-pulse`), label span `:311` | **axe, 6 reads of one live element in one page load (§14)** — `color-contrast (serious)`, node `.bg-rose-50 > .sm\:inline` | The connection-health badge's *offline* state pulses the **whole button**, so text and its own background fade together toward the header's composite and the ratio collapses mid-cycle: axe computes **2.64 / 2.67 / 3.83:1** while the animation runs and **5.49:1 with it forced off**. The colour pair is compliant; `animate-pulse` (`opacity 1 → 0.5 → 1`, measured min 0.5) is the defect, and it hits exactly the state that matters — a provider is down. **Not caused by OPT-054**; attribution was proven absent on the deployed origin (badge count 0 deployed vs 2 local) and the overlap hypothesis was tested and rejected. Remediation PROPOSED: pulse the icon (`WifiOff`, `:310`) or the border/shadow instead of the text container — **not** darkening the rose tokens, and **not** `prefers-reduced-motion` alone (1.4.3 must hold for users who have not set it). Status: **FILED, UNRESOLVED, no owner.** Whether other `animate-pulse` text pairs listed in A11Y-014 degrade the same way is **unmeasured** — only this node has been probed. |
+| A11Y-022 | 1.4.3 Contrast (Minimum) (AA) | **P2** | every `/app/*` route (shared chrome), observed on `/app/map` | `src/layouts/AppLayout.tsx:296-303` (offline branch: `bg-rose-50 text-rose-700 … animate-pulse`), label span `:311` | **axe, 6 reads of one live element in one page load (§14)** — `color-contrast (serious)`, node `.bg-rose-50 > .sm\:inline` | The connection-health badge's *offline* state pulses the **whole button**, so text and its own background fade together toward the header's composite and the ratio collapses mid-cycle: axe computes **2.64 / 2.67 / 3.83:1** while the animation runs and **5.49:1 with it forced off**. The colour pair is compliant; `animate-pulse` (`opacity 1 → 0.5 → 1`, measured min 0.5) is the defect, and it hits exactly the state that matters — a provider is down. **Not caused by OPT-054**; attribution was proven absent on the deployed origin (badge count 0 deployed vs 2 local) and the overlap hypothesis was tested and rejected. Remediation PROPOSED: pulse the icon (`WifiOff`, `:310`) or the border/shadow instead of the text container — **not** darkening the rose tokens, and **not** `prefers-reduced-motion` alone (1.4.3 must hold for users who have not set it). Status: **FIXED 2026-10-09 by OPT-060** — see §14 for the before/after sweep. Whether other `animate-pulse` text pairs listed in A11Y-014 degrade the same way is **still unmeasured** — only this node has been probed, and the fix touches only this node. |
 
 | A11Y-023 | 1.4.3 Contrast (Minimum) (AA) | **P2** | `/sources/:sourceId` (PAGE-007, indexable) — loading placeholder only | `src/pages/SourceDetailPage.tsx` placeholder `div.text-surface-500` over `div.bg-surface-950` (pre-fix), plus the not-found heading at `h2` | **axe 4.13 via `scripts/qa/a11y-assert.mjs`, same-build A/B on two builds side by side** — `color-contrast (serious)`, 1 node, both viewports, at the 2500 ms settle | Two defects found by the OPT-056 **retest gate, not by inspection** while closing PERF-026. (1) The in-flight "Loading source metadata…" text was `text-surface-500` on the `bg-surface-950` shell: computed **4.24:1** at 14 px, i.e. below the AA 4.5:1 line, in **both** themes (`.public-editorial` re-pins the scale, so light and dark resolve to the same pair). Now `text-surface-400` = **7.87:1**, measured the same way. (2) The empty/not-found state used `<h2>` and the route had **no level-one heading at all** in that state (`page-has-heading-one`, axe best-practice, the A11Y-012 class) — now `<h1>`. **Note the phase-dependence, which is the same trap as A11Y-022:** the contrast node exists only while the placeholder is on screen, so axe reports 2 rules at a 2500 ms settle and **1** rule at 9000 ms on the *same* unpatched build — a gate that settles after the read resolves cannot see it. **Honest bounds:** at the default 2500 ms settle the patched build still exits 1 on `page-has-heading-one` alone (no heading exists while the record name is genuinely unknown — unchanged from HEAD, which failed 2 rules there); `--forbid all` exits 0 at the settled state on both fixtures and both viewports. **Lighthouse reported accessibility 100 for this route on both builds** while axe had a real 1.4.3 failure in the loading phase. Status: **FIXED 2026-10-09 (OPT-056)**. |
 
@@ -637,4 +645,69 @@ control. Scope of the *class* is unmeasured: A11Y-014 lists other `animate-pulse
 (`AppLayout.tsx:214,283,295,304,330`); whether each pair falls below 4.5:1 has not been probed, and this row does
 not claim it has.
 
-**Owner: none.** Discovered by OPT-054's regression retest, filed, unresolved.
+**Owner: OPT-060. FIXED 2026-10-09, verified by a same-tree build pair on `/app/map`.** One class removed
+(`animate-pulse` from the badge `<button>`); the attention affordance survives as the icon's `animate-bounce`, which
+animates transform and cannot touch opacity. The re-measurement deliberately samples **with the animation running** —
+pausing it would prove nothing:
+
+| Build | 12 axe `color-contrast` reads of the live label, animation running | `animationName` on the button | on the icon |
+|---|---|---|---|
+| BEFORE (`:4231`) | ratios `5.33, 5.27, 4.12, 2.77, 2.56, 3.05, 4.31, 5.26, 5.49, 5.04, 3.77, 2.77` → **7 violations / 5 passes**; opacity swept 0.51–0.999 | `pulse` | `bounce` |
+| AFTER (`:4232`) | **5.49 at all twelve reads → 12 passes / 0 violations**; opacity pinned at 1 | `none` | `bounce` |
+
+Full-document gate (`a11y-assert --forbid all --settle 9000`, both viewports): BEFORE **1 rule / 1 node**
+(`color-contrast`, `.bg-rose-50 > .sm\:inline.hidden`) → FAIL; AFTER **0 / 0** → PASS, with **no `target-size`
+regression** — the check OPT-054's own fix needed. Raw: `artifacts/probe/a11y022/{probe.mjs,ab.json,gate-before.json,
+gate-after.json}`.
+
+**Two things this measurement corrected in its own filing.** (1) The violation is **desktop-only at this fixture**: at
+412 px the label is `hidden sm:inline` and the visible content is the `sr-only` "Offline", so axe had 0 nodes to score
+on mobile both before and after. The §3 row's "every `/app/*` route" wording is right about scope and was wrong to
+imply both viewports; `prefers-reduced-motion` aside, a mobile user was never exposed to the failing text. (2) The
+badge **does not render offline on a normal local load any more** — all four probed services currently answer from
+this host, so a clean `/app/map` shows the emerald "Direct Geo-Sync Live" branch. Reproducing the defect needed
+`navigator.onLine === false`, which is the real device state the finding describes; the earlier 09:40 reads were taken
+when a probe failure was enough to flip the badge. **Honest bounds:** measured on local `vite preview` of production
+builds, not the deployed origin (which serves a build with no such element at all); and the remaining `animate-pulse`
+text pairs in the same chrome (`AppLayout.tsx:214,283,295,304,330` per A11Y-014) are still unprobed.
+
+## 15. A11Y-023 · two defects on `/sources/:sourceId` that only a retest gate could find (2026-10-09, FIXED)
+
+This entry exists because of a rule this audit has been testing rather than asserting: **a performance fix is invalid
+if it causes an accessibility regression, so re-run the a11y gate on the changed UI.** OPT-056 changed one route's
+loading/empty markup to close PERF-026's CLS. Running `scripts/qa/a11y-assert.mjs` against both builds surfaced two
+defects that no code read of that JSX had produced in the two days it had been documented.
+
+**The reads, with their settle times, because that is the whole lesson.** Same unpatched build, port `:4221`; patched
+build, port `:4222`; axe-core 4.13.0; WCAG tags `wcag2a/aa`, `wcag21a/aa`, `wcag22aa` + `best-practice`; both
+viewports reported identically throughout.
+
+| Build | Settle | Rules | Nodes | Which rules |
+|---|---|---|---|---|
+| BEFORE (`:4221`, pristine HEAD) | 2500 ms | **2** | 2 | `color-contrast` (serious) on `.p-12 … text-surface-500` + `page-has-heading-one` |
+| BEFORE | 9000 ms | 1 | 1 | `page-has-heading-one` only — the placeholder is no longer on screen |
+| AFTER (patched) | 2500 ms | 1 | 1 | `page-has-heading-one` only — **`color-contrast` gone** |
+| AFTER | 9000 ms | **0** | **0** | clean (also 0 / 0 on the seeded fixture `/sources/cct_open_data_portal`) |
+
+**Defect 1 — WCAG 1.4.3 on the loading placeholder (the one that matters).** `text-surface-500` text painted over the
+`bg-surface-950` shell resolved to rgb(100,116,139) on rgb(2,6,23) at 14 px: **4.24:1**, below the AA 4.5:1 floor, and
+identically in light and dark because `.public-editorial` re-pins the surface scale on this route. Measured directly
+against the live node with the computed background walked up the ancestor chain
+(`docs/performance/artifacts/probe/opt056/cls-ab.mjs` sibling probe), and independently by axe's own
+`color-contrast` rule. Changed to `text-surface-400` = **7.87:1** at the same font size — a token move, not a new
+colour, so it stays inside the §7 design-token contract.
+
+**Defect 2 — no level-one heading in the route's empty state.** The not-found branch rendered `<h2>Source not
+found</h2>` and the page had no `<h1>` at all while in that state, which is what `page-has-heading-one` (axe
+best-practice, the same class as A11Y-012) reports. Now `<h1>`. Honest limit: **this rule still fires at the 2500 ms
+settle on the patched build**, because while the record name is genuinely unknown there is no heading to publish —
+the state has no title yet. HEAD failed *two* rules at that settle; the patched build fails one, and the remaining
+one is a property of an empty state, not of this change. Inventing an `<h1>` to silence the tool would be score
+gaming and was not done.
+
+**Why Lighthouse's accessibility column is not the evidence here.** Every one of those six runs — including the two
+that failed WCAG 1.4.3 — reports Lighthouse `accessibility: 1.00` for the route (`10` §5). The category score samples
+the page at the end of the audit; the placeholder is gone by then. This is the same blind spot A11Y-022 documents for
+animating elements, arriving from a different direction: **phase-limited UI is invisible to a score that only looks at
+the settled page.** Any future gate for transient states must probe them *while they are on screen*, which means a
+short settle and a build-specific expectation, not a run after the data lands.

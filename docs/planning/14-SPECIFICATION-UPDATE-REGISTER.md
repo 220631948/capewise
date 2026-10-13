@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-LAST-VERIFIED: 2026-10-08
+LAST-VERIFIED: 2026-10-12
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
+  - 2026-10-12 (QUEUE-SYNC-001): added `SPEC-UPDATE-014` (`ACCEPTED`) recording the creation of `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md` (`PBI-019` / `SEC-002`), the tenant-subcollection and compliance-viewer alignment of `FEAT-ENT-001` (`PBI-018` / `OBS-001`), the `SEC-008` residual scope update on `FEAT-ADM-001` (`PBI-001`), and the Wave 0–2 ledger synchronization across `02`, `03`, `05`, `06`, `10`, `13`, and `15`.
   - 2026-10-08 (Task #27): added §3 recording three citation/attribution defects found in the `ACCEPTED` rows
     once the commercial PDFs became citable mirrors — `SPEC-UPDATE-002` attributes an R350 price to `SRC-026`
     which that mirror never prints (it prints "Test R249"), `SPEC-UPDATE-006` omits the security/privacy clauses
@@ -37,6 +38,8 @@ CHANGE NOTES:
 | `SPEC-UPDATE-010` | `01-PRODUCT-REQUIREMENTS.md` | §7 (Non-Goals) | **Classify National Cadastre Outside Western Cape as Non-Goal** | Enforces focus on City of Cape Town and Western Cape before national expansion (`SRC-025`). | `ACCEPTED` | Medium |
 | `SPEC-UPDATE-011` | `01-PRODUCT-REQUIREMENTS.md`, `02-TECHNICAL-REQUIREMENTS.md` | §7, §12, §17 | **Label every commercial figure as validated-or-hypothesis at the spine** | Four inconsistent price regimes coexist across `04` §3, `SRC-027`, `SRC-026` and `RES-003` (`CONFLICT-010` items 1/6); `ASM-002` is `UNVALIDATED`. See §3. | `PROPOSED` | High |
 | `SPEC-UPDATE-012` | `01-PRODUCT-REQUIREMENTS.md`, `06-IMPLEMENTATION-PLAN.md` | namespace governance | **Declare mirror-owned ID families non-authoring in the spine** | `IMP-001`, `REV-##`, `COM-##` collide between the spine and the mirrors (`09:146`, `08:159`, `04` §2). See §3 and `CONFLICT-010` items 4/5. | `PROPOSED` | Medium |
+| `SPEC-UPDATE-013` | `docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md` | Whole document | **Rewrite PBI-004 + PBI-005 Plan to PBI-001 Evidentiary Standard** | Replaced Vitest with node:test/tsx, eliminated router package split (AGENTS.md §12), decoupled hardcoded SDKs to preserve RES-005 neutrality (CONFLICT-011), added Firestore billing security rules, and resolved billing-cycle reset and claim fallback design decisions. | `ACCEPTED` | High |
+| `SPEC-UPDATE-014` | `FEAT-ADM-002`, `FEAT-ENT-001`, `FEAT-ADM-001`, `02`, `03`, `05`, `06`, `10`, `13`, `15` | Multi-document | **Author `FEAT-ADM-002` Spec, Align `FEAT-ENT-001` Audit Storage, and Reconcile Wave 0–2 Ledgers (`QUEUE-SYNC-001`)** | Authored `FEAT-ADM-002` (`PBI-019` / `SEC-002`, closing `CONFLICT-010` item 7), aligned `FEAT-ENT-001` (`PBI-018` / `OBS-001`) to `/tenants/{tenantId}/auditLogs` + `/__platform__/superadmin/auditLogs` in `WAVE-4`, recorded `PBI-001` residual `SEC-008` (`POST /api/maps/session`), and synchronized Wave 0–2 statuses across all planning ledgers. | `ACCEPTED` | High |
 
 ---
 
@@ -117,6 +120,29 @@ side-effect of a docs reconciliation. They are annotated here instead.
 - **Rationale & Evidence:** `CONFLICT-008` standing rule; `CONFLICT-010` items 4 and 5; `IMP-001` divergence
   already propagates into `05` §3 (`PBI-001` "Owner Specification: `IMP-001`") and `10` §4 (`MS-01`).
 - **Status:** `PROPOSED` | **Severity:** Medium (governance/traceability)
+
+
+### `SPEC-UPDATE-013`: Rewrite PBI-004 + PBI-005 Implementation Plan to PBI-001 Evidentiary Standard
+- **Target Document:** `docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md`
+- **Current Baseline:** 449-line plan from 2026-10-07 with 8 critical defects: relied on non-existent `vitest`, proposed forbidden `src/routes/billingRoutes.ts` router package (violating `AGENTS.md` §12), hardcoded PayFast MD5/Stripe SDKs ahead of `RES-005` decision (`CONFLICT-011`), omitted Firestore security rules for `/subscriptions` and `/transactions`, and lacked an evidentiary code census or regression risk matrix.
+- **Proposed Amendment:** Complete plan rewrite establishing:
+  1. Strict `node:test` + `node:assert/strict` + `npx tsx` testing harness.
+  2. Centralized Express route definitions in `server.ts`.
+  3. Provider-agnostic `PaymentGateway` port interface with zero third-party payment SDK imports.
+  4. Explicit Firestore security rules denying client writes and restricting cross-tenant reads.
+  5. Formally confirmed design decisions: billing-cycle-aligned quota reset, Firestore fallback for eventual consistency of JWT `plan` claims, and deferring one-off export tokens to `FEAT-COMM-002`.
+- **Rationale & Evidence:** `FEAT-COMM-001:65-66`, `CONFLICT-011`, `AGENTS.md` §11 and §12.
+- **Status:** `ACCEPTED` | **Severity:** High (Engineering Governance & TDD Readiness)
+
+### `SPEC-UPDATE-014`: Author `FEAT-ADM-002` Spec, Align `FEAT-ENT-001` Audit Storage, and Reconcile Wave 0–2 Ledgers (`QUEUE-SYNC-001`)
+- **Target Documents:** `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md`, `docs/features/enterprise/FEAT-ENT-001-immutable-audit-logging.md`, `docs/features/administration/FEAT-ADM-001-route-authorization-parity.md`, `docs/planning/{02,03,05,06,10,13,15}*.md`, `docs/plans/2026-10-12-*.md`
+- **Current Baseline:** `PBI-019`'s parent feature `FEAT-ADM-002` was a dangling ID (`CONFLICT-010` item 7); `FEAT-ENT-001` (`PBI-018`) referenced `/audit_logs` instead of the active tenant subcollection `/tenants/{tenantId}/auditLogs` (`firestore.rules:260-264`) and platform collection `/__platform__/superadmin/auditLogs` (`firestore.rules:193-195`); `PBI-001` was marked `COMPLETED` in `15` despite `POST /api/maps/session` (`server.ts:3982`) remaining unguarded (`SEC-008`); and `02`, `05`, `06`, `10`, and `15` were desynchronized across 11 completed Wave 0–2 PBIs.
+- **Proposed Amendment:**
+  1. Create `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md` specifying the unified `/tenant_invites/{code}` contract, transactional redemption, removal of hardcoded `COCT-MEM-998`/`PRO-CAPE-101` fallback seeds (`SEC-002`), and `tenant_admin` invite management endpoints.
+  2. Update `FEAT-ENT-001` (`PBI-018`) to standardize on `/tenants/{tenantId}/auditLogs/{logId}` and `/__platform__/superadmin/auditLogs/{logId}`, lock `allow update, delete: if false;`, and expose `GET /api/admin/audit-logs` for `RBACDiagnosticView.tsx` in `WAVE-4`.
+  3. Record `PBI-001` as `PARTIAL` (29/30 guarded; residual `SEC-008` on `POST /api/maps/session`), promote `PBI-018` and `PBI-019` to `NOW READY` backed by `SPEC-UPDATE-013`-compliant TDD plans, and move completed Wave 0–2 PBIs (`PBI-002`, `PBI-004`…`012`, `PBI-017`) to `§1.E RECENTLY COMPLETED`.
+- **Rationale & Evidence:** `server.ts:3982,7396-7585`, `functions/src/invite.ts:106-191`, `firestore.rules:193-264`, `CONFLICT-010` item 7, `SEC-002`, `SEC-008`, `OBS-001`.
+- **Status:** `ACCEPTED` | **Severity:** High (Queue Integrity, Security & Specification Completeness)
 
 ---
 *End of Document 14 — Specification Update Register*

@@ -7,10 +7,13 @@ CHANGE NOTES: 2026-10-09: reconciled supplied v0.2 with the preserved working tr
 
 # COM-01 / COM-02: Billing, Entitlements and Usage Metering
 
-- **Maturity:** PROPOSED, not implemented as of source-reconciled 2026-10-07 blueprint.
+- **Maturity:** PROPOSED (Supplied v0.2 brief); canonical Level A engineering spec is active.
 - **Priority:** P0 commercial gate, dependent on P0 trust work.
-- **Owner / estimate / implementation branch:** TBD following repository audit.
-- **Related:** [Commercial model](../COMMERCIAL_MODEL.md), [Security](../SECURITY.md), [Requirements](../REQUIREMENTS.md), [Backlog](../BACKLOG.md), [ADR-004](../decisions/ADR-004-commercial-ledger.md).
+- **Authoritative Specifications:**
+  - Canonical Level A Spec: [`docs/features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md`](commercial/FEAT-COMM-001-subscription-entitlement-gateway.md)
+  - Level B Spec: [`docs/features/commercial/FEAT-COMM-002-pay-per-export-checkout.md`](commercial/FEAT-COMM-002-pay-per-export-checkout.md)
+  - TDD Execution Plan: [`docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md`](../plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md)
+- **Related Governance:** [Commercial model](../COMMERCIAL_MODEL.md), [Security](../SECURITY.md), [Requirements](../REQUIREMENTS.md), [Backlog](../BACKLOG.md), [ADR-004](../decisions/ADR-004-commercial-ledger.md).
 
 ## Problem and goal
 

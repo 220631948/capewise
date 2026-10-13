@@ -421,6 +421,7 @@ All colors sourced from `src/index.css` (Tailwind CSS 4 `@theme`):
 
 #### Neutrals (Surface)
 - `surface-50` to `surface-950` - Automatic dark mode switching
+- `surface-950` is sanctioned only inside `.public-editorial` public routes (LPD-005); use `surface-50`–`900` elsewhere
 - **Never use**: `white`, `black`, `slate-*`, `zinc-*` for surfaces/borders
 
 #### Primary
@@ -559,15 +560,18 @@ CapeWise maintains an evidence-backed competitive intelligence engine benchmarki
 
 ## Documentation Suite v0.2 & Task Navigation
 
+The canonical reference arbitration across all documentation domains is defined in:
+- **Authoritative Documentation Map**: [`docs/DOCUMENTATION_MAP.md`](docs/DOCUMENTATION_MAP.md) — Source-of-truth matrix resolving ownership, reading paths, and boundaries across all 470+ documentation files.
+
 Supplied suite v0.2 (2026-10-08; 35 files) is a requirements/proposal baseline, not a fresh current-repository audit. Its CURRENT labels are historical. See the current source audit, source inventory and task navigation in docs/README.md. Compare existing specs, inspect code, record evidence and review Proposed ADRs before implementation.
 
-- Core: `DESIGN.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `docs/PRODUCT.md`, `docs/REQUIREMENTS.md`, `docs/APP_FLOWS.md`, `docs/DESIGN_SYSTEM.md`
+- Core: `DESIGN.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `docs/PRODUCT.md`, `docs/REQUIREMENTS.md`, `docs/APP_FLOWS.md`, `docs/DESIGN_SYSTEM.md`, `docs/DOCUMENTATION_MAP.md`
 - Engineering: `docs/API_CONTRACTS.md`, `docs/DATA_MODEL.md`, `docs/SECURITY.md`, `docs/TESTING.md`, `docs/DEPLOYMENT.md`, `docs/GIS_DATA_GOVERNANCE.md`, `docs/REPORTING_AND_PROVENANCE.md`
 - Operations: `docs/OPERATIONS.md`, `docs/OBSERVABILITY.md`, `docs/REPOSITORY_AUDIT.md`, `docs/TRACEABILITY.md`, `docs/SOURCE_REGISTER.md`, `docs/AGENT_DOCUMENTATION_RULES.md`, `docs/ROADMAP.md`, `docs/BACKLOG.md`, `docs/COMMERCIAL_MODEL.md`, `docs/IMPLEMENTATION_HANDOFF.md`
 - Decisions (Proposed): `docs/decisions/ADR-001-identity-and-tenancy.md`, `ADR-002-spatial-coordinate-contract.md`, `ADR-003-report-artifacts.md`, `ADR-004-commercial-ledger.md`
 - Features: `docs/features/COM-01-billing-entitlements.md`, `docs/features/REV-01-due-diligence-dossier.md`
 
-Task map: new developers → `docs/PRODUCT.md` + `docs/APP_FLOWS.md`; AI agents → `AGENTS.md` + `docs/IMPLEMENTATION_HANDOFF.md` + `docs/REPOSITORY_AUDIT.md`; UI/UX → `DESIGN.md` + `docs/DESIGN_SYSTEM.md`; API → `docs/API_CONTRACTS.md` + `docs/DATA_MODEL.md`; GIS → `docs/GIS_DATA_GOVERNANCE.md` + `ARCHITECTURE.md`; security → `docs/SECURITY.md` + ADRs; commercial → `docs/COMMERCIAL_MODEL.md` + `docs/features/COM-01*`; release → `docs/DEPLOYMENT.md` + `docs/OPERATIONS.md` + `docs/OBSERVABILITY.md`.
+Task map: new developers → `docs/PRODUCT.md` + `docs/APP_FLOWS.md` + `docs/DOCUMENTATION_MAP.md`; AI agents → `AGENTS.md` + `docs/DOCUMENTATION_MAP.md` + `docs/IMPLEMENTATION_HANDOFF.md` + `docs/REPOSITORY_AUDIT.md`; UI/UX → `DESIGN.md` + `docs/DESIGN_SYSTEM.md`; API → `docs/API_CONTRACTS.md` + `docs/DATA_MODEL.md`; GIS → `docs/GIS_DATA_GOVERNANCE.md` + `ARCHITECTURE.md`; security → `docs/SECURITY.md` + ADRs; commercial → `docs/COMMERCIAL_MODEL.md` + `docs/features/COM-01*`; release → `docs/DEPLOYMENT.md` + `docs/OPERATIONS.md` + `docs/OBSERVABILITY.md`.
 
 The three root suite documents were initially ignored. A concurrent .gitignore edit now makes them untracked and visible to Git; review and publication are separate.
 

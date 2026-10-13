@@ -39,6 +39,15 @@
  *   - 2026-10-07 (A11Y-002/OPT-011): useRouteFocusReset() moves focus to #main-content on navigation.
  *   - 2026-10-07 (A11Y-001 regression fix): brand text is sr-only below sm instead of display-none, so the
  *     mobile logo link keeps an accessible name (link-name failed on every public route without it).
+ *   - 2026-10-10 (landing campaign, shared-surface pass): four defects fixed here, all public-route only.
+ *     (a) Desktop header + footer links rendered 61x16/53x16 — under WCAG 2.2 SC 2.5.8's 24x24 — now
+ *     `inline-flex min-h-[24px] items-center`. (b) The header's Sign In button is `hidden sm:inline-flex`
+ *     and the mobile nav omitted it, so a phone visitor had NO route to an existing account; the mobile nav
+ *     now carries Sign In when signed out. (c) Removed the static "100% Online" span — nothing in this
+ *     component probes availability, so it was fabricated status telemetry, not a live indicator.
+ *     (d) Footer copy "Verified geospatial provenance" and "CapeWise Spatial Node • City of Cape Town"
+ *     asserted verification and a municipal affiliation the code does not substantiate; replaced with the
+ *     data jurisdiction and a pointer to the catalog.
  *
  * AI AGENT NOTES:
  *   - Uses surface-* and primary-* design tokens only
@@ -81,8 +90,9 @@ export const PublicLayout: React.FC = () => {
             </div>
           </Link>
           <nav aria-label="Primary" className="hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
-            <Link to="/app/map" className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
-            <Link to="/sources" className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
+            {/* min-h-[24px] is WCAG 2.2 SC 2.5.8: these links rendered 61x16 and 53x16 without it. */}
+            <Link to="/app/map" className="inline-flex min-h-[24px] items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
+            <Link to="/sources" className="inline-flex min-h-[24px] items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
           </nav>
           <div className="flex items-center gap-4">
             {user ? (
@@ -132,6 +142,16 @@ export const PublicLayout: React.FC = () => {
           >
             Catalog
           </Link>
+          {/* The header's Sign In button is `hidden sm:inline-flex`, so without this link a visitor on a
+              narrow phone had no route to an existing account at all. */}
+          {!user && (
+            <Link
+              to="/sign-in"
+              className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Sign In
+            </Link>
+          )}
         </div>
       </nav>
       
@@ -147,18 +167,17 @@ export const PublicLayout: React.FC = () => {
                 <MapPin className="h-3 w-3 text-primary-400" />
               </div>
               <span className="text-[10px] font-bold text-surface-300 uppercase tracking-[0.3em] font-mono">
-                CapeWise Spatial Node • City of Cape Town
+                CapeWise · City of Cape Town open data
               </span>
             </div>
             <p className="text-xs text-surface-300 font-medium">
-              &copy; {new Date().getFullYear()} CapeWise Urban Property Intelligence. Verified geospatial provenance.
+              &copy; {new Date().getFullYear()} CapeWise Urban Property Intelligence. Sources and
+              their limits are listed in the data catalog.
             </p>
           </div>
           <div className="flex items-center gap-6 text-xs font-bold text-surface-300 uppercase tracking-wider font-mono">
-            <Link to="/app/map" className="rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
-            <Link to="/sources" className="rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
-            <span className="w-1 h-1 bg-surface-700 rounded-full" />
-            <span className="text-emerald-400 font-bold">100% Online</span>
+            <Link to="/app/map" className="inline-flex min-h-[24px] items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
+            <Link to="/sources" className="inline-flex min-h-[24px] items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
           </div>
         </div>
       </footer>

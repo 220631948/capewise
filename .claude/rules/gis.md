@@ -5,6 +5,17 @@ paths:
   - "src/components/map/**"
 ---
 
+## Source of record (adapter — introduces no facts)
+
+Upstream chain this file compresses, in precedence order:
+
+1. `AGENTS.md §3`
+2. `src/agent-core/AGENTS.md`
+3. `docs/engineering/domains/spatial-and-projections.md`
+
+AGENTS.md §2: adapters may compress, never extend. Any line below that is not traceable to the chain above is a defect — promote the fact upstream, then delete it here. Do not fix drift by editing this file.
+
+
 # GIS rules (adapter)
 
 - Interchange & DB boundary is EPSG:4326 WGS84 `[lng, lat]`; reject `[0,0]`; lng `[-180, 180]`, lat `[-90, 90]` (`toEPSG3857` clamps lat to `[-85.0511, 85.0511]` by design). EPSG:3857 is viewport-render only.

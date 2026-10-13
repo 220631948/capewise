@@ -2,10 +2,10 @@
  * ============================================================
  * FILE: src/components/landing/SpatialWorkflowStrip.tsx
  * PURPOSE:
- *   Landing-page "Analyst Workflow" strip presenting the flagship
- *   CapeWise spatial computation chain: geodesic buffer creation,
- *   cadastral parcel resolution, vector intersection, statutory
- *   FY2025 valuation application, and auditable export.
+ *   Landing-page "Analyst Workflow" strip presenting the CapeWise spatial
+ *   computation chain: geodesic buffer creation, cadastral parcel resolution,
+ *   vector intersection, FY2025 valuation-band application, and fingerprinted
+ *   export.
  *   Redesigned with spatial intelligence design language — pipeline
  *   steps rendered as connected nodes with GeoConnection lines,
  *   step numbered badges, and layer-coded accents.
@@ -34,6 +34,14 @@
  *   Output: Rendered spatial workflow strip
  *
  * CHANGE NOTES:
+ *   - 2026-10-10: Dropped "A deterministic spatial compute chain" from the section title and
+ *     "canonical coctFY2025() statutory rate tiers" from step 4. AGENTS.md §5 states the repository's
+ *     fiscal-year tables are implementation evidence, not confirmation of current statutory tariffs, and
+ *     the campaign's own copy ban (HeroCopy header) forbids "deterministic"/"statutory" unless the
+ *     capability is re-verified; a code identifier was also serving as marketing copy. Step 4 now says
+ *     whose table it is and that the result is advisory. Removed the mobile h3's wrapper div
+ *     (`mb-0.5 flex items-center gap-2` around a single child — dead structure that diverged from the
+ *     desktop `mb-2`).
  *   - 2026-09-10: Redesigned with spatial intelligence design language.
  *     Connected pipeline nodes with GeoConnection, SpatialStepBadge,
  *     and layer-coded step accents.
@@ -110,7 +118,7 @@ const STEPS: WorkflowStep[] = [
     icon: Calculator,
     title: "4. Valuations",
     shortTitle: "Valuations",
-    desc: "Apply canonical coctFY2025() statutory rate tiers to taxable valuation, deriving monthly property rates and utility estimates.",
+    desc: "Apply the FY2025 residential and commercial rate bands held in the platform's own table to a taxable valuation, and derive monthly rates plus fixed service charges. Advisory only: that table is implementation evidence, not confirmation of the current statutory tariff.",
     accent: "amber",
     iconBg: "bg-amber-500/10",
     iconColor: "text-amber-400",
@@ -119,7 +127,7 @@ const STEPS: WorkflowStep[] = [
     icon: FileDown,
     title: "5. Export",
     shortTitle: "Export",
-    desc: "Compile the per-step citations and a SHA-256 content fingerprint of the exported file. That proves the bytes were not altered after export; it does not certify the figures inside or make the report legally authoritative.",
+    desc: "Compile the per-step citations and a SHA-256 fingerprint over the compiled report payload. That proves those exact fields were not altered after the snapshot was taken. It is not a hash of the exported file, so it cannot prove anything about the bytes a visitor downloads, and it does not certify the figures inside or make the report legally authoritative.",
     accent: "primary",
     iconBg: "bg-primary-500/10",
     iconColor: "text-primary-400",
@@ -140,8 +148,8 @@ export const SpatialWorkflowStrip: React.FC = () => {
           id="spatial-workflow-heading"
           title={
             <>
-              A deterministic{" "}
-              <span className="text-primary-400">spatial compute chain.</span>
+              The spatial compute chain
+              <span className="text-primary-400">, step by step.</span>
             </>
           }
           subtitle="From geodesic buffer to fingerprinted export — each step names the layer it reads and what it could not resolve."
@@ -210,11 +218,9 @@ export const SpatialWorkflowStrip: React.FC = () => {
                     <Icon className={`h-5 w-5 ${step.iconColor}`} aria-hidden="true" />
                   </div>
                   <div>
-                    <div className="mb-0.5 flex items-center gap-2">
-                      <h3 className="font-display text-sm font-bold text-white">
-                        {step.title}
-                      </h3>
-                    </div>
+                    <h3 className="mb-1.5 font-display text-sm font-bold text-white">
+                      {step.title}
+                    </h3>
                     <p className="text-xs leading-relaxed text-surface-400">
                       {step.desc}
                     </p>
@@ -237,7 +243,7 @@ export const SpatialWorkflowStrip: React.FC = () => {
             { label: "Data Jurisdiction", value: "City of Cape Town" },
             { label: "Spatial Standard", value: "EPSG:4326" },
             { label: "Computation", value: "Turf.js offline" },
-            { label: "Audit Assurance", value: "SHA-256 content fingerprint" },
+            { label: "Export integrity", value: "SHA-256 data fingerprint" },
           ].map(({ label, value }) => (
             <div key={label} className="text-center">
               <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">

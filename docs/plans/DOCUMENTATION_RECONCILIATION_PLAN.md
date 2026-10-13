@@ -2,7 +2,7 @@
 FILE: docs/plans/DOCUMENTATION_RECONCILIATION_PLAN.md
 PURPOSE: Record completed reconciliation, source conflicts, blockers, and measurable follow-up.
 LAST-VERIFIED: 2026-10-09
-CHANGE NOTES: Reconciled initial draft to source comparison and current in-session evidence.
+CHANGE NOTES: Added 2026-10-09 follow-up pass reconciling audit documents against the SEC-001 implementation.
 -->
 
 # Documentation Reconciliation Plan — 2026-10-09
@@ -17,6 +17,16 @@ CHANGE NOTES: Reconciled initial draft to source comparison and current in-sessi
 - Formally approved ADR-001 (Identity & Tenancy) and ADR-002 (Spatial Coordinates); ADR-003 (Report Artifacts) and ADR-004 (Commercial Ledger) remain Proposed pending backend implementation.
 - Authorized and implemented `.gitignore:76` negations for root `DESIGN.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, resolving DOC-002.
 - No product feature was implemented; no commit, push, merge, reset, rebase or deployment occurred.
+
+## Follow-up pass — 2026-10-09 (post SEC-001 reconciliation)
+
+Commit dea33ca implemented SEC-001 source guards without a documentation pass. This follow-up reconciled the audit set to the implemented code:
+
+- CURRENT_STATE_AUDIT.md findings 1 and 4 updated to MITIGATED / PARTIALLY MITIGATED with current server.ts citations (7135, 7151, 7265, 7308–7318, 7459, 7467).
+- ARCHITECTURE_RISKS.md: R-SEC-01 and R-SEC-02 downgraded to mitigated-in-source; R-SEC-03 marked partially mitigated (production-gated fallback).
+- IMPLEMENTATION_VERIFICATION_MATRIX.md: onboarding and add-member rows raised to VERIFIED source + contract test with residuals.
+- PRIORITIZED_ENGINEERING_BACKLOG.md: SEC-001 recorded as IMPLEMENTED in source with met/open acceptance items; SEC-002 noted as partially mitigated.
+- Evidence: scripts/test_security_tenant_isolation.ts — 28/28 checks PASS, executed 2026-10-09.
 
 ## Conflicts and decisions still open
 

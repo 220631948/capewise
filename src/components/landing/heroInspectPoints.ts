@@ -14,8 +14,10 @@
  *   - Provide EPSG:4326 validation helper (null-island + range guards)
  *
  * ARCHITECTURE ROLE:
- *   Shared data atom consumed by TerrainHeroMap (interactive), ReducedMotionFallback
- *   (static) and HeroSection (chips and inspect card).
+ *   Shared data atom. Consumers, verified by import (2026-10-11): HeroSection imports
+ *   HERO_INSPECT_POINTS for the chips, the inspect card and to pass down as `points`;
+ *   ReducedMotionFallback renders them as beacons and arcs; TerrainHeroMap uses them as
+ *   interactive inspect targets; LandingMiniMap imports ONLY isValidLngLat, not the data.
  *
  * KEY ELEMENTS:
  *   - HeroInspectPoint interface
@@ -36,7 +38,7 @@
  *     fallback never pulls maplibre-gl into its bundle).
  *
  * AI AGENT NOTES:
- *   - All coordinates EPSG:4326 [lng, lat]; guards per AGENTS.md Sec.2.
+ *   - All coordinates EPSG:4326 [lng, lat]; guards per AGENTS.md §3.
  *   - These are curated illustrative fixtures, not a municipal feed. Do not restore
  *     roll/cycle labels (GV2025) or statutory rate figures here — AGENTS.md §5 keeps
  *     rate factors inside SpatialComputationService via coctFY2025().
@@ -56,7 +58,7 @@ export interface HeroInspectPoint {
   statLabel: string;
 }
 
-/** EPSG:4326 invariant guards (AGENTS.md Sec.2): reject null-island + range. */
+/** EPSG:4326 invariant guards (AGENTS.md §3): reject null-island + range. */
 export function isValidLngLat(lng: number, lat: number): boolean {
   if (lng === 0 && lat === 0) return false; // null-island guard
   if (lng < -180 || lng > 180 || lat < -90 || lat > 90) return false;

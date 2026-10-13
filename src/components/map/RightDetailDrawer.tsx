@@ -160,6 +160,7 @@ import { PropertyRiskPanel } from '@/components/risk/PropertyRiskPanel';
 import { calculatePropertyValuation } from '@/services/valuationService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import { MassingSimulator } from '@/components/3d/MassingSimulator';
 import { isCapeFlatsLowLyingCatchment, evaluateFloodAndWaterTableRisk } from '@/services/riskService';
 import * as turf from '@turf/turf';
 import { getTransactionHistory, getValuationTrends } from '@/services/historyService';
@@ -1591,6 +1592,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
             {activeTab === 'massing3d' && feature && (
               <div id="panel-massing3d" role="tabpanel" aria-label="3D Massing & Statutory Zoning Envelope" className="space-y-4 animate-in fade-in">
+                <MassingSimulator
+                  parcelAreaM2={Number(feature.areaSqm) > 0 ? Number(feature.areaSqm) : 540}
+                  zoningCode={feature.zoning || 'SR1'}
+                  erfNumber={String(feature.erfNumber || '1029')}
+                />
                 <Parcel3DMassingCard
                   feature={feature}
                   is3dEnvelopeActive={is3dEnvelopeActive}

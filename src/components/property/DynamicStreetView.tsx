@@ -35,10 +35,15 @@
 import React, { useEffect, useRef } from 'react';
 import { useMapsLibrary } from '@vis.gl/react-google-maps';
 
+interface StreetViewPanoramaInstance {
+  setPosition: (pos: { lat: number; lng: number }) => void;
+  setPov: (pov: { heading: number; pitch: number }) => void;
+}
+
 export function DynamicStreetView({ location, heading, pitch }: { location: {lat: number, lng: number}, heading?: number, pitch?: number }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const streetViewLib = useMapsLibrary('streetView');
-  const [pano, setPano] = React.useState<google.maps.StreetViewPanorama | null>(null);
+  const [pano, setPano] = React.useState<StreetViewPanoramaInstance | null>(null);
 
   useEffect(() => {
     if (!streetViewLib || !containerRef.current) return;

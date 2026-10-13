@@ -17,17 +17,19 @@ implementation. It is written to be consumed by engineers, product stakeholders,
 
 1. [System Vision & Success Criteria](#1-system-vision--success-criteria)
 2. [Information Architecture & Screens](#2-information-architecture--screens)
-3. [Component Architecture](#3-component-architecture)
-4. [Backend / API Surface](#4-backend--api-surface)
-5. [Data Models & Persistence](#5-data-models--persistence)
-6. [Design System & Token Contract](#6-design-system--token-contract)
-7. [MVP Scope](#7-mvp-scope)
-8. [Improvements & Extensions Roadmap](#8-improvements--extensions-roadmap)
-9. [User Stories](#9-user-stories)
-10. [Software Engineering Concepts Applied](#10-software-engineering-concepts-applied)
-11. [Appendix: Spatial Invariants & CoCT Rates](#11-appendix-spatial-invariants--coc t-rates)
-12. [Urban Planning Intelligence Domain](#12-urban-planning-intelligence-domain)
-13. [Documentation Freshness](#13-documentation-freshness)
+   - [2.4 Primary Map Journey (5 Retreat Road / Erf 1029)](#24-primary-map-journey-5-retreat-road--erf-1029)
+   - [2.5 Competitive Intelligence & Strategic Backlog](#25-competitive-intelligence--strategic-backlog)
+3. [Component Architecture](../specifications/02-TECHNICAL-REQUIREMENTS.md#2-frontend-component-architecture)
+4. [Backend / API Surface](../API_CONTRACTS.md)
+5. [Data Models & Persistence](../DATA_MODEL.md)
+6. [Design System & Token Contract](../DESIGN_SYSTEM.md)
+7. [MVP Scope & Overview](overview.md)
+8. [Improvements & Extensions Roadmap](../ROADMAP.md)
+9. [User Workflow Inventory](workflow-inventory.md)
+10. [Engineering Principles & Governance](../AGENT_DOCUMENTATION_RULES.md)
+11. [Spatial Invariants & CoCT Rates](../engineering/domains/municipal-valuation.md)
+12. [Urban Planning Intelligence Domain](planning-scheme-heritage-learnings.md)
+13. [Documentation Source Map](../DOCUMENTATION_MAP.md)
 
 ---
 
@@ -247,9 +249,9 @@ The primary due diligence journey focuses on **5 Retreat Road, Cafda Village** (
 
 ## 2.5 Competitive Intelligence & Strategic Backlog
 
-- [Competitive Landscape & Market Drivers](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-landscape.md)
-- [Feature-by-Feature Capability Matrix](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-matrix.md)
-- [City of Cape Town & Western Cape Competitor Deep Dive](file:///home/mr/Desktop/firebase-project/docs/competitive/cape-town-competitors.md)
-- [Competitor Feature Gaps & CPS Scoring](file:///home/mr/Desktop/firebase-project/docs/competitive/competitor-feature-gaps.md)
-- [Competitive Research & Source Verification Ledger](file:///home/mr/Desktop/firebase-project/docs/competitive/competitive-research-ledger.md)
-- [Product Evolution Backlog Matrix](file:///home/mr/Desktop/firebase-project/docs/product/product-backlog-matrix.md)
+- [Competitive Landscape & Market Drivers](../competitive/competitive-landscape.md)
+- [Feature-by-Feature Capability Matrix](../competitive/competitive-matrix.md)
+- [City of Cape Town & Western Cape Competitor Deep Dive](../competitive/cape-town-competitors.md)
+- [Competitor Feature Gaps & CPS Scoring](../competitive/competitor-feature-gaps.md)
+- [Competitive Research & Source Verification Ledger](../competitive/competitive-research-ledger.md)
+- [Product Evolution Backlog Matrix](product-backlog-matrix.md)

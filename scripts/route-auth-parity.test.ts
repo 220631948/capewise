@@ -50,6 +50,12 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     { method: 'post', path: '/api/agent/stream' },
     { method: 'post', path: '/api/analytics/area-summary' },
     { method: 'post', path: '/api/analytics/bigquery' },
+    { method: 'post', path: '/api/maps/session' },
+    { method: 'get', path: '/api/admin/audit-logs' },
+    { method: 'post', path: '/api/admin/invites' },
+    { method: 'get', path: '/api/admin/invites' },
+    { method: 'delete', path: '/api/admin/invites/:code' },
+    { method: 'post', path: '/api/invite/validate' },
   ];
 
   for (const ep of privateEndpointsToGuard) {
@@ -90,3 +96,18 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
     );
   }
 });
+
+test('SEC-008: POST /api/maps/session must not use VITE_GOOGLE_MAPS_* client keys on server', () => {
+  const match = serverContent.match(/app\.post\(\s*['"]\/api\/maps\/session['"][\s\S]*?(?=app\.(?:get|post|put|delete|use)|$)/);
+  assert.ok(match, 'POST /api/maps/session route block must exist in server.ts');
+  const handlerBlock = match[0];
+  assert.ok(
+    !handlerBlock.includes('VITE_GOOGLE_MAPS_API_KEY'),
+    'POST /api/maps/session must not use process.env.VITE_GOOGLE_MAPS_API_KEY'
+  );
+  assert.ok(
+    !handlerBlock.includes('VITE_GOOGLE_MAPS_PLATFORM_KEY'),
+    'POST /api/maps/session must not use process.env.VITE_GOOGLE_MAPS_PLATFORM_KEY'
+  );
+});
+

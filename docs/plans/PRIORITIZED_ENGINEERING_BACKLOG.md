@@ -1,35 +1,40 @@
 <!--
 FILE: docs/plans/PRIORITIZED_ENGINEERING_BACKLOG.md
 PURPOSE: Ranked engineering tasks with evidence, acceptance, tests, ownership and decision blockers.
-LAST-VERIFIED: 2026-10-09
-CHANGE NOTES: Source review only; no backlog feature implemented.
+LAST-VERIFIED: 2026-10-12
+CHANGE NOTES: SEC-001 reconciled to implemented source (dea33ca) with contract-test evidence. 2026-10-12 post-implementation pass reconciled SEC-002 (PBI-019), SEC-008 (PBI-001), OBS-001 (PBI-018), and DOC-004 (ADR-001/002 body reconciliation) to implemented/verified status.
 -->
 
-# Prioritized Engineering Backlog — 2026-10-09
+# Prioritized Engineering Backlog — 2026-10-12
 
-P0 denotes critical security/data/correctness risk; P1 high-impact reliability/architecture; P2 important maintenance/product; P3 optional. Owners are roles, no estimates or people are invented. Source claims refer to the inspected dirty working tree; deployment is not verified. No backlog item was implemented.
+P0 denotes critical security/data/correctness risk; P1 high-impact reliability/architecture; P2 important maintenance/product; P3 optional. Owners are roles, no estimates or people are invented. Source claims refer to the inspected dirty working tree; deployment is not verified.
+
+**Update 2026-10-12 (post-implementation reconciliation):** `SEC-001` was implemented in commit `dea33ca` (28/28 PASS). On `2026-10-12`, `SEC-008` (`PBI-001` maps session auth, 3/3 PASS), `OBS-001` (`PBI-018` immutable audit logging, 6/6 + 4/4 PASS), `SEC-002` (`PBI-019` atomic multi-seat tenant invitations, 7/7 PASS), and `DOC-004` (`ADR-001`/`ADR-002` body reconciliation to `Adopted Decision`) were implemented and verified locally (`npm run test:quality` 40/40 PASS).
 
 ## P0 — Security, spatial, statutory and report trust
 
 ### SEC-001 — Close tenant rebinding in onboarding and member invitation
-- **Category/status:** Authorization/tenancy; PARTIAL (source gap VERIFIED).
-- **Problem/evidence:** server.ts:7108–7202 accepts body tenant/role and writes caller claims without membership proof; :7370–7418 can modify existing account membership without checking its current tenant.
-- **Affected modules:** server.ts, onboarding/invite UI, firestore.rules and auth tests.
+- **Category/status:** Authorization/tenancy; IMPLEMENTED in source (commit dea33ca, 2026-10-09); runtime verification open.
+- **Problem/evidence (historical gap):** onboarding accepted body tenant/role and wrote caller claims without membership proof; member update could rebind an existing account.
+- **Current implementation:** /api/onboard sanitizes tenantId, rejects cross-tenant rebind 409 TENANT_REBIND_FORBIDDEN (server.ts:7135) and existing-tenant takeover by non-owner/non-super 409 TENANT_ALREADY_EXISTS (:7151), and forces non-super target role to tenant_admin; /api/add-member rejects silent cross-tenant account and custom-claims rebinding 409 (:7459,:7467); /api/invite/validate rejects cross-tenant rebinding (:7308–7318). Verified by scripts/test_security_tenant_isolation.ts — 28/28 PASS (2026-10-09).
+- **Affected modules:** server.ts, scripts/test_security_tenant_isolation.ts, onboarding/invite UI, firestore.rules and auth tests.
 - **Dependencies:** Owner-approved self-registration, invitation and tenant creation contract; inspect existing memberships.
-- **Acceptance:** Role is server-derived; invitation/tenant membership verified; existing account cannot silently rebind; claims/profile changes atomic or recoverable.
-- **Tests:** Auth emulator for anonymous/new/existing A-to-B/admin-to-existing-user/inactive or replayed invite/claim failure; direct A/B Firestore denials.
+- **Acceptance (met in source):** Role is server-derived for non-super callers; invitation/tenant membership verified; existing account cannot silently rebind.
+- **Acceptance (open):** Firestore emulator A/B runtime allow/deny matrix; onboarding/invite/tenant lifecycle owner decision; member-update runtime tests.
+- **Tests:** Contract suite passes; emulator suite for anonymous/new/existing A-to-B/admin-to-existing-user/inactive or replayed invite/claim failure still required.
 - **Owner role:** Identity/security and backend owners.
 - **Decision blocker:** Product owner must choose onboarding and membership lifecycle.
 
 ### SEC-002 — Remove privileged invite fallback; redeem atomically
-- **Category/status:** Identity lifecycle; PARTIAL.
-- **Problem/evidence:** server.ts:7231–7256 auto-seeds privileged invite records; use limit check separated from batch update at :7267, :7329; functions/src/invite.ts:121–175 uses a different contract.
-- **Affected modules:** server.ts, functions/src/invite.ts, invite schema/UI/tests.
-- **Dependencies:** SEC-001 and invitation data inventory.
-- **Acceptance:** No fallback credentials; one contract; transactional expiry/use/claimant checks and recoverable claim failure.
-- **Tests:** Concurrent last-use, repeated claimant, expired/inactive, failed claim and HTTP/callable parity.
+- **Category/status:** Identity lifecycle; IMPLEMENTED in source (2026-10-12, `PBI-019` / `FEAT-ADM-002`).
+- **Problem/evidence (historical gap):** server.ts previously auto-seeded privileged invite records (`COCT-MEM-998`, `PRO-CAPE-101`); use limit check was separated from batch update; `functions/src/invite.ts` used a divergent contract.
+- **Current implementation:** Removed hardcoded fallback seeding (`server.ts:7560–7700`); unified Express (`server.ts:7560–8030`) and Firebase Callable (`functions/src/invite.ts:106–250`) on `/tenant_invites/{code}` via `src/services/tenancy/TenantInviteService.ts` using `db.runTransaction` for atomic expiry, seat quota, email lock, idempotency, and `409 CROSS_TENANT_REBIND_FORBIDDEN` checks; locked client access in `firestore.rules:204–212`; added admin CRUD (`POST/GET/DELETE /api/admin/invites`) and `TenantInviteManager.tsx`.
+- **Affected modules:** `src/services/tenancy/TenantInviteService.ts`, `server.ts`, `functions/src/invite.ts`, `firestore.rules`, `src/components/admin/TenantInviteManager.tsx`, `scripts/pbi019.tenant_invites.test.ts`.
+- **Dependencies:** SEC-001 and `FEAT-ADM-002`.
+- **Acceptance (met in source):** Zero fallback credentials; unified contract across Express and Callable; transactional redemption and admin revocation; verified by `scripts/pbi019.tenant_invites.test.ts` (7/7 PASS, 2026-10-12).
+- **Tests:** `npx tsx scripts/pbi019.tenant_invites.test.ts` (7/7 PASS) + `scripts/firestore_rules.static.test.ts` (4/4 PASS).
 - **Owner role:** Firebase identity/backend security.
-- **Decision blocker:** Confirm whether both entry points remain supported.
+- **Decision blocker:** None (resolved in `FEAT-ADM-002` / `SPEC-UPDATE-014`).
 
 ### SEC-003 — Verify Firestore tenancy using adversarial direct SDK tests
 - **Category/status:** Datastore authorization; RESEARCH_REQUIRED.
@@ -121,6 +126,17 @@ P0 denotes critical security/data/correctness risk; P1 high-impact reliability/a
 - **Owner role:** Report/evidence architecture and security.
 - **Decision blocker:** Approve/revise ADR-003 before migration design.
 
+### SEC-008 — Authenticate /api/maps/session
+- **Category/status:** API authorization; IMPLEMENTED in source (2026-10-12, `PBI-001` / `FEAT-ADM-001`).
+- **Problem/evidence (historical gap):** `server.ts` maps-session handler previously enforced only a rate limiter and Google API-key presence check without `requireAuth()`.
+- **Current implementation:** `POST /api/maps/session` now enforces `requireAuth()` (`server.ts:4156–4217`), removes `VITE_GOOGLE_MAPS_*` backend credential fallbacks, partitions the server-side session cache by `authedTenant` (`${tenantKey}:${mapType}:${language}:${region}`), and passes `Authorization: Bearer ${token}` from `src/hooks/useGoogleMapTiles.ts:74–90`.
+- **Affected modules:** `server.ts`, `src/hooks/useGoogleMapTiles.ts`, `scripts/route-auth-parity.test.ts`.
+- **Dependencies:** SEC-001 principal-resolution pattern (`requireAuth`).
+- **Acceptance (met in source):** `requireAuth()` enforced; tenant-partitioned session cache; verified by `scripts/route-auth-parity.test.ts` (3/3 PASS, 2026-10-12).
+- **Tests:** `npx tsx scripts/route-auth-parity.test.ts` (3/3 PASS).
+- **Owner role:** API/backend security.
+- **Decision blocker:** None (resolved).
+
 ## P1 — High impact follow-up
 
 ### SEC-005 — Bind stream and MCP sessions to principal
@@ -136,10 +152,31 @@ P0 denotes critical security/data/correctness risk; P1 high-impact reliability/a
 - **Category/status:** Report provenance; PARTIAL. **Problem/evidence:** EvidenceFindingService.ts:109 accepts verified=true; ReportPreflightService.ts:137–154,242–294 omits title/approval. **Affected modules:** evidence/preflight API/UI. **Dependencies:** REP-001 and reviewer policy. **Acceptance:** Server-backed approval; every material field bound; signature name matches actual assurance. **Tests:** forged reviewer and per-field tampering. **Owner:** Evidence/security. **Blocker:** Define approver authority.
 
 ### COM-001 — Decide payment provider and trusted entitlement ledger
-- **Category/status:** Commercial; PROPOSED, implementation not located in bounded search. **Problem/evidence:** No verified checkout/webhook/durable ledger; per-run budget is not purchase entitlement. **Affected modules:** future billing API/storage/webhooks/dossier. **Dependencies:** SEC-001–007, GIS-001–005, REP-001. **Acceptance:** server-authored entitlement; signed idempotent payment events; atomic usage/refund/reconciliation. **Tests:** replay, concurrency, refund, wrong tenant/out-of-budget. **Owner:** Product/payments/security. **Blocker:** Resolve COM-01 vs FEAT-COMM-001/002 provider, priority and price hypotheses; nothing selected here.
+- **Category/status:** Commercial; PARTIAL in source (provider-agnostic adapter + entitlement middleware implemented; live PSP merchant decision gated on RES-005). **Problem/evidence:** `src/services/billing/PaymentGatewayService.ts` and `src/server/entitlementGuard.ts` (`server.ts:6605–6998`) implement HMAC webhook verification and Firestore transaction credits (22/22 unit/integration tests pass), while live PayFast vs Stitch vs Peach merchant contracting awaits RES-005 / ADR-004. **Affected modules:** billing API/storage/webhooks/dossier. **Dependencies:** RES-005, ADR-004. **Acceptance:** server-authored entitlement; signed idempotent payment events; atomic usage/refund/reconciliation. **Tests:** replay, concurrency, refund, wrong tenant/out-of-budget. **Owner:** Product/payments/security. **Blocker:** Resolve RES-005 live PSP merchant selection and approve ADR-004.
 
 ### OPS-001 — Establish deployment and recovery evidence
 - **Category/status:** Operations; RESEARCH_REQUIRED. **Problem/evidence:** config does not prove live versions/IAM/backups/restore. **Affected modules:** Firebase/Azure/database/release. **Dependencies:** environment access/service owner. **Acceptance:** dated health/build/permission evidence and restore drill without secrets. **Tests:** staging smoke and backup recovery. **Owner:** Platform/release. **Blocker:** Environment access.
+
+### SEC-009 — Tenant-scope /api/context/property-dossier
+- **Category/status:** API tenancy; PLANNED (2026-10-09 verification pass).
+- **Problem/evidence:** server.ts:3539–3549 authenticates (401 + verifyIdToken) but no tenantId scoping observed on the dossier assembly — authentication without tenant isolation.
+- **Affected modules:** server.ts dossier route, dossier service.
+- **Dependencies:** SEC-001 principal resolution; dossier data inventory.
+- **Acceptance:** server-side tenantId filter on assembly; cross-tenant 403; A/B isolation test.
+- **Tests:** anonymous, A-authenticated-B-target, super-admin override.
+- **Owner role:** Backend/tenancy.
+- **Decision blocker:** Confirm dossier visibility contract (public vs tenant-scoped).
+
+### OBS-001 — Structured audit logging for security-sensitive routes
+- **Category/status:** Observability/compliance; IMPLEMENTED in source (2026-10-12, `PBI-018` / `FEAT-ENT-001` / `ENAB-014`).
+- **Problem/evidence (historical gap):** audit logging was previously absent in `server.ts`.
+- **Current implementation:** `src/services/audit/AuditLogService.ts` writes immutable append-only audit logs to `/tenants/{tenantId}/auditLogs/{logId}` and `/__platform__/superadmin/auditLogs/{logId}` with salted SHA-256 IP hashing (`hashIpAddress`) and recursive secret redaction (`redactAuditMetadata`); client writes blocked in `firestore.rules:189–285`; `GET /api/admin/audit-logs` (`server.ts:8035–8135`) wired to `src/components/admin/RBACDiagnosticView.tsx:50–130` with mock `superadmin123` fallback removed.
+- **Affected modules:** `src/services/audit/AuditLogService.ts`, `server.ts`, `firestore.rules`, `src/components/admin/RBACDiagnosticView.tsx`, `scripts/pbi018.audit_logging.test.ts`.
+- **Dependencies:** SEC-001/SEC-008 principal resolution.
+- **Acceptance (met in source):** Structured events (`actorUid`, `tenantId`, `action`, `outcome`, `ipHash`, redacted `metadata`); zero secrets/raw IPs in logs; verified by `scripts/pbi018.audit_logging.test.ts` (6/6 PASS) and `scripts/firestore_rules.static.test.ts` (4/4 PASS).
+- **Tests:** `npx tsx scripts/pbi018.audit_logging.test.ts` (6/6 PASS) + `npx tsx scripts/firestore_rules.static.test.ts` (4/4 PASS).
+- **Owner role:** Backend/observability.
+- **Decision blocker:** None (resolved).
 
 ## P2/P3 — Documentation and governance
 
@@ -153,7 +190,7 @@ P0 denotes critical security/data/correctness risk; P1 high-impact reliability/a
 - **Category/status:** Documentation architecture; PROPOSED/P3. **Evidence:** flat docs coexist with product/features/planning. **Affected modules:** docs navigation/specs. **Dependencies:** DOC-001. **Acceptance:** one authority per topic, preserved history, all links updated. **Tests:** repository link/anchor scan. **Owner:** Product/docs. **Blocker:** Owner choice on coexistence.
 
 ### DOC-004 — Review proposed ADR-001 through ADR-004
-- **Category/status:** Architecture governance; PARTIAL/P2. **Evidence:** Formally reviewed and approved ADR-001 (Identity & Tenancy) and ADR-002 (Spatial Coordinates) on 2026-10-09; ADR-003 (Report Artifacts) and ADR-004 (Commercial Ledger) remain Proposed pending backend implementation. **Affected modules:** docs/decisions/. **Dependencies:** Backend implementation of dossier hash and commercial ledger. **Acceptance:** Explicit owner decision with rationale, compatibility, tests and path-based supersession. **Tests:** Lifecycle/link review. **Owner:** Product and domain architects. **Blocker:** None for ADR-001/002; awaiting implementation slices for ADR-003/004.
+- **Category/status:** Architecture governance; PARTIAL/P2 (ADR-001 and ADR-002 COMPLETED/RECONCILED on 2026-10-12; ADR-003 and ADR-004 remain Proposed). **Evidence:** Formally reviewed, approved, and reconciled file bodies of `docs/decisions/ADR-001-identity-and-tenancy.md` and `docs/decisions/ADR-002-spatial-coordinate-contract.md` (`Adopted Decision`, decision maker, effective commit, migration & verification evidence recorded on 2026-10-12); `ADR-003` (Report Artifacts) and `ADR-004` (Commercial Ledger) remain `Proposed` pending production KMS/PSP decisions. **Affected modules:** `docs/decisions/`. **Dependencies:** Production KMS/HSM decision for ADR-003; RES-005 payment provider decision for ADR-004. **Acceptance:** Explicit owner decision with rationale, compatibility, tests and path-based supersession. **Tests:** Lifecycle/link review. **Owner:** Product and domain architects. **Blocker:** None for ADR-001/002 (resolved); awaiting production KMS/PSP decisions for ADR-003/004.
 
 ### DOC-005 — Refresh line citations after implementation changes
 - **Category/status:** Documentation correctness; PLANNED/P2. **Evidence:** canonical valuation citation drift. **Affected modules:** AGENTS.md §5 and valuation domain doc. **Dependencies:** fresh source search. **Acceptance:** current file:line citations resolve and stale locations marked historical. **Tests:** source reference audit. **Owner:** Domain docs maintainer. **Blocker:** Update on authorized code change.

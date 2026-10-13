@@ -301,6 +301,17 @@ so the pass is self-attesting.
 - [ ] **Step 3 — BLOCKED.** No `QA_AUTH_*` pair exists in the gitignored environment (checked: `.env` defines
   no `QA_`-prefixed name). Running `--login` today exits 3 by design. **Unblocking is an operator action:**
   provision a read-only fixture account and export the two variables. Nothing in this audit may invent it.
+  **Operator-run unblock procedure (2026-10-09, `QDR-018`).** The credential must be supplied by the operator and
+  must never be pasted into a chat, an issue, a commit or this document — the harness is deliberately
+  credential-blind and prints only paths and the landed pathname.
+  1. Add to the **gitignored** `.env` (or export in the shell): `QA_AUTH_EMAIL=<fixture address>`,
+     `QA_AUTH_PASSWORD=<fixture secret>`. A dedicated QA fixture account is required; do not reuse a real user.
+  2. Run locally: `node scripts/qa/auth-session.mjs --login` → writes `.qa/profile/` (IndexedDB holds the refresh
+     token, which is why `storageState` is insufficient). Verify later with `--verify`, which needs no credential.
+  3. Then run the authenticated matrix rows. `.qa/` is gitignored for exactly this reason — never stage it, and
+     never copy the profile into `docs/performance/artifacts/`.
+  4. **Do not** let the harness sign up instead: creating a fixture account writes a real Firestore profile, which
+     is why `--login` exits 3 rather than improvising credentials.
 - [ ] **Step 4** *(gated on Step 3)* `node scripts/qa/perf-matrix.mjs --tag baseline-auth --ids
   PAGE-010,PAGE-011,PAGE-015 --repeats 3 --profile .qa/profile` → first real baselines for those rows.
 - [x] **Step 5** Secret hygiene: `.qa/` ignored (`git check-ignore -v .qa/auth.json .qa/profile` → both match
@@ -1580,7 +1591,8 @@ own DoD against the file rather than from memory is what turned up the fact.
 
 ### OPT-055 · Name and fix the landing page's image-decode exception (PERF-025)
 
-**Priority** P2, with a defined path to P1 · **Complexity** S · **Status** Not started · **Owns** PERF-025
+**Priority** P2, with a defined path to P1 · **Complexity** S · **Status** **MEASURED 2026-10-09 — Step 2 complete,
+fix decision deliberately NOT taken** · **Owns** PERF-025
 
 **Problem.** The deployed landing page throws `InvalidStateError: The source image could not be decoded.` at desktop
 viewport. It is the error behind `08` §3's long-standing "lowest best practices — PAGE-001 desktop — 96 (console
@@ -1609,24 +1621,73 @@ demotiles converts JSON-decode failures into HTML-404-decode failures and still 
 **Step 1's Branch A is therefore insufficient as written** — the defect is not only a malformed key, it is a data
 coverage gap for the region the product depicts.
 
-- [ ] **Step 1 — DONE, Branch A recorded** (see `06` PERF-025, 2026-10-08).
-- [ ] **Step 2 — choose the data source by measured cost, not by availability.** A keyless global DEM was verified
-  working over Cape Town: `https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png` with
-  `encoding: 'terrarium'`, 200 `image/png` at every zoom probed (z8 91873 B/1.57 s · z9 72872 B/1.62 s · z10
-  71636 B/1.41 s · z11 32031 B/1.15 s · z12 31741 B/1.20 s · z13 39298 B/1.19 s · z14 81059 B/1.39 s · z15
-  68631 B/1.46 s). It is **not automatically the right answer**: the campaign separately measured **237–347 DEM
-  requests** at the shipped hero camera (`ab32-arms.json`, `ab33-demgate.json`), so an uncapped terrarium source could
-  ship hundreds of 32–92 KB raster tiles on a marketing page — a payload regression materially worse than today's
-  broken-but-empty state. Build all four variants in an isolated worktree and measure terrain request count, terrain
-  bytes, decode-error count and whether hillshade is visibly rendered, at BOTH the initial and the settled camera:
-  **V0** current (control) · **V1** terrarium with a low `maxzoom` so MapLibre overzooms a handful of coarse tiles ·
-  **V2** terrarium near the data ceiling · **V3** no DEM source, no `hillshade` layer, no `setTerrain()`.
-  V3 is a legitimate engineering answer and a prohibited shortcut at the same time: it **removes a shipped visual
-  feature**, so it may only be chosen with the visual loss stated plainly, never presented as free.
-- [ ] **Step 3 — fix at the source** once V1/V2/V3 is decided. Never wrap the decode in a `try/catch` to silence the
-  console.
-- [ ] **Step 4 — re-measure both viewports** (`/` mobile and desktop, `--repeats 3`), because PERF-021 and the
-  residual CLS note make this the most layout-sensitive file pair in the audit.
+- [x] **Step 1 — DONE, Branch A recorded** (see `06` PERF-025, 2026-10-08).
+- [x] **Step 2 — DONE 2026-10-09 (measured). Decision NOT taken — see Result below.** All four variants were built
+  in isolated trees and run at both viewports, warm and cold, 3 runs each. Instrument:
+  `.qa/opt055/variant-probe.mjs`, evidence tracked at `docs/performance/artifacts/probe/opt055/`.
+- [ ] **Step 3 — NOT DONE, deliberately.** "Fix at the source" requires choosing V1 or V3, and Step 2's own data
+  says the choice cannot be made on the evidence produced: V1's benefit is a visual claim that the screenshots
+  cannot support (they fail against a same-build control), and V3 deletes a shipped feature. Fixing the malformed
+  `tiles:` key by retargeting demotiles was already falsified in Step 1's revision (region-limited pyramid).
+- [ ] **Step 4 — NOT DONE:** no application code changed, so there is nothing to re-measure.
+
+#### OPT-055 Result (2026-10-09)
+
+| Step | Outcome | Evidence |
+|---|---|---|
+| 1 — name the defect | **DONE** — Branch A: `demotiles-terrain` declares `tiles: […/tiles.json]`, a manifest where a `{z}/{x}/{y}` template is required | `06` PERF-025; `artifacts/hero-map/ab33-demgate.json` (19 decode errors vs 0, zero app code) |
+| 2 — variant matrix (cost) | **DONE** — V0 60 DEM req / **0.8 KB**; V1 15 req / **1,199.8 KB** (page 1,099 → **2,286 KB**); V2 85 req / 1,569.7 KB and **LCP 2,608 ms**; V3 0 req / 1,058 KB | `artifacts/probe/opt055/matrix.json` |
+| 2 — variant matrix (errors) | **DONE, negative** — **0 decode errors in every cell**, warm and cold, both viewports. The exception does not reproduce on this host | `matrix.json` `decodeErrors_*`; `v0-nocache.json` |
+| 2 — visual question | **FAILED ITS OWN CHECK** — V0 vs V1 map-region means 27.33 vs 27.94 against a same-build control spread of 27.33 vs 27.55; `compare` AE V0↔V1 2.98 % vs **V0↔V0b 2.91 %** | `shot-v0.png`, `shot-v0b.png`, `shot-v1.png`, `shot-v3.png` |
+| 3 / 4 — fix + re-measure | **NOT DONE** — no shippable evidence; see "Not done, and why" | — |
+
+**What this task found that was not in the plan.**
+
+1. **PERF-025 is deployed-only.** The plan assumed a local reproduction would be available to fix against. It is not:
+   locally every `demotiles.maplibre.org` response is HTTP 200 (`demHosts[].status {"200": 59}`), while the
+   deployed-origin probes got 404 + a 9379-byte HTML body for the same tiles. The mechanism of that divergence is
+   **not established**, and no claim is made about it — but the consequence is binding: a green local run can never
+   close this finding.
+2. **`positiveControlAllPassed` does not mean what it looks like here.** It is the CLS observer's control (force a
+   shift, require the observer to see it). It is not evidence that the error channels work. The error-channel
+   evidence is `errorCollectorAttached: true` — which is **false on every mobile run**, so the mobile zeros are
+   uninstrumented and were excluded from the claim.
+3. **The local Lighthouse best-practices 96 is a different bug.** Local mobile returned bp 0.96 with `consoleErrors`
+   = a 404 and "No CSP found in enforcement mode" — not `InvalidStateError`. Two 96s, two causes; merging them would
+   have produced a false closure. Local **desktop** Lighthouse is `NOT MEASURED`: both attempts produced a null LHR.
+4. **A visual claim needs a same-variant control before it needs a diff.** Four screenshots of four builds are
+   worthless without a fifth screenshot of one of them twice. With it, the V0/V1 difference disappears.
+
+**Not done, and why.** No hero data source was changed. The measurement that Step 2 produced is a cost table, not a
+benefit: V1 removes 45 same-URL requests and adds **1,187 KB** of page transfer on the most-visited indexable
+document, against a `07` transfer ceiling this page already fails. Paying that requires a demonstrated visual gain,
+and the delivered screenshots cannot demonstrate one (they cannot even separate two runs of the same build). V3 is
+cheaper and is the option the campaign prohibits by default because it deletes a shipped feature. Choosing either on
+this evidence would be a guess with a payload attached.
+
+**Gate tails actually run for this task.** No application code was modified, so the repo gates were not re-run for
+OPT-055 itself; the tree-wide tails (tsc / eslint / `test:quality` / gitleaks) are recorded under OPT-056 and
+OPT-060 in this file and were run again at close-out.
+
+**Step 2 brief as written on 2026-10-08 (kept for provenance — the measurements that replaced it are above).** A
+keyless global DEM was verified working over Cape Town:
+`https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png` with `encoding: 'terrarium'`, 200
+`image/png` at every zoom probed (z8 91873 B/1.57 s · z9 72872 B/1.62 s · z10 71636 B/1.41 s · z11 32031 B/1.15 s ·
+z12 31741 B/1.20 s · z13 39298 B/1.19 s · z14 81059 B/1.39 s · z15 68631 B/1.46 s). It was **not automatically the
+right answer**: the campaign separately measured **237–347 DEM requests** at the shipped hero camera
+(`ab32-arms.json`, `ab33-demgate.json`), so an uncapped terrarium source could ship hundreds of 32–92 KB raster tiles
+on a marketing page. The four variants to build in an isolated worktree, measuring terrain request count, terrain
+bytes, decode-error count and whether hillshade is visibly rendered, at BOTH the initial and the settled camera:
+**V0** current (control) · **V1** terrarium with a low `maxzoom` so MapLibre overzooms a handful of coarse tiles ·
+**V2** terrarium near the data ceiling · **V3** no DEM source, no `hillshade` layer, no `setTerrain()`.
+V3 is a legitimate engineering answer and a prohibited shortcut at the same time: it **removes a shipped visual
+feature**, so it may only be chosen with the visual loss stated plainly, never presented as free.
+
+**One thing the brief asked for and the run did not deliver:** it says to measure "at BOTH the initial and the
+settled camera". Every arm reported `camera: "14@55"` (settled) and the initial-camera column is absent, so the
+initial-camera half of Step 2 is **NOT MEASURED**. At z14 the DEM fan-out is exactly what the brief feared, which is
+why the settled-camera numbers are the conservative ones and the initial-camera gap is not load-bearing for the
+decision taken.
 
 **Regression risks.** Any change to the hero's media path risks LCP (the hero block), CLS (PERF-021's history on this
 exact route) and SEO (the landing page is the primary indexable document). Mobile must be measured too — the error is
@@ -1714,9 +1775,169 @@ comparable-condition rule but not a field measurement.
 **Gates run for this change** (tails pasted from the actual runs, 2026-10-09):
 `npx tsc --noEmit` → exit 0, no output. `npx eslint src/pages/SourceDetailPage.tsx
 src/contexts/ConnectionHealthContext.tsx --quiet` → exit 0. `npm run test:quality` →
-`SUMMARY passed=40 failed=0`, exit 0. `npm run security:scan` → see the run tail recorded with this task's close-out.
+`SUMMARY passed=40 failed=0`, exit 0. `npm run security:scan` → `INF 742 commits scanned. … no leaks found`, exit 0.
 **Nothing is committed** — `src/pages/SourceDetailPage.tsx` remains a working-tree change awaiting the user's
 instruction.
+
+---
+
+### OPT-060 · Stop the offline badge from animating the text container's opacity (A11Y-022)
+
+**Priority** P2 · **Complexity** XS · **Status** **VALIDATED 2026-10-09** (all five DoD items met with measured
+numbers — Result below) · **Owns** A11Y-022
+
+**Problem.** The connection-health badge in the authenticated app chrome renders its *offline* state with
+`animate-pulse` on the `<button>` itself. WCAG 1.4.3 requires 4.5:1 for 14 px text at all times; because pulse fades
+the whole container, the label and its own background fade together toward the header's composite and the ratio
+collapses mid-cycle — while a user is being told a geo provider is down.
+
+**Evidence.** `03` §14 and `docs/performance/artifacts/diagnostics/a11y-badge-contrast.json`: six axe 4.13 reads of one
+live node inside one page load — **pass 4.54 @ opacity 0.5243, violation 2.67 @ 0.5190, violation 2.64 @ 0.7221,
+violation 3.83 @ 0.8688, pass 4.79 @ 0.9636, pass 5.27 @ 0.9997**, and **pass 5.49 with the animation paused**.
+`src/layouts/AppLayout.tsx:301` (`bg-rose-50 text-rose-700 border-rose-200 animate-pulse …`), icon at `:310`
+(`WifiOff … animate-bounce`), composited over `HEADER.flex-shrink-0 = oklab(… / 0.9)` at 1350×900 on `/app/map`.
+
+**Root cause.** The animation, not the colour pair. `rose-50 / rose-700` measures **5.49:1** at rest, already above the
+AA line, so darkening the tokens would be fixing a number that is not broken. `animate-pulse` is
+`opacity 1 → 0.5 → 1` (measured minimum 0.5243), and axe composites element opacity into both foreground and
+background, which is how a compliant pair becomes 2.6:1.
+
+**Proposed change.** Remove `animate-pulse` from the `<button>` class list on the offline branch and keep the
+attention affordance on a **transform** animation instead — the `animate-bounce` already on the `WifiOff` icon, which
+moves without touching opacity. One class deleted, no new CSS, no token change.
+
+**Exact files / modules.** `src/layouts/AppLayout.tsx` (offline branch of the connectivity badge). Header comment
+CHANGE NOTES must record why the pulse was removed, per §8.
+
+**Dependencies.** None. Independent of OPT-004 and of the map work.
+
+**Expected impact.** Accessibility: the node passes 1.4.3 at every phase of the animation instead of ~50 % of one
+cycle. Nothing else moves — no bytes, no requests, no metrics.
+
+**Regression risks.** (a) **Losing the salience cue** — a status badge that a provider is down should still attract
+attention, so the change must keep a motion affordance rather than silently delete one; that is why the bounce stays
+and is checked in the browser after the edit. (b) **Shared chrome** — this button renders on every `/app/*` route, so
+the retest is a full-document `a11y-assert` on `/app/map`, not a scoped one, to prove no other rule (notably
+`target-size`, which OPT-054 broke once already) regresses. (c) The `transition-all` on the same class list also
+animates properties during hover; it must not be mistaken for the cause — it was present in the passing paused read.
+
+**Validation procedure.** Same-tree build pair (`before` = current tree, `after` = one class removed), `vite preview`
+on two ports, `/app/map` at 1350×900 where the badge renders offline because Firestore is unreachable locally.
+Sample axe `color-contrast` **with the animation running** at ≥ 6 phase points per build and record the opacity plus
+the computed ratio for each; then run the full `scripts/qa/a11y-assert.mjs` on both builds. The gate must not pause
+the animation when judging the *after* build — passing because the sampler froze it proves nothing.
+
+**Tests required.** No unit test exists for this; the browser probe is the test. `tsc`, `eslint`, `test:quality`,
+`security:scan` after the edit.
+
+**Rollback strategy.** Re-add `animate-pulse` to the same class list. One line, no state or data implications.
+
+**DoD.** (a) ≥ 6 axe reads of the live badge on the `after` build, all `pass`, animation running, minimum sampled
+opacity ≈ 1; (b) the `before` build still reproduces a violation in the same session (the counterfactual — without it,
+(a) is just a quiet sample); (c) full-document `a11y-assert` on `/app/map` shows no new rule/node versus `before`,
+with `target-size` explicitly checked; (d) the badge is still visibly animated in the browser (the affordance
+survived); (e) A11Y-022 status → FIXED in `03` with the measured before/after table.
+
+**Result — VALIDATED 2026-10-09, one class deleted, all five DoD items met.**
+
+Same-tree production-build pair (`vite build --outDir .qa/a11y022/{before,after}` → `vite preview` on :4231 / :4232),
+`/app/map` at 1350×900, badge forced into its offline branch with a real `navigator.onLine === false`, twelve axe
+`color-contrast` reads of the live label at ~170 ms intervals **with the animation running**:
+
+| DoD | Met? | Measured |
+|---|---|---|
+| (a) after: all reads pass, animation running | **yes** | **12/12 pass, 5.49:1 at every read, opacity pinned at 1.0**, `animationName: none` on the button |
+| (b) before: counterfactual still violates | **yes** | **7 violations / 5 passes**, ratios `5.33, 5.27, 4.12, 2.77, 2.56, 3.05, 4.31, 5.26, 5.49, 5.04, 3.77, 2.77`, opacity 0.51–0.999, `animationName: pulse` |
+| (c) full-document gate, no new rule/node | **yes** | `a11y-assert --forbid all --settle 9000`: BEFORE desktop **1 rule / 1 node** (`color-contrast`) → FAIL; AFTER **0 rules / 0 nodes** on both viewports → PASS. **`target-size` did not appear in either run**, so OPT-054's earlier regression class is not reintroduced |
+| (d) affordance survived | **yes** | the `WifiOff` icon still reports `animationName: bounce`; only the opacity animation was removed |
+| (e) `03` updated | **yes** | A11Y-022 row → FIXED; §14 carries the sweep table, both self-corrections and the honest bounds |
+
+**Two corrections this task made to its own filing, recorded rather than smoothed over.** (1) A11Y-022 was written as
+failing on "every `/app/*` route"; at 412 px the visible label is `hidden sm:inline` + an `sr-only` "Offline", so axe
+had **0 nodes to score on mobile** both before and after — the measurable WCAG failure was **desktop-only at this
+fixture**. (2) A clean local load no longer renders the offline badge at all (all four probed services answer from this
+host), so the 09:40 reads could not be reproduced without the real offline signal; the counterfactual was rebuilt
+explicitly rather than carried over from the earlier file.
+
+**Not done / not claimed.** No performance metric was expected to move and none was measured — this is a correctness
+change, and inventing a Lighthouse row for it would be noise. The other `animate-pulse` text pairs in the same chrome
+(`AppLayout.tsx:214,283,295,304,330`, listed by A11Y-014) remain **unprobed**; this change does not claim to fix that
+class. Local builds only, deployed origin not probed (the live build contains no such element).
+
+**Gates run** (tails from the actual runs, after the edit): `npx tsc --noEmit` → exit 0;
+`npx eslint src/layouts/AppLayout.tsx --quiet` → exit 0; `npm run test:quality` →
+`SUMMARY passed=40 failed=0`; `npm run security:scan` → `no leaks found`; `git diff --check` → no output.
+Working tree only — **not committed**.
+
+---
+
+### OPT-061 · **CLOSED REJECTED** — the "late `/` layout shift" it was created to attribute was the probe's own positive control (PERF-031)
+
+**Priority** ~~P2~~ → **no defect** · **Complexity** — · **Status** **CLOSED REJECTED 2026-10-09, same day it was
+opened** · **Owned** PERF-031, now retracted · **Found by** OPT-055's artifacts, 2026-10-09 — not by looking for it.
+
+> **Retraction (2026-10-09, ~11:55 SAST).** This task was opened to attribute a 0.22222 desktop / 0.32787 mobile
+> layout shift on `/`. It is **not a page event**. `.qa/opt055/variant-probe.mjs` line ~228 injects its own CLS
+> positive control — `document.body.prepend(<div style="height:300px">)` — and samples `cls.value` immediately
+> *before* the injection, which is why the value excludes it and the `cls.parts` array contains it. The magnitudes
+> are viewport arithmetic: 300/900 × 600/900 = **0.22222** (desktop 1350×900) and 300/915 = **0.32787** (mobile
+> 412×915). An independent instrument with no injected content (`.qa/cls-attrib.mjs`, 65-second settle, current-tree
+> build) reports **desktop 0.0080 / mobile 0.0104** with a single early event each and **nothing at 31–57 s**,
+> corroborating the published 0.0077 / 0.0104. **No application change is warranted and none was made.** The full
+> record, including what the mistake teaches about instrument design, is in `06` §PERF-031.
+>
+> **The one instrument-hygiene action that does belong to this task, and is not scheduled,** because it is a change to
+> diagnostic code the campaign owns rather than to the application: any probe that mutates the DOM to prove its own
+> observers must tag the resulting entries (or write the control's value to a separate field) so a later reader
+> cannot mistake it for an observation. `.qa/opt055/variant-probe.mjs`, `.qa/ab40-cls-cause.mjs` and
+> `.qa/ab41-cls-mechanism.mjs` all use the same `document.body.prepend` pattern.
+>
+> **Cross-check performed while retracting:** `.qa/opt056/cls-ab.mjs` — the instrument behind PERF-026's
+> 0.19352 session CLS — contains no `createElement`/`prepend`. That finding is unaffected.
+
+The plan text below is the task **as written before the retraction**, kept so the reasoning that produced the false
+positive remains auditable. Its Problem, Evidence, Root cause, Steps, DoD and Prohibited sections do not describe a
+real defect.
+
+**Priority** P2, with a defined escalation to P1 · **Complexity** S (attribution) then XS–S · **Status** Not started ·
+**Owns** PERF-031 · **Found by** OPT-055's artifacts, 2026-10-09 — not by looking for it.
+
+**Problem.** `/` records a layout shift of **0.22222 (desktop)** and **0.32787 (mobile)** that is excluded from every
+CLS number this audit has published for the route, because it fires 31–57 s after navigation while the reads happen at
+14 s and 30 s. Summed over the session, `/` is **0.2301 desktop / 0.3383 mobile** — over the 0.10 CWV line on the
+site's most-visited indexable page — where the published figure is 0.0077.
+
+**Evidence.** `docs/performance/artifacts/probe/opt055/{v0,v1,v2,v3,v0-nocache,opt059-prefix}.json`, field
+`runs[].cls.parts`. Present in **34 of 34 runs**, both viewports, all four hero variants and the pre-OPT-059-Step-2
+build, warm and cold. The magnitude is byte-identical across builds (0.22222 / 0.32787), which makes it a
+deterministic geometry change rather than a data-dependent one.
+
+**Root cause.** **UNKNOWN, deliberately.** The artifacts attribute it to a `div` with nothing further. PERF-026 is
+the house example of a near-boundary CLS with no attribution and what that costs; PERF-022 is the house example of a
+plausible cause that died on measurement. The timing candidates (auto-advancing carousel, scroll-reveal height
+change, hero camera finishing, a lazily-mounted section) are named in `06` as *tempting and unsupported*.
+
+- [ ] **Step 1 — attribute.** Run the existing `.qa/cls-attrib.mjs` / `.qa/cls-cause.mjs` pair (the tooling that
+  closed PERF-021 and OPT-056) against `/` at desktop **and** mobile with a read window of at least 60 s, and record
+  the shifting node, its displacement in px, and whether it is above the fold. Write the node + reason into `06`
+  PERF-031, replacing "UNKNOWN".
+- [ ] **Step 2 — decide severity from Step 1, not from preference.** Above the fold → P1 (mis-targeted-click risk
+  for a reader still looking at the hero); below the fold and only visible while scrolling → P3.
+- [ ] **Step 3 — only then** reserve layout for the identified node, smallest change, and re-measure 3 runs at a
+  60 s window on both viewports.
+
+**Regression risks.** `/` is the route with this audit's only published CLS **regression** history (CLS-REG-001) and
+its fix (PERF-021) is the reason the current 0.0077 is good; a reservation that clips a section is the same failure
+mode OPT-056 explicitly rejected. SEO: `/` is the primary indexable document — the rendered text must still be
+present in a real browser after any change. A11y: re-run the full-document axe gate, because a late-shifting element
+is also a late-shifting focus target.
+
+**DoD.** (a) PERF-031's "root cause" line replaced with a node + reason; (b) session-window CLS for `/` measured at
+≥ 60 s on both viewports, before and after; (c) severity re-declared from evidence; (d) if a fix ships: session CLS
+≤ 0.10 on both viewports and the landing text unchanged in a browser.
+
+**Prohibited:** capping the window to make the number match; deleting the late content because it shifts; a
+`min-height` chosen from a screenshot rather than from the measured node.
 
 ---
 
@@ -2145,6 +2366,49 @@ unguarded `setTimeout`, to make the side effects run. That is a brittle hack aim
 reason the sources never complete.
 
 
+
+### OPT-062 · Prerender the public routes at build time (owns SEO-005, unblocks SEO-003 in full)
+
+**Finding** `04` §SEO-005 · **Priority** P1 · **Complexity** M · **Status** **Planned — NOT authorized for
+implementation.** Strategy chosen by the operator 2026-10-09 and recorded as
+[`QDR-015`](../engineering/DECISION-RECORDS.md#qdr-015--seo-005-rendering-strategy); this task exists so the
+decision has an owner, which is the defect that kept SEO-005 invisible for a day (a mis-cited pointer made a P1
+look handled).
+
+**Problem.** Every route is client-rendered (`index.html:116`; no SSR, no prerender), so a crawler that does not
+execute JavaScript receives one homepage `<title>` and no body content on all 10 sitemap URLs. SEO-003 could only
+be superseded *in part* for the same reason: its per-route title mechanism runs in a `useEffect` and therefore
+never reaches the served HTML.
+
+**Approach (chosen).** Render each **public** route to static HTML during `npm run build`, so the served document
+already contains the route's title, meta description and above-the-fold text. `/app/*` stays client-rendered —
+it is auth-gated and §12/§19.7 forbid optimising private surfaces for indexing without a product decision.
+
+**Routes in scope** — exactly the sitemap's public set: `/`, `/sources`, `/sources/cct_open_data_portal`,
+`/sources/google_maps_platform`, `/sources/google_street_view`, `/sources/google_solar_api`, `/sign-in`,
+`/sign-up`, `/register-tenant`. `/app/map` is in the sitemap but is an application surface; whether it belongs
+there is a separate open question in `04` §SEO-013 and is **not** resolved by this task.
+
+**Files.** `vite.config.ts` (build step), possibly a new `scripts/qa/prerender-routes.mjs`; `index.html`
+untouched; no router change; **no new dependency without stating its bundle and build-time cost first (§9 §L)**.
+
+**Acceptance criteria.**
+1. `npm run build` emits one static HTML per in-scope route, and `curl` against `vite preview` of that `dist/`
+   returns the route's own `<title>` and non-empty body text **with JavaScript disabled**.
+2. The existing `useEffect` title mechanism still wins on hydration — prerendered and hydrated titles agree, so
+   there is no flash of a wrong title and no divergence between what a crawler and a user see.
+3. Zero layout shift introduced: re-run the CLS gate on `/` and `/sources` (PERF-021/OPT-056 baselines) and show
+   the numbers, because prerendered HTML that hydrates into a different tree is a CLS generator.
+4. `tsc`, `eslint --quiet`, `test:quality`, `docs:links` and `security:gate` all pass with output tails.
+5. Rollback is a config revert with no data or schema effect, and the SPA fallback in `firebase.json` still serves
+   unknown routes.
+
+**Explicitly out of scope.** Adopting Next.js/Angular or Firebase App Hosting (root §12 — no Blaze upgrade;
+§19.5 — do not introduce Next.js from historical prose); serving different HTML to Googlebot than to users
+(cloaking); any change to `capewise.co.za` DNS, certificates or Firebase Hosting domain attachment — that is
+infrastructure owned by the operator, recorded in `QDR-016`, and no sitemap edit follows from it.
+
+**Do not start this task without explicit authorization.** It changes the production build path.
 
 No library replacement, no dependency addition, no memoization sweep, no blanket lazy-loading, no
 preload-everything, no CDN/infrastructure work, no backend schema change, no destructive upgrade, no
