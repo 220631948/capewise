@@ -7,6 +7,7 @@ LAST-VERIFIED: 2026-10-08 against src/App.tsx, src/main.tsx, src/layouts/{AppLay
   src/components/map/rail/LeftDiscoveryRail.tsx, src/contexts/{AuthContext,useProfile,ConnectionHealthContext,
   ImpersonationContext}.tsx, src/hooks/*, src/pages/**, firestore.rules, server.ts, firebase.json.
 CHANGE NOTES:
+  - 2026-10-13 (PBI-014 only, QDR-025): appended a scoped FLOW-008 amendment; original census preserved. Policies QDR-020..024 are approved, architecture ADR-005 remains Proposed, runtime proof NOT RUN.
   - 2026-10-08 (Task #6 factual re-derivation only — no flow, requirement or design decision changed):
     `MapPage.tsx` line count corrected 7,183 → **7,210** in §5 (route table) and §6 (Mermaid node);
     FACT `wc -l src/pages/app/MapPage.tsx`, identical at HEAD.
@@ -1358,3 +1359,14 @@ Phase numbers are the implementation phases defined in
   (`TenantSwitcher.tsx:140-207` → `/api/onboard`), then its follow-up `updateProfile` write is
   denied by the rules `tenantId` pin (`firestore.rules:222`) — so claims and profile diverge after
   a switch. See FLOW-013.
+
+## PBI-014 amendment — FLOW-008 (2026-10-13)
+
+This amendment is authorized by [QDR-025](../engineering/DECISION-RECORDS.md#qdr-025--pbi-014-scoped-documentation-authorization). It supplements the preserved historical FLOW-008 census; it does not claim that the following workflow is implemented. Current requirements belong to [FEAT-COLL-001](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md), with the [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) and [Proposed ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md).
+
+- **Approved actor behavior:** same-tenant readers see deals/activity; owners make ordinary adjacent moves through the active ten-stage model; any active deal may be marked lost; under-contract deals may close. Closed/lost reject ordinary moves. Tenant admins may reopen their tenant's terminal deals to negotiation with a trimmed reason of at least 10 characters; platform actions are explicit and audited. Assignment alone conveys no stage authority.
+- **Approved checklist behavior:** entry into due diligence or later, including reopen, requires exactly one verified analyst attestation for each stable zoning/rates/title code plus applicable additional required items. Missing, duplicate, pending or waived mandatory requirements block. Earlier-stage targets and marking lost bypass this checklist gate, while authorization still applies.
+- **Proposed interaction:** drag, keyboard selector, dossier, creation and bulk actions use the same server command contract. A denial restores the newest persisted record, surfaces a safe recovery message and produces no success toast or authenticated local/demo success. Mixed bulk outcomes are reported per deal. Retry retains its command ID; version conflict refreshes persisted state before a new user intent.
+- **Proposed team activity:** immutable stage/value/assignee events share the state commit. Bounded tenant listeners and an activity feed reconcile monotonically across sessions; pagination, offline/retry, focus restoration, announcements and all ten UI states require browser proof.
+
+Creation/archive behavior, value/assignee/metadata permissions, checklist lifecycle, membership consistency, legacy compatibility and capacity limits remain ADR-005 acceptance gates. IMP-012 and commercial/research prerequisites are retained in [09 Dependency Map](../planning/09-DEPENDENCY-MAP.md). Trace: PRD-FR-012 → FLOW-008 → DB-ENT-016 → IMP-016 / PBI-014. No code, client-rule denial or two-session latency test was executed for this amendment.
