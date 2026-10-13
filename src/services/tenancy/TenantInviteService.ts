@@ -411,6 +411,13 @@ export class TenantInviteService {
     return record;
   }
 
+  async getInvite(code: string): Promise<TenantInviteRecord | null> {
+    if (!code || typeof code !== 'string' || code.trim() === '') {
+      return null;
+    }
+    return this.store.getInvite(code.trim());
+  }
+
   async redeemInvite(
     code: string,
     user: { uid: string; email?: string; existingTenantId?: string }

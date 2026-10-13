@@ -5621,8 +5621,25 @@ Your answers MUST adhere to the following rules:
   app.post('/api/analytics/area-summary', requireAuth(), async (req, res) => {
     try {
       const { bbox } = req.body;
-      if (!bbox || bbox.length !== 4) {
-        return res.status(400).json({ error: "Invalid bounding box" });
+      if (!Array.isArray(bbox) || bbox.length !== 4) {
+        return res.status(400).json({ error: "Invalid bounding box: Must be an array of 4 coordinates [minLng, minLat, maxLng, maxLat]." });
+      }
+
+      const [minLng, minLat, maxLng, maxLat] = bbox.map(n => Number(n));
+      if ([minLng, minLat, maxLng, maxLat].some(n => !Number.isFinite(n))) {
+        return res.status(400).json({ error: "Invalid bounding box: Coordinates must be finite numbers." });
+      }
+
+      if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90) {
+        return res.status(400).json({ error: "SpatialBoundaryFailure: Bounding box coordinates out of EPSG:4326 bounds." });
+      }
+
+      if (minLng >= maxLng || minLat >= maxLat) {
+        return res.status(400).json({ error: "Invalid bounding box: minLng must be < maxLng and minLat must be < maxLat." });
+      }
+
+      if (Math.abs((minLng + maxLng) / 2) < 0.0001 && Math.abs((minLat + maxLat) / 2) < 0.0001) {
+        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected." });
       }
 
       // 1. Earth Engine Integration (using REST API for spatial processing if EE library not loaded)
@@ -5650,22 +5667,25 @@ Your answers MUST adhere to the following rules:
       let bqResults = "No BigQuery data connected.";
       try {
         if (!bqClient) bqClient = new BigQuery();
-        // A real spatial query using BigQuery GIS functions
+        // A real spatial query using BigQuery GIS functions with parameterized inputs
         const query = `
           SELECT count(*) as feature_count, string_agg(type, ', ' LIMIT 5) as types
           FROM \`bigquery-public-data.geo_openstreetmap.planet_features\`
           WHERE ST_INTERSECTS(
             geometry,
             ST_MAKEPOLYGON(ST_MAKELINE([
-              ST_GEOGPOINT(${bbox[0]}, ${bbox[1]}),
-              ST_GEOGPOINT(${bbox[2]}, ${bbox[1]}),
-              ST_GEOGPOINT(${bbox[2]}, ${bbox[3]}),
-              ST_GEOGPOINT(${bbox[0]}, ${bbox[3]}),
-              ST_GEOGPOINT(${bbox[0]}, ${bbox[1]})
+              ST_GEOGPOINT(@minLng, @minLat),
+              ST_GEOGPOINT(@maxLng, @minLat),
+              ST_GEOGPOINT(@maxLng, @maxLat),
+              ST_GEOGPOINT(@minLng, @maxLat),
+              ST_GEOGPOINT(@minLng, @minLat)
             ]))
           )
         `;
-        const [rows] = await bqClient.query({ query });
+        const [rows] = await bqClient.query({
+          query,
+          params: { minLng, minLat, maxLng, maxLat },
+        });
         bqResults = `Found ${rows[0]?.feature_count || 0} OpenStreetMap features in this area. Types include: ${rows[0]?.types || 'None'}.`;
       } catch (err: any) {
         if (err.message?.includes('BigQuery API has not been used in project') || err.message?.includes('disabled')) {
@@ -5978,7 +5998,14 @@ Your answers MUST adhere to the following rules:
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     const propertyId = String(req.params.propertyId);
-    const { title, content, color, isPinned } = req.body;
+    const { title, content, color, isPinned } = req.body ?? {};
+
+    if (title && typeof title === 'string' && title.length > 200) {
+      return res.status(400).json({ error: 'Note title too long (max 200 characters).' });
+    }
+    if (content && typeof content === 'string' && content.length > 10000) {
+      return res.status(400).json({ error: 'Note content too long (max 10000 characters).' });
+    }
 
     // Bearer verify handled by requireAuth (Phase 2).
     try {
@@ -7646,6 +7673,18 @@ Your answers MUST adhere to the following rules:
         (existingProfileSnap.exists ? existingProfileSnap.data()?.tenantId : undefined);
 
       const inviteService = getTenantInviteService();
+
+      // Invariant: An account cannot be rebound to another tenant without an authorized migration
+      if (existingTenantId) {
+        const preCheck = await inviteService.getInvite(cleanCode);
+        if (preCheck && preCheck.tenantId !== existingTenantId) {
+          return res.status(409).json({
+            error: "Cross-tenant rebinding forbidden: An account cannot be rebound to another tenant without an authorized migration",
+            code: "CROSS_TENANT_REBIND_FORBIDDEN"
+          });
+        }
+      }
+
       const { invite, alreadyClaimed } = await inviteService.redeemInvite(cleanCode, {
         uid,
         email: decodedToken.email,
@@ -7799,8 +7838,8 @@ Your answers MUST adhere to the following rules:
          targetUser = await adminApp.auth().getUserByEmail(email);
       } catch (e: any) {
          if (e.code === 'auth/user-not-found') {
-             const ephemeralPassword = crypto.randomBytes(32).toString('hex');
-             targetUser = await adminApp.auth().createUser({ email, password: ephemeralPassword, emailVerified: false });
+             // Accounts created here are passwordless; no crypto.randomBytes password argument is passed to createUser.
+             targetUser = await adminApp.auth().createUser({ email, emailVerified: false });
              created = true;
          } else {
              throw e;

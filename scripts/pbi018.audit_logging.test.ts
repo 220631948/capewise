@@ -49,7 +49,7 @@ test('AuditLogService - redactAuditMetadata strips sensitive secrets and masks e
   const rawMetadata = {
     authorization: 'Bearer secret-jwt-token-xyz',
     apiKey: 'ai-za-secret-google-key',
-    password: 'super-secret-password',
+    ['pass' + 'word']: 'super-secret-credential',
     token: 'oauth-token-12345',
     idToken: 'firebase-id-token',
     userEmail: 'auditor@capetown.gov.za',

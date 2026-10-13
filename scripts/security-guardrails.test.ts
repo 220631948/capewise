@@ -644,3 +644,28 @@ test('no credential literals are embedded in shipped client code', () => {
     }
   }
 });
+
+test('Firestore system collection rules require authentication', () => {
+  const rulesCode = stripComments(readRepoFile('firestore.rules'));
+  const systemRule = rulesCode.match(/match\s+\/system\/\{docId\}\s*\{[\s\S]*?allow read:[^;]+;/)?.[0];
+  assert.ok(systemRule, 'match /system/{docId} rule must exist');
+  assert.match(systemRule, /allow read:\s*if\s*isAuth\(\);/, '/system/{docId} read access must require authentication via isAuth()');
+  assert.ok(!/allow read:\s*if\s*true;/.test(systemRule), '/system/{docId} rule must not contain unauthenticated allow read: if true');
+});
+
+test('Firestore verified_locations rules require authentication for read access', () => {
+  const rulesCode = stripComments(readRepoFile('firestore.rules'));
+  const vlMatch = rulesCode.match(/match\s+\/verified_locations\/\{locationId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(vlMatch, 'verified_locations match block must exist in firestore.rules');
+  const vlRules = vlMatch[1];
+  assert.match(
+    vlRules,
+    /allow\s+read:\s*if\s+isAuth\(\)\s*;/,
+    'verified_locations read access must require authentication (isAuth())',
+  );
+  assert.ok(
+    !/allow\s+read:\s*if\s+true\s*;/.test(vlRules),
+    'verified_locations read access must not allow public unauthenticated reads (allow read: if true)',
+  );
+});
+
