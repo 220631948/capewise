@@ -4,6 +4,7 @@ PURPOSE: Long-horizon strategic delivery waves sequencing CapeWise engineering, 
 LAST-VERIFIED: 2026-10-12
 AUTHORITY: High (Delivery Sequencing & Horizon Architecture)
 CHANGE NOTES:
+  - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Sequenced PermitWise Land Use Permitting & Feasibility into `WAVE-3` (`FEAT-PERM-001`, `002`, `003`, `ENAB-019`..`021`) and `WAVE-4` (`FEAT-PERM-004`, `ENAB-022`, `RES-021`).
   - 2026-10-12 (QUEUE-SYNC-001): resolved the `WAVE-4` vs `WAVE-5` discrepancy for `PBI-018` / `FEAT-ENT-001` (`ENAB-014` / `OBS-001`) — core immutable audit logging (`/tenants/{tenantId}/auditLogs` + `/__platform__/superadmin/auditLogs` + `GET /api/admin/audit-logs`) ships in `WAVE-4` alongside multi-seat tenancy (`PBI-019` / `FEAT-ADM-002`), while external SIEM streaming, SAML 2.0 / SSO, and SOC2 / ISO-27001 readiness remain in `WAVE-5`. Updated §5 `CDG-01` precondition states to reflect verified branch implementations (`dd2553c`, `dea33ca`, `021e03c`/`e1d02a6`, `3d0bd5b`, `661db4a`) while keeping `CDG-01` blocked on `SEC-008`, `SEC-002`, `RES-005`, and `G-1`.
   - 2026-10-08 (Task #27, commercial-import reconciliation): gap **G-4 closed** — `MS-08` now names real
     planning IDs (`PBI-021`…`PBI-024` plus existing `PBI-014`/`PBI-017`, `ENAB-003`/`ENAB-005`/`ENAB-017`) with
@@ -113,24 +114,28 @@ Wave 7: Advanced Spatial AI & Autonomous Underwriting
 ---
 
 ### `WAVE-3`: Professional Workflow & Retention Moat
-- **Strategic Objective:** Transition transactional buyers into long-term monthly subscribers by releasing advanced developer and planning tools.
+- **Strategic Objective:** Transition transactional buyers into long-term monthly subscribers by releasing advanced developer, planning, and statutory feasibility tools.
 - **Entry Criteria:** Active recurring customer base from `WAVE-2`.
 - **Scope:**
   - Polish DMS 2015 3D Building Envelope & Massing Extrusion UI and mobile performance (`FEAT-PLAN-001`).
   - Finalize Multi-Parcel Site Assembly Studio with aggregated feasibility underwriting (`FEAT-SPAT-001`).
   - Release Comparable Sales Spatial Matching & AVM Confidence Scorecard (`FEAT-VAL-002`).
   - Launch Production Outbound MCP Server for external AI agent integration (`FEAT-DEV-001`).
-- **Technical Enablers:** `ENAB-012`, `ENAB-013`, `ENAB-015`.
-- **Data Requirements:** `DATA-004` (Deeds transfers feed), `DATA-006` (HPOZ overlay).
-- **Exit Criteria:** 3D Massing renders smoothly at 60fps on modern laptops; site assembly calculates accurate aggregated bulk for up to 10 contiguous parcels.
-- **Commercial Outcome:** Expands ARR to R500,000+; reduces monthly subscriber churn below 4%.
-- **Risks:** High GPU memory usage on mobile devices; mitigated by LOD polygon decimation.
-- **Features Unlocked:** `FEAT-PLAN-001`, `FEAT-SPAT-001`, `FEAT-VAL-002`, `FEAT-DEV-001`.
+  - **PermitWise Feasibility Core:** Launch Land Use Permitting Rights Matrix & Consent Use Screener ([`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md), `PBI-026`, `PBI-027`, `PBI-034`).
+  - **Departure Risk Engine:** Section 42 Departure Delta Calculator and Statutory Hard Blocker Gate ([`FEAT-PERM-002`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md), `PBI-028`, `PBI-029`).
+  - **Development Opportunity Matrix:** Multi-Parcel Cadastral Union and Consolidation Yield Engine ([`FEAT-PERM-003`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md), `PBI-030`, `PBI-031`).
+- **Technical Enablers:** `ENAB-012`, `ENAB-013`, `ENAB-015`, `ENAB-019`, `ENAB-020`, `ENAB-021`.
+- **Data Requirements:** `DATA-004` (Deeds transfers feed), `DATA-006` (HPOZ overlay), `DATA-007` (Coastal/Flood overlays).
+- **Research Gates:** `RES-022` (Disclaimers), `RES-023` (Pricing WTP), `RES-024` (Cadastral lineage feeds).
+- **Exit Criteria:** 3D Massing renders smoothly at 60fps on modern laptops; site assembly calculates accurate aggregated bulk for up to 10 contiguous parcels; permitted use screener evaluates SG26 parcels in <5s with 100% hard blocker gating adherence.
+- **Commercial Outcome:** Expands ARR to R500,000+; reduces monthly subscriber churn below 4%; unlocks R450 per-screener transaction revenue.
+- **Risks:** High GPU memory usage on mobile devices; statutory interpretation liability mitigated by `RES-022` disclaimer framework.
+- **Features Unlocked:** `FEAT-PLAN-001`, `FEAT-SPAT-001`, `FEAT-VAL-002`, `FEAT-DEV-001`, [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md), [`FEAT-PERM-002`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md), [`FEAT-PERM-003`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md).
 
 ---
 
 ### `WAVE-4`: Developer Platform & Team Workspaces
-- **Strategic Objective:** Expand from single-seat professionals to multi-seat teams, agency white-labeling, immutable tenant/platform audit logging, and programmatic developer licensing.
+- **Strategic Objective:** Expand from single-seat professionals to multi-seat teams, agency white-labeling, immutable tenant/platform audit logging, programmatic developer licensing, and sealed archival feasibility dossiers.
 - **Entry Criteria:** Stable multi-tenant architecture and proven Pro subscription retention.
 - **Scope:**
   - Team collaboration: Multi-user organization workspaces with atomic invite redemption and role assignments (`FEAT-COLL-001`, `FEAT-ADM-002`, `PBI-019`).
@@ -138,12 +143,14 @@ Wave 7: Advanced Spatial AI & Autonomous Underwriting
   - White-label corporate branding on PDF dossiers for real estate agencies (`FEAT-COMM-003`, `PBI-017`).
   - Metered API access and developer self-service dashboard for MCP / REST queries (`FEAT-DEV-001`).
   - Deals Pipeline CRM stage validation and shared team activity feed.
-- **Technical Enablers:** `ENAB-010`, `ENAB-014`.
+  - **Archival Feasibility Dossier:** Immutable PDF Feasibility Dossier generation with SHA-256 seal, QR verification, and statutory amendment detection ([`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md), `PBI-032`, `PBI-033`, `PBI-035`).
+- **Technical Enablers:** `ENAB-010`, `ENAB-014`, `ENAB-022`.
 - **Data Requirements:** No new data.
-- **Exit Criteria:** Team administrators can invite colleagues, assign seats, inspect immutable tenant audit trails, and share saved projects seamlessly; API keys enforce rate limits.
-- **Commercial Outcome:** Increases Average Revenue Per Account (ARPA) from R850/mo to R2,450/mo.
-- **Risks:** Cross-tenant data leakage; strictly prevented by `ENAB-003` security rules.
-- **Features Unlocked:** `FEAT-COLL-001`, `FEAT-ADM-002`, `FEAT-COMM-003`, `FEAT-ENT-001`.
+- **Research Gates:** `RES-021` (MPT open data & precedent extraction).
+- **Exit Criteria:** Team administrators can invite colleagues, assign seats, inspect immutable tenant audit trails, and share saved projects seamlessly; API keys enforce rate limits; feasibility dossiers verify at `/verify/:hash`.
+- **Commercial Outcome:** Increases Average Revenue Per Account (ARPA) from R850/mo to R2,450/mo; captures R1,250 comprehensive feasibility dossier purchases.
+- **Risks:** Cross-tenant data leakage (prevented by `ENAB-003`); by-law obsolescence handled via `PBI-035` and `ADR-0022`.
+- **Features Unlocked:** `FEAT-COLL-001`, `FEAT-ADM-002`, `FEAT-COMM-003`, `FEAT-ENT-001`, [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md).
 
 ---
 

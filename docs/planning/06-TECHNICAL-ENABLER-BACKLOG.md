@@ -4,6 +4,7 @@ PURPOSE: Inventory and mapping of foundational architectural, security, billing,
 LAST-VERIFIED: 2026-10-12
 AUTHORITY: High (Technical Architecture & Enablers)
 CHANGE NOTES:
+  - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added `ENAB-019` (Asynchronous Feasibility Assessment Job Queue), `ENAB-020` (Cadastral Lineage Graph & Assembly Store), `ENAB-021` (Spatial Risk Vector & Hard Blocker Pipeline), and `ENAB-022` (Tamper-Evident Feasibility Cryptographic Seal Engine).
   - 2026-10-12 (QUEUE-SYNC-001): synchronized `ENAB-002`, `ENAB-004`, `ENAB-005`, `ENAB-007`, `ENAB-009`, `ENAB-013`, and `ENAB-015` to `CURRENT` reflecting verified branch commits (`dea33ca`, `021e03c`/`e1d02a6`, `3d0bd5b`, `661db4a`, `7d2a0d1`, `a1e4736`); updated `ENAB-001` to `PARTIAL` (29/30 routes guarded in `dd2553c`; residual `SEC-008` on `POST /api/maps/session`); updated `ENAB-003` to `PARTIAL` (28/28 isolation tests in `dea33ca`; audit-log immutability rule lock in `PBI-018`); updated `ENAB-014` title to reflect canonical `/tenants/{tenantId}/auditLogs` + `/__platform__/superadmin/auditLogs` paths.
   - 2026-10-08 (Task #27): added `ENAB-017` (tenant-attributed usage/cost ledger) and `ENAB-018`
     (consent-separated funnel & order-ledger instrumentation) — the two foundations every imported
@@ -44,6 +45,10 @@ CHANGE NOTES:
 | `ENAB-016` | **In-Memory Cache (Redis) for Spatial API Responses** | Performance | `PROPOSED` | `WAVE-3` | Vector tile & rates endpoints | `02 §19`, TRD-PERF-003 | `M` |
 | `ENAB-017` | **Tenant-Attributed Usage, Cost & Metering Ledger** | FinOps & Cost Control | `PROPOSED` | `WAVE-1` | `FEAT-COMM-001`, `FEAT-COMM-002`, `FEAT-DEV-001`, `PBI-023` | `SRC-025` `COM-08` (`07:204`), `SRC-026` `F4` (`08:523`) | `M` |
 | `ENAB-018` | **Commercial Funnel & Order-Ledger Instrumentation (consent-separated)** | Analytics & Operations | `PROPOSED` | `WAVE-1` | `MS-04`, `MS-06`, `CDG-02`, `CDG-03`, `RES-017` | `SRC-025` `COM-05` (`07:201`), `SRC-026` `CF-20` (`08:436-443`) | `M` |
+| `ENAB-019` | **Asynchronous Feasibility Assessment Job Queue** | Infrastructure | `PLANNED` | `WAVE-3` | `FEAT-PERM-001`, `FEAT-PERM-002` | `docs/decisions/ADR-0018-assessment-execution-orchestration.md` | `M` |
+| `ENAB-020` | **Cadastral Lineage Graph & Assembly Store** | Spatial Data | `PLANNED` | `WAVE-3` | `FEAT-PERM-003` | `docs/decisions/ADR-0019-property-identity-and-cadastral-lineage.md` | `L` |
+| `ENAB-021` | **Spatial Risk Vector & Hard Blocker Pipeline** | Spatial Compute | `PLANNED` | `WAVE-3` | `FEAT-PERM-002` | `docs/decisions/ADR-0024-gis-data-provenance-and-spatial-compute.md`, `ADR-0025` | `M` |
+| `ENAB-022` | **Tamper-Evident Feasibility Cryptographic Seal Engine** | Trust & Security | `PLANNED` | `WAVE-4` | `FEAT-PERM-004` | `docs/decisions/ADR-0018-assessment-execution-orchestration.md`, `ADR-0021` | `S` |
 
 > **Notes added 2026-10-08 (Task #27, commercial-import reconciliation):**
 > 1. **`ENAB-004`'s title presumes a decision this repository has not made.** It names "Stripe & PayFast";
@@ -116,6 +121,30 @@ CHANGE NOTES:
   before explicit consent, and no mirror-sourced percentage may be pre-loaded as a target.
 - **Interacts with:** `RES-017`, `RES-013`, `PBI-004`, `PBI-025`, `MS-04`, `CDG-02`, `CDG-03`.
 
+### `ENAB-019`: Asynchronous Feasibility Assessment Job Queue
+- **Strategic Impact:** Enables long-running, multi-layer GIS spatial intersections (DMS 2015 zoning, HPOZ overlays, slope thresholds, coastal setbacks) to execute asynchronously without HTTP connection timeout.
+- **Components Required:** In-memory / database job queue with unique `jobId`, status polling endpoint (`GET /api/permitwise/jobs/:jobId`), execution timeouts, retry policies, and webhook delivery.
+- **Architecture Governance:** Follows candidate [`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md) (Version-pinned execution & state machine).
+- **Interacts with:** `PBI-034`, `FEAT-PERM-001`, `FEAT-PERM-002`.
+
+### `ENAB-020`: Cadastral Lineage Graph & Assembly Store
+- **Strategic Impact:** Solves the core GIS data modeling challenge of distinguishing historical parent parcels, subdivided child erven, and consolidated multi-parcel development assemblies.
+- **Components Required:** PostgreSQL directed acyclic graph (DAG) adjacency store tracking parcel parent-child lineage, SG26 parcel codes, and spatial union boundaries (`ST_Union`).
+- **Architecture Governance:** Follows candidate [`ADR-0019`](../decisions/ADR-0019-property-identity-and-cadastral-lineage.md) (Property Identity & Cadastral Lineage).
+- **Interacts with:** `PBI-030`, `PBI-031`, `FEAT-PERM-003`.
+
+### `ENAB-021`: Spatial Risk Vector & Hard Blocker Pipeline
+- **Strategic Impact:** Guarantees that fatal statutory constraints (heritage demolition bans, coastal high-water setbacks, extreme slope hazards) deterministically override and cap aggregate feasibility scores.
+- **Components Required:** Metric spatial compute pipeline in PostGIS (EPSG:4326 interchange, local metric projection EPSG:2056/3857), distance-to-constraint calculators, and the mandatory Hard Blocker Gate (caps score at <= 25/100).
+- **Architecture Governance:** Follows candidate [`ADR-0024`](../decisions/ADR-0024-gis-data-provenance-and-spatial-compute.md) and [`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md).
+- **Interacts with:** `PBI-028`, `PBI-029`, `FEAT-PERM-002`.
+
+### `ENAB-022`: Tamper-Evident Feasibility Cryptographic Seal Engine
+- **Strategic Impact:** Provides institutional trust for PDF feasibility dossiers presented to banks, municipal officials, and investment committees by ensuring tamper-evidence and statutory timestamp verification.
+- **Components Required:** SHA-256 payload normalizer, digital hash digest embedding in PDF metadata/footer, QR code generator linking to `/verify/:hash`, and Firestore `/feasibility_seals` registry.
+- **Architecture Governance:** Follows candidate [`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md) and [`ADR-0021`](../decisions/ADR-0021-commercial-entitlement-report-lifecycle.md).
+- **Interacts with:** `PBI-032`, `PBI-033`, `FEAT-PERM-004`.
+
 ---
 
 ## 3. Enabler-to-Feature Unlocking Graph
@@ -137,10 +166,15 @@ graph TD
     RES005["RES-005 merchant choice (OPEN)"] --> ENAB004
     ENAB018["ENAB-018 Funnel & Order Ledger"] --> CDG03["CDG-03 repeatability review"]
     RES017["RES-017 event taxonomy"] --> ENAB018
+    ENAB019["ENAB-019 Feasibility Job Queue"] --> FEATPERM01["FEAT-PERM-001 Permitting Screener"]
+    ENAB021["ENAB-021 Spatial Risk Vector Pipeline"] --> FEATPERM02["FEAT-PERM-002 Departure Risk Engine"]
+    ENAB020["ENAB-020 Cadastral Lineage Store"] --> FEATPERM03["FEAT-PERM-003 Assembly Matrix"]
+    ENAB022["ENAB-022 Feasibility Cryptographic Seal"] --> FEATPERM04["FEAT-PERM-004 Feasibility Dossier"]
 ```
 
 `ENAB-017`/`ENAB-018` and the `RES-005` → `ENAB-004` edge were added 2026-10-08 from the import reconciliation;
 the `RES-005` edge is the point `CONFLICT-011` makes — the billing engine is gated on an open research spike.
+`ENAB-019` through `ENAB-022` were added 2026-10-14 under the PermitWise expansion (`Domain 13`).
 
 ---
 

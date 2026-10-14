@@ -4,6 +4,7 @@ PURPOSE: Comprehensive commercial feature evaluation, monetization mechanics, bu
 LAST-VERIFIED: 2026-10-08
 AUTHORITY: High (Commercial Product Strategy)
 CHANGE NOTES:
+  - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added §5 detailing PermitWise commercial packaging, entitlement tiers, and transactional pricing profiles (`FEAT-PERM-001`..`004`), with all price and TAM numbers strictly marked `HYPOTHESIS`.
   - 2026-10-08 (Task #27): §3 now carries an explicit HYPOTHESIS warning — none of its ZAR figures is a
     CapeWise price, they appear in NO commercial mirror, and the mirrors print a different price regime
     (recorded as CONFLICT-010 items 1 and 6, not reconciled here). §4 added: the `RET-01`…`RET-06`
@@ -232,6 +233,31 @@ which inherit the `PARTIAL`/`PROPOSED` status already recorded for `PBI-014`/`PB
 `05-PRODUCT-BACKLOG.md`. The retention set is also gated by `RES-013` (repeat-demand evidence) and
 `RES-017` (funnel instrumentation): with no product analytics in-repo, none of these revenue effects can be
 measured, so none may be presented as a projected retention gain.
+
+---
+
+## 5. PermitWise Commercial Packaging & Entitlement Profile (`FEAT-PERM-001`…`FEAT-PERM-004`)
+
+PermitWise expands CapeWise into the high-value statutory land use and development feasibility market. Its commercial architecture is designed around two monetization paths: high-margin **transactional single-dossier sales** and recurring **professional tier upgrades**.
+
+> [!WARNING]
+> **Commercial Hypotheses Only:**  
+> All pricing figures, conversion rates, and revenue projections below are `HYPOTHESIS (unvalidated)` planning assumptions derived from seed documents (`SRC-031`, `SRC-032`). They do not represent active production prices and are subject to empirical willingness-to-pay validation under research spike `RES-023`.
+
+### 5.1 Packaging Tiers & Entitlements
+
+| Packaging Tier | Target Customer | Pricing Structure (`HYPOTHESIS`) | Included Feasibility Entitlements | Commercial Role |
+|---|---|---|---|---|
+| **Pay-Per-Screener (Self-Service)** | Occasional buyers, architects, private owners | **R450 per erf** (Single Transaction) | 1x Statutory Permitted Use Screener (`FEAT-PERM-001`), primary vs consent use classification, statutory by-law citations, PDF download. | Low-friction acquisition entry point; converts ad-hoc buyers. |
+| **Comprehensive Feasibility Dossier** | Commercial developers, town planners, conveyancers | **R1,250 per assessment** (Single Transaction) | Full Feasibility Dossier (`FEAT-PERM-004`), Section 42 Departure Risk scoring (`FEAT-PERM-002`), Multi-parcel assembly lift (`FEAT-PERM-003`), SHA-256 seal. | High-margin due diligence export; replaces R5k–R15k town planning desktop review. |
+| **Professional Subscription Add-on** | Independent town planners, architectural firms, boutique brokerages | **+R650 / month** on top of Pro (or R1,500/mo bundled) | 10x Permitted Use Screeners/mo, 2x Comprehensive Dossiers/mo, unutilized bulk calculator, priority municipal layer updates. | Increases Professional ARPU; embeds into daily consulting workflow. |
+| **Developer / Enterprise Workspace** | Mid-to-large residential & commercial developers, REITs | Included in **R2,450 / month** Developer Tier | Unlimited Permitted Use Screeners, 10x Comprehensive Dossiers/mo, Cadastral Lineage Graph, 3D Envelope Extrusion, Multi-seat sharing. | Primary driver for team seat upgrades and annual developer commitments. |
+
+### 5.2 Unit Economics & Lifecycle Rationale
+
+- **High Willingness to Pay:** A typical town planner desktop feasibility review in Cape Town costs between R3,500 and R15,000 and requires 3–7 business days. A certified, tamper-evident CapeWise Feasibility Dossier delivered in under 60 seconds at R1,250 delivers a >70% cost saving and 99% time saving (`HYPOTHESIS`).
+- **Commercial Entitlement Lifecycle (Candidate [`ADR-0021`](../decisions/ADR-0021-commercial-entitlement-report-lifecycle.md)):** Transactional dossier purchases follow a two-phase reserve/compile/capture pattern to protect customers from paying for failed or unroutable assessments.
+- **Regulatory Change & Report Validity (Candidate [`ADR-0022`](../decisions/ADR-0022-regulatory-change-and-report-validity.md)):** Purchased dossiers remain permanently valid historical artifacts pinned to the effective date of the statutory scheme. When municipal amendments occur, customers are offered discounted reassessment tokens rather than silent mutations.
 
 ---
 *End of Document 04 — Commercial Feature Portfolio*

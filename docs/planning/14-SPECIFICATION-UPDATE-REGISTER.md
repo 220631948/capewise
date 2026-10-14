@@ -4,6 +4,7 @@ PURPOSE: Formal register of proposed amendments and synchronizations for the cor
 LAST-VERIFIED: 2026-10-13 (SPEC-UPDATE-015 only; earlier records preserved)
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
+  - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added `SPEC-UPDATE-016` (`ACCEPTED` for documentation planning) registering Domain 13 (`PERM`), Level A specifications `FEAT-PERM-001`..`004`, candidate ADRs `ADR-0017`..`0025`, `PBI-026`..`035`, `ENAB-019`..`022`, and `RES-021`..`024`.
   - 2026-10-13 (QDR-025): recorded SPEC-UPDATE-015 documentation amendment; preserved original spine census and existing accepted records. ADR-005 remains Proposed; implementation BLOCKED.
   - 2026-10-12 (QUEUE-SYNC-001): added `SPEC-UPDATE-014` (`ACCEPTED`) recording the creation of `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md` (`PBI-019` / `SEC-002`), the tenant-subcollection and compliance-viewer alignment of `FEAT-ENT-001` (`PBI-018` / `OBS-001`), the `SEC-008` residual scope update on `FEAT-ADM-001` (`PBI-001`), and the Wave 0–2 ledger synchronization across `02`, `03`, `05`, `06`, `10`, `13`, and `15`.
   - 2026-10-08 (Task #27): added §3 recording three citation/attribution defects found in the `ACCEPTED` rows
@@ -43,6 +44,7 @@ CHANGE NOTES:
 | `SPEC-UPDATE-014` | `FEAT-ADM-002`, `FEAT-ENT-001`, `FEAT-ADM-001`, `02`, `03`, `05`, `06`, `10`, `13`, `15` | Multi-document | **Author `FEAT-ADM-002` Spec, Align `FEAT-ENT-001` Audit Storage, and Reconcile Wave 0–2 Ledgers (`QUEUE-SYNC-001`)** | Authored `FEAT-ADM-002` (`PBI-019` / `SEC-002`, closing `CONFLICT-010` item 7), aligned `FEAT-ENT-001` (`PBI-018` / `OBS-001`) to `/tenants/{tenantId}/auditLogs` + `/__platform__/superadmin/auditLogs` in `WAVE-4`, recorded `PBI-001` residual `SEC-008` (`POST /api/maps/session`), and synchronized Wave 0–2 statuses across all planning ledgers. | `ACCEPTED` | High |
 
 | `SPEC-UPDATE-015` | FEAT-COLL-001 pair; specification 03/05/06; planning 03/05/09/11/13/14/15; dated plan; ADR-005/index; QDR register | PBI-014 scoped package | **Reconcile ten-stage/checklist/activity requirements and author conditional plan** | Owner decisions QDR-019..025, inspected baseline 39a7878, supplied-evidence critical review. Preserve PARTIAL; correct PRD-FR-012 / DB-ENT-016 trace and queue M complexity; expose unresolved gates. | `ACCEPTED` for documentation only; architecture **Proposed**, implementation **BLOCKED** | High |
+| `SPEC-UPDATE-016` | `docs/features/permitwise/`, `docs/planning/00`..`15` | Domain 13 & PermitWise Expansion | **PermitWise Land Use Permitting & Feasibility Expansion** | Integrates 40 founder pack briefs into CapeWise as Domain 13 (`PERM`), with Level A specifications `FEAT-PERM-001`..`004`, candidate ADRs `ADR-0017`..`0025`, `PBI-026`..`035`, `ENAB-019`..`022`, and `RES-021`..`024` without codebase changes. | `ACCEPTED` for documentation planning | Critical |
 
 ---
 
@@ -156,6 +158,25 @@ side-effect of a docs reconciliation. They are annotated here instead.
 - **Preservation:** original frozen-spine census and earlier ACCEPTED/APPROVED decisions remain; dated additive amendments distinguish historical findings, approved intent and Proposed interfaces. No historical runtime PASS is refreshed by authoring.
 - **Execution status:** feature `PARTIAL`, plan authored, implementation `BLOCKED`; queue no longer advertises zero blockers. Resolve ADR-005 acceptance/open decisions, IMP-012, commercial quota/availability and RES-013/RES-017/MS-08 disposition; obtain separate implementation permission.
 - **Validation boundary:** scope, headers, links, structure, traceability and coherent status review only. Policy/API/rules/emulator/browser/build/security execution is NOT RUN in this documentation assignment. Coordinator's final report records the actual documentation checks.
+
+---
+
+### `SPEC-UPDATE-016`: PermitWise Land Use Permitting & Feasibility Expansion
+
+- **Authorization:** PRAR-X PermitWise Expansion Gate 1 User Approval (2026-10-14). Strict docs-only planning authorization; zero application code, migrations, package installs, or git branch operations permitted.
+- **Target Documents:**
+  - `docs/DOCUMENTATION_MAP.md` (Domain 13 and ADRs registered)
+  - `docs/decisions/` ([`ADR-0017`](../decisions/ADR-0017-permitwise-modular-architecture.md) through [`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md))
+  - `docs/features/permitwise/` ([`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) through [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md))
+  - `docs/planning/` (`00-PLANNING-INDEX.md` through `15-NEXT-WORK-QUEUE.md`)
+  - `docs/archive/seed-materials/permitwise-founder-pack/README.md` (Historical provenance descriptor)
+- **Scope & Changes:**
+  1. Integrates all 40 incoming seed briefs (`PermitWise_Founder_Pack_v2` and `Expansion`) into the canonical CapeWise architecture and planning suite.
+  2. Resolves architectural conflicts: rejects standalone microservices rewrite in favor of an internal domain module inside CapeWise's Express monolith ([`ADR-0017`](../decisions/ADR-0017-permitwise-modular-architecture.md) / `CONFLICT-012`).
+  3. Adopts non-negotiable statutory Hard Blocker Gate ([`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md)) capping feasibility scores at `<= 25/100` upon encountering fatal constraints (heritage HPOZ, coastal setback).
+  4. Preserves report immutability with SHA-256 seals and statutory date pinning ([`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md), [`ADR-0022`](../decisions/ADR-0022-regulatory-change-and-report-validity.md)).
+  5. Sequences work across `WAVE-3` (`FEAT-PERM-001`..`003`, `ENAB-019`..`021`) and `WAVE-4` (`FEAT-PERM-004`, `ENAB-022`, `RES-021`).
+- **Status:** `ACCEPTED` for documentation planning | **Severity:** Critical (Core Platform Domain Expansion)
 
 ---
 *End of Document 14 — Specification Update Register*
