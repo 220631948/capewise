@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/15-NEXT-WORK-QUEUE.md
 PURPOSE: The active operational execution queue categorizing immediate engineering priorities into NOW READY, NEXT, RESEARCH FIRST, BLOCKED, LATER, and DEFERRED, plus program alignment against the PROPOSED 13-week overlay in Document 10.
-LAST-VERIFIED: 2026-10-14 (PermitWise Wave 3–4 planning triage)
+LAST-VERIFIED: 2026-10-14 (PBI-026 completed and verified)
 AUTHORITY: High (Active Work Dispatch)
 CHANGE NOTES:
+  - 2026-10-14 (PBI-026-COMPLETION): PBI-026 (Land Use Permitting Rights Matrix) completed and verified under TDD plan PLAN-2026-10-14-PBI-026-PERMIT-RIGHTS-MATRIX; 13/13 unit and contract tests passing; promoted to §1.E RECENTLY COMPLETED, unblocking downstream PBI-027 and PBI-028.
   - 2026-10-14 (PERMITWISE-TRIAGE): triaged PermitWise Wave 3–4 backlog items into §1.B NEXT (`PBI-026`..`028` awaiting execution plans in `docs/plans/`), §1.C RESEARCH FIRST (`RES-021`..`024` statutory, data, and liability spikes), and §4 LATER (`PBI-029`..`035`, `ENAB-019`..`022` sequenced behind prerequisite foundations and research spikes per Document 05, 06, and 10).
   - 2026-10-13 (QDR-025): linked conditional PBI-014 plan, moved implementation from NOW READY to BLOCKED, retained priority 39/60 and aligned complexity M; stale intake/overlay references to completed work now identified as historical.
   - 2026-10-12 (QUEUE-SYNC-001): reconciled active work queues with `02`, `05`, `06`, and `10`:
@@ -51,10 +52,9 @@ CHANGE NOTES:
 
 | Queue Pos | Work Item ID | Title | Domain | Priority | Prerequisite Blocker |
 |---|---|---|---|---|---|
-| **#2** | `PBI-015` | **Sectional Title Schemes Ingestion** | Property Data | `P2` (36/60) | Data vendor evaluation |
-| **#3** | `PBI-026` | **Land Use Permitting Rights Matrix (DMS 2015 Rules)** | Town Planning (`FEAT-PERM-001`) | `P1` (46/60) | [Plan authored](../plans/2026-10-14-pbi-026-land-use-permitting-rights-matrix.md); awaiting execution authorization |
-| **#4** | `PBI-027` | **Automated Consent Use & Rezoning Prerequisite Engine** | Town Planning (`FEAT-PERM-001`) | `P1` (44/60) | Authoring TDD plan in `docs/plans/`; requires `PBI-026` |
-| **#5** | `PBI-028` | **Section 42 Departure Delta Calculator** | Town Planning (`FEAT-PERM-002`) | `P1` (45/60) | Authoring TDD plan in `docs/plans/`; requires `PBI-026`, `ADR-0025` |
+| **#1** | `PBI-027` | **Automated Consent Use & Rezoning Prerequisite Engine** | Town Planning (`FEAT-PERM-001`) | `P1` (44/60) | Authoring TDD plan in `docs/plans/`; unblocked by `PBI-026` |
+| **#2** | `PBI-028` | **Section 42 Departure Delta Calculator** | Town Planning (`FEAT-PERM-002`) | `P1` (45/60) | Authoring TDD plan in `docs/plans/`; unblocked by `PBI-026`, `ADR-0025` |
+| **#3** | `PBI-015` | **Sectional Title Schemes Ingestion** | Property Data | `P2` (36/60) | Data vendor evaluation (`RES-004`) |
 
 ---
 
@@ -105,6 +105,7 @@ The verification counts below are retained dated ledger claims, not tests rerun 
 | `PBI-017` | **White-Label Corporate Branding for PDF Dossiers** | `FEAT-COMM-003` | `683f431` | `3/3` contract tests passed (`scripts/pbi017.whitelabel_pdf.test.ts`) |
 | `PBI-018` | **Enterprise Immutable Audit Logging Stream (`ENAB-014` / `OBS-001`)** | `FEAT-ENT-001` | `CURRENT` | `6/6` service/route tests (`scripts/pbi018.audit_logging.test.ts`) & `3/3` static rule tests (`scripts/firestore_rules.static.test.ts`) |
 | `PBI-019` | **Multi-Seat Tenant Invitations & Atomic Redemption (`SEC-002`)** | `FEAT-ADM-002` | `CURRENT` | `7/7` contract/unit/UI tests passed (`scripts/pbi019.tenant_invites.test.ts`) |
+| `PBI-026` | **Land Use Permitting Rights Matrix (DMS 2015 Rules)** | `FEAT-PERM-001` | `feat/permitwise-pbi026` | `13/13` unit & contract tests passed (`scripts/pbi026.permit_rights_matrix.test.ts`), DMS 2015 rules matrix, tiered Express API route, and drawer sub-navigation verified |
 
 ---
 
