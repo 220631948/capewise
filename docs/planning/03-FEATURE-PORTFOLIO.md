@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/03-FEATURE-PORTFOLIO.md
-PURPOSE: Master product capability catalogue mapping all existing, partial, planned, and proposed CapeWise features across 12 product domains.
-LAST-VERIFIED: 2026-10-13 (FEAT-COLL-001 only; other feature census remains dated 2026-10-12)
+PURPOSE: Master product capability catalogue mapping all existing, partial, planned, and proposed CapeWise features across 13 product domains.
+LAST-VERIFIED: 2026-10-14 (PERM Domain 13 added under PRAR-X PermitWise Expansion Gate 1)
 AUTHORITY: High (Product Capability Taxonomy)
 CHANGE NOTES:
+  - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added Domain 13 (`PERM` - Permitting & Land Use Feasibility) with Level A specifications `FEAT-PERM-001` through `FEAT-PERM-004`; updated domain taxonomy matrix (total features 58 -> 62).
   - 2026-10-13 (QDR-025): linked canonical PBI-014 requirements/conditional plan, corrected its PRD trace, retained PARTIAL and exposed implementation gates.
   - 2026-10-12: Added `FEAT-ADM-002` (`Multi-Seat Tenant Organization Invitations`) under §13 Domain 12 (resolving `CONFLICT-010` item 7 in `13-TRACEABILITY-MATRIX.md:232`); synchronized statuses of Wave 1–2 features (`FEAT-COMM-001`, `FEAT-COMM-003`, `FEAT-VAL-001`, `FEAT-VAL-002`, `FEAT-PLAN-001`, `FEAT-SPAT-001`, `FEAT-REP-001`, `FEAT-REP-002`, `FEAT-DEV-001`) and `FEAT-ENT-001` audit path (`/tenants/{tenantId}/auditLogs`).
 -->
@@ -32,7 +33,8 @@ CHANGE NOTES:
 | `AI` | AI Agent & Spatial Intelligence | 4 | 1 | 1 | 1 | 1 | 0 | 0 |
 | `DATA` | Data Platform & Cadastre Ingestion | 5 | 2 | 1 | 1 | 0 | 1 | 0 |
 | `ADM` | Administration & Platform Security | 4 | 1 | 2 | 1 | 0 | 0 | 0 |
-| **TOTAL** | **All 12 Product Domains** | **58** | **26** | **8** | **15** | **7** | **2** | **0** |
+| `PERM` | Permitting & Land Use Feasibility | 4 | 0 | 0 | 4 | 0 | 0 | 0 |
+| **TOTAL** | **All 13 Product Domains** | **62** | **26** | **8** | **19** | **7** | **2** | **0** |
 
 ---
 
@@ -347,6 +349,66 @@ CHANGE NOTES:
 - **Commercial Value:** High (Unlocks multi-seat Team & Enterprise tier upgrades).
 - **Strategic Value:** Critical (Prevents privilege escalation and cross-tenant hijacking).
 - **Implementation Summary:** Remove fallback invite seeds, unify `/tenant_invites/{code}` inside `db.runTransaction` across `server.ts` and `functions/src/invite.ts`, add `POST/GET/DELETE /api/admin/invites`, and wire `AdminPage.tsx` (`docs/plans/2026-10-12-pbi-019-feat-adm-002-tenant-invite-workflow.md`).
+
+---
+
+## 14. Domain 13: Permitting & Land Use Feasibility (`FEAT-PERM`)
+
+### [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md): Land Use Permitting & Zoning Feasibility Screener
+- **Domain:** Permitting & Land Use Feasibility (`PERM`)
+- **Specification:** [`docs/features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) (Level A)
+- **Customer Problem:** Property buyers, architects, and conveyancers spend weeks waiting for municipal zoning certificates or manually analyzing the 300-page DMS 2015 by-law to determine if a commercial use or development concept is legally permissible on an erf.
+- **Target User:** Commercial Developers, Conveyancers, Town Planners, Architects.
+- **Business Outcome:** Provides automated, instantaneous primary right vs consent use determination with statutory references, eliminating pre-purchase planning uncertainty.
+- **Status:** `PLANNED` (Target Wave 3 — Level A Specification Authored)
+- **Sources:** `SRC-031`, `SRC-032`, `SRC-033`, `SRC-034`, CoCT DMS 2015
+- **Related ADRs:** [`ADR-0017`](../decisions/ADR-0017-permitwise-modular-architecture.md), [`ADR-0024`](../decisions/ADR-0024-gis-data-provenance-and-spatial-compute.md)
+- **Traceability:** Unlocks `PBI-026`, `PBI-027` · Relates to `CAP-004`, `CAP-005`
+- **Commercial Value:** High (Core driver for professional subscription upgrades and R450 per-screener transactions).
+- **Strategic Value:** Critical (Moat establishing CapeWise as the statutory authority for Cape Town land rights).
+- **Implementation Summary:** Express endpoint `POST /api/permitwise/feasibility/screen` evaluating SG26 parcel geometry against DMS 2015 zoning matrix, primary permitted use rules, and mandatory consent triggers.
+
+### [`FEAT-PERM-002`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md): Section 42 Departure Risk & Precedent Engine
+- **Domain:** Permitting & Land Use Feasibility (`PERM`)
+- **Specification:** [`docs/features/permitwise/FEAT-PERM-002-departure-risk-engine.md`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md) (Level A)
+- **Customer Problem:** Developers designing projects requiring building envelope departures (height, setback, floor factor, parking) cannot predict approval likelihood or identify fatal statutory blockers before committing capital.
+- **Target User:** Property Developers, Town Planning Consultancies, Financial Underwriters.
+- **Business Outcome:** Deterministic departure scoring with non-negotiable hard regulatory blocker gate (caps overall score at <= 25/100 upon encountering HPOZ, coastal setback, or heritage restrictions).
+- **Status:** `PLANNED` (Target Wave 3 — Level A Specification Authored)
+- **Sources:** `SRC-031`, `SRC-033`, `SRC-035`, `SRC-036`, MPBL Section 42
+- **Related ADRs:** [`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md)
+- **Traceability:** Unlocks `PBI-028`, `PBI-029` · Relates to `CAP-005`, `CAP-009`
+- **Commercial Value:** High (High willingness-to-pay among commercial developers risking millions on land acquisitions).
+- **Strategic Value:** Critical (Differentiates CapeWise from basic property portals with explainable risk analytics).
+- **Implementation Summary:** Express endpoint `POST /api/permitwise/departures/evaluate` evaluating proposed envelope against DMS thresholds, triggering hard blocker gates, and outputting risk indices.
+
+### [`FEAT-PERM-003`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md): Development Opportunity & Assembly Matrix
+- **Domain:** Permitting & Land Use Feasibility (`PERM`)
+- **Specification:** [`docs/features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md) (Level A)
+- **Customer Problem:** Infill developers cannot easily calculate unutilized bulk across multi-parcel sites or identify contiguous under-developed erven suitable for consolidation.
+- **Target User:** Infill Developers, Acquisition Scouts, Real Estate Investment Trusts.
+- **Business Outcome:** Automated envelope modeling calculating maximum permissible floor area, current utilized bulk, and consolidation yield lift across adjacent parcels.
+- **Status:** `PLANNED` (Target Wave 3 — Level A Specification Authored)
+- **Sources:** `SRC-031`, `SRC-032`, `SRC-035`, `SRC-037`
+- **Related ADRs:** [`ADR-0019`](../decisions/ADR-0019-property-identity-and-cadastral-lineage.md)
+- **Traceability:** Unlocks `PBI-030`, `PBI-031` · Relates to `CAP-004`, `CAP-007`
+- **Commercial Value:** High (Enables R1,250 comprehensive feasibility dossier unlocks and corporate deal-sourcing tiers).
+- **Strategic Value:** High (Unlocks cadastral lineage DAG and multi-erf spatial assembly capabilities).
+- **Implementation Summary:** Express endpoint `POST /api/permitwise/assembly/evaluate` running PostGIS ST_Union on adjacent parcels and calculating aggregate permissible bulk and consolidation yield.
+
+### [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md): Immutable Cryptographic Feasibility Dossier
+- **Domain:** Permitting & Land Use Feasibility (`PERM`)
+- **Specification:** [`docs/features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md) (Level A)
+- **Customer Problem:** Feasibility assessments shared with investors, lenders, and municipal officials lack provenance, tamper verification, or statutory effective date pinning, leading to dispute and fraud risks.
+- **Target User:** Commercial Lenders, Institutional Investors, Municipal Case Officers, Developers.
+- **Business Outcome:** Archival-grade PDF due diligence dossiers stamped with SHA-256 cryptographic digest, statutory by-law edition timestamp, and permanent verification URL (`/verify/{hash}`).
+- **Status:** `PLANNED` (Target Wave 4 — Level A Specification Authored)
+- **Sources:** `SRC-031`, `SRC-033`, `SRC-038`, `SRC-039`
+- **Related ADRs:** [`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md), [`ADR-0021`](../decisions/ADR-0021-commercial-entitlement-report-lifecycle.md), [`ADR-0022`](../decisions/ADR-0022-regulatory-change-and-report-validity.md)
+- **Traceability:** Unlocks `PBI-032`, `PBI-033` · Relates to `CAP-010`, `CAP-021`
+- **Commercial Value:** Critical (High-margin transactional report sales R750–R1,250 and enterprise white-label add-ons).
+- **Strategic Value:** Foundational (Builds institutional trust and legal defensibility).
+- **Implementation Summary:** Two-phase reserve/compile/capture lifecycle, PDF generation via headless renderer, SHA-256 seal record stored in Firestore, and public verification endpoint `GET /api/reports/verify/:hash`.
 
 ---
 *End of Document 03 — Master Feature Portfolio*

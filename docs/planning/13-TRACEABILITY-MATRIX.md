@@ -4,6 +4,7 @@ PURPOSE: Comprehensive end-to-end traceability matrix linking strategic goals, P
 LAST-VERIFIED: 2026-10-13 (PBI-014 trace only; imported crosswalk remains dated)
 AUTHORITY: High (Requirements Traceability & Governance)
 CHANGE NOTES:
+  - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added PermitWise Permitting & Feasibility capabilities (`FEAT-PERM-001`..`004`, `PBI-026`..`035`, `ENAB-019`..`022`) to §1 Master Traceability Table.
   - 2026-10-13 (QDR-025): corrected deals PRD-FR-012 trace, added DB-ENT-016 and conditional plan/acceptance proof map including checklist exemptions, committed reopen replay and unknown-response recovery; retained research and architecture gates.
   - 2026-10-12 (QUEUE-SYNC-001): recorded creation of `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md` in `03-FEATURE-PORTFOLIO.md` §13 (`COM-06` row in §4 — closes dangling `FEAT-ADM-002` reference from `CONFLICT-010` item 7) and aligned `PBI-018` (`FEAT-ENT-001`) to `WAVE-4` (`CFR-017` row in §3.1; external SIEM/SSO/SOC2 remain `DEFERRED` in `WAVE-5`).
   - 2026-10-08 (Task #27): added §2–§7, the full crosswalk of all three commercial PDF mirrors. **185 mirror
@@ -45,6 +46,10 @@ CHANGE NOTES:
 | **Agency Branding Moat** | `PRD-FR-037` (Branding)| `TRD-INT-005` (PDF Gen) | `FLOW-010` (Export PDF) | `FEAT-COMM-003`| `PBI-017` | `ENAB-006` | None | `WAVE-4` |
 | **Institutional Governance** | `PRD-NFR-005` (Audit) | `TRD-OBS-004` (Audit Logs) | `FLOW-015` (Admin) | `FEAT-ENT-001` | `PBI-018` | `ENAB-014` | None | `WAVE-4` |
 | **Multi-Seat Tenancy** | `PRD-FR-004` (Team) | `TRD-SEC-003` (Tenancy) | `FLOW-012` (Tenant Admin)| `FEAT-ADM-002` | `PBI-019` | `ENAB-001`, `ENAB-003` | None | `WAVE-4` |
+| **Land Use Permitting Feasibility** | `SRC-031` (DMS Screener) | `TRD-ARCH-003` (Statutory) | `FLOW-018` (Planning) | `FEAT-PERM-001` | `PBI-026`, `PBI-027`, `PBI-034` | `ENAB-019` | `DATA-001`, `DATA-003` | `WAVE-3` |
+| **Departure Risk & Precedent** | `SRC-031` (Risk Engine) | `TRD-ARCH-003` (Statutory) | `FLOW-018` (Planning) | `FEAT-PERM-002` | `PBI-028`, `PBI-029` | `ENAB-021` | `DATA-006`, `DATA-007` | `WAVE-3` |
+| **Development Opportunity Matrix** | `SRC-031` (Assembly) | `TRD-ARCH-003` (Spatial) | `FLOW-006` (Draw/Measure)| `FEAT-PERM-003` | `PBI-030`, `PBI-031` | `ENAB-020` | `DATA-001` | `WAVE-3` |
+| **Archival Feasibility Dossier** | `SRC-031` (Feasibility PDF) | `TRD-SEC-007` (Trust/Seal) | `FLOW-010` (Export PDF) | `FEAT-PERM-004` | `PBI-032`, `PBI-033`, `PBI-035` | `ENAB-022`, `ENAB-006` | `DATA-001`, `002`, `003` | `WAVE-4` |
 
 ---
 
