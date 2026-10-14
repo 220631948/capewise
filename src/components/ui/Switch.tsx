@@ -28,6 +28,10 @@
  * CHANGE NOTES:
  *   - Checked state uses primary-600 token
  *   - Focus ring统一 to focus-ring token; with:ring-offset handling for AA (2026-09)
+ *   - 2026-10-13 (S3): `ring-offset-white` + `dark:...ring-offset-surface-900` replaced by
+ *     the surface-50 token. Under .dark the old pair painted a near-white halo (#f8f6f0)
+ *     around the focused switch. Root stays h-6 w-11: 24x44 meets WCAG 2.5.8, and the
+ *     44x44 (2.5.5 AAA) target is provided by the paired Label wrapper.
  *
  * AI AGENT NOTES:
  *   - Pair with Label for accessible forms; ensure label provides 44px hit area
@@ -44,7 +48,7 @@ const Switch = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SwitchPrimitive.Root
     className={cn(
-      "peer inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-surface-900 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary-600 data-[state=unchecked]:bg-surface-300 dark:data-[state=unchecked]:bg-surface-600",
+      "peer inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary-600 data-[state=unchecked]:bg-surface-300 dark:data-[state=unchecked]:bg-surface-600",
       className
     )}
     {...props}

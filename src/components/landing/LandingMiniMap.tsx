@@ -225,7 +225,7 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
       {/* Bottom Latency & Telemetry HUD */}
       <div className="absolute bottom-2 left-3 right-3 flex items-center justify-between text-meta font-mono text-surface-400 z-10">
         <span className="flex items-center gap-1">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+          <span className="w-1.5 h-1.5 rounded-full bg-accent-emerald-500" />
           <span>{center[0].toFixed(4)}°, {center[1].toFixed(4)}°</span>
         </span>
         <span className="text-primary-400 font-bold">

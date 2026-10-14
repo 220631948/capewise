@@ -16,13 +16,14 @@
  *   build time.
  *
  * KEY ELEMENTS:
- *   - @import tailwindcss + Google Fonts (Inter, Space Grotesk, JetBrains Mono)
+ *   - @import tailwindcss + self-hosted @font-face (Inter, Space Grotesk, JetBrains Mono;
+ *     latin woff2 under /assets/fonts/ — no third-party font origin, LPD-011 2026-10-13)
  *   - @theme block; @custom-variant dark; :root / .dark variables
  *   - Typography scale (--text-display-xl/lg/md, --text-h1/h2/h3, --text-body/small/meta)
  *   - Elevation scale (--shadow-elevation-1/2/3 via var indirection, strengthened in .dark)
  *
  * DEPENDENCIES:
- *   - tailwindcss v4, Google Fonts (external import)
+ *   - tailwindcss v4, self-hosted woff2 files in public/assets/fonts/ (no external import)
  *
  * DATA FLOW:
  *   Input:
@@ -49,6 +50,11 @@
  *     (panel-left-width/collapsed, panel-right-width/min/max) for tri-panel workspace.
  *     Prior tighter scale (72/56/18/15/13/11 px) preserved in component overrides
  *     where GIS data density demands it.
+ *   - 2026-10-13 (LPD-011): Google Fonts replaced with 3 self-hosted wght-variable latin woff2
+ *     files under public/assets/fonts/ (one per family, not one per weight — Google serves a single
+ *     variable file per subset); index.html font links removed. Family names unchanged.
+ *     GOTCHA: in dev, server.ts serves dist/ (server.ts:8630,8637), NOT public/, so these files only
+ *     resolve after `npm run build`. Same applies to robots.txt/icon.svg/manifest.json.
  *
  * AI AGENT NOTES:
  *   - Use primary-, surface-, and state- tokens, never raw hex or slate/zinc
@@ -57,6 +63,39 @@
  * ============================================================
  */
 @import "tailwindcss";
+
+/*
+ * Self-hosted web fonts (LPD-011, corrected 2026-10-13) — replaces the Google Fonts stylesheet
+ * that index.html previously pulled from fonts.googleapis.com. THREE files, not thirteen: Google
+ * serves ONE wght-variable woff2 per latin subset, so the original "13 weights" plan would have
+ * stored the same bytes 4-5x over. Files live in public/assets/fonts/ and are cached immutably
+ * under the firebase.json /assets/** rule. Same family names, so no token changes below.
+ * OFL-licensed: Inter, Space Grotesk, JetBrains Mono.
+ */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("/assets/fonts/inter-latin-wght.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("/assets/fonts/space-grotesk-latin-wght.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url("/assets/fonts/jetbrains-mono-latin-wght.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 @custom-variant dark (.dark &);
 
@@ -80,6 +119,32 @@
   /* Fynbos botanical accents */
   --color-fynbos-green: #15803d;
   --color-fynbos-gold: #ca8a04;
+
+  /*
+   * Landing category accents (LPD-010, 2026-10-13). The landing page codes
+   * badge/metric/card categories by colour (cyan = live data, emerald = tier,
+   * amber = advisory/valuation, rose = caution). state-* means status, so those
+   * categories may not be re-keyed onto it; they get their own accent-* scale
+   * instead, named after the Tailwind shades the components already used.
+   * Values copied verbatim from node_modules/tailwindcss/theme.css so the
+   * re-key is pixel-identical. Sanctioned for landing use only (see the
+   * LANDING TRACK note at file end); do not use inside authenticated surfaces.
+   */
+  --color-accent-cyan-200: oklch(91.7% 0.08 205.041);
+  --color-accent-cyan-300: oklch(86.5% 0.127 207.078);
+  --color-accent-cyan-400: oklch(78.9% 0.154 211.53);
+  --color-accent-cyan-500: oklch(71.5% 0.143 215.221);
+  --color-accent-emerald-200: oklch(90.5% 0.093 164.15);
+  --color-accent-emerald-300: oklch(84.5% 0.143 164.978);
+  --color-accent-emerald-400: oklch(76.5% 0.177 163.223);
+  --color-accent-emerald-500: oklch(69.6% 0.17 162.48);
+  --color-accent-amber-200: oklch(92.4% 0.12 95.746);
+  --color-accent-amber-300: oklch(87.9% 0.169 91.605);
+  --color-accent-amber-400: oklch(82.8% 0.189 84.429);
+  --color-accent-amber-500: oklch(76.9% 0.188 70.08);
+  --color-accent-rose-300: oklch(81% 0.117 11.638);
+  --color-accent-rose-500: oklch(64.5% 0.246 16.439);
+  --color-accent-rose-600: oklch(58.6% 0.253 17.585);
 
   /* Map indigo utility classes to Cape Town ocean primary blues for seamless theme-wide compliance */
   --color-indigo-50: #f0f7ff;
@@ -374,14 +439,18 @@ body {
  *    of a preserve-3d parent, and inline style={{ perspective: "1200px" }} (or
  *    arbitrary [perspective:1000px]) on the perspective root. Never reintroduce
  *    translate-z-* / perspective-1000 classes.
- * 3) Landing tokens: surface-* / primary-* / state-* / fynbos-* only, shades
- *    50-950 only. Focus rings MUST use var(--focus-ring) via
- *    focus-visible:outline-[var(--focus-ring)]. Keyless basemap lock-in lives in
+ * 3) Landing tokens: surface-* / primary-* / state-* / fynbos-* / accent-* only,
+ *    shades 50-950 only. accent-cyan/emerald/amber/rose are the LPD-010 category
+ *    accents (declared in @theme above, landing use only). White TEXT on the
+ *    dark-editorial shell is the shell's own foreground, not a surface token, and
+ *    is allowed; white/black as surface or border colours are not. Focus rings
+ *    MUST use var(--focus-ring) via focus-visible:outline-[var(--focus-ring)]. Keyless basemap lock-in lives in
  *    code comments on LandingMiniMap (CARTO dark_all/voyager/light_only_labels +
  *    Esri World_Imagery for satellite, OSM data via CARTO, attribution required).
  * ============================================================
- */
-.dark .public-editorial {
+.dark .public-editorial,
+.dark.public-editorial,
+.public-editorial {
   --color-surface-50: #F8FAFC;
   --color-surface-100: #F1F5F9;
   --color-surface-200: #E2E8F0;
@@ -514,8 +583,34 @@ body {
 .zoning-mixed-use   { background-color: #8b5cf6; }
 .zoning-open-space  { background-color: #22c55e; }
 
-/* Motion-reduced overrides: pause all spatial animations */
+/* Reduced motion is a global contract, not a per-class opt-in.
+   The block this replaced listed three landing classes (.spatial-scan-line, .layer-shimmer,
+   .spatial-pulse-beacon) that have no consumer in src/. Measured effect of this block:
+   a button's 0.15s transition drops to 0.01ms under prefers-reduced-motion: reduce
+   (probe: /sign-in, reducedMotion=reduce vs no-preference). motion/react JS animations
+   are handled separately by App.tsx:191 <MotionConfig reducedMotion="user">.
+   Informational motion is exempt: Loader2's spin is the only loading affordance inside a
+   button, so freezing it would remove information rather than motion.
+   NOT covered here, because it does not exist: the `animate-in / animate-out / zoom-in-95 /
+   slide-in-*` classes on Dialog, AlertDialog, Sheet and Drawer content are INERT — there is
+   no tailwindcss-animate plugin and no Tailwind config in this project, so those overlays
+   have never animated (computed animation-duration = 0s with reduced motion off). Their file
+   headers claiming "slide/zoom enter-exit animations" are stale. */
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .animate-spin {
+    animation-duration: 1s !important;
+    animation-iteration-count: infinite !important;
+  }
+
   .spatial-scan-line::after,
   .layer-shimmer,
   .spatial-pulse-beacon::before {

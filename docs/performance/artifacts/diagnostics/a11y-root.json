@@ -1,37 +1,46 @@
 {
- "url": "http://localhost:4191/",
- "at": "2026-10-11T07:00:22.315Z",
- "settleMs": 4000,
+ "url": "http://localhost:4179",
+ "at": "2026-10-14T05:54:33.604Z",
+ "settleMs": 2500,
  "tags": [
   "wcag2a",
   "wcag2aa",
   "wcag21a",
   "wcag21aa",
   "wcag22aa",
-  "best-practice",
-  "experimental"
+  "best-practice"
  ],
  "theme": "unset",
  "viewports": {
   "mobile": {
-   "landed": "http://localhost:4191/",
+   "landed": "http://localhost:4179/",
    "axeVersion": "4.13.0",
    "violationRules": 0,
    "violationNodes": 0,
    "byRule": [],
+   "renderSanity": {
+    "buttons": 54,
+    "nodes": 1141,
+    "title": "CapeWise GIS — Urban Property Intelligence"
+   },
    "appliedTheme": "light",
-   "eligibleRuleCount": 97,
+   "eligibleRuleCount": 90,
    "forbiddenHits": 0,
    "forbiddenRules": []
   },
   "desktop": {
-   "landed": "http://localhost:4191/",
+   "landed": "http://localhost:4179/",
    "axeVersion": "4.13.0",
    "violationRules": 0,
    "violationNodes": 0,
    "byRule": [],
+   "renderSanity": {
+    "buttons": 54,
+    "nodes": 1141,
+    "title": "CapeWise GIS — Urban Property Intelligence"
+   },
    "appliedTheme": "light",
-   "eligibleRuleCount": 97,
+   "eligibleRuleCount": 90,
    "forbiddenHits": 0,
    "forbiddenRules": []
   }

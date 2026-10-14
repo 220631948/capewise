@@ -71,8 +71,8 @@
  *     failed — the same `--` sentinel this card already uses for unavailable latency and area. Until this fix the
  *     RESPONSIBILITIES line "sample data, never presented as live" was contradicted by its own JSX.
  *   - 2026-10-11 the "Token drift fixed: emerald->state-success ... rose->state-error" line above is a STALE
- *     completion claim: this file still renders `text-rose-400` and `text-emerald-400` in the Hotspots and
- *     15-Min City cards, and `bg-emerald-500` in LandingMiniMap's HUD. Landing scope as a whole carries 52
+ *     completion claim: this file still renders `text-accent-rose-400` and `text-accent-emerald-400` in the Hotspots and
+ *     15-Min City cards, and `bg-accent-emerald-500` in LandingMiniMap's HUD. Landing scope as a whole carries 52
  *     `text-white` and 22 emerald/amber/rose/bg-white usages across 9 files, so the remap was never complete.
  *     Sweeping them is an owner decision (LPD-005 class), not something to do inside an unrelated fix.
  *
@@ -404,7 +404,7 @@ export const LiveMvpGisCard: React.FC = () => {
           onClick={() => setActiveTab("hotspots")}
           className={`min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
             activeTab === "hotspots"
-              ? "bg-rose-600 text-white shadow-md shadow-rose-600/20"
+              ? "bg-accent-rose-600 text-white shadow-md shadow-accent-rose-600/20"
               : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
           }`}
         >
@@ -574,7 +574,7 @@ export const LiveMvpGisCard: React.FC = () => {
                 <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5 flex flex-col justify-between">
                   <div>
                     <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Failure Clusters (sample)</span>
-                    <div className="text-2xl font-bold text-rose-400 font-mono mt-1">
+                    <div className="text-2xl font-bold text-accent-rose-400 font-mono mt-1">
                       {hotspotsData ? `${hotspotsData.features?.length ?? 0} Hotspot Nodes` : "-- Hotspot Nodes"}
                     </div>
                     <p className="text-surface-300 text-[11px] mt-1">
@@ -590,7 +590,7 @@ export const LiveMvpGisCard: React.FC = () => {
                 <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5 flex flex-col justify-between">
                   <div>
                     <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">15-Min City Catchment (sample)</span>
-                    <div className="text-2xl font-bold text-emerald-400 font-mono mt-1">
+                    <div className="text-2xl font-bold text-accent-emerald-400 font-mono mt-1">
                       {current.walkabilityScore}% Integrated
                     </div>
                     <p className="text-surface-300 text-[11px] mt-1">
@@ -599,7 +599,7 @@ export const LiveMvpGisCard: React.FC = () => {
                   </div>
                   <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
                     <span>Active POIs:</span>
-                    <span className="font-mono text-emerald-400 font-semibold">{current.amenitiesCount} Essential nodes</span>
+                    <span className="font-mono text-accent-emerald-400 font-semibold">{current.amenitiesCount} Essential nodes</span>
                   </div>
                 </div>
 

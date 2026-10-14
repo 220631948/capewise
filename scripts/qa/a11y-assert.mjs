@@ -254,6 +254,11 @@ async function main() {
       violationRules: r.violations.length,
       violationNodes: r.violations.reduce((a, v) => a + v.nodeCount, 0),
       byRule: r.violations.map(({ id, impact, nodeCount, wcag, nodes }) => ({ id, impact, nodeCount, wcag, nodes: nodes.slice(0, 12) })),
+      // Render-sanity evidence: a clean violation count on a route whose controls
+      // never mounted is not a pass. Previously computed in analyzeAt() and then
+      // dropped here, which made an under-rendered run indistinguishable from a
+      // real one. Always cross-check buttons/nodes against the expected page shape.
+      renderSanity: { buttons: r.rendered.buttons, nodes: r.rendered.nodes, title: r.rendered.title },
       appliedTheme: r.rendered.appliedTheme,
     };
     if (THEME && r.rendered.appliedTheme !== THEME) {

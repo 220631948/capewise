@@ -1,5 +1,5 @@
 {
-  "name": "react-example",
+  "name": "capewise",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -93,6 +93,7 @@
     "firebase-functions": "^7.4.0",
     "framer-motion": "^13.4.6",
     "geojson-vt": "^5.0.3",
+    "gsap": "^3.15.0",
     "ip-address": "^10.7.2",
     "lucide-react": "^1.49.0",
     "mapbox-gl-draw-rectangle-mode": "^1.0.4",

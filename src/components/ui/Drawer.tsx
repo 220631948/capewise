@@ -31,6 +31,10 @@
  * CHANGE NOTES:
  *   - Content max-height capped at 96% of viewport
  *   - Close button 44px + focus-ring; Description AA surface-600/300 (2026-09)
+ *   - 2026-10-13 (S3): close affordance composed from the shared IconButton (label
+ *     "Close drawer"). The prior claim that this close had no accessible name was
+ *     checked and found false — it carried an sr-only "Close" span; the fix here is
+ *     de-duplication, not a missing label.
  *
  * AI AGENT NOTES:
  *   - Keep slide-in-from-bottom enter/exit animations intact
@@ -41,6 +45,7 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cn } from "@/lib/utils";
 import { X } from "lucide-react";
+import { IconButton } from "@/components/ui/IconButton";
 
 export const Drawer = DialogPrimitive.Root;
 export const DrawerTrigger = DialogPrimitive.Trigger;
@@ -80,9 +85,8 @@ export const DrawerContent = React.forwardRef<
       <div className="flex-1 overflow-auto p-6 text-surface-900 dark:text-surface-50">
         {children}
       </div>
-      <DialogPrimitive.Close className="absolute right-4 top-4 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-        <X className="h-4 w-4" />
-        <span className="sr-only">Close</span>
+      <DialogPrimitive.Close asChild>
+        <IconButton icon={X} label="Close drawer" className="absolute right-4 top-4" />
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DrawerPortal>

@@ -109,7 +109,7 @@ export const HeroCopy: React.FC = () => {
           to="/sources"
           className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl border border-surface-50/25 px-7 py-3.5 text-base font-semibold text-surface-100 transition-transform hover:scale-105 hover:border-surface-50/50 hover:bg-surface-800/60 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:w-auto"
         >
-          Which datasets, and how current{" "}
+          Data Catalog & Provenance{" "}
           <ArrowRight className="ml-1.5 inline h-4 w-4" aria-hidden="true" />
         </Link>
       </motion.div>

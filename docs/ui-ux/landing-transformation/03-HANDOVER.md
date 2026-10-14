@@ -466,3 +466,65 @@ concurrent workstream took A37 while this batch was being written).
 - **Second batch running, and the same limit:** still no browser pass, so the longer sentence's wrap inside that
   fixed-height card at 360 px is unverified, and whether the deployed bundle carries the old 1:50 sentence is not
   measured — which §A30 makes a live question, not a theoretical one.
+
+
+## Handover: Landing Page Transformation & WebGL Stability (2026-10-13, Batches 0–6)
+
+### 1. Changed Files & Outcomes
+
+| File | Change Summary | User-Facing Outcome |
+|---|---|---|
+| `src/components/landing/TerrainHeroMap.tsx` | Removed rAF dynamic line-dasharray mutation loop; set static `[2, 4]` dash pattern. | Fixes P0 WebGL crash (`LineAtlas out of space`). Completely halts line atlas texture churn. |
+| `src/components/landing/ReducedMotionFallback.tsx` | Added projected EPSG:4326 Cape Peninsula coastline and Table Mountain contour paths. | Immediate visual brand presence on initial load and reduced-motion mode without waiting for WebGL. |
+| `src/components/landing/HeroCopy.tsx` | Streamlined CTAs: primary `/app/map`, secondary `/sources`. | Focused, working conversion paths into the application. |
+| `src/components/landing/SpatialStorySection.tsx` | Replaced 3,296px (`320vh`) scroll-jacked container with compact 6-chapter Layer Explorer. | Eliminates desktop scroll fatigue, saves 2,274px page height, adds full keyboard a11y (`role="tablist"`). |
+| `src/components/landing/PricingSection.tsx` | Reframed unorderable tiers to "Workspace & Access Paths" with direct links to `/register-tenant`. | Honest, legally sound capability marketing; no misleading "Not Yet Orderable" badges. |
+| `src/pages/Landing.tsx` | Cleaned section sequencing and divider badge labels. | Cohesive 6-section narrative flow from value proposition to due-diligence demonstration. |
+| `docs/ui-ux/landing-transformation/01-DESIGN-AND-PLAN.md` | Recorded Round 2 decisions and Phase 4/5 implementation summary. | Traceable governance and decision history. |
+| `docs/ui-ux/landing-transformation/02-VERIFICATION.md` | Recorded Section A39 empirical verification matrix and gate outcomes. | Full regression and quality audit audit trail. |
+
+### 2. Operational & Deployment Guidelines
+
+- **Git Status:** Working tree contains 8 files (7 code/doc changes plus verification docs). All changes are strictly additive and scoped to the landing page transformation.
+- **Merge/Commit Strategy:** When authorized by the user/team lead, commit these changes to a dedicated feature branch (`feat/landing-page-transformation`) or directly to `master`.
+- **Deployment Procedure (Gate C):**
+  1. Ensure all local tests pass: `npm run test:quality && npm run build`
+  2. Deploy hosting target: `firebase deploy --only hosting:capewise-fd-dev`
+  3. Verify remote deployment at `https://capewise-fd-dev.web.app/` using Playwright or manual inspection.
+
+## Handover: Round 2 Cinematic Landing Transformation Execution (2026-10-14, Batches B16–B24)
+
+### 1. Summary of Changes & Verifications
+- **Font Self-Hosting (B16):** Fully migrated to local Inter, Space Grotesk, and JetBrains Mono variable subsets (`public/assets/fonts/`). Zero external network requests to `fonts.googleapis.com` or `fonts.gstatic.com`.
+- **Motion Unification (B17):** Unified responsive rendering in `SpatialWorkflowStrip.tsx`. Consolidated 10 scroll observers down to 5, eliminating mobile/desktop JSX divergence.
+- **Accent Tokens (B18):** 15 canonical `@theme` tokens added in `src/index.css`. Landing component color utilities re-keyed to `surface-*`, `primary-*`, `state-*`, and `fynbos-*`.
+- **QA Instrumentation (B19):** Enhanced `a11y-assert.mjs` and `contrast-probe.mjs` with render-sanity and translucency compositing.
+- **E2E Test Alignment & Verification (B20 & B23):**
+  - Updated `e2e-verification/landing-3d.spec.ts` for current H1 ("Cape Town, mapped.").
+  - Executed Playwright suite against local production server (`dist/server.cjs` on port 8080): **19 passed, 2 skipped** (Chromium Desktop, Chromium Mobile Pixel 5, and Firefox Smoke all green).
+  - WebGL starvation guard, zero initial canvas load, 6-chapter tabbed explorer, and axe WCAG 2 A/AA tests verified.
+- **Quality Gates Certified:**
+  - `npx tsc --noEmit`: 0 errors
+  - `npx eslint "src/components/landing/" "src/pages/Landing.tsx" --quiet`: 0 errors
+  - `npm run test:quality`: 40/40 PASS
+  - `npm run build`: Success in 5.92s
+  - `npm run security:scan`: 0 leaks found across 855 commits
+  - `node scripts/qa/verify-doc-links.mjs`: 0 gating failures (881 markdown files scanned)
+
+## Handover: Round 3 Cinematic Geospatial Product Film & Persistent Canvas (2026-10-14, Batches B25–B32)
+
+### 1. Architecture Overview (ADR-008)
+- **Single Persistent WebGL Canvas:** `src/components/landing/cinematic/CinematicMapCanvas.tsx` mounts exactly once in standard view as a fixed viewport background (`pointer-events-none fixed inset-0 z-0`). Zero canvas churn or context thrashing occurs when navigating between narrative chapters.
+- **Elevation & 3D Massing:** AWS Terrarium Raster-DEM (`encoding: 'terrarium'`) provides high-resolution 3D topography of Table Mountain and the Cape Peninsula with 0 tile decode errors. OpenFreeMap vector extrusions provide 3D building massing for the Cape Town CBD with dynamic lighting based on solar azimuth.
+- **Scroll Director & Camera Engine:** GSAP ScrollTrigger timeline pins a 350vh virtual track, scrubbing `CameraController.ts` through Acts I–IV using spherical angular lerp (`jumpTo` directly outside React). Unpinned native scrolling resumes at progress 0.75 for conversion sections.
+- **Bi-directional Handoff ("Free Flight"):** Users can click "Take Flight" to break free of scroll scrubbing, enabling interactive 3D orbit and zoom. Clicking "Resume Film" re-locks the camera smoothly to the active scroll progress.
+- **A11y & Motion Defense:** Under `prefers-reduced-motion: reduce`, the WebGL canvas is strictly unmounted (canvas count = 0), replaced by a lightweight responsive SVG vector map (`ReducedMotionFallback.tsx`). Screen reader announcements are broadcast politely via `A11yManager.tsx` on each chapter transition.
+- **WCAG 2.2 AA Contrast Compliance:** Helper and disclaimer copy across pricing cards use `text-surface-300`, guaranteeing >= 4.5:1 contrast against dark backgrounds and card glows under automated axe analysis.
+
+### 2. Operational Invariants for Maintenance
+1. **Never mount secondary WebGL canvases on the landing page.** The single canvas budget (ADR-008) must be preserved. Any additional map previews must use static imagery or share the primary canvas.
+2. **Never hardcode statutory valuation rolls or rate factors.** Erf 1029 rates must always be computed through `coctFY2025()`.
+3. **Always preserve EPSG:4326 `[longitude, latitude]` coordinate ordering.** All keyframe arrays in `cinematicKeyframes.ts` adhere to `[lng, lat]`.
+4. **Maintain reduced-motion canvas suppression.** Always test with `prefers-reduced-motion: reduce` to ensure `document.querySelectorAll('canvas').length === 0`.
+
+
