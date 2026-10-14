@@ -1,0 +1,303 @@
+/**
+ * ============================================================
+ * FILE: scripts/pbi027.departure_delta.test.ts
+ * PURPOSE:
+ *   Test suite for PBI-027 / FEAT-PERM-002 (Section 42 Departure
+ *   Delta Calculator & Hard Blocker Rules Engine under CoCT DMS 2015).
+ * RESPONSIBILITIES:
+ *   - Verify dimensional delta calculations across 6 building envelope parameters
+ *   - Verify statutory Section 42(b) departure trigger conditions
+ *   - Verify pre-flight statutory Hard Blocker detection (Heritage, Coastal, Floodline, Road Reserve)
+ *   - Verify deterministic capping of feasibility score at <= 25/100 on hard blockers
+ *   - Verify weighted MCDA risk scoring and MPT approval pathway recommendations
+ *   - Verify Express endpoint handler and SG26 validation
+ * ============================================================
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DepartureDeltaService,
+  handleDepartureEvaluationRequest,
+  isValidSg26,
+  type ProposedBuildingEnvelope,
+  type ParcelSpatialContext,
+} from '../src/services/permitwise/DepartureDeltaService';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const VALID_SG26 = 'C0160001000004920000100000';
+const INVALID_SG26 = 'SHORT_SG26';
+
+test('DepartureDeltaService - computes compliant envelope with 0 departures', () => {
+  const service = new DepartureDeltaService();
+  const proposal: ProposedBuildingEnvelope = {
+    proposedHeightM: 8.5, // limit is 10.0m in SR1
+    proposedFloorFactor: 0.8, // limit is 1.0
+    proposedCoveragePct: 40, // limit is 50%
+    proposedStreetSetbackM: 4.0, // limit is 3.5m (relaxation needed if < 3.5)
+    proposedCommonSetbackM: 3.5, // limit is 3.0m (relaxation needed if < 3.0)
+    proposedParkingBays: 2, // 1 unit * 1.0 ratio = 1 bay required
+    expectedUnits: 1,
+  };
+
+  const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
+
+  assert.strictEqual(result.sg26, VALID_SG26);
+  assert.strictEqual(result.zoneCode, 'SR1');
+  assert.strictEqual(result.departuresRequiredCount, 0, 'No departures should be required');
+  assert.strictEqual(result.fatalBlockerDetected, false);
+  assert.strictEqual(result.hardBlockers.filter((b) => b.active).length, 0);
+  assert.strictEqual(result.feasibilityScore, 100);
+  assert.strictEqual(result.riskCategory, 'LOW');
+  assert.ok(result.approvalPathway.includes('Conforms'));
+
+  // Verify all deltas are flagged departureRequired = false
+  for (const delta of result.deltas) {
+    assert.strictEqual(delta.departureRequired, false, `${delta.dimension} should not require departure`);
+    assert.strictEqual(delta.deltaAbs, 0);
+  }
+});
+
+test('DepartureDeltaService - calculates dimensional variance and flags Section 42(b) departures', () => {
+  const service = new DepartureDeltaService();
+  const proposal: ProposedBuildingEnvelope = {
+    proposedHeightM: 12.0, // 10.0m limit -> +2.0m (+20.0%)
+    proposedFloorFactor: 1.5, // 1.0 limit -> +0.5 (+50.0%)
+    proposedCoveragePct: 60, // 50% limit -> +10.0% (+20.0%)
+    proposedStreetSetbackM: 2.0, // 3.5m limit -> 1.5m relaxation (42.9%)
+    proposedCommonSetbackM: 1.5, // 3.0m limit -> 1.5m relaxation (50.0%)
+    proposedParkingBays: 1, // 2 units * 1.0 = 2 bays required -> 1 shortfall
+    expectedUnits: 2,
+  };
+
+  const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
+
+  assert.strictEqual(result.departuresRequiredCount, 6, 'All 6 parameters exceed envelope');
+  assert.strictEqual(result.riskCategory, 'HIGH');
+  assert.ok(result.approvalPathway.includes('Municipal Planning Tribunal'));
+
+  // 1. Height delta
+  const heightDelta = result.deltas.find((d) => d.dimension === 'HEIGHT');
+  assert.ok(heightDelta);
+  assert.strictEqual(heightDelta.departureRequired, true);
+  assert.strictEqual(heightDelta.statutoryLimit, 10.0);
+  assert.strictEqual(heightDelta.proposedValue, 12.0);
+  assert.strictEqual(heightDelta.deltaAbs, 2.0);
+  assert.strictEqual(heightDelta.deltaPct, 20.0);
+  assert.strictEqual(heightDelta.statutoryAuthority, 'City of Cape Town Municipal Planning By-Law MPBL §42(b)');
+  assert.strictEqual(heightDelta.policyItem, 'CoCT MPBL Item 22 Height Regulations');
+
+  // 2. Floor factor delta
+  const floorDelta = result.deltas.find((d) => d.dimension === 'FLOOR_FACTOR');
+  assert.ok(floorDelta);
+  assert.strictEqual(floorDelta.departureRequired, true);
+  assert.strictEqual(floorDelta.deltaAbs, 0.5);
+  assert.strictEqual(floorDelta.deltaPct, 50.0);
+
+  // 3. Coverage delta
+  const coverageDelta = result.deltas.find((d) => d.dimension === 'COVERAGE');
+  assert.ok(coverageDelta);
+  assert.strictEqual(coverageDelta.departureRequired, true);
+  assert.strictEqual(coverageDelta.deltaAbs, 10.0);
+  assert.strictEqual(coverageDelta.deltaPct, 20.0);
+
+  // 4. Street setback delta
+  const streetSetbackDelta = result.deltas.find((d) => d.dimension === 'STREET_SETBACK');
+  assert.ok(streetSetbackDelta);
+  assert.strictEqual(streetSetbackDelta.departureRequired, true);
+  assert.strictEqual(streetSetbackDelta.deltaAbs, 1.5);
+  assert.strictEqual(streetSetbackDelta.deltaPct, 42.9);
+
+  // 5. Common setback delta
+  const commonSetbackDelta = result.deltas.find((d) => d.dimension === 'COMMON_SETBACK');
+  assert.ok(commonSetbackDelta);
+  assert.strictEqual(commonSetbackDelta.departureRequired, true);
+  assert.strictEqual(commonSetbackDelta.deltaAbs, 1.5);
+  assert.strictEqual(commonSetbackDelta.deltaPct, 50.0);
+
+  // 6. Parking shortfall delta
+  const parkingDelta = result.deltas.find((d) => d.dimension === 'PARKING');
+  assert.ok(parkingDelta);
+  assert.strictEqual(parkingDelta.departureRequired, true);
+  assert.strictEqual(parkingDelta.deltaAbs, 1.0);
+});
+
+test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps feasibility <= 25', () => {
+  const service = new DepartureDeltaService();
+  const compliantProposal: ProposedBuildingEnvelope = {
+    proposedHeightM: 8.0,
+    proposedFloorFactor: 0.5,
+    proposedCoveragePct: 35,
+    proposedStreetSetbackM: 4.0,
+    proposedCommonSetbackM: 4.0,
+    proposedParkingBays: 2,
+    expectedUnits: 1,
+  };
+
+  // Case 1: Heritage Grade 1/2 Site
+  const heritageContext: ParcelSpatialContext = {
+    isHeritageGrade1Or2: true,
+  };
+  const heritageResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, heritageContext);
+  assert.strictEqual(heritageResult.fatalBlockerDetected, true);
+  assert.strictEqual(heritageResult.riskCategory, 'SEVERE_BLOCKER');
+  assert.ok(heritageResult.feasibilityScore <= 25, 'Feasibility must be capped at <= 25');
+  const heritageBlocker = heritageResult.hardBlockers.find((b) => b.key === 'HERITAGE_GRADE_1_OR_2');
+  assert.ok(heritageBlocker);
+  assert.strictEqual(heritageBlocker.active, true);
+  assert.ok(heritageBlocker.statute.includes('National Heritage Resources Act'));
+
+  // Case 2: Coastal Setback Protection Zone
+  const coastalContext: ParcelSpatialContext = {
+    isCoastalSetbackZone: true,
+  };
+  const coastalResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, coastalContext);
+  assert.strictEqual(coastalResult.fatalBlockerDetected, true);
+  assert.ok(coastalResult.feasibilityScore <= 25);
+  const coastalBlocker = coastalResult.hardBlockers.find((b) => b.key === 'COASTAL_HAZARD_BUFFER');
+  assert.ok(coastalBlocker);
+  assert.strictEqual(coastalBlocker.active, true);
+  assert.ok(coastalBlocker.statute.includes('Integrated Coastal Management Act'));
+
+  // Case 3: 1:100yr Floodline Hazard Corridor
+  const floodContext: ParcelSpatialContext = {
+    is100YrFloodline: true,
+  };
+  const floodResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, floodContext);
+  assert.strictEqual(floodResult.fatalBlockerDetected, true);
+  assert.ok(floodResult.feasibilityScore <= 25);
+  const floodBlocker = floodResult.hardBlockers.find((b) => b.key === 'STORMWATER_100YR_FLOODLINE');
+  assert.ok(floodBlocker);
+  assert.strictEqual(floodBlocker.active, true);
+  assert.ok(floodBlocker.statute.includes('Stormwater Management'));
+
+  // Case 4: Road Widening Reserve
+  const roadContext: ParcelSpatialContext = {
+    isRoadWideningReserve: true,
+  };
+  const roadResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, roadContext);
+  assert.strictEqual(roadResult.fatalBlockerDetected, true);
+  assert.ok(roadResult.feasibilityScore <= 25);
+  const roadBlocker = roadResult.hardBlockers.find((b) => b.key === 'STATUTORY_ROAD_RESERVATION');
+  assert.ok(roadBlocker);
+  assert.strictEqual(roadBlocker.active, true);
+  assert.ok(roadBlocker.statute.includes('Roads Ordinance'));
+});
+
+test('DepartureDeltaService - handles multiple hard blockers simultaneously', () => {
+  const service = new DepartureDeltaService();
+  const proposal: ProposedBuildingEnvelope = {
+    proposedHeightM: 10.0,
+    proposedFloorFactor: 1.0,
+    proposedCoveragePct: 50,
+  };
+  const multiContext: ParcelSpatialContext = {
+    isHeritageGrade1Or2: true,
+    isCoastalSetbackZone: true,
+    is100YrFloodline: true,
+    isRoadWideningReserve: true,
+  };
+
+  const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal, multiContext);
+  assert.strictEqual(result.fatalBlockerDetected, true);
+  assert.strictEqual(
+    result.hardBlockers.filter((b) => b.active).length,
+    4,
+    'All 4 hard blockers should be active'
+  );
+  assert.ok(result.feasibilityScore <= 25);
+  assert.strictEqual(result.riskCategory, 'SEVERE_BLOCKER');
+});
+
+test('isValidSg26 - validates 26-character Surveyor General cadastral code', () => {
+  assert.strictEqual(isValidSg26(VALID_SG26), true);
+  assert.strictEqual(isValidSg26('c0160001000004920000100000'), true, 'Case insensitive alphanumeric');
+  assert.strictEqual(isValidSg26(INVALID_SG26), false, 'Too short');
+  assert.strictEqual(isValidSg26('C0160001000004920000100000EXTRA'), false, 'Too long');
+  assert.strictEqual(isValidSg26('C016-0001-00000492-000010'), false, 'Non-alphanumeric punctuation rejected');
+  assert.strictEqual(isValidSg26(''), false);
+});
+
+test('handleDepartureEvaluationRequest - rejects invalid SG26 code with 400', async () => {
+  let statusCode = 0;
+  let jsonPayload: any = null;
+
+  const mockReq: any = {
+    params: { sg26: INVALID_SG26 },
+    body: {},
+  };
+  const mockRes: any = {
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json(payload: any) {
+      jsonPayload = payload;
+      return this;
+    },
+  };
+
+  await handleDepartureEvaluationRequest(mockReq, mockRes);
+
+  assert.strictEqual(statusCode, 400);
+  assert.strictEqual(jsonPayload?.code, 'INVALID_SG26_CODE');
+  assert.ok(jsonPayload?.error.includes('SG26'));
+});
+
+test('handleDepartureEvaluationRequest - evaluates valid SG26 and proposal payload', async () => {
+  let statusCode = 200;
+  let jsonPayload: any = null;
+
+  const mockReq: any = {
+    params: { sg26: VALID_SG26 },
+    body: {
+      zoneCode: 'SR1',
+      proposal: {
+        proposedHeightM: 11.0,
+        proposedFloorFactor: 1.2,
+        proposedCoveragePct: 55,
+      },
+      spatialContext: {
+        isCoastalSetbackZone: false,
+      },
+    },
+  };
+  const mockRes: any = {
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json(payload: any) {
+      jsonPayload = payload;
+      return this;
+    },
+  };
+
+  await handleDepartureEvaluationRequest(mockReq, mockRes);
+
+  assert.strictEqual(statusCode, 200);
+  assert.strictEqual(jsonPayload?.success, true);
+  assert.strictEqual(jsonPayload?.data?.sg26, VALID_SG26);
+  assert.strictEqual(jsonPayload?.data?.zoneCode, 'SR1');
+  assert.ok(Array.isArray(jsonPayload?.data?.deltas));
+  assert.strictEqual(typeof jsonPayload?.data?.feasibilityScore, 'number');
+  assert.strictEqual(typeof jsonPayload?.data?.riskCategory, 'string');
+});
+
+test('server.ts - verifies POST /api/permitwise/parcels/:sg26/departure-eval is registered with planningLimiter', () => {
+  const serverPath = path.resolve(process.cwd(), 'server.ts');
+  const serverContent = fs.readFileSync(serverPath, 'utf8');
+
+  assert.ok(
+    serverContent.includes('/api/permitwise/parcels/:sg26/departure-eval'),
+    'Route POST /api/permitwise/parcels/:sg26/departure-eval must be registered in server.ts'
+  );
+  assert.ok(
+    serverContent.includes('handleDepartureEvaluationRequest'),
+    'handleDepartureEvaluationRequest must be wired to endpoint'
+  );
+  assert.ok(
+    serverContent.includes('planningLimiter'),
+    'Endpoint must be protected by planningLimiter rate limiting'
+  );
+});
