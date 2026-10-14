@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/15-NEXT-WORK-QUEUE.md
 PURPOSE: The active operational execution queue categorizing immediate engineering priorities into NOW READY, NEXT, RESEARCH FIRST, BLOCKED, LATER, and DEFERRED, plus program alignment against the PROPOSED 13-week overlay in Document 10.
-LAST-VERIFIED: 2026-10-13 (PBI-014 planning/readiness amendment only; historical test claims not rerun)
+LAST-VERIFIED: 2026-10-14 (PermitWise Wave 3–4 planning triage)
 AUTHORITY: High (Active Work Dispatch)
 CHANGE NOTES:
+  - 2026-10-14 (PERMITWISE-TRIAGE): triaged PermitWise Wave 3–4 backlog items into §1.B NEXT (`PBI-026`..`028` awaiting execution plans in `docs/plans/`), §1.C RESEARCH FIRST (`RES-021`..`024` statutory, data, and liability spikes), and §4 LATER (`PBI-029`..`035`, `ENAB-019`..`022` sequenced behind prerequisite foundations and research spikes per Document 05, 06, and 10).
   - 2026-10-13 (QDR-025): linked conditional PBI-014 plan, moved implementation from NOW READY to BLOCKED, retained priority 39/60 and aligned complexity M; stale intake/overlay references to completed work now identified as historical.
   - 2026-10-12 (QUEUE-SYNC-001): reconciled active work queues with `02`, `05`, `06`, and `10`:
     (1) kept `PBI-001` at `#1` in `§1.A NOW READY` scoped specifically to the residual `SEC-008` unauthenticated `POST /api/maps/session` guard (`server.ts:3982`);
@@ -51,6 +52,9 @@ CHANGE NOTES:
 | Queue Pos | Work Item ID | Title | Domain | Priority | Prerequisite Blocker |
 |---|---|---|---|---|---|
 | **#2** | `PBI-015` | **Sectional Title Schemes Ingestion** | Property Data | `P2` (36/60) | Data vendor evaluation |
+| **#3** | `PBI-026` | **Land Use Permitting Rights Matrix (DMS 2015 Rules)** | Town Planning (`FEAT-PERM-001`) | `P1` (46/60) | [Plan authored](../plans/2026-10-14-pbi-026-land-use-permitting-rights-matrix.md); awaiting execution authorization |
+| **#4** | `PBI-027` | **Automated Consent Use & Rezoning Prerequisite Engine** | Town Planning (`FEAT-PERM-001`) | `P1` (44/60) | Authoring TDD plan in `docs/plans/`; requires `PBI-026` |
+| **#5** | `PBI-028` | **Section 42 Departure Delta Calculator** | Town Planning (`FEAT-PERM-002`) | `P1` (45/60) | Authoring TDD plan in `docs/plans/`; requires `PBI-026`, `ADR-0025` |
 
 ---
 
@@ -63,6 +67,10 @@ CHANGE NOTES:
 | `PBI-013` | **Heritage Protection Overlay (HPOZ)** | Town Planning | `RES-007` (HWC Data Access) | Need to confirm whether HPOZ layer includes Section 34 60-year structure ages. |
 | `FEAT-COMM-001` | **PayFast vs Stripe Merchant Selection**| Billing | `RES-005` (Payment Evaluation) | Must finalize local merchant fee structure and debit order failure rates (`CONFLICT-011`). |
 | `FEAT-PLAN-001` | **Topographic Slope Massing Adaptation** | 3D GIS | `RES-006` (Slope Adjustment) | Must validate elevation formula on Table Mountain slopes before release. |
+| `FEAT-PERM-002` | **MPT Departure Case Law & Decision Precedent Engine** | Town Planning / AI | `RES-021` (MPT Precedent Extraction) | Raw MPT PDF scraping format and POPIA legal sanitization must be determined before ingestion pipeline. |
+| `FEAT-PERM-001` / `002` | **Statutory Land Use Departure Liability & Legal Disclaimer Framework** | Legal / Compliance | `RES-022` (Statutory Disclaimers) | SACPLAN indemnity and advisory boundary must be vetted by SA legal counsel before issuing commercial feasibility reports. |
+| `FEAT-PERM-001` / `004` | **PermitWise Commercial Packaging & Transactional Pricing** | Commercial / GTM | `RES-023` (Pricing WTP) | Willingness-to-pay validation across architect/developer cohorts required before pricing hardcoded in checkout. |
+| `FEAT-PERM-003` | **Historical Cadastral Lineage & Deed Consolidation Records Access** | Spatial GIS | `RES-024` (Cadastral Lineage) | Historic parent/child SG26 parcel linkage schema must be verified against Surveyor-General records. |
 
 ---
 
@@ -157,6 +165,17 @@ Wave, status, and dependency columns below are **copied from `05`**, not re-deri
 | `PBI-025` | **Segment-Aware Onboarding & Verified Sample Dossier** | `WAVE-1` | `PROPOSED` | `PBI-007` | Promoted from `CFR-003`. **Must not display any price** before `RES-011`/`RES-012` settle an offer. |
 | `ENAB-017` | **Tenant-Attributed Usage, Cost & Metering Ledger** | `WAVE-1` | `PROPOSED` | `ENAB-005` | Promoted from `COM-08` / foundation `F4`. No price or margin figure was imported with it. |
 | `ENAB-018` | **Commercial Funnel & Order-Ledger Instrumentation** | `WAVE-1` | `PROPOSED` | `RES-017` first | Promoted from `COM-05` / `CF-20`. Cannot start before the event taxonomy exists; GA4 stays denied-by-default (`AGENTS.md` §6). |
+| `PBI-029` | **Statutory Hard Blocker Gate (Heritage/Coastal/Slope Cap)** | `WAVE-3` | `PLANNED` | `PBI-028`, `ADR-0025` | Sequenced after `PBI-028`. Implements deterministic <=25 cap on fatal regulatory flaws. |
+| `PBI-030` | **Multi-Parcel Cadastral Union & Contiguity Evaluation** | `WAVE-3` | `PLANNED` | `ENAB-020`, `ADR-0019` | Gated on `ENAB-020` cadastral lineage graph engine. |
+| `PBI-031` | **Consolidation Yield & Unutilized Bulk Delta Engine** | `WAVE-3` | `PLANNED` | `PBI-030` | Sequenced after `PBI-030` cadastral union evaluation. |
+| `PBI-032` | **Archival Feasibility PDF Dossier Generation** | `WAVE-4` | `PLANNED` | `PBI-026`, `ENAB-022` | Gated on `WAVE-3` permitting screener and `ENAB-022` tamper-evident seal engine. |
+| `PBI-033` | **Cryptographic Feasibility Seal & Verification Endpoint** | `WAVE-4` | `PLANNED` | `ENAB-022`, `ADR-0018` | Gated on `ENAB-022` and `ADR-0018` async orchestration. |
+| `PBI-034` | **Feasibility Assessment Job Queue & Status Polling** | `WAVE-3` | `PLANNED` | `ENAB-019`, `ADR-0018` | Gated on `ENAB-019` job queue infrastructure. |
+| `PBI-035` | **Regulatory Scheme Amendment Detection & Reassessment Trigger** | `WAVE-4` | `PLANNED` | `ADR-0022`, `PBI-033` | Gated on `PBI-033` dossier baseline and by-law watcher triggers. |
+| `ENAB-019` | **Asynchronous Feasibility Assessment Job Queue** | `WAVE-3` | `PLANNED` | `ADR-0018` | Infrastructure enabler for multi-second spatial/statutory evaluations. |
+| `ENAB-020` | **Cadastral Lineage Graph & Assembly Store** | `WAVE-3` | `PLANNED` | `RES-024`, `ADR-0019` | Spatial data enabler; gated on `RES-024` data validation. |
+| `ENAB-021` | **Spatial Risk Vector & Hard Blocker Pipeline** | `WAVE-3` | `PLANNED` | `ADR-0024`, `ADR-0025` | Spatial compute enabler for overlay clipping and constraint detection. |
+| `ENAB-022` | **Tamper-Evident Feasibility Cryptographic Seal Engine** | `WAVE-4` | `PLANNED` | `ADR-0018`, `ADR-0021` | Trust & security enabler for immutable SHA-256 report verification. |
 
 > **Import-promoted rows (2026-10-08, Task #27).** The seven rows above entered the tree from the three commercial
 > PDF mirrors and are transcribed from `05-PRODUCT-BACKLOG.md` §2 / `06-TECHNICAL-ENABLER-BACKLOG.md` §1, not
@@ -164,6 +183,11 @@ Wave, status, and dependency columns below are **copied from `05`**, not re-deri
 > (`05` §4 explains why scoring them would fabricate evidence), and `MS-08`'s retention acceptance is unmeasurable
 > while gap G-1 stands. They are listed so this queue remains the complete picture of what exists — which is
 > exactly what §3 rule #1 requires a milestone to point at. `RES-011`…`RES-020` (`07` §1) gate most of them.
+
+> **PermitWise Wave 3–4 items (added 2026-10-14, PERMITWISE-TRIAGE):** rows `PBI-029`…`PBI-035` and `ENAB-019`…`ENAB-022`
+> are transcribed from `05-PRODUCT-BACKLOG.md` §2 and `06-TECHNICAL-ENABLER-BACKLOG.md` §1. They represent downstream
+> permitting, departure, assembly, and dossier capabilities sequenced behind unblocked prerequisites (`PBI-026`..`028`),
+> research spikes (`RES-021`..`024`), or dedicated enablers. None is dispatchable until prerequisite plans are approved.
 
 > **Wave-label alignment note (resolved 2026-10-12, `QUEUE-SYNC-001`):** `10-DELIVERY-WAVES.md` §2 now explicitly places core immutable audit logging (`PBI-018` / `FEAT-ENT-001` / `ENAB-014` / `OBS-001`) in `WAVE-4` alongside multi-seat tenancy (`PBI-019` / `FEAT-ADM-002`), while external SIEM export, SSO/SAML, and SOC2/ISO readiness remain in `WAVE-5`. Both `PBI-018` and `PBI-019` have been promoted to `§1.A NOW READY` above.
 

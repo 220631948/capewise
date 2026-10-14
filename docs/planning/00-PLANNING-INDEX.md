@@ -4,6 +4,10 @@ PURPOSE: Master navigation, ontology, status vocabulary, ID allocation, and gove
 LAST-VERIFIED: 2026-10-08
 AUTHORITY: High (Primary Planning Registry)
 CHANGE NOTES:
+  - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Registered Domain 13 (Permitting & Land Use Feasibility,
+    code `PERM`), Level A specifications `FEAT-PERM-001`..`004`, candidate ADRs `ADR-0017`..`0025`, Backlog items
+    `PBI-026`..`035`, Technical enablers `ENAB-019`..`022`, Research spikes `RES-021`..`024`, and architectural
+    conflicts `CONFLICT-012`..`016`.
   - 2026-10-08 (Task #27, commercial-import reconciliation): §5 now reserves the **mirror-owned identifier
     families** (`CFB-###`/`CFB-P##`, `CFR-###`/`CFR-P##`, `RM-###`, and the source-printed `COM-`/`REV-`/`GROW-`/
     `RET-`/`ENT-`/`RISK-`/`MOAT-`/`CF-`/`F1–F5` tags) as citable provenance only, never allocatable planning IDs,

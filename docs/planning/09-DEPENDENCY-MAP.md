@@ -4,6 +4,7 @@ PURPOSE: System-wide dependency analysis, Mermaid structural graphs, critical pa
 LAST-VERIFIED: 2026-10-13 (PBI-014 amendment only; original dependency census preserved)
 AUTHORITY: High (Dependency & Critical Path Mapping)
 CHANGE NOTES:
+  - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added §6 detailing the PermitWise land use permitting and feasibility dependency graph (`FEAT-PERM-001`..`004`, `ENAB-019`..`022`, `RES-021`..`024`, `PBI-026`..`035`, and candidate ADRs).
   - 2026-10-13 (QDR-025): added PBI-014 execution-gate table, replaced its dangling DEC-007 reference with canonical authority, retained undisposed IMP-012 and research/commercial gates.
   - 2026-10-08 (Task #27): added §4 (dependency map for the promoted retention set `PBI-014`/`PBI-017`/
     `PBI-021`…`PBI-025`, with `RES-005` and `RES-017` called out as cross-cutting open gates) and §5
@@ -191,6 +192,105 @@ Recorded so no future agent re-derives them as new work. Full per-item table: `1
 | `CF-14` (CRM/office connectors) | Source's own gate is "three paying firms request the same connector" (`08:383`); no firms, no requests. | `RES-019` |
 | `CF-16` (professional-review handoff) | Legality of a referral/coordination fee is unstated even by the source (`08:401`) and its citation is defective (`08:403-404`). | `RES-014` |
 | `CF-13`/`Old REV-05` (pending conveyancing) | Both Tier 4 sources defer it for want of any verified feed (`08:149`, `07:555`). | `RES-016` |
+
+---
+
+## 6. PermitWise Land Use Permitting & Feasibility Dependency Flow (`PERM` Domain 13)
+
+PermitWise capabilities depend on CapeWise's core spatial cadastre (`CAP-001`), zoning engine (`CAP-004`), and commercial billing infrastructure (`ENAB-004`, `ENAB-005`). They introduce four new technical enablers (`ENAB-019`..`ENAB-022`) and are governed by candidate ADRs (`ADR-0017`..`ADR-0025`).
+
+### 6.1 Critical Path & Dependency Graph
+
+```mermaid
+graph TD
+    classDef enabler fill:#f59e0b,stroke:#b45309,color:#ffffff,font-weight:bold;
+    classDef feature fill:#10b981,stroke:#047857,color:#ffffff,font-weight:bold;
+    classDef research fill:#8b5cf6,stroke:#6d28d9,color:#ffffff,font-weight:bold;
+    classDef adr fill:#3b82f6,stroke:#1d4ed8,color:#ffffff,font-weight:bold;
+
+    subgraph "Governance & Architecture (Candidate ADRs)"
+        ADR017["ADR-0017 Modular Monolith"]:::adr
+        ADR018["ADR-0018 Async Job Orchestration"]:::adr
+        ADR019["ADR-0019 Cadastral Lineage DAG"]:::adr
+        ADR022["ADR-0022 Scheme Change Detection"]:::adr
+        ADR025["ADR-0025 Hard Blocker Gate"]:::adr
+    end
+
+    subgraph "Research Validation Gates (Spikes)"
+        R021["RES-021 MPT Open Data (Wave 4)"]:::research
+        R022["RES-022 Statutory Disclaimers (Wave 3)"]:::research
+        R023["RES-023 Feasibility Pricing WTP (Wave 3)"]:::research
+        R024["RES-024 Lineage Feeds (Wave 3)"]:::research
+    end
+
+    subgraph "Technical Enablers"
+        E019["ENAB-019 Feasibility Job Queue"]:::enabler
+        E020["ENAB-020 Lineage & Assembly Store"]:::enabler
+        E021["ENAB-021 Spatial Risk Pipeline"]:::enabler
+        E022["ENAB-022 Feasibility Cryptographic Seal"]:::enabler
+    end
+
+    subgraph "Wave 3: Permitting Feasibility Core"
+        P026["PBI-026 Permitted Rights Matrix"]
+        P027["PBI-027 Consent Use Engine"]
+        P028["PBI-028 Departure Delta Calc"]
+        P029["PBI-029 Hard Blocker Gate"]
+        P030["PBI-030 Cadastral Union"]
+        P031["PBI-031 Bulk Yield Delta"]
+        P034["PBI-034 Job Status Polling"]
+        FPERM01["FEAT-PERM-001 Permitting Screener"]:::feature
+        FPERM02["FEAT-PERM-002 Departure Risk Engine"]:::feature
+        FPERM03["FEAT-PERM-003 Opportunity Matrix"]:::feature
+    end
+
+    subgraph "Wave 4: Archival Feasibility Dossier"
+        P032["PBI-032 Archival PDF Gen"]
+        P033["PBI-033 Verification Seal Endpoint"]
+        P035["PBI-035 Scheme Change Notification"]
+        FPERM04["FEAT-PERM-004 Feasibility Dossier"]:::feature
+    end
+
+    ADR017 --> P026
+    ADR018 --> E019
+    E019 --> P034
+    P034 --> FPERM01
+    P026 --> P027
+    P026 --> FPERM01
+    R022 --> FPERM01
+
+    ADR025 --> P029
+    E021 --> P028
+    P028 --> P029
+    P029 --> FPERM02
+    R021 -.-> P028
+
+    ADR019 --> E020
+    R024 --> E020
+    E020 --> P030
+    P030 --> P031
+    P031 --> FPERM03
+
+    R023 --> FPERM01
+    R023 --> FPERM04
+
+    E022 --> P033
+    FPERM01 --> P032
+    FPERM02 --> P032
+    FPERM03 --> P032
+    P032 --> P033
+    P033 --> FPERM04
+    ADR022 --> P035
+    P035 --> FPERM04
+```
+
+### 6.2 Pre-requisite Summary Table
+
+| PermitWise Feature | Direct Enabler Prerequisites | Research Gates | Architectural Governance | Target Delivery Wave |
+|---|---|---|---|---|
+| [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) (Permitting Screener) | `ENAB-019` (Job Queue), `CAP-004` (Zoning Service) | `RES-022` (Disclaimers), `RES-023` (WTP) | [`ADR-0017`](../decisions/ADR-0017-permitwise-modular-architecture.md), [`ADR-0024`](../decisions/ADR-0024-gis-data-provenance-and-spatial-compute.md) | `WAVE-3` |
+| [`FEAT-PERM-002`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md) (Departure Risk Engine) | `ENAB-021` (Risk Pipeline), `PBI-026` (Rights Matrix) | `RES-021` (MPT Precedent Extraction) | [`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md) | `WAVE-3` |
+| [`FEAT-PERM-003`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md) (Assembly Matrix) | `ENAB-020` (Lineage Store), `CAP-001` (Cadastre) | `RES-024` (Consolidation Records) | [`ADR-0019`](../decisions/ADR-0019-property-identity-and-cadastral-lineage.md) | `WAVE-3` |
+| [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md) (Feasibility Dossier) | `ENAB-022` (Cryptographic Seal), `ENAB-006` (PDF Lib) | `RES-023` (Dossier Pricing) | [`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md), [`ADR-0021`](../decisions/ADR-0021-commercial-entitlement-report-lifecycle.md), [`ADR-0022`](../decisions/ADR-0022-regulatory-change-and-report-validity.md) | `WAVE-4` |
 
 ---
 *End of Document 09 — System Dependency Map*
