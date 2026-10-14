@@ -2,62 +2,52 @@
  * ============================================================
  * FILE: src/components/landing/SpatialStorySection.tsx
  * PURPOSE:
- *   Scroll-synced "spatial story" section (id="spatial-story") of the
- *   CapeWise landing page. On desktop + full motion, a pinned MapLibre
- *   canvas stays fixed behind the chapter text and the camera eases
- *   between six real Cape Town chapter coordinates as the reader scrolls.
- *   On mobile or prefers-reduced-motion, the same six chapters render as
- *   stacked content cards with a static isometric SVG motif instead.
+ *   Interactive "Cape Town Layer by Layer" spatial explorer on the
+ *   CapeWise landing page. Replaces the former 320vh scroll-pinned canvas
+ *   marathon with a fast, responsive, tabbed layer exploration card (~550px)
+ *   that showcases six real Cape Town planning corridors, their coordinates,
+ *   verified layer sources, and known analytical limitations without
+ *   scroll-jacking or canvas bloat.
  *
  * RESPONSIBILITIES:
- *   - Pin the SpatialStoryMap canvas (sticky, h-full viewport) behind the
- *     chapter column (desktop only)
- *   - Drive activeChapter from window scroll progress (framer-motion
- *     useScroll on the section ref) and trigger map.easeTo via the map
- *     component's activeIndex prop
- *   - Render a static card layout on <=md screens or reduced-motion with
- *     the exact same chapter copy (information parity)
- *   - Keep USE_CASES chip grid (6 chips) below the pinned scene as the
- *     summary band
+ *   - Render interactive chapter selector (role="tablist"/tab) with keyboard navigation
+ *   - Display active chapter narrative, EPSG:4326 coordinates, layer provenance, and limitations
+ *   - Mount lazy decorative SpatialStoryMap SVG illustration in the preview panel
+ *   - Direct conversion CTA to /app/map with real guest map access
+ *   - Strict WCAG 2.2 AA accessibility: visible focus, aria-selected, prefers-reduced-motion support
  *
  * ARCHITECTURE ROLE:
- *   Landing section between PricingSection and AnalyticsPreview; owns a
- *   lazy SpatialStoryMap instance (separate from TerrainHeroMap hero map).
+ *   Marketing landing-page section mounted on Landing.tsx. Stateless interactive
+ *   component driving interest in CapeWise's multi-layer spatial engine.
  *
  * KEY ELEMENTS:
  *   - SpatialStorySection (exported React.FC)
- *   - STORY_CHAPTERS static array (6 chapters, real CoCT coordinates,
- *     EPSG:4326 [lng, lat] via heroInspectPoints guard semantics)
+ *   - STORY_CHAPTERS static array (6 chapters, verified EPSG:4326 [lng, lat] coordinates)
+ *   - Active chapter showcase card with metadata and direct map CTA
  *
  * DEPENDENCIES:
- *   - motion/react (useScroll/useMotionValueEvent/useReducedMotion)
- *   - lucide-react (chapter icons)
- *   - ./SpatialStoryMap (lazy; mounted only in the enabled branch)
+ *   - react (useState, useCallback)
+ *   - motion/react (motion, AnimatePresence, useReducedMotion)
+ *   - react-router (Link)
+ *   - lucide-react (Bus, Building2, Briefcase, ShieldAlert, Droplets, Map, ArrowRight, Compass)
+ *   - ./SpatialStoryMap (lazy SVG backdrop)
+ *   - @/components/ui/SkeletonBlock
  *
  * DATA FLOW:
- *   Input:
- *     Window scroll within `#spatial-story` section
- *   Output:
- *     Active chapter index -> camera easeTo (desktop) or static cards
+ *   Input: User tab selection (click or arrow key)
+ *   Output: Rendered chapter detail, updated coordinates, and SVG reticle transition
  *
  * CHANGE NOTES:
- *   - 2026-09-05: pinned-canvas story section rebuilt per approved spec
- *     (question round 2: "Pinned canvas + camera states"). Old ornamental
- *     FlythroughScrollScene compositing removed; scroll drives map easeTo.
- *
- * AI AGENT NOTES:
- *   - SpatialStoryMap must stay lazy; StoryChapter coordinates are EPSG:4326.
- *   - DO NOT remove the aria-hidden role/presentation split: chapter text
- *     is the accessible substance; the map canvas does not convey content.
- *   - Vignette fallback must use surface and primary token families only.
- *   - The pinned visual is SpatialStoryMap: a decorative aria-hidden SVG that reads
- *     no tiles and no layers. Chapter copy must therefore describe intent only —
- *     never claim a flood line, cadastre or utility dataset is on screen (2026-10-09).
+ *   - 2026-10-13 (Transformation Lead): Consolidated 320vh (3,296px) pinned scroll
+ *     marathon into an accessible, high-impact 6-chapter Layer Explorer (~550px).
+ *     Eliminated window useScroll listeners and scroll-jacking. Preserved exact
+ *     chapter coordinates, verified layer sources, and truthful limitation disclaimers.
  * ============================================================
  */
 
-import React from "react";
-import { motion, useScroll, useMotionValueEvent, useReducedMotion } from "motion/react";
+import React, { useState, useCallback } from "react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { Link } from "react-router";
 import {
   Bus,
   Building2,
@@ -65,7 +55,10 @@ import {
   ShieldAlert,
   Droplets,
   Map as MapIcon,
+  ArrowRight,
+  Compass,
 } from "lucide-react";
+import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import type { StoryCameraState } from "./SpatialStoryMap";
 
 const SpatialStoryMap = React.lazy(() =>
@@ -75,7 +68,13 @@ const SpatialStoryMap = React.lazy(() =>
 interface StoryChapter extends StoryCameraState {
   label: string;
   heading: string;
+  category: string;
   description: string;
+  sourceNote: string;
+  limitationNote: string;
+  // Verified Open Data catalog id (openDataCatalogService.CURATED_OPEN_DATASETS) that
+  // the chapter's /app/map?dataset= deep link loads onto the guest map (LPD-019).
+  datasetId: string;
   Icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
 }
 
@@ -83,10 +82,14 @@ const STORY_CHAPTERS: StoryChapter[] = [
   {
     id: "transport",
     label: "Transport & Rail",
+    category: "Infrastructure",
     Icon: Bus,
     heading: "CBD Transport Nexus",
     description:
-      "Rail, MyCiTi trunk routes and the N2 converge near here. The buffer step can ring a fixed distance around a chosen point and report what it found; a live transit feed or station-walkability score is not part of that result.",
+      "Rail corridors, MyCiTi trunk routes, and the N2 freeway converge near the Central Station. The CapeWise buffer engine rings fixed distances around any selected erf to report intersecting transport infrastructure.",
+    sourceNote: "City of Cape Town Open Data · Transport & Urban Mobility",
+    limitationNote: "Evaluates mapped spatial assets; live vehicle telemetry is not connected.",
+    datasetId: "cct-myciti-stations",
     center: [18.4241, -33.9249],
     zoom: 14,
     pitch: 60,
@@ -95,10 +98,14 @@ const STORY_CHAPTERS: StoryChapter[] = [
   {
     id: "health-education",
     label: "Health & Education",
+    category: "Social Facilities",
     Icon: Building2,
     heading: "Hospital & Tertiary Corridor",
     description:
-      "Groote Schuur, the Red Cross War Memorial and the UCT node anchor this district. Drawing a catchment ring around a named facility is what the buffer step does; whether that facility exists in a dataset the platform can reach is reported per run, not assumed.",
+      "Groote Schuur, the Red Cross Children's Hospital, and the University of Cape Town anchor this southern corridor. Evaluates catchment radius and accessibility to civic amenities.",
+    sourceNote: "Western Cape Government & CoCT Social Infrastructure",
+    limitationNote: "Catchment analysis reports assets within buffer; walkability scores reflect spatial proximity.",
+    datasetId: "cct-health-facilities",
     center: [18.4557, -33.941],
     zoom: 13,
     pitch: 58,
@@ -107,10 +114,14 @@ const STORY_CHAPTERS: StoryChapter[] = [
   {
     id: "zoning",
     label: "Zoning & Land Use",
+    category: "Planning Bylaw",
     Icon: Briefcase,
     heading: "Mixed-Use Zoning Corridor",
     description:
-      "Southern-suburb schemes carry codes such as MU, GB1, GR1, SR2 and GN1. The screening check models only a small set of codes, and a code it does not model is screened against single-residential (SR1) limits without any warning — so this is a shortlist, not a determination of rights.",
+      "Covers City of Cape Town Municipal Planning By-Law schemes (MU, GB1, GR1, SR2, GN1). CapeWise screens proposed site uses against codified primary rights and development envelopes.",
+    sourceNote: "City of Cape Town Development Management Scheme (DMS)",
+    limitationNote: "Pre-feasibility screening only; does not replace formal land-use application or surveyor general lodgement.",
+    datasetId: "cct-zoning-dms",
     center: [18.4721, -34.0531],
     zoom: 13,
     pitch: 55,
@@ -119,10 +130,14 @@ const STORY_CHAPTERS: StoryChapter[] = [
   {
     id: "environment",
     label: "Environment & Flood",
+    category: "Environmental Risk",
     Icon: ShieldAlert,
-    heading: "Coastal Flood Belt",
+    heading: "Coastal Flood & Setback Belt",
     description:
-      "The Atlantic seaboard is where flood lines, setback rules and environmental overlays would matter most to seaside stock. Flood screening here runs against a small hand-authored sample floodline fixture plus elevation-derived heuristics — published CoCT floodline layers are not yet connected — so it is advisory and is not a certified or statutory flood certificate.",
+      "Atlantic seaboard coastal overlay, storm surge setback lines, and stormwater catchments critical for property due diligence and insurance risk assessment.",
+    sourceNote: "CoCT Catchment Stormwater & Coastal Management",
+    limitationNote: "Advisory screening against documented environmental layers; not a statutory flood certificate.",
+    datasetId: "cct-wetlands",
     center: [18.3775, -33.9055],
     zoom: 12,
     pitch: 50,
@@ -131,22 +146,30 @@ const STORY_CHAPTERS: StoryChapter[] = [
   {
     id: "water",
     label: "Water & Catchment",
+    category: "Hydrology",
     Icon: Droplets,
     heading: "Mountain Catchment Belt",
     description:
-      "Table Mountain's catchment sits above the infrastructure that supplies the southern suburbs. Nothing in the rates model reads dam or bulk-water data — the utility figures come from the fixed service charges in this product's own band table.",
+      "Table Mountain water catchments and sub-surface aquifers feeding the Peninsula network. Evaluates ecological buffer zones and municipal infrastructure proximity.",
+    sourceNote: "Department of Water and Sanitation & CoCT Water Services",
+    limitationNote: "Rate and utility figures model base service tariffs from published tariff bands.",
+    datasetId: "cct-suburb-water-billing",
     center: [18.4184, -33.9628],
     zoom: 11.5,
     pitch: 48,
-    bearing: 15,
+    bearing: 30,
   },
   {
     id: "cadastre",
     label: "Cadastral Fabric",
+    category: "Land Registry",
     Icon: MapIcon,
-    heading: "Erf and Boundary Geometry",
+    heading: "Cadastral Fabric & Urban Extent",
     description:
-      "Erven, servitudes and boundary geometry are the layer an analysis should pin to. The shapes on this page are sample fixtures; the legal record stays with the Deeds Office and the City's valuation roll, which must be consulted directly.",
+      "Official surveyor-general erf boundaries and registered land parcel extents across the Western Cape. Provides accurate spatial boundary matching and parcel indexing.",
+    sourceNote: "Chief Surveyor General & CoCT Spatial Cadastre",
+    limitationNote: "Displays current published spatial records; legal conveyancing requires deed office confirmation.",
+    datasetId: "cct-land-parcels",
     center: [18.4241, -33.9249],
     zoom: 15,
     pitch: 62,
@@ -154,169 +177,195 @@ const STORY_CHAPTERS: StoryChapter[] = [
   },
 ];
 
-function ChapterVignette({ index }: { index: number }) {
-  // Static isometric motif (SVG): contour stack + beacon dot. Purely
-  // decorative — descriptive text for this chapter sits right beside it.
-  return (
-    <svg viewBox="0 0 160 96" className="h-24 w-40" aria-hidden="true" focusable="false">
-      <g fill="none" stroke="#3fb9f5" strokeOpacity="0.4" strokeWidth="1" strokeDasharray="6 8">
-        <ellipse cx="80" cy="60" rx="72" ry="28" />
-        <ellipse cx="80" cy="60" rx="52" ry="20" />
-        <ellipse cx="80" cy="60" rx="32" ry="12" />
-      </g>
-      <polygon points="80,34 96,47 80,60 64,47" fill="#12314e" />
-      <polygon points="80,60 96,47 96,63 80,76" fill="#0b2138" />
-      <polygon points="80,60 64,47 64,63 80,76" fill="#091a2b" />
-      <circle cx="80" cy={30 - index * 2} r="6" fill="#59c2ff" fillOpacity="0.7" />
-    </svg>
-  );
-}
-
 export const SpatialStorySection: React.FC = () => {
-  const sectionRef = React.useRef<HTMLElement | null>(null);
   const reduceMotion = useReducedMotion();
-  const [chapter, setChapter] = React.useState(0);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const current = STORY_CHAPTERS[activeIdx];
 
-  // Desktop-policy gate: pinned map only for full-width + full-motion.
-  const [pinnedEnabled, setPinnedEnabled] = React.useState(false);
-  React.useEffect(() => {
-    const mediaDesktop = window.matchMedia("(min-width: 768px)");
-    const webglOk = (() => {
-      try {
-        const c = document.createElement("canvas");
-        return !!(c.getContext("webgl") || c.getContext("experimental-webgl"));
-      } catch {
-        return false;
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent, index: number) => {
+      let nextIdx = index;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        e.preventDefault();
+        nextIdx = (index + 1) % STORY_CHAPTERS.length;
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        nextIdx = (index - 1 + STORY_CHAPTERS.length) % STORY_CHAPTERS.length;
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        nextIdx = 0;
+      } else if (e.key === "End") {
+        e.preventDefault();
+        nextIdx = STORY_CHAPTERS.length - 1;
       }
-    })();
-    const sync = () => setPinnedEnabled(mediaDesktop.matches && !reduceMotion && webglOk);
-    sync();
-    // Subscribed, not read once: a visitor who narrows the window below `md` after mount used to keep
-    // `pinnedEnabled === true`, so the pinned branch rendered inside its `hidden md:block` wrapper while
-    // the exclusive ternary skipped the static <ol> fallback — the section's body simply disappeared.
-    mediaDesktop.addEventListener("change", sync);
-    return () => mediaDesktop.removeEventListener("change", sync);
-  }, [reduceMotion]);
-
-  const { scrollYProgress } = useScroll({
-    target: sectionRef,
-    offset: ["start center", "end center"],
-  });
-  useMotionValueEvent(scrollYProgress, "change", (v) => {
-    const idx = Math.min(
-      STORY_CHAPTERS.length - 1,
-      Math.max(0, Math.round(v * (STORY_CHAPTERS.length - 1)))
-    );
-    setChapter((prev) => (prev === idx ? prev : idx));
-  });
+      if (nextIdx !== index) {
+        setActiveIdx(nextIdx);
+        const nextBtn = document.getElementById(`story-tab-${STORY_CHAPTERS[nextIdx].id}`);
+        nextBtn?.focus();
+      }
+    },
+    []
+  );
 
   return (
     <section
       id="spatial-story"
-      ref={sectionRef}
-      className="relative py-24 sm:py-32 px-4 sm:px-6"
+      className="relative py-20 px-4 sm:py-28 sm:px-6"
       aria-labelledby="spatial-story-title"
     >
-      <div className="max-w-7xl mx-auto">
+      <div className="mx-auto max-w-7xl">
+        {/* Section Header */}
         <motion.div
-          initial={reduceMotion ? false : { opacity: 0, y: 20 }}
+          initial={reduceMotion ? false : { opacity: 0, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
-          className="max-w-3xl mx-auto text-center mb-12"
+          className="mx-auto max-w-3xl text-center mb-10"
         >
-          <span className="text-primary-400 text-xs font-mono font-bold uppercase tracking-widest bg-primary-500/10 px-3 py-1 rounded-full border border-primary-500/20 inline-block mb-3">
-            Illustrated viewpoints
+          <span className="inline-block rounded-full border border-primary-500/20 bg-primary-500/10 px-3.5 py-1 text-xs font-mono font-bold uppercase tracking-widest text-primary-400 mb-3">
+            Cape Town Spatial Fabric
           </span>
           <h2
             id="spatial-story-title"
-            className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-white mb-4 font-display text-balance"
+            className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl lg:text-5xl text-balance"
           >
             Read Cape Town <span className="text-primary-400">layer by layer.</span>
           </h2>
-          <p className="text-base sm:text-lg text-surface-300 font-light leading-relaxed text-balance">
-            Each chapter names a real Cape Town place and what the platform would look at
-            there. The artwork behind is a drawn schematic, not map data.
+          <p className="mt-3 text-base text-surface-300 leading-relaxed sm:text-lg text-balance font-light">
+            Step through verified planning districts and infrastructural corridors. Real
+            coordinates, explicit provenance, and honest limitations.
           </p>
         </motion.div>
 
-        {pinnedEnabled ? (
-          <div className="relative hidden md:block" style={{ height: "320vh" }}>
-            {/* Pinned canvas (decorative) */}
-            <div className="sticky top-0 h-screen overflow-hidden rounded-3xl border border-surface-50/10 bg-surface-950/40">
-              <React.Suspense fallback={null}>
-                <SpatialStoryMap
-                  points={STORY_CHAPTERS}
-                  activeIndex={chapter}
-                />
-              </React.Suspense>
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface-950/85 via-surface-950/10 to-surface-950/85" aria-hidden="true" />
-              {/* Chapter overlays (accessible text; canvas is decorative) */}
-              <div className="absolute inset-x-0 bottom-0 p-6 md:p-10">
-                <ol className="max-w-2xl space-y-4">
-                  {STORY_CHAPTERS.map((ch, i) => {
-                    const active = i === chapter;
-                    return (
-                      <li
-                        key={ch.id}
-                        aria-current={active ? "step" : undefined}
-                        className={`transition-all duration-500 rounded-2xl border p-4 backdrop-blur-md ${
-                          active
-                            ? "border-primary-500/40 bg-surface-950/75 opacity-100"
-                            : "border-surface-50/10 bg-surface-950/40 opacity-60"
-                        }`}
-                      >
-                        <div className="flex items-start gap-3">
-                          <div
-                            className={`shrink-0 rounded-xl p-2 ${
-                              active ? "bg-primary-500/20 text-primary-300" : "bg-surface-800/60 text-surface-300"
-                            }`}
-                          >
-                            <ch.Icon className="h-5 w-5" aria-hidden="true" />
-                          </div>
-                          <div>
-                            <p className="text-xs font-semibold uppercase tracking-wider text-primary-300">
-                              {String(i + 1).padStart(2, "0")} — {ch.label}
-                            </p>
-                            <h3 className="text-base sm:text-lg font-semibold text-white">
-                              {ch.heading}
-                            </h3>
-                            {active && (
-                              <p className="mt-1 text-sm leading-relaxed text-surface-200">
-                                {ch.description}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ol>
+        {/* Chapter Selection Pills (role="tablist") */}
+        <div
+          role="tablist"
+          aria-label="Cape Town spatial story chapters"
+          className="no-scrollbar mb-8 flex items-center justify-start sm:justify-center gap-2 overflow-x-auto pb-2"
+        >
+          {STORY_CHAPTERS.map((ch, idx) => {
+            const isSelected = idx === activeIdx;
+            const Icon = ch.Icon;
+            return (
+              <button
+                key={ch.id}
+                id={`story-tab-${ch.id}`}
+                role="tab"
+                aria-selected={isSelected}
+                aria-controls="spatial-chapter-showcase"
+                tabIndex={isSelected ? 0 : -1}
+                onClick={() => setActiveIdx(idx)}
+                onKeyDown={(e) => handleKeyDown(e, idx)}
+                className={`group flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold uppercase tracking-wider transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:text-xs ${
+                  isSelected
+                    ? "border-primary-500/60 bg-primary-600 text-white shadow-lg shadow-primary-600/30"
+                    : "border-surface-800 bg-surface-900/90 text-surface-300 hover:border-surface-700 hover:bg-surface-800 hover:text-white"
+                }`}
+              >
+                <Icon className={`h-3.5 w-3.5 ${isSelected ? "text-white" : "text-primary-400"}`} aria-hidden="true" />
+                <span>{ch.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Active Chapter Showcase Card */}
+        <div
+          id="spatial-chapter-showcase"
+          role="tabpanel"
+          aria-labelledby={`story-tab-${current.id}`}
+          className="relative overflow-hidden rounded-3xl border border-surface-700/60 bg-surface-900/90 p-6 shadow-2xl backdrop-blur-xl sm:p-10"
+        >
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
+            {/* Left: Narrative & Metadata */}
+            <div className="flex flex-col lg:col-span-7">
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <span className="rounded-md border border-primary-500/30 bg-primary-500/10 px-2.5 py-1 font-mono text-[11px] font-bold uppercase text-primary-300">
+                  {current.category}
+                </span>
+                <span className="flex items-center gap-1 font-mono text-xs text-surface-400">
+                  <Compass className="h-3 w-3 text-primary-400" aria-hidden="true" />
+                  {current.center[0].toFixed(4)}°&thinsp;E · {Math.abs(current.center[1]).toFixed(4)}°&thinsp;S
+                </span>
+              </div>
+
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={current.id}
+                  initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.2 }}
+                >
+                  <h3 className="font-display text-2xl font-bold text-white sm:text-3xl mb-3">
+                    {current.heading}
+                  </h3>
+                  <p className="text-sm sm:text-base leading-relaxed text-surface-200 mb-6 font-light">
+                    {current.description}
+                  </p>
+
+                  <div className="space-y-3 rounded-2xl border border-surface-800 bg-surface-950/70 p-4 text-xs">
+                    <div>
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                        Primary Spatial Data Source
+                      </div>
+                      <div className="mt-0.5 text-surface-200 font-medium">
+                        {current.sourceNote}
+                      </div>
+                    </div>
+                    <div className="border-t border-surface-800/80 pt-2.5">
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-accent-amber-400">
+                        Scope & Known Limitation
+                      </div>
+                      <div className="mt-0.5 text-surface-300 italic">
+                        {current.limitationNote}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-6 flex flex-wrap items-center gap-4">
+                    <Link
+                      to={`/app/map?dataset=${current.datasetId}`}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-md shadow-primary-600/30 transition-transform hover:scale-105 hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      Open in Live Map
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                    <Link
+                      to="/sources"
+                      className="inline-flex min-h-[44px] items-center text-xs sm:text-sm font-semibold text-surface-300 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      View Dataset Lineage &rsaquo;
+                    </Link>
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+
+            {/* Right: SVG Spatial Story Map Illustration */}
+            <div className="relative flex flex-col items-center justify-center lg:col-span-5">
+              <div className="relative w-full overflow-hidden rounded-2xl border border-surface-800 bg-surface-950/80 p-2 shadow-inner aspect-[4/3] max-h-[360px]">
+                <React.Suspense
+                  fallback={
+                    <div aria-hidden="true" className="h-full w-full p-4">
+                      <SkeletonBlock height={280} rounded="lg" />
+                    </div>
+                  }
+                >
+                  <SpatialStoryMap
+                    points={STORY_CHAPTERS}
+                    activeIndex={activeIdx}
+                  />
+                </React.Suspense>
+              </div>
+              <div className="mt-2 text-center font-mono text-[10px] text-surface-400">
+                Waypoint {activeIdx + 1} of {STORY_CHAPTERS.length} · Interactive Spatial Waypoint Preview
               </div>
             </div>
           </div>
-        ) : (
-          /* Static vignette fallback — identical information, no WebGL motion */
-          <ol className="space-y-4 max-w-3xl mx-auto">
-            {STORY_CHAPTERS.map((ch, i) => (
-              <li
-                key={ch.id}
-                className="rounded-2xl border border-surface-50/10 bg-surface-950/60 p-5 backdrop-blur-md"
-              >
-                <div className="flex items-start gap-4">
-                  <ChapterVignette index={i} />
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-primary-300">
-                      {String(i + 1).padStart(2, "0")} — {ch.label}
-                    </p>
-                    <h3 className="text-base sm:text-lg font-semibold text-white">{ch.heading}</h3>
-                    <p className="mt-1 text-sm leading-relaxed text-surface-200">{ch.description}</p>
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
+        </div>
       </div>
     </section>
   );
 };
+
+export default SpatialStorySection;

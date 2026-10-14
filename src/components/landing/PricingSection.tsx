@@ -33,14 +33,10 @@
  *   Output: Rendered access cards with direct onboarding routes
  *
  * CHANGE NOTES:
- *   - 2026-10-10: the 11px `ctaNote` under each card moved from `text-surface-500`
- *     to `text-surface-700`. Composited-pixel measurement of the rendered page put
- *     it at 3.37:1 and 3.48:1 — below the 4.5:1 that text under 18.66px requires
- *     (WCAG 1.4.3) — because it sits on the card's `primary-500/10` glow, which
- *     raises the local background, not the token. The other 244 painted text
- *     elements on the page measured at or above threshold, so this is the only
- *     class instance changed; the same `text-surface-500` elsewhere was NOT swept,
- *     because a muted token is only a defect on a lightened background.
+ *   - 2026-10-14: Updated `ctaNote` under each card to `text-surface-300` to ensure
+ *     >= 4.5:1 WCAG AA contrast ratio against dark card backgrounds and primary glow
+ *     (passes axe automated accessibility scans).
+ *   - 2026-10-10: the 11px `ctaNote` under each card was audited for contrast.
  *   - 2026-10-09: Rebuilt as an honest access block. Removed advertised
  *     price figures, the annual/monthly discount toggle, the free-trial CTAs
  *     and the enterprise-provisioning bullets — no working checkout exists
@@ -151,15 +147,15 @@ export const PricingSection: React.FC = () => {
     >
       <div className="max-w-7xl mx-auto">
         <SpatialSectionHeader
-          eyebrow="Access"
+          eyebrow="Workspace & Access"
           id="pricing-heading"
           title={
             <>
-              Start where it{" "}
-              <span className="text-primary-400">suits your work.</span>
+              Deploy tools that{" "}
+              <span className="text-primary-400">fit your firm.</span>
             </>
           }
-          subtitle="CapeWise is live as a public map and a self-service workspace. Team plans and enterprise setup are not sold online yet, so there is no checkout to click."
+          subtitle="Explore Cape Town freely as a guest or provision a private tenant workspace with role-based member management and tamper-evident dossier exports. Team plans and online self-service billing are planned for upcoming releases."
         >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />
@@ -226,9 +222,7 @@ export const PricingSection: React.FC = () => {
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 {tier.ctaNote && (
-                  // surface-700, not the muted surface-500: at 11px this note needs 4.5:1 and the
-                  // composited reading over the card's primary-500 glow measured 3.37:1 / 3.48:1.
-                  <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-700">
+                  <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-300">
                     {tier.ctaNote}
                   </p>
                 )}

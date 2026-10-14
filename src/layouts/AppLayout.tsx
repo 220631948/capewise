@@ -203,7 +203,7 @@ export const AppLayout = () => {
                 <span className="font-display font-black text-xs tracking-widest text-emerald-400">CAPEWISE PORTAL</span>
                 <button 
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-1 px-2 text-surface-500 hover:text-white rounded border border-surface-800 bg-surface-900/40"
+                  className="p-1 px-2 text-surface-300 hover:text-surface-100 dark:text-surface-50 dark:hover:text-surface-100 rounded border border-surface-800 bg-surface-900/40"
                   aria-label="Close mobile sidebar"
                 >
                   <X className="w-4 h-4" />

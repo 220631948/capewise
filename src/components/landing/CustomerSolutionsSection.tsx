@@ -209,9 +209,9 @@ const PERSONAS: PersonaSolution[] = [
     zoningCode: "MU2",
     spatialPipeline: ["Cadastre lookup (erf/address)", "FY2025 band model", "Comparable cluster (demo)"],
     enginePill: "FY2025 band model · advisory",
-    accentClass: "border-emerald-500/40 bg-emerald-500/5",
-    iconBg: "bg-emerald-500/10",
-    iconColor: "text-emerald-400",
+    accentClass: "border-accent-emerald-500/40 bg-accent-emerald-500/5",
+    iconBg: "bg-accent-emerald-500/10",
+    iconColor: "text-accent-emerald-400",
   },
   {
     id: "legal",
@@ -241,9 +241,9 @@ const PERSONAS: PersonaSolution[] = [
       "SHA-256 Fingerprint",
     ],
     enginePill: "SHA-256 content fingerprint",
-    accentClass: "border-cyan-500/40 bg-cyan-500/5",
-    iconBg: "bg-cyan-500/10",
-    iconColor: "text-cyan-400",
+    accentClass: "border-accent-cyan-500/40 bg-accent-cyan-500/5",
+    iconBg: "bg-accent-cyan-500/10",
+    iconColor: "text-accent-cyan-400",
   },
   {
     id: "planners",
@@ -273,9 +273,9 @@ const PERSONAS: PersonaSolution[] = [
       "Local GeoJSON Filter",
     ],
     enginePill: "Hartebeesthoek94 Lo19/Lo27 · partial",
-    accentClass: "border-amber-500/40 bg-amber-500/5",
-    iconBg: "bg-amber-500/10",
-    iconColor: "text-amber-400",
+    accentClass: "border-accent-amber-500/40 bg-accent-amber-500/5",
+    iconBg: "bg-accent-amber-500/10",
+    iconColor: "text-accent-amber-400",
   },
 ];
 

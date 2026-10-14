@@ -30,9 +30,16 @@
  *     WebGLBackground) from the barrel to prevent transitive evaluation in /app/map.
  *   - 2026-09-08 perf: Removed DataStatusBanner and ConnectionDashboard from the barrel
  *     to prevent transitive import of ALL_SOURCES and connection contexts into UI primitives.
+ *   - 2026-10-13 (S3): added IconButton. Also recorded the previously undocumented
+ *     direct-import-only modules so the barrel matches disk by intent, not by accident:
+ *     select.tsx, progress.tsx, GuidedTour.tsx, ConfidenceBadge.tsx, OnboardingFlow.tsx,
+ *     ObservedChartContainer.tsx, ScrollScene.tsx, MapFlythrough.tsx, WebGLBackground.tsx,
+ *     DataStatusBanner.tsx, ConnectionDashboard.tsx.
  *
  * AI AGENT NOTES:
  *   - Add standard UI components here; heavy 3D modules and source-connected widgets (DataStatusBanner, ConnectionDashboard) must be imported directly
+ *   - If a module is intentionally NOT re-exported, list it in the CHANGE NOTES above —
+ *     an undocumented gap between disk and barrel is how drift starts.
  * ============================================================
  */
 export { SkeletonBlock } from './SkeletonBlock';
@@ -65,6 +72,7 @@ export { Checkbox } from './Checkbox';
 export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from './Tooltip';
 export { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuRadioItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuGroup, DropdownMenuPortal, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuRadioGroup } from './DropdownMenu';
 export { Spinner } from './Spinner';
+export { IconButton } from './IconButton';
 export { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage, BreadcrumbSeparator, BreadcrumbEllipsis } from './Breadcrumb';
 export { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell, TableCaption } from './Table';
 export { Toast, ToastProvider, ToastViewport, ToastTitle, ToastDescription, ToastClose, ToastAction, toastIconMap } from './Toast';

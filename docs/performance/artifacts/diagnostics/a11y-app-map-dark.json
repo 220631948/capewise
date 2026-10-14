@@ -1,7 +1,7 @@
 {
- "url": "http://localhost:4191/app/map",
- "at": "2026-10-07T16:02:04.898Z",
- "settleMs": 2500,
+ "url": "http://localhost:3005/app/map",
+ "at": "2026-10-13T16:23:10.761Z",
+ "settleMs": 9000,
  "tags": [
   "wcag2a",
   "wcag2aa",
@@ -12,28 +12,52 @@
  ],
  "theme": "dark",
  "viewports": {
-  "mobile": {
-   "landed": "http://localhost:4191/app/map",
+  "desktop": {
+   "landed": "http://localhost:3005/app/map",
    "axeVersion": "4.13.0",
    "violationRules": 1,
-   "violationNodes": 10,
+   "violationNodes": 19,
    "byRule": [
     {
      "id": "color-contrast",
      "impact": "serious",
-     "nodeCount": 10,
+     "nodeCount": 19,
      "wcag": [
       "wcag143",
       "wcag2aa"
      ],
      "nodes": [
       {
-       "target": ".border-t.p-5.border-surface-100 > .dark\\:hover\\:bg-surface-800.disabled\\:pointer-events-none.disabled\\:opacity-50",
-       "html": "<button class=\"inline-flex items-ce...\">"
+       "target": ".font-extrabold",
+       "html": "<span class=\"text-[10px] font-extrabold tracking-wider uppercase text-primary-600 dark:text-primary-400\">Universal GIS Lookup</span>"
       },
       {
-       "target": ".px-2 > span:nth-child(2)",
-       "html": "<span>0/5000</span>"
+       "target": ".dark\\:text-emerald-300 > span",
+       "html": "<span>Open Data</span>"
+      },
+      {
+       "target": ".text-primary-700 > span",
+       "html": "<span>Table View</span>"
+      },
+      {
+       "target": ".border-b.border-surface-100:nth-child(1) > .hover\\:bg-surface-50.p-4.justify-between > .gap-2",
+       "html": "<span class=\"flex items-center gap-2\">"
+      },
+      {
+       "target": ".overscroll-contain.space-y-6.overflow-y-auto > .group > .mb-1.tracking-wider.uppercase > .dark\\:hover\\:text-surface-300.hover\\:text-surface-700.text-left > .px-1\\.5.bg-surface-100.dark\\:bg-surface-800",
+       "html": "<span class=\"text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono shrink-0 text-surface-600 dark:text-surface-400 bg-surface-100 dark:bg-surface-800\">0/3</span>"
+      },
+      {
+       "target": ".overscroll-contain.space-y-6.overflow-y-auto > .group > .px-1.ml-5.mb-2",
+       "html": "<p class=\"text-[10px] text-surface-700 dark:text-surface-300 mb-2 leading-tight px-1 ml-5 font-medium\">15-minute accessibility isochrones, statutory catchment floodlines, and munic"
+      },
+      {
+       "target": "div:nth-child(4) > .group > .mb-1.tracking-wider.uppercase > .dark\\:hover\\:text-surface-300.hover\\:text-surface-700.text-left > .px-1\\.5.bg-surface-100.dark\\:bg-surface-800",
+       "html": "<span class=\"text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono shrink-0 text-surface-600 dark:text-surface-400 bg-surface-100 dark:bg-surface-800\">0/4</span>"
+      },
+      {
+       "target": "div:nth-child(4) > .group > .px-1.ml-5.mb-2",
+       "html": "<p class=\"text-[10px] text-surface-700 dark:text-surface-300 mb-2 leading-tight px-1 ml-5 font-medium\">Primary erf / land parcel and statutory general plan datasets (EPSG:4326). In"
       },
       {
        "target": ".text-cyan-400.text-sm.font-medium",
@@ -50,100 +74,18 @@
       {
        "target": ".text-lg.text-white.font-bold",
        "html": "<div class=\"text-lg font-bold text-white\">850K+</div>"
-      },
-      {
-       "target": ".bg-surface-900.p-2\\.5.border-surface-800:nth-child(1) > .text-\\[10px\\].text-surface-400",
-       "html": "<div class=\"text-[10px] text-surface-400\">CoCT Parcels</div>"
-      },
-      {
-       "target": ".bg-surface-900.p-2\\.5.border-surface-800:nth-child(2) > .text-\\[10px\\].text-surface-400",
-       "html": "<div class=\"text-[10px] text-surface-400\">Valuation Roll</div>"
-      },
-      {
-       "target": ".text-rose-400",
-       "html": "<div class=\"text-lg font-bold text-rose-400\">100%</div>"
-      },
-      {
-       "target": ".bg-cyan-500",
-       "html": "<button class=\"justify-center text-sm disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98] shadow-md transition-colors min-h-[44px] px-4 py-2 bg-cyan-500 hover:bg-c"
       }
      ]
     }
    ],
+   "renderSanity": {
+    "buttons": 79,
+    "nodes": 694,
+    "title": "CapeWise GIS — Urban Property Intelligence"
+   },
    "appliedTheme": "dark",
-   "forbiddenHits": 10,
-   "forbiddenRules": [
-    "color-contrast"
-   ]
-  },
-  "desktop": {
-   "landed": "http://localhost:4191/app/map",
-   "axeVersion": "4.13.0",
-   "violationRules": 1,
-   "violationNodes": 21,
-   "byRule": [
-    {
-     "id": "color-contrast",
-     "impact": "serious",
-     "nodeCount": 21,
-     "wcag": [
-      "wcag143",
-      "wcag2aa"
-     ],
-     "nodes": [
-      {
-       "target": ".bg-rose-50 > .sm\\:inline.hidden",
-       "html": "<span class=\"hidden sm:inline\">Cached Geospatial Mode (Offline)</span>"
-      },
-      {
-       "target": ".font-extrabold",
-       "html": "<span class=\"text-[10px] font-extrabold tracking-wider uppercase text-primary-600 dark:text-primary-400\">Universal GIS Lookup</span>"
-      },
-      {
-       "target": ".text-emerald-700 > span",
-       "html": "<span>Open Data</span>"
-      },
-      {
-       "target": ".text-primary-700 > span",
-       "html": "<span>Table View</span>"
-      },
-      {
-       "target": ".border-b.border-surface-100:nth-child(1) > .hover\\:bg-surface-50.p-4.justify-between > .gap-2",
-       "html": "<span class=\"flex items-center gap-2\">"
-      },
-      {
-       "target": ".overscroll-contain.space-y-6.overflow-y-auto > .group > .mb-1.tracking-wider.uppercase > .dark\\:hover\\:text-surface-300.hover\\:text-surface-700.text-left > .px-1\\.5.bg-surface-100.dark\\:text-surface-400",
-       "html": "<span class=\"text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono shrink-0 text-surface-600 dark:text-surface-400 bg-surface-100 dark:bg-surface-800\">0/3</span>"
-      },
-      {
-       "target": ".overscroll-contain.space-y-6.overflow-y-auto > .group > .px-1.ml-5.mb-2",
-       "html": "<p class=\"text-[10px] text-surface-700 dark:text-surface-300 mb-2 leading-tight px-1 ml-5 font-medium\">15-minute accessibility isochrones, statutory catchment floodlines, and munic"
-      },
-      {
-       "target": "div:nth-child(4) > .group > .mb-1.tracking-wider.uppercase > .dark\\:hover\\:text-surface-300.hover\\:text-surface-700.text-left > .px-1\\.5.bg-surface-100.dark\\:text-surface-400",
-       "html": "<span class=\"text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono shrink-0 text-surface-600 dark:text-surface-400 bg-surface-100 dark:bg-surface-800\">0/4</span>"
-      },
-      {
-       "target": "div:nth-child(4) > .group > .px-1.ml-5.mb-2",
-       "html": "<p class=\"text-[10px] text-surface-700 dark:text-surface-300 mb-2 leading-tight px-1 ml-5 font-medium\">Primary erf / land parcel and statutory general plan datasets (EPSG:4326). In"
-      },
-      {
-       "target": ".p-5.border-t.border-surface-100 > .dark\\:hover\\:bg-surface-800.disabled\\:pointer-events-none.disabled\\:opacity-50",
-       "html": "<button class=\"inline-flex items-ce...\">"
-      },
-      {
-       "target": ".text-cyan-400.text-sm.font-medium",
-       "html": "<div class=\"text-sm font-medium text-cyan-400\">Cape Town Urban Property Intelligence Platform</div>"
-      },
-      {
-       "target": ".justify-between.text-surface-400.text-xs > .gap-1\\.5",
-       "html": "<span class=\"flex items-center gap-1.5\">"
-      }
-     ]
-    }
-   ],
-   "appliedTheme": "dark",
-   "forbiddenHits": 21,
+   "eligibleRuleCount": 90,
+   "forbiddenHits": 19,
    "forbiddenRules": [
     "color-contrast"
    ]

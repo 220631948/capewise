@@ -138,6 +138,64 @@ const HORIZONTAL_GRID = (() => {
   return lines.join(" ");
 })();
 
+const CAPE_PENINSULA_COASTLINE: Array<readonly [number, number]> = [
+  [18.48, -33.72],
+  [18.49, -33.78],
+  [18.48, -33.82],
+  [18.49, -33.88],
+  [18.45, -33.91],
+  [18.41, -33.898],
+  [18.39, -33.905],
+  [18.375, -33.92],
+  [18.372, -33.94],
+  [18.374, -33.955],
+  [18.368, -33.975],
+  [18.34, -34.005],
+  [18.35, -34.05],
+  [18.37, -34.055],
+  [18.358, -34.085],
+  [18.36, -34.12],
+  [18.325, -34.14],
+  [18.38, -34.20],
+  [18.42, -34.28],
+  [18.49, -34.35],
+  [18.485, -34.32],
+  [18.45, -34.23],
+  [18.435, -34.19],
+  [18.43, -34.14],
+  [18.45, -34.125],
+  [18.468, -34.108],
+  [18.52, -34.102],
+  [18.58, -34.095],
+  [18.66, -34.085],
+];
+
+const COASTLINE_PATH = (() => {
+  return CAPE_PENINSULA_COASTLINE.map(([lng, lat], i) => {
+    const [x, y] = proj([lng, lat]);
+    return `${i === 0 ? "M" : "L"} ${toFixed(x)} ${toFixed(y)}`;
+  }).join(" ");
+})();
+
+const TABLE_MOUNTAIN_CONTOUR: Array<readonly [number, number]> = [
+  [18.395, -33.925],
+  [18.389, -33.935],
+  [18.402, -33.952],
+  [18.405, -33.958],
+  [18.425, -33.963],
+  [18.441, -33.955],
+  [18.428, -33.945],
+];
+
+const TABLE_MOUNTAIN_PATH = (() => {
+  return (
+    TABLE_MOUNTAIN_CONTOUR.map(([lng, lat], i) => {
+      const [x, y] = proj([lng, lat]);
+      return `${i === 0 ? "M" : "L"} ${toFixed(x)} ${toFixed(y)}`;
+    }).join(" ") + " Z"
+  );
+})();
+
 export const ReducedMotionFallback: React.FC<ReducedMotionFallbackProps> = ({ points = HERO_INSPECT_POINTS }) => {
   const validPoints = points.filter((p) => isValidLngLat(p.coordinates[0], p.coordinates[1]));
   const [cx, cy] = proj(SCENE_CENTER);
@@ -162,6 +220,24 @@ export const ReducedMotionFallback: React.FC<ReducedMotionFallbackProps> = ({ po
         </defs>
 
         <rect width={VIEW_BOX_W} height={VIEW_BOX_H} fill="url(#fallback-terr)" />
+
+        {/* Cape Peninsula Coastline & Table Mountain Contour */}
+        <path
+          d={COASTLINE_PATH}
+          fill="none"
+          stroke="#0284c7"
+          strokeWidth="1.5"
+          strokeDasharray="4 2"
+          opacity="0.45"
+        />
+        <path
+          d={TABLE_MOUNTAIN_PATH}
+          fill="#0369a1"
+          fillOpacity="0.08"
+          stroke="#38bdf8"
+          strokeWidth="1"
+          opacity="0.35"
+        />
 
         {/* Graticule */}
         <path d={VERTICAL_GRID} fill="none" stroke="#1c3350" strokeWidth="1" opacity="0.55" />

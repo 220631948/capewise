@@ -172,8 +172,8 @@ const FEATURES: FeatureItem[] = [
       { label: "ArcGIS REST (proxied)", color: "primary" },
     ],
     accent: "cyan",
-    iconBg: "bg-cyan-500/10",
-    iconColor: "text-cyan-400",
+    iconBg: "bg-accent-cyan-500/10",
+    iconColor: "text-accent-cyan-400",
   },
   {
     icon: Calculator,
@@ -188,8 +188,8 @@ const FEATURES: FeatureItem[] = [
       { label: "Residential Exemption", color: "cyan" },
     ],
     accent: "emerald",
-    iconBg: "bg-emerald-500/10",
-    iconColor: "text-emerald-400",
+    iconBg: "bg-accent-emerald-500/10",
+    iconColor: "text-accent-emerald-400",
   },
   {
     icon: Building2,
@@ -204,8 +204,8 @@ const FEATURES: FeatureItem[] = [
       { label: "Source Notes", color: "cyan" },
     ],
     accent: "amber",
-    iconBg: "bg-amber-500/10",
-    iconColor: "text-amber-400",
+    iconBg: "bg-accent-amber-500/10",
+    iconColor: "text-accent-amber-400",
   },
   {
     icon: FileSpreadsheet,
@@ -236,8 +236,8 @@ const FEATURES: FeatureItem[] = [
       { label: "CoCT Open Data", color: "cyan" },
     ],
     accent: "emerald",
-    iconBg: "bg-emerald-500/10",
-    iconColor: "text-emerald-400",
+    iconBg: "bg-accent-emerald-500/10",
+    iconColor: "text-accent-emerald-400",
   },
 ];
 

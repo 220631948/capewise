@@ -67,8 +67,9 @@
  *     fallback), so runtime window/env reads are not used.
  *   - watch.usePolling + interval 1000 compensates for environments without
  *     inotify (WSL, some CI/containers).
- *   - 2026-09-04 HMR fix: default clientPort to 3000 to match Express host and
- *     prevent ERR_CONNECTION_REFUSED on 24678.
+ *   - 2026-09-04 HMR fix: default clientPort to the Express host port (PORT-aware since
+ *     2026-10-13; was hardcoded 3000, so `PORT=3005 npx tsx server.ts` left the HMR client
+ *     dialling a dead port and logging a console error) to prevent ERR_CONNECTION_REFUSED on 24678.
  *   - 2026-09-08 HMR stability: added comprehensive ignored glob list to server.watch to prevent non-source file changes (worktrees, artifacts, logs, .mcp.json) from triggering Vite full page reloads.
  *   - 2026-09-05 PERF TRACK: removed the @deck.gl/* branch from the vendor-geo
  *     condition; deck.gl is no longer a dependency (see package.json).
@@ -232,7 +233,9 @@ export default defineConfig(({mode}) => {
       },
     },
     server: { 
-      hmr: process.env.DISABLE_HMR === 'true' ? false : { overlay: false, clientPort: process.env.CLIENT_PORT ? parseInt(process.env.CLIENT_PORT, 10) : 3000, timeout: 120000 }, 
+      // clientPort must follow the Express host port (server.ts:319 = Number(process.env.PORT) || 3000),
+      // otherwise running `PORT=3005 npx tsx server.ts` leaves the HMR client dialling a dead 3000.
+      hmr: process.env.DISABLE_HMR === 'true' ? false : { overlay: false, clientPort: process.env.CLIENT_PORT ? parseInt(process.env.CLIENT_PORT, 10) : (Number(process.env.PORT) || 3000), timeout: 120000 }, 
       watch: { 
         usePolling: true, 
         interval: 1000,

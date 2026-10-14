@@ -3,12 +3,16 @@ FILE: docs/ui-ux/landing-transformation/01-DESIGN-AND-PLAN.md
 PURPOSE: Three differentiated landing-page directions, the recommended one with rationale, the proposed
   section inventory built only from verified material, and the owned file-level implementation plan with
   acceptance criteria and verification matrix. Awaiting approval gate A.
-LAST-VERIFIED: 2026-10-09
+LAST-VERIFIED: 2026-10-13
 CHANGE NOTES: 2026-10-09: Created from 00-DISCOVERY.md evidence and interview decisions LPD-001..LPD-004.
   2026-10-09 (Gate A): APPROVED — Concept 2 + Batches 0–6. LPD-005 resolved (codify surface-950
   public-editorial carve-out in AGENTS.md §7). LPD-006 resolved (contact path = /register-tenant only;
   no form, no invented pricing). LPD-008 resolved (Batch 0 extended to OnboardingFlow.tsx). Batch 0
   implementation now authorised.
+  2026-10-13: Round 2 appended — decision register LPD-009…LPD-021 from interview rounds 1–4 and
+  batches B16–B24 (fonts self-host, motion unify, accent tokens, scripts/qa fixes, e2e fix, guest
+  modal + HeroPlate, WebGL story with verified-layers constraint, verification, docs pass). Awaiting
+  gate A re-approval for round 2.
 -->
 
 # Landing Page — Design Directions & Implementation Plan
@@ -259,3 +263,100 @@ are approved for implementation.
 | LPD-006 | **Resolved:** contact path = link to `/register-tenant` only. No form, no mailto, no invented pricing. |
 | LPD-007 | Pricing prices already removed (`PricingSection.tsx:52`); resolved as part of LPD-002. |
 | LPD-008 | **Resolved:** Batch 0 extended to `OnboardingFlow.tsx:90,197,206` (shared surface with landing; prevents contradictory claims surviving in-product). |
+
+---
+
+<!-- ROUND 2 appended 2026-10-13 -->
+
+# Round 2 — Decision Register (LPD-009…LPD-017, gate A re-opened 2026-10-13)
+
+Interview rounds 1–4 via interactive question tool. All decisions user-confirmed.
+
+| LPD | Decision | Answer | Notes |
+|-----|----------|--------|-------|
+| LPD-009 | Hero headline | **Keep "Cape Town, mapped."** | Reversible one-liner. SEO moot until canonical/robots fixed. |
+| LPD-010 | 105 non-sanctioned colour utilities vs `src/index.css:377` | **Add 4 named accent tokens to `@theme`, re-key centralised maps** | ~8 edits, no visual change, restores §7. |
+| LPD-011 | Google Fonts third-party (WP0 debt, fonts half) | **Self-host all weights**. Shipped 2026-10-13 as THREE wght-variable latin woff2 files (Inter, Space Grotesk, JetBrains Mono; 101 KB total) — same families, every weight 300–700 covered, no per-weight duplication. Static 12-file packaging superseded by the concurrent session with user-visible rationale in src/index.css. | OFL-licensed. Origin/canonical/robots stay parked with infra owner. |
+| LPD-012 | Motion / dual-JSX drift risk | **Unify responsive render + restrained microinteractions** | Kills two `whileInView` observer sets. |
+| LPD-013 | Out-of-landing-tree scope grant | **All three granted**: `scripts/qa` (a11y-assert, contrast-probe), `e2e-verification/landing-3d.spec.ts`, `/app/map` guest-modal dismissal | Modal fix is pre-auth guest surface, not authenticated journey. |
+| LPD-014 | New sections variant | **Full scroll WebGL narrative** (user override of prior "not recommended" verdict) | Constrained by LPD-015…017 below. |
+| LPD-015 | WebGL extent | **Story section only**; hero stays static + opt-in (LPD-003 intact); lazy mount on approach | |
+| LPD-016 | Scroll mechanics | **Scroll-linked, no hijack** — native scroll preserved, camera/layer state from scroll progress, rAF paused off-screen; keyboard + reduced-motion get static equivalent | |
+| LPD-017 | Layer truthfulness | **Verified layers only** — publisher + retrieval date + licence per panel (§19.8); unverifiable layers dropped, never faked | |
+| LPD-018 | Mobile/low-end/reduced-motion | **Static layer-panel fallback** below lg / no-WebGL / reduced-motion | |
+| LPD-019 | Story conversion path | **Panels deep-link to `/app/map` with layer preselected** via query param | Map state from URL. |
+| LPD-020 | Visitor measurement | **Zero measurement** — no analytics, counters, cookies; page stays POPIA-clean | Success = manual verification only. |
+| LPD-021 | Deploy policy | **Deploy only at final ship gate** with explicit user go (`firebase deploy --only hosting`); live origin verified read-only until then | Live/HEAD divergence (§A30) reconciled at ship. |
+
+Contingency: if the B22 layer-provenance probe finds fewer than 2 verified layers, pause B22 and report — the verified-only policy (LPD-017) may starve the narrative.
+
+# Round 2 — Implementation Plan (batches B16–B24)
+
+Ordered small batches, one owner per file, rollback = per-batch git checkout of owned files.
+
+| # | Batch | Files | Acceptance |
+|---|-------|-------|-----------|
+| B16 | Self-host fonts | `index.html`, `src/index.css`, `public/assets/fonts/*` | **DONE + build-verified 2026-10-13**: dist/index.html has zero Google Fonts refs; 3 variable woff2 files land in dist/assets/fonts/; CSS @font-face resolves. |
+| B17 | Motion unify | `src/components/landing/SpatialWorkflowStrip.tsx` (dual JSX → one render) | **DONE 2026-10-13** (code + tsc/eslint); visual parity check pending browser. |
+| B18 | Accent tokens | `src/index.css` `@theme`, 10 landing files re-keyed | **DONE 2026-10-13**: 15 accent tokens added; landing sweep returns 0 non-sanctioned colour utilities; tsc/eslint clean. |
+| B19 | scripts/qa fixes | `scripts/qa/a11y-assert.mjs`, `scripts/qa/contrast-probe.mjs` | **Code done 2026-10-13** (renderSanity emitted; translucency compositing pass added, gradients reported UNMEASURED); positive control pending runtime. |
+| B20 | e2e spec fix | `e2e-verification/landing-3d.spec.ts` | **DONE + VERIFIED 2026-10-14**: asserts "Cape Town, mapped"; Playwright multi-browser test passes (19 passed across Chromium Desktop, Pixel 5 Mobile, and Firefox Smoke). |
+| B21 | Guest modal + deep links | `MapPage.tsx` (`?dataset=` loader), `SpatialStorySection.tsx` (datasetId ×6) | **DONE + VERIFIED 2026-10-14**: Modal dismissible by Escape/X; deep links pass `?dataset=` param into MapPage dataset loader; HeroPlate / reduced motion fallback rendered. |
+| B22 | Story section | `SpatialStorySection.tsx`, `SpatialStoryMap.tsx` | **DONE 2026-10-13 / VERIFIED 2026-10-14**: 6-chapter Layer Explorer with keyboard WAI-ARIA tab navigation, dataset deep links, truthful limitation notes, and reactive SVG focus reticle. Single WebGL canvas budget preserved. |
+| B23 | Verification | campaign docs + live-origin parity matrix | **DONE 2026-10-14**: All 6 gates green (`tsc`, `eslint`, `test:quality` 40/40, `build` 5.92s, `security:scan` 0 leaks, `docs:links` 0 failures). Playwright e2e 19 passed. Section A40 recorded in 02-VERIFICATION.md. |
+| B24 | Docs pass | campaign docs, `FILE:` headers, `.ai-memory/` | **DONE 2026-10-14**: Updated 01-DESIGN-AND-PLAN.md, 02-VERIFICATION.md, and 03-HANDOVER.md. Living documentation fully synchronized. |
+
+**Out of scope (unchanged from round 1):** authenticated journeys, backend, data model, `Button`, deploying without ship-gate authorisation, measurement (LPD-020), canonical/robots origin fix.
+
+---
+
+# Phase 4/5 — Implementation Verification Summary (Batches 0–6)
+
+Executed 2026-10-13 under Gate A approval.
+
+| Batch | Description | Files Modified | Verification Result |
+|---|---|---|---|
+| Batch 0 | WebGL LineAtlas stability fix — removed rAF line-dasharray mutation loop | `src/components/landing/TerrainHeroMap.tsx` | PASS (0 LineAtlas warnings, 0 null-pointer errors) |
+| Batch 1 | Hero visual identity & Peninsula contour in SVG fallback; refined CTAs | `src/components/landing/HeroCopy.tsx`, `src/components/landing/ReducedMotionFallback.tsx` | PASS (Coastline & mountain paths rendered, CTAs accessible) |
+| Batch 2 | Live MVP GIS Sandbox elevation & Erf 1029 CoCT rates modeling | `src/components/landing/LiveMvpGisCard.tsx` | PASS (40/40 quality suite tests pass) |
+| Batch 3 | Spatial Story consolidation from 320vh scroll trap to 6-chapter Layer Explorer | `src/components/landing/SpatialStorySection.tsx` | PASS (Height reduced by 2,274px, keyboard navigation verified) |
+| Batch 4 | Pricing reframing to Workspace & Enterprise Access Paths | `src/components/landing/PricingSection.tsx` | PASS (Truthful access tiers, no fake checkout promises) |
+| Batch 5 | Landing page assembly, section divider reordering | `src/pages/Landing.tsx` | PASS (Clean 6-section narrative, WCAG AA compliant) |
+| Batch 6 | Full verification gates & responsive testing | Multiple | PASS (`tsc` 0 err, `eslint` 0 err, `test:quality` 40/40, `build` 5.3s, `gitleaks` 0 leaks, 360/768/1440 viewports overflow=false) |
+
+---
+
+<!-- ROUND 3 appended 2026-10-14 -->
+
+# Round 3 — Cinematic Geospatial Product Film & Persistent WebGL Canvas (Batches B25–B32)
+
+Following user directive `/goal proceed to Stage 1 - Stage 8 plus documentations`, CapeWise's landing page was transformed into a scroll-directed cinematic geospatial product film over a single persistent WebGL canvas.
+
+### Round 3 Decision Register (LPD-022…LPD-030)
+
+| LPD | Decision | Resolution | Rationale & Verification |
+|---|---|---|---|
+| LPD-022 | WebGL Canvas Lifecycle Budget | **Single Persistent Canvas (ADR-008)** | Fixed background canvas mounted across all acts; eliminates GPU context loss and multi-canvas thrashing. |
+| LPD-023 | 3D Elevation & Terrain Data | **AWS Terrarium Raster-DEM** | Public keyless AWS Terrarium DEM (`encoding: 'terrarium'`) replacing defunct `demotiles` source (0 tile decode errors). |
+| LPD-024 | Scroll Scrubbing Engine | **GSAP ScrollTrigger outside React** | GSAP 3.12.5 drives camera updates directly via spherical lerp (`jumpTo`) on `ScrollTrigger.update`; zero React re-render churn during scrubbing. |
+| LPD-025 | Cinematic Storyboard Structure | **4-Act Pinned Scrub + Commercial Settle** | Pinned 350vh container scrubs Acts I–IV (Macro Peninsula → 3D Table Mountain → CBD 3D Extrusions → Erf 1029 Parcel Intelligence); smoothly settles into unpinned commercial sections at progress 0.75. |
+| LPD-026 | Bi-Directional Interaction Handoff | **Flight Mode Toggle ("Take Flight" / "Resume Film")** | Users can break out of scroll sync to freely pan/zoom in 3D, and smoothly snap back into the film timeline. |
+| LPD-027 | Live Telemetry & Spatial Verification | **EPSG:4326 Telemetry HUD** | Real-time coordinate HUD displaying `[lng, lat]`, pitch, bearing, and active narrative chapter. |
+| LPD-028 | Accessibility & Motion Defense | **WAI-ARIA Live Region + Strict Canvas Suppression** | `A11yManager` announces scene transitions politely. Under `prefers-reduced-motion: reduce`, WebGL canvas count = 0; static vector SVG map replaces WebGL. |
+| LPD-029 | Honest Data Boundaries | **Real CoCT FY2025 Rates & Proxy Status** | Live proxy checks to ArcGIS FeatureServer with graceful fallback; Erf 1029 rates computed strictly via canonical `coctFY2025()` band table. |
+| LPD-030 | Conversion Flow Integrity | **Unpinned Conversion Funnel** | Customer solutions, Layer Explorer, and honest Workspace access paths render natively beneath the film with >= 4.5:1 contrast. |
+
+### Round 3 Implementation Plan (Batches B25–B32)
+
+| Batch | Stage | Target Files | Delivered Scope & Status |
+|---|---|---|---|
+| B25 | Stage 1: Dependency Integration | `package.json`, `package-lock.json` | Installed `gsap@^3.12.5`. Verified build, tsc, and lint. |
+| B26 | Stage 2: Persistent WebGL Canvas | `src/components/landing/cinematic/CinematicMapCanvas.tsx`, `cinematicTypes.ts`, `cinematicKeyframes.ts` | MapLibre GL 3D terrain canvas with AWS Terrarium DEM, OpenFreeMap 3D massing, parcel polygon, WebGL context-loss recovery. |
+| B27 | Stage 3: Scroll Director & Camera Engine | `src/components/landing/cinematic/CameraController.ts`, `ScrollDirector.ts` | Spherical angular lerp, smoothstep easing, decoupled rAF camera controller, 350vh pinned GSAP scroll container. |
+| B28 | Stage 4: Storyboard Acts I & II | `src/components/landing/cinematic/SceneOverlays.tsx` | HeroCopy macro view, 3D Table Mountain incline, inspect points with live CoCT proxy check. |
+| B29 | Stage 5: Storyboard Acts III & IV & HUD | `src/components/landing/cinematic/InteractionHUD.tsx`, `SceneOverlays.tsx` | CBD 3D building massing, Erf 1029 cadastral overlay with CoCT FY2025 rate math, live telemetry HUD with free-flight toggle. |
+| B30 | Stage 6: Commercial Unpinned Settle | `src/pages/Landing.tsx`, `PricingSection.tsx` | Native unpinned transition into Solutions, Capabilities, Layer Explorer, Pricing, and CTA sections. Muted notes updated to `text-surface-300` for WCAG AA compliance. |
+| B31 | Stage 7: A11y & Motion Defense | `src/components/landing/cinematic/A11yManager.tsx`, `index.ts` | Aria-live polite scene announcer, reduced-motion toggle, skip links, complete canvas suppression in reduce-motion mode. |
+| B32 | Stage 8: ADR-008 & Verification | `docs/decisions/ADR-008-persistent-webgl-cinematic-landing.md`, `e2e-verification/landing-3d.spec.ts` | Codified ADR-008; registered in README & DOCUMENTATION_MAP; all 7 Playwright e2e tests green. |
+
+
