@@ -215,6 +215,7 @@ import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import { computeCanonicalPayloadDigest, deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
 import { TenantBrandingStore } from "./src/services/branding/TenantBrandingStore.ts";
+import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import {
   createRequireAuth,
@@ -228,13 +229,11 @@ import {
   AuditLogService,
   FirestoreAuditLogStore,
   AuditAuthorizationError,
-  type AuditLogInput,
 } from './src/services/audit/AuditLogService.ts';
 import {
   TenantInviteService,
   FirestoreTenantInviteStore,
   TenantInviteError,
-  type TenantInviteRecord,
 } from './src/services/tenancy/TenantInviteService.ts';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
@@ -6999,6 +6998,19 @@ Your answers MUST adhere to the following rules:
     } catch (err: any) {
       planningError(res, err);
     }
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Statutory Land Use Permitting Rights Matrix (PBI-026 / FEAT-PERM-001)
+  // Tiered Public/Private Endpoint:
+  // - Unauthenticated guests: top 3 primary uses + sign-up paywall call to action
+  // - Authenticated users: full primary, additional, and consent use matrix
+  // ---------------------------------------------------------------------------
+  app.get('/api/permitwise/parcels/:sg26/zoning-feasibility', planningLimiter, async (req, res) => {
+    await handleZoningFeasibilityRequest(req, res, {
+      adminApp,
+      parcelsStore: CADASTRE_PARCELS_STORE,
+    });
   });
 
   // ---------------------------------------------------------------------------
