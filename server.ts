@@ -216,6 +216,7 @@ import { computeCanonicalPayloadDigest, deriveShortCode, createReportSealRecord 
 import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
 import { TenantBrandingStore } from "./src/services/branding/TenantBrandingStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
+import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import {
   createRequireAuth,
@@ -7008,6 +7009,17 @@ Your answers MUST adhere to the following rules:
   // ---------------------------------------------------------------------------
   app.get('/api/permitwise/parcels/:sg26/zoning-feasibility', planningLimiter, async (req, res) => {
     await handleZoningFeasibilityRequest(req, res, {
+      adminApp,
+      parcelsStore: CADASTRE_PARCELS_STORE,
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Planning Departure Delta & Hard Blocker Rules Engine (PBI-027 / FEAT-PERM-002)
+  // Computes Section 42(b) permanent departure variances and enforces fatal blocker gates
+  // ---------------------------------------------------------------------------
+  app.post('/api/permitwise/parcels/:sg26/departure-eval', planningLimiter, async (req, res) => {
+    await handleDepartureEvaluationRequest(req, res, {
       adminApp,
       parcelsStore: CADASTRE_PARCELS_STORE,
     });
