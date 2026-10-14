@@ -61,13 +61,14 @@ document with no owner silently creates a second authority, which is the defect 
 | Technical / non-functional requirements | [`specifications/02-TECHNICAL-REQUIREMENTS.md`](specifications/02-TECHNICAL-REQUIREMENTS.md) | Deployment configuration |
 | User journeys | [`specifications/03-APP-FLOW.md`](specifications/03-APP-FLOW.md) and [`APP_FLOWS.md`](APP_FLOWS.md) | Visual design tokens |
 | Design intent + tokens contract | [`../DESIGN.md`](../DESIGN.md), [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md), [`engineering/domains/design-tokens.md`](engineering/domains/design-tokens.md) | `src/index.css` is the token *source of truth*; these documents describe it |
-| Public landing page (`/`) — evidence, product truth, design directions, plan, verification | [`ui-ux/landing-transformation/00-DISCOVERY.md`](ui-ux/landing-transformation/00-DISCOVERY.md), [`ui-ux/landing-transformation/01-DESIGN-AND-PLAN.md`](ui-ux/landing-transformation/01-DESIGN-AND-PLAN.md), [`ui-ux/landing-transformation/02-VERIFICATION.md`](ui-ux/landing-transformation/02-VERIFICATION.md) | Performance findings stay in `performance/`; SEO canonical/host decisions stay with their owner tasks; this directory owns landing scope, copy claims, design approval state and the batch acceptance record |
+| Public landing page (`/`) — evidence, product truth, design directions, plan, verification | [`ui-ux/landing-transformation/00-DISCOVERY.md`](ui-ux/landing-transformation/00-DISCOVERY.md), [`ui-ux/landing-transformation/01-DESIGN-AND-PLAN.md`](ui-ux/landing-transformation/01-DESIGN-AND-PLAN.md), [`ui-ux/landing-transformation/02-VERIFICATION.md`](ui-ux/landing-transformation/02-VERIFICATION.md), [`decisions/ADR-008-persistent-webgl-cinematic-landing.md`](decisions/ADR-008-persistent-webgl-cinematic-landing.md) | Performance findings stay in `performance/`; SEO canonical/host decisions stay with their owner tasks; this directory owns landing scope, copy claims, design approval state, cinematic WebGL architecture and the batch acceptance record |
 | Backend schema (relational) | [`specifications/05-BACKEND-SCHEMA.md`](specifications/05-BACKEND-SCHEMA.md), [`DATA_MODEL.md`](DATA_MODEL.md) | Applied migrations — a schema file is not a migration record |
 | Firestore paths and rules | [`DATA_MODEL.md`](DATA_MODEL.md) + `firestore.rules` | Prose claims without the rules file |
 | System architecture (current + target) | [`../ARCHITECTURE.md`](../ARCHITECTURE.md), [`architecture/`](architecture/) | Decisions (ADRs), implementation status |
 | Architectural decisions | **three sequences — see §4.2 before citing any `ADR-`** | — |
 | Feature *definitions* (product scope) | [`product/feature-registry.md`](product/feature-registry.md) + [`product/features/`](product/features/) | Engineering acceptance criteria |
 | Feature *specifications* (engineering) | [`features/`](features/) (`FEAT-*`) | Product framing, marketing scope |
+| Permitting, departures & land use feasibility (PermitWise) | [`features/permitwise/`](features/permitwise/) (Level A specs `FEAT-PERM-001`..`004`), [`decisions/ADR-0017-permitwise-modular-architecture.md`](decisions/ADR-0017-permitwise-modular-architecture.md) | Standalone app / microservices — PermitWise is an integrated internal module of CapeWise |
 | Portfolio priority, waves, dependencies | [`planning/00-PLANNING-INDEX.md`](planning/00-PLANNING-INDEX.md) | Task-level execution detail |
 | Verified capability today | [`planning/02-CURRENT-CAPABILITY-MATRIX.md`](planning/02-CURRENT-CAPABILITY-MATRIX.md) | Aspirational scope |
 | Traceability (goal → requirement → feature → delivery) | [`planning/13-TRACEABILITY-MATRIX.md`](planning/13-TRACEABILITY-MATRIX.md) | Duplicate per-feature matrices |
@@ -107,7 +108,7 @@ mapping row in the registry. A broad product feature and a narrow engineering sp
 Three `ADR-` sequences coexist and their numbers collide. [`../README.md`](../README.md) → `docs/README.md` and
 [`product/decisions/README.md`](product/decisions/README.md) own the full warning, including that `ADR-0001` and
 `ADR-0004` name *different* decisions across trees, that the next free number is `ADR-0017`, and that both trees must
-be checked before allocating.
+be checked before allocating. Candidate ADRs `ADR-0017` through `ADR-0025` are allocated under [`decisions/`](decisions/) for the PermitWise expansion.
 **Binding rule for this map only:** cite an ADR by **full path, never by bare number.** Do not renumber, and do not
 approve a `PROPOSED` ADR by citing it.
 **Unresolved, needs owner:** `product/decisions/` contains `ADR-0001` and `ADR-0016` on the same subject

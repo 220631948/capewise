@@ -1,9 +1,11 @@
 <!--
 FILE: docs/planning/07-RESEARCH-VALIDATION-BACKLOG.md
 PURPOSE: Inventory of critical legal, statutory, data licensing, customer demand, and technical research spikes required before committing engineering resources.
-LAST-VERIFIED: 2026-10-08
+LAST-VERIFIED: 2026-10-14
 AUTHORITY: High (Research & Discovery Spikes)
 CHANGE NOTES:
+  - 2026-10-14 (PERMITWISE-RATIFIED): recorded ratified architectural decisions for `RES-021`..`024` confirmed in Gate 3 grilling session.
+  - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added research spikes `RES-021` (MPT Decision Open Data & Legal Precedent Extraction), `RES-022` (Statutory Departure Liability & Disclaimers), `RES-023` (Willingness-to-Pay for Permitting Dossiers), and `RES-024` (Historical Cadastral Lineage Sources).
   - 2026-10-08 (Task #27): opened `RES-011`…`RES-020` (specifications in new §3) for every imported
     commercial item whose acceptance depends on an unverified business assumption — one-off price points,
     tier-regime reconciliation, repeat demand, referral-fee legality, residual-value cost inputs,
@@ -45,6 +47,10 @@ CHANGE NOTES:
 | `RES-018` | **Planning-Amendment / Change-Monitor Source Feasibility** | `DATA` | `FEAT-PLAN-001`, `FEAT-PROP-002` | `P2` | `PROPOSED` | `WAVE-4` | Data Engineer |
 | `RES-019` | **CRM / Office Connector Demand Evidence (single connector, not a catalogue)** | `CUSTOMER` | `FEAT-COLL-001`, `FEAT-DEV-001` | `P3` | `PROPOSED` | `WAVE-4` | Product Manager |
 | `RES-020` | **Enterprise Procurement Evidence Pack (restore drill, audit access, SLA basis)** | `COMMERCIAL` | `FEAT-ENT-001`, `ENAB-014` | `P2` | `PROPOSED` | `WAVE-5` | Security Eng |
+| `RES-021` | **Municipal Planning Tribunal (MPT) Decisions Open Data & Legal Precedent Extraction** | `DATA` | `FEAT-PERM-002` | `P2` | `RATIFIED` | `WAVE-4` | Data Engineer |
+| `RES-022` | **Statutory Land Use Departure Liability & Legal Disclaimer Framework** | `LEGAL` | `FEAT-PERM-001`, `FEAT-PERM-002` | `P1` | `RATIFIED` | `WAVE-3` | Legal Counsel |
+| `RES-023` | **Willingness-to-Pay for Automated Permitting Feasibility Dossiers** | `CUSTOMER` | `FEAT-PERM-001`, `FEAT-PERM-004` | `P1` | `RATIFIED` | `WAVE-3` | Product Manager |
+| `RES-024` | **Historical Cadastral Lineage & Deed Consolidation Records Access** | `GIS` | `FEAT-PERM-003` | `P2` | `RATIFIED` | `WAVE-3` | Senior GIS Architect |
 
 > **`RES-011`…`RES-020` opened 2026-10-08 by Task #27** when the three commercial PDF mirrors (`SRC-025`,
 > `SRC-026`, `SRC-027`) were reconciled into this tree. **None is a decision.** They exist because the acceptance
@@ -255,6 +261,40 @@ verbatim and retain the source's own **HYPOTHESIS** label; none is a CapeWise fi
   incident process with measured response windows; trigger SSO only from a named prospect requirement.
 - **Success Criteria:** a completed evidence pack accepted by one pilot buyer. **Unblocks:** `WAVE-5` entry,
   `ENT-05`, `CF-17`.
+
+### `RES-021`: Municipal Planning Tribunal (MPT) Decisions Open Data & Legal Precedent Extraction
+- **Question:** Can past City of Cape Town Municipal Planning Tribunal (MPT) decision PDFs be reliably ingested, parsed, and geolocated to establish statistical precedent likelihood for Section 42 departures?
+- **Why It Matters:** Founder briefs (`SRC-031`, `SRC-035`) propose an AI precedent model predicting departure approvals. If MPT decisions are scanned PDFs without structured geospatial tags or inconsistent case reporting, training or rules extraction will require high manual curation costs (`CONFLICT-015`).
+- **Affected Features:** [`FEAT-PERM-002`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md), `PBI-028`.
+- **Research Methodology:** Audit City of Cape Town council portal for MPT agendas/minutes (2020–2025); test OCR and regex parsing of 50 case reports for erf numbers, departure types (height/setbacks), and outcome (approved/refused/amended).
+- **Success Criteria:** Verified pipeline extracting structured departure outcomes with >90% precision across a 50-case benchmark, or a formal recommendation to use deterministic DMS by-law scoring until open data improves.
+- **Ratified Resolution (2026-10-14, Gate 3 Grilling):** Adopt a **Batch Offline Ingestion Pipeline**. A standalone worker script (`scripts/data/ingest-mpt-decisions.ts`) downloads and processes council PDF meeting packets into a structured PostgreSQL `mpt_case_precedents` table (`erf_number`, `case_id`, `departure_type`, `verdict`, `meeting_date`), enabling sub-millisecond query responses during departure delta calculations without runtime scraping lag.
+
+### `RES-022`: Statutory Land Use Departure Liability & Legal Disclaimer Framework
+- **Question:** What statutory disclaimers, terms of use, and professional liability safeguards are required under South African law when presenting automated permitted use and departure likelihood intelligence to property buyers and developers?
+- **Why It Matters:** Town planning decisions are statutory administrative actions governed by the City of Cape Town Municipal Planning By-Law (MPBL 2015) and Promotion of Administrative Justice Act (PAJA). Providing inaccurate departure probabilities could lead to developer lawsuits if an acquisition fails approval.
+- **Affected Features:** [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md), [`FEAT-PERM-002`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md), [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md).
+- **Research Methodology:** Town planning legal counsel review of platform disclaimers; audit standard SACPLAN (South African Council for Planners) consulting disclaimers; formulate mandatory prominent advisory statements.
+- **Success Criteria:** Approved legal disclaimer text embedded in UI modals and PDF dossier headers stating: "CapeWise Feasibility Dossiers provide indicative statutory intelligence based on the CoCT Development Management Scheme (DMS 2015) and do not constitute formal municipal zoning certificates or town planning consulting advice."
+- **Ratified Resolution (2026-10-14, Gate 3 Grilling):** 
+  1. *Enforcement:* Adopt a **Hybrid Enforcement Model**: persistent advisory badges across all interactive screens, plus a mandatory click-wrap legal acknowledgment recorded in `/tenants/{tenantId}/auditLogs` prior to unlocking or exporting any paid Feasibility Dossier.
+  2. *Title Deed Conditions:* Adopt a **Two-Tier Deeds Architecture**: free interactive screeners rely on municipal cadastre with an explicit disclaimer; paid Feasibility Dossiers trigger an asynchronous paid Deeds-Web query, passing the API cost to the transaction and running OCR extraction on the retrieved title deed.
+
+### `RES-023`: Willingness-to-Pay for Automated Permitting Feasibility Dossiers
+- **Question:** What is the actual price elasticity and conversion rate for self-service R450 Permitted Use Screeners vs R1,250 Comprehensive Feasibility Dossiers among property buyers and commercial developers?
+- **Why It Matters:** Seed documents hypothesize R450–R1,250 pricing, but actual willingness to pay in the Western Cape commercial market requires empirical validation against incumbent alternatives (e.g. R3,500 manual town planner letter).
+- **Affected Features:** [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md), [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md), `FEAT-COMM-002`.
+- **Research Methodology:** 15 customer discovery interviews with property developers (Cape Town CBD, Claremont, Century City, Paarl/Stellenbosch) and conveyancing attorneys presenting sample dossiers with alternative price points (R350, R650, R1,250).
+- **Success Criteria:** Minimum 10 of 15 confirmed intent-to-purchase signals with clear price tolerance range established.
+- **Ratified Resolution (2026-10-14, Gate 3 Grilling):** Adopt a **PermitWise Specialized Add-On Tier (+R950/mo)** granting unlimited statutory screeners and volume PDF dossier discounts for town planning and architectural practices, alongside pay-per-report checkout for episodic property buyers.
+
+### `RES-024`: Historical Cadastral Lineage & Deed Consolidation Records Access
+- **Question:** How accessible and structured are Surveyor-General consolidation diagrams, parent-erf lineage records, and unregistered draft subdivision boundaries in the Western Cape?
+- **Why It Matters:** Multi-parcel assembly (`FEAT-PERM-003`) requires understanding whether adjacent erven were historically subdivided or have restrictive title deed conditions preventing consolidation.
+- **Affected Features:** [`FEAT-PERM-003`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md), `ENAB-020`, `PBI-030`.
+- **Research Methodology:** Evaluate Chief Surveyor-General (CSG) spatial data feeds, Aktex/Deeds-Web APIs, and examine the frequency of restrictive conditions in standard Title Deeds.
+- **Success Criteria:** Documented feasibility matrix for automated cadastral lineage DAG and identification of manual title deed verification boundaries.
+- **Ratified Resolution (2026-10-14, Gate 3 Grilling):** Adopt a **Geometric & Zoning Contiguity First** approach: evaluate physical contiguity via PostGIS `ST_Touches` (with 0.1m snap tolerance in EPSG:32734), zoning scheme compatibility, and combined bulk yield uplift; flag formal CSG consolidation diagram filing as a downstream statutory step.
 
 > **Note on a pre-existing dangling citation found while writing this section:** `RES-010` above points at
 > `FEAT-PLAN-003`, which has no definition in `03-FEATURE-PORTFOLIO.md` (Domain 4 defines only `FEAT-PLAN-001`
