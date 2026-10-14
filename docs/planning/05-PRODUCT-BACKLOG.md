@@ -4,6 +4,7 @@ PURPOSE: Actionable, multi-dimensionally scored product backlog items (PBIs) for
 LAST-VERIFIED: 2026-10-13 (PBI-014 only; other backlog evidence remains dated)
 AUTHORITY: High (Actionable Work Queue)
 CHANGE NOTES:
+  - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added `PBI-026` through `PBI-035` covering the PermitWise land use permitting, departure risk scoring, development opportunity matrix, and archival feasibility dossier engine (`FEAT-PERM-001`..`004`), with acceptance criteria and scoring.
   - 2026-10-13 (QDR-025): added PBI-014 granular scope, acceptance links and execution blockers; unchanged P2 score 39, complexity M and PARTIAL maturity.
   - 2026-10-12 (QUEUE-SYNC-001): synchronized `PBI-002`, `PBI-004`…`PBI-012`, and `PBI-017` to `CURRENT` reflecting verified branch commits (`dea33ca`, `021e03c`/`e1d02a6`, `3d0bd5b`, `661db4a`, `a1e4736`, `85858a1`, `beac6c9`, `c7a3345`, `7d2a0d1`, `683f431`); updated `PBI-001` to `PARTIAL` (29/30 routes guarded in `dd2553c`; residual `SEC-008` on `POST /api/maps/session` at `server.ts:3982`); added §3 granular specifications and acceptance criteria for `PBI-018` (`FEAT-ENT-001` / `OBS-001`, `WAVE-4`) and `PBI-019` (`FEAT-ADM-002` / `SEC-002`, `WAVE-4`).
   - 2026-10-08 (Task #27): added `PBI-021`…`PBI-025` — the promotion of the commercial-import retention
@@ -80,6 +81,16 @@ To evaluate backlog candidates objectively without relying on subjective hype, e
 | `PBI-023` | **Evidence-Copilot Output Governance (Claim-Level Citation & Dating)** | `FEATURE` | `FEAT-AI-001` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-3` | `PROPOSED` | `PBI-003`, `ENAB-005`, `GATE-12` |
 | `PBI-024` | **Dossier Version History & Change Log** | `FEATURE` | `FEAT-REP-002` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-4` | `PROPOSED` | `PBI-006`, `PBI-021` |
 | `PBI-025` | **Segment-Aware Onboarding & Verified Sample Dossier** | `FEATURE` | `FEAT-ADM-001` | `P1` | `S` | **unscored** (see scoring note below) | `WAVE-1` | `PROPOSED` | `PBI-007` |
+| `PBI-026` | **Land Use Permitting Rights Matrix (DMS 2015 Rules)** | `FEATURE` | `FEAT-PERM-001` | `P1` | `M` | **46** (5/4/3/4/4/5/4/4/3/4/3/3) | `WAVE-3` | `PLANNED` | `CAP-004`, `ADR-0017` |
+| `PBI-027` | **Automated Consent Use & Rezoning Prerequisite Engine** | `FEATURE` | `FEAT-PERM-001` | `P1` | `M` | **44** (4/4/3/4/4/4/4/4/3/4/3/3) | `WAVE-3` | `PLANNED` | `PBI-026` |
+| `PBI-028` | **Section 42 Departure Delta Calculator** | `FEATURE` | `FEAT-PERM-002` | `P1` | `M` | **45** (5/4/3/4/4/4/4/4/3/4/3/3) | `WAVE-3` | `PLANNED` | `PBI-026`, `ADR-0025` |
+| `PBI-029` | **Statutory Hard Blocker Gate (Heritage/Coastal/Slope Cap)** | `COMPLIANCE` | `FEAT-PERM-002` | `P0` | `S` | **52** (5/3/2/4/5/5/4/4/4/4/4/4) | `WAVE-3` | `PLANNED` | `PBI-028`, `ADR-0025` |
+| `PBI-030` | **Multi-Parcel Cadastral Union & Contiguity Evaluation** | `SPATIAL` | `FEAT-PERM-003` | `P2` | `L` | **38** (4/3/2/4/4/3/3/4/2/3/3/3) | `WAVE-3` | `PLANNED` | `ENAB-020`, `ADR-0019` |
+| `PBI-031` | **Consolidation Yield & Unutilized Bulk Delta Engine** | `FEATURE` | `FEAT-PERM-003` | `P2` | `M` | **40** (4/4/2/4/4/3/3/4/3/3/3/3) | `WAVE-3` | `PLANNED` | `PBI-030` |
+| `PBI-032` | **Archival Feasibility PDF Dossier Generation** | `FEATURE` | `FEAT-PERM-004` | `P1` | `M` | **47** (4/5/4/4/4/4/4/4/3/4/4/3) | `WAVE-4` | `PLANNED` | `PBI-026`, `ENAB-022` |
+| `PBI-033` | **Cryptographic Feasibility Seal & Verification Endpoint** | `SECURITY` | `FEAT-PERM-004` | `P1` | `S` | **48** (4/4/3/4/4/5/4/4/4/4/4/4) | `WAVE-4` | `PLANNED` | `ENAB-022`, `ADR-0018` |
+| `PBI-034` | **Feasibility Assessment Job Queue & Status Polling** | `ENABLER` | `FEAT-PERM-001` | `P1` | `M` | **45** (4/4/2/4/3/4/5/4/3/4/4/4) | `WAVE-3` | `PLANNED` | `ENAB-019`, `ADR-0018` |
+| `PBI-035` | **Regulatory Scheme Amendment Detection & Reassessment Trigger** | `FEATURE` | `FEAT-PERM-004` | `P2` | `M` | **39** (3/3/2/4/4/4/3/4/3/3/3/3) | `WAVE-4` | `PLANNED` | `ADR-0022`, `PBI-033` |
 
 > **Scoring note for `PBI-021`…`PBI-025` (added 2026-10-08, Task #27):** these five rows are the promotion of
 > commercial-import items that previously existed only inside PDF mirrors — `PBI-021`←`RET-02`, `PBI-022`←`RET-03`,
@@ -261,6 +272,121 @@ rendered as one.** No item is dispatchable; see `15-NEXT-WORK-QUEUE.md` §4.
   - `AND` no pricing is shown before `RES-011`/`RES-012` produce a tested offer; unreadable-theme pricing is a known conversion defect (`08:507`) and is owned by the accessibility/UX gates `GATE-07`/`GATE-08`, not by this PBI.
 - **Explicit non-goal:** the source's activation gate ("four of five complete a genuine parcel-to-preview task unaided", `08:278`) is a **pilot threshold proposed by the report, not an industry benchmark** — the report says so itself (`08:632`). It is recorded here as a measurement design, and it depends on funnel instrumentation that does not exist (`RES-017`, gap G-1).
 - **Hypothesised revenue effect (`HYPOTHESIS`, verbatim `08:275`):** "Improve conversion from public parcel search to a paid report or subscription."
+
+---
+
+## 4. PermitWise Granular PBI Specifications & Acceptance Criteria (`PBI-026`…`PBI-035`)
+
+### `PBI-026`: Land Use Permitting Rights Matrix (DMS 2015 Rules)
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** `WAVE-3`
+- **Parent Feature:** [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) | **Related ADR:** [`ADR-0017`](../decisions/ADR-0017-permitwise-modular-architecture.md)
+- **Problem Statement:** Users evaluating an erf must manually cross-reference zoning codes against City of Cape Town Development Management Scheme (DMS 2015) tables to discover primary permitted land uses.
+- **Scope:** Implement deterministic DMS 2015 zoning rules matrix mapping base zoning codes (SR1, GR2–6, GB1–7, GI1–2) to primary permitted uses, consent uses, and prohibited uses with exact statutory section citations.
+- **Acceptance Criteria:**
+  - `GIVEN` an erf with base zoning `GR2` (General Residential 2)
+  - `WHEN` evaluated by `POST /api/permitwise/feasibility/screen`
+  - `THEN` primary uses return `Dwelling house, second dwelling, flat` (DMS §21).
+  - `AND` consent uses return `Institution, place of instruction, place of worship, boarding house` (DMS §22).
+  - `AND` prohibited uses explicitly list all non-permitted commercial and industrial uses.
+
+### `PBI-027`: Automated Consent Use & Rezoning Prerequisite Engine
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** `WAVE-3`
+- **Parent Feature:** [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) | **Prerequisite:** `PBI-026`
+- **Problem Statement:** Prospective buyers cannot immediately see what statutory municipal application type (Section 42(a) Rezoning vs Section 42(i) Consent Use) is mandatory for their intended concept.
+- **Scope:** Match proposed concept land use against the parcel's zoning rights and determine whether it requires a Section 42(a) rezoning application, Section 42(i) consent use, or Section 42(b) permanent departure.
+- **Acceptance Criteria:**
+  - `GIVEN` an erf zoned `SR1` (Single Residential 1) and user intent "Guest House (6 rooms)"
+  - `WHEN` processed by the prerequisite engine
+  - `THEN` classification returns `CONSENT_USE_REQUIRED` citing MPBL Section 42(i) and DMS Chapter 5.
+  - `AND` required statutory submission documentation checklist is included in the response.
+
+### `PBI-028`: Section 42 Departure Delta Calculator
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** `WAVE-3`
+- **Parent Feature:** [`FEAT-PERM-002`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md) | **Related ADR:** [`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md)
+- **Problem Statement:** Developers designing building massings exceed statutory envelope envelopes without knowing the exact mathematical departure percentage or statutory thresholds.
+- **Scope:** Compute numerical deltas between proposed building envelope (height, floor factor, street/common boundary setbacks, on-site parking bays) and statutory DMS 2015 limits.
+- **Acceptance Criteria:**
+  - `GIVEN` an erf with height ceiling `10.0m` and proposed building height `12.5m`
+  - `WHEN` evaluated by the departure calculator
+  - `THEN` delta output returns `departure_required: true`, `statutory_limit: 10.0`, `proposed: 12.5`, `delta_abs: +2.5m`, `delta_pct: +25%`.
+  - `AND` triggers Section 42(b) permanent departure flag.
+
+### `PBI-029`: Statutory Hard Blocker Gate (Heritage/Coastal/Slope Cap)
+- **Type:** `COMPLIANCE` | **Priority:** `P0` | **Complexity:** `S` | **Wave:** `WAVE-3`
+- **Parent Feature:** [`FEAT-PERM-002`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md) | **Related ADR:** [`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md)
+- **Problem Statement:** In statutory planning, an attractive aggregate score (e.g. 88/100) must never mask a fatal statutory prohibition (e.g. HPOZ demolition ban or coastal high-water setback), which would mislead buyers and create catastrophic liability.
+- **Scope:** Implement a non-negotiable hard blocker gate that deterministically caps feasibility score at `<= 25/100` (`FEASIBILITY_FATAL_BLOCKER`) whenever a fatal statutory constraint is detected.
+- **Acceptance Criteria:**
+  - `GIVEN` an erf located inside a Heritage Protection Overlay Zone (`HPOZ`) or within the 100m Coastal Setback
+  - `WHEN` the departure risk score is computed
+  - `THEN` the overall feasibility score is capped at `<= 25/100` regardless of favorable bulk or zoning scores.
+  - `AND` the fatal blocker reason is prominently labeled in the response and dossier with red alert status.
+
+### `PBI-030`: Multi-Parcel Cadastral Union & Contiguity Evaluation
+- **Type:** `SPATIAL` | **Priority:** `P2` | **Complexity:** `L` | **Wave:** `WAVE-3`
+- **Parent Feature:** [`FEAT-PERM-003`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md) | **Related ADR:** [`ADR-0019`](../decisions/ADR-0019-property-identity-and-cadastral-lineage.md)
+- **Problem Statement:** Infill developers evaluating site assemblies of 2–5 adjacent erven cannot easily verify whether parcels share contiguous cadastral boundaries or compute the combined site geometry.
+- **Scope:** PostGIS spatial query validating spatial contiguity (ST_Touches) across an array of SG26 parcel codes and computing unified site geometry via `ST_Union`.
+- **Acceptance Criteria:**
+  - `GIVEN` an array of 3 SG26 parcel codes
+  - `WHEN` evaluated by `POST /api/permitwise/assembly/evaluate`
+  - `THEN` if all parcels share boundaries, `is_contiguous: true` and a valid combined GeoJSON polygon is returned.
+  - `AND` if any parcel is non-contiguous, `is_contiguous: false` and the disconnected parcel is flagged.
+
+### `PBI-031`: Consolidation Yield & Unutilized Bulk Delta Engine
+- **Type:** `FEATURE` | **Priority:** `P2` | **Complexity:** `M` | **Wave:** `WAVE-3`
+- **Parent Feature:** [`FEAT-PERM-003`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md) | **Prerequisite:** `PBI-030`
+- **Problem Statement:** Developers assembling parcels need to know the net increase in permissible floor space and potential rezoning uplift resulting from formal consolidation.
+- **Scope:** Calculate consolidated site area, aggregate permissible floor area under consolidated zoning, and compare against sum of individual parcel rights to highlight assembly bonus.
+- **Acceptance Criteria:**
+  - `GIVEN` a contiguous assembly of two `SR1` parcels (600m² each) consolidating into 1,200m²
+  - `WHEN` yield lift is computed
+  - `THEN` response outputs `individual_bulk_sum: 900m²`, `consolidated_bulk: 1,200m²`, `bulk_lift: +300m² (+33%)`.
+  - `AND` displays potential rezoning options unlocked by crossing the 1,000m² threshold.
+
+### `PBI-032`: Archival Feasibility PDF Dossier Generation
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** `WAVE-4`
+- **Parent Feature:** [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md) | **Related ADR:** [`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md)
+- **Problem Statement:** Customers require an institutional-grade, printable due diligence dossier containing all zoning rights, departure analysis, spatial constraints, and disclaimers.
+- **Scope:** Generate archival PDF dossier containing executive summary, permitted use schedule, departure risk matrix, spatial constraint map snapshot, statutory citations, and legal disclaimers.
+- **Acceptance Criteria:**
+  - `GIVEN` a completed feasibility assessment
+  - `WHEN` export is triggered
+  - `THEN` headless renderer generates a multi-page PDF compliant with WCAG AA contrast standards.
+  - `AND` document contains statutory effective date, source dataset dates, and CapeWise advisory disclaimers.
+
+### `PBI-033`: Cryptographic Feasibility Seal & Verification Endpoint
+- **Type:** `SECURITY` | **Priority:** `P1` | **Complexity:** `S` | **Wave:** `WAVE-4`
+- **Parent Feature:** [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md) | **Related ADR:** [`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md)
+- **Problem Statement:** Printed or forwarded PDF reports could be tampered with or edited to misrepresent planning feasibility to banks or investors.
+- **Scope:** Compute SHA-256 digest of normalized assessment payload, embed hash and QR code in PDF footer, persist seal in Firestore `/feasibility_seals`, and serve public verification endpoint `GET /api/reports/verify/:hash`.
+- **Acceptance Criteria:**
+  - `GIVEN` a generated feasibility PDF dossier
+  - `WHEN` a reviewer scans the QR code or requests `GET /api/reports/verify/:hash`
+  - `THEN` the endpoint returns `verified: true`, erf SG26 code, assessment timestamp, and snapshot metadata.
+  - `AND` if the PDF payload was altered, verification fails with `tamper_detected: true`.
+
+### `PBI-034`: Feasibility Assessment Job Queue & Status Polling
+- **Type:** `ENABLER` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** `WAVE-3`
+- **Parent Feature:** [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) | **Related ADR:** [`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md)
+- **Problem Statement:** Multi-layer GIS spatial intersections (HPOZ, slope, coastal setback, zoning) take 2–6 seconds, which risks HTTP client timeouts during peak loads.
+- **Scope:** Asynchronous job execution queue with job IDs, status polling endpoint (`GET /api/permitwise/jobs/:jobId`), and webhook notification for completed assessments.
+- **Acceptance Criteria:**
+  - `GIVEN` an assessment request for a complex multi-parcel site
+  - `WHEN` submitted to `POST /api/permitwise/feasibility/assess`
+  - `THEN` returns `202 Accepted` with `job_id` and `poll_url`.
+  - `AND` status updates from `PENDING` -> `PROCESSING` -> `COMPLETED` within 10 seconds.
+
+### `PBI-035`: Regulatory Scheme Amendment Detection & Reassessment Trigger
+- **Type:** `FEATURE` | **Priority:** `P2` | **Complexity:** `M` | **Wave:** `WAVE-4`
+- **Parent Feature:** [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md) | **Related ADR:** [`ADR-0022`](../decisions/ADR-0022-regulatory-change-and-report-validity.md)
+- **Problem Statement:** When the City of Cape Town updates the Municipal Planning By-Law or Development Management Scheme, previously purchased reports become statutorily obsolete without customer notification.
+- **Scope:** Track statutory scheme version hashes in database; when a by-law update is ingested, flag affected historical assessments in tenant dashboard with an "Outdated By-law" notice and provide a discounted reassessment action.
+- **Acceptance Criteria:**
+  - `GIVEN` a new by-law version ingested into CapeWise
+  - `WHEN` a user views a previously purchased dossier for an erf affected by the amendment
+  - `THEN` the UI displays an advisory badge: "By-Law Updated Since Assessment (DMS 2015 Amendment v2.4)".
+  - `AND` original historical dossier remains 100% immutable and downloadable with its original statutory date.
 
 ---
 *End of Document 05 — Product Backlog*

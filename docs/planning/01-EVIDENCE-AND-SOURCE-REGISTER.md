@@ -116,6 +116,27 @@ Sources are classified into four authoritative tiers:
 
 ---
 
+### F. PermitWise Founder Seed Briefs (Seed Materials 00–39)
+
+> **Seed Material Provenance Note:** In accordance with `AGENTS.md` §17 and `DOCUMENTATION_MAP.md` §4.5, these 40
+> seed briefs are classified as `SEED_INPUT` / `HYPOTHESIS`. They represent conceptual proposals, not verified
+> code or statutory contracts. Cataloged in `docs/archive/seed-materials/permitwise-founder-pack/README.md`.
+
+| Source ID | Seed Brief Group & Titles | Origin Date | Authority | Scope & Key Hypotheses |
+|---|---|---|---|---|
+| `SRC-031` | **PermitWise Strategy & PRD Briefs** (`00_README.md`, `01_Strategy_Founder_Thesis.md`, `02_Lean_Canvas.md`, `03_Full_PRD.md`, `04_User_Stories.md`) | 2026-10-14 | Tier 5 (Seed Input) | Pre-purchase property feasibility thesis, target customer segments, user stories, and feature wishlists. |
+| `SRC-032` | **PermitWise Architecture & API Stubs** (`05_System_Architecture.md`, `06_OpenAPI_Spec.yaml`, `27_Backend_Microservice_Boundaries.md`, `29_Event_Driven_Architecture.md`, `37_API_Endpoint_Catalog.md`) | 2026-10-14 | Tier 5 (Seed Input) | Proposes 6 microservices, event bus, and 3-line OpenAPI stub. Evaluated and reconciled in `CONFLICT-012` and `CONFLICT-013`. |
+| `SRC-033` | **PermitWise Database & PostGIS Schemas** (`07_Database_ERD.md`, `08_PostGIS_Data_Model.md`, `36_PostGIS_SQL_Patterns.md`) | 2026-10-14 | Tier 5 (Seed Input) | Greenfield relational and PostGIS entity definitions. Reconciled with existing dual-store DB in `CONFLICT-015`. |
+| `SRC-034` | **PermitWise GIS Data Catalog & Acquisition** (`09_GIS_Data_Catalog.md`, `26_Cape_Town_Data_Acquisition_Playbook.md`) | 2026-10-14 | Tier 5 (Seed Input) | Identifies public cadastre, zoning, and environmental layers. Grounded in `docs/decisions/ADR-0024-gis-data-provenance-and-spatial-compute.md`. |
+| `SRC-035` | **PermitWise Risk & Opportunity Engines** (`10_Risk_Engine.md`, `11_Opportunity_Engine.md`) | 2026-10-14 | Tier 5 (Seed Input) | Multi-criteria scoring concepts. Reconciled in `docs/decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md`. |
+| `SRC-036` | **PermitWise AI Agent Playbook & Prompts** (`12_AI_Agent_Playbook.md`, `13_AI_Prompt_Library.md`, `25_AI_Agent_System_Architecture.md`, `32_Agent_Prompt_Pack.md`) | 2026-10-14 | Tier 5 (Seed Input) | Proposes 5-agent LLM chain. Reconciled with CapeWise DAG agent core in `CONFLICT-014`. |
+| `SRC-037` | **PermitWise UX & Design System Briefs** (`14_UX_Blueprint.md`, `15_Design_System.md`, `38_Admin_Portal_Specification.md`) | 2026-10-14 | Tier 5 (Seed Input) | User journeys and UI layout stubs. Reconciled with CapeWise MapPage drawer and surface-50..900 tokens. |
+| `SRC-038` | **PermitWise Commercial & Financial Models** (`16_Marketing_Blueprint.md`, `17_Sales_Playbook.md`, `18_Financial_Model.md`, `33_Revenue_Optimization_Playbook.md`, `34_SEO_Content_Factory.md`) | 2026-10-14 | Tier 5 (Seed Input) | Commercial pricing, marketing, and acquisition hypotheses. All metrics classified as `HYPOTHESIS`. |
+| `SRC-039` | **PermitWise Backlog & Sprint Schedules** (`19_180_Day_Execution.md`, `20_Vibecode_Backlog.md`, `23_Agent_Task_Templates.md`, `30_Product_Backlog_100_Epics.md`, `31_Sprint_Plan_26_Weeks.md`) | 2026-10-14 | Tier 5 (Seed Input) | Candidate 100 epics and 26-week plan. Reconciled into canonical `PBI-` queue in `CONFLICT-016`. |
+| `SRC-040` | **PermitWise Legal & Investor Materials** (`21_Investor_Pitch.md`, `22_Data_Room_Checklist.md`, `24_Master_Index.md`, `35_Legal_Disclaimer_Framework.md`, `39_Investor_Data_Room_Expanded.md`) | 2026-10-14 | Tier 5 (Seed Input) | Pitch deck hypotheses and statutory disclaimer framing. Incorporated into `FEAT-PERM-004`. |
+
+---
+
 ## 3. Discovered Source Conflicts & Resolution Register
 
 When reconciling the commercial roadmap, blueprint, and repository code, several significant discrepancies emerge. These are resolved definitively below:
@@ -213,6 +234,41 @@ Eight defects were found by reading the mirrors against the rows that cite them.
 - **The defect is real but different — and still P0:** the invite handler contains an "auto-seeding helper for testing and offline development" (`server.ts:7107-7128`) holding **two hard-coded literal invite codes with their own role/tenant payloads**, and it writes them into `tenant_invites` **on a production code path** when a code is not already present. One seed payload grants `tenant_admin`. Any authenticated caller who knows that literal string self-provisions into `user_profiles`/`users` with `roles: [role]` (`server.ts:7150-7190`). That is a privilege-escalation vector created by a *dev convenience branch in a shipped path*, not by a missing auth guard.
 - **Secret-handling note:** the literal code strings are deliberately **not reproduced here or in any planning doc** — they are access-granting values. Reference them by `server.ts:7107-7128`.
 - **Resolution:** keep the work item, re-scope it. `PBI-002` / `IMP-002` must target (1) removing or environment-gating the seed block out of production, and (2) invite redemption attestation (single-use binding to a uid, expiry, and whether `usedCount` is actually incremented on redemption — **not verified in this pass**). `RISK-002`'s description requires the same correction. **No code was changed in this planning pass** — the campaign that produced this record forbids implementation edits, so the correction is documentation-only and the vector remains open.
+
+---
+
+### `CONFLICT-012`: Modular Monolith vs. Microservices Architecture (2026-10-14, PermitWise Expansion)
+- **Source A (Seed Briefs 05, 27, 29):** Proposes re-architecting CapeWise into 6 independent microservices (Auth, Property, Spatial, Billing, AI, Reports) communicating over an asynchronous event bus (RabbitMQ / Kafka / Redis PubSub).
+- **Source B (`server.ts`, `ARCHITECTURE.md`, Confirmed Decision #1):** CapeWise is a high-performance Express 5 modular monolith (8,672 lines) with co-located spatial services (`SpatialComputationService`, `ZoningEnvelopeMassingService`) and PostGIS pools. Confirmed Decision #1 mandates PermitWise as an integrated module.
+- **Resolution:** **Adopt Source B (Codified in `docs/decisions/ADR-0017-permitwise-modular-architecture.md`).** The microservices proposal is rejected. PermitWise is encapsulated inside `src/services/permitwise/` and `docs/features/permitwise/`, avoiding network latency on spatial joins, distributed transaction failures, and operational overhead.
+
+---
+
+### `CONFLICT-013`: OpenAPI Spec Stub vs. Executable Endpoint Reality (2026-10-14)
+- **Source A (Seed Brief 06 `OpenAPI_Spec.yaml`):** 3-line YAML stub declaring 4 unversioned endpoints (`/property/search`, `/property/{id}`, `/report/generate`, `/payment/create`).
+- **Source B (`server.ts`, `docs/API_CONTRACTS.md`):** CapeWise implements 99+ production Express routes across spatial geoprocessing, cadastre lookups, planning potential, and SSE streaming.
+- **Resolution:** **Adopt Source B.** Reject the 3-line stub. Formalize real PermitWise endpoints in `docs/API_CONTRACTS.md` and generate valid OpenAPI 3.1 contracts reflecting actual implementation reality.
+
+---
+
+### `CONFLICT-014`: Multi-Agent LLM Chaining vs. Deterministic DAG Execution (2026-10-14)
+- **Source A (Seed Briefs 12, 13, 25, 32):** Proposes chaining 5 unstructured LLM agents chatting with one another to assess zoning compliance and calculate feasibility scores.
+- **Source B (`src/agent-core/`, `docs/decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md`):** CapeWise enforces deterministic spatial calculations via DAG planners, loop governors, and schema-validated tool calling, with LLM synthesis used strictly for plain-language advisory explanations.
+- **Resolution:** **Adopt Source B (Codified in `docs/decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md`).** Statutory compliance and departure risk must never rely on black-box LLM prompts. A hard statutory blocker (e.g. heritage demolition prohibition or coastal setback) deterministically caps feasibility scores at 25/100.
+
+---
+
+### `CONFLICT-015`: Greenfield Relational Model vs. Existing Dual-Store DB Architecture (2026-10-14)
+- **Source A (Seed Briefs 07, 08, 36):** Greenfield database tables ignoring Firebase Auth, multi-tenant organizations, and cryptographic report digests.
+- **Source B (`src/db/schema.ts`, `postgres-planning-schema.sql`, `DATA_MODEL.md`):** Established dual-store architecture with Cloud Firestore for tenant auth/profiles/seals and PostgreSQL/PostGIS for cadastral spatial entities.
+- **Resolution:** **Adopt Source B (Codified in `docs/decisions/ADR-0019-property-identity-and-cadastral-lineage.md` and `docs/decisions/ADR-0020-multi-tenant-intelligence-isolation.md`).** Integrate PermitWise tables (`permit_feasibility_assessments`, `development_sites`, `dms_zoning_schedules`) directly into Drizzle ORM and PostGIS DDL with mandatory `tenant_id` RLS policies.
+
+---
+
+### `CONFLICT-016`: Secondary Sprint Backlog vs. Canonical 16-Doc Planning Suite (2026-10-14)
+- **Source A (Seed Briefs 20, 30, 31):** Disconnected 100-epic list and 26-week sprint schedule with ungrounded task IDs.
+- **Source B (`docs/planning/00-PLANNING-INDEX.md`, `05-PRODUCT-BACKLOG.md`):** Established planning suite with strict ID allocation bands (`PBI-nnn`, `ENAB-nnn`, `RES-nnn`) and delivery waves.
+- **Resolution:** **Adopt Source B (Codified in `docs/decisions/ADR-0023-audit-first-documentation-governance.md`).** Reject secondary backlog files. Map all actionable PermitWise requirements into `docs/planning/05-PRODUCT-BACKLOG.md` as `PBI-026` through `PBI-035`, enablers `ENAB-019`..`022`, and research spikes `RES-021`..`024`.
 
 ---
 *End of Document 01 — Evidence & Source Register*
