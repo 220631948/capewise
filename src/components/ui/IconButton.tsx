@@ -1,0 +1,115 @@
+/**
+ * ============================================================
+ * FILE: src/components/ui/IconButton.tsx
+ * PURPOSE:
+ *   Square icon-only control for close/dismiss/menu affordances. Icon-only
+ *   buttons are the most common accessibility failure in this kit (five were
+ *   hand-rolled per component, one had no accessible name at all), so the
+ *   accessible name is a REQUIRED prop rather than a convention.
+ *
+ * RESPONSIBILITIES:
+ *   - Render an icon button with a mandatory aria-label and visible focus ring
+ *   - Guarantee a 44x44 minimum target (WCAG 2.5.5 enhanced / 2.5.8 minimum)
+ *   - Compose with Radix dismiss primitives via asChild (Dialog/Sheet/Drawer/
+ *     AlertDialog Close) without re-implementing their styling
+ *
+ * ARCHITECTURE ROLE:
+ *   UI-kit primitive. Replaces the duplicated inline <DialogPrimitive.Close>
+ *   blocks in Dialog/Sheet/Drawer and the bare <X> buttons in Toast,
+ *   GuidedTour and AppLayout.
+ *
+ * KEY ELEMENTS:
+ *   - IconButton component
+ *   - IconButtonProps interface (icon, label, size, variant, asChild)
+ *
+ * DEPENDENCIES:
+ *   - @radix-ui/react-slot
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:  icon component + required label + standard button attributes
+ *   Output: <button> (or slotted child) with theme-aware styles and aria-label
+ *
+ * CHANGE NOTES:
+ *   - 2026-10-13 (S3): created. Focus idiom matches the rest of the kit
+ *     (ring-focus-ring, which resolves to var(--focus-ring) via @theme).
+ *   - label is required by type, not optional with a default: an icon button
+ *     with a guessed name ("Close") is how Drawer's unlabeled close shipped.
+ *
+ * AI AGENT NOTES:
+ *   - surface / primary / state token families only; never white, black, slate or zinc.
+ *   - Do not pass text children; use the label prop (keeps the a11y name and
+ *     the visual content from drifting apart).
+ * ============================================================
+ */
+import * as React from "react";
+import { Slot } from "@radix-ui/react-slot";
+import { cn } from "@/lib/utils";
+
+export interface IconButtonProps
+  extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  /** Rendered as the sole visual content, aria-hidden — the name comes from `label`. */
+  icon: React.ComponentType<{ className?: string }>;
+  /** Required accessible name, e.g. "Close dialog" or "Dismiss notification". */
+  label: string;
+  size?: "sm" | "md" | "lg";
+  variant?: "ghost" | "surface";
+  asChild?: boolean;
+}
+
+const sizes = {
+  sm: "h-11 w-11", // 44px — never below the 2.5.8 floor even at the smallest step
+  md: "h-11 w-11",
+  lg: "h-12 w-12",
+} as const;
+
+const iconSizes = { sm: "h-4 w-4", md: "h-5 w-5", lg: "h-6 w-6" } as const;
+
+const variants = {
+  ghost:
+    "text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-50 hover:bg-surface-100 dark:hover:bg-surface-800",
+  surface:
+    "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700 dark:hover:text-surface-50",
+} as const;
+
+const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
+  (
+    {
+      icon: Icon,
+      label,
+      size = "md",
+      variant = "ghost",
+      asChild = false,
+      className = "",
+      children,
+      ...props
+    },
+    ref
+  ) => {
+    const Comp = asChild ? Slot : "button";
+    return (
+      <Comp
+        ref={ref}
+        aria-label={label}
+        className={cn(
+          "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50",
+          "disabled:pointer-events-none disabled:opacity-50 active:scale-[0.97]",
+          sizes[size],
+          variants[variant],
+          className
+        )}
+        {...props}
+      >
+        {asChild ? (
+          children
+        ) : (
+          <Icon className={cn(iconSizes[size], "pointer-events-none")} aria-hidden="true" />
+        )}
+      </Comp>
+    );
+  }
+);
+IconButton.displayName = "IconButton";
+
+export { IconButton };

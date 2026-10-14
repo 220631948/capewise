@@ -2,82 +2,44 @@
  * ============================================================
  * FILE: src/pages/Landing.tsx
  * PURPOSE:
- *   Public marketing landing page for CapeWise Urban Property Intelligence.
- *   Presents the hero, interactive live MVP GIS property sandbox, customer
- *   solution personas, feature grid, spatial story, workflow strip, pricing, and
- *   CTAs. The hero is NOT a terrain scene: HeroSection renders the static SVG by
- *   default and mounts the pitched 2.5D MapLibre canvas only on explicit opt-in,
- *   and the DEM/hillshade source was removed 2026-10-09.
- *   Sections are separated by SectionDivider geographic context markers.
- *
- * RESPONSIBILITIES:
- *   - Compose the full landing page from section components
- *   - Insert SectionDivider geographic context markers between sections
- *   - Keep root as <div> (PublicLayout owns <main>)
+ *   Public landing page for CapeWise Urban Property Intelligence.
+ *   Orchestrates the scroll-directed cinematic geospatial product film
+ *   (Acts I–IV) over a single persistent WebGL MapLibre canvas with
+ *   authentic AWS Terrarium 3D Table Mountain terrain and OpenFreeMap
+ *   building extrusions, smoothly settling into unpinned high-conversion
+ *   commercial sections (Acts V–VI: Solutions, Features, Pricing, and CTA).
  *
  * ARCHITECTURE ROLE:
- *   Primary public entry route ('/'); stateless marketing page composed of
- *   local section components under PublicLayout.
- *
- * KEY ELEMENTS:
- *   - LandingPage (exported functional component)
- *   - Sections: HeroSection, CustomerSolutionsSection, FeatureCards,
- *     PricingSection, SpatialStorySection, SpatialWorkflowStrip, CTASection
- *
- * DEPENDENCIES:
- *   - @/components/landing/* section components
- *   - @/components/landing/spatial/SpatialPrimitives (SectionDivider)
- *
- * DATA FLOW:
- *   Input: None (public entry route)
- *   Output: Rendered landing sections with direct navigation paths
- *
- * CHANGE NOTES:
- *   - 2026-10-11 (batch 14): the Industry-Solutions `SectionDivider` attributed that section to
- *     "CoCT open cadastre". `LandingMiniMap` — the only map in it — draws four hardcoded
- *     cadastre paths and a fixed `r=95` ring, fetches nothing (grep: 0 fetch/maplibre/tile
- *     hits) and never renders the turf geometry it computes, because
- *     `CustomerSolutionsSection` does not even pass `onMetrics`. Label is now
- *     "Four Roles · Schematic View". Verified true labels were left alone: "Five Steps"
- *     matches exactly five step titles, and "Not Yet Orderable" matches pricing CTAs that
- *     offer no purchase path.
- *   - 2026-10-11: PURPOSE corrected — it still advertised a "real-terrain 3D MapLibre backdrop" after the
- *     DEM/hillshade source was removed (2026-10-09) and after the static SVG became the default scene with
- *     the canvas behind an opt-in. Supersedes the 2026-09-06 note below, which is kept as history. The tab
- *     title also drops "& Municipal GIS Platform", now matching index.html's og:title and twitter:title;
- *     the page was contradicting its own share cards, and the suffix implied municipal authority the
- *     product does not have (AGENTS.md §14 advisory-only). Both index.html and useRouteMeta changed together
- *     so the no-JS and JS heads stay identical.
- *   - 2026-10-10: The "Spatial compute chain" divider label dropped "Deterministic" to match the section
- *     it introduces (SpatialWorkflowStrip now makes the same claim nowhere). Section ids were deliberately
- *     NOT added to the remaining sections: nothing on the page anchors to them, so an id would be an
- *     unused attribute rather than a working deep link.
- *   - 2026-10-09: Landing campaign Batch 0/1 — each below-fold section now sits in its own
- *     SectionBoundary (Suspense skeleton + error boundary) instead of one shared
- *     <Suspense fallback={null}>; divider labels and the meta description stopped asserting
- *     statutory valuation / GV2025 / SHA-256 / POC 6, which the code does not substantiate.
- *   - 2026-09-14: Code-split below-the-fold marketing sections with React.lazy
- *     to optimize initial landing bundle, FCP, and Lighthouse score to 100%.
- *   - 2026-09-10: Added SectionDivider geographic context markers between
- *     all major sections for spatial storytelling continuity.
- *   - 2026-09-09: AnnouncementBanner removed; AnalyticsPreview deleted;
- *     WorkflowSection replaced by SpatialWorkflowStrip.
- *   - 2026-09-06: HeroSection now owns its own 3D terrain backdrop.
- *   - 2026-09-05: root is <div> (PublicLayout owns <main>).
- *
- * AI AGENT NOTES:
- *   - Keep CTA links consistent with routes in App.tsx
- *   - Do not nest <main> inside PublicLayout's <main>
+ *   Primary public marketing route ('/') composed under PublicLayout.
+ *   Maintains single WebGL canvas budget, deterministic GSAP ScrollTrigger
+ *   scrubbing, and strict WCAG 2.2 AA accessibility.
  * ============================================================
  */
 
-import React, { lazy, Suspense } from "react";
-import { HeroSection } from "@/components/landing/HeroSection";
-import { SectionDivider } from "@/components/landing/spatial/SpatialPrimitives";
-import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useReducedMotion } from 'motion/react';
+import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
+import { SectionDivider } from "@/components/landing/spatial/SpatialPrimitives";
 
-// Below-the-fold marketing sections: code-split with React.lazy to minimize initial JS payload
+// ── Cinematic Engine Modules ────────────────────────────────────────────────
+import {
+  CinematicMapCanvas,
+  CameraController,
+  ScrollDirector,
+  InteractionHUD,
+  SceneOverlays,
+  A11yManager,
+  CINEMATIC_KEYFRAMES,
+} from "@/components/landing/cinematic";
+import type {
+  CinematicCameraPose,
+  CinematicCanvasBridge,
+  InteractionMode,
+} from "@/components/landing/cinematic";
+import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
+
+// ── Commercial & Below-the-Fold Sections (Lazy Loaded) ──────────────────────
 const CustomerSolutionsSection = lazy(() =>
   import("@/components/landing/CustomerSolutionsSection").then((m) => ({ default: m.CustomerSolutionsSection }))
 );
@@ -97,10 +59,7 @@ const CTASection = lazy(() =>
   import("@/components/landing/CTASection").then((m) => ({ default: m.CTASection }))
 );
 
-// ── Per-section resilience (page-local; no shared surface touched) ───────────
-// Previously every below-fold section sat in ONE <Suspense fallback={null}> with no error boundary, so
-// a single failed chunk silently erased the whole page body. Each section now owns both a loading
-// placeholder that reserves height and a failure state that costs one section, not the page.
+// ── Per-Section Resilience Boundary ─────────────────────────────────────────
 class SectionErrorBoundary extends React.Component<
   { label: string; children: React.ReactNode },
   { failed: boolean }
@@ -153,25 +112,154 @@ const SectionBoundary = ({ label, children }: { label: string; children: React.R
   </SectionErrorBoundary>
 );
 
-export const LandingPage = () => {
-  // Same strings as the static index.html head, so no-JS and JS renders agree.
-  // The tab title drops the old "& Municipal GIS Platform" suffix: index.html's og:title and
-  // twitter:title already read "Urban Property Intelligence" only, so the suffix was the last
-  // survivor of the pre-2026-10-09 register and made the page contradict its own share cards.
+export const LandingPage: React.FC = () => {
   useRouteMeta({
     title: 'CapeWise GIS — Urban Property Intelligence',
     description:
       'CapeWise maps Cape Town cadastral, zoning and infrastructure layers, computes geodesic buffers and models municipal rates — advisory spatial intelligence for property due diligence.',
   });
-  // Root is <div>, not <main> — PublicLayout already renders
-  // <main id="main-content"> and nested main landmarks confuse AT navigation.
+
+  const systemReducedMotion = useReducedMotion();
+  const [reduceMotionOverride, setReduceMotionOverride] = useState<boolean | null>(null);
+  const isReducedMotion = reduceMotionOverride !== null ? reduceMotionOverride : Boolean(systemReducedMotion);
+
+  // Cinematic State
+  const [timelineProgress, setTimelineProgress] = useState<number>(0);
+  const [activeActLabel, setActiveActLabel] = useState<string>(CINEMATIC_KEYFRAMES[0].label);
+  const [currentPose, setCurrentPose] = useState<CinematicCameraPose>(CINEMATIC_KEYFRAMES[0].camera);
+  const [interactionMode, setInteractionMode] = useState<InteractionMode>('CINEMATIC_SCROLL');
+  const [isCanvasReady, setIsCanvasReady] = useState<boolean>(false);
+
+  // References
+  const canvasBridgeRef = useRef<CinematicCanvasBridge | null>(null);
+  const cameraControllerRef = useRef<CameraController>(new CameraController());
+  const scrollDirectorRef = useRef<ScrollDirector | null>(null);
+  const pinnedContainerRef = useRef<HTMLDivElement | null>(null);
+  const unpinnedContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // ── Scroll Director Setup ─────────────────────────────────────────────────
+  useEffect(() => {
+    if (isReducedMotion) {
+      scrollDirectorRef.current?.destroy();
+      scrollDirectorRef.current = null;
+      return;
+    }
+
+    const pinnedEl = pinnedContainerRef.current;
+    const canvasBridge = canvasBridgeRef.current;
+    if (!pinnedEl || !canvasBridge || !isCanvasReady) return;
+
+    const director = new ScrollDirector({
+      pinnedContainer: pinnedEl,
+      unpinnedContainer: unpinnedContainerRef.current ?? undefined,
+      cameraController: cameraControllerRef.current,
+      canvasBridge,
+      onProgress: (p, state) => {
+        setTimelineProgress(p);
+        setCurrentPose(state.pose);
+      },
+      onActChange: (_actId, keyframe) => {
+        setActiveActLabel(keyframe.label);
+      },
+    });
+
+    scrollDirectorRef.current = director;
+
+    return () => {
+      director.destroy();
+      scrollDirectorRef.current = null;
+    };
+  }, [isCanvasReady, isReducedMotion]);
+
+  // ── Exploration Handoff Handlers ──────────────────────────────────────────
+  const handleTakeFlight = useCallback(() => {
+    setInteractionMode('USER_EXPLORING');
+    scrollDirectorRef.current?.pause();
+    canvasBridgeRef.current?.setInteractionMode('USER_EXPLORING');
+  }, []);
+
+  const handleResumeFilm = useCallback(() => {
+    setInteractionMode('RESUMING');
+    canvasBridgeRef.current?.setInteractionMode('CINEMATIC_SCROLL');
+
+    // Smoothly fly back to the active timeline camera pose
+    canvasBridgeRef.current?.flyToPose(currentPose, 1200);
+
+    setTimeout(() => {
+      setInteractionMode('CINEMATIC_SCROLL');
+      scrollDirectorRef.current?.resume();
+    }, 1250);
+  }, [currentPose]);
+
+  const handleWaypointSelect = useCallback((pose: CinematicCameraPose) => {
+    canvasBridgeRef.current?.flyToPose(pose, 1500);
+  }, []);
+
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-primary-500/30">
-      <div className="relative z-10">
-        <HeroSection />
+      {/* ── 1. Single Persistent Background WebGL Map Canvas ───────────────── */}
+      {!isReducedMotion ? (
+        <CinematicMapCanvas
+          ref={canvasBridgeRef}
+          onReady={() => setIsCanvasReady(true)}
+          interactive={interactionMode === 'USER_EXPLORING'}
+        />
+      ) : (
+        <div className="fixed! inset-0 z-0 h-screen w-screen overflow-hidden opacity-40">
+          <ReducedMotionFallback />
+        </div>
+      )}
 
-        {/* One boundary per section: a single failed chunk used to erase everything below the hero
-            (a lone Suspense with fallback={null} and no error boundary). */}
+      {/* ── 2. Cinematic Atmosphere & Vignette Gradient Overlays ────────────── */}
+      <div
+        className="pointer-events-none fixed inset-0 z-[1]"
+        aria-hidden="true"
+      >
+        {/* Left edge fade for typography legibility */}
+        <div className="absolute inset-y-0 left-0 w-full bg-gradient-to-r from-surface-950/95 via-surface-950/70 to-transparent sm:w-2/3 lg:w-1/2" />
+        {/* Bottom vignette */}
+        <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-surface-950/90 to-transparent" />
+        {/* Top vignette */}
+        <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-surface-950/70 to-transparent" />
+      </div>
+
+      {/* ── 3. Accessibility & Motion Controls ─────────────────────────────── */}
+      <A11yManager
+        activeActLabel={activeActLabel}
+        onToggleMotion={(reduced) => setReduceMotionOverride(reduced)}
+      />
+
+      {/* ── 4. Spatial Telemetry & Exploration HUD ──────────────────────────── */}
+      {!isReducedMotion && (
+        <InteractionHUD
+          currentPose={currentPose}
+          activeActLabel={activeActLabel}
+          progress={timelineProgress}
+          mode={interactionMode}
+          onTakeFlight={handleTakeFlight}
+          onResumeFilm={handleResumeFilm}
+        />
+      )}
+
+      {/* ── 5. Pinned Cinematic Storyboard (Acts I–IV) ──────────────────────── */}
+      <div
+        ref={pinnedContainerRef}
+        className="relative z-10 min-h-screen"
+        aria-label="CapeWise Spatial Product Film"
+      >
+        <SceneOverlays
+          progress={timelineProgress}
+          onWaypointSelect={handleWaypointSelect}
+          reduceMotion={isReducedMotion}
+        />
+      </div>
+
+      {/* ── 6. Unpinned Commercial Conversion Sections (Acts V–VI) ──────────── */}
+      <div
+        id="commercial-sections"
+        ref={unpinnedContainerRef}
+        className="relative z-10 border-t border-surface-50/10 bg-surface-950"
+      >
         <SectionBoundary label="Industry solutions">
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Industry Solutions · Four Roles · Schematic View" />
@@ -186,18 +274,18 @@ export const LandingPage = () => {
           <FeatureCards />
         </SectionBoundary>
 
-        <SectionBoundary label="Plans and pricing">
-          <div className="px-4 sm:px-6 py-2">
-            <SectionDivider label="Indicative Plans · Not Yet Orderable" />
-          </div>
-          <PricingSection />
-        </SectionBoundary>
-
         <SectionBoundary label="Cape Town spatial story">
           <div className="px-4 sm:px-6 py-2">
-            <SectionDivider label="Cape Town Spatial Story · Layer by Layer" />
+            <SectionDivider label="Cape Town Spatial Fabric · Layer by Layer" />
           </div>
           <SpatialStorySection />
+        </SectionBoundary>
+
+        <SectionBoundary label="Workspace & Access Paths">
+          <div className="px-4 sm:px-6 py-2">
+            <SectionDivider label="Workspace Access · Free Self-Service & Guest Map" />
+          </div>
+          <PricingSection />
         </SectionBoundary>
 
         <SectionBoundary label="Spatial compute chain">
@@ -212,7 +300,7 @@ export const LandingPage = () => {
         </SectionBoundary>
       </div>
 
-      {/* Subtle film-grain noise overlay (same-origin inline SVG; no third-party) */}
+      {/* Subtle film-grain noise overlay */}
       <div className="landing-noise" aria-hidden="true" />
     </div>
   );

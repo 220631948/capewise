@@ -29,6 +29,8 @@
  * CHANGE NOTES:
  *   - Checked state uses primary-600 token
  *   - Focus ring统一 to focus-ring token (surface-aware) for AA (2026-09)
+ *   - 2026-10-13 (S3): root is size-6 (24px). It was h-5 w-5 (20px), which failed
+ *     WCAG 2.5.8 Target Size (Minimum) at every call site; indicator scaled to h-4 w-4.
  *
  * AI AGENT NOTES:
  *   - Do not add label logic here; pair with Label component at call sites
@@ -47,13 +49,13 @@ const Checkbox = React.forwardRef<
   <CheckboxPrimitive.Root
     ref={ref}
     className={cn(
-      "peer h-5 w-5 shrink-0 rounded border border-surface-300 dark:border-surface-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary-600 data-[state=checked]:border-primary-600 data-[state=checked]:text-white",
+      "peer size-6 shrink-0 rounded border border-surface-300 dark:border-surface-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary-600 data-[state=checked]:border-primary-600 data-[state=checked]:text-white",
       className
     )}
     {...props}
   >
     <CheckboxPrimitive.Indicator className={cn("flex items-center justify-center text-current")}>
-      <Check className="h-3.5 w-3.5" />
+      <Check className="h-4 w-4" />
     </CheckboxPrimitive.Indicator>
   </CheckboxPrimitive.Root>
 ));

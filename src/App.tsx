@@ -196,7 +196,7 @@ export default function App() {
         <CompareProvider>
           <EnvironmentalProvider>
           <ImpersonationProvider>
-            <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
+            <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
               <OverlayRegistryProvider>
                 <Toaster />
                 <BrowserRouter>

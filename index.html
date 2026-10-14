@@ -26,9 +26,8 @@
     <meta name="twitter:description" content="Advisory WebGIS for Cape Town property due diligence: cadastral and zoning layers, geodesic buffers and a municipal rates model." />
     <meta name="twitter:image" content="https://capewise.co.za/capewise-banner.png" />
 
-    <!-- Preconnect & Fonts (non-blocking async load; falls back to system fonts when offline) -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Fonts: self-hosted woff2 (LPD-011, 2026-10-13) — @font-face lives in src/index.css.
+         No third-party font requests at rest. Google Fonts preconnect/links removed. -->
 
     <!-- Map tile / glyph / sprite origins (hints only, no preloads). Origins listed here are
          the ones actually contacted during /app/map boot: Esri raster basemaps, CoCT ArcGIS
@@ -41,9 +40,7 @@
     <link rel="preconnect" href="https://server.arcgisonline.com" crossorigin />
     <link rel="preconnect" href="https://services6.arcgis.com" crossorigin />
     <link rel="preconnect" href="https://demotiles.maplibre.org" crossorigin />
-    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
-    <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
-    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" /></noscript>
+
     
     <!-- Icons & Manifest -->
     <link rel="manifest" href="/manifest.json" />
