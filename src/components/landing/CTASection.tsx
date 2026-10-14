@@ -91,7 +91,7 @@ export const CTASection: React.FC = () => {
         {/* Top-left geographic radial */}
         <div className="absolute -left-32 -top-32 h-96 w-96 rounded-full bg-primary-500/5 blur-3xl" />
         {/* Bottom-right geographic radial */}
-        <div className="absolute -bottom-32 -right-32 h-96 w-96 rounded-full bg-cyan-500/5 blur-3xl" />
+        <div className="absolute -bottom-32 -right-32 h-96 w-96 rounded-full bg-accent-cyan-500/5 blur-3xl" />
         {/* Graticule-style horizontal lines */}
         {[0, 25, 50, 75, 100].map((pct) => (
           <div
@@ -128,7 +128,7 @@ export const CTASection: React.FC = () => {
           className="mb-6 font-display text-3xl font-bold tracking-tight text-balance text-white sm:text-4xl md:text-5xl lg:text-6xl"
         >
           Evaluate Cape Town property with the{" "}
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary-300 to-cyan-400">
+          <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary-300 to-accent-cyan-400">
             spatial evidence in view.
           </span>
         </motion.h2>

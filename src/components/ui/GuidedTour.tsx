@@ -35,6 +35,8 @@
  *     to icons to ensure 100% compliance with Lighthouse button-name audit.
  *   - 2026-10-07 (map QA mini-batch): Next button bg-emerald-600 ->
  *     bg-emerald-700 for WCAG 4.5:1 contrast (axe mobile hit).
+ *   - 2026-10-13 (S3): close X is now the shared IconButton. The bare <X> inside a
+ *     p-1 button measured ~28px (passed WCAG 2.5.8's 24px floor, missed 2.5.5's 44px).
  *
  * AI AGENT NOTES:
  *   - Edit TOUR_STEPS to change tour content, not component logic
@@ -44,6 +46,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, ChevronLeft, Map, Search, Layers, Bot, Video } from 'lucide-react';
 import { Button } from './Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/utils';
 
 interface TourStep {
@@ -133,13 +136,12 @@ export const GuidedTour: React.FC = () => {
               />
             ))}
           </div>
-          <button 
+          <IconButton
+            icon={X}
+            label="Close guided tour"
             onClick={handleClose}
-            aria-label="Close guided tour"
-            className="text-surface-400 hover:bg-surface-200 p-1 rounded-lg transition-colors"
-          >
-            <X className="w-5 h-5" aria-hidden="true" />
-          </button>
+            className="text-surface-400 hover:bg-surface-200"
+          />
         </div>
 
         <div className="p-8 text-center flex flex-col items-center">

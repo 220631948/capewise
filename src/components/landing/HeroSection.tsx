@@ -182,21 +182,21 @@ const LAYER_META: Array<{
     id: "parcels",
     label: "Parcels",
     icon: Layers,
-    activeClass: "border-cyan-500/60 bg-cyan-500/15 text-cyan-200",
+    activeClass: "border-accent-cyan-500/60 bg-accent-cyan-500/15 text-accent-cyan-200",
     inactiveClass: "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200",
   },
   {
     id: "analysis",
     label: "Analysis",
     icon: Compass,
-    activeClass: "border-emerald-500/60 bg-emerald-500/15 text-emerald-200",
+    activeClass: "border-accent-emerald-500/60 bg-accent-emerald-500/15 text-accent-emerald-200",
     inactiveClass: "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200",
   },
   {
     id: "flows",
     label: "Data Flows",
     icon: Activity,
-    activeClass: "border-amber-500/60 bg-amber-500/15 text-amber-200",
+    activeClass: "border-accent-amber-500/60 bg-accent-amber-500/15 text-accent-amber-200",
     inactiveClass: "border-surface-50/10 bg-surface-900/50 text-surface-400 hover:text-surface-200",
   },
 ];
@@ -335,7 +335,7 @@ export const HeroSection: React.FC = () => {
               <ShieldCheck className="h-3.5 w-3.5 text-state-success" aria-hidden="true" />
               Cape Town open spatial data
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-200 backdrop-blur-sm">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cyan-500/30 bg-accent-cyan-500/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-accent-cyan-200 backdrop-blur-sm">
               Advisory analysis · not a statutory determination
             </span>
           </motion.div>

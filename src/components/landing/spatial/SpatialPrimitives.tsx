@@ -64,10 +64,10 @@ export type GeoBadgeVariant = "authority" | "live" | "tier" | "crs" | "open";
 
 const GEO_BADGE_STYLES: Record<GeoBadgeVariant, string> = {
   authority: "border-primary-500/35 bg-primary-500/10 text-primary-200",
-  live: "border-cyan-500/30 bg-cyan-500/10 text-cyan-200",
-  tier: "border-emerald-500/30 bg-emerald-500/10 text-emerald-200",
+  live: "border-accent-cyan-500/30 bg-accent-cyan-500/10 text-accent-cyan-200",
+  tier: "border-accent-emerald-500/30 bg-accent-emerald-500/10 text-accent-emerald-200",
   crs: "border-surface-50/15 bg-surface-800/60 text-surface-300 font-mono",
-  open: "border-fynbos-green/30 bg-fynbos-green/10 text-emerald-300",
+  open: "border-fynbos-green/30 bg-fynbos-green/10 text-accent-emerald-300",
 };
 
 export interface GeoBadgeProps {
@@ -121,19 +121,19 @@ const LAYER_COLOR_CLASSES: Record<string, { active: string; inactive: string }> 
     inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
   },
   cyan: {
-    active: "border-cyan-500/60 bg-cyan-500/15 text-cyan-300",
+    active: "border-accent-cyan-500/60 bg-accent-cyan-500/15 text-accent-cyan-300",
     inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
   },
   emerald: {
-    active: "border-emerald-500/60 bg-emerald-500/15 text-emerald-300",
+    active: "border-accent-emerald-500/60 bg-accent-emerald-500/15 text-accent-emerald-300",
     inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
   },
   amber: {
-    active: "border-amber-500/60 bg-amber-500/15 text-amber-300",
+    active: "border-accent-amber-500/60 bg-accent-amber-500/15 text-accent-amber-300",
     inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
   },
   rose: {
-    active: "border-rose-500/60 bg-rose-500/15 text-rose-300",
+    active: "border-accent-rose-500/60 bg-accent-rose-500/15 text-accent-rose-300",
     inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
   },
 };
@@ -168,10 +168,10 @@ export interface SpatialMetricProps {
 }
 
 const METRIC_ACCENT_CLASSES: Record<string, string> = {
-  primary: "from-primary-400 via-primary-300 to-cyan-400",
-  cyan: "from-cyan-400 via-primary-300 to-primary-400",
-  emerald: "from-emerald-400 via-emerald-300 to-primary-400",
-  amber: "from-amber-400 via-fynbos-gold to-primary-400",
+  primary: "from-primary-400 via-primary-300 to-accent-cyan-400",
+  cyan: "from-accent-cyan-400 via-primary-300 to-primary-400",
+  emerald: "from-accent-emerald-400 via-accent-emerald-300 to-primary-400",
+  amber: "from-accent-amber-400 via-fynbos-gold to-primary-400",
 };
 
 export const SpatialMetric: React.FC<SpatialMetricProps> = ({
@@ -354,9 +354,9 @@ export interface InsightCardProps {
 
 const INSIGHT_ACCENT: Record<string, { dot: string; value: string }> = {
   primary: { dot: "bg-primary-500", value: "text-primary-300" },
-  cyan: { dot: "bg-cyan-500", value: "text-cyan-300" },
-  emerald: { dot: "bg-emerald-500", value: "text-emerald-300" },
-  amber: { dot: "bg-amber-500", value: "text-amber-300" },
+  cyan: { dot: "bg-accent-cyan-500", value: "text-accent-cyan-300" },
+  emerald: { dot: "bg-accent-emerald-500", value: "text-accent-emerald-300" },
+  amber: { dot: "bg-accent-amber-500", value: "text-accent-amber-300" },
 };
 
 export const InsightCard: React.FC<InsightCardProps> = ({

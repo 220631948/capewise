@@ -33,6 +33,8 @@
  * CHANGE NOTES:
  *   - Side defaults to right; mobile width is w-3/4 / sm:max-w-sm
  *   - Close button 44px + focus-ring; Title/Description dark variants AA (2026-09)
+ *   - 2026-10-13 (S3): close affordance composed from the shared IconButton (label
+ *     "Close panel") instead of a duplicated inline class list.
  *
  * AI AGENT NOTES:
  *   - Keep per-side slide classes in sideClasses map
@@ -43,6 +45,7 @@ import React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { cn } from '@/lib/utils';
 import { X } from 'lucide-react';
+import { IconButton } from '@/components/ui/IconButton';
 
 export const Sheet = DialogPrimitive.Root;
 export const SheetTrigger = DialogPrimitive.Trigger;
@@ -92,9 +95,12 @@ export const SheetContent = React.forwardRef<
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute right-4 top-4 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm opacity-70 transition-opacity hover:opacity-100 disabled:pointer-events-none data-[state=open]:bg-surface-100 dark:data-[state=open]:bg-surface-800 data-[state=open]:text-surface-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-          <X className="h-4 w-4" />
-          <span className="sr-only">Close</span>
+        <DialogPrimitive.Close asChild>
+          <IconButton
+            icon={X}
+            label="Close panel"
+            className="absolute right-4 top-4 data-[state=open]:bg-surface-100 dark:data-[state=open]:bg-surface-800 data-[state=open]:text-surface-500"
+          />
         </DialogPrimitive.Close>
       </DialogPrimitive.Content>
     </SheetPortal>

@@ -64,7 +64,10 @@
  *     spatial query results; navigation; EPSG:4326 GeoJSON storage
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
- * CHANGE NOTES:
+ *   - 2026-10-13 (LPD-019): /app/map?dataset=<catalogId> deep link — on first mount the
+ *     named verified CoCT open-data layer is fetched (limit 120) and injected through
+ *     handleAddDatasetToMap, so landing story panels hand visitors the working layer.
+ *     Ref-guarded run-once; unknown ids and fetch failures fall back to the default map.
  *   - 2026-10-08 (OPT-034/PERF-005): the saved-map-session seed is now a
  *     `useState(getSavedMapSessionState)` lazy initialiser. It used to be
  *     `useRef(getSavedMapSessionState())`, whose argument re-ran on EVERY render
@@ -225,6 +228,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
 import Map, {
   MapRef,
   Source,
@@ -667,6 +671,26 @@ export const MapPage = () => {
   const handleRemoveInjectedLayer = useCallback((layerId: string) => {
     setInjectedOpenDataLayers(prev => prev.filter(l => l.id !== layerId));
   }, []);
+
+  // Deep link from the landing story panels (LPD-019, 2026-10-13): /app/map?dataset=<catalogId>
+  // loads that verified CoCT open-data layer onto the map on first mount, so a story chapter
+  // hands the visitor the working layer, not just a picture. Runs once; unknown/failed ids are
+  // dropped silently — the map simply opens on its default state.
+  const deepLinkDatasetRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (deepLinkDatasetRef.current !== null) return;
+    const requested = new URLSearchParams(location.search).get('dataset');
+    deepLinkDatasetRef.current = requested ?? '';
+    if (!requested) return;
+    const dataset = getOpenDatasetById(requested);
+    if (!dataset) return;
+    let cancelled = false;
+    queryOpenDatasetGeoJson(dataset, { limit: 120 })
+      .then((payload) => { if (!cancelled) handleAddDatasetToMap(dataset, payload); })
+      .catch(() => { /* layer stays unloaded; guest map still usable */ });
+    return () => { cancelled = true; };
+  }, [handleAddDatasetToMap, location.search]);
+
 
   const handleUpdateInjectedLayerOpacity = useCallback((layerId: string, opacity: number) => {
     setInjectedOpenDataLayers(prev => prev.map(l => l.id === layerId ? { ...l, opacity } : l));

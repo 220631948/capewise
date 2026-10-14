@@ -32,10 +32,16 @@
  *     Themed modal overlay/content markup
  *
  * CHANGE NOTES:
- *   - Content is centered with slide/zoom enter-exit animations
+ *   - Content is centered; the data-[state=*]:animate-in / zoom-in-95 / slide-in-* classes on
+ *     DialogContent are INERT (no tailwindcss-animate plugin, no Tailwind config in this
+ *     project) — measured animation-duration is 0s. Verified 2026-10-13, kept because removing
+ *     them changes nothing visually and would hide the intent if the plugin is ever added.
  *   - Close button 44px + focus-visible:ring-2 focus-ring; Description AA surface-600
  *   - 2026-09-07: Removed conflicting dark: text overrides from DialogTitle and
  *     DialogDescription so text color flips properly to crisp white/light in dark mode.
+ *   - 2026-10-13 (S3): the hand-rolled close button is now <DialogPrimitive.Close asChild>
+ *     wrapping the shared IconButton, so the accessible name ("Close dialog") and the
+ *     44px target come from one primitive instead of being restated per overlay component.
  *
  * AI AGENT NOTES:
  *   - Keep Radix subcomponents re-exported alongside styled wrappers
@@ -46,6 +52,7 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cn } from "@/lib/utils";
 import { X } from "lucide-react";
+import { IconButton } from "@/components/ui/IconButton";
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
@@ -82,9 +89,12 @@ export const DialogContent = React.forwardRef<
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute right-3 top-3 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 disabled:pointer-events-none data-[state=open]:bg-surface-100 data-[state=open]:text-surface-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-        <X className="h-5 w-5" />
-        <span className="sr-only">Close</span>
+      <DialogPrimitive.Close asChild>
+        <IconButton
+          icon={X}
+          label="Close dialog"
+          className="absolute right-3 top-3 data-[state=open]:bg-surface-100 data-[state=open]:text-surface-500"
+        />
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPortal>
