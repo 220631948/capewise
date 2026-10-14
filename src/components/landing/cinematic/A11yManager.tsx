@@ -1,0 +1,93 @@
+/**
+ * ============================================================
+ * FILE: src/components/landing/cinematic/A11yManager.tsx
+ * PURPOSE:
+ *   Accessibility, screen reader, and reduced-motion manager for the
+ *   CapeWise Cinematic Geospatial Transformation.
+ *
+ * RESPONSIBILITIES:
+ *   - Monitor system prefers-reduced-motion media query
+ *   - Provide user-facing motion pause/resume toggle for vestibular comfort
+ *   - Announce cinematic chapter transitions via aria-live="polite" region
+ *   - Provide skip-link anchors to jump directly to conversion sections
+ *
+ * ARCHITECTURE ROLE:
+ *   Accessibility controller embedded within Landing.tsx.
+ *
+ * INVARIANTS:
+ *   - WCAG 2.2 AA compliant: minimum 44px touch targets
+ *   - High-contrast visible focus rings
+ *   - Zero layout shift on state toggles
+ * ============================================================
+ */
+
+import React, { useState } from 'react';
+import { useReducedMotion } from 'motion/react';
+import { Eye, EyeOff, FastForward } from 'lucide-react';
+
+export interface A11yManagerProps {
+  activeActLabel?: string;
+  onToggleMotion?: (reduced: boolean) => void;
+  className?: string;
+}
+
+export const A11yManager: React.FC<A11yManagerProps> = ({
+  activeActLabel = '',
+  onToggleMotion,
+  className = '',
+}) => {
+  const systemReducedMotion = useReducedMotion();
+  const [manualOverride, setManualOverride] = useState<boolean | null>(null);
+
+  const isMotionReduced = manualOverride !== null ? manualOverride : Boolean(systemReducedMotion);
+
+  const toggleMotion = () => {
+    const next = !isMotionReduced;
+    setManualOverride(next);
+    onToggleMotion?.(next);
+  };
+
+  return (
+    <>
+      {/* ── Screen Reader Announcement Region ─────────────────────── */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {activeActLabel ? `Current section: ${activeActLabel}` : ''}
+      </div>
+
+      {/* ── Accessible Skip Links & Motion Control ────────────────── */}
+      <div
+        className={`pointer-events-none fixed top-20 right-4 z-40 flex items-center gap-2 ${className}`}
+      >
+        {/* Skip directly to commercial content */}
+        <a
+          href="#commercial-sections"
+          className="pointer-events-auto sr-only focus:not-sr-only focus:inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-primary-500 bg-surface-950 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+        >
+          <FastForward className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
+          Skip to Features & Pricing
+        </a>
+
+        {/* User-facing Reduced Motion Toggle */}
+        <button
+          type="button"
+          onClick={toggleMotion}
+          aria-pressed={isMotionReduced}
+          aria-label={isMotionReduced ? 'Enable 3D camera travel' : 'Reduce camera motion'}
+          className="pointer-events-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-50/15 bg-surface-950/80 p-2.5 text-surface-200 shadow-xl backdrop-blur-md transition-colors hover:border-primary-500/50 hover:bg-surface-900 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          title={isMotionReduced ? 'Enable 3D motion' : 'Reduce motion'}
+        >
+          {isMotionReduced ? (
+            <EyeOff className="h-4 w-4 text-state-warning" aria-hidden="true" />
+          ) : (
+            <Eye className="h-4 w-4 text-primary-300" aria-hidden="true" />
+          )}
+        </button>
+      </div>
+    </>
+  );
+};

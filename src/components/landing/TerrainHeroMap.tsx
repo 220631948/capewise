@@ -24,8 +24,8 @@
  *   - TerrainHeroMap (named React.FC, default export)
  *   - TerrainHeroMapProps interface
  *   - HeroCanvasBridge imperative handle (forwardRef)
- *   - RAF animation loop for flow dashes
- *   - IntersectionObserver for camera/loop lifecycle
+ *   - Static flow dash styling (LineAtlas stability)
+ *   - IntersectionObserver for camera/map lifecycle
  *
  * DEPENDENCIES:
  *   - maplibre-gl ^6.11.2 (declare the installed range, never a stale one)
@@ -154,7 +154,6 @@ export interface TerrainHeroMapProps {
 const CAMERA_FLY_DURATION = 4000;
 const CAMERA_EASE_MS = 4000;
 const CAMERA_START_DELAY_MS = 1200;
-const RAF_FRAME_INTERVAL = 16;
 
 const ZONING_COLOR: Record<string, string> = {
   MU: '#f59e0b',
@@ -468,7 +467,7 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
                 'line-color': '#f59e0b',
                 'line-width': 1.5,
                 'line-opacity': 0.6,
-                'line-dasharray': [0, 4],
+                'line-dasharray': [2, 4],
               },
             },
             {
@@ -590,68 +589,9 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
       });
     }, [visibleLayersState, heroReady]);
 
-    useEffect(() => {
-      const map = mapRef.current;
-      if (!map) return;
-
-      let observer: IntersectionObserver | null = null;
-
-      const startLoop = () => {
-        isAnimatingRef.current = true;
-        let lastTime = performance.now();
-
-        const tick = (now: number) => {
-          if (!isAnimatingRef.current || !mapRef.current) return;
-
-          const delta = now - lastTime;
-          if (delta >= RAF_FRAME_INTERVAL) {
-            lastTime = now;
-            try {
-              const flowsLayer = map.getLayer('hero-flow-lines');
-              if (flowsLayer) {
-                const current = map.getPaintProperty('hero-flow-lines', 'line-dasharray') as number[] | null;
-                const phase = current ? current[1] : 4;
-                const newPhase = (phase + 0.05) % 8;
-                map.setPaintProperty('hero-flow-lines', 'line-dasharray', [0, 4 + newPhase]);
-              }
-            } catch (_e) {
-              // paint property may fail during unload
-            }
-          }
-
-          rafIdRef.current = requestAnimationFrame(tick);
-        };
-
-        rafIdRef.current = requestAnimationFrame(tick);
-      };
-
-      const stopLoop = () => {
-        isAnimatingRef.current = false;
-        cancelAnimationFrame(rafIdRef.current);
-      };
-
-      observer = new IntersectionObserver(
-        entries => {
-          entries.forEach(entry => {
-            if (entry.isIntersecting) {
-              startLoop();
-            } else {
-              stopLoop();
-            }
-          });
-        },
-        { threshold: 0.1 }
-      );
-
-      if (containerRef.current) {
-        observer.observe(containerRef.current);
-      }
-
-      return () => {
-        stopLoop();
-        observer?.disconnect();
-      };
-    }, []);
+    // LineAtlas stability: hero-flow-lines uses static dasharray [2, 4] defined in style layers.
+    // Animating line-dasharray on every frame mutates WebGL textures continuously, overflowing
+    // MapLibre's internal LineAtlas texture and crashing the render engine (PERF/STABILITY fix).
 
     return (
       <motion.div

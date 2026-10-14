@@ -63,9 +63,9 @@ export interface SpatialCardProps {
 
 const ACCENT_CLASSES: Record<AccentVariant, string> = {
   primary: "border-primary-500/25 hover:border-primary-500/50 bg-gradient-to-b from-primary-500/5 to-transparent",
-  cyan: "border-cyan-500/25 hover:border-cyan-500/50 bg-gradient-to-b from-cyan-500/5 to-transparent",
-  emerald: "border-emerald-500/25 hover:border-emerald-500/50 bg-gradient-to-b from-emerald-500/5 to-transparent",
-  amber: "border-amber-500/25 hover:border-amber-500/50 bg-gradient-to-b from-amber-500/5 to-transparent",
+  cyan: "border-accent-cyan-500/25 hover:border-accent-cyan-500/50 bg-gradient-to-b from-accent-cyan-500/5 to-transparent",
+  emerald: "border-accent-emerald-500/25 hover:border-accent-emerald-500/50 bg-gradient-to-b from-accent-emerald-500/5 to-transparent",
+  amber: "border-accent-amber-500/25 hover:border-accent-amber-500/50 bg-gradient-to-b from-accent-amber-500/5 to-transparent",
   none: "border-surface-700/60 hover:border-surface-600/60",
 };
 

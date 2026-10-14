@@ -33,6 +33,19 @@
  *   - Default variant is "primary"; all variants live in one map
  *   - Touch-friendly min-height of 44px on default/sm sizes on mobile viewports
  *   - Added aria-busy attribute on loading state for screen reader accessibility (Workstream E, 2026-09-04)
+ *   - 2026-10-13 (S3): focus ring offset is now the surface-50 token (the app's own
+ *     light-mode page colour, which inverts with the theme) — it was an implicit white
+ *     offset plus `dark:...ring-offset-surface-900`, which under .dark resolves to
+ *     #f8f6f0, i.e. a white halo around every focused button.
+ *   - 2026-10-13 (S4): ghost/outline dropped `dark:text-surface-300/200` and
+ *     `dark:hover:text-white`. Under the inverted dark ramp those resolve to
+ *     #57554e/#282826 (dark text on a dark page, 1.1-2.3:1) and #ffffff on a
+ *     near-white hover chip (1.0:1). They now use tokens that read on both sides
+ *     of the flip. The app-wide version of this defect is 841 occurrences in 104
+ *     files and needs an owner decision — see .ai-memory + 03-HANDOVER.
+ *     inverts to #f87171 in dark mode, and white-on-#f87171 measures ~3.0:1 (fails AA),
+ *     while #dc2626/white = 4.69:1 and #b91c1c/white = 5.9:1 both pass. Purity here
+ *     would cost legibility; a dedicated on-color error token is the real fix.
  *
  * AI AGENT NOTES:
  *   - Keep variant/size style maps centralized; avoid inline overrides
@@ -52,13 +65,13 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className = "", variant = "primary", size = "default", asChild = false, loading = false, children, disabled, ...props }, ref) => {
-    const baseStyles = "inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 dark:focus-visible:ring-offset-surface-900 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98]";
+    const baseStyles = "inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98]";
     
     const variants = {
       primary: "bg-primary-600 text-white hover:bg-primary-500 shadow-md transition-colors",
       secondary: "bg-surface-100 dark:bg-surface-800 text-surface-800 dark:text-surface-100 hover:bg-surface-200 dark:hover:bg-surface-700 border border-surface-200 dark:border-surface-700/50",
-      ghost: "text-surface-600 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-white transition-colors",
-      outline: "border border-surface-200 dark:border-surface-700 bg-transparent hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-200 hover:text-surface-900 dark:hover:text-white",
+      ghost: "text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-50 transition-colors",
+      outline: "border border-surface-200 dark:border-surface-700 bg-transparent hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-700 hover:text-surface-900 dark:hover:text-surface-50",
       default: "bg-primary-600 text-white hover:bg-primary-500 shadow-md",
       destructive: "bg-red-600 dark:bg-red-700 text-white hover:bg-red-500 dark:hover:bg-red-600 shadow-sm",
       link: "text-primary-600 dark:text-primary-400 underline-offset-4 hover:underline",

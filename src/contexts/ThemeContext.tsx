@@ -34,6 +34,14 @@
  *
  * CHANGE NOTES:
  *   - Storage key defaults to 'vite-ui-theme'.
+ *   - 2026-10-13 (S2 theme correctness): three surfaces disagreed on the default theme —
+ *     index.html's pre-paint script used 'system', App.tsx passed defaultTheme="light", and
+ *     appStore.ts:78 seeds 'system'. A dark-OS first visit therefore got html.dark from the script
+ *     and then a light resolution from React (wrong-theme flash). App.tsx now passes 'system'.
+ *     Also: the 'system' branch returned *before* the Zustand write, so store.theme never learned
+ *     the user's choice in the default configuration; the profile-read effect had `theme` in its
+ *     dependency array and so re-subscribed onAuthStateChanged on every toggle (now a ref); and
+ *     localStorage read/write is try/catch-guarded to match the pre-paint script.
  *   - 2026-09-07: Added live prefers-color-scheme media listener for reactive
  *     OS theme changes when set to 'system'.
  *
@@ -41,7 +49,7 @@
  *   - Firestore theme is only pulled when present in user_profiles.
  * ============================================================
  */
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
@@ -76,10 +84,21 @@ export function ThemeProvider({
   storageKey = 'vite-ui-theme',
   ...props
 }: ThemeProviderProps) {
-  const [theme, setThemeState] = useState<Theme>(
-    () => (localStorage.getItem(storageKey) as Theme) || defaultTheme
-  );
+  const [theme, setThemeState] = useState<Theme>(() => {
+    // Mirrors the try/catch in index.html's pre-paint script: disabled/quota-thrown
+    // localStorage must not crash the first render of the whole app.
+    try {
+      return (localStorage.getItem(storageKey) as Theme) || defaultTheme;
+    } catch {
+      return defaultTheme;
+    }
+  });
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+
+  // The auth subscription must NOT re-subscribe on every toggle, so the comparison reads
+  // the latest theme through a ref instead of capturing it in the effect's dependency array.
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
 
   // Sync with Firestore theme storage of authenticated user via getDoc
   useEffect(() => {
@@ -92,9 +111,13 @@ export function ThemeProvider({
           const snap = await getDoc(docRef);
           if (isMounted && snap.exists()) {
             const fbTheme = snap.data()?.theme as Theme | undefined;
-            if (fbTheme && ['light', 'dark', 'system'].includes(fbTheme) && fbTheme !== theme) {
+            if (fbTheme && ['light', 'dark', 'system'].includes(fbTheme) && fbTheme !== themeRef.current) {
               setThemeState(fbTheme);
-              localStorage.setItem(storageKey, fbTheme);
+              try {
+                localStorage.setItem(storageKey, fbTheme);
+              } catch {
+                /* storage unavailable: the in-memory theme still applies */
+              }
             }
           }
         } catch (err) {
@@ -107,37 +130,50 @@ export function ThemeProvider({
       isMounted = false;
       unsubscribeAuth();
     };
-  }, [storageKey, theme]);
+    // theme intentionally NOT a dependency: it was re-subscribing onAuthStateChanged
+    // (and re-reading the profile doc) on every single toggle.
+  }, [storageKey]);
 
   useEffect(() => {
     const root = window.document.documentElement;
 
     root.classList.remove('light', 'dark');
 
-    if (theme === 'system') {
-      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-      const applySystemTheme = () => {
-        root.classList.remove('light', 'dark');
-        root.classList.add(mediaQuery.matches ? 'dark' : 'light');
-      };
+    let mediaQuery: MediaQueryList | null = null;
+    const applySystemTheme = () => {
+      if (!mediaQuery) return;
+      root.classList.remove('light', 'dark');
+      root.classList.add(mediaQuery.matches ? 'dark' : 'light');
+    };
 
+    if (theme === 'system') {
+      mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
       applySystemTheme();
       mediaQuery.addEventListener('change', applySystemTheme);
-      return () => mediaQuery.removeEventListener('change', applySystemTheme);
+    } else {
+      root.classList.add(theme);
     }
 
-    root.classList.add(theme);
-    
-    // Sync with Zustand store
+    // Sync with Zustand store — in EVERY branch. This used to sit after an early
+    // `return` inside the system branch, so with the default 'system' theme the store
+    // kept whatever it was initialised to and never learned the user's choice.
     if (useAppStore.getState().theme !== theme) {
       useAppStore.setState({ theme });
     }
+
+    return () => {
+      mediaQuery?.removeEventListener('change', applySystemTheme);
+    };
   }, [theme]);
 
   const value = {
     theme,
     setTheme: async (newTheme: Theme) => {
-      localStorage.setItem(storageKey, newTheme);
+      try {
+        localStorage.setItem(storageKey, newTheme);
+      } catch {
+        /* storage unavailable: the in-memory theme still applies for this session */
+      }
       setThemeState(newTheme);
       useAppStore.setState({ theme: newTheme });
 

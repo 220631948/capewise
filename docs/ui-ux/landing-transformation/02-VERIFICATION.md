@@ -2548,3 +2548,133 @@ hit it and the fix changes nothing about the site; 6 × default(mobile) `npx --n
 retained at `.qa/a37-lh-{desktop,mobile}-*.json`. **NOT RUN:** `tsc`/`eslint`/`test:quality`/`security:scan`/`build` —
 this pass modified no source file; `docs:links` is run after the header edit. No source file was read into a change or modified.
 
+
+
+## Section A39 — Post-Implementation Verification Suite (Batches 0–6, 2026-10-13)
+
+**Context:** Following the approved Gate A implementation plan (Batches 0–6), this section records the empirical verification and regression testing executed against the local build and preview server.
+
+### 1. Verification Matrix
+
+| Area | Check / Tool | Condition | Result | Evidence |
+|---|---|---|---|---|
+| **P0 WebGL Crash Fix** | Playwright runtime console monitor | `TerrainHeroMap.tsx` opt-in mount & animation loop | **PASS** (0 errors) | Zero `LineAtlas out of space` warnings (down from 192+ in baseline). Static `[2, 4]` dasharray prevents texture atlas churn. |
+| **Scroll-Trap Removal** | DOM measurement & scroll testing | `SpatialStorySection.tsx` scroll height | **PASS** | 3,296px (`320vh`) scroll trap removed. Page height reduced from 11,693px to 9,419px (-2,274px / -19.4%). |
+| **Keyboard & WAI-ARIA a11y** | DOM inspection & focus traversal | 6-Chapter Layer Explorer in `SpatialStorySection` | **PASS** | Semantic `role="tablist"`, `role="tab"`, `role="tabpanel"`, `aria-selected`, and `aria-controls` properly wired. |
+| **Mobile Reflow (360px)** | Playwright viewport check (`360×640`) | Horizontal scrolling / overflow check | **PASS** | `overflow: false`, `bodyWidth: 345px`. Hero buttons stack cleanly, cards wrap without clipping. |
+| **Tablet Reflow (768px)** | Playwright viewport check (`768×1024`) | Grid collapse & touch targets | **PASS** | `overflow: false`. Clean 2-column card layouts, touch targets ≥ 44px. |
+| **Desktop Layout (1440px)** | Playwright viewport check (`1440×900`) | Visual hierarchy & interactive demonstrator | **PASS** | Zero horizontal scroll, Erf 1029 live due-diligence card visually prominent. |
+| **Static SVG Plate** | `ReducedMotionFallback.tsx` render | Instant visual identity on initial load / reduced motion | **PASS** | True EPSG:4326 projected Peninsula coastline and Table Mountain contour paths render with 0 layout shift. |
+| **Pricing & Access Framing** | `PricingSection.tsx` review | Truthful capabilities & signup links | **PASS** | "Not Yet Orderable" replaced with "Workspace & Access Paths"; links to `/register-tenant` functioning. |
+
+### 2. Quality Gate Execution Log
+
+1. **TypeScript Compilation:**
+   ```bash
+   npx tsc --noEmit
+   # Exit code: 0 (0 type errors)
+   ```
+2. **ESLint Static Analysis:**
+   ```bash
+   npx eslint "src/components/landing/" "src/pages/Landing.tsx" --quiet
+   # Exit code: 0 (0 lint warnings/errors)
+   ```
+3. **Quality Test Suite:**
+   ```bash
+   npm run test:quality
+   # Exit code: 0 (40/40 test suites green)
+   ```
+4. **Vite Production Build:**
+   ```bash
+   npm run build
+   # Exit code: 0 (built client in 2.88s, SpatialStorySection chunk: 9.95 kB, server in 927ms)
+   ```
+5. **Security & Gitleaks Scan:**
+   ```bash
+   npm run security:scan
+   # Exit code: 0 (855 commits scanned, 0 secrets leaked)
+   ```
+6. **Documentation & Specification Links:**
+   ```bash
+   npm run docs:links && npm run docs:specs
+   # Exit code: 0 (881 markdown files scanned, 345/345 spec links intact)
+   ```
+
+## Section A40 — Round 2 Verification Suite (Batches B16–B24 Gate A Execution, 2026-10-14)
+
+**Context:** Following explicit user approval of `landing-transformation-plan.md` under Gate A, this section records full verification gates executed against the current branch (`feat/landing-round2`).
+
+### 1. Multi-Browser E2E Test Suite (`landing-3d.spec.ts`)
+- **Server:** Production server launched via `dist/server.cjs` on port 8080 (`PORT=8080 NODE_ENV=production node dist/server.cjs`).
+- **Command:** `PLAYWRIGHT_BASE_URL=http://localhost:8080 npx playwright test e2e-verification/landing-3d.spec.ts --project=chromium-desktop --project=chromium-mobile --project=firefox-smoke`
+- **Result:** **19 passed, 2 skipped** (0 failures; 1.4m runtime).
+  - Chromium Desktop: 7/7 passed (zero console errors, inspect points clickable, live figures degrade gracefully, spatial story tabbed keyboard control, zero canvas on default load, WCAG 2 A/AA axe scans clean).
+  - Chromium Mobile (Pixel 5, 390×844): 5/5 passed (zero canvas, clean axe scans, responsive controls).
+  - Firefox Smoke: 7/7 passed.
+  - (WebKit was omitted due to missing Linux OS WebKit shared libraries `libicu74`/`libjpeg-turbo8` on this container).
+
+### 2. Quality & Architecture Gates
+1. **TypeScript Typecheck:**
+   ```bash
+   npx tsc --noEmit
+   # Exit code: 0 (0 type errors)
+   ```
+2. **ESLint Static Analysis:**
+   ```bash
+   npx eslint "src/components/landing/" "src/pages/Landing.tsx" --quiet
+   # Exit code: 0 (0 lint warnings/errors in landing tree)
+   ```
+3. **Domain Quality Suite:**
+   ```bash
+   npm run test:quality
+   # Exit code: 0 (40/40 tests green; EPSG:4326 lng/lat, null-island rejection, CoCT FY2025 rate math)
+   ```
+4. **Vite Production Build:**
+   ```bash
+   npm run build
+   # Exit code: 0 (built client in 5.92s, server.cjs bundled in 1367ms)
+   ```
+5. **Security & Gitleaks Scan:**
+   ```bash
+   npm run security:scan
+   # Exit code: 0 (855 commits scanned, 0 secrets leaked)
+   ```
+6. **Documentation Links & Specification Integrity:**
+   ```bash
+   node scripts/qa/verify-doc-links.mjs
+   # Exit code: 0 (881 markdown files scanned, 1538 relative links checked, 0 gating failures)
+   ```
+
+## Section A41 — Round 3 Cinematic Geospatial Product Film Verification (Batches B25–B32, 2026-10-14)
+
+**Context:** Following execution of the 8-stage transformation to implement a scroll-directed cinematic product film over a persistent WebGL canvas (ADR-008), this section records full empirical verification across Playwright e2e, axe WCAG 2 A/AA contrast, TypeScript, lint, domain quality regression, and link checks.
+
+### 1. Playwright E2E Suite (`landing-3d.spec.ts`)
+- **Server:** Node production server started on free port 38979 (`PORT=38979 NODE_ENV=production node dist/server.cjs`).
+- **Command:** `PLAYWRIGHT_BASE_URL=http://localhost:38979 npx playwright test e2e-verification/landing-3d.spec.ts --project=chromium-desktop --reporter=list`
+- **Result:** **7 of 7 passed** (1.3m runtime; 0 failures).
+
+| # | Spec Test Name | Runtime | Result & Validated Invariant |
+|---|---|---|---|
+| 1 | `landing loads with no console errors` | 8.1s | PASS — 0 page errors, 0 severe console errors, 0 tile decode failures. |
+| 2 | `inspect points render as buttons and drive data card` | 21.0s | PASS — Inspect points clickable, live data card opens, telemetry matches. |
+| 3 | `live figures action degrades gracefully` | 22.4s | PASS — Upstream ArcGIS connection failure handled with fallback UI; no uncaught exceptions. |
+| 4 | `spatial story is a six-chapter tab explorer with keyboard control` | 7.3s | PASS — 6-chapter tablist keyboard navigable (Arrow keys, Home, End, Enter). |
+| 5 | `cinematic landing maintains single WebGL canvas budget (ADR-008)` | 7.2s | PASS — Exactly 1 WebGL canvas in standard view; 0 canvases in reduced-motion mode. |
+| 6 | `landing passes WCAG 2 A/AA with no serious violations` | 5.7s | PASS — Full axe desktop scan reports 0 serious or critical accessibility violations. |
+| 7 | `mobile + reduced-motion variants stay clean and suppress canvas` | 2.6s | PASS — Pixel 5 mobile viewport + `prefers-reduced-motion: reduce`: 0 canvas elements, 0 axe contrast violations. |
+
+### 2. Comprehensive Quality & Architecture Gates
+1. **TypeScript Typecheck (`npx tsc --noEmit`):**
+   - Exit code: 0 (0 type errors across entire codebase).
+2. **ESLint Static Analysis (`npx eslint "src/components/landing/" "src/pages/Landing.tsx" --quiet`):**
+   - Exit code: 0 (0 warnings, 0 errors).
+3. **Domain Quality Suite (`npm run test:quality`):**
+   - Exit code: 0 (SUMMARY: passed=40 failed=0).
+   - Validated: `retreat-lng-first`, `retreat-fy2025-regression`, `null-island/rejected-everywhere`, `dms2015-statutory-development-envelope`, `cadastre/sg26-code-length-and-formatting`.
+4. **Vite Production Build (`npm run build`):**
+   - Exit code: 0 (client assets built in 5.49s, server.cjs bundled in 1400ms).
+5. **Documentation Link Integrity (`npm run docs:links`):**
+   - Exit code: 0 (882 markdown files scanned, 1540 relative links checked, 0 gating failures).
+
+
