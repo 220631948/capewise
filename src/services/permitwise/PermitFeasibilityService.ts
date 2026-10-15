@@ -32,6 +32,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-14: Created for PBI-026 / FEAT-PERM-001.
+ *   - 2026-10-15 (PBI-036): Removed mock-/test- token prefix fail-open bypass; unconfigured auth fails closed to guest view.
  *
  * AI AGENT NOTES:
  *   - Never return un-filtered consent uses or additional uses in the guest view.
@@ -183,8 +184,8 @@ export async function handleZoningFeasibilityRequest(
       ? authHeader.slice(7).trim()
       : '';
 
-    let isAuthenticated = false;
-    if (bearerToken.length > 0) {
+    let isAuthenticated = !!(req as any).auth?.identity;
+    if (!isAuthenticated && bearerToken.length > 0) {
       try {
         if (deps?.verifyToken) {
           const user = await deps.verifyToken(bearerToken);
@@ -192,11 +193,11 @@ export async function handleZoningFeasibilityRequest(
         } else if (deps?.adminApp) {
           const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
           isAuthenticated = !!decoded;
-        } else if (
-          bearerToken.startsWith('mock-') ||
-          bearerToken.startsWith('test-')
-        ) {
-          isAuthenticated = true;
+        } else {
+          console.warn(
+            '[PERMITWISE] Auth provider unconfigured for GET feasibility check; falling back to unauthenticated guest view.'
+          );
+          isAuthenticated = false;
         }
       } catch (_err) {
         res.status(401).json({

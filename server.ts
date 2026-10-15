@@ -153,6 +153,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
   *     super_admin identity; every Bearer value must now verify via Firebase Admin.
   *     A missing Admin app fails CLOSED in production (503 AUTH_UNAVAILABLE) instead
   *     of trusting the caller-supplied x-user-role header.
+  *   - 2026-10-15 (PBI-036): Mounted requireAuth() guard on POST /api/permitwise/parcels/:sg26/departure-eval
+  *     to enforce authenticated principal parity with protected planning routes.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -7018,7 +7020,7 @@ Your answers MUST adhere to the following rules:
   // PermitWise Planning Departure Delta & Hard Blocker Rules Engine (PBI-027 / FEAT-PERM-002)
   // Computes Section 42(b) permanent departure variances and enforces fatal blocker gates
   // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/parcels/:sg26/departure-eval', planningLimiter, async (req, res) => {
+  app.post('/api/permitwise/parcels/:sg26/departure-eval', planningLimiter, requireAuth(), async (req, res) => {
     await handleDepartureEvaluationRequest(req, res, {
       adminApp,
       parcelsStore: CADASTRE_PARCELS_STORE,

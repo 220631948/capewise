@@ -12,7 +12,7 @@
     "clean": "rm -rf dist",
     "lint": "eslint src/ && tsc --noEmit",
     "test:health": "tsx src/contexts/__tests__/ConnectionHealthContext.test.ts",
-    "test:quality": "tsx src/services/planning/capewise-quality.regression.test.ts",
+    "test:quality": "tsx --test scripts/pbi026.permit_rights_matrix.test.ts scripts/pbi027.departure_delta.test.ts src/services/planning/capewise-quality.regression.test.ts",
     "security:scan": "gitleaks detect --verbose --redact",
     "security:protect": "gitleaks protect --staged --verbose --redact",
     "security:gate": "bash scripts/quality/security-gate.sh",
