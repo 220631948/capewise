@@ -11,10 +11,20 @@
  *   - Verify deterministic capping of feasibility score at <= 25/100 on hard blockers
  *   - Verify weighted MCDA risk scoring and MPT approval pathway recommendations
  *   - Verify Express endpoint handler and SG26 validation
+ * ARCHITECTURE ROLE: Runtime regression suite executed by test:quality.
+ * KEY ELEMENTS: Domain, handler and mounted authentication contract tests.
+ * DEPENDENCIES: node:test, node:assert/strict, Express, shared auth guard, PermitWise services.
+ * DATA FLOW: Synthetic requests and verified-token fakes produce HTTP and JSON assertions.
+ * CHANGE NOTES: 2026-10-15: PBI-036 handover adds malformed credentials, invalid principals,
+ *   middleware principal reuse and mounted HTTP rejection controls.
+ * AI AGENT NOTES: Test credentials are synthetic; no live Firebase or tenant store is contacted.
  * ============================================================
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import express from 'express';
+import { once } from 'node:events';
+import { createRequireAuth } from '../src/server/authGuard';
 import {
   DepartureDeltaService,
   handleDepartureEvaluationRequest,
@@ -26,6 +36,109 @@ import {
 
 const VALID_SG26 = 'C0160001000004920000100000';
 const INVALID_SG26 = 'SHORT_SG26';
+
+function responseCapture() {
+  return {
+    statusCode: 200,
+    body: undefined as any,
+    status(code: number) { this.statusCode = code; return this; },
+    json(body: any) { this.body = body; return this; },
+  };
+}
+
+test('departure authentication rejects malformed headers before using a verifier', async (t) => {
+  for (const authorization of ['', 'Basic opaque', 'Bearer ', 'Bearer two tokens', ['Bearer opaque']]) {
+    await t.test(JSON.stringify(authorization), async () => {
+      const res = responseCapture();
+      let verifierCalls = 0;
+      await handleDepartureEvaluationRequest({
+        params: { sg26: VALID_SG26 }, headers: { authorization }, body: {},
+      }, res, { verifyToken: async () => { verifierCalls++; return { uid: 'must-not-admit' }; } });
+      assert.equal(res.statusCode, 401);
+      assert.equal(res.body.code, 'UNAUTHENTICATED');
+      assert.equal(res.body.data, undefined);
+      assert.equal(verifierCalls, 0);
+    });
+  }
+});
+
+test('departure authentication requires a nonempty verified Firebase uid', async (t) => {
+  for (const principal of [null, undefined, {}, { uid: '' }, { uid: ' ' }, { uid: 7 }, { sub: 'only-sub' }]) {
+    await t.test(JSON.stringify(principal) ?? 'undefined', async () => {
+      const res = responseCapture();
+      await handleDepartureEvaluationRequest({
+        params: { sg26: VALID_SG26 }, headers: { authorization: 'Bearer opaque' }, body: {},
+      }, res, { verifyToken: async () => principal });
+      assert.equal(res.statusCode, 401);
+      assert.equal(res.body.code, 'UNAUTHENTICATED');
+      assert.equal(res.body.data, undefined);
+    });
+  }
+});
+
+test('departure authentication reuses middleware decoded principal without another verification', async () => {
+  const res = responseCapture();
+  await handleDepartureEvaluationRequest({
+    params: { sg26: VALID_SG26 }, body: {},
+    auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } },
+  } as any, res, { verifyToken: async () => { throw new Error('must reuse middleware verification'); } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.success, true);
+});
+
+test('departure authentication accepts case-insensitive Bearer scheme and Admin verifier', async () => {
+  const res = responseCapture();
+  await handleDepartureEvaluationRequest({
+    params: { sg26: VALID_SG26 }, headers: { authorization: 'bearer opaque' }, body: {},
+  }, res, { adminApp: { auth: () => ({ verifyIdToken: async () => ({ uid: 'admin-verified' }) }) } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.success, true);
+});
+
+test('mounted departure guard returns structured 401 and passes one verified principal to handler', async (t) => {
+  let handlerCalls = 0;
+  let verifierCalls = 0;
+  const app = express();
+  app.use(express.json());
+  const guard = createRequireAuth({
+    verifyToken: async (token) => {
+      verifierCalls++;
+      if (token === 'opaque-empty') return {} as any;
+      if (token !== 'opaque-valid') throw new Error('invalid test credential');
+      return { uid: 'mounted-principal' } as any;
+    },
+    resolveIdentity: async () => ({ role: 'standard_user', isSuperAdmin: false }),
+  }, { structuredErrors: true });
+  app.post('/api/permitwise/parcels/:sg26/departure-eval', guard, async (req, res) => {
+    handlerCalls++;
+    await handleDepartureEvaluationRequest(req, res);
+  });
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise<void>((resolve, reject) => {
+    server.close((err) => err ? reject(err) : resolve());
+    server.closeAllConnections();
+  }));
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const url = `http://127.0.0.1:${address.port}/api/permitwise/parcels/${VALID_SG26}/departure-eval`;
+  for (const authorization of [undefined, 'Basic opaque', 'Bearer opaque-invalid', 'Bearer opaque-empty']) {
+    const response = await fetch(url, {
+      method: 'POST', headers: authorization ? { authorization } : {}, signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).code, 'UNAUTHENTICATED');
+    assert.equal(handlerCalls, 0);
+  }
+  const response = await fetch(url, {
+    method: 'POST', headers: { authorization: 'bearer opaque-valid', 'content-type': 'application/json' },
+    body: JSON.stringify({ proposal: { proposedHeightM: 8 } }), signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).success, true);
+  assert.equal(handlerCalls, 1);
+  assert.equal(verifierCalls, 3, 'Only bearer requests invoke verification, once each');
+});
 
 test('DepartureDeltaService - computes compliant envelope with 0 departures', () => {
   const service = new DepartureDeltaService();

@@ -1,7 +1,7 @@
 <!--
 FILE: docs/DOCUMENTATION_MAP.md
 PURPOSE: Route humans and AI agents to the single authoritative document for each CapeWise concern. It arbitrates ownership boundaries where more than one document claims the same subject, and records the reading order.
-LAST-VERIFIED: 2026-10-09
+LAST-VERIFIED: 2026-10-14 (AUDIT-2026-10: §3 gained NotebookLM corpus, audit-execution-records and PermitWise-dossier ownership rows)
 CHANGE NOTES:  - Created for the documentation-integration task. Rewritten same day: an earlier draft restated
                  directory taxonomy and ADR ranges owned elsewhere, and used absolute file:// links that break on
                  any other checkout. Both defects are why §1 and §5 are written as pointers.
@@ -92,6 +92,10 @@ document with no owner silently creates a second authority, which is the defect 
 | Performance findings and baselines | [`performance/00-EXECUTIVE-SUMMARY.md`](performance/00-EXECUTIVE-SUMMARY.md) (enter through §5) | — see §4.3 |
 | Verified gaps and risks | [`audits/ARCHITECTURE_RISKS.md`](audits/ARCHITECTURE_RISKS.md), [`audits/IMPLEMENTATION_VERIFICATION_MATRIX.md`](audits/IMPLEMENTATION_VERIFICATION_MATRIX.md) | Severity inflation without evidence |
 | Historical decisions, incidents, old audits | [`archive/`](archive/) | **Evidence, not instruction** (§4.5) |
+| NotebookLM / Gemini Notebook curated corpus — manifest, provenance, upload playbook, validation questions | [`notebooklm/SOURCE_MANIFEST.md`](notebooklm/SOURCE_MANIFEST.md) | Canonical owner docs stay upstream; bundles carry provenance per section; audit never uploads |
+| AUDIT-2026-10 execution records — ledger, session handoff, write-ownership register, protected-change proposals | [`audits/AUDIT-2026-10-EXECUTION-LEDGER.md`](audits/AUDIT-2026-10-EXECUTION-LEDGER.md) (family) | Machine-local session memory stays in `.ai-memory/` (§18.7); these files own campaign execution state only, not platform status |
+| PermitWise module forensic evidence (depth) | [`audits/PERMITWISE_EVIDENCE_DOSSIER.md`](audits/PERMITWISE_EVIDENCE_DOSSIER.md) | Platform-wide status stays with `audits/IMPLEMENTATION_VERIFICATION_MATRIX.md` (§4.4); cross-register dispositions in `audits/DOCUMENTATION_RECONCILIATION_MATRIX.md` §5 |
+| Protected-governance corrections **awaiting owner approval** (not applied policy) | [`audits/PROTECTED_FILE_PROPOSED_CORRECTIONS.md`](audits/PROTECTED_FILE_PROPOSED_CORRECTIONS.md) | **Proposal queue only** — `AGENTS.md`, nested `AGENTS.md` and ADRs are owned by their own editors (§17); nothing here is applied, and a proposal is not an instruction |
 
 ## 4. Arbitrated boundaries
 

@@ -1,9 +1,11 @@
 <!--
 FILE: docs/planning/13-TRACEABILITY-MATRIX.md
 PURPOSE: Comprehensive end-to-end traceability matrix linking strategic goals, PRD requirements, technical requirements, application flows, features, PBIs, enablers, and delivery waves, plus the commercial-import crosswalk (Task #27).
-LAST-VERIFIED: 2026-10-13 (PBI-014 trace only; imported crosswalk remains dated)
+LAST-VERIFIED: 2026-10-15 (SPEC-UPDATE-023 scoped PermitWise synchronization; other evidence remains dated)
 AUTHORITY: High (Requirements Traceability & Governance)
 CHANGE NOTES:
+  - 2026-10-15 (SPEC-UPDATE-023): owner-approved PermitWise crosswalk synchronization; shared route/test acceptance prerequisites attached to screener and opportunity rows.
+  - 2026-10-14 (PERMITWISE-DOC-AUDIT): re-traced the `FEAT-PERM` rows against the delivered code after `CONFLICT-017`/`DEC-016` — `PBI-027` (departure calculator, shipped by `5eab8fc`) moved from the `FEAT-PERM-001` row to `FEAT-PERM-002`; the never-built consent/rezoning engine now appears as `PBI-038` under `FEAT-PERM-001`; `PBI-028` (opportunity scoring) moved onto the `FEAT-PERM-003` row; remediation rows `PBI-036`/`PBI-037` and enablers `ENAB-023`/`ENAB-024` attached to `FEAT-PERM-002`; `DATA-012` (unlicensed hardcoded DMS 2015 scheme text) added as a data dependency. See `docs/audits/PERMITWISE_EVIDENCE_DOSSIER.md`.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added PermitWise Permitting & Feasibility capabilities (`FEAT-PERM-001`..`004`, `PBI-026`..`035`, `ENAB-019`..`022`) to §1 Master Traceability Table.
   - 2026-10-13 (QDR-025): corrected deals PRD-FR-012 trace, added DB-ENT-016 and conditional plan/acceptance proof map including checklist exemptions, committed reopen replay and unknown-response recovery; retained research and architecture gates.
   - 2026-10-12 (QUEUE-SYNC-001): recorded creation of `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md` in `03-FEATURE-PORTFOLIO.md` §13 (`COM-06` row in §4 — closes dangling `FEAT-ADM-002` reference from `CONFLICT-010` item 7) and aligned `PBI-018` (`FEAT-ENT-001`) to `WAVE-4` (`CFR-017` row in §3.1; external SIEM/SSO/SOC2 remain `DEFERRED` in `WAVE-5`).
@@ -46,9 +48,9 @@ CHANGE NOTES:
 | **Agency Branding Moat** | `PRD-FR-037` (Branding)| `TRD-INT-005` (PDF Gen) | `FLOW-010` (Export PDF) | `FEAT-COMM-003`| `PBI-017` | `ENAB-006` | None | `WAVE-4` |
 | **Institutional Governance** | `PRD-NFR-005` (Audit) | `TRD-OBS-004` (Audit Logs) | `FLOW-015` (Admin) | `FEAT-ENT-001` | `PBI-018` | `ENAB-014` | None | `WAVE-4` |
 | **Multi-Seat Tenancy** | `PRD-FR-004` (Team) | `TRD-SEC-003` (Tenancy) | `FLOW-012` (Tenant Admin)| `FEAT-ADM-002` | `PBI-019` | `ENAB-001`, `ENAB-003` | None | `WAVE-4` |
-| **Land Use Permitting Feasibility** | `SRC-031` (DMS Screener) | `TRD-ARCH-003` (Statutory) | `FLOW-018` (Planning) | `FEAT-PERM-001` | `PBI-026`, `PBI-027`, `PBI-034` | `ENAB-019` | `DATA-001`, `DATA-003` | `WAVE-3` |
-| **Departure Risk & Precedent** | `SRC-031` (Risk Engine) | `TRD-ARCH-003` (Statutory) | `FLOW-018` (Planning) | `FEAT-PERM-002` | `PBI-028`, `PBI-029` | `ENAB-021` | `DATA-006`, `DATA-007` | `WAVE-3` |
-| **Development Opportunity Matrix** | `SRC-031` (Assembly) | `TRD-ARCH-003` (Spatial) | `FLOW-006` (Draw/Measure)| `FEAT-PERM-003` | `PBI-030`, `PBI-031` | `ENAB-020` | `DATA-001` | `WAVE-3` |
+| **Land Use Permitting Feasibility** | `SRC-031` (DMS Screener) | `TRD-ARCH-003` (Statutory) | `FLOW-018` (Planning) | `FEAT-PERM-001` | `PBI-026`, `PBI-038`, `PBI-034`; acceptance gates `PBI-036`/`037` | `ENAB-019`, `ENAB-023`, `ENAB-024` | `DATA-001`, `DATA-003`, `DATA-012` | `WAVE-3` |
+| **Departure Risk & Precedent** | `SRC-031` (Risk Engine) | `TRD-ARCH-003` (Statutory) | `FLOW-018` (Planning) | `FEAT-PERM-002` | `PBI-027`, `PBI-029`, `PBI-036`, `PBI-037` | `ENAB-021`, `ENAB-023`, `ENAB-024` | `DATA-006`, `DATA-007`, `DATA-012` | `WAVE-3` |
+| **Development Opportunity Matrix** | `SRC-031` (Assembly) | `TRD-ARCH-003` (Spatial) | `FLOW-006` (Draw/Measure)| `FEAT-PERM-003` | `PBI-028`, `PBI-030`, `PBI-031`; prerequisites `PBI-026`/`027`, acceptance gates `PBI-036`/`037` | `ENAB-020`, `ENAB-023`, `ENAB-024` | `DATA-001` | `WAVE-3` |
 | **Archival Feasibility Dossier** | `SRC-031` (Feasibility PDF) | `TRD-SEC-007` (Trust/Seal) | `FLOW-010` (Export PDF) | `FEAT-PERM-004` | `PBI-032`, `PBI-033`, `PBI-035` | `ENAB-022`, `ENAB-006` | `DATA-001`, `002`, `003` | `WAVE-4` |
 
 ---

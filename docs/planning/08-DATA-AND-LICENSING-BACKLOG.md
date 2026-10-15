@@ -1,8 +1,10 @@
 <!--
 FILE: docs/planning/08-DATA-AND-LICENSING-BACKLOG.md
 PURPOSE: Comprehensive data provider inventory, licensing terms, commercial redistribution rights, freshness, and fallback mechanisms.
-LAST-VERIFIED: 2026-10-07
+LAST-VERIFIED: 2026-10-14
 AUTHORITY: High (Data Governance & Legal Compliance)
+CHANGE NOTES:
+  - 2026-10-14 (PERMITWISE-DOC-AUDIT): added `DATA-012` — the CoCT DMS 2015 scheme as **transcribed into TypeScript** by `src/services/permitwise/dms2015RulesMatrix.ts`, with no access mechanism, no gazette version, no recorded freshness, and no established commercial redistribution right. Status `BLOCKED`: `DATA-003` covers the live ArcGIS **overlay geometry**, not the scheme **text**, so the permitwise rules have no licensed source record behind them. Evidence: `docs/audits/PERMITWISE_EVIDENCE_DOSSIER.md` (`PW-10`).
 -->
 
 # Document 08 — Data & Licensing Backlog
@@ -28,6 +30,7 @@ AUTHORITY: High (Data Governance & Legal Compliance)
 | `DATA-009` | OpenStreetMap Contributors | **Base Roads, Amenities & Buildings** | `CAP-001` | Overpass API / Vector Tiles | Global / Western Cape | Real-time community | ODbL (Open Database License)| Requires attribution | `CURRENT` |
 | `DATA-010` | Algolia / Custom Index | **Geocoded Parcel & Address Index** | `CAP-002` | Algolia Search API | Metropolitan CoCT | Synced to cadastre | Proprietary SaaS | SaaS API quota | `CURRENT` |
 | `DATA-011` | Western Cape Government (WCG) | **Provincial Cadastre Seed (Offline)** | `CAP-015`, `FEAT-DATA-001` | Bundled JSON / IndexedDB | Western Cape | Static snapshot | Open government data | Bundled in client | `CURRENT` |
+| `DATA-012` | City of Cape Town | **DMS 2015 Scheme Text as Hardcoded in PermitWise** | `FEAT-PERM-001`, `FEAT-PERM-002`, `CAP-026`, `CAP-027` | **None — transcribed into TypeScript** | 12 zones of the scheme | **Unknown — no version or gazette date recorded** | **Unknown — not established** | Not established | `BLOCKED` |
 
 ---
 

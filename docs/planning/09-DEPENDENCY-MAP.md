@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/09-DEPENDENCY-MAP.md
 PURPOSE: System-wide dependency analysis, Mermaid structural graphs, critical path identification, and unblocking sequences.
-LAST-VERIFIED: 2026-10-13 (PBI-014 amendment only; original dependency census preserved)
+LAST-VERIFIED: 2026-10-15 (SPEC-UPDATE-023 scoped PermitWise synchronization; other evidence remains dated)
 AUTHORITY: High (Dependency & Critical Path Mapping)
 CHANGE NOTES:
+  - 2026-10-15 (SPEC-UPDATE-023): owner-approved PermitWise identity and dependency synchronization; remediation gates and PBI-038 represented without ratifying candidate ADRs.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added §6 detailing the PermitWise land use permitting and feasibility dependency graph (`FEAT-PERM-001`..`004`, `ENAB-019`..`022`, `RES-021`..`024`, `PBI-026`..`035`, and candidate ADRs).
   - 2026-10-13 (QDR-025): added PBI-014 execution-gate table, replaced its dangling DEC-007 reference with canonical authority, retained undisposed IMP-012 and research/commercial gates.
   - 2026-10-08 (Task #27): added §4 (dependency map for the promoted retention set `PBI-014`/`PBI-017`/
@@ -209,11 +210,11 @@ graph TD
     classDef adr fill:#3b82f6,stroke:#1d4ed8,color:#ffffff,font-weight:bold;
 
     subgraph "Governance & Architecture (Candidate ADRs)"
-        ADR017["ADR-0017 Modular Monolith"]:::adr
-        ADR018["ADR-0018 Async Job Orchestration"]:::adr
-        ADR019["ADR-0019 Cadastral Lineage DAG"]:::adr
-        ADR022["ADR-0022 Scheme Change Detection"]:::adr
-        ADR025["ADR-0025 Hard Blocker Gate"]:::adr
+        ADR017["ADR-0017 Modular Monolith - PROPOSED"]:::adr
+        ADR018["ADR-0018 Async Job Orchestration - PROPOSED"]:::adr
+        ADR019["ADR-0019 Cadastral Lineage DAG - PROPOSED"]:::adr
+        ADR022["ADR-0022 Scheme Change Detection - PROPOSED"]:::adr
+        ADR025["ADR-0025 Hard Blocker Gate - PROPOSED"]:::adr
     end
 
     subgraph "Research Validation Gates (Spikes)"
@@ -221,6 +222,7 @@ graph TD
         R022["RES-022 Statutory Disclaimers (Wave 3)"]:::research
         R023["RES-023 Feasibility Pricing WTP (Wave 3)"]:::research
         R024["RES-024 Lineage Feeds (Wave 3)"]:::research
+        R025["RES-025 Scheme Authority - OPEN"]:::research
     end
 
     subgraph "Technical Enablers"
@@ -232,8 +234,11 @@ graph TD
 
     subgraph "Wave 3: Permitting Feasibility Core"
         P026["PBI-026 Permitted Rights Matrix"]
-        P027["PBI-027 Consent Use Engine"]
-        P028["PBI-028 Departure Delta Calc"]
+        P027["PBI-027 Departure Delta Calc"]
+        P028["PBI-028 Opportunity Scoring"]
+        P036["PBI-036 Route Auth Acceptance (ENAB-023)"]
+        P037["PBI-037 Executable Tests (ENAB-024)"]
+        P038["PBI-038 Consent and Rezoning - BLOCKED"]
         P029["PBI-029 Hard Blocker Gate"]
         P030["PBI-030 Cadastral Union"]
         P031["PBI-031 Bulk Yield Delta"]
@@ -255,14 +260,27 @@ graph TD
     E019 --> P034
     P034 --> FPERM01
     P026 --> P027
+    P026 --> P038
+    P038 --> FPERM01
+    P036 --> P028
+    P037 --> P028
+    P036 --> P038
+    P037 --> P038
+    P026 --> P028
+    P027 --> P028
+    P028 --> FPERM03
     P026 --> FPERM01
     R022 --> FPERM01
+    R022 --> P038
+    R025 -.-> P026
+    R025 -.-> P027
 
     ADR025 --> P029
-    E021 --> P028
+    E021 --> P029
     P028 --> P029
+    P027 --> FPERM02
     P029 --> FPERM02
-    R021 -.-> P028
+    R021 -.-> FPERM02
 
     ADR019 --> E020
     R024 --> E020
@@ -284,6 +302,8 @@ graph TD
 ```
 
 ### 6.2 Pre-requisite Summary Table
+
+**Graph ownership (SPEC-UPDATE-023):** Document 05 §4 and `DEC-016` own the identities and PBI edges: 026 → 027; 026/027 → 028; 026/036/037/RES-022 → 038; 036/037 → 028; 028 → 029. The approved PBI-036/037 plan owns the remediation acceptance gate. `ENAB-021` feeds 029's real spatial remainder; `OQ-004` still requires owner disposition and is not resolved by this graph correction. Research-to-feature and candidate-ADR arrows remain design dependencies, not evidence of completed spikes or accepted ADRs. `RES-025`/`DATA-012` still gate statutory authority; 036/037 acceptance alone cannot dispatch 028/038. The execution queue owns current statuses.
 
 | PermitWise Feature | Direct Enabler Prerequisites | Research Gates | Architectural Governance | Target Delivery Wave |
 |---|---|---|---|---|

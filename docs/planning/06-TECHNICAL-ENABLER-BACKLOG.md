@@ -49,6 +49,8 @@ CHANGE NOTES:
 | `ENAB-020` | **Cadastral Lineage Graph & Assembly Store** | Spatial Data | `PLANNED` | `WAVE-3` | `FEAT-PERM-003` | `docs/decisions/ADR-0019-property-identity-and-cadastral-lineage.md` | `L` |
 | `ENAB-021` | **Spatial Risk Vector & Hard Blocker Pipeline** | Spatial Compute | `PLANNED` | `WAVE-3` | `FEAT-PERM-002` | `docs/decisions/ADR-0024-gis-data-provenance-and-spatial-compute.md`, `ADR-0025` | `M` |
 | `ENAB-022` | **Tamper-Evident Feasibility Cryptographic Seal Engine** | Trust & Security | `PLANNED` | `WAVE-4` | `FEAT-PERM-004` | `docs/decisions/ADR-0018-assessment-execution-orchestration.md`, `ADR-0021` | `S` |
+| `ENAB-023` | **PermitWise Route Authorization Parity & Fail-Closed Guards** | Security | `PLANNED` | `WAVE-3` | `FEAT-PERM-001`, `FEAT-PERM-002` (`PBI-036`) | `docs/audits/PERMITWISE_EVIDENCE_DOSSIER.md` (`PW-01`, `PW-02`), `ADR-0017`, extends `ENAB-001` | `S` |
+| `ENAB-024` | **PermitWise Test Executability in the Quality Gate and CI** | Quality & CI | `PLANNED` | `WAVE-3` | `FEAT-PERM-001`, `FEAT-PERM-002` (`PBI-037`) | `docs/audits/PERMITWISE_EVIDENCE_DOSSIER.md` (`PW-09`), `package.json:15`, extends `ENAB-008` | `S` |
 
 > **Notes added 2026-10-08 (Task #27, commercial-import reconciliation):**
 > 1. **`ENAB-004`'s title presumes a decision this repository has not made.** It names "Stripe & PayFast";

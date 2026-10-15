@@ -5,6 +5,13 @@
  *   Test suite for PBI-026 / FEAT-PERM-001 (Land Use Permitting
  *   Rights Matrix under DMS 2015, Land Use Intent Search, and
  *   Tiered Guest / Authenticated Feasibility Evaluation).
+ * RESPONSIBILITIES: Exercise rules, guest filtering, verified-principal resolution and input rejection.
+ * ARCHITECTURE ROLE: Runtime regression suite executed by test:quality.
+ * KEY ELEMENTS: Domain and request-handler behavioural tests.
+ * DEPENDENCIES: node:test, node:assert/strict, PermitWise services and drawer components.
+ * DATA FLOW: Synthetic cadastral requests and injected verifier results produce JSON assertions.
+ * CHANGE NOTES: 2026-10-15: PBI-036 handover adds invalid-principal and malformed-header cases.
+ * AI AGENT NOTES: Synthetic credentials only; these checks do not validate gazetted rules or tenancy.
  * ============================================================
  */
 import { test } from 'node:test';
@@ -23,6 +30,38 @@ import {
   isValidSg26,
   type ZoningFeasibilityResponse,
 } from '../src/services/permitwise/PermitFeasibilityService';
+
+test('GET feasibility never grants full results for a verifier result without a valid uid', async (t) => {
+  for (const principal of [null, {}, { uid: '' }, { uid: ' ' }, { uid: 7 }]) {
+    await t.test(JSON.stringify(principal), async () => {
+      let statusCode = 200;
+      let body: any;
+      await handleZoningFeasibilityRequest({
+        params: { sg26: 'C01600070000102900000' }, headers: { authorization: 'Bearer opaque' },
+      }, {
+        status(code: number) { statusCode = code; return this; },
+        json(payload: any) { body = payload; return this; },
+      }, { verifyToken: async () => principal });
+      assert.equal(statusCode, 401);
+      assert.equal(body.code, 'UNAUTHENTICATED');
+      assert.equal(body.primaryUses, undefined);
+    });
+  }
+});
+
+test('GET feasibility handles malformed header arrays as guest without a server error', async () => {
+  let statusCode = 200;
+  let body: any;
+  await handleZoningFeasibilityRequest({
+    params: { sg26: 'C01600070000102900000' }, headers: { authorization: ['Bearer opaque'] },
+  }, {
+    status(code: number) { statusCode = code; return this; },
+    json(payload: any) { body = payload; return this; },
+  });
+  assert.equal(statusCode, 200);
+  assert.equal(body.requiresAuthForFullMatrix, true);
+  assert.equal(body.primaryUses.length, 3);
+});
 
 
 
@@ -314,5 +353,4 @@ test('PermitRightsMatrixView - exports valid component and verifies intent match
   const additionalNames = rules.additionalUses.map((u) => u.useName);
   assert.ok(additionalNames.includes('Second dwelling'), 'SR1 must include Second dwelling as additional permitted use');
 });
-
 

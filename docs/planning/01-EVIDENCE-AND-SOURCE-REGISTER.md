@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/01-EVIDENCE-AND-SOURCE-REGISTER.md
 PURPOSE: Authoritative inventory of all technical, statutory, commercial, and forensic evidence sources supporting CapeWise planning.
-LAST-VERIFIED: 2026-10-08
+LAST-VERIFIED: 2026-10-14
 AUTHORITY: High (Forensic Audit & Evidence Verification)
 CHANGE NOTES:
+  - 2026-10-14 (PERMITWISE-DOC-AUDIT): added §2.G (`SRC-041`..`SRC-045`) covering the two PermitWise delivery commits, test-gate reachability, persistence absence and founder-pack availability, and `CONFLICT-017`..`CONFLICT-021` (backlog-vs-queue ID drift, `ADR-0017` authorization mandate vs code, divergent duplicate DMS 2015 schedule, proposed audit paths vs established owners, and seed-brief reconciliation blocked by absent source files). Evidence quality for every new row is E1 static source inspection at HEAD `5eab8fc`; **no test, build, runtime or cloud probe was executed**, so nothing here certifies deployed behaviour. Full forensics: `docs/audits/PERMITWISE_EVIDENCE_DOSSIER.md`.
   - 2026-10-08 (Task #27, commercial-import reconciliation): §2.D rewritten so all three commercial PDF
     mirrors name their repository mirror path, their mirror-owned ID families with measured counts
     (`CFB-001…111` + `CFB-P##`, `CFR-001…116` + 31 `CFR-P` rows, `RM-001…020`), their authority class
@@ -134,6 +135,18 @@ Sources are classified into four authoritative tiers:
 | `SRC-038` | **PermitWise Commercial & Financial Models** (`16_Marketing_Blueprint.md`, `17_Sales_Playbook.md`, `18_Financial_Model.md`, `33_Revenue_Optimization_Playbook.md`, `34_SEO_Content_Factory.md`) | 2026-10-14 | Tier 5 (Seed Input) | Commercial pricing, marketing, and acquisition hypotheses. All metrics classified as `HYPOTHESIS`. |
 | `SRC-039` | **PermitWise Backlog & Sprint Schedules** (`19_180_Day_Execution.md`, `20_Vibecode_Backlog.md`, `23_Agent_Task_Templates.md`, `30_Product_Backlog_100_Epics.md`, `31_Sprint_Plan_26_Weeks.md`) | 2026-10-14 | Tier 5 (Seed Input) | Candidate 100 epics and 26-week plan. Reconciled into canonical `PBI-` queue in `CONFLICT-016`. |
 | `SRC-040` | **PermitWise Legal & Investor Materials** (`21_Investor_Pitch.md`, `22_Data_Room_Checklist.md`, `24_Master_Index.md`, `35_Legal_Disclaimer_Framework.md`, `39_Investor_Data_Room_Expanded.md`) | 2026-10-14 | Tier 5 (Seed Input) | Pitch deck hypotheses and statutory disclaimer framing. Incorporated into `FEAT-PERM-004`. |
+
+---
+
+### G. PermitWise Forensic Evidence (added 2026-10-14, repository-verified documentation audit)
+
+| Source ID | File Path / Revision | Probe Domain | Evidence Date | What it Formally Establishes |
+|---|---|---|---|---|
+| `SRC-041` | commit `5eab8fc` (`git show --stat`) | PermitWise PBI-027 delivery | 2026-10-14 | Added `src/services/permitwise/DepartureDeltaService.ts`, `src/components/planning/permitwise/DepartureDeltaSimulator.tsx`, `scripts/pbi027.departure_delta.test.ts`; modified `server.ts`, `ParcelPlanningTab.tsx`, `dms2015RulesMatrix.ts`, `15-NEXT-WORK-QUEUE.md`. Establishes that the **Section 42 departure delta calculator and hard blocker engine** shipped under the `PBI-027` label. Branch not merged to trunk. |
+| `SRC-042` | commit `be2da97` (`git show --stat`) | PermitWise PBI-026 delivery | 2026-10-14 | Added `dms2015RulesMatrix.ts` (12 zones), `PermitFeasibilityService.ts`, `PermitRightsMatrixView.tsx`, `scripts/pbi026.permit_rights_matrix.test.ts`; modified `server.ts`, `ParcelPlanningTab.tsx`, `15-NEXT-WORK-QUEUE.md`. |
+| `SRC-043` | `package.json:15` + `.github/workflows/ci.yml` | Test-gate reachability | 2026-10-14 | `test:quality` resolves to `tsx src/services/planning/capewise-quality.regression.test.ts` only. Neither `pbi026` (13 declared tests) nor `pbi027` (8 declared tests) is invoked by that command or by any workflow; 4 of the 21 are `fs.readFileSync` string-presence assertions. Establishes that the queue's "13/13" / "8/8 passing" cells had **no wired executing command** at this revision. |
+| `SRC-044` | `src/db/schema.ts`, `src/db/postgres-planning-schema.sql`, `firestore.rules`, `src/source_connectors/cctOpenDataClient.ts` (`CADASTRE_PARCELS_STORE`, imported at `server.ts:212`) | Persistence absence | 2026-10-14 | No permit, assessment or departure entity exists in either store (`schema.ts` declares `users`, `propertyNotes`, `fieldObservations`, `propertyLeads`; the SQL file declares `properties`, `valuation_bands`, `property_observations`, `evidence`). Both `/api/permitwise/*` routes read an **in-memory array**. Contradicts `ADR-0017`/`ADR-0020`'s mandated `permit_feasibility_assessments` with tenant RLS. |
+| `SRC-045` | `docs/archive/seed-materials/permitwise-founder-pack/README.md:10` | Seed-brief availability | 2026-10-14 | The 40 founder-pack briefs grouped as `SRC-031`..`SRC-040` are catalogued by this register **but the brief files are not on disk** — the directory holds a provenance descriptor only. Reconciling those briefs against functionality is therefore not performable from this repository. Registered as `CONFLICT-021`. |
 
 ---
 
@@ -269,6 +282,48 @@ Eight defects were found by reading the mirrors against the rows that cite them.
 - **Source A (Seed Briefs 20, 30, 31):** Disconnected 100-epic list and 26-week sprint schedule with ungrounded task IDs.
 - **Source B (`docs/planning/00-PLANNING-INDEX.md`, `05-PRODUCT-BACKLOG.md`):** Established planning suite with strict ID allocation bands (`PBI-nnn`, `ENAB-nnn`, `RES-nnn`) and delivery waves.
 - **Resolution:** **Adopt Source B (Codified in `docs/decisions/ADR-0023-audit-first-documentation-governance.md`).** Reject secondary backlog files. Map all actionable PermitWise requirements into `docs/planning/05-PRODUCT-BACKLOG.md` as `PBI-026` through `PBI-035`, enablers `ENAB-019`..`022`, and research spikes `RES-021`..`024`.
+
+### `CONFLICT-017`: Backlog Register and Work Queue Disagree on What `PBI-027`/`PBI-028` Are (2026-10-14)
+- **Source A (`05-PRODUCT-BACKLOG.md:85-86`):** `PBI-027` = "Automated Consent Use & Rezoning Prerequisite Engine" (`FEAT-PERM-001`); `PBI-028` = "Section 42 Departure Delta Calculator" (`FEAT-PERM-002`).
+- **Source B (commits + `15-NEXT-WORK-QUEUE.md:7,:56,:109`):** commit `5eab8fc` implemented the **departure delta calculator and hard blocker engine** and shipped it under the `PBI-027` label, then rewrote the queue to match. The queue now lists `PBI-028` as "Development Potential & Opportunity Scoring Engine" (`FEAT-PERM-003`).
+- **Which evidence governs:** implementation existence is settled by the checked-out code (§19.4). A **client-side** intent classifier does exist — `matchLandUseIntent` (`src/services/permitwise/dms2015RulesMatrix.ts:842-910`) returns `PRIMARY_RIGHT` / `CONSENT_REQUIRED` / `REZONING_REQUIRED`, and `PermitRightsMatrixView.tsx:95` calls it in the browser — but the engine `PBI-027`'s old row described (server-side application-pathway resolution **plus** the statutory submission checklist) exists nowhere: no route serves it, `PermitFeasibilityService.ts` references `matchLandUseIntent` only inside a documentation comment (`:27`), and computing the verdict client-side contradicts `ADR-0017`'s server-side-only rule. Two registers cannot both dispatch work under the same numbers.
+- **Resolution (operator-approved 2026-10-14):** **Adopt Source B.** `PBI-027` names the delivered calculator; `PBI-028` names the opportunity scoring engine; the never-built consent/rezoning engine is re-minted as **`PBI-038`** rather than silently inheriting a number whose work never happened. `05` titles are corrected, recorded as `SPEC-UPDATE-017`. No delivered work was renumbered and no un-built work was deleted.
+
+---
+
+### `CONFLICT-018`: `ADR-0017` Mandates Route Authorization the Code Does Not Perform (2026-10-14)
+- **Source A ([`ADR-0017`](../decisions/ADR-0017-permitwise-modular-architecture.md), status **Proposed — Gate 2 Pending**):** every `/api/permitwise/*` route sits behind `RequireAuth` + `TenantAuthGuard` with three-role RBAC, and verdicts are computed server-side only.
+- **Source B (code):** `server.ts:7021` registers `POST /api/permitwise/parcels/:sg26/departure-eval` with `planningLimiter` and nothing else; `DepartureRouteDeps` declares `verifyToken` (`DepartureDeltaService.ts:493`) and `adminApp` (`:494`) and the handler never references either. The GET route authenticates only far enough to choose a guest vs full payload, and its identity chain ends in a `mock-`/`test-` token fallback (`PermitFeasibilityService.ts:195-199`) that is currently shadowed by the injected `adminApp`.
+- **Why the conflict cannot be resolved by editing docs alone:** ADR-0017 is **not approved**, so it is authoritative for *intended* behaviour but cannot be cited as satisfied; and the gap is a security boundary, which no documentation pass may weaken (§19.13).
+- **Resolution:** **Intent preserved, discrepancy recorded.** Registered as `RISK-011` (CRITICAL) with remediation `PBI-036` / `ENAB-023` and crosswalked to `R-SEC-09` / `SEC-010`. `15-NEXT-WORK-QUEUE.md` gates `PBI-028` behind it. **No application code was modified in this pass** — the batch that produced this record forbids implementation edits. The ADR status line is unchanged.
+
+---
+
+### `CONFLICT-019`: Two Divergent CoCT DMS 2015 Schedules Now Compute Bulk Rights (2026-10-14)
+- **Source A:** `src/services/permitwise/dms2015RulesMatrix.ts` — 12 zones; only `SR1` populates `streetSetbackM: 3.5`, `commonSetbackM: 3.0`, `parkingRules` (`:197-199`). Departure math substitutes `?? 3.5` / `?? 3.0` / `?? 1.0` (`DepartureDeltaService.ts:250,:281,:316`) — i.e. **SR1's own values** — for the other 11 zones.
+- **Source B:** `src/services/planning/DevelopmentRightsService.ts` — a second, independent schedule, `COMMERCIAL_ZONES_CONFIG` (`:105`) and `GENERAL_RESIDENTIAL_CONFIG` (`:177`), which sets GR1 `streetSetbackM: 3.0`. Neither file imports the other.
+- **Class of claim:** implementation divergence with a statutory-correctness consequence, not intent. Both are hardcoded TypeScript with no gazette version, licence, or retrieval date (see `CONFLICT-021` note and `DATA-012`).
+- **Resolution:** **Neither schedule is adopted as the authority.** A second canonical source cannot be minted by documentation, and choosing between them requires the statutory verification spike `RES-025` plus a product-owner decision. Recorded as `RISK-012`, `OQ-004`-adjacent, and in [`../audits/PERMITWISE_EVIDENCE_DOSSIER.md`](../audits/PERMITWISE_EVIDENCE_DOSSIER.md) (DOC-AUDIT-PW-05, PW-07).
+
+---
+
+### `CONFLICT-020`: Proposed Audit/NotebookLM Output Paths Collide With Established Documentation Owners (2026-10-14)
+- **Source A (operator-supplied audit protocol):** directs creation of `docs/audit/EVIDENCE_REGISTER.md`, `CONFLICT_REGISTER.md`, `IMPLEMENTATION_STATUS.md`, `DOCUMENT_OWNERSHIP.md`, `EXECUTION_LEDGER.md`, `SESSION_HANDOFF.md`, `TECHNICAL_AUDIT_DOSSIER.md` and a `docs/notebooklm/` corpus.
+- **Source B (repository governance):** [`../DOCUMENTATION_MAP.md`](../DOCUMENTATION_MAP.md) §3/§4 and [`../planning/AGENTS.md`](../planning/AGENTS.md) already own these concerns — evidence and conflicts in `01`, implementation status in `../audits/IMPLEMENTATION_VERIFICATION_MATRIX.md` (§4.4 bars a second declarer), ownership routing in `DOCUMENTATION_MAP.md` itself, and session records in gitignored `.ai-memory/` (root `AGENTS.md` §11/§18.7). A `docs/audit/` directory beside the existing `docs/audits/` would create two plausible owners of one concern — the exact drift class this register exists to arbitrate.
+- **Resolution:** **Adopt Source B.** This register absorbs the evidence and conflict content (`SRC-041`..`045`, `CONFLICT-017`..`021`); status flows to the verification matrix; risk flows to `11`; the dossier becomes `../audits/PERMITWISE_EVIDENCE_DOSSIER.md`; ledgers and handoffs stay in `.ai-memory/`. `DOCUMENT_OWNERSHIP.md` is **not created** — it would duplicate `DOCUMENTATION_MAP.md`. `docs/notebooklm/` is genuinely unowned and is created, citing owners by reference only. A `docs/permitwise/` mirror stays rejected per [`ADR-0023`](../decisions/ADR-0023-audit-first-documentation-governance.md).
+
+---
+
+### `CONFLICT-021`: Seed-Brief Reconciliation Requested Against Documents That Are Not in the Repository (2026-10-14)
+- **Source A (operator-supplied instruction):** "Reconcile all 20 PermitWise source documents against actual CapeWise functionality."
+- **Source B (repository):** no 20-document set exists. The canonical enumeration is **40** founder briefs grouped into `SRC-031`..`SRC-040` (§2.F), and `docs/archive/seed-materials/permitwise-founder-pack/README.md:10` records them as external inputs — **the brief files are not on disk**, only the descriptor. The `docs/specifications/` mirrors that do exist (`07`, `08`, `09`) are Commercial-strategy documents, governed by `CONFLICT-008`/`CONFLICT-010`, and carry **no authority over implementation state**.
+- **Resolution:** **Reconciliation of the seed briefs is BLOCKED, not completed.** Rows `SRC-031`..`040` remain `Tier 5 (Seed Input)` and were **not** re-verified against code, because the artifact to verify is absent; `SRC-045` records the absence. Where a seed claim was already reconciled in `CONFLICT-012`..`016`, that resolution stands as recorded. The functionality side of the reconciliation was performed against code instead, and is captured in `../audits/PERMITWISE_EVIDENCE_DOSSIER.md`.
+
+### `CONFLICT-022`: `PBI-029` Describes Behaviour Already Shipped Under `PBI-027` (2026-10-14)
+- **Source A (`05-PRODUCT-BACKLOG.md:87`, echoed at `15-NEXT-WORK-QUEUE.md` §4):** `PBI-029` "Statutory Hard Blocker Gate (Heritage/Coastal/Slope Cap)" is a `P0` Wave-3 `COMPLIANCE` item whose stated scope is "deterministically caps feasibility score at `<= 25/100` whenever a fatal statutory constraint is detected".
+- **Source B (code):** that cap already shipped in commit `5eab8fc` — `evaluateHardBlockers()` (`src/services/permitwise/DepartureDeltaService.ts:420-489`) emits four `FATAL_BLOCKER` findings and any active blocker forces `riskCategory = 'SEVERE_BLOCKER'` with the score capped at 25 (`:383`).
+- **Why this is not a simple duplicate:** the shipped gate decides nothing about the parcel. Each blocker's `active` flag is copied from the **request body** (`ParcelSpatialContext`), so a caller that omits the flags receives an uncapped verdict — the statutory *detection* half of `PBI-029` (heritage, coastal and slope overlay clipping from real geometry, `ENAB-021`/`DATA-006`/`DATA-007`) is genuinely unbuilt.
+- **Resolution:** **Re-scope `PBI-029`, do not retire it.** The deterministic cap is delivered; the derived-spatial-constraint half remains and is the item's real content. Owner decision recorded as `OQ-004` (Product Lead + GIS Architect, target 2026-10-21). No backlog row was deleted and no dependency was rewritten in this pass.
 
 ---
 *End of Document 01 — Evidence & Source Register*
