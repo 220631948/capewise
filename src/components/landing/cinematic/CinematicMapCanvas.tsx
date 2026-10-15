@@ -33,9 +33,10 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import * as maplibregl from 'maplibre-gl';
-import 'maplibre-gl/dist/maplibre-gl.css';
-import '@/utils/maplibreConfig';
+// Perf (PERF-landing, 2026-10-15): maplibre-gl (~1.06 MB raw / ~291 kB gzip) is
+// dynamically imported inside the mount effect so it never enters the eager
+// landing bundle or competes with LCP. Type-only imports stay static.
+import type * as maplibregl from 'maplibre-gl';
 import type {
   CinematicCameraPose,
   CinematicCanvasBridge,

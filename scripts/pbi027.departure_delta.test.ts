@@ -22,8 +22,7 @@ import {
   type ProposedBuildingEnvelope,
   type ParcelSpatialContext,
 } from '../src/services/permitwise/DepartureDeltaService';
-import fs from 'node:fs';
-import path from 'node:path';
+
 
 const VALID_SG26 = 'C0160001000004920000100000';
 const INVALID_SG26 = 'SHORT_SG26';
@@ -244,12 +243,127 @@ test('handleDepartureEvaluationRequest - rejects invalid SG26 code with 400', as
   assert.ok(jsonPayload?.error.includes('SG26'));
 });
 
-test('handleDepartureEvaluationRequest - evaluates valid SG26 and proposal payload', async () => {
+test('handleDepartureEvaluationRequest - rejects unauthenticated request with 401 UNAUTHENTICATED', async () => {
   let statusCode = 200;
   let jsonPayload: any = null;
 
   const mockReq: any = {
     params: { sg26: VALID_SG26 },
+    headers: {},
+    body: { zoneCode: 'SR1', proposal: { proposedHeightM: 10 } },
+  };
+  const mockRes: any = {
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json(payload: any) {
+      jsonPayload = payload;
+      return this;
+    },
+  };
+
+  await handleDepartureEvaluationRequest(mockReq, mockRes, {
+    verifyToken: async () => ({ uid: 'user_1' }),
+  });
+
+  assert.strictEqual(statusCode, 401);
+  assert.strictEqual(jsonPayload?.success, false);
+  assert.strictEqual(jsonPayload?.code, 'UNAUTHENTICATED');
+});
+
+test('handleDepartureEvaluationRequest - rejects invalid token with 401 UNAUTHENTICATED', async () => {
+  let statusCode = 200;
+  let jsonPayload: any = null;
+
+  const mockReq: any = {
+    params: { sg26: VALID_SG26 },
+    headers: { authorization: 'Bearer bad-token' },
+    body: { zoneCode: 'SR1', proposal: { proposedHeightM: 10 } },
+  };
+  const mockRes: any = {
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json(payload: any) {
+      jsonPayload = payload;
+      return this;
+    },
+  };
+
+  await handleDepartureEvaluationRequest(mockReq, mockRes, {
+    verifyToken: async () => {
+      throw new Error('Invalid token');
+    },
+  });
+
+  assert.strictEqual(statusCode, 401);
+  assert.strictEqual(jsonPayload?.success, false);
+  assert.strictEqual(jsonPayload?.code, 'UNAUTHENTICATED');
+});
+
+test('handleDepartureEvaluationRequest - returns 401 fail-closed when deps are omitted and no token is passed', async () => {
+  let statusCode = 200;
+  let jsonPayload: any = null;
+
+  const mockReq: any = {
+    params: { sg26: VALID_SG26 },
+    headers: {},
+    body: { zoneCode: 'SR1', proposal: { proposedHeightM: 10 } },
+  };
+  const mockRes: any = {
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json(payload: any) {
+      jsonPayload = payload;
+      return this;
+    },
+  };
+
+  await handleDepartureEvaluationRequest(mockReq, mockRes);
+
+  assert.strictEqual(statusCode, 401);
+  assert.strictEqual(jsonPayload?.success, false);
+  assert.strictEqual(jsonPayload?.code, 'UNAUTHENTICATED');
+});
+
+test('handleDepartureEvaluationRequest - returns 500 AUTH_PROVIDER_UNAVAILABLE when token is passed but deps omitted', async () => {
+  let statusCode = 200;
+  let jsonPayload: any = null;
+
+  const mockReq: any = {
+    params: { sg26: VALID_SG26 },
+    headers: { authorization: 'Bearer some-token' },
+    body: { zoneCode: 'SR1', proposal: { proposedHeightM: 10 } },
+  };
+  const mockRes: any = {
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json(payload: any) {
+      jsonPayload = payload;
+      return this;
+    },
+  };
+
+  await handleDepartureEvaluationRequest(mockReq, mockRes);
+
+  assert.strictEqual(statusCode, 500);
+  assert.strictEqual(jsonPayload?.success, false);
+  assert.strictEqual(jsonPayload?.code, 'AUTH_PROVIDER_UNAVAILABLE');
+});
+
+test('handleDepartureEvaluationRequest - evaluates valid SG26 and proposal payload for authenticated user', async () => {
+  let statusCode = 200;
+  let jsonPayload: any = null;
+
+  const mockReq: any = {
+    params: { sg26: VALID_SG26 },
+    headers: { authorization: 'Bearer valid-token' },
     body: {
       zoneCode: 'SR1',
       proposal: {
@@ -273,7 +387,9 @@ test('handleDepartureEvaluationRequest - evaluates valid SG26 and proposal paylo
     },
   };
 
-  await handleDepartureEvaluationRequest(mockReq, mockRes);
+  await handleDepartureEvaluationRequest(mockReq, mockRes, {
+    verifyToken: async (_t: string) => ({ uid: 'test_user_1', tenantId: 'tenant_1' }),
+  });
 
   assert.strictEqual(statusCode, 200);
   assert.strictEqual(jsonPayload?.success, true);
@@ -284,20 +400,56 @@ test('handleDepartureEvaluationRequest - evaluates valid SG26 and proposal paylo
   assert.strictEqual(typeof jsonPayload?.data?.riskCategory, 'string');
 });
 
-test('server.ts - verifies POST /api/permitwise/parcels/:sg26/departure-eval is registered with planningLimiter', () => {
-  const serverPath = path.resolve(process.cwd(), 'server.ts');
-  const serverContent = fs.readFileSync(serverPath, 'utf8');
+test('handleDepartureEvaluationRequest - behavioral execution matches route contract with parcels store', async () => {
+  let statusCode = 200;
+  let jsonPayload: any = null;
+  const mockReq: any = {
+    params: { sg26: VALID_SG26 },
+    headers: { authorization: 'Bearer test-token' },
+    body: {
+      proposal: {
+        proposedHeightM: 8.0,
+        proposedFloorFactor: 0.8,
+        proposedCoveragePct: 40,
+        proposedStreetSetbackM: 4.0,
+        proposedCommonSetbackM: 3.5,
+      },
+    },
+  };
+  const mockRes: any = {
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json(payload: any) {
+      jsonPayload = payload;
+      return this;
+    },
+  };
 
-  assert.ok(
-    serverContent.includes('/api/permitwise/parcels/:sg26/departure-eval'),
-    'Route POST /api/permitwise/parcels/:sg26/departure-eval must be registered in server.ts'
-  );
-  assert.ok(
-    serverContent.includes('handleDepartureEvaluationRequest'),
-    'handleDepartureEvaluationRequest must be wired to endpoint'
-  );
-  assert.ok(
-    serverContent.includes('planningLimiter'),
-    'Endpoint must be protected by planningLimiter rate limiting'
-  );
+  const parcelsStore = [
+    {
+      id: VALID_SG26,
+      zoning: 'SR1',
+      areaSqm: 500,
+      isHeritage: false,
+      isCoastalSetback: false,
+      isFloodline100Yr: false,
+      hasRoadReservation: false,
+    },
+  ];
+
+  await handleDepartureEvaluationRequest(mockReq, mockRes, {
+    verifyToken: async () => ({ uid: 'user_contract_test' }),
+    parcelsStore,
+  });
+
+  assert.strictEqual(statusCode, 200);
+  assert.strictEqual(jsonPayload?.success, true);
+  assert.strictEqual(jsonPayload?.data?.sg26, VALID_SG26);
+  assert.strictEqual(jsonPayload?.data?.zoneCode, 'SR1');
+  assert.strictEqual(jsonPayload?.data?.feasibilityScore, 100);
+  assert.strictEqual(jsonPayload?.data?.fatalBlockerDetected, false);
+  assert.ok(Array.isArray(jsonPayload?.data?.deltas));
+  assert.strictEqual(jsonPayload?.data?.deltas.length, 6);
 });

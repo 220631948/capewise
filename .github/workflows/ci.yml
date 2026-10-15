@@ -35,6 +35,7 @@
 #   - Gate has no if:always on purpose: skipped is not success,
 #     so a failed validate keeps the merge blocked
 #   - Concurrency cancels superseded runs per workflow+ref
+#   - Quality regression step delegates to npm run test:quality
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@latest)
@@ -93,7 +94,7 @@ jobs:
         run: npm run build
 
       - name: Run Quality Regression Tests
-        run: npx tsx src/services/planning/capewise-quality.regression.test.ts
+        run: npm run test:quality
 
       # Documentation link integrity. Nothing else in the pipeline covers this; the gate
       # scans tracked AND unstaged Markdown and fails on unresolvable relative links and on

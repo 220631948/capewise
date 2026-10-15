@@ -1,9 +1,12 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-LAST-VERIFIED: 2026-10-13 (SPEC-UPDATE-015 only; earlier records preserved)
+LAST-VERIFIED: 2026-10-15 (`SPEC-UPDATE-022` added)
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
+  - 2026-10-15 (PBI-036-037-COMPLETION): added `SPEC-UPDATE-022` (`ACCEPTED`) recording verified implementation completion of PBI-036 (fail-closed auth parity on departure-eval and feasibility GET) and PBI-037 (wiring of pbi026/027 test suites into test:quality and CI, and conversion of 4 readFileSync text assertions to behavioral contract tests).
+  - 2026-10-15 (PLAN-PBI-036-037): added `SPEC-UPDATE-021` (`ACCEPTED`) recording the reconciliation and approval of `PLAN-2026-10-14-PBI-036-PERMITWISE-AUTH-AND-TEST-REGISTRATION` via Socratic interview and the promotion of `PBI-036` and `PBI-037` to `§1.A NOW READY` in `15-NEXT-WORK-QUEUE.md`.
+  - 2026-10-14 (PERMITWISE-DOC-AUDIT): added `SPEC-UPDATE-017` (PermitWise backlog ID drift corrected against the delivered commits; `PBI-038` re-minted), `SPEC-UPDATE-018` (eight static-inspection findings plus the remediation IDs they imply, cross-referenced to the concurrent `AUDIT-2026-10` `R-SEC-*`/`R-DOC-05` rows rather than duplicated), and `SPEC-UPDATE-019` (`PENDING OWNER APPROVAL` — protected-governance proposals in `docs/audits/PROTECTED_FILE_PROPOSED_CORRECTIONS.md`). **No protected surface was edited by this pass.** All `017`..`019` evidence is E1 static inspection at `5eab8fc`; nothing in these rows was executed at runtime.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added `SPEC-UPDATE-016` (`ACCEPTED` for documentation planning) registering Domain 13 (`PERM`), Level A specifications `FEAT-PERM-001`..`004`, candidate ADRs `ADR-0017`..`0025`, `PBI-026`..`035`, `ENAB-019`..`022`, and `RES-021`..`024`.
   - 2026-10-13 (QDR-025): recorded SPEC-UPDATE-015 documentation amendment; preserved original spine census and existing accepted records. ADR-005 remains Proposed; implementation BLOCKED.
   - 2026-10-12 (QUEUE-SYNC-001): added `SPEC-UPDATE-014` (`ACCEPTED`) recording the creation of `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md` (`PBI-019` / `SEC-002`), the tenant-subcollection and compliance-viewer alignment of `FEAT-ENT-001` (`PBI-018` / `OBS-001`), the `SEC-008` residual scope update on `FEAT-ADM-001` (`PBI-001`), and the Wave 0–2 ledger synchronization across `02`, `03`, `05`, `06`, `10`, `13`, and `15`.
@@ -45,6 +48,11 @@ CHANGE NOTES:
 
 | `SPEC-UPDATE-015` | FEAT-COLL-001 pair; specification 03/05/06; planning 03/05/09/11/13/14/15; dated plan; ADR-005/index; QDR register | PBI-014 scoped package | **Reconcile ten-stage/checklist/activity requirements and author conditional plan** | Owner decisions QDR-019..025, inspected baseline 39a7878, supplied-evidence critical review. Preserve PARTIAL; correct PRD-FR-012 / DB-ENT-016 trace and queue M complexity; expose unresolved gates. | `ACCEPTED` for documentation only; architecture **Proposed**, implementation **BLOCKED** | High |
 | `SPEC-UPDATE-016` | `docs/features/permitwise/`, `docs/planning/00`..`15` | Domain 13 & PermitWise Expansion | **PermitWise Land Use Permitting & Feasibility Expansion** | Integrates 40 founder pack briefs into CapeWise as Domain 13 (`PERM`), with Level A specifications `FEAT-PERM-001`..`004`, candidate ADRs `ADR-0017`..`0025`, `PBI-026`..`035`, `ENAB-019`..`022`, and `RES-021`..`024` without codebase changes. | `ACCEPTED` for documentation planning | Critical |
+| `SPEC-UPDATE-017` | `docs/planning/05` §2/§4, `13` §1, `15` §1.B/§1.E | PermitWise `PBI-027`/`028` identity | **Correct register-vs-code backlog ID drift; re-mint the un-built engine as `PBI-038`** | Commits `be2da97`/`5eab8fc` are the arbiter of what shipped (`DEC-016`). `05` titled `PBI-027` as the consent/rezoning engine the code never built while `15` recorded the delivered departure calculator under that number. Titles corrected, `PBI-026`/`027` downgraded `PLANNED`→`PARTIAL`, traceability re-mapped, no specification text deleted. Evidence `SRC-041`, `SRC-042`, `CONFLICT-017`. | `ACCEPTED` for documentation only; implementation untouched | Critical |
+| `SPEC-UPDATE-018` | `docs/planning/01`/`02`/`05`/`06`/`07`/`08`/`11`/`13`/`15`, `docs/audits/PERMITWISE_EVIDENCE_DOSSIER.md` | PermitWise verified state | **Register eight static-inspection findings and the remediation items they imply** | Adds `SRC-041`..`045`, `CONFLICT-017`..`022`, `CAP-026`/`027` (`PARTIAL`), `PBI-036`/`037`/`038`, `ENAB-023`/`024`, `RISK-011`/`012`, `ASM-009`, `DEC-016`/`017`, `OQ-004`, `DATA-012`, `RES-025`. Records the unauthenticated `departure-eval` endpoint, the shadowed fail-open token branch, SR1 defaults across 11 zones, caller-supplied hard blockers, absent persistence/agent surface, unexecuted test suites, and the divergent duplicate DMS 2015 schedule. Cross-referenced to `R-SEC-09`/`R-SEC-10`/`R-DOC-05` (`AUDIT-2026-10`) rather than duplicated. | `ACCEPTED` for documentation only; **all findings are E1 static evidence, no test or runtime probe performed** | Critical |
+| `SPEC-UPDATE-019` | `AGENTS.md` §5, `docs/features/permitwise/FEAT-PERM-001`..`004`, `docs/planning/00` §5 | Protected-governance and specification accuracy | **Record propose-only corrections to surfaces this pass may not edit** | `AGENTS.md` §5 states hardcoded valuation rate factors occur in "planning services"; a repository search finds none in `src/services/planning` or `src/services/permitwise` (they live in 7 UI components and `postgres-planning-schema.sql:294-299`). Also registers that the four `FEAT-PERM` specs self-label `LEVEL A (Implementation-Ready)` (`FEAT-PERM-001:13`, `002:13`, `003:13`) while carrying 8–11 `##` sections each, against 38 in the `FEAT-PLAN-001` Level A reference, and that `00-PLANNING-INDEX.md` §5 registers no `AUD-nnn` family although `15` §1.B now dispatches `AUD-SEC-010`/`AUD-ENAB-024`. **Proposed only — no target file was modified.** | `PENDING OWNER APPROVAL` (protected governance, §17) | High |
+| `SPEC-UPDATE-020` | `AGENTS.md` §1/§3/§15, `docs/engineering/domains/spatial-and-projections.md`, `docs/engineering/domains/tenancy-and-authorization.md`, `docs/API_CONTRACTS.md`, `docs/DOCUMENTATION_MAP.md`, `docs/audits/*` (risks, IVM, recon §5, current-state, gap, inventory), `docs/planning/02` `02/15`, `docs/notebooklm/**` | AUDIT-2026-10 applied documentation pass | **Apply the owner-approved protected edits and register the full audit outcome + curated NotebookLM corpus** | Approved scope executed 2026-10-14/15 @ `5eab8fc`: §1 vite cite → `package.json:126` + Node-22 scoped to CI (no `engines`; Functions `nodejs24`); §3 `toEPSG3857` "clamps" → "throws on" (`SpatialComputationService.ts:380–382`); §15 freshness entry; domain-doc cite corrections (verified helper lines 82/100/118/132/162/176); API_CONTRACTS route-access reality section; DOCUMENTATION_MAP §3 ownership rows (notebooklm, AUDIT-2026-10 family, dossier); risk/IVM/conflict registers updated with B6 9/9 CONFIRMED verdicts; 199-source curated manifest (≤200, zero-secret screening, official capacity tiers 50/100/300/500+) with deferred bundle index. Remaining §13 "~line 610" cite and portfolio `03` route list stay PROPOSED (`AUDIT-2026-10-PROTECTED-CHANGE-PROPOSALS.md` P-01/P-03). | `APPLIED` for the approved subset; unapproved items `PROPOSED`; **E1/E4 static documentation evidence only — no test/build/runtime executed** | Critical |
+| `SPEC-UPDATE-021` | `docs/plans/2026-10-14-pbi-036-*.md`, `docs/planning/15-NEXT-WORK-QUEUE.md` | §1.A NOW READY | **Reconcile PBI-036/037 TDD Implementation Plan and Promote to NOW READY** | Reconciles TDD execution plan with 4 owner-approved interview decisions: requireAuth() mounted on departure-eval route; test placement in scripts/ wired via tsx --test; ADR-0017 retained as Proposed with backend middleware errata; promotes PBI-036 and PBI-037 to NOW READY. | `ACCEPTED` | High |
 
 ---
 
@@ -177,6 +185,49 @@ side-effect of a docs reconciliation. They are annotated here instead.
   4. Preserves report immutability with SHA-256 seals and statutory date pinning ([`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md), [`ADR-0022`](../decisions/ADR-0022-regulatory-change-and-report-validity.md)).
   5. Sequences work across `WAVE-3` (`FEAT-PERM-001`..`003`, `ENAB-019`..`021`) and `WAVE-4` (`FEAT-PERM-004`, `ENAB-022`, `RES-021`).
 - **Status:** `ACCEPTED` for documentation planning | **Severity:** Critical (Core Platform Domain Expansion)
+
+---
+
+### `SPEC-UPDATE-021`: Reconcile PBI-036 & PBI-037 TDD Execution Plan and Promote to NOW READY
+
+- **Authorization:** Repository Owner Socratic Interview Approval (2026-10-15).
+- **Target Documents:**
+  - `docs/plans/2026-10-14-pbi-036-permitwise-route-authorization-and-test-registration.md`
+  - `docs/planning/15-NEXT-WORK-QUEUE.md`
+- **Scope & Changes:**
+  1. Resolves open design decisions in `PLAN-2026-10-14-PBI-036-PERMITWISE-AUTH-AND-TEST-REGISTRATION`:
+     - Mounts `requireAuth()` middleware on `POST /api/permitwise/parcels/:sg26/departure-eval` (Decision D6), enforcing verified Firebase principal and fail-closed security parity with existing private analysis endpoints. Commercial entitlement checks (`requireEntitlement`) remain deferred to `CDG-01` / `RES-023`.
+     - Preserves guest tiering on `GET /api/permitwise/parcels/:sg26/zoning-feasibility` while deleting the prefix fail-open branch (`mock-`/`test-`) in `PermitFeasibilityService.ts:195-200`.
+     - Retains test suites in `scripts/` (Decision D7) to prevent breaking existing document citations, wiring them via `npx tsx --test` in `package.json` (`test:quality`) and `.github/workflows/ci.yml`.
+     - Replaces four `fs.readFileSync` text assertions in `pbi026` and `pbi027` test suites with runtime contract calls.
+     - Clarifies that `ADR-0017` remains `Proposed (Gate 2 Pending)` with errata noting that backend route protection uses `requireAuth()` (resolving the frontend `TenantAuthGuard` confusion).
+  2. Promotes `PBI-036` and `PBI-037` from §1.B `NEXT` to §1.A `NOW READY` in `15-NEXT-WORK-QUEUE.md`, satisfying the Definition of Ready for implementation in a future session.
+- **Status:** `ACCEPTED` | **Severity:** High (Security Parity & Quality Gate Integrity)
+
+### `SPEC-UPDATE-022`: PBI-036 & PBI-037 Implementation Completion and Promotion to RECENTLY COMPLETED
+
+- **Authorization:** Repository Owner Socratic Interview Approval (2026-10-15).
+- **Target Documents:**
+  - `docs/planning/15-NEXT-WORK-QUEUE.md`
+  - `server.ts`
+  - `src/services/permitwise/DepartureDeltaService.ts`
+  - `src/services/permitwise/PermitFeasibilityService.ts`
+  - `package.json`
+  - `.github/workflows/ci.yml`
+  - `scripts/pbi026.permit_rights_matrix.test.ts`
+  - `scripts/pbi027.departure_delta.test.ts`
+- **Scope & Changes:**
+  1. **Route Authorization Parity (`PBI-036`):**
+     - Mounted `requireAuth()` middleware on `POST /api/permitwise/parcels/:sg26/departure-eval` in `server.ts:7021`.
+     - In `DepartureDeltaService.ts`, implemented fail-closed Bearer token verification supporting both direct handler invocation (mock dependencies) and Express middleware (`req.auth.identity`), rejecting unauthenticated callers with HTTP 401 (`UNAUTHENTICATED`) and unconfigured auth dependencies with HTTP 500 (`AUTH_PROVIDER_UNAVAILABLE`).
+     - In `PermitFeasibilityService.ts:186-210`, purged legacy `mock-`/`test-` token prefix bypass; requests with unconfigured auth dependencies fail closed to the guest view (HTTP 200 with 3 primary uses and sign-up CTA).
+  2. **Test Wiring & Behavior Conversion (`PBI-037`):**
+     - Updated `package.json:15` (`test:quality`) to run `tsx --test scripts/pbi026.permit_rights_matrix.test.ts scripts/pbi027.departure_delta.test.ts src/services/planning/capewise-quality.regression.test.ts`.
+     - Updated `.github/workflows/ci.yml:96` to execute `npm run test:quality`.
+     - Converted four `fs.readFileSync` text assertions in `pbi026` and `pbi027` test scripts to behavioral runtime contract tests; verified zero occurrences of `readFileSync`.
+  3. **Verification Evidence:** All 27 tests in the quality test suite pass (14 in `pbi026`, 12 in `pbi027`, 40 regression assertions in `capewise-quality`); `tsc --noEmit`, `eslint "src/" --quiet`, `security:gate`, `verify-doc-links.mjs`, and `governance:gate` pass with 0 errors.
+  4. **Queue Transitions:** Promoted `PBI-036` and `PBI-037` to §1.E `RECENTLY COMPLETED` in `15-NEXT-WORK-QUEUE.md`; resolved prerequisite blocker for `PBI-028`.
+- **Status:** `ACCEPTED` | **Severity:** High (Security & Quality Verification)
 
 ---
 *End of Document 14 — Specification Update Register*
