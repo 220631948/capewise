@@ -1,9 +1,11 @@
 <!--
 FILE: docs/planning/05-PRODUCT-BACKLOG.md
 PURPOSE: Actionable, multi-dimensionally scored product backlog items (PBIs) for engineering and autonomous agent intake.
-LAST-VERIFIED: 2026-10-13 (PBI-014 only; other backlog evidence remains dated)
+LAST-VERIFIED: 2026-10-15 (SPEC-UPDATE-023 scoped PermitWise synchronization; other evidence remains dated)
 AUTHORITY: High (Actionable Work Queue)
 CHANGE NOTES:
+  - 2026-10-15 (SPEC-UPDATE-023): approved planning synchronization preserves 027 departure, 028 opportunity and 038 consent/rezoning; current acceptance is recorded separately from historical defect descriptions.
+  - 2026-10-14 (PERMITWISE-DOC-AUDIT, `CONFLICT-017`/`DEC-016`): corrected the `PBI-027`/`PBI-028` identity drift against the delivered commits — `PBI-027` now names the shipped Section 42 departure delta & hard blocker engine (`5eab8fc`), `PBI-028` names the opportunity scoring engine, and the never-built consent/rezoning prerequisite specification is preserved verbatim as **`PBI-038`**. `PBI-026`/`PBI-027` downgraded `PLANNED` → `PARTIAL`; added `PBI-036` (route authorization, P0) and `PBI-037` (test executability, P0), both of which **block `PBI-028` and `PBI-038`**. Also recorded that `PBI-026`'s acceptance criteria name `POST /api/permitwise/feasibility/screen`, which no route in `server.ts` registers. No score, wave, or priority was invented for a new row; `PBI-036`/`037` are deliberately **unscored remediation**, and `PBI-038` inherits the score of the row it came from.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added `PBI-026` through `PBI-035` covering the PermitWise land use permitting, departure risk scoring, development opportunity matrix, and archival feasibility dossier engine (`FEAT-PERM-001`..`004`), with acceptance criteria and scoring.
   - 2026-10-13 (QDR-025): added PBI-014 granular scope, acceptance links and execution blockers; unchanged P2 score 39, complexity M and PARTIAL maturity.
   - 2026-10-12 (QUEUE-SYNC-001): synchronized `PBI-002`, `PBI-004`…`PBI-012`, and `PBI-017` to `CURRENT` reflecting verified branch commits (`dea33ca`, `021e03c`/`e1d02a6`, `3d0bd5b`, `661db4a`, `a1e4736`, `85858a1`, `beac6c9`, `c7a3345`, `7d2a0d1`, `683f431`); updated `PBI-001` to `PARTIAL` (29/30 routes guarded in `dd2553c`; residual `SEC-008` on `POST /api/maps/session` at `server.ts:3982`); added §3 granular specifications and acceptance criteria for `PBI-018` (`FEAT-ENT-001` / `OBS-001`, `WAVE-4`) and `PBI-019` (`FEAT-ADM-002` / `SEC-002`, `WAVE-4`).
@@ -81,9 +83,9 @@ To evaluate backlog candidates objectively without relying on subjective hype, e
 | `PBI-023` | **Evidence-Copilot Output Governance (Claim-Level Citation & Dating)** | `FEATURE` | `FEAT-AI-001` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-3` | `PROPOSED` | `PBI-003`, `ENAB-005`, `GATE-12` |
 | `PBI-024` | **Dossier Version History & Change Log** | `FEATURE` | `FEAT-REP-002` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-4` | `PROPOSED` | `PBI-006`, `PBI-021` |
 | `PBI-025` | **Segment-Aware Onboarding & Verified Sample Dossier** | `FEATURE` | `FEAT-ADM-001` | `P1` | `S` | **unscored** (see scoring note below) | `WAVE-1` | `PROPOSED` | `PBI-007` |
-| `PBI-026` | **Land Use Permitting Rights Matrix (DMS 2015 Rules)** | `FEATURE` | `FEAT-PERM-001` | `P1` | `M` | **46** (5/4/3/4/4/5/4/4/3/4/3/3) | `WAVE-3` | `PLANNED` | `CAP-004`, `ADR-0017` |
-| `PBI-027` | **Automated Consent Use & Rezoning Prerequisite Engine** | `FEATURE` | `FEAT-PERM-001` | `P1` | `M` | **44** (4/4/3/4/4/4/4/4/3/4/3/3) | `WAVE-3` | `PLANNED` | `PBI-026` |
-| `PBI-028` | **Section 42 Departure Delta Calculator** | `FEATURE` | `FEAT-PERM-002` | `P1` | `M` | **45** (5/4/3/4/4/4/4/4/3/4/3/3) | `WAVE-3` | `PLANNED` | `PBI-026`, `ADR-0025` |
+| `PBI-026` | **Land Use Permitting Rights Matrix (DMS 2015 Rules)** | `FEATURE` | `FEAT-PERM-001` | `P1` | `M` | **46** (5/4/3/4/4/5/4/4/3/4/3/3) | `WAVE-3` | `PARTIAL` | `CAP-004`, `CAP-026`, `ADR-0017` (`be2da97`; 11 of 12 zones carry no setback/parking rules — `PW-05`) |
+| `PBI-027` | **Section 42 Departure Delta Calculator & Hard Blocker Rules Engine** | `FEATURE` | `FEAT-PERM-002` | `P1` | `M` | **44** (4/4/3/4/4/4/4/4/3/4/3/3) | `WAVE-3` | `PARTIAL` | `PBI-026`, `CAP-027`, `ADR-0025` (`5eab8fc` baseline unauthenticated; scoped auth remediation verified under `PBI-036`, broader `RISK-011` remains open) |
+| `PBI-028` | **Development Potential & Opportunity Scoring Engine** | `FEATURE` | `FEAT-PERM-003` | `P1` | `M` | **45** (5/4/3/4/4/4/4/4/3/4/3/3) | `WAVE-3` | `PARTIAL` | Scenario-only API and deterministic MCDA implemented; authoritative parcel/overlay inputs, use-specific parking source, evidence provenance, feature-weight reconciliation, and licensed data remain open |
 | `PBI-029` | **Statutory Hard Blocker Gate (Heritage/Coastal/Slope Cap)** | `COMPLIANCE` | `FEAT-PERM-002` | `P0` | `S` | **52** (5/3/2/4/5/5/4/4/4/4/4/4) | `WAVE-3` | `PLANNED` | `PBI-028`, `ADR-0025` |
 | `PBI-030` | **Multi-Parcel Cadastral Union & Contiguity Evaluation** | `SPATIAL` | `FEAT-PERM-003` | `P2` | `L` | **38** (4/3/2/4/4/3/3/4/2/3/3/3) | `WAVE-3` | `PLANNED` | `ENAB-020`, `ADR-0019` |
 | `PBI-031` | **Consolidation Yield & Unutilized Bulk Delta Engine** | `FEATURE` | `FEAT-PERM-003` | `P2` | `M` | **40** (4/4/2/4/4/3/3/4/3/3/3/3) | `WAVE-3` | `PLANNED` | `PBI-030` |
@@ -91,6 +93,9 @@ To evaluate backlog candidates objectively without relying on subjective hype, e
 | `PBI-033` | **Cryptographic Feasibility Seal & Verification Endpoint** | `SECURITY` | `FEAT-PERM-004` | `P1` | `S` | **48** (4/4/3/4/4/5/4/4/4/4/4/4) | `WAVE-4` | `PLANNED` | `ENAB-022`, `ADR-0018` |
 | `PBI-034` | **Feasibility Assessment Job Queue & Status Polling** | `ENABLER` | `FEAT-PERM-001` | `P1` | `M` | **45** (4/4/2/4/3/4/5/4/3/4/4/4) | `WAVE-3` | `PLANNED` | `ENAB-019`, `ADR-0018` |
 | `PBI-035` | **Regulatory Scheme Amendment Detection & Reassessment Trigger** | `FEATURE` | `FEAT-PERM-004` | `P2` | `M` | **39** (3/3/2/4/4/4/3/4/3/3/3/3) | `WAVE-4` | `PLANNED` | `ADR-0022`, `PBI-033` |
+| `PBI-036` | **PermitWise Route Authorization Parity & Fail-Closed Token Guard** | `SECURITY` | `FEAT-PERM-002` | `P0` | `S` | **unscored** (remediation, not a feature — see scoring note) | `WAVE-3` | `CURRENT` (scoped; see plan §8 and queue) | `ENAB-023`, `RISK-011`, `CONFLICT-018`, `ADR-0017` (`PW-01`, `PW-02`) |
+| `PBI-037` | **PermitWise Test Executability & Behaviour-Assertion Conversion** | `ENABLER` | `FEAT-PERM-001`, `FEAT-PERM-002` | `P0` | `S` | **unscored** (remediation, not a feature — see scoring note) | `WAVE-3` | `CURRENT` (scoped; see plan §8 and queue) | `ENAB-024`, `RISK-012`, `PW-09`, `ENAB-008` |
+| `PBI-038` | **Automated Consent Use & Rezoning Prerequisite Engine** (re-minted from the `PBI-027` label, `CONFLICT-017`) | `FEATURE` | `FEAT-PERM-001` | `P1` | `M` | **44** (inherited from the mislabelled `PBI-027` row, `SPEC-UPDATE-017`) | `WAVE-3` | `PLANNED` | `PBI-026`, `RES-022` — **`BLOCKED`** on foundation/legal readiness and own plan/approval; 036/037 auth/test prerequisites locally satisfied |
 
 > **Scoring note for `PBI-021`…`PBI-025` (added 2026-10-08, Task #27):** these five rows are the promotion of
 > commercial-import items that previously existed only inside PDF mirrors — `PBI-021`←`RET-02`, `PBI-022`←`RET-03`,
@@ -275,7 +280,11 @@ rendered as one.** No item is dispatchable; see `15-NEXT-WORK-QUEUE.md` §4.
 
 ---
 
-## 4. PermitWise Granular PBI Specifications & Acceptance Criteria (`PBI-026`…`PBI-035`)
+## 4. PermitWise Granular PBI Specifications & Acceptance Criteria (`PBI-026`…`PBI-038`)
+
+### Current acceptance boundary — 2026-10-15
+
+The owner approved the documentation amendment table and handed over the existing PBI-036 changes for this session to resume. `PBI-027` remains departure, `PBI-028` opportunity and `PBI-038` consent/rezoning (`DEC-016`); scores, waves and the unbuilt 038 requirements below are preserved. The [approved plan and resume ledger](../plans/2026-10-14-pbi-036-permitwise-route-authorization-and-test-registration.md#8-resume-ledger--2026-10-15) distinguish baseline findings, inherited PBI-037 registration and current PBI-036 acceptance. Historical unauthenticated/unwired descriptions below refer to `5eab8fc`, not the later source. No PBI-026/027 feature-completeness, statutory, legal, data or licensing gate is closed by the narrower authentication remediation. `PBI-028`/`038` have locally satisfied auth/test remediation prerequisites but still require their own plans, dependency review and authorization; `RES-022`, `RES-025` and `DATA-012` remain open where applicable. See Document 09 §6 for corrected graph edges and Document 15 for dispatch status.
 
 ### `PBI-026`: Land Use Permitting Rights Matrix (DMS 2015 Rules)
 - **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** `WAVE-3`
@@ -288,28 +297,33 @@ rendered as one.** No item is dispatchable; see `15-NEXT-WORK-QUEUE.md` §4.
   - `THEN` primary uses return `Dwelling house, second dwelling, flat` (DMS §21).
   - `AND` consent uses return `Institution, place of instruction, place of worship, boarding house` (DMS §22).
   - `AND` prohibited uses explicitly list all non-permitted commercial and industrial uses.
+- **Delivery Correction (2026-10-14, `SPEC-UPDATE-017`):** shipped as `be2da97` at status `PARTIAL`, and the acceptance criteria above name a route that **does not exist**. The delivered surface is `GET /api/permitwise/parcels/:sg26/zoning-feasibility` (`server.ts:7010`); no `feasibility/screen` route is registered anywhere in `server.ts`. The 12 declared zones are `SR1 SR2 GR1 GR2 GR4 GB1 GB4 GB7 MU1 MU2 GI1 GI2` — so `GR3`, `GR5` and `GR6`, implied by the "GR2–6" scope line above, have **no entry**. Setback and parking rules exist only for `SR1`, so 11 zones fall through to SR1 defaults (`PW-05`). No test executed by any wired command covers this item (`PW-09`). Evidence: [`../audits/PERMITWISE_EVIDENCE_DOSSIER.md`](../audits/PERMITWISE_EVIDENCE_DOSSIER.md).
 
-### `PBI-027`: Automated Consent Use & Rezoning Prerequisite Engine
+### `PBI-027`: Section 42 Departure Delta Calculator & Hard Blocker Rules Engine
 - **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** `WAVE-3`
-- **Parent Feature:** [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) | **Prerequisite:** `PBI-026`
-- **Problem Statement:** Prospective buyers cannot immediately see what statutory municipal application type (Section 42(a) Rezoning vs Section 42(i) Consent Use) is mandatory for their intended concept.
-- **Scope:** Match proposed concept land use against the parcel's zoning rights and determine whether it requires a Section 42(a) rezoning application, Section 42(i) consent use, or Section 42(b) permanent departure.
-- **Acceptance Criteria:**
-  - `GIVEN` an erf zoned `SR1` (Single Residential 1) and user intent "Guest House (6 rooms)"
-  - `WHEN` processed by the prerequisite engine
-  - `THEN` classification returns `CONSENT_USE_REQUIRED` citing MPBL Section 42(i) and DMS Chapter 5.
-  - `AND` required statutory submission documentation checklist is included in the response.
-
-### `PBI-028`: Section 42 Departure Delta Calculator
-- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** `WAVE-3`
-- **Parent Feature:** [`FEAT-PERM-002`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md) | **Related ADR:** [`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md)
-- **Problem Statement:** Developers designing building massings exceed statutory envelope envelopes without knowing the exact mathematical departure percentage or statutory thresholds.
-- **Scope:** Compute numerical deltas between proposed building envelope (height, floor factor, street/common boundary setbacks, on-site parking bays) and statutory DMS 2015 limits.
+- **Parent Feature:** [`FEAT-PERM-002`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md) | **Related ADR:** [`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md) | **Prerequisite:** `PBI-026`
+- **Problem Statement:** Developers designing building massings exceed statutory envelope limits without knowing the exact mathematical departure percentage or statutory thresholds.
+- **Scope:** Compute numerical deltas between a proposed building envelope (height, floor factor, street/common boundary setbacks, on-site parking bays) and statutory DMS 2015 limits, and cap the result when a fatal statutory constraint applies.
 - **Acceptance Criteria:**
   - `GIVEN` an erf with height ceiling `10.0m` and proposed building height `12.5m`
   - `WHEN` evaluated by the departure calculator
-  - `THEN` delta output returns `departure_required: true`, `statutory_limit: 10.0`, `proposed: 12.5`, `delta_abs: +2.5m`, `delta_pct: +25%`.
-  - `AND` triggers Section 42(b) permanent departure flag.
+  - `THEN` delta output returns `departureRequired: true`, the statutory limit, the proposed value, `deltaAbs` and `deltaPct` per dimension.
+  - `AND` a Section 42(b) permanent departure flag is raised.
+  - `AND` any active hard blocker caps the score at `<= 25` with `riskCategory = 'SEVERE_BLOCKER'`.
+- **Delivery Correction (2026-10-14, `CONFLICT-017` / `DEC-016`):** this item was **delivered by `5eab8fc` under this number**, superseding the row's previous title ("Automated Consent Use & Rezoning Prerequisite Engine", re-minted as `PBI-038`). Status `PARTIAL`: the endpoint is reachable **without any authentication** (`PW-01`, `RISK-011`), hard-blocker flags are supplied by the request body rather than derived from spatial data (`PW-06`), and 3 of the 6 dimensions rely on SR1 fallback constants for the other 11 zones (`PW-05`). Delivered route: `POST /api/permitwise/parcels/:sg26/departure-eval` (`server.ts:7021`).
+
+### `PBI-028`: Development Potential & Opportunity Scoring Engine
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** `WAVE-3`
+- **Parent Feature:** [`FEAT-PERM-003`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md) | **Related ADR:** [`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md) | **Prerequisites:** `PBI-026`, `PBI-027`
+- **Problem Statement:** A single erf's raw zoning rights do not answer "what is the best lawful thing to do with this land". Buyers and small developers need a comparable, explainable potential score across land-use options.
+- **Scope:** Rank lawful development options for a parcel using explainable multi-criteria scoring over the rights matrix and departure deltas, with every component score traceable to a rule citation.
+- **Acceptance Criteria (draft):**
+  - `GIVEN` a parcel with a completed rights matrix and departure evaluation
+  - `WHEN` scored by the opportunity engine
+  - `THEN` each option returns a 0–100 explainable score with its weighted components named (`ADR-0025`).
+  - `AND` no option is scored above the hard-blocker cap when a fatal constraint applies.
+- **Status Note (2026-10-14):** The pre-existing criteria for the *departure calculator* that briefly occupied this number moved to `PBI-027`. The opportunity-scoring criteria above remain draft.
+- **Current implementation status (2026-10-15):** A plan and authenticated scenario endpoint now exist; see the [PBI-028 plan](../plans/2026-10-15-pbi-028-opportunity-scoring-engine.md). The endpoint uses caller-supplied parcel facts and is explicitly labelled unverified. It fails closed for missing/unsupported zoning, does not calculate unsupported parking quotas, and reports caller-reported blockers as potential issues requiring review. The feature remains `PARTIAL` because authoritative parcel, overlay, transit, infrastructure, slope and synergy evidence is not wired; the feature's original weight schedule conflicts with ADR-0025; and source licensing/provenance remain open. ADR-0025 remains Proposed. No legal or statutory finding is verified by these tests.
 
 ### `PBI-029`: Statutory Hard Blocker Gate (Heritage/Coastal/Slope Cap)
 - **Type:** `COMPLIANCE` | **Priority:** `P0` | **Complexity:** `S` | **Wave:** `WAVE-3`
@@ -387,6 +401,49 @@ rendered as one.** No item is dispatchable; see `15-NEXT-WORK-QUEUE.md` §4.
   - `WHEN` a user views a previously purchased dossier for an erf affected by the amendment
   - `THEN` the UI displays an advisory badge: "By-Law Updated Since Assessment (DMS 2015 Amendment v2.4)".
   - `AND` original historical dossier remains 100% immutable and downloadable with its original statutory date.
+
+### `PBI-036`: PermitWise Route Authorization Parity & Fail-Closed Token Guard
+- **Type:** `SECURITY` | **Priority:** `P0` | **Complexity:** `S` | **Wave:** `WAVE-3`
+- **Parent Feature:** [`FEAT-PERM-002`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md) | **Governing ADR:** [`ADR-0017`](../decisions/ADR-0017-permitwise-modular-architecture.md) (**Proposed — Gate 2 Pending**) | **Enabler:** `ENAB-023`
+- **Problem Statement:** `POST /api/permitwise/parcels/:sg26/departure-eval` returns a statutory departure verdict, feasibility score and hard-blocker report for any SG26 parcel to any caller, with no credential of any kind (`server.ts:7021-7026`; the handler declares `verifyToken`/`adminApp` and never references them — `DepartureDeltaService.ts:492-512`). A second latent defect sits on the sibling route: the identity chain ends in a `mock-`/`test-` bearer-prefix branch that marks a caller authenticated when no verification dependency is injected (`PermitFeasibilityService.ts:195-199`).
+- **Scope:** Bring both `/api/permitwise/*` routes to the authorization parity the rest of the private API surface already holds (`ENAB-001`, `scripts/route-auth-parity.test.ts`), preserving the deliberate guest tiering on the GET route while requiring authentication for the departure evaluation. Remove the fail-open branch so that absent dependencies deny rather than admit.
+- **Acceptance Criteria:**
+  - `GIVEN` a request with no `Authorization` header
+  - `WHEN` posted to `POST /api/permitwise/parcels/:sg26/departure-eval`
+  - `THEN` the server returns `401` with the structured error contract (`code: 'UNAUTHENTICATED'`) and computes no verdict.
+  - `AND` a request bearing a token that fails verification returns `401`, never a score.
+  - `AND` no code path in either handler can set `isAuthenticated` from a token *prefix* — asserted by executing the handler with an empty dependency set and observing a denial (a source-text search is **not** acceptance).
+  - `AND` the guest path of the GET route still returns the capped three-use payload, unchanged.
+- **Out of Scope Here:** tenant-scoped authorization (`ADR-0020` RLS) and persistence (`PW-08`) — those need `ENAB-020`/`ENAB-019` and a schema migration decision. Verdict computation stays server-side per `ADR-0017`.
+- **Evidence:** `PW-01`, `PW-02`, `RISK-011`, `CONFLICT-018`, `SRC-041`, `SRC-042`.
+
+### `PBI-037`: PermitWise Test Executability & Behaviour-Assertion Conversion
+- **Type:** `ENABLER` | **Priority:** `P0` | **Complexity:** `S` | **Wave:** `WAVE-3`
+- **Parent Features:** [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md), [`FEAT-PERM-002`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md) | **Enabler:** `ENAB-024` (extends `ENAB-008`)
+- **Problem Statement:** `scripts/pbi026.permit_rights_matrix.test.ts` (13 declared tests) and `scripts/pbi027.departure_delta.test.ts` (8 declared tests) are executed by **no wired command**: `npm run test:quality` runs only `src/services/planning/capewise-quality.regression.test.ts` (`package.json:15`), and no CI workflow references either file. Four of the 21 tests are `fs.readFileSync` assertions that a source file contains a string (`pbi026:241,:254,:275`; `pbi027:289`) — they prove text exists, not that behaviour holds. The completion cells in `15-NEXT-WORK-QUEUE.md:108-109` therefore rest on an unexecuted measurement.
+- **Scope:** Make both suites run inside the existing quality gate and CI, and replace the text-presence assertions with behavioural ones (invoke the handler and assert the response contract, rather than grep `server.ts`). Register the suites so a future agent cannot again report a count from a command that never ran them.
+- **Acceptance Criteria:**
+  - `GIVEN` a clean checkout at any revision
+  - `WHEN` `npm run test:quality` executes
+  - `THEN` both permitwise suites run and their pass/fail totals are emitted by that command.
+  - `AND` CI fails when either suite fails.
+  - `AND` zero assertions in either suite read a source file as text in place of calling the code under test.
+  - `AND` the queue's completion cell cites the wired command that produced the number.
+- **Note:** until this closes, every "N/N tests passing" claim about PermitWise in this repository is **unverified measurement**, not a result (`AGENTS.md` §18.6).
+- **Evidence:** `PW-09`, `RISK-012`, `SRC-043`.
+
+### `PBI-038`: Automated Consent Use & Rezoning Prerequisite Engine (re-minted)
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** `WAVE-3`
+- **Parent Feature:** [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) | **Prerequisites:** `PBI-026`, `PBI-036`, `PBI-037`, `RES-022`
+- **Provenance:** this is the specification that occupied the `PBI-027` label in `05` §4 before commit `5eab8fc` delivered the departure calculator under that number. Per `CONFLICT-017`/`DEC-016` the text is preserved here unchanged rather than deleted, so the un-built requirement survives the numbering correction.
+- **Problem Statement:** Prospective buyers cannot immediately see what statutory municipal application type (Section 42(a) Rezoning vs Section 42(i) Consent Use) is mandatory for their intended concept.
+- **Scope:** Match a proposed concept land use against the parcel's zoning rights server-side and determine whether it requires a Section 42(a) rezoning application, Section 42(i) consent use, or Section 42(b) permanent departure, returning the statutory submission checklist.
+- **Acceptance Criteria (as originally written):**
+  - `GIVEN` an erf zoned `SR1` and user intent "Guest House (6 rooms)"
+  - `WHEN` processed by the prerequisite engine
+  - `THEN` classification returns `CONSENT_USE_REQUIRED` citing MPBL Section 42(i) and DMS Chapter 5.
+  - `AND` the required statutory submission documentation checklist is included in the response.
+- **Partial Coverage Already Present (2026-10-14):** `matchLandUseIntent` (`dms2015RulesMatrix.ts:842-910`) returns `PRIMARY_RIGHT` / `CONSENT_REQUIRED` / `REZONING_REQUIRED` for an intent string, but it runs **in the browser** (`PermitRightsMatrixView.tsx:95`), returns no checklist, and is not reachable from any route. The remaining work is therefore server-side placement, the checklist payload, and §42(b) discrimination — not a from-scratch classifier.
 
 ---
 *End of Document 05 — Product Backlog*

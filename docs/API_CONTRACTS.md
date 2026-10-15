@@ -1,8 +1,9 @@
 <!--
 FILE: docs/API_CONTRACTS.md
 PURPOSE: Supplied CapeWise v0.2 documentation; requirements/proposals remain distinct from current evidence.
-LAST-VERIFIED: 2026-10-09 (repository source inspection; runtime limits recorded below)
-CHANGE NOTES: 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
+LAST-VERIFIED: 2026-10-15 (scoped PermitWise authentication source and local runtime continuation; other contracts remain dated)
+CHANGE NOTES: 2026-10-14: AUDIT-2026-10 added the "Route access reality" section (registered gates, public endpoints, permitwise exposure, billing stub, proxy allowlist posture) after the first source-backed route inventory pass. 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
+  - 2026-10-15: PBI-036 handover adds scoped auth/error contract, local-test boundary and remaining acceptance limits.
 -->
 
 # API and Integration Contracts
@@ -42,6 +43,33 @@ Request
 | AI spatial analysis | `RESEARCH_REQUIRED` | TBD | TBD | TBD | TBD | TBD | Reported CURRENT/PARTIAL |
 | Billing and credit ledger | `NOT IMPLEMENTED BY ASSUMPTION` | TBD | Required | Required | Required | Required | PROPOSED |
 | Enterprise REST/MCP access | `RESEARCH_REQUIRED` | TBD | Required target | Required target | Required target | Required target | PARTIAL/PROPOSED |
+
+## PermitWise authentication continuation — 2026-10-15
+
+Current source at `9056e5c` plus the PBI-036 handover changes supersedes the historical PermitWise row below. The departure POST mounts the existing `requireAuth` with an opt-in structured error contract. Missing/malformed/rejected credentials return HTTP 401 with `code: UNAUTHENTICATED`; credentials with unavailable provider dependencies return HTTP 500 with `code: AUTH_PROVIDER_UNAVAILABLE`. Direct handler calls also fail closed. Verified middleware principals come from `req.auth.decodedToken.uid` and are reused without a second verification; absent/empty/non-string verifier uids are rejected. Existing shared-guard callers retain their default error bodies.
+
+### Opportunity evaluation scenario — 2026-10-15
+
+`POST /api/permitwise/parcels/:sg26/opportunity-eval` requires `requireAuth()` and the planning rate limiter. The route requires caller-supplied finite positive `siteAreaSqm` and a zoning code with a complete exact entry in `DMS_2015_RULES_MATRIX`; it does not infer parcel attributes from SG26. Response data carries `evidenceStatus: USER_SUPPLIED_UNVERIFIED` and limitations. It is an indicative scenario, not a municipal zoning certificate or planning advice. Storeys are estimated from height. Missing existing GFA assumes vacant land; missing slope, infrastructure, synergy, parking zone and transit distance use the plan’s explicit scoring defaults, also listed in the response limitations. Parking bay counts and relief factors stay unavailable because MPBL item 137 / DMS Table 13 uses land-use-specific values and requires a verified PT-area designation; see the [City planning by-law page](https://www.capetown.gov.za/work-and-business/planning-portal/regulations-and-legislations/planning-by-law). A caller-reported blocker yields `POTENTIAL_BLOCKER_REQUIRES_REVIEW`; it is not a verified statutory determination.
+
+GET feasibility preserves anonymous tiering and removes prefix admission: a token without a verifier falls back to guest; failed verification or an invalid verified uid returns 401. Guest top-level `primaryUses` remains capped at three, with empty top-level additional/consent arrays. Its nested `baseZone` still contains the full schedules; this task does not certify commercial data minimization or an entitlement paywall.
+
+The [approved plan §8](plans/2026-10-14-pbi-036-permitwise-route-authorization-and-test-registration.md#8-resume-ledger--2026-10-15) records executed local middleware/handler HTTP and quality tests, the initial inherited landing TypeScript failure and final passing retry, and the local/deployed acceptance boundary. No hosted API/Firebase, tenant-isolation, statutory or browser acceptance is claimed. The earlier “startup window” statement below is historical and unproven: synchronous early Admin initialization precedes route registration/listening.
+
+## Route access reality — AUDIT-2026-10 (2026-10-14, rev `5eab8fc`, E1 static inspection)
+
+The inventory above stays the template; this section records what the **checked-out `server.ts` actually registers** today. Static source facts — deployed behavior NOT RUN. Risks cross-referenced in [`audits/ARCHITECTURE_RISKS.md`](audits/ARCHITECTURE_RISKS.md).
+
+| Route(s) | Registered middleware/gate (server.ts) | Reality |
+|---|---|---|
+| `GET /api/permitwise/parcels/:sg26/zoning-feasibility` (:7010), `POST .../departure-eval` (:7021) | `planningLimiter` only | **Unauthenticated statutory-verdict surface**; no frontend caller; departure handler never invokes declared token deps (R-SEC-09); feasibility guest path has a `mock-`/`test-` fail-open window before `adminApp` init |
+| `POST /api/gemini` (:1411) | `geminiLimiter` | Mixed per action: `parseQuery` public; `chat`/`insights`/`areaSummary` verify ID token (:1430–1440, :1534–1543) |
+| `/api/agent/run` :5165, `/api/agent/stream` :5251, `/api/spatial-analyze` :1934, `/api/gisAgent` :5029 | `requireAuth()` | Auth-gated at source (session-binding caveats: R-SEC-06) |
+| `/api/mcp/sse` :5470, `/api/mcp/messages` :5514 | `mcpLimiter` only | Key/ownership posture tracked under R-SEC-06; not certifying |
+| `/api/reports/verify/:sealId` :6888, `/api/planning/dossier/verify/:sha256` :6961 | public | Intended public verification endpoints (seals are the authorization) |
+| `/api/billing/*` | auth+roles | `create-customer-portal` is a **hardcoded 503 stub** (:3766–3775 `PORTAL_NOT_CONFIGURED`); checkout/webhook/subscription live |
+| `/api/admin/bootstrap` :2880 | `ADMIN_BOOTSTRAP_SECRET` | Secret-gated, not ID-token-gated |
+| `/api/proxy` `allowedDomains` :702–720 | 17 hosts, suffix match | 2 tool-declared hosts missing; 8 allowlist hosts undeclared (R-OPS-02) |
 
 ## Standard response-envelope recommendation (PROPOSED)
 

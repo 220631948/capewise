@@ -4,6 +4,7 @@ PURPOSE: Inventory of critical legal, statutory, data licensing, customer demand
 LAST-VERIFIED: 2026-10-14
 AUTHORITY: High (Research & Discovery Spikes)
 CHANGE NOTES:
+  - 2026-10-14 (PERMITWISE-DOC-AUDIT): added `RES-025` (gazette authority and licensing verification for the two divergent CoCT DMS 2015 schedules — `CONFLICT-019`). **Clarification, not a downgrade:** the `RATIFIED` status on `RES-021`..`024` records that a Gate-3 grilling session ratified the *decision to run those spikes*; it is not evidence that the statutory, legal or market research was **performed** — no permitwise module carries a licence, gazette version, or retrieval date (`PW-10`, `DATA-012`). The rows are left untouched so the decision record survives; readers must not treat `RATIFIED` as `VERIFIED`.
   - 2026-10-14 (PERMITWISE-RATIFIED): recorded ratified architectural decisions for `RES-021`..`024` confirmed in Gate 3 grilling session.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added research spikes `RES-021` (MPT Decision Open Data & Legal Precedent Extraction), `RES-022` (Statutory Departure Liability & Disclaimers), `RES-023` (Willingness-to-Pay for Permitting Dossiers), and `RES-024` (Historical Cadastral Lineage Sources).
   - 2026-10-08 (Task #27): opened `RES-011`…`RES-020` (specifications in new §3) for every imported
@@ -51,6 +52,7 @@ CHANGE NOTES:
 | `RES-022` | **Statutory Land Use Departure Liability & Legal Disclaimer Framework** | `LEGAL` | `FEAT-PERM-001`, `FEAT-PERM-002` | `P1` | `RATIFIED` | `WAVE-3` | Legal Counsel |
 | `RES-023` | **Willingness-to-Pay for Automated Permitting Feasibility Dossiers** | `CUSTOMER` | `FEAT-PERM-001`, `FEAT-PERM-004` | `P1` | `RATIFIED` | `WAVE-3` | Product Manager |
 | `RES-024` | **Historical Cadastral Lineage & Deed Consolidation Records Access** | `GIS` | `FEAT-PERM-003` | `P2` | `RATIFIED` | `WAVE-3` | Senior GIS Architect |
+| `RES-025` | **CoCT DMS 2015 Schedule Divergence: Gazette Authority & Licensing Verification** | `LEGAL` / `DATA` | `FEAT-PERM-001`, `FEAT-PERM-002`, `FEAT-PLAN-001` | `P1` | `PLANNED` | `WAVE-3` | Legal Counsel / GIS Architect |
 
 > **`RES-011`…`RES-020` opened 2026-10-08 by Task #27** when the three commercial PDF mirrors (`SRC-025`,
 > `SRC-026`, `SRC-027`) were reconciled into this tree. **None is a decision.** They exist because the acceptance
