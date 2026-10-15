@@ -39,10 +39,12 @@
  * CHANGE NOTES:
  *   - Created 2026-10-14 for PBI-027 (FEAT-PERM-002).
  *   - Enforces deterministic blocker score capping at <=25 per statutory safety rules.
+ *   - Updated 2026-10-15 for PBI-036: Enforces fail-closed Bearer authentication guard on route handler.
  *
  * AI AGENT NOTES:
  *   - Do not weaken statutory hard blocker gates to artificially elevate scores.
  *   - Preserves CoCT MPBL DMS statutory citations throughout all copy.
+ *   - Route handler requires verified Firebase principal (requireAuth() / Bearer token).
  * ============================================================
  */
 
@@ -503,6 +505,7 @@ export async function handleDepartureEvaluationRequest(
     params: { sg26?: string };
     headers?: Record<string, string | string[] | undefined>;
     body?: any;
+    auth?: { identity?: { uid?: string; [key: string]: any } };
   },
   res: {
     status: (code: number) => any;
@@ -523,6 +526,78 @@ export async function handleDepartureEvaluationRequest(
     }
 
     const cleanSg26 = rawSg26.trim().toUpperCase();
+
+    // Fail-closed Bearer authentication guard
+    const authHeader =
+      (req.headers?.authorization as string) ||
+      (req.headers?.Authorization as string) ||
+      '';
+    const bearerToken = authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+
+    let evaluatorUid: string | undefined = req.auth?.identity?.uid;
+
+    if (!evaluatorUid) {
+      if (!authHeader || !bearerToken) {
+        res.status(401).json({
+          success: false,
+          error: 'Authentication required. Missing or malformed Bearer authorization token.',
+          code: 'UNAUTHENTICATED',
+        });
+        return;
+      }
+
+      if (deps?.verifyToken) {
+        try {
+          const user = await deps.verifyToken(bearerToken);
+          if (!user) {
+            res.status(401).json({
+              success: false,
+              error: 'Invalid or expired Bearer authentication token',
+              code: 'UNAUTHENTICATED',
+            });
+            return;
+          }
+          evaluatorUid = user.uid || user.sub || 'authenticated_user';
+        } catch (_err) {
+          res.status(401).json({
+            success: false,
+            error: 'Invalid or expired Bearer authentication token',
+            code: 'UNAUTHENTICATED',
+          });
+          return;
+        }
+      } else if (deps?.adminApp) {
+        try {
+          const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
+          if (!decoded) {
+            res.status(401).json({
+              success: false,
+              error: 'Invalid or expired Bearer authentication token',
+              code: 'UNAUTHENTICATED',
+            });
+            return;
+          }
+          evaluatorUid = decoded.uid || 'authenticated_user';
+        } catch (_err) {
+          res.status(401).json({
+            success: false,
+            error: 'Invalid or expired Bearer authentication token',
+            code: 'UNAUTHENTICATED',
+          });
+          return;
+        }
+      } else {
+        // Token was supplied, but auth dependencies are unconfigured/unavailable
+        res.status(500).json({
+          success: false,
+          error: 'Auth provider unavailable. Verification dependencies not configured.',
+          code: 'AUTH_PROVIDER_UNAVAILABLE',
+        });
+        return;
+      }
+    }
     const body = req.body || {};
 
     const rawProposal = body.proposal || body;
@@ -567,6 +642,10 @@ export async function handleDepartureEvaluationRequest(
       proposal,
       spatialContext
     );
+
+    if (evaluatorUid) {
+      console.log(`[PERMITWISE] Departure evaluation computed for ${cleanSg26} by evaluator ${evaluatorUid}`);
+    }
 
     res.json({
       success: true,

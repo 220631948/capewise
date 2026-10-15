@@ -1,9 +1,13 @@
 <!--
 FILE: docs/planning/15-NEXT-WORK-QUEUE.md
 PURPOSE: The active operational execution queue categorizing immediate engineering priorities into NOW READY, NEXT, RESEARCH FIRST, BLOCKED, LATER, and DEFERRED, plus program alignment against the PROPOSED 13-week overlay in Document 10.
-LAST-VERIFIED: 2026-10-14 (PBI-027 completed and verified)
+LAST-VERIFIED: 2026-10-15 (PBI-036 and PBI-037 completed and verified)
 AUTHORITY: High (Active Work Dispatch)
 CHANGE NOTES:
+  - 2026-10-15 (PBI-036-037-COMPLETION): PBI-036 and PBI-037 completed and verified under PLAN-2026-10-14-PBI-036-PERMITWISE-AUTH-AND-TEST-REGISTRATION. Route auth parity (requireAuth() on departure-eval, fail-closed GET feasibility) and test suite executability (wired into package.json test:quality and CI, 4 readFileSync converted to behavior) verified with all 27 tests passing; unblocks PBI-028.
+  - 2026-10-15 (PLAN-PBI-036-037): promoted PBI-036 and PBI-037 to §1.A NOW READY backed by approved TDD plan `docs/plans/2026-10-14-pbi-036-permitwise-route-authorization-and-test-registration.md` following Socratic interview and explicit owner approval; PBI-028 promoted to §1.B NEXT #1 (blocked on completion of PBI-036/037).
+  - 2026-10-14 (PERMITWISE-DOC-AUDIT): corrected the §1.E `PBI-026`/`PBI-027` ledger cells, which still asserted "13/13" and "8/8 unit & contract tests **passed** … **verified**" after the `AUDIT-2026-10` note above claimed those counts had already been reclassified — the two cells are now recorded as **suite authored, executed by no wired command**, citing `SRC-043`/`PW-09`/`RISK-012`, and `PBI-027`'s cell names the unauthenticated route. This pass edited no code and ran no suite.
+  - 2026-10-14 (AUDIT-2026-10): registered audit-derived remediation in §1.B under the `05`-owned primary IDs `PBI-036`/`PBI-037` (scope originated by this audit's R-SEC-09/10 + B6 verdicts; re-issued into the backlog by the sibling pass via `SPEC-UPDATE-017`/`018`), ahead of `PBI-028`, whose prerequisite now names them; §1.E ledger counts reclassified as authored-not-wired evidence after SRC-043 (no wired command executed pbi026/pbi027 at `5eab8fc`). Backlog ID mapping follows `05-PRODUCT-BACKLOG.md` `CONFLICT-017` resolution; no status was upgraded.
   - 2026-10-14 (PBI-027-COMPLETION): PBI-027 (Section 42 Departure Delta Calculator & Hard Blocker Rules Engine, FEAT-PERM-002) completed and verified; 8/8 unit and contract tests passing; promoted to §1.E RECENTLY COMPLETED, unblocking downstream PBI-028 (Opportunity Scoring Engine).
   - 2026-10-14 (PBI-026-COMPLETION): PBI-026 (Land Use Permitting Rights Matrix) completed and verified under TDD plan PLAN-2026-10-14-PBI-026-PERMIT-RIGHTS-MATRIX; 13/13 unit and contract tests passing; promoted to §1.E RECENTLY COMPLETED, unblocking downstream PBI-027 and PBI-028.
   - 2026-10-14 (PERMITWISE-TRIAGE): triaged PermitWise Wave 3–4 backlog items into §1.B NEXT (`PBI-026`..`028` awaiting execution plans in `docs/plans/`), §1.C RESEARCH FIRST (`RES-021`..`024` statutory, data, and liability spikes), and §4 LATER (`PBI-029`..`035`, `ENAB-019`..`022` sequenced behind prerequisite foundations and research spikes per Document 05, 06, and 10).
@@ -42,9 +46,9 @@ CHANGE NOTES:
 
 | Queue Pos | Work Item ID | Title | Domain | Priority | Complexity | Owner Plan |
 |---|---|---|---|---|---|---|
-| — | None currently verified by this planning cycle | Reassess through the intake protocol | — | — | — | No automatic substitution of a blocked item. |
+| — | *(None)* | *Queue clear — all ready items completed. Awaiting plan authoring & approval for §1.B items.* | — | — | — | — |
 
-**PBI-014 planning exception:** QDR-019 selected the former #1 for documentation remediation despite its missing plan. QDR-025 authorized the 16-document package. The [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) is now authored; it has open Task 0 gates and cannot satisfy this zero-blockers heading. Implementation remains in §1.D below. No new task is automatically selected.
+**PBI-014 planning exception:** QDR-019 selected the former #1 for documentation remediation despite its missing plan. QDR-025 authorized the 16-document package. The [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) is now authored; it has open Task 0 gates and cannot satisfy this zero-blockers heading. Implementation remains in §1.D below.
 
 ---
 
@@ -53,7 +57,7 @@ CHANGE NOTES:
 
 | Queue Pos | Work Item ID | Title | Domain | Priority | Prerequisite Blocker |
 |---|---|---|---|---|---|
-| **#1** | `PBI-028` | **Development Potential & Opportunity Scoring Engine** | Town Planning (`FEAT-PERM-003`) | `P1` (45/60) | Authoring TDD plan in `docs/plans/`; unblocked by `PBI-026`, `PBI-027`, `ADR-0025` |
+| **#1** | `PBI-028` | **Development Potential & Opportunity Scoring Engine** | Town Planning (`FEAT-PERM-003`) | `P1` (45/60) | **Prerequisite PBI-036/037 completed (2026-10-15)**. Awaiting dedicated implementation plan in `docs/plans/`. |
 | **#2** | `PBI-015` | **Sectional Title Schemes Ingestion** | Property Data | `P2` (36/60) | Data vendor evaluation (`RES-004`) |
 
 ---
@@ -105,8 +109,10 @@ The verification counts below are retained dated ledger claims, not tests rerun 
 | `PBI-017` | **White-Label Corporate Branding for PDF Dossiers** | `FEAT-COMM-003` | `683f431` | `3/3` contract tests passed (`scripts/pbi017.whitelabel_pdf.test.ts`) |
 | `PBI-018` | **Enterprise Immutable Audit Logging Stream (`ENAB-014` / `OBS-001`)** | `FEAT-ENT-001` | `CURRENT` | `6/6` service/route tests (`scripts/pbi018.audit_logging.test.ts`) & `3/3` static rule tests (`scripts/firestore_rules.static.test.ts`) |
 | `PBI-019` | **Multi-Seat Tenant Invitations & Atomic Redemption (`SEC-002`)** | `FEAT-ADM-002` | `CURRENT` | `7/7` contract/unit/UI tests passed (`scripts/pbi019.tenant_invites.test.ts`) |
-| `PBI-026` | **Land Use Permitting Rights Matrix (DMS 2015 Rules)** | `FEAT-PERM-001` | `feat/permitwise-pbi026` | `13/13` unit & contract tests passed (`scripts/pbi026.permit_rights_matrix.test.ts`), DMS 2015 rules matrix, tiered Express API route, and drawer sub-navigation verified |
-| `PBI-027` | **Section 42 Departure Delta Calculator & Hard Blocker Rules Engine** | `FEAT-PERM-002` | `feat/permitwise-pbi027` | `8/8` unit & contract tests passed (`scripts/pbi027.departure_delta.test.ts`), DMS 2015 delta variance math across 6 envelope dimensions, deterministic hard blocker capping <=25, Express API route, and interactive drawer simulator verified |
+| `PBI-026` | **Land Use Permitting Rights Matrix (DMS 2015 Rules)** | `FEAT-PERM-001` | `CURRENT` | `14/14` contract tests passed (`scripts/pbi026.permit_rights_matrix.test.ts`). Executability, test:quality & CI wiring, and conversion to behavior completed via `PBI-037`. Delivered: DMS 2015 rules matrix (12 zones, setbacks for SR1), tiered fail-closed Express route, drawer sub-navigation. |
+| `PBI-027` | **Section 42 Departure Delta Calculator & Hard Blocker Rules Engine** | `FEAT-PERM-002` | `CURRENT` | `12/12` contract tests passed (`scripts/pbi027.departure_delta.test.ts`). Executability, test:quality & CI wiring, and route auth parity completed via `PBI-036`/`PBI-037`. Delivered: delta math across 6 envelope dimensions, deterministic `<=25` blocker cap, `requireAuth()`-protected Express route, interactive drawer simulator. |
+| `PBI-036` | **PermitWise Route Authorization Parity & Fail-Closed Token Guard** | `FEAT-PERM-001` / `002` | `CURRENT` | `12/12` tests passing in `scripts/pbi027.departure_delta.test.ts`; `requireAuth()` mounted on `departure-eval`; mock token bypass removed |
+| `PBI-037` | **PermitWise Test Executability & Behaviour-Assertion Conversion** | Quality / CI | `CURRENT` | `14/14` tests in `pbi026`, `12/12` in `pbi027`, `40` regression assertions in `capewise-quality`; wired to `test:quality` & CI; zero `readFileSync` text checks |
 
 ---
 
