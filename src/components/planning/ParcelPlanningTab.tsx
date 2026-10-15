@@ -56,6 +56,8 @@
  *     (Rights Matrix DMS 2015, Departure Deltas, Feasibility Dossier) and mounted PermitRightsMatrixView.
  *   - 2026-10-14 (PBI-027 / FEAT-PERM-002): Mounted interactive DepartureDeltaSimulator
  *     under departure_deltas sub-view replacing legacy mock pre-screening form.
+ *   - 2026-10-15 (PBI-028 / FEAT-PERM-003): Mounted OpportunityScoreCard
+ *     under opportunity_matrix sub-view for statutory envelope and ADR-0025 MCDA scoring.
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -71,6 +73,7 @@ import { Button } from '@/components/ui/Button';
 import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
 import { DepartureDeltaSimulator } from './permitwise/DepartureDeltaSimulator';
+import { OpportunityScoreCard } from './permitwise/OpportunityScoreCard';
 import {
   Clock,
   Waves,
@@ -87,8 +90,8 @@ export interface ParcelPlanningTabProps {
 export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature }) => {
   const navigate = useNavigate();
 
-  // Segmented Sub-View State (PBI-026 / FEAT-PERM-001)
-  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'feasibility_dossier'>('rights_matrix');
+  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028)
+  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'feasibility_dossier'>('rights_matrix');
 
   // Potential Profile State
   const [potentialProfile, setPotentialProfile] = useState<ParcelPotentialProfile | null>(null);
@@ -148,7 +151,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
       {/* Statutory Development Rights & HPOZ Clearance Card */}
       <DevelopmentRightsCard feature={feature} />
 
-      {/* Segmented Sub-Navigation Control (DEC-PERM026-03) */}
+      {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}
       <div
         role="tablist"
         aria-label="Planning intelligence sub-views"
@@ -159,39 +162,52 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
           role="tab"
           aria-selected={activeSubView === 'rights_matrix'}
           onClick={() => setActiveSubView('rights_matrix')}
-          className={`flex-1 py-2 px-2 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
+          className={`flex-1 py-2 px-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
             activeSubView === 'rights_matrix'
               ? 'bg-primary-500 text-white shadow-sm'
               : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
           }`}
         >
-          Rights Matrix (DMS 2015)
+          Rights Matrix
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={activeSubView === 'departure_deltas'}
           onClick={() => setActiveSubView('departure_deltas')}
-          className={`flex-1 py-2 px-2 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
+          className={`flex-1 py-2 px-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
             activeSubView === 'departure_deltas'
               ? 'bg-primary-500 text-white shadow-sm'
               : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
           }`}
         >
-          Departure Deltas
+          Departures
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSubView === 'opportunity_matrix'}
+          onClick={() => setActiveSubView('opportunity_matrix')}
+          className={`flex-1 py-2 px-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
+            activeSubView === 'opportunity_matrix'
+              ? 'bg-primary-500 text-white shadow-sm'
+              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
+          }`}
+        >
+          Opportunity
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={activeSubView === 'feasibility_dossier'}
           onClick={() => setActiveSubView('feasibility_dossier')}
-          className={`flex-1 py-2 px-2 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
+          className={`flex-1 py-2 px-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
             activeSubView === 'feasibility_dossier'
               ? 'bg-primary-500 text-white shadow-sm'
               : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
           }`}
         >
-          Feasibility Dossier
+          Dossier
         </button>
       </div>
 
@@ -203,6 +219,11 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
       {/* Sub-View 2: Departure Deltas (Section 42 Simulator) */}
       {activeSubView === 'departure_deltas' && (
         <DepartureDeltaSimulator parcel={feature} />
+      )}
+
+      {/* Sub-View 3: Opportunity Matrix (PBI-028 / FEAT-PERM-003) */}
+      {activeSubView === 'opportunity_matrix' && (
+        <OpportunityScoreCard parcel={feature} />
       )}
 
       {/* Sub-View 3: Feasibility Dossier */}

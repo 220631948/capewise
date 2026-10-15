@@ -1,0 +1,438 @@
+/**
+ * ============================================================
+ * FILE: scripts/pbi028.opportunity_scoring.test.ts
+ * PURPOSE:
+ *   Comprehensive test suite for PBI-028 / FEAT-PERM-003 (Development
+ *   Potential & Opportunity Scoring Engine under DMS 2015, PT1/PT2 parking
+ *   relief, and ADR-0025 explainable MCDA scoring).
+ *
+ * RESPONSIBILITIES:
+ *   - Verify statutory envelope calculations across base zoning schemes
+ *   - Verify DMS 2015 Chapter 15 PT1/PT2 parking relief math and bay minimums
+ *   - Verify unutilized zoning headroom math (greenfield, partial, overbuilt)
+ *   - Verify discrete topography/slope decay curves (<5% to >25%)
+ *   - Verify infrastructure capacity tiering and CRITICAL_MORATORIUM handling
+ *   - Verify surrounding land use synergy tiering
+ *   - Verify ADR-0025 composite MCDA weighted scoring (30/25/20/15/10)
+ *   - Verify Tier 1 statutory hard blocker pre-flight gate (capping score <= 25)
+ *   - Verify Express endpoint handler authentication, syntax guards, and error codes
+ *
+ * ARCHITECTURE ROLE:
+ *   Regression test suite registered in package.json (test:quality) and CI.
+ *
+ * KEY ELEMENTS:
+ *   - Statutory envelope assertions
+ *   - Parking relief tests
+ *   - MCDA weight verification
+ *   - Hard blocker capping tests
+ *   - Route handler authentication tests
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict
+ *   - src/services/permitwise/OpportunityScoringService.ts
+ *   - src/services/permitwise/DepartureDeltaService.ts (isValidSg26)
+ *
+ * AI AGENT NOTES:
+ *   - No live external services or databases are contacted.
+ * ============================================================
+ */
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  OpportunityScoringService,
+  handleOpportunityEvaluationRequest,
+  type OpportunityEvaluationInput,
+  type OpportunityEvaluationResult,
+  type ParkingZone,
+  type InfrastructureTier,
+  type SynergyTier,
+} from '../src/services/permitwise/OpportunityScoringService';
+import { isValidSg26 } from '../src/services/permitwise/DepartureDeltaService';
+
+const VALID_SG26 = 'C0160001000004920000100000';
+const INVALID_SG26 = 'BAD_SG26_CODE';
+
+function responseCapture() {
+  return {
+    statusCode: 200,
+    body: undefined as any,
+    status(code: number) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body: any) {
+      this.body = body;
+      return this;
+    },
+  };
+}
+
+// ------------------------------------------------------------
+// 1. STATUTORY ENVELOPE CALCULATION TESTS
+// ------------------------------------------------------------
+test('OpportunityScoringService - calculates statutory building envelopes correctly', () => {
+  // Test SR1 (Single Residential 1): site area 500 sqm
+  // Max coverage 50%, FAR 1.0, Max height 10.0m, Storeys 3
+  const sr1Envelope = OpportunityScoringService.calculateEnvelope(500, 'SR1');
+  assert.equal(sr1Envelope.maxCoveragePct, 50);
+  assert.equal(sr1Envelope.maxCoverageAreaSqm, 250);
+  assert.equal(sr1Envelope.floorFactor, 1.0);
+  assert.equal(sr1Envelope.maxPermissibleGfaSqm, 500);
+  assert.equal(sr1Envelope.maxHeightM, 10.0);
+  assert.equal(sr1Envelope.maxStoreys, 3);
+
+  // Test GB1 (General Business 1): site area 1000 sqm
+  // Max coverage 100%, FAR 1.5, Max height 15.0m, Storeys 4
+  const gb1Envelope = OpportunityScoringService.calculateEnvelope(1000, 'GB1');
+  assert.equal(gb1Envelope.maxCoveragePct, 100);
+  assert.equal(gb1Envelope.maxCoverageAreaSqm, 1000);
+  assert.equal(gb1Envelope.floorFactor, 1.5);
+  assert.equal(gb1Envelope.maxPermissibleGfaSqm, 1500);
+  assert.equal(gb1Envelope.maxHeightM, 15.0);
+  assert.equal(gb1Envelope.maxStoreys, 4);
+
+  // Test GI1 (General Industrial 1): site area 2000 sqm
+  // Max coverage 75%, FAR 1.5, Max height 18.0m, Storeys 5
+  const gi1Envelope = OpportunityScoringService.calculateEnvelope(2000, 'GI1');
+  assert.equal(gi1Envelope.maxCoveragePct, 75);
+  assert.equal(gi1Envelope.maxCoverageAreaSqm, 1500);
+  assert.equal(gi1Envelope.floorFactor, 1.5);
+  assert.equal(gi1Envelope.maxPermissibleGfaSqm, 3000);
+  assert.equal(gi1Envelope.maxHeightM, 18.0);
+  assert.equal(gi1Envelope.maxStoreys, 5);
+
+  // Unknown zones must not inherit SR1 values.
+  assert.throws(
+    () => OpportunityScoringService.calculateEnvelope(400, 'UNKNOWN_ZONE'),
+    /No complete DMS zoning envelope/
+  );
+  assert.throws(
+    () => OpportunityScoringService.calculateEnvelope(0, 'SR1'),
+    /finite positive number/
+  );
+});
+
+// ------------------------------------------------------------
+// 2. PARKING RELIEF UNDER DMS 2015 CHAPTER 15
+// ------------------------------------------------------------
+test('OpportunityScoringService - calculates DMS 2015 Chapter 15 parking relief', () => {
+  const gfaSqm = 1000;
+  // Bay counts are intentionally unavailable without a use-specific, verified Table 13 row.
+
+  // PT2 Zone: 0 minimum off-street bays required, score = 100
+  const pt2 = OpportunityScoringService.calculateParkingRelief(gfaSqm, 'PT2');
+  assert.equal(pt2.parkingZone, 'PT2');
+  assert.equal(pt2.standardBayRequirement, null);
+  assert.equal(pt2.reliefFactor, null);
+  assert.equal(pt2.effectiveBayRequirement, null);
+  assert.equal(pt2.subScore, 100);
+  assert.match(pt2.citation, /MPBL item 137.*DMS Table 13/);
+
+  // PT1 rubric score = 75; no use-specific bay reduction is asserted.
+  const pt1 = OpportunityScoringService.calculateParkingRelief(gfaSqm, 'PT1');
+  assert.equal(pt1.parkingZone, 'PT1');
+  assert.equal(pt1.standardBayRequirement, null);
+  assert.equal(pt1.reliefFactor, null);
+  assert.equal(pt1.effectiveBayRequirement, null);
+  assert.equal(pt1.subScore, 75);
+
+  // STANDARD Zone near transit (<= 500m): 100% bays required, score = 50
+  const stdNear = OpportunityScoringService.calculateParkingRelief(gfaSqm, 'STANDARD', 350);
+  assert.equal(stdNear.parkingZone, 'STANDARD');
+  assert.equal(stdNear.standardBayRequirement, null);
+  assert.equal(stdNear.reliefFactor, null);
+  assert.equal(stdNear.effectiveBayRequirement, null);
+  assert.equal(stdNear.subScore, 50);
+
+  // STANDARD Zone remote (> 500m): 100% bays required, score = 25
+  const stdRemote = OpportunityScoringService.calculateParkingRelief(gfaSqm, 'STANDARD', 850);
+  assert.equal(stdRemote.parkingZone, 'STANDARD');
+  assert.equal(stdRemote.standardBayRequirement, null);
+  assert.equal(stdRemote.reliefFactor, null);
+  assert.equal(stdRemote.effectiveBayRequirement, null);
+  assert.equal(stdRemote.subScore, 25);
+});
+
+// ------------------------------------------------------------
+// 3. ZONING HEADROOM & BULK ALLOWANCE (30% WEIGHT)
+// ------------------------------------------------------------
+test('OpportunityScoringService - computes zoning headroom with edge cases', () => {
+  const maxGfa = 500;
+
+  // Greenfield / omitted existing GFA -> 100% headroom, subScore = 100
+  const greenfield = OpportunityScoringService.calculateZoningHeadroom(maxGfa, undefined);
+  assert.equal(greenfield.existingBuiltGfaSqm, 0);
+  assert.equal(greenfield.zoningHeadroomSqm, 500);
+  assert.equal(greenfield.headroomRatio, 1.0);
+  assert.equal(greenfield.subScore, 100);
+
+  // Partial built area: 200 sqm built out of 500 sqm max -> 300 sqm headroom (60%), subScore = 60
+  const partial = OpportunityScoringService.calculateZoningHeadroom(maxGfa, 200);
+  assert.equal(partial.existingBuiltGfaSqm, 200);
+  assert.equal(partial.zoningHeadroomSqm, 300);
+  assert.equal(partial.headroomRatio, 0.6);
+  assert.equal(partial.subScore, 60);
+
+  // Overbuilt non-conforming property: 600 sqm built out of 500 sqm max -> 0 sqm headroom, subScore = 0
+  const overbuilt = OpportunityScoringService.calculateZoningHeadroom(maxGfa, 600);
+  assert.equal(overbuilt.existingBuiltGfaSqm, 600);
+  assert.equal(overbuilt.zoningHeadroomSqm, 0);
+  assert.equal(overbuilt.headroomRatio, 0);
+  assert.equal(overbuilt.subScore, 0);
+});
+
+// ------------------------------------------------------------
+// 4. TOPOGRAPHY & SLOPE BUILDABILITY (15% WEIGHT)
+// ------------------------------------------------------------
+test('OpportunityScoringService - computes discrete slope buildability curve', () => {
+  assert.equal(OpportunityScoringService.calculateSlopeScore(2.5), 100); // <5%
+  assert.equal(OpportunityScoringService.calculateSlopeScore(7.0), 85);  // 5-10%
+  assert.equal(OpportunityScoringService.calculateSlopeScore(12.5), 60); // 10-15%
+  assert.equal(OpportunityScoringService.calculateSlopeScore(18.0), 30); // 15-25%
+  assert.equal(OpportunityScoringService.calculateSlopeScore(32.0), 10); // >25%
+  assert.equal(OpportunityScoringService.calculateSlopeScore(undefined), 100); // missing defaults to flat
+});
+
+// ------------------------------------------------------------
+// 5. INFRASTRUCTURE & SERVICING CAPACITY (25% WEIGHT)
+// ------------------------------------------------------------
+test('OpportunityScoringService - computes infrastructure servicing tiers', () => {
+  assert.equal(OpportunityScoringService.calculateInfrastructureScore('OPTIMAL'), 100);
+  assert.equal(OpportunityScoringService.calculateInfrastructureScore('ADEQUATE'), 75);
+  assert.equal(OpportunityScoringService.calculateInfrastructureScore('CONSTRAINED'), 40);
+  assert.equal(OpportunityScoringService.calculateInfrastructureScore('CRITICAL_MORATORIUM'), 0);
+  assert.equal(OpportunityScoringService.calculateInfrastructureScore(undefined), 75);
+});
+
+// ------------------------------------------------------------
+// 6. SURROUNDING LAND USE SYNERGIES (10% WEIGHT)
+// ------------------------------------------------------------
+test('OpportunityScoringService - computes surrounding land use synergy tiers', () => {
+  assert.equal(OpportunityScoringService.calculateSynergyScore('HIGH'), 100);
+  assert.equal(OpportunityScoringService.calculateSynergyScore('MODERATE'), 70);
+  assert.equal(OpportunityScoringService.calculateSynergyScore('LOW'), 40);
+  assert.equal(OpportunityScoringService.calculateSynergyScore(undefined), 70);
+});
+
+// ------------------------------------------------------------
+// 7. COMPOSITE MCDA WEIGHTING & VERDICT TIERS (ADR-0025)
+// ------------------------------------------------------------
+test('OpportunityScoringService - computes exact ADR-0025 composite score and verdicts', () => {
+  // Prime greenfield development parcel:
+  // Headroom: 100 (30% -> 30.0)
+  // Infrastructure: OPTIMAL = 100 (25% -> 25.0)
+  // Transit: PT2 = 100 (20% -> 20.0)
+  // Slope: 3% (<5%) = 100 (15% -> 15.0)
+  // Synergy: HIGH = 100 (10% -> 10.0)
+  // Sum = 100 -> HIGH_OPPORTUNITY
+  const primeInput: OpportunityEvaluationInput = {
+    sg26: VALID_SG26,
+    siteAreaSqm: 1000,
+    baseZoningCode: 'GB1',
+    existingBuiltGfaSqm: 0,
+    parkingZone: 'PT2',
+    infrastructureTier: 'OPTIMAL',
+    slopePct: 2.0,
+    synergyTier: 'HIGH',
+  };
+  const primeResult = OpportunityScoringService.evaluateOpportunity(primeInput);
+  assert.equal(primeResult.subScores.zoningHeadroom, 100);
+  assert.equal(primeResult.subScores.infrastructureCapacity, 100);
+  assert.equal(primeResult.subScores.transitAccessibility, 100);
+  assert.equal(primeResult.subScores.slopeBuildability, 100);
+  assert.equal(primeResult.subScores.neighborhoodSynergy, 100);
+  assert.equal(primeResult.rawCompositeScore, 100);
+  assert.equal(primeResult.opportunityScore, 100);
+  assert.equal(primeResult.hasPotentialBlocker, false);
+  assert.equal(primeResult.verdict, 'HIGH_OPPORTUNITY');
+
+  // Moderate development parcel:
+  // Headroom: 50% (30% -> 15.0)
+  // Infrastructure: ADEQUATE = 75 (25% -> 18.75)
+  // Transit: STANDARD near = 50 (20% -> 10.0)
+  // Slope: 8% = 85 (15% -> 12.75)
+  // Synergy: MODERATE = 70 (10% -> 7.0)
+  // Sum = 15.0 + 18.75 + 10.0 + 12.75 + 7.0 = 63.5 -> MODERATE_OPPORTUNITY
+  const modInput: OpportunityEvaluationInput = {
+    sg26: VALID_SG26,
+    siteAreaSqm: 1000,
+    baseZoningCode: 'SR1',
+    existingBuiltGfaSqm: 500, // 500 out of 1000 max GFA = 50% headroom
+    parkingZone: 'STANDARD',
+    transitDistanceM: 300, // <=500m
+    infrastructureTier: 'ADEQUATE',
+    slopePct: 8.0,
+    synergyTier: 'MODERATE',
+  };
+  const modResult = OpportunityScoringService.evaluateOpportunity(modInput);
+  assert.equal(modResult.rawCompositeScore, 63.5);
+  assert.equal(modResult.opportunityScore, 64); // Rounded integer
+  assert.equal(modResult.verdict, 'MODERATE_OPPORTUNITY');
+});
+
+// ------------------------------------------------------------
+// 8. TIER 1 STATUTORY HARD BLOCKER CAPPING (ADR-0025)
+// ------------------------------------------------------------
+test('OpportunityScoringService - reported potential blockers cap a scenario and require review', () => {
+  // Otherwise high-scoring parcel located in Grade 1 Heritage Protection Overlay
+  const heritageBlockInput: OpportunityEvaluationInput = {
+    sg26: VALID_SG26,
+    siteAreaSqm: 1000,
+    baseZoningCode: 'GB1',
+    parkingZone: 'PT2',
+    infrastructureTier: 'OPTIMAL',
+    spatialContext: {
+      isHeritageProtected: true, // Fatal Blocker
+    },
+  };
+  const heritageResult = OpportunityScoringService.evaluateOpportunity(heritageBlockInput);
+  assert.equal(heritageResult.hasPotentialBlocker, true);
+  assert.equal(heritageResult.verdict, 'POTENTIAL_BLOCKER_REQUIRES_REVIEW');
+  assert.equal(heritageResult.opportunityScore, 25);
+  // Verify transparent raw sub-scores are preserved
+  assert.equal(heritageResult.subScores.transitAccessibility, 100);
+  assert.equal(heritageResult.subScores.infrastructureCapacity, 100);
+  assert.ok(heritageResult.reportedPotentialBlockers.some((b) => b.includes('HERITAGE')));
+  assert.ok(heritageResult.statutoryCitations.some((c) => c.includes('Potential heritage')));
+
+  // Critical wastewater moratorium acts as fatal blocker
+  const sewerMoratoriumInput: OpportunityEvaluationInput = {
+    sg26: VALID_SG26,
+    siteAreaSqm: 1000,
+    baseZoningCode: 'GB1',
+    infrastructureTier: 'CRITICAL_MORATORIUM', // Fatal Blocker
+  };
+  const moratoriumResult = OpportunityScoringService.evaluateOpportunity(sewerMoratoriumInput);
+  assert.equal(moratoriumResult.hasPotentialBlocker, true);
+  assert.equal(moratoriumResult.verdict, 'POTENTIAL_BLOCKER_REQUIRES_REVIEW');
+  assert.equal(moratoriumResult.opportunityScore, 25);
+  assert.ok(moratoriumResult.reportedPotentialBlockers.some((b) => b.includes('INFRASTRUCTURE_REQUIRES_REVIEW')));
+});
+
+// ------------------------------------------------------------
+// 9. EXPRESS ROUTE HANDLER & AUTHENTICATION PARITY
+// ------------------------------------------------------------
+test('handleOpportunityEvaluationRequest - rejects malformed SG26 code with 400', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: INVALID_SG26 },
+      headers: { authorization: 'Bearer test-token' },
+      body: {},
+    },
+    res,
+    { verifyToken: async () => ({ uid: 'valid-user' }) }
+  );
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.success, false);
+  assert.equal(res.body.code, 'INVALID_SG26');
+});
+
+test('handleOpportunityEvaluationRequest - rejects unauthenticated requests with 401', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: VALID_SG26 },
+      headers: {},
+      body: {},
+    },
+    res,
+    { verifyToken: async () => ({ uid: 'valid-user' }) }
+  );
+
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.body.success, false);
+  assert.equal(res.body.code, 'UNAUTHENTICATED');
+});
+
+test('handleOpportunityEvaluationRequest - rejects invalid Bearer token with 401', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: VALID_SG26 },
+      headers: { authorization: 'Bearer invalid-token' },
+      body: {},
+    },
+    res,
+    {
+      verifyToken: async () => {
+        throw new Error('Token verification failed');
+      },
+    }
+  );
+
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.body.success, false);
+  assert.equal(res.body.code, 'UNAUTHENTICATED');
+});
+
+test('handleOpportunityEvaluationRequest - fails closed when auth provider unconfigured with 500', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: VALID_SG26 },
+      headers: { authorization: 'Bearer some-token' },
+      body: {},
+    },
+    res,
+    undefined // Omitted deps
+  );
+
+  assert.equal(res.statusCode, 500);
+  assert.equal(res.body.success, false);
+  assert.equal(res.body.code, 'AUTH_PROVIDER_UNAVAILABLE');
+});
+
+test('handleOpportunityEvaluationRequest - evaluates valid request for authenticated user', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: VALID_SG26 },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {
+        siteAreaSqm: 800,
+        baseZoningCode: 'GB1',
+        parkingZone: 'PT1',
+        existingBuiltGfaSqm: 200,
+      },
+    },
+    res,
+    { verifyToken: async () => ({ uid: 'user_12345' }) }
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.success, true);
+  assert.ok(res.body.data);
+  assert.equal(res.body.data.sg26, VALID_SG26);
+  assert.equal(res.body.data.baseZoningCode, 'GB1');
+  assert.equal(res.body.data.siteAreaSqm, 800);
+  assert.equal(res.body.data.envelope.maxPermissibleGfaSqm, 1200); // 800 * 1.5
+  assert.equal(res.body.data.headroom.zoningHeadroomSqm, 1000);   // 1200 - 200
+  assert.ok(res.body.data.opportunityScore > 0);
+  assert.ok(res.body.data.statutoryCitations.length > 0);
+  assert.equal(res.body.data.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+  assert.ok(res.body.data.limitations.length > 0);
+});
+
+test('handleOpportunityEvaluationRequest - rejects missing parcel inputs instead of inventing SR1 defaults', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: VALID_SG26 },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {},
+    },
+    res,
+    { verifyToken: async () => ({ uid: 'user_12345' }) }
+  );
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.code, 'INVALID_SCENARIO_INPUT');
+});
+
+test('OpportunityScoreCard - exports valid React component for planning drawer integration', async () => {
+  const { OpportunityScoreCard } = await import('../src/components/planning/permitwise/OpportunityScoreCard');
+  assert.strictEqual(typeof OpportunityScoreCard, 'function', 'OpportunityScoreCard must export a valid component function');
+});

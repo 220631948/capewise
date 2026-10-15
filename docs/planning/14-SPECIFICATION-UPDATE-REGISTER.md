@@ -1,9 +1,11 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-LAST-VERIFIED: 2026-10-15 (`SPEC-UPDATE-022` added)
+LAST-VERIFIED: 2026-10-15 (`SPEC-UPDATE-023` current qualification added)
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
+  - 2026-10-15 (SPEC-UPDATE-025): PBI-028 scenario API and test registration completed locally with explicit unverified-input limits; feature retained PARTIAL and downstream statutory use blocked pending authoritative data, parking/source review, decision reconciliation, and licensed provenance.
+  - 2026-10-15 (SPEC-UPDATE-023): explicit owner approval of the existing documentation amendment table; synchronized 05/09/11/13/14/15 and the PBI-036/037 plan, preserving historical SPEC-UPDATE-021/022 decisions. PBI-036 handover locally verified after an external landing import correction; no downstream dispatch.
   - 2026-10-15 (PBI-036-037-COMPLETION): added `SPEC-UPDATE-022` (`ACCEPTED`) recording verified implementation completion of PBI-036 (fail-closed auth parity on departure-eval and feasibility GET) and PBI-037 (wiring of pbi026/027 test suites into test:quality and CI, and conversion of 4 readFileSync text assertions to behavioral contract tests).
   - 2026-10-15 (PLAN-PBI-036-037): added `SPEC-UPDATE-021` (`ACCEPTED`) recording the reconciliation and approval of `PLAN-2026-10-14-PBI-036-PERMITWISE-AUTH-AND-TEST-REGISTRATION` via Socratic interview and the promotion of `PBI-036` and `PBI-037` to `§1.A NOW READY` in `15-NEXT-WORK-QUEUE.md`.
   - 2026-10-14 (PERMITWISE-DOC-AUDIT): added `SPEC-UPDATE-017` (PermitWise backlog ID drift corrected against the delivered commits; `PBI-038` re-minted), `SPEC-UPDATE-018` (eight static-inspection findings plus the remediation IDs they imply, cross-referenced to the concurrent `AUDIT-2026-10` `R-SEC-*`/`R-DOC-05` rows rather than duplicated), and `SPEC-UPDATE-019` (`PENDING OWNER APPROVAL` — protected-governance proposals in `docs/audits/PROTECTED_FILE_PROPOSED_CORRECTIONS.md`). **No protected surface was edited by this pass.** All `017`..`019` evidence is E1 static inspection at `5eab8fc`; nothing in these rows was executed at runtime.
@@ -53,6 +55,9 @@ CHANGE NOTES:
 | `SPEC-UPDATE-019` | `AGENTS.md` §5, `docs/features/permitwise/FEAT-PERM-001`..`004`, `docs/planning/00` §5 | Protected-governance and specification accuracy | **Record propose-only corrections to surfaces this pass may not edit** | `AGENTS.md` §5 states hardcoded valuation rate factors occur in "planning services"; a repository search finds none in `src/services/planning` or `src/services/permitwise` (they live in 7 UI components and `postgres-planning-schema.sql:294-299`). Also registers that the four `FEAT-PERM` specs self-label `LEVEL A (Implementation-Ready)` (`FEAT-PERM-001:13`, `002:13`, `003:13`) while carrying 8–11 `##` sections each, against 38 in the `FEAT-PLAN-001` Level A reference, and that `00-PLANNING-INDEX.md` §5 registers no `AUD-nnn` family although `15` §1.B now dispatches `AUD-SEC-010`/`AUD-ENAB-024`. **Proposed only — no target file was modified.** | `PENDING OWNER APPROVAL` (protected governance, §17) | High |
 | `SPEC-UPDATE-020` | `AGENTS.md` §1/§3/§15, `docs/engineering/domains/spatial-and-projections.md`, `docs/engineering/domains/tenancy-and-authorization.md`, `docs/API_CONTRACTS.md`, `docs/DOCUMENTATION_MAP.md`, `docs/audits/*` (risks, IVM, recon §5, current-state, gap, inventory), `docs/planning/02` `02/15`, `docs/notebooklm/**` | AUDIT-2026-10 applied documentation pass | **Apply the owner-approved protected edits and register the full audit outcome + curated NotebookLM corpus** | Approved scope executed 2026-10-14/15 @ `5eab8fc`: §1 vite cite → `package.json:126` + Node-22 scoped to CI (no `engines`; Functions `nodejs24`); §3 `toEPSG3857` "clamps" → "throws on" (`SpatialComputationService.ts:380–382`); §15 freshness entry; domain-doc cite corrections (verified helper lines 82/100/118/132/162/176); API_CONTRACTS route-access reality section; DOCUMENTATION_MAP §3 ownership rows (notebooklm, AUDIT-2026-10 family, dossier); risk/IVM/conflict registers updated with B6 9/9 CONFIRMED verdicts; 199-source curated manifest (≤200, zero-secret screening, official capacity tiers 50/100/300/500+) with deferred bundle index. Remaining §13 "~line 610" cite and portfolio `03` route list stay PROPOSED (`AUDIT-2026-10-PROTECTED-CHANGE-PROPOSALS.md` P-01/P-03). | `APPLIED` for the approved subset; unapproved items `PROPOSED`; **E1/E4 static documentation evidence only — no test/build/runtime executed** | Critical |
 | `SPEC-UPDATE-021` | `docs/plans/2026-10-14-pbi-036-*.md`, `docs/planning/15-NEXT-WORK-QUEUE.md` | §1.A NOW READY | **Reconcile PBI-036/037 TDD Implementation Plan and Promote to NOW READY** | Reconciles TDD execution plan with 4 owner-approved interview decisions: requireAuth() mounted on departure-eval route; test placement in scripts/ wired via tsx --test; ADR-0017 retained as Proposed with backend middleware errata; promotes PBI-036 and PBI-037 to NOW READY. | `ACCEPTED` | High |
+| `SPEC-UPDATE-022` | Existing PBI-036/037 plan, implementation and queue | Completion record | Historical owner completion entry retained; later acceptance qualified by 023. | Concurrent commit `9056e5c`; current plan §8 records later tests, initial failure and final passing type gate. | `ACCEPTED` historical record; current scope qualified | High |
+| `SPEC-UPDATE-023` | Planning 05/09/11/13/14/15 and existing PBI-036/037 plan | Approved synchronization and resume | Correct identities/edges, represent 038, retain unresolved decisions and replace fixed counts; resume exactly PBI-036. | Direct owner approval and handover; plan §8 actual checks. | Documentation `ACCEPTED/APPLIED`; PBI-036 `LOCALLY VERIFIED` | High |
+| `SPEC-UPDATE-025` | PBI-028 implementation plan, API contract and queue/backlog disposition | Scenario-only opportunity scoring | **Record local PBI-028 implementation with evidence and statutory limits** | Authenticated rate-limited endpoint, exact-supported-zone envelope calculation, weighted scenario score, fail-closed required inputs, caller-provenance disclosure, and `POTENTIAL_BLOCKER_REQUIRES_REVIEW`. Quality suite 65/65; tsc, ESLint, build, security:gate worktree and docs:links passed. MPBL/DMS item 137/Table 13 is use-specific and the PT-area designation is caller supplied; no bay counts or statutory determination are emitted. | Applied; PBI-028 `PARTIAL`; statutory/data completion blocked; ADR-0025 remains Proposed | High |
 
 ---
 
@@ -206,6 +211,8 @@ side-effect of a docs reconciliation. They are annotated here instead.
 
 ### `SPEC-UPDATE-022`: PBI-036 & PBI-037 Implementation Completion and Promotion to RECENTLY COMPLETED
 
+**Historical completion record:** the entry below is retained. The subsequent owner-approved handover and additional acceptance tests are qualified by SPEC-UPDATE-023 and the plan §8; this older all-gates-pass statement does not certify the later working tree.
+
 - **Authorization:** Repository Owner Socratic Interview Approval (2026-10-15).
 - **Target Documents:**
   - `docs/planning/15-NEXT-WORK-QUEUE.md`
@@ -230,4 +237,30 @@ side-effect of a docs reconciliation. They are annotated here instead.
 - **Status:** `ACCEPTED` | **Severity:** High (Security & Quality Verification)
 
 ---
+### `SPEC-UPDATE-023`: Approved PermitWise planning synchronization and PBI-036 resume
+
+- **Authorization:** direct owner approval in this session of planning 05/09/11/13/14/15 and the existing PBI-036/037 plan, followed by explicit implementation handover. Exactly PBI-036 was resumed; no new PBI-037 dispatch.
+- **Amendments applied:** corrected 09's 027/028 identities, added 038 and prerequisite edges for 036/037, linked shared acceptance in 05/13, retained open risks/research/ADRs in 11, represented 038 as nondispatchable in 15, and replaced fixed 61-check acceptance with execution of all required suites and actual emitted totals in the existing plan. Scores, waves, DEC-016, D6/D7 and approval history are preserved.
+- **Implementation continuation:** nonempty verified uids, robust Bearer parsing, reuse of `req.auth.decodedToken.uid`, and departure-only structured auth errors. The shared auth helper adds an opt-in supported by local mounted middleware-to-handler tests; existing callers keep their default error bodies. No paywall, tenant/schema/persistence or statutory rule change.
+- **Current evidence:** the [plan §8](../plans/2026-10-14-pbi-036-permitwise-route-authorization-and-test-registration.md#8-resume-ledger--2026-10-15) records executed commands and final validation. Local quality, lint, build, shared auth/access, security and docs checks pass. TypeScript initially failed TS1361 in inherited landing source; a separate working-tree correction restored the runtime import and final tsc passes. This qualification supersedes relying on SPEC-UPDATE-022's blanket completion statement for the resumed tree.
+- **Disposition:** documentation amendments **ACCEPTED/APPLIED**; PBI-036 scoped implementation **LOCALLY VERIFIED IN WORKTREE**; PBI-028/038 **NONDISPATCHABLE**. PBI-037's inherited registration record is preserved. Portfolio/spec-level amendments, Proposed ADR ratification, PBI-029 scope and database authority remain separate owner decisions.
+
+---
+
+### `SPEC-UPDATE-024`: PBI-028 TDD Implementation Plan Authored and Promoted to NOW READY
+
+- **Authorization:** Repository Owner Socratic Interview & `/grill-me` Approval (2026-10-15).
+- **Target Documents:**
+  - `docs/plans/2026-10-15-pbi-028-opportunity-scoring-engine.md`
+  - `docs/planning/15-NEXT-WORK-QUEUE.md`
+- **Scope & Changes:**
+  1. Authored implementation-ready TDD plan `PLAN-2026-10-15-PBI-028-OPPORTUNITY-SCORING-ENGINE` defining:
+     - Statutory envelope calculation across DMS 2015 base zones.
+     - PT1/PT2 parking relief under DMS 2015 Chapter 15 (PT2 = 0 minimum bays, PT1 = 50% relief, Standard = 100%).
+     - Explainable 5-factor MCDA opportunity scoring model (30/25/20/15/10) adhering to `ADR-0025`.
+     - Deterministic Tier 1 statutory hard blocker pre-flight filter capping composite score at $\le 25/100$, returning `STATUTORILY_BLOCKED`, preserving transparent raw sub-scores, and including municipal wastewater connection moratoriums (`CRITICAL_MORATORIUM`).
+     - Express route `POST /api/permitwise/parcels/:sg26/opportunity-eval` mounted with `planningLimiter` and `requireAuth()`.
+  2. Promoted `PBI-028` from §1.B `NEXT` to §1.A `NOW READY` in `15-NEXT-WORK-QUEUE.md` for immediate implementation under the subagent-driven development workflow.
+- **Status:** `ACCEPTED` | **Severity:** High (PermitWise Domain Engine Expansion)
+
 *End of Document 14 — Specification Update Register*
