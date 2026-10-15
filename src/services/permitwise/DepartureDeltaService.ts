@@ -28,9 +28,11 @@
  *   - DepartureDeltaItem: Dimension-specific delta result interface
  *   - HardBlockerFinding: Fatal statutory impediment record
  *   - DepartureEvaluationResult: Complete structured response contract
+ *   - handleDepartureEvaluationRequest, DepartureRouteDeps: Fail-closed API handler and injected dependencies
  *
  * DEPENDENCIES:
  *   - ./dms2015RulesMatrix (getDmsZoningRules, DmsZoneRules)
+ *   - ./PermitFeasibilityService (isValidSg26)
  *
  * DATA FLOW:
  *   Input:  SG26 cadastral parcel code, base zoning code, and ProposedBuildingEnvelope
@@ -40,6 +42,8 @@
  *   - Created 2026-10-14 for PBI-027 (FEAT-PERM-002).
  *   - Enforces deterministic blocker score capping at <=25 per statutory safety rules.
  *   - Updated 2026-10-15 for PBI-036: Enforces fail-closed Bearer authentication guard on route handler.
+ *   - Reuses middleware decoded uid; rejects malformed credentials and verifier
+ *     results without a uid. Does not log private parcel/principal associations.
  *
  * AI AGENT NOTES:
  *   - Do not weaken statutory hard blocker gates to artificially elevate scores.
@@ -505,7 +509,7 @@ export async function handleDepartureEvaluationRequest(
     params: { sg26?: string };
     headers?: Record<string, string | string[] | undefined>;
     body?: any;
-    auth?: { identity?: { uid?: string; [key: string]: any } };
+    auth?: { decodedToken?: { uid?: unknown }; identity?: unknown };
   },
   res: {
     status: (code: number) => any;
@@ -528,18 +532,18 @@ export async function handleDepartureEvaluationRequest(
     const cleanSg26 = rawSg26.trim().toUpperCase();
 
     // Fail-closed Bearer authentication guard
-    const authHeader =
-      (req.headers?.authorization as string) ||
-      (req.headers?.Authorization as string) ||
-      '';
-    const bearerToken = authHeader.startsWith('Bearer ')
-      ? authHeader.slice(7).trim()
-      : '';
+    const authHeader = req.headers?.authorization ?? req.headers?.Authorization;
+    const bearerToken = typeof authHeader === 'string'
+      ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1]
+      : undefined;
 
-    let evaluatorUid: string | undefined = req.auth?.identity?.uid;
+    const middlewareUid = req.auth?.decodedToken?.uid;
+    let evaluatorUid = typeof middlewareUid === 'string' && middlewareUid.trim()
+      ? middlewareUid
+      : undefined;
 
     if (!evaluatorUid) {
-      if (!authHeader || !bearerToken) {
+      if (!bearerToken) {
         res.status(401).json({
           success: false,
           error: 'Authentication required. Missing or malformed Bearer authorization token.',
@@ -551,7 +555,7 @@ export async function handleDepartureEvaluationRequest(
       if (deps?.verifyToken) {
         try {
           const user = await deps.verifyToken(bearerToken);
-          if (!user) {
+          if (typeof user?.uid !== 'string' || !user.uid.trim()) {
             res.status(401).json({
               success: false,
               error: 'Invalid or expired Bearer authentication token',
@@ -559,7 +563,7 @@ export async function handleDepartureEvaluationRequest(
             });
             return;
           }
-          evaluatorUid = user.uid || user.sub || 'authenticated_user';
+          evaluatorUid = user.uid;
         } catch (_err) {
           res.status(401).json({
             success: false,
@@ -571,7 +575,7 @@ export async function handleDepartureEvaluationRequest(
       } else if (deps?.adminApp) {
         try {
           const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
-          if (!decoded) {
+          if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) {
             res.status(401).json({
               success: false,
               error: 'Invalid or expired Bearer authentication token',
@@ -579,7 +583,7 @@ export async function handleDepartureEvaluationRequest(
             });
             return;
           }
-          evaluatorUid = decoded.uid || 'authenticated_user';
+          evaluatorUid = decoded.uid;
         } catch (_err) {
           res.status(401).json({
             success: false,
@@ -642,10 +646,6 @@ export async function handleDepartureEvaluationRequest(
       proposal,
       spatialContext
     );
-
-    if (evaluatorUid) {
-      console.log(`[PERMITWISE] Departure evaluation computed for ${cleanSg26} by evaluator ${evaluatorUid}`);
-    }
 
     res.json({
       success: true,

@@ -26,7 +26,6 @@ import { SectionDivider } from "@/components/landing/spatial/SpatialPrimitives";
 import {
   CinematicMapCanvas,
   CameraController,
-  ScrollDirector,
   InteractionHUD,
   SceneOverlays,
   A11yManager,
@@ -36,6 +35,7 @@ import type {
   CinematicCameraPose,
   CinematicCanvasBridge,
   InteractionMode,
+  ScrollDirector,
 } from "@/components/landing/cinematic";
 import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
 
@@ -129,6 +129,10 @@ export const LandingPage: React.FC = () => {
   const [currentPose, setCurrentPose] = useState<CinematicCameraPose>(CINEMATIC_KEYFRAMES[0].camera);
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('CINEMATIC_SCROLL');
   const [isCanvasReady, setIsCanvasReady] = useState<boolean>(false);
+  // Perf (PERF-landing, 2026-10-15): WebGL canvas must not compete with LCP.
+  // Mount only after window load + browser idle so the initial trace reaches
+  // network idle and LCP lands on the hero copy, not tile fetches.
+  const [canvasMountReady, setCanvasMountReady] = useState<boolean>(false);
 
   // References
   const canvasBridgeRef = useRef<CinematicCanvasBridge | null>(null);
@@ -137,7 +141,33 @@ export const LandingPage: React.FC = () => {
   const pinnedContainerRef = useRef<HTMLDivElement | null>(null);
   const unpinnedContainerRef = useRef<HTMLDivElement | null>(null);
 
-  // ── Scroll Director Setup ─────────────────────────────────────────────────
+  // ── Deferred Canvas Mount (window load + requestIdleCallback) ─────────────
+  useEffect(() => {
+    if (isReducedMotion) return;
+
+    let idleId: number | null = null;
+    const schedule = () => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(() => setCanvasMountReady(true), { timeout: 2000 });
+      } else {
+        idleId = window.setTimeout(() => setCanvasMountReady(true), 200);
+      }
+    };
+    if (document.readyState === 'complete') {
+      schedule();
+    } else {
+      window.addEventListener('load', schedule, { once: true });
+    }
+    return () => {
+      window.removeEventListener('load', schedule);
+      if (idleId !== null) {
+        if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
+        else window.clearTimeout(idleId);
+      }
+    };
+  }, [isReducedMotion]);
+
+  // ── Scroll Director Setup (gsap loaded async, after canvas ready) ─────────
   useEffect(() => {
     if (isReducedMotion) {
       scrollDirectorRef.current?.destroy();
@@ -149,24 +179,29 @@ export const LandingPage: React.FC = () => {
     const canvasBridge = canvasBridgeRef.current;
     if (!pinnedEl || !canvasBridge || !isCanvasReady) return;
 
-    const director = new ScrollDirector({
-      pinnedContainer: pinnedEl,
-      unpinnedContainer: unpinnedContainerRef.current ?? undefined,
-      cameraController: cameraControllerRef.current,
-      canvasBridge,
-      onProgress: (p, state) => {
-        setTimelineProgress(p);
-        setCurrentPose(state.pose);
-      },
-      onActChange: (_actId, keyframe) => {
-        setActiveActLabel(keyframe.label);
-      },
+    let cancelled = false;
+    let director: ScrollDirector | null = null;
+    void import('@/components/landing/cinematic/ScrollDirector').then(({ ScrollDirector: ScrollDirectorImpl }) => {
+      if (cancelled) return;
+      director = new ScrollDirectorImpl({
+        pinnedContainer: pinnedEl,
+        unpinnedContainer: unpinnedContainerRef.current ?? undefined,
+        cameraController: cameraControllerRef.current,
+        canvasBridge,
+        onProgress: (p, state) => {
+          setTimelineProgress(p);
+          setCurrentPose(state.pose);
+        },
+        onActChange: (_actId, keyframe) => {
+          setActiveActLabel(keyframe.label);
+        },
+      });
+      scrollDirectorRef.current = director;
     });
 
-    scrollDirectorRef.current = director;
-
     return () => {
-      director.destroy();
+      cancelled = true;
+      director?.destroy();
       scrollDirectorRef.current = null;
     };
   }, [isCanvasReady, isReducedMotion]);
@@ -198,17 +233,18 @@ export const LandingPage: React.FC = () => {
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-primary-500/30">
       {/* ── 1. Single Persistent Background WebGL Map Canvas ───────────────── */}
-      {!isReducedMotion ? (
+      {isReducedMotion ? (
+        <div className="fixed! inset-0 z-0 h-screen w-screen overflow-hidden opacity-40">
+          <ReducedMotionFallback />
+        </div>
+      ) : canvasMountReady ? (
         <CinematicMapCanvas
           ref={canvasBridgeRef}
           onReady={() => setIsCanvasReady(true)}
           interactive={interactionMode === 'USER_EXPLORING'}
+          className={isCanvasReady ? 'opacity-100 transition-opacity duration-1000' : 'opacity-0'}
         />
-      ) : (
-        <div className="fixed! inset-0 z-0 h-screen w-screen overflow-hidden opacity-40">
-          <ReducedMotionFallback />
-        </div>
-      )}
+      ) : null}
 
       {/* ── 2. Cinematic Atmosphere & Vignette Gradient Overlays ────────────── */}
       <div
