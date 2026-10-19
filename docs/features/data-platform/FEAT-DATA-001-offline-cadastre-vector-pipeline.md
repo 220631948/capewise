@@ -1,22 +1,32 @@
 <!--
 FILE: docs/features/data-platform/FEAT-DATA-001-offline-cadastre-vector-pipeline.md
-PURPOSE: Level A Implementation-Ready Feature Specification for Offline Provincial Cadastre & Web Worker Hydration Engine.
-LAST-VERIFIED: 2026-10-07
+PURPOSE: Feature requirements and evidence limits for Offline Provincial Cadastre & Web Worker Hydration Engine.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
 -->
 
 # FEAT-DATA-001 — Offline Provincial Cadastre & Web Worker Hydration Engine
 
 ## Document Control
-- **Status:** `CURRENT` / `PARTIAL` (Web Worker hydration and IndexedDB storage active in code; storage quota controls and delta sync required)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P2` (Field Mobility Moat & Offline Resilience Standard — Wave 3)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL A (readiness conditional; see portfolio disposition)
 - **Owner:** Principal Geospatial Data Architect / Lead Frontend Performance Specialist
 - **Product Domain:** Data Platform & Infrastructure (`DATA`)
 - **Source Documents:** `SRC-007`, `SRC-016`, `SRC-023`, `SRC-026`
 - **Last Reviewed:** 2026-10-07
 
 ---
+
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** Later offline workflow; no offline freshness promise.
+- **Required boundary:** Persist dataset publisher, release/retrieval date, CRS, extent and reuse terms with each offline package. Expired snapshots must remain visibly dated and cannot count as a fresh municipal check.
+- **Acceptance / adverse case:** Quota denial/eviction yields an explicit incomplete-package state; resumed partial download is not marked ready; no network cannot produce a live-source verification label.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
 
 ## 1. Executive Summary
 The Offline Provincial Cadastre & Web Worker Hydration Engine enables CapeWise to operate reliably in the field where cellular network connectivity is degraded or completely absent. Utilizing background Web Workers (`cadastreHydrationWorker.ts`) and browser IndexedDB storage, it hydrates a compressed Western Cape provincial cadastre dataset (`wcg_provincial_cadastre_seed.json`) in chunks without blocking the main UI thread. When an estate agent or land surveyor is conducting an on-site property inspection in low-coverage areas (e.g. Constantia wine belt, Noordhoek, Atlantic coastal paths), the app continues to resolve erf boundaries, extents, and municipal rates offline.
@@ -242,6 +252,9 @@ export interface OfflineSyncQueueItem {
 ---
 
 ## 29. Acceptance Criteria
+
+**Portfolio acceptance (required in addition to retained target cases):** Quota denial/eviction yields an explicit incomplete-package state; resumed partial download is not marked ready; no network cannot produce a live-source verification label.
+
 - `GIVEN` an agent with network connection severed (airplane mode enabled)
 - `WHEN` they search and select a pre-cached erf in Constantia
 - `THEN` the parcel boundary and statutory rates render in under 100ms

@@ -8,7 +8,7 @@
  * RESPONSIBILITIES:
  *   - Render a controlled confirm/cancel dialog with focus trapping
  *   - Support default and destructive variants
- *   - Expose onConfirm/onCancel callbacks and custom copy
+ *   - Expose onConfirm/onCancel callbacks, custom copy, and optional focus restoration
  *
  * ARCHITECTURE ROLE:
  *   Composition layer over AlertDialog; consumed by pages needing
@@ -29,6 +29,8 @@
  *     Rendered AlertDialog modal; fires onConfirm/onCancel on button press
  *
  * CHANGE NOTES:
+ *   - 2026-10-17: Forward optional onCloseAutoFocus for confirmations opened
+ *     without an AlertDialogTrigger; existing consumers retain default behavior.
  *   - All props are fully controlled via open/onOpenChange
  *   - Destructive variant overrides the action button to red
  *
@@ -61,6 +63,7 @@ interface ConfirmDialogProps {
   isLoading?: boolean;
   onConfirm: () => void;
   onCancel?: () => void;
+  onCloseAutoFocus?: React.ComponentPropsWithoutRef<typeof AlertDialogContent>["onCloseAutoFocus"];
 }
 
 export function ConfirmDialog({
@@ -74,10 +77,11 @@ export function ConfirmDialog({
   isLoading = false,
   onConfirm,
   onCancel,
+  onCloseAutoFocus,
 }: ConfirmDialogProps) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent aria-busy={isLoading}>
+      <AlertDialogContent aria-busy={isLoading} onCloseAutoFocus={onCloseAutoFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>

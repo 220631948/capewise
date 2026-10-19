@@ -1,14 +1,32 @@
 <!--
 FILE: docs/audits/AUDIT-2026-10-EXECUTION-LEDGER.md
 PURPOSE: Canonical execution ledger for the AUDIT-2026-10 repository-verified documentation audit. Records every batch, task state, files touched, executed checks and their output tails, and approval events, so the campaign is resumable and auditable.
-LAST-VERIFIED: 2026-10-15
+LAST-VERIFIED: 2026-10-16 (current continuation)
 CHANGE NOTES:
   - 2026-10-15: campaign closed — CONDITIONALLY_COMPLETE; batch table final; handoff rewritten for next-pass use.
   - 2026-10-14: created by B0 of AUDIT-2026-10 (audited revision 5eab8fc).
   - 2026-10-15 (Codex continuation): preserved historical content; added current evidence, limitations and review disposition.
+  - 2026-10-16 (Codex continuation): recorded QDR-060 corrections and current byte/archive comparison; release hold retained.
 -->
 
 # AUDIT-2026-10 — Execution Ledger
+
+## Current continuation — 2026-10-16
+
+**Disposition: CONDITIONALLY_COMPLETE for the documentation correction and package-integrity recheck; NotebookLM release BLOCKED.**
+
+| Task | Scope / dependency | State / evidence | Next action |
+|---|---|---|---|
+| R200 decision/source synchronization | QDR-060, City Open Data Policy 27781, Planning Profession Act scope | COMPLETE for this documentation pass; no legal opinion or blanket source clearance | Preserve both buyer candidates and source-specific permission gaps |
+| Candidate-set recheck | SOURCE_MANIFEST.md 199 candidates | VERIFIED mechanically: 199 unique existing paths, all tracked in current index; zero selected secret-pattern matches; three prior placeholder-email flags remain unresolved | Individually review material claims and sensitivity; all rows stay REVIEW_REQUIRED |
+| Existing archive comparison | Desktop archive SHA-256 4bdcbae960b04622b8420e3da7aa6155ac69acbf42d4e8b54cd75549359f2373 | COMPLETE read-only: 200 Markdown files, 199 candidate members present, 132 byte matches, 67 mismatches, no unsafe paths | Keep archive quarantined; do not upload or regenerate |
+| Documentation checks | Current working tree | PASS git diff --check; PASS docs:links (915 files, 1,960 links); PASS governance gate (654 candidates / 640 source files) | No app test/build claimed |
+| NotebookLM account/capacity | Account and paid-tier limits | NOT ACCESSED / UNVERIFIED | Do not upload; do not assume paid-tier source capacity |
+| Sensitive source disposition | docs/security/24-hour-architectural-security-audit.md | EXCLUDED from any external upload pending sanitized derivative review; credential/example validity UNKNOWN; no values copied | Preserve raw original; review a sanitized copy separately |
+| P0 architecture/security claim recheck | Current HEAD f8aba; read-only reviewers | PARTIAL: departure POST now authenticated; GET remains guest-capable; client verdict authority and current architecture overclaims remain; one raw security audit excluded due sensitive example content | Correct stale source claims, preserve evidence limits, continue redaction/necessity review |
+
+No application code, credentials, account pages, database, cloud resources, or archive contents were changed. The audit remains conditional; source-claim validation, approval of an exact upload set, and account-capacity verification remain outstanding.
+
 
 ## Current continuation — 2026-10-15 (Codex)
 

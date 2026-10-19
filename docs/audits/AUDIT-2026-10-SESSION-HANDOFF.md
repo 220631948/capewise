@@ -1,14 +1,28 @@
 <!--
 FILE: docs/audits/AUDIT-2026-10-SESSION-HANDOFF.md
 PURPOSE: Compact resumability record for the AUDIT-2026-10 documentation audit. A resumed session reads this file first, then the execution ledger, then re-checks git HEAD before trusting any prior evidence.
-LAST-VERIFIED: 2026-10-15
+LAST-VERIFIED: 2026-10-16 (current continuation)
 CHANGE NOTES:
   - 2026-10-15: campaign CLOSED at CONDITIONALLY_COMPLETE; handoff now serves future passes (remediation implementation, bundle materialization, owner decisions).
   - 2026-10-14: created by B0 (audited revision 5eab8fc).
   - 2026-10-15 (Codex continuation): preserved historical content; added current evidence, limitations and review disposition.
+  - 2026-10-16 (Codex continuation): synchronized QDR-060 legal/source wording and refreshed NotebookLM package provenance; release remains blocked.
 -->
 
 # AUDIT-2026-10 — Session Handoff
+
+## Current continuation handoff — 2026-10-16 (Codex)
+
+**Repository:** /home/mr/Desktop/firebase-project; branch feat/permitwise-pbi027; HEAD f8aba7617b02dd39573938eab4ad14bb5de2eabe. The checkout remains dirty with existing application and documentation edits; they were preserved. This continuation made documentation-only changes. No files were staged, committed, pushed, uploaded or deployed.
+
+**Completed in this continuation:** QDR-060 and the City-policy / Planning Profession Act scope corrections are synchronized across planning registers, the R200 feature brief and its conditional plan. The current NotebookLM candidate comparison was refreshed: 199 unique existing tracked Markdown candidates, bounded secret-pattern scan with zero matches, existing archive unchanged at SHA-256 4bdcbae960b04622b8420e3da7aa6155ac69acbf42d4e8b54cd75549359f2373; 132 candidate files match its bytes and 67 differ. All candidates remain REVIEW_REQUIRED; docs/security/24-hour-architectural-security-audit.md is explicitly EXCLUDED pending redaction/review, and the existing archive remains QUARANTINED.
+
+**Verification:** git diff --check passed; npm run docs:links passed (915 Markdown files, 1,960 relative links, zero gating failures); npm run governance:gate -- --dir . passed (654 candidates / 640 source files). No application tests, build, live service, database or cloud checks were run.
+
+**P0 review result:** current HEAD protects the departure POST; the zoning GET remains guest-capable; client-side verdict authority and several architecture claims remain partial or stale. A raw security audit contains a credential-shaped example and identifying emails (validity unknown) and is excluded from export. Two read-only reviews ran; neither edited source or executed tests.
+
+**Exact next safe action:** continue individual material-claim and sensitivity review for selected P0 candidates, recording evidence and reviewer status in the existing manifest/provenance owners. Do not upload, create a new archive or promote any row to READY until material review, necessity, source selection and current-byte comparison are complete. Paid-tier account capacity remains unverified.
+
 
 ## Current continuation handoff — 2026-10-15 (Codex)
 

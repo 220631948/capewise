@@ -38,6 +38,7 @@
  *
  * CHANGE NOTES:
  *   - eslint-disable @typescript-eslint/no-restricted-imports preserved at line 1
+ *   - 2026-10-18 (S2-001/S2-005): cached-claims reads are now identity-bound via readCachedClaimsForUid (stale claims from another uid are ignored), and email-derived super-admin applies only in emulator mode.
  *   - Relies on authReadyPromise from AuthContext
  *   - waitForAuthToBeReady now polls up to 7s for currentUser; handleFirestoreError dispatches auth-required
  *
@@ -139,10 +140,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     if (st) {
       tokenAgeMs = Date.now() - parseInt(st, 10);
     }
-    const claimsStr = localStorage.getItem('capewise_cached_claims');
-    if (claimsStr) {
-      claims = JSON.parse(claimsStr);
-    }
+    claims = readCachedClaimsForUid(localStorage.getItem('capewise_cached_claims'), currentUser?.uid);
   } catch(e) {
     // Ignore parse errors from localStorage silently
   }
@@ -181,32 +179,44 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(verboseErrorMessage);
 }
 
+// Emulator/local-dev gate mirroring src/lib/firebase.ts's emulator-connect condition.
+const IS_DEV_EMULATOR_MODE =
+  typeof import.meta !== 'undefined' &&
+  Boolean(import.meta.env) &&
+  import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true';
+
+// S2-005 (2026-10-18 QA): the claims cache is identity-bound. Claims written for one uid
+// must never authorize reads attributed to another account (a stale tenant_admin cache
+// leaked across sign-out previously). Empty object = no usable cache for this identity.
+function readCachedClaimsForUid(claimsStr: string | null, uid?: string | null): Record<string, any> {
+  if (!claimsStr || !uid) return {};
+  try {
+    const parsed = JSON.parse(claimsStr);
+    if (parsed && (parsed.sub === uid || parsed.user_id === uid)) return parsed;
+  } catch {
+    // invalid JSON — treat as absent
+  }
+  return {};
+}
+
 function getEffectiveTenantId(user: any): string | null {
   const effectiveUser = user || getEffectiveUser();
   if (!effectiveUser) return null;
   if (effectiveUser.tenantId) return effectiveUser.tenantId;
-  try {
-    const claimsStr = typeof window !== 'undefined' ? localStorage.getItem('capewise_cached_claims') : null;
-    if (claimsStr) {
-      const parsed = JSON.parse(claimsStr);
-      return parsed.tenantId || parsed.tenant_id || null;
-    }
-  } catch (e) {
-    // ignore
-  }
-  return null;
+  const claims = readCachedClaimsForUid(
+    typeof window !== 'undefined' ? localStorage.getItem('capewise_cached_claims') : null,
+    effectiveUser.uid
+  );
+  return claims.tenantId || claims.tenant_id || null;
 }
 
 function checkIsSuperAdmin(user: any): boolean {
   const effectiveUser = user || getEffectiveUser();
   if (!effectiveUser) return false;
-  let claims: any = {};
-  try {
-    const claimsStr = typeof window !== 'undefined' ? localStorage.getItem('capewise_cached_claims') : null;
-    if (claimsStr) claims = JSON.parse(claimsStr);
-  } catch (e) {
-    // Ignore invalid JSON in localStorage
-  }
+  const claims = readCachedClaimsForUid(
+    typeof window !== 'undefined' ? localStorage.getItem('capewise_cached_claims') : null,
+    effectiveUser.uid
+  );
 
   const isSuperClaim = effectiveUser.superadmin === true || 
                        effectiveUser.role === 'super_admin' || 
@@ -215,7 +225,9 @@ function checkIsSuperAdmin(user: any): boolean {
                        claims.role === 'superadmin' ||
                        claims.superadmin === true ||
                        claims.isSuperAdmin === true;
-  const emailIsAdmin = isAdminEmail(effectiveUser.email) || isAdminEmail(claims.email);
+  // S2-001: email-derived super-admin is an emulator/local-dev convenience only;
+  // against live backends, custom claims are the only authority (AGENTS.md §6).
+  const emailIsAdmin = IS_DEV_EMULATOR_MODE && (isAdminEmail(effectiveUser.email) || isAdminEmail(claims.email));
   return isSuperClaim || emailIsAdmin;
 }
 

@@ -1,8 +1,8 @@
 <!--
 FILE: src/components/AGENTS.md
 PURPOSE: Scoped engineering instructions for React 19 UI components, design tokens, accessibility, and state management.
-LAST-VERIFIED: 2026-10-09
-CHANGE NOTES: 2026-10-09: Created per Master Task v3.0 directory-scoped instruction architecture.
+LAST-VERIFIED: 2026-10-17
+CHANGE NOTES: 2026-10-17: LPD-005 runtime-pin citation repointed from stale `src/index.css:384` to `src/index.css:457-476` (2026-10-17 dark-editorial contrast fix; +6 line drift). 2026-10-09: Created per Master Task v3.0 directory-scoped instruction architecture.
 -->
 
 # CapeWise UI Component Instructions (`src/components/AGENTS.md`)
@@ -15,7 +15,7 @@ This file governs UI components, accessibility, styling, and client interaction 
 
 - **Stack:** React 19, TypeScript, Tailwind CSS v4 (`@theme`), Radix UI accessible primitives.
 - **Single Source of Truth for Tokens:** **`src/index.css`**.
-  - **Surfaces:** Use `surface-50` through `surface-900` (they flip automatically in dark mode). Never use `white`, `black`, `slate-*` or `zinc-*` for surfaces or borders. `surface-950` is **not** a general surface: it is sanctioned only inside `.public-editorial` pages (public landing / sign-in / sources) for page shells, headers, footers and overlay scrims — carve-out **LPD-005**, `AGENTS.md` §7, runtime pin `src/index.css:384` — and never in authenticated app surfaces, where the light/dark flip must keep working.
+  - **Surfaces:** Use `surface-50` through `surface-900` (they flip automatically in dark mode). Never use `white`, `black`, `slate-*` or `zinc-*` for surfaces or borders. `surface-950` is **not** a general surface: it is sanctioned only inside `.public-editorial` pages (public landing / sign-in / sources) for page shells, headers, footers and overlay scrims — carve-out **LPD-005**, `AGENTS.md` §7, runtime pin `src/index.css:457-476` — and never in authenticated app surfaces, where the light/dark flip must keep working.
   - **Primary Color:** Use `primary-500` (`#0e98d9`) and its scale. Never hardcode hex codes or use `indigo-*` directly.
   - **Semantic States:** Use `state-success`, `state-warning`, `state-error`, and `state-info`.
 - **Accessibility Standards (WCAG AA):**

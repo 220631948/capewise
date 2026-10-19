@@ -35,34 +35,25 @@
 ---
 id: CW-EXP-004
 title: Onboarding flow
-status: PARTIAL
-delivery: PRODUCTION
-priority: P2
-recommendation: KEEP
+status: RETIRED
+delivery: RETIRED
+priority: P3
+recommendation: RETIRE
 owner: Product Experience Lead
-confidence: MEDIUM
-last_verified: 2026-09-21
+confidence: HIGH
+last_verified: 2026-10-17
 ---
 
-# CW-EXP-004: Onboarding Flow
+# CW-EXP-004: Onboarding Flow (RETIRED)
 
 ## Summary
 
-PARTIAL/PRODUCTION/P2 capability hosting the onboarding flow at
-`/auth/onboard`. Coverage remains partial per the capability registry audit
-pass.
+RETIRED. Onboarding modals and wizards have been completely removed from the product. New users gain full orientation directly from the comprehensive Landing Page components and app screens showcase, and proceed directly to `/register-tenant` or `/app/map` without modal onboarding interruptions.
 
 ## Current Implementation
 
-- **Page**: `src/pages/auth/OnboardPage.tsx` — onboarding surface.
-
-## Evidence
-
-- `src/pages/auth/OnboardPage.tsx` — onboard page.
-
-## Current Behavior
-
-- `/auth/onboard` surfaces the onboarding workflow with partial coverage.
+- **Legacy Route**: `/auth/onboard` — redirects cleanly to `/register-tenant`.
+- **Modals**: `OnboardingModal` and `OnboardingFlow` are decommissioned.
 
 ## Requirements
 

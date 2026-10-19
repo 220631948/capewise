@@ -1,9 +1,11 @@
 <!--
 FILE: docs/planning/07-RESEARCH-VALIDATION-BACKLOG.md
 PURPOSE: Inventory of critical legal, statutory, data licensing, customer demand, and technical research spikes required before committing engineering resources.
-LAST-VERIFIED: 2026-10-14
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Research & Discovery Spikes)
 CHANGE NOTES:
+  - 2026-10-16 (QDR-060 legal/data scope correction): RES-027 records unresolved reserved-work classification, not a finding that factual compilation is prohibited; RES-028 records exact source/item/map rights still to be checked. City policy supports business reuse of released portal data, but not blanket clearance. No legal opinion or exact dataset clearance is asserted. RES-026 keeps the Open-Meteo free hosted API non-commercial-only.
+  - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
   - 2026-10-14 (PERMITWISE-DOC-AUDIT): added `RES-025` (gazette authority and licensing verification for the two divergent CoCT DMS 2015 schedules — `CONFLICT-019`). **Clarification, not a downgrade:** the `RATIFIED` status on `RES-021`..`024` records that a Gate-3 grilling session ratified the *decision to run those spikes*; it is not evidence that the statutory, legal or market research was **performed** — no permitwise module carries a licence, gazette version, or retrieval date (`PW-10`, `DATA-012`). The rows are left untouched so the decision record survives; readers must not treat `RATIFIED` as `VERIFIED`.
   - 2026-10-14 (PERMITWISE-RATIFIED): recorded ratified architectural decisions for `RES-021`..`024` confirmed in Gate 3 grilling session.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added research spikes `RES-021` (MPT Decision Open Data & Legal Precedent Extraction), `RES-022` (Statutory Departure Liability & Disclaimers), `RES-023` (Willingness-to-Pay for Permitting Dossiers), and `RES-024` (Historical Cadastral Lineage Sources).
@@ -48,11 +50,14 @@ CHANGE NOTES:
 | `RES-018` | **Planning-Amendment / Change-Monitor Source Feasibility** | `DATA` | `FEAT-PLAN-001`, `FEAT-PROP-002` | `P2` | `PROPOSED` | `WAVE-4` | Data Engineer |
 | `RES-019` | **CRM / Office Connector Demand Evidence (single connector, not a catalogue)** | `CUSTOMER` | `FEAT-COLL-001`, `FEAT-DEV-001` | `P3` | `PROPOSED` | `WAVE-4` | Product Manager |
 | `RES-020` | **Enterprise Procurement Evidence Pack (restore drill, audit access, SLA basis)** | `COMMERCIAL` | `FEAT-ENT-001`, `ENAB-014` | `P2` | `PROPOSED` | `WAVE-5` | Security Eng |
-| `RES-021` | **Municipal Planning Tribunal (MPT) Decisions Open Data & Legal Precedent Extraction** | `DATA` | `FEAT-PERM-002` | `P2` | `RATIFIED` | `WAVE-4` | Data Engineer |
-| `RES-022` | **Statutory Land Use Departure Liability & Legal Disclaimer Framework** | `LEGAL` | `FEAT-PERM-001`, `FEAT-PERM-002` | `P1` | `RATIFIED` | `WAVE-3` | Legal Counsel |
-| `RES-023` | **Willingness-to-Pay for Automated Permitting Feasibility Dossiers** | `CUSTOMER` | `FEAT-PERM-001`, `FEAT-PERM-004` | `P1` | `RATIFIED` | `WAVE-3` | Product Manager |
-| `RES-024` | **Historical Cadastral Lineage & Deed Consolidation Records Access** | `GIS` | `FEAT-PERM-003` | `P2` | `RATIFIED` | `WAVE-3` | Senior GIS Architect |
+| `RES-021` | **Municipal Planning Tribunal (MPT) Decisions Open Data & Legal Precedent Extraction** | `DATA` | `FEAT-PERM-002` | `P2` | `RESEARCH_REQUIRED` (prior intent retained; outcome evidence open) | `WAVE-4` | Data Engineer |
+| `RES-022` | **Statutory Land Use Departure Liability & Legal Disclaimer Framework** | `LEGAL` | `FEAT-PERM-001`, `FEAT-PERM-002` | `P1` | `RESEARCH_REQUIRED` (prior intent retained; outcome evidence open) | `WAVE-3` | Legal Counsel |
+| `RES-023` | **Willingness-to-Pay for Automated Permitting Feasibility Dossiers** | `CUSTOMER` | `FEAT-PERM-001`, `FEAT-PERM-004` | `P1` | `RESEARCH_REQUIRED` (prior intent retained; outcome evidence open) | `WAVE-3` | Product Manager |
+| `RES-024` | **Historical Cadastral Lineage & Deed Consolidation Records Access** | `GIS` | `FEAT-PERM-003` | `P2` | `RESEARCH_REQUIRED` (prior intent retained; outcome evidence open) | `WAVE-3` | Senior GIS Architect |
 | `RES-025` | **CoCT DMS 2015 Schedule Divergence: Gazette Authority & Licensing Verification** | `LEGAL` / `DATA` | `FEAT-PERM-001`, `FEAT-PERM-002`, `FEAT-PLAN-001` | `P1` | `PLANNED` | `WAVE-3` | Legal Counsel / GIS Architect |
+| `RES-026` | **Open GIS MCP software/data/hosted-service suitability** | `TECHNICAL` / `DATA` | Future QA/developer research; not pilot prerequisite | `P2` | `RESEARCH_REQUIRED` (source survey done; local/runtime clearance open) | Later, conditional | GIS / Platform |
+| RES-027 | Planning Profession Act 36 of 2002 — scope review for paid source brief | LEGAL | FEAT-COMM-002 (PBI-039), FEAT-REP-001 | P1 | RESEARCH_REQUIRED (scope classification unresolved; review before professional/statutory conclusions) | Before such claims or service scope is offered | Legal Counsel |
+| `RES-028` | **Cadastral & municipal reuse rights for a compiled paid artifact** (SG/NGI redistribution terms + written CoCT open-data permission) | `DATA` / `LEGAL` | `FEAT-DATA-001`, `FEAT-REP-001`, `PBI-039` | `P1` | `RESEARCH_REQUIRED` (primary licence text not obtained) | Before any charge | Data Lead / Legal Counsel |
 
 > **`RES-011`…`RES-020` opened 2026-10-08 by Task #27** when the three commercial PDF mirrors (`SRC-025`,
 > `SRC-026`, `SRC-027`) were reconciled into this tree. **None is a decision.** They exist because the acceptance
@@ -303,3 +308,47 @@ verbatim and retain the source's own **HYPOTHESIS** label; none is a CapeWise fi
 > `03` §5 and `FEAT-PLAN-002` `03` §5). `FEAT-RES-001`, cited by `RES-009` and by `PBI-020`, is likewise
 > undefined there. Recorded as `CONFLICT-010` item 7; **not fixed in this pass**, because retro-fitting a `FEAT-`
 > row to repair a citation would invent a product commitment no source asks for.
+
+
+## Portfolio reconciliation — 2026-10-15
+
+The actual six-round interview (QDR-026–049) and exact Markdown authorization (QDR-050) govern this amendment. [FEAT-COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) owns the R200 **total payable** standard agent planning/source brief; [conditional plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) is preparation-only. No current rates estimate, statutory clearance, certified valuation, mandatory MCP/AI, automatic subscription or public cryptographic promise. P0 trust/security retains precedence. [Document 15](15-NEXT-WORK-QUEUE.md) remains dispatch authority; documentation approval does not grant implementation or charging authority.
+
+### RES-026 — Open GIS MCP and service suitability
+
+**Owner:** GIS/platform research; **Status:** RESEARCH_REQUIRED (primary-source survey completed, runtime/local/data clearance open); **Priority:** P2 research only, no score assigned; **parent:** future developer/data/report QA. [Research report](../research/RES-026-open-free-geo-mcp-evaluation.md) records 16 exact candidate repositories, source/runtime/license declarations, data and hosted-service distinctions, unresolved conflicts and local coverage UNKNOWN.
+
+Outcome: no pilot MCP dependency; optional research shortlist local gdal-mcp/gis-mcp QA and one PlaceRoot context experiment, only after separate scope authorization. Reject Open-Meteo free-hosted API for paid reports; defer MapSmith deployment/AGPL, STAC/Planetary license conflicts, public routing/demo reliance and DB/desktop bridges until justified.
+
+Promotion requires pinned license/package identity, exact data/service permission, measured Cape Town quality, least-privilege tools, bounded resources and useful advantage over current tools. No source integration or installation performed.
+
+### RES-027 — Planning Profession Act 36 of 2002 scope for a paid source brief
+
+**Owner:** Legal Counsel; **Status:** RESEARCH_REQUIRED — scope review required before offering professional or statutory conclusions; **Priority:** P1; **parent:** PBI-039 wording and service boundary.
+
+Primary-source review on 2026-10-16 establishes the statutory question, not its application to CapeWise. The Planning Profession Act 36 of 2002 makes registration restrictions depend on reserved work (sections 13(2), 16); payment is not the decisive distinction where work is reserved. We have not established that a named-source municipal/cadastral factual compilation falls within an operative reserved category. Do not treat a draft identification schedule as enacted law, or treat the March 2026 Maleta judgment as general permission. The six labels sometimes listed in earlier product drafts are not statutory registration categories; the Act lists candidate, technical and professional planner categories.
+
+The operative reserved-work list, any later gazetting, relevant municipal rules and application to the exact proposed service require verification. Merely selling a report to a registered planner does not establish that the planner directed/supervised the work or accepted responsibility under the Act. Professional advice, statutory submissions, surveying/certification, and any planner-responsibility arrangement require separate scope assessment.
+
+**Resolution criteria:** (a) identify the current operative reserved-work instrument and section/date; (b) obtain suitable written scope review for the exact deliverable and proposed claims before presenting a planning/professional conclusion; (c) keep the offer framed as named-source compilation unless that review supports broader wording; (d) do not imply CapeWise or its founder holds a protected designation or provides statutory clearance. This record is not a legal opinion and does not establish either a blanket prohibition or legal permission for the proposed service.
+
+**What would change the assessment:** an operative reserved-work category that covers a task actually performed by the paid brief would require redesign, a qualified responsible professional, or removal of that task. No such classification is established here.
+
+### RES-028 — Cadastral and municipal reuse rights for a compiled paid artifact
+
+**Owner:** Data Lead with Legal Counsel; **Status:** `RESEARCH_REQUIRED`; **Priority:** `P1`; **parent:** `DATA-001`/`FEAT-DATA-001`, `PBI-039` per-field reuse evidence.
+
+`PBI-039` step B already requires publisher, exact URL/layer/record, retrieval **and** publication/effective dates, and applicable reuse rights per claim. Two gaps prevent that step from ever closing on its own terms:
+
+1. **Cadastral redistribution rights are unverified.** SG cadastral layers are publicly discoverable (Western Cape geoportal, "Surveyor General (SG) Planning Cadastre All Layers", item `134bd00a470b421daa2932095e0f60e8`, seen 2023-06-28), but the licence deed attached to Chief Director: National Geo-spatial Information / Office of the Surveyor General data — commercial use, redistribution, attribution wording, any fee or registration — was **not obtained**. A report boundary drawn from those layers is exactly the redistribution case, so this is not academic.
+2. **City open-data policy supports business reuse, but does not clear every source or map asset.** The Council-approved [Open Data Policy 27781](https://www.capetown.gov.za/media/vg2plaql/open_data_policy.pdf) defines open data for use, sharing and building upon by anyone for any purpose and anticipates business-created products/services (version 3, approved 2020-12-03; sections 2.1.3, 7.2, 7.6). The City portal page confirms portal data is approved under that policy and encourages entrepreneurs. Current [portal terms](https://www.capetown.gov.za/general/city-of-cape-town-open-data-terms-of-use/) supply data without remuneration and disclaim accuracy; they do not expressly state a universal resale ban or require a specific agreement for every derivative report. This policy does not independently clear a particular item/service, third-party component, API use, bulk redistribution, or City viewer-map reproduction. The [City zoning viewer page](https://www.capetown.gov.za/work-and-business/planning-portal/regulations-and-legislations/online-zoning-viewer/) expressly requires written permission to reproduce/transmit its data map and directs cadastral/zoning verification to the relevant authorities.
+
+**Resolution criteria:** (a) obtain and cite the operative NGI/OSG terms for any national cadastral product, including attribution and redistribution scope; (b) identify the exact City portal item/service and applicable item terms; (c) record in Document 08 a per-field/source disposition (PERMITTED / PERMITTED_WITH_ATTRIBUTION / WRITTEN_PERMISSION_REQUIRED / PROHIBITED), separately identifying viewer-map reproduction, third-party basemaps and service/API use; (d) until the exact source chain is documented, label geometry and zoning **indicative, source-named, dated** and do not present them as cadastral or statutory determinations. The City policy supports business use of released open data, but it is not blanket clearance for an assembled report or composite map. Authoritative retrieval does not by itself establish permission to reproduce or redistribute the result.
+
+### Interview-adjusted research boundaries
+
+- RES-011/003: chosen R200 total is the experiment, not proven willingness to pay. Real paid delivered order + feedback/costs is first evidence; one order is not repeat demand.
+- RES-013/017: measure repeat-use and actual activity/costs before expansion; do not invent retention percentages or conversion evidence.
+- RES-014/022: founder compilation checks do not replace professional interpretation or counsel review. Disclaimers/click-wrap do not eliminate liability or prove legal clearance.
+- RES-021–024: retained “Ratified Resolution” text records earlier architectural intent only. It does not prove research success, vendor/API/data rights, reviewed legal wording, customer demand or price validation. These evidence gates remain open; accepted ADR/policy changes are propose-only in Document 14.
+- RES-025: authoritative dated DMS schedule and divergent code-table resolution remain open. No score or zoning defaults are ratified here.

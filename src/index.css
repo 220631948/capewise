@@ -55,6 +55,12 @@
  *     variable file per subset); index.html font links removed. Family names unchanged.
  *     GOTCHA: in dev, server.ts serves dist/ (server.ts:8630,8637), NOT public/, so these files only
  *     resolve after `npm run build`. Same applies to robots.txt/icon.svg/manifest.json.
+ *   - 2026-10-17 (dark-editorial contrast fix): The landing pin doc-comment opened at the
+ *     "LANDING TRACK" border but was never terminated, so it ran on and swallowed the
+ *     .public-editorial surface re-pin rule (surface-950 #020617) up to the film-grain
+ *     comment's closing delimiter. Under <html class="dark"> the editorial shell therefore fell back to
+ *     the inverted dark literals (surface-950 #fff) → white-on-white. Restored the missing
+ *     comment terminator so the pin at the file end is live again (see CHANGE NOTE above).
  *
  * AI AGENT NOTES:
  *   - Use primary-, surface-, and state- tokens, never raw hex or slate/zinc
@@ -447,7 +453,7 @@ body {
  *    MUST use var(--focus-ring) via focus-visible:outline-[var(--focus-ring)]. Keyless basemap lock-in lives in
  *    code comments on LandingMiniMap (CARTO dark_all/voyager/light_only_labels +
  *    Esri World_Imagery for satellite, OSM data via CARTO, attribution required).
- * ============================================================
+ * ============================================================ */
 .dark .public-editorial,
 .dark.public-editorial,
 .public-editorial {

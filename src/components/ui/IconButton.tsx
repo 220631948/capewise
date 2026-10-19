@@ -15,8 +15,8 @@
  *
  * ARCHITECTURE ROLE:
  *   UI-kit primitive. Replaces the duplicated inline <DialogPrimitive.Close>
- *   blocks in Dialog/Sheet/Drawer and the bare <X> buttons in Toast,
- *   GuidedTour and AppLayout.
+ *   blocks in Dialog/Sheet/Drawer and the bare <X> buttons in Toast
+ *   and AppLayout.
  *
  * KEY ELEMENTS:
  *   - IconButton component

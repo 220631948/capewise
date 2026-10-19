@@ -42,6 +42,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-04: Initial suite certifying MapPage composition remediation.
+ *   - 2026-10-17: replaced the dead capewise_dev_user localStorage bypass (AuthContext
+ *     purges the legacy key on mount) with a real UI sign-in via helpers/auth.ts; the
+ *     map-session seed is preserved through the helper's extraKeys argument.
  *
  * AI AGENT NOTES:
  *   - MapLibre canvas requires webgl rendering; tests wait for #map-canvas or #unified-map-wrapper.
@@ -50,8 +53,13 @@
 
 import { test, expect, type Page } from "@playwright/test";
 import * as path from "path";
+import { signInViaUi } from "./helpers/auth";
 
-const BASE = process.env.BASE_URL || "http://localhost:3000";
+const BASE =
+  process.env.BASE_URL ||
+  process.env.PLAYWRIGHT_BASE_URL ||
+  process.env.APP_MAP_BASE_URL ||
+  "http://localhost:3000";
 const SCREENSHOT_DIR = path.resolve("docs/testing/screenshots");
 
 type ErrorCollector = {
@@ -86,31 +94,20 @@ function setupErrorCollector(page: Page): ErrorCollector {
   return c;
 }
 
+// Real UI sign-in as the seeded super_admin (fdavids0214@gmail.com), preserving the
+// legacy map-session seed the composition checks relied on. The former
+// capewise_dev_user bypass was dead — AuthContext.tsx purges the legacy forged key on
+// mount — so the session now comes from the actual sign-in form.
 async function injectAuth(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const devUser = {
-      uid: "dev-qa-tester-uid",
-      email: "qa@capewise.co.za",
-      displayName: "QA Test Engineer",
-      role: "super_admin",
-      tenantId: "tenant_default",
-    };
-    localStorage.setItem("capewise_dev_user", JSON.stringify(devUser));
-    localStorage.setItem("capewise_onboarding_completed", "true");
-    localStorage.setItem("capewise_tour_completed", "true");
-    localStorage.setItem(`capewise_onboarded_${devUser.uid}`, "true");
-    localStorage.setItem("capewise_onboarded_default", "true");
-    localStorage.setItem(
-      "capewise_map_session_state",
-      JSON.stringify({
-        center: { lat: -33.9249, lng: 18.4241 },
-        zoom: 14,
-        pitch: 0,
-        bearing: 0,
-        activeLayers: ["erf_boundaries", "zoning_dms"],
-        baseMap: "roadmap",
-      }),
-    );
+  await signInViaUi(page, "super_admin", {
+    capewise_map_session_state: JSON.stringify({
+      center: { lat: -33.9249, lng: 18.4241 },
+      zoom: 14,
+      pitch: 0,
+      bearing: 0,
+      activeLayers: ["erf_boundaries", "zoning_dms"],
+      baseMap: "roadmap",
+    }),
   });
 }
 

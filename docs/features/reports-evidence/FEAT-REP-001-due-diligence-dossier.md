@@ -1,42 +1,51 @@
 <!--
 FILE: docs/features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md
-PURPOSE: Level A Implementation-Ready Feature Specification for the Evidence-Sealed Property Due Diligence Dossier.
-LAST-VERIFIED: 2026-10-07
+PURPOSE: Feature requirements and evidence limits for the Evidence-Sealed Property Due Diligence Dossier.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES:
+  - 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
+  - 2026-10-15: Cross-referenced FEAT-COMM-002 Wave 0.5 First R200 Customer Validation Wedge (R200 planning/source brief).
 -->
 
 # FEAT-REP-001 — Evidence-Sealed Property Due Diligence Dossier
 
 ## Document Control
-- **Status:** `PARTIAL` (Prototype PDF pipeline exists in code; billing, sealing, and complete evidence tabs missing)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P1` (Top Commercial Priority — Primary Year-Round Monetization Anchor)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL A (readiness conditional; see portfolio disposition)
 - **Owner:** Principal Product Architect / Lead Geospatial Engineer
 - **Product Domain:** Reports & Evidence Dossiers (`REP`)
 - **Source Documents:** `SRC-001`, `SRC-002`, `SRC-007`, `SRC-010`, `SRC-025`, `SRC-026`
-- **Last Reviewed:** 2026-10-07
+- **Cross-References:** [`FEAT-COMM-002`](../commercial/FEAT-COMM-002-pay-per-export-checkout.md) (R200 total concierge pilot)
+- **Last Reviewed:** 2026-10-15
 
 ---
 
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** Near-term R200 concierge pilot via COMM-002; full dossier deferred.
+- **Required boundary:** Minimum release evidence is defensible address–parcel match, source-linked extent/map and one useful dated municipal fact. Founder checks every claim before private delivery; no current rates, certified valuation or statutory clearance.
+- **Acceptance / adverse case:** Unresolved identity or unsuitable source age blocks payment/release; failed paid order is refunded; delivered report has ID/revision, source appendix, readable PDF and accessible text summary.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
+
 ## 1. Executive Summary
-The Evidence-Sealed Property Due Diligence Dossier is CapeWise's flagship commercial intelligence product. It consolidates five fragmented property intelligence domains—cadastral boundaries, statutory municipal valuation (GV2025), canonical monthly rates math (`coctFY2025()`), permissible zoning development rights (DMS 2015), and spatial environmental hazard flags—into a certified, publication-grade, tamper-evident PDF document secured by an immutable cryptographic SHA-256 seal. Sold either as a one-off transactional export (R350/report) or bundled into Professional SaaS subscriptions (R850/month), it serves as the year-round revenue engine for CapeWise.
+Minimum release evidence is defensible address–parcel match, source-linked extent/map and one useful dated municipal fact. Founder checks every claim before private delivery; no current rates, certified valuation or statutory clearance.
+
+Near-term R200 concierge pilot via COMM-002; full dossier deferred. Detailed functional requirements below describe the target; they are not proof of production capability or professional acceptance.
 
 ---
 
 ## 2. Customer Problem
-Property buyers, commercial investors, conveyancing attorneys, and real estate brokers in the Western Cape currently spend between 2 to 4 hours manually navigating five disconnected portals to evaluate a single property:
-1. City of Cape Town CityMap portal for zoning and cadastral erf boundaries.
-2. The gazetted Municipal Valuation Roll for general valuation (GV2025) and rates tariffs.
-3. Deeds Office search engines (WinDeed/Lightstone) for registered title deed transfer histories.
-4. Provincial spatial portals for floodline and environmental overlay restrictions.
-5. Manual spreadsheets to compute complex multi-tier property rates and statutory rebates.
 
-This fragmented manual process results in costly human error, slow deal turnaround times, and unverified data that cannot be presented with institutional confidence to lenders, buyers, or municipal tribunals.
+Agents need a readable brief connecting the correct property to useful dated municipal sources and next checks. The approved pilot tests that listing/mandate job. The broader multi-domain dossier remains a separate proposed product; saved portal time, buyer demand and profitability require real evidence.
 
 ---
 
 ## 3. Target Users
-- **Commercial Property Brokers & Investors:** Requiring instant, authoritative site appraisal before submitting offers to purchase.
+- **Independent agents (pilot buyer):** Need a source-linked planning/property brief for a listing or mandate; later broker/investor appraisal workflows require separate acceptance.
 - **Conveyancing Attorneys:** Conducting mandatory property due diligence prior to drafting transfer deeds, billing the search cost directly to client disbursements.
 - **Town Planning Consultants & Architects:** Preparing preliminary site feasibility assessments for clients.
 - **Private Residential Buyers:** Seeking unbiased, source-backed evidence during high-value semigration property purchases in Cape Town.
@@ -44,57 +53,39 @@ This fragmented manual process results in costly human error, slow deal turnarou
 ---
 
 ## 4. Jobs To Be Done
-- **JTBD 1:** When I am evaluating a potential property acquisition, I want to instantly download a comprehensive, verified due diligence dossier, so that I can identify statutory zoning restrictions, true municipal rates liabilities, and site constraints before committing capital.
-- **JTBD 2:** When I am presenting a property analysis to a client or bank credit committee, I want the report to carry an immutable cryptographic verification seal and official source provenance, so that my professional advice is trusted and unimpeachable.
-- **JTBD 3:** When I am conducting legal due diligence as a conveyancer, I want a single-page statutory summary that can be filed directly into the transaction binder.
+- **JTBD 1 (pilot):** When preparing a listing or mandate, I want the property identity, source-linked map, dated municipal context and gaps reviewed, so that I can explain what the retrieved evidence supports and which checks remain.
+- **JTBD 2 (later dossier):** When sharing a report, I want its revision, sources and integrity limits clear, so that recipients can distinguish historical content from current facts and independent professional advice.
+- **JTBD 3 (later professional workflow):** When assembling a transaction file, I want traceable evidence with explicit limitations for my own review; inclusion does not establish statutory clearance or professional approval.
 
 ---
 
 ## 5. Business Value
-- **Direct Revenue Generation:** Establishes CapeWise's primary year-round cash flow engine, monetizing both casual visitors (R350/export) and high-volume professionals (R850–R2,450/month).
-- **Viral Distribution Loop:** Every report shared between buyers, brokers, attorneys, and banks carries CapeWise branding and an active verification QR code, creating a zero-cost inbound customer acquisition loop.
-- **Category Leadership:** Positions CapeWise above raw deeds portals (Lightstone) as the authoritative standard for urban property due diligence in South Africa.
+
+Validate a useful, defensible paid deliverable and a reason for an agent to return. Do not infer revenue, margins, professional acceptance or savings from successful PDF generation. R200 total pilot scope belongs to COMM-002; later prices remain hypotheses.
 
 ---
 
 ## 6. Commercial Model
-- **Monetization Mechanics:**
-  - **Pay-Per-Export (Transactional):** `HYPOTHESIS`: **R350 per unwatermarked export** for casual/unauthenticated users via instant credit card/EFT checkout.
-  - **Professional Subscription:** `HYPOTHESIS`: **R850 / month**, including 25 unwatermarked dossier exports per month plus unlimited map views.
-  - **Developer / Team Subscription:** `HYPOTHESIS`: **R2,450 / month**, including unlimited dossier exports for up to 3 team members.
-  - **Free / Guest Tier:** Watermarked PDF preview with redacted financial summary and disabled cryptographic seal.
+
+Near-term: R200 total standard concierge brief per COMM-002; no required account, subscription or upsell. Historical full-dossier/tier figures remain hypotheses pending RES-011/012; no unlimited export/data/AI promise. Applicable tax/fee treatment, eligibility/refund/capacity and permitted client sharing must be agreed before operating.
 
 ---
 
 ## 7. Current CapeWise State
-- **Implemented Code:**
-  - `src/services/dossierPdfService.ts` (288 lines): Assembles multi-page PDF documents using `pdf-lib`.
-  - `src/components/report/PropertyPDFReport.tsx` & `ReportPreflightModal.tsx`: Provides UI preflight dialog displaying selected parcel attributes.
-  - `src/services/SpatialComputationService.ts`: Computes canonical `coctFY2025()` property rates and utility estimates.
-- **Current Limitations:**
-  - Zero payment or checkout gating exists; exports are currently triggered for free in the UI.
-  - The generated PDF lacks the cryptographic SHA-256 seal and QR verification URL.
-  - Environmental hazard and satellite NDVI layers are not yet compiled into the PDF layout.
-  - PDFs lack watermarking for unauthorized/guest users.
+`server.ts` contains dossier generation, `dossierPdfService.ts` PDF rendering and report seal persistence paths. Inputs may be supplied/defaulted and seal storage failures may be tolerated. This is partial report plumbing, not an authoritative parcel snapshot or accepted paid delivery workflow.
 
 ---
 
 ## 8. Gap Analysis
-1. Missing integration with Stripe / PayFast payment gateway (`ENAB-004`).
-2. Missing server-side entitlement check verifying user plan or credit balance (`ENAB-005`).
-3. Missing SHA-256 cryptographic digest calculation and public `/verify/:sealId` verification page (`ENAB-007`).
-4. Missing dynamic watermark rendering for unpaid previews (`ENAB-009`).
+Minimum release evidence is defensible address–parcel match, source-linked extent/map and one useful dated municipal fact. Founder checks every claim before private delivery; no current rates, certified valuation or statutory clearance.
+
+Acceptance gap: Unresolved identity or unsuitable source age blocks payment/release; failed paid order is refunded; delivered report has ID/revision, source appendix, readable PDF and accessible text summary.
 
 ---
 
 ## 9. In Scope
-- Compilation of parcel boundaries, Surveyor-General erf number, and allotment area.
-- Statutory CoCT GV2025 valuation and detailed canonical `coctFY2025()` rates breakdown.
-- DMS 2015 town planning zoning classification, primary uses, floor factor, and height limits.
-- High-resolution MapLibre aerial map snapshot of the property boundary.
-- Environmental screening flags (floodline risk, wetland buffers, coastal management line).
-- Cryptographic SHA-256 digest calculation, seal storage in Firestore, and footer QR code generation.
-- Dynamic watermarking ("PREVIEW — EVIDENCE UNVERIFIED") for free tier downloads.
+
+Pilot scope: matched identity, source-linked map/extent, at least one useful dated municipal fact, source appendix, gaps/next checks, founder QA, report/version ID, privately retained copy and PDF/text parity. Full dossier adds only source-supported modules after their individual data/legal/access gates; its seal/integrity work belongs to REP-002.
 
 ---
 
@@ -114,13 +105,14 @@ This fragmented manual process results in costly human error, slow deal turnarou
 ---
 
 ## 12. Functional Requirements
-- **`FR-FEAT-REP-001`**: The system shall compile a multi-page PDF document using `pdf-lib` within 3.5 seconds of request execution.
-- **`FR-FEAT-REP-002`**: The PDF shall display the official Surveyor-General 21-digit parcel key, erf number, and allotment area.
-- **`FR-FEAT-REP-003`**: The PDF shall calculate monthly property rates strictly via `SpatialComputationService.coctFY2025()`, breaking down residential rebates and utility estimates.
-- **`FR-FEAT-REP-004`**: The PDF shall include an embedded raster snapshot of the parcel boundary with surrounding context at 300 DPI resolution.
-- **`FR-FEAT-REP-005`**: The system shall compute an SHA-256 cryptographic hash of the canonical parcel dataset and persist it to `/report_seals` in Firestore.
-- **`FR-FEAT-REP-006`**: The system shall render a vector QR code linking to `https://capewise.co.za/verify/:sealId` in the bottom footer of every page.
-- **`FR-FEAT-REP-007`**: The system shall stamp a translucent diagonal watermark across all pages if generated by a user without an active unwatermarked export entitlement.
+
+- **FR-FEAT-REP-001:** Render a readable PDF plus matching structured text from an approved evidence bundle; record generation performance without an untested fixed latency promise.
+- **FR-FEAT-REP-002:** Show the actual source identifier and match rationale; distinguish parent erf from a unit. Do not force every provider key into an assumed SG21/SG26 format.
+- **FR-FEAT-REP-003:** Pilot excludes current rates. Any later rates module must retain canonical delegation but also verify applicable tariff/category/rebate/source year; legacy coctFY2025 alone does not establish currency.
+- **FR-FEAT-REP-004:** Source-linked map/extent has explanatory text, scale/CRS/date and permitted attribution; it is not a survey/verified legal boundary by rendering alone.
+- **FR-FEAT-REP-005:** Founder review can hold/correct a draft before release. Persist report/version ID and a private delivered copy; source updates produce a new revision, never silent historical replacement.
+- **FR-FEAT-REP-006:** Public QR/cryptographic claims are deferred to REP-002 artifact-bound acceptance, not a pilot requirement.
+- **FR-FEAT-REP-007:** Optional sections cannot fill evidence gaps with synthetic/default facts; no minimum-evidence order is sold as a completed report.
 
 ---
 
@@ -177,13 +169,8 @@ sequenceDiagram
 ---
 
 ## 16. Data Requirements
-- **Existing Data Sources:**
-  - CoCT Erf Cadastre (`DATA-001`) — Parcel geometry, erf number, area in m².
-  - CoCT GV2025 Valuation Roll (`DATA-002`) — Municipal market valuation in ZAR.
-  - CoCT DMS 2015 Zoning (`DATA-003`) — Base zoning code, permissible FAR, setbacks.
-- **New Data Created:**
-  - Document Seal Record: Stored in Firestore `/report_seals` (`DB-ENT-027`).
-- **Data Retention & Privacy:** Generated PDF copies cached in Azure Blob for 30 days. PII strictly scrubbed before persistence.
+
+For each claim retain publisher, exact record/layer/URL, field/value/unit, retrieval and publication/effective date (or UNKNOWN), parcel match, CRS/scale/accuracy/coverage where spatial, reuse/attribution and original/derived/caller/demo provenance. Record calculation inputs/method and reviewer disposition. Omit unnecessary owner PII; no vendor/data contract is assumed.
 
 ---
 
@@ -232,22 +219,8 @@ export interface DueDiligenceDossierPayload {
 ---
 
 ## 18. API Requirements
-- **Endpoint:** `POST /api/reports/dossier`
-- **Headers:** `Authorization: Bearer <FirebaseIdToken>`
-- **Request Body:**
-  ```json
-  {
-    "parcelId": "C01600000001234500000",
-    "includeEnvironmental": true,
-    "includeComparables": true,
-    "exportFormat": "pdf"
-  }
-  ```
-- **Responses:**
-  - `200 OK`: `Content-Type: application/pdf`, `Content-Disposition: attachment; filename="CapeWise-Dossier-ERF12345.pdf"`
-  - `401 Unauthorized`: Missing or expired auth token.
-  - `402 Payment Required`: User exceeds plan quota; returns `{ checkoutUrl: "https://payfast.co.za/..." }`.
-  - `404 Not Found`: Parcel ID does not exist in cadastre.
+
+Observed mounted route: `POST /api/planning/dossier/generate` in `server.ts:6654`; it accepts supplied/default input and is not an authoritative snapshot. No pilot guest endpoint is implemented here. Historical `POST /api/reports/dossier` request/response was a proposal, not the observed route. Before future automation, define validated identity/evidence/review/version/auth/error contracts and test mounted denial, absent DB, persistence and uncertain completion paths. No signed 24-hour guest-download entitlement is inferred.
 
 ---
 
@@ -261,23 +234,22 @@ export interface DueDiligenceDossierPayload {
 ---
 
 ## 20. Entitlement & Commercial Access
-- Server-side middleware `requireEntitlement('dossier_export')` checks:
-  1. Does user possess an unspent transactional `export_token`?
-  2. OR does user's tenant hold an active `professional` or `developer` subscription with `exports_used < monthly_quota`?
-- Counter decrement executed atomically via Firestore transaction.
+
+Concierge eligibility and agreed R200 scope precede payment; actual founder release follows confirmed payment and review. Guest enquiry/client sharing requirements do not bypass existing platform tenant/access rules. Full automated dossier entitlement semantics remain separately scoped, provider/research gated and fail-closed; verify the current missing-DB middleware behavior before relying on it.
 
 ---
 
 ## 21. Integration Requirements
-- **Azure Blob Storage:** Uploads compiled PDF to `dossiers/{tenantId}/{sealId}.pdf` generating a SAS URL valid for 24 hours.
-- **PayFast / Stripe:** Webhook handler validates transaction completion and mints single-use export token.
+
+Reuse current PDF/storage abstractions only after validating durability, access and failure outcomes. No PSP/SAS lifetime, single-use token, public verification or automatic download is guaranteed by this spec. Provider-specific integration and new dependencies need separate approval and tests; MCP is optional deferred research RES-026.
 
 ---
 
 ## 22. GIS Requirements
-- **Coordinate Reference System:** All spatial calculations executed in WGS84 (`EPSG:4326`).
-- **Precision:** Coordinate coordinates rounded to 6 decimal places (~0.1m precision).
-- **Cartographic Map Rendering:** Static map snapshot rendered via MapLibre canvas export at zoom 16, centered on parcel centroid, with parcel polygon outlined in CapeWise brand blue (`#0284c7`).
+- **Interchange/storage:** WGS84 (`EPSG:4326`) with `[longitude, latitude]`; MapLibre projects these coordinates for display.
+- **Measurement:** Area/distance calculations must use an appropriate geodesic method or a suitable documented local projected CRS; retain method, units, source accuracy and transformation details.
+- **Precision:** Display rounding does not establish survey accuracy; retain original evidence and disclose source limitations.
+- **Map/extent:** Provide a source-linked extent with explanatory text; select scale for legibility and use canonical design tokens. A rendered outline does not establish cadastral authority.
 
 ---
 
@@ -288,10 +260,10 @@ export interface DueDiligenceDossierPayload {
 ---
 
 ## 24. Loading, Empty, Error & Offline States
-- **Loading State:** Preflight modal displays animated progress bar ("Compiling cadastral geometry... Calculating coctFY2025 rates... Applying cryptographic seal...").
-- **Empty State:** If municipal valuation is missing, display explicit statutory notice: *"Property valuation not gazetted on GV2025 roll; supplementary roll inspection required."*
-- **Error State:** Network failure triggers retry button with clear diagnostic error code.
-- **Offline Mode:** Export disabled when offline; banner displays: *"PDF report compilation requires live municipal validation server connection."*
+- **Progress:** Pilot wording describes actual evidence assembly and founder review, with no rates-calculation or seal claim unless a later approved workflow performs it.
+- **Missing valuation:** Display "Valuation unavailable from the retrieved source" with source, retrieval date and known failure/absence reason. Use "not gazetted" only when an authoritative record establishes that fact; a missing response is insufficient.
+- **Error/partial/slow state:** Explain which retrieval or delivery step failed, preserve reviewed evidence and expose bounded retry/hold status; never replace missing evidence with defaults.
+- **Offline/release:** Explain whether the approved evidence bundle and actual private delivery process are available. Hold release when identity, source suitability, founder review or delivery requirements cannot be met. Do not invent a live municipal validation service or treat connectivity alone as evidence assurance.
 
 ---
 
@@ -322,12 +294,8 @@ export interface DueDiligenceDossierPayload {
 ---
 
 ## 29. Acceptance Criteria
-- `GIVEN` an authorized user on Erf 5432 Constantia
-- `WHEN` they trigger "Export Due Diligence Dossier"
-- `THEN` a valid multi-page PDF is streamed in under 3.5 seconds
-- `AND` Page 1 contains the verified erf boundary, municipal valuation, and `coctFY2025()` rates
-- `AND` Page 2 contains DMS 2015 zoning parameters and environmental hazard flags
-- `AND` the document footer displays an SHA-256 verification QR code that resolves to `capewise.co.za/verify/:sealId`.
+
+COMM-002 R200-AC-01–09 govern pilot acceptance, including ambiguous identity, stale/absent minimum evidence, real review hold, accessible PDF/text consistency, private delivery and paid-failure refund. Full-dossier acceptance additionally needs licensed verified inputs for each included module, mounted access/persistence behavior and REP-002 integrity semantics. Synthetic fixtures, generated bytes or a green lookup badge cannot satisfy evidence-truth/professional acceptance. No runtime/product acceptance was run in this documentation task.
 
 ---
 
@@ -361,10 +329,11 @@ export interface DueDiligenceDossierPayload {
 ---
 
 ## 35. Definition of Ready (DoR)
-- [x] All 37 sections specified.
-- [x] Data sources identified and accessible.
-- [x] Preflight UI modal prototyped.
-- [ ] Payment gateway and entitlement enablers completed (`ENAB-004`, `ENAB-005`).
+
+- [x] Scope and reviewed feature ownership documented.
+- [ ] Eligible source/reuse bundle and reviewed sample demonstrate the promised minimum.
+- [ ] Actual reviewer/delivery/refund/capacity and separately approved payment/operating process established.
+- [ ] Broader automated modules have licensed inputs, architecture decisions, scoped plan and implementation approval; not pilot prerequisites.
 
 ---
 

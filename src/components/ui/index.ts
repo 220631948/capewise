@@ -32,9 +32,9 @@
  *     to prevent transitive import of ALL_SOURCES and connection contexts into UI primitives.
  *   - 2026-10-13 (S3): added IconButton. Also recorded the previously undocumented
  *     direct-import-only modules so the barrel matches disk by intent, not by accident:
- *     select.tsx, progress.tsx, GuidedTour.tsx, ConfidenceBadge.tsx, OnboardingFlow.tsx,
- *     ObservedChartContainer.tsx, ScrollScene.tsx, MapFlythrough.tsx, WebGLBackground.tsx,
- *     DataStatusBanner.tsx, ConnectionDashboard.tsx.
+ *     select.tsx, progress.tsx, ConfidenceBadge.tsx, ObservedChartContainer.tsx,
+ *     ScrollScene.tsx, MapFlythrough.tsx, WebGLBackground.tsx, DataStatusBanner.tsx,
+ *     ConnectionDashboard.tsx.
  *
  * AI AGENT NOTES:
  *   - Add standard UI components here; heavy 3D modules and source-connected widgets (DataStatusBanner, ConnectionDashboard) must be imported directly

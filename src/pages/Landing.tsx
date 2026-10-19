@@ -24,13 +24,20 @@ import { SectionDivider } from "@/components/landing/spatial/SpatialPrimitives";
 
 // ── Cinematic Engine Modules ────────────────────────────────────────────────
 import {
-  CinematicMapCanvas,
   CameraController,
   InteractionHUD,
   SceneOverlays,
   A11yManager,
   CINEMATIC_KEYFRAMES,
 } from "@/components/landing/cinematic";
+
+// PERF-landing (2026-10-15): the WebGL canvas module (maplibre-gl, ~291 kB gzip)
+// is code-split and only fetched after window load + idle — see canvasMountReady.
+const CinematicMapCanvas = lazy(() =>
+  import("@/components/landing/cinematic/CinematicMapCanvas").then((m) => ({
+    default: m.CinematicMapCanvas,
+  }))
+);
 import type {
   CinematicCameraPose,
   CinematicCanvasBridge,
@@ -40,11 +47,23 @@ import type {
 import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
 
 // ── Commercial & Below-the-Fold Sections (Lazy Loaded) ──────────────────────
+const AppScreensExplorer = lazy(() =>
+  import("@/components/landing/AppScreensExplorer").then((m) => ({ default: m.AppScreensExplorer }))
+);
 const CustomerSolutionsSection = lazy(() =>
   import("@/components/landing/CustomerSolutionsSection").then((m) => ({ default: m.CustomerSolutionsSection }))
 );
 const FeatureCards = lazy(() =>
   import("@/components/landing/FeatureCards").then((m) => ({ default: m.FeatureCards }))
+);
+const ProductCapabilitiesMatrix = lazy(() =>
+  import("@/components/landing/ProductCapabilitiesMatrix").then((m) => ({ default: m.ProductCapabilitiesMatrix }))
+);
+const ArchitectureEngineeringSection = lazy(() =>
+  import("@/components/landing/ArchitectureEngineeringSection").then((m) => ({ default: m.ArchitectureEngineeringSection }))
+);
+const ProductRoadmapSection = lazy(() =>
+  import("@/components/landing/ProductRoadmapSection").then((m) => ({ default: m.ProductRoadmapSection }))
 );
 const PricingSection = lazy(() =>
   import("@/components/landing/PricingSection").then((m) => ({ default: m.PricingSection }))
@@ -238,12 +257,14 @@ export const LandingPage: React.FC = () => {
           <ReducedMotionFallback />
         </div>
       ) : canvasMountReady ? (
-        <CinematicMapCanvas
-          ref={canvasBridgeRef}
-          onReady={() => setIsCanvasReady(true)}
-          interactive={interactionMode === 'USER_EXPLORING'}
-          className={isCanvasReady ? 'opacity-100 transition-opacity duration-1000' : 'opacity-0'}
-        />
+        <Suspense fallback={null}>
+          <CinematicMapCanvas
+            ref={canvasBridgeRef}
+            onReady={() => setIsCanvasReady(true)}
+            interactive={interactionMode === 'USER_EXPLORING'}
+            className={isCanvasReady ? 'opacity-100 transition-opacity duration-1000' : 'opacity-0'}
+          />
+        </Suspense>
       ) : null}
 
       {/* ── 2. Cinematic Atmosphere & Vignette Gradient Overlays ────────────── */}
@@ -296,6 +317,13 @@ export const LandingPage: React.FC = () => {
         ref={unpinnedContainerRef}
         className="relative z-10 border-t border-surface-50/10 bg-surface-950"
       >
+        <SectionBoundary label="App workstations and screens">
+          <div className="px-4 sm:px-6 py-2">
+            <SectionDivider label="Platform Workstations · Core Screens & GIS Suites" />
+          </div>
+          <AppScreensExplorer />
+        </SectionBoundary>
+
         <SectionBoundary label="Industry solutions">
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Industry Solutions · Four Roles · Schematic View" />
@@ -310,6 +338,13 @@ export const LandingPage: React.FC = () => {
           <FeatureCards />
         </SectionBoundary>
 
+        <SectionBoundary label="Product capabilities matrix">
+          <div className="px-4 sm:px-6 py-2">
+            <SectionDivider label="Product Specifications · CW Feature Matrix" />
+          </div>
+          <ProductCapabilitiesMatrix />
+        </SectionBoundary>
+
         <SectionBoundary label="Cape Town spatial story">
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Cape Town Spatial Fabric · Layer by Layer" />
@@ -317,11 +352,11 @@ export const LandingPage: React.FC = () => {
           <SpatialStorySection />
         </SectionBoundary>
 
-        <SectionBoundary label="Workspace & Access Paths">
+        <SectionBoundary label="Architecture and engineering">
           <div className="px-4 sm:px-6 py-2">
-            <SectionDivider label="Workspace Access · Free Self-Service & Guest Map" />
+            <SectionDivider label="System Architecture · Geodetic Invariants & Multi-Tenancy" />
           </div>
-          <PricingSection />
+          <ArchitectureEngineeringSection />
         </SectionBoundary>
 
         <SectionBoundary label="Spatial compute chain">
@@ -329,6 +364,20 @@ export const LandingPage: React.FC = () => {
             <SectionDivider label="Spatial Compute Chain · Five Steps" />
           </div>
           <SpatialWorkflowStrip />
+        </SectionBoundary>
+
+        <SectionBoundary label="Product roadmap and backlog">
+          <div className="px-4 sm:px-6 py-2">
+            <SectionDivider label="Release Status · Active Beta & Strategic Backlog" />
+          </div>
+          <ProductRoadmapSection />
+        </SectionBoundary>
+
+        <SectionBoundary label="Workspace & Access Paths">
+          <div className="px-4 sm:px-6 py-2">
+            <SectionDivider label="Workspace Access · Free Self-Service & Guest Map" />
+          </div>
+          <PricingSection />
         </SectionBoundary>
 
         <SectionBoundary label="Get started">

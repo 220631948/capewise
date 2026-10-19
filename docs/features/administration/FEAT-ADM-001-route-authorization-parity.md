@@ -1,18 +1,19 @@
 <!--
 FILE: docs/features/administration/FEAT-ADM-001-route-authorization-parity.md
-PURPOSE: Level A Implementation-Ready Feature Specification for Express Route Authorization Parity & Security Hardening.
-LAST-VERIFIED: 2026-10-12
+PURPOSE: Feature requirements and evidence limits for Express Route Authorization Parity & Security Hardening.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Security Specification)
 CHANGE NOTES:
+  - 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
   - 2026-10-12: Updated Document Control status to reflect `dd2553c` (`PBI-001`, 29/29 contract tests) and `dea33ca` (`PBI-002` / `SEC-001`, 28/28 isolation tests) plus the remaining `SEC-008` residual on `POST /api/maps/session` (`server.ts:3982`). Aligned §§16–18 with [`FEAT-ADM-002-tenant-invite-workflow.md`](FEAT-ADM-002-tenant-invite-workflow.md) (`PBI-019` / `SEC-002`) and `/tenant_invites/{code}`.
 -->
 
 # FEAT-ADM-001 — Express API Route Authorization Parity & Security Hardening
 
 ## Document Control
-- **Status:** `CURRENT` (All 30 private endpoints guarded with inline `requireAuth()` or `adminRequireRole()`; residual `SEC-008` on `POST /api/maps/session` closed with client `VITE_` keys removed and cache partitioned by tenant/principal; `/api/onboard` rebind guard verified)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P0` (Mandatory Platform Security & Release Blocker — Wave 0 Priority #1)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL A (readiness conditional; see portfolio disposition)
 - **Owner:** Principal Security Architect / Senior Platform Engineer
 - **Product Domain:** Administration & Platform Security (`ADM`)
 - **Source Documents:** `SRC-007`, `SRC-012`, `SRC-013`, `SRC-022`, `SRC-024`
@@ -20,8 +21,19 @@ CHANGE NOTES:
 
 ---
 
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** P0 foundation; no commercial launch waiver.
+- **Required boundary:** Mounted route policy, claims and membership resolution must agree across API, rules and search. Static guard presence is evidence of code, not a complete security result.
+- **Acceptance / adverse case:** An authenticated caller from another tenant cannot read/write the target resource; missing identity fails closed; test failure never becomes a public fallback.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
+
 ## 1. Executive Summary
-Express API Route Authorization Parity & Security Hardening is the foundational security prerequisite for CapeWise. A comprehensive forensic audit (`endpoints.tsv`) revealed that 76 out of 99 Express API endpoints previously lacked inline route guards, leaving private user projects, deals, drawings, and administrative configurations vulnerable to unauthenticated access. Furthermore, `/api/onboard` previously allowed unauthenticated clients to mint privileged custom claims (`super_admin` / `tenant_admin`). Commit `dea33ca` (`PBI-002`) closed cross-tenant rebinding on `/api/onboard` and `/api/add-member`, and commit `dd2553c` (`PBI-001`) added inline guards across 29 private endpoints. The residual unauthenticated `POST /api/maps/session` route (`SEC-008`) was closed with inline `requireAuth()`, removal of server-side `VITE_GOOGLE_MAPS_*` client key fallbacks, and tenant-partitioned caching. Atomic `/tenant_invites/{code}` redemption (`SEC-002`, [`FEAT-ADM-002`](FEAT-ADM-002-tenant-invite-workflow.md)) completes this foundation with zero unauthenticated endpoints.
+Mounted route policy, claims and membership resolution must agree across API, rules and search. Static guard presence is evidence of code, not a complete security result.
+
+P0 foundation; no commercial launch waiver. Detailed functional requirements below describe the target; they are not proof of production capability or professional acceptance.
 
 ---
 
@@ -57,18 +69,14 @@ If enterprise property developers, conveyancing law firms, or municipal entities
 ---
 
 ## 7. Current CapeWise State
-- **Forensic Codebase Evidence (`SRC-012`, `SRC-013`, updated 2026-10-12):**
-  - Commit `dd2553c` (`PBI-001`) guarded 29 private endpoints (`scripts/route-auth-parity.test.ts`), but `POST /api/maps/session` (`server.ts:3982`) still lacks `requireAuth()` and still reads `VITE_GOOGLE_MAPS_*` fallback variables (`server.ts:3985-3986`, tracked as `SEC-008`).
-  - Commit `dea33ca` (`PBI-002` / `SEC-001`) closed cross-tenant rebinding on `/api/onboard`, `/api/add-member`, and `/api/invite/validate` (`scripts/test_security_tenant_isolation.ts`, 28/28 PASS).
-  - `/api/invite/validate` (`server.ts:7418-7450`) still contains non-production fallback invite seeds (`COCT-MEM-998`, `PRO-CAPE-101`) and non-transactional `usedCount` updates (`SEC-002`, governed by [`FEAT-ADM-002`](FEAT-ADM-002-tenant-invite-workflow.md)).
+Route guards, policy scanner and invite service are present; earlier sections mixed stale residual-open claims with blanket closure claims. The historical route census is not a census of every current route, including later PermitWise additions. Revalidate mounted routes, claims, membership and cross-tenant behavior before release; no such suite is rerun here.
 
 ---
 
 ## 8. Gap Analysis
-1. `POST /api/maps/session` (`server.ts:3982`) must require `requireAuth()` and strip `VITE_GOOGLE_MAPS_*` fallback keys (`SEC-008`).
-2. Hardcoded invite seed strings (`COCT-MEM-998`, `PRO-CAPE-101`) in `server.ts:7418-7450` must be removed and `/tenant_invites/{code}` redemption wrapped in `db.runTransaction` (`SEC-002` / `FEAT-ADM-002`).
-3. Development routes must remain quarantined to `NODE_ENV !== 'production'` (`IMP-003`).
-4. Automated route authorization parity test (`scripts/route-auth-parity.test.ts`) must include `POST /api/maps/session` in `privateEndpointsToGuard`.
+Mounted route policy, claims and membership resolution must agree across API, rules and search. Static guard presence is evidence of code, not a complete security result.
+
+Acceptance gap: An authenticated caller from another tenant cannot read/write the target resource; missing identity fails closed; test failure never becomes a public fallback.
 
 ---
 
@@ -220,6 +228,9 @@ export type CanonicalRole = 'standard_user' | 'tenant_admin' | 'super_admin';
 ---
 
 ## 29. Acceptance Criteria
+
+**Portfolio acceptance (required in addition to retained target cases):** An authenticated caller from another tenant cannot read/write the target resource; missing identity fails closed; test failure never becomes a public fallback.
+
 - `GIVEN` the Express server running with test configuration
 - `WHEN` a test suite executes unauthenticated HTTP GET and POST requests against all 76 private endpoints
 - `THEN` every single private endpoint returns `401 Unauthorized`

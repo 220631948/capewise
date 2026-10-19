@@ -187,7 +187,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - Fixed unhandled exceptions in `mapsDiagnostics.ts`.
 - Resolved unused import warnings in `AnalyticsPage.tsx` and `OnboardingModal.tsx`.
-- Improved image source authenticity in `[OnboardingModal.tsx](src/components/layout/OnboardingModal.tsx)`.
+- Improved image source authenticity in `OnboardingModal.tsx` (retired).
 
 ## [Unreleased] — Documentation Suite v0.2 Integration (2026-10-09)
 ### Added

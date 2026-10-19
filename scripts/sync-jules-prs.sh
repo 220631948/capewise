@@ -108,7 +108,7 @@ cd "$REPO_ROOT"
 git rev-parse --is-inside-work-tree >/dev/null || die "Not inside a git work tree"
 command -v gh >/dev/null || die "gh CLI not found"
 command -v jq >/dev/null || die "jq not found"
-gh auth status >/dev/null 2>&1 || die "gh not authenticated (run: gh auth login)"
+gh api user >/dev/null 2>&1 || die "gh not authenticated (run: gh auth login)"
 mkdir -p "$LOG_DIR"
 
 if [ ! -d node_modules ]; then
