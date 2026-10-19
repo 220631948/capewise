@@ -1,82 +1,95 @@
 {
   "vitals": {
     "lcp": {
-      "value": 5792,
+      "value": 2188,
       "element": "P",
-      "cls": "text-surface-500 leading-relaxed max-w-sm"
+      "cls": "text-[10px] text-surface-700 dark:text-surface-300 mb-2 leading-tight px-1 ml-5 font-medium"
     },
-    "cls": 0.001,
-    "longTaskCount": 8,
+    "cls": 0.0016,
+    "longTaskCount": 11,
     "longTasks": [
       {
-        "duration": 94
+        "duration": 51
       },
       {
-        "duration": 66
+        "duration": 161
       },
       {
-        "duration": 243
+        "duration": 99
       },
       {
-        "duration": 146
+        "duration": 51
       },
       {
-        "duration": 64
+        "duration": 324
       },
       {
-        "duration": 455
+        "duration": 150
       },
       {
-        "duration": 456
+        "duration": 739
       },
       {
-        "duration": 282
+        "duration": 825
+      },
+      {
+        "duration": 53
+      },
+      {
+        "duration": 57
+      },
+      {
+        "duration": 197
       }
     ]
   },
   "navigation": {
-    "ttfbMs": 66,
-    "dclMs": 559,
-    "loadMs": 947,
+    "ttfbMs": 4,
+    "dclMs": 590,
+    "loadMs": 591,
     "paints": [
       {
         "name": "first-paint",
-        "at": 308
+        "at": 384
       },
       {
         "name": "first-contentful-paint",
-        "at": 308
+        "at": 384
       }
     ],
     "byType": {
-      "link": {
-        "count": 3,
-        "bytes": 37517
-      },
       "script": {
-        "count": 47,
-        "bytes": 706761
+        "count": 44,
+        "bytes": 579294
       },
       "other": {
-        "count": 13,
-        "bytes": 362278
+        "count": 14,
+        "bytes": 708102
+      },
+      "link": {
+        "count": 2,
+        "bytes": 45945
+      },
+      "css": {
+        "count": 3,
+        "bytes": 102876
       },
       "fetch": {
-        "count": 57,
+        "count": 15,
         "bytes": 0
       }
     },
-    "totalTransferBytes": 1106556
+    "totalTransferBytes": 1436217
   },
   "cdp": {
-    "JSHeapUsedSize": 20418140,
-    "Nodes": 3111,
-    "JSEventListeners": 833,
-    "TaskDuration": 3.819817,
-    "LayoutCount": 15
+    "JSHeapUsedSize": 19913036,
+    "Nodes": 3082,
+    "JSEventListeners": 2270,
+    "TaskDuration": 4.554191,
+    "LayoutCount": 18
   },
   "observed": {
-    "requests": 124,
+    "requests": 79,
     "consoleErrors": 0
   },
   "caveat": "Absolute timings under multi-agent host load are not certification-grade; see load average captured alongside."

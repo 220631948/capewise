@@ -1,25 +1,24 @@
 <!--
 FILE: docs/notebooklm/SOURCE_MANIFEST.md
 PURPOSE: Historical 199-source candidate selection and current NotebookLM release disposition. Routes byte provenance, review requirements and upload holds without certifying unreviewed source claims.
-LAST-VERIFIED: 2026-10-15 (structural revalidation; release readiness suspended)
+LAST-VERIFIED: 2026-10-16 (current-tree and archive comparison; release readiness suspended)
 CHANGE NOTES: 2026-10-14: created by B7 of AUDIT-2026-10. Audited revision 5eab8fc. 199 sources (target <=200 met honestly; no filler). Capacity facts from official Google support pages fetched same day.
   - 2026-10-15 (Codex continuation): preserved historical content; added current evidence, limitations and review disposition.
   - 2026-10-15 (acceptance follow-up): clarified archive mismatch wording as a dated pre-continuation comparison.
+  - 2026-10-16 (Codex continuation): updated tracked-source count, archive byte comparison, and current release hold; no upload or package mutation.
 -->
 
 # NotebookLM Source Manifest — CapeWise curated corpus
 
-## Current release status — 2026-10-15
+## Current release status — 2026-10-16
 
-**REVIEW_REQUIRED. No upload-ready release is certified by this manifest.** The 199-row table below is the historical candidate selection, not 199 individually verified current sources. Its inherited `CURRENT` and `READY` labels are superseded for upload purposes by this notice and the per-file snapshot in [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md).
+**REVIEW_REQUIRED. No upload-ready release is certified.** The 199-row table below remains a candidate list; all 199 current paths exist and are tracked in this checkout, but index state does not establish owner approval or source readiness.  All rows remain REVIEW_REQUIRED unless explicitly excluded below; sensitivity is unresolved and material-claim review is incomplete. The raw source docs/security/24-hour-architectural-security-audit.md is EXCLUDED from any external upload until a sanitized export is prepared and independently reviewed: a read-only review found a password-bearing request example and identifying email values at lines 38–40; validity is UNKNOWN and no values are repeated here. The source file remains untouched. The raw source docs/security/24-hour-architectural-security-audit.md is explicitly EXCLUDED from any external upload until a sanitized export is prepared and independently reviewed: the audit found a password-bearing request example and identifying email values at lines 38–40; validity is UNKNOWN and no values are repeated here. The source file remains untouched. The superseded report stub and proposed Firestore-rule example also require historical/proposal labels before release.
 
-Fresh read-only validation found 199 unique existing Markdown paths: **P0 36, P1 113, P2 50**. Of these, 190 are tracked and nine are untracked campaign documents. The recorded export approval names tracked sources; inclusion of the nine campaign files is not established by that record. No files were staged to resolve this difference.
+The existing Desktop archive remains **QUARANTINED**. Its SHA-256 is 4bdcbae960b04622b8420e3da7aa6155ac69acbf42d4e8b54cd75549359f2373. It contains 200 Markdown files (the 199 candidate paths plus a package README), 0 non-Markdown files, and 43 directory entries; unsafe paths found: 0. All 199 candidate members are present; 137 are byte-identical to current sources and 62 differ. The archived README is a generated handoff rather than the canonical repository README. See the current per-file table in SOURCE_PROVENANCE.md. Do not upload this archive.
 
-The inherited Desktop archive is **QUARANTINED**. Its canonical `README.md` member contains a generated handoff instead of the repository source. The pre-continuation comparison found five further candidate-member byte mismatches; later overlays create additional drift. Exact archive identity and comparison evidence are in [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md). Do not upload that package as a faithful copy of this source list.
+The bounded local scan found zero matches for the selected private-key, Google/AWS/GitHub/Slack token, JWT and long secret-assignment patterns. Three earlier placeholder-email findings remain REVIEW_REQUIRED. This is a heuristic only; no source is promoted by this scan. Account access and upload were not performed.
 
-New checks establish file existence, containment, dimensions, byte provenance and a bounded secret-pattern screen. They do not establish all sources' material claims, legal authority, export necessity or owner approval. The complete original candidate list remains below so nothing is silently lost.
-
-Current official documentation confirms Markdown support, a 500,000-word / 200 MB per-source limit and 50 sources for Free users. The previously recorded paid-tier source capacities were not reproduced from the current official pages; account capacity is **UNVERIFIED**. See the current [upload playbook](UPLOAD_PLAYBOOK.md) for sources and restrictions.
+Current official help confirms Markdown support, a 500,000-word / 200 MB per-source limit, and 50 sources for Free users. Paid-tier source capacity and this account's limit remain UNVERIFIED. No bundle set has been materialized; the old bundle index remains a design outline.
 
 ## Historical curation record — 2026-10-14
 

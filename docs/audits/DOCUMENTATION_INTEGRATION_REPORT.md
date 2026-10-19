@@ -1,15 +1,16 @@
 <!--
 FILE: docs/audits/DOCUMENTATION_INTEGRATION_REPORT.md
 PURPOSE: Record documentation integration, configuration, evidence, validation and outstanding decisions.
-LAST-VERIFIED: 2026-10-15 (continuation below; earlier dated reports retained)
+LAST-VERIFIED: 2026-10-16 (current continuation notice; earlier dated reports retained)
 CHANGE NOTES: Corrected prior draft counts/results using this execution's manifest and command evidence. 2026-10-09 verification pass added three read-only subagent review results, SEC-008/009/OBS-001 backlog additions and the SEC-008 recommended next step.
   - 2026-10-15 (Codex continuation): preserved historical content; added current evidence, limitations and review disposition.
   - 2026-10-15 (acceptance follow-up): recorded final link-check totals, archive wording correction, and current source-hash verification.
+  - 2026-10-16 (Codex continuation): synchronized QDR-060 source/legal wording and refreshed the NotebookLM source/archive hold.
 -->
 
 # Documentation Integration Report — 2026-10-09
 
-**Current reader notice (2026-10-15):** the earlier closed reports are historical. The latest acceptance result is the [Codex continuation](#2026-10-15-codex-continuation--acceptance-corrections): canonical planning amendments await approval and the inherited NotebookLM package is quarantined. Do not use the older all-gates-pass statement as current release authority.
+**Current reader notice (2026-10-16):** the earlier closed reports are historical. The latest continuation synchronized the owner’s QDR-060 buyer decision and corrected overbroad legal/source-rights wording. The 199-source NotebookLM candidate set remains REVIEW_REQUIRED; the existing archive is quarantined after a current comparison found 67 byte mismatches. A raw security-audit source with a credential-shaped example and identifying emails is explicitly excluded until redacted; validity is unknown. Do not use the older all-gates-pass statement or historical source-capacity claims as current release authority. See the current session handoff, execution ledger, source manifest and source provenance records.
 
 ## Executive summary
 

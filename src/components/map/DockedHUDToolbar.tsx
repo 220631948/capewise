@@ -193,7 +193,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
       ref={toolbarRef}
       aria-label="GIS Workstation Primary Tools"
       className={cn(
-        'flex items-center gap-1 p-1 bg-surface-900/90 dark:bg-surface-950/95 backdrop-blur-md border border-surface-700/80 rounded-xl shadow-xl text-surface-200 select-none transition-all max-w-[calc(100vw-1rem)] overflow-x-auto no-scrollbar',
+        'flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 bg-surface-900/90 dark:bg-surface-950/95 backdrop-blur-md border border-surface-700/80 rounded-xl shadow-xl text-surface-200 select-none transition-all max-w-[calc(100vw-1rem)] overflow-x-auto no-scrollbar',
         className
       )}
     >
@@ -202,14 +202,18 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         <button
           type="button"
           onClick={() => {
-            handleToolClick('select');
-            setSelectMenuOpen(false);
+            if (activePrimaryTool === 'select' && onSelectionModeChange) {
+              setSelectMenuOpen(prev => !prev);
+            } else {
+              handleToolClick('select');
+              setSelectMenuOpen(false);
+            }
           }}
           aria-pressed={activePrimaryTool === 'select'}
           title="Select & Inspect Parcels (S)"
           aria-label={`Select and inspect parcels (${getSelectLabel()})`}
           className={cn(
-            'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-l-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+            'flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[36px] sm:min-w-[44px] rounded-lg sm:rounded-r-none text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
             activePrimaryTool === 'select'
               ? 'bg-primary-600 text-white shadow-sm font-semibold'
               : 'text-surface-300 hover:text-white hover:bg-surface-800'
@@ -217,6 +221,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         >
           {getSelectIcon()}
           <span className="hidden sm:inline">{getSelectLabel()}</span>
+          {onSelectionModeChange && (
+            <ChevronDown className="w-2.5 h-2.5 text-surface-400 sm:hidden" aria-hidden="true" />
+          )}
         </button>
 
         {onSelectionModeChange && (
@@ -227,7 +234,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
             aria-haspopup="menu"
             aria-label="Selection modes menu"
             className={cn(
-              'px-1.5 py-2 min-h-[44px] rounded-r-lg text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+              'hidden sm:inline-flex px-1.5 py-2 min-h-[44px] rounded-r-lg text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
               activePrimaryTool === 'select'
                 ? 'bg-primary-700 text-white hover:bg-primary-800'
                 : 'text-surface-400 hover:text-white hover:bg-surface-800'
@@ -338,7 +345,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         title="Parametric Catchment Buffer (B)"
         aria-label="Parametric Catchment Buffer"
         className={cn(
-          'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+          'flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[36px] sm:min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
           activePrimaryTool === 'buffer' || showBuffer || isBufferActive
             ? 'bg-primary-600 text-white shadow-sm font-semibold'
             : 'text-surface-300 hover:text-white hover:bg-surface-800'
@@ -356,7 +363,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         title="Measure Distance & Area (M)"
         aria-label="Measure distance and area"
         className={cn(
-          'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+          'flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[36px] sm:min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
           activePrimaryTool === 'measure' || isMeasuring
             ? 'bg-primary-600 text-white shadow-sm font-semibold'
             : 'text-surface-300 hover:text-white hover:bg-surface-800'
@@ -371,14 +378,18 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         <button
           type="button"
           onClick={() => {
-            handleToolClick('draw');
-            setDrawMenuOpen(false);
+            if (activePrimaryTool === 'draw' && onDrawModeChange) {
+              setDrawMenuOpen(prev => !prev);
+            } else {
+              handleToolClick('draw');
+              setDrawMenuOpen(false);
+            }
           }}
           aria-pressed={activePrimaryTool === 'draw' || isDrawingActive}
           title="Draw & Annotate Boundary (D)"
           aria-label="Draw and annotate boundary"
           className={cn(
-            'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-l-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+            'flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[36px] sm:min-w-[44px] rounded-lg sm:rounded-r-none text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
             activePrimaryTool === 'draw' || isDrawingActive
               ? 'bg-primary-600 text-white shadow-sm font-semibold'
               : 'text-surface-300 hover:text-white hover:bg-surface-800'
@@ -386,6 +397,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         >
           <PenTool className="w-4 h-4" />
           <span className="hidden sm:inline">Draw</span>
+          {onDrawModeChange && (
+            <ChevronDown className="w-2.5 h-2.5 text-surface-400 sm:hidden" aria-hidden="true" />
+          )}
         </button>
 
         {onDrawModeChange && (
@@ -396,7 +410,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
             aria-haspopup="menu"
             aria-label="Drawing modes menu"
             className={cn(
-              'px-1.5 py-2 min-h-[44px] rounded-r-lg text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+              'hidden sm:inline-flex px-1.5 py-2 min-h-[44px] rounded-r-lg text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
               activePrimaryTool === 'draw' || isDrawingActive
                 ? 'bg-primary-700 text-white hover:bg-primary-800'
                 : 'text-surface-400 hover:text-white hover:bg-surface-800'
@@ -481,9 +495,9 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         )}
       </div>
 
-      <div className="h-5 w-px bg-surface-700 mx-1" aria-hidden="true" />
+      <div className="hidden sm:block h-5 w-px bg-surface-700 mx-0.5 sm:mx-1" aria-hidden="true" />
 
-      {/* 5. 3D Massing Toggle */}
+      {/* 5. 3D Massing Toggle (hidden on mobile where 3D toggle is in the bottom-right control stack) */}
       {onToggle3d && (
         <button
           type="button"
@@ -492,7 +506,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
           title="Toggle 3D Perspective & Massing"
           aria-label="Toggle 3D perspective and massing"
           className={cn(
-            'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+            'hidden sm:flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
             is3dActive
               ? 'bg-indigo-600 text-white shadow-sm font-semibold'
               : 'text-surface-300 hover:text-white hover:bg-surface-800'
@@ -511,7 +525,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         title="AI Spatial Query Assistant"
         aria-label="AI Query spatial assistant"
         className={cn(
-          'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+          'flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[36px] sm:min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
           showSpatialBuilder
             ? 'bg-purple-600 text-white shadow-sm font-semibold'
             : 'text-surface-300 hover:text-white hover:bg-surface-800'
@@ -529,7 +543,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         title="Toggle Map Legend & Layer Symbology"
         aria-label="Toggle map legend"
         className={cn(
-          'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+          'flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[36px] sm:min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
           isLegendExpanded
             ? 'bg-surface-700 text-white shadow-sm'
             : 'text-surface-300 hover:text-white hover:bg-surface-800'

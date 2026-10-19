@@ -1,3 +1,10 @@
+<!--
+FILE: docs/security/auth-propagation.md
+PURPOSE: Explains intended AuthProvider claim hydration and tenant-readiness behavior; current UI readiness can resolve with a null tenant.
+LAST-VERIFIED: 2026-10-16 (source-claim and export-sensitivity review)
+CHANGE NOTES: 2026-10-16: corrected current-state and release-sensitivity wording against current source.
+-->
+
 # Tenant Context Authentication Propagation Plan
 
 ## 1. Overview
@@ -52,7 +59,7 @@ Upon receiving a user object from Firebase Auth:
     ```
 
 ### Step 3: Resolving the Guard
-Only when both the `user` is non-null **and** the `tenantId` is populated in memory does the `AuthProvider` flip `loading = false`. Any consumer component wrapped in `<RequireAuth>` or `<TenantAuthGuard>` remains blocked in a loading state until this synchronization completes.
+Current source at AuthContext.tsx:309–315 sets loading false and auth-ready after claim/profile attempts finish, even when tenantId is null. Treat authenticated user and tenant readiness as separate states; tenant-scoped consumers must fail closed where membership is required. The former statement that loading remains true until tenantId is populated is inaccurate; no browser race acceptance was run.
 
 ---
 

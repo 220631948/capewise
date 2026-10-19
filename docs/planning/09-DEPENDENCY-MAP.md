@@ -1,9 +1,11 @@
 <!--
 FILE: docs/planning/09-DEPENDENCY-MAP.md
 PURPOSE: System-wide dependency analysis, Mermaid structural graphs, critical path identification, and unblocking sequences.
-LAST-VERIFIED: 2026-10-15 (SPEC-UPDATE-023 scoped PermitWise synchronization; other evidence remains dated)
+LAST-VERIFIED: 2026-10-16 (factual documentation and decision synchronization; no runtime acceptance)
 AUTHORITY: High (Dependency & Critical Path Mapping)
 CHANGE NOTES:
+  - 2026-10-16 (QDR-053): Synchronized actual buyer/continuation decisions and qualified historical claims; factual corrections only.
+  - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
   - 2026-10-15 (SPEC-UPDATE-023): owner-approved PermitWise identity and dependency synchronization; remediation gates and PBI-038 represented without ratifying candidate ADRs.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added §6 detailing the PermitWise land use permitting and feasibility dependency graph (`FEAT-PERM-001`..`004`, `ENAB-019`..`022`, `RES-021`..`024`, `PBI-026`..`035`, and candidate ADRs).
   - 2026-10-13 (QDR-025): added PBI-014 execution-gate table, replaced its dangling DEC-007 reference with canonical authority, retained undisposed IMP-012 and research/commercial gates.
@@ -21,9 +23,9 @@ CHANGE NOTES:
 
 ---
 
-## 1. System Critical Path to First Commercial Revenue
+## 1. Deferred automated platform path
 
-The critical path to launching CapeWise’s first paying customer involves seven tightly coupled dependencies across four domains:
+The inherited graph below describes the automated subscription/payment/report platform proposal. It is not the mandatory path to the first paying customer and does not establish implemented integration. The candidate concierge path in the current portfolio reconciliation later in this document has its own source/privacy/review/payment/refund/operating approvals; it does not require subscription or public-seal automation. Both buyer groups remain research candidates and QDR-052/053 retain the expansion evidence gate.
 
 ```mermaid
 graph TD
@@ -125,7 +127,7 @@ graph LR
 ```
 
 - **3D Massing & Site Assembly UI Polish:** Core math and geometry computation already exist in `ZoningEnvelopeMassingService.ts` and `siteAssemblyService.ts`. UI polish can proceed without waiting for payment gateway integration.
-- **Outbound MCP Server Hardening:** `capewiseMcpServer.ts` is functional; adding API key auth and JSON-RPC tests can run independently of the frontend web application.
+- **Outbound MCP Server Hardening:** Existing transport and API-key guard code are partial implementation evidence. Preserve and verify the current SSE/message surface, source/demo provenance and client compatibility before release; do not assume a new auth/transport layer is required or that tool output is factual because the protocol responds.
 - **Environmental Hazard Screening:** Ingesting provincial floodline vectors (`DATA-007`) and running spatial intersection with parcel bounds is a pure geospatial task decoupled from commercial billing.
 
 ---
@@ -313,4 +315,27 @@ graph TD
 | [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md) (Feasibility Dossier) | `ENAB-022` (Cryptographic Seal), `ENAB-006` (PDF Lib) | `RES-023` (Dossier Pricing) | [`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md), [`ADR-0021`](../decisions/ADR-0021-commercial-entitlement-report-lifecycle.md), [`ADR-0022`](../decisions/ADR-0022-regulatory-change-and-report-validity.md) | `WAVE-4` |
 
 ---
+
+## Portfolio reconciliation — 2026-10-15
+
+The six-round interview (QDR-026–049) and exact Markdown authorization (QDR-050) govern this package, qualified by the current-task buyer answer QDR-060. Estate agents and registered planners/small consultancies remain research candidates; choose a first buyer only after discovery. QDR-060 supersedes QDR-059's separate-session selection for this documentation package; QDR-059 is retained as decision history. FEAT-COMM-002 owns the R200 total-payable source-brief hypothesis; its conditional plan remains preparation-only. Factual corrections and decision synchronization may proceed; new wedge features, expanded specifications and automation remain held until three genuine paid-and-delivered orders plus twelve logged conversations are evidenced. No current rates estimate, statutory clearance, certified valuation, mandatory MCP/AI, automatic subscription or public cryptographic promise. P0 trust/security retains precedence. Document 15 remains dispatch authority; no implementation, customer contact, operation or charging authority follows from documentation approval.
+
+### Concierge dependency path and automation separation
+
+```mermaid
+flowchart LR
+  I[Defensible parcel identity] --> E[Minimum source evidence and reuse review]
+  E --> S[Agreed scope and deadline]
+  S --> P[Separately approved payment and confirmation]
+  P --> Q[Draft and actual founder release review]
+  Q --> D[Private PDF and accessible text delivery]
+  D --> F[Feedback and actual cash/time evidence]
+  F --> R[Repeat-use and stable QA gate]
+  R --> A[Separately scoped automation proposal]
+```
+
+Missing minimum evidence routes to decline/hold before payment; a paid inability to meet the minimum routes to refund. These are operating requirements, not a new implemented lifecycle or accepted schema. MCP, public cryptographic verification, automated subscription billing and mandatory account creation are absent from this pilot critical path. Security/privacy and source integrity remain required.
+
+The full automated dossier retains ENAB-004/005/006/007 acceptance gates; PERM-004 reuses shared reporting. Keep PBI-028 unverified scenario calculations distinct from authoritative parcel/overlay inputs; use-specific parking evidence, ADR/spec scoring reconciliation and legal/source gates block full release. A blanket “research ratified” label cannot close RES-021–025. No existing accepted dependency/ADR is silently removed: proposed protected amendments are Document 14.
+
 *End of Document 09 — System Dependency Map*

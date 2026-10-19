@@ -4,11 +4,11 @@
  * PURPOSE:
  *   Public sign-in page for CapeWise. Supports email/password sign-in,
  *   Google OAuth, password reset (forgot-password dialog), optional
- *   tenantId redirect, and shows a diagnostics panel when sign-in fails.
+ *   tenantId context, full internal return navigation, and sign-in failure feedback.
  *
  * RESPONSIBILITIES:
  *   - Render email/password and Google sign-in forms
- *   - Handle tenantId navigation after successful authentication
+ *   - Restore internal pathname, query, and hash after successful authentication
  *   - Run auth diagnostics on failure (runAuthDiagnostics)
  *   - Provide forgot-password reset flow
  *
@@ -34,6 +34,8 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2026-10-17: Preserve complete internal return destinations after sign-in;
+ *     recovery dialogs restore focus to the button that opened them.
  *   - Accessibility: all text classes raised to >= text-xs (12px), opacities >= 90%
  *   - WebGLBackground code-split via lazy() to trim initial bundle/network cost
  *   - 2026-09-04 UI/UX: plain Email/Password labels; trust copy unchanged.
@@ -50,7 +52,7 @@
  *     credential sign-in or Google OAuth only.
  * ============================================================
  */
-import React, { lazy, Suspense, useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -91,6 +93,13 @@ export const SignInPage = () => {
   const [isForgotOpen, setIsForgotOpen] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotStatus, setForgotStatus] = useState<'' | 'loading' | 'success' | 'error'>('');
+  const recoveryTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const openPasswordRecovery = (event: React.MouseEvent<HTMLButtonElement>) => {
+    recoveryTriggerRef.current = event.currentTarget;
+    setIsForgotOpen(true);
+    setForgotStatus('');
+  };
 
   useEffect(() => {
     const handleCredentialFailure = () => {
@@ -122,8 +131,14 @@ export const SignInPage = () => {
 
   useEffect(() => {
     if (user) {
-      const from = location.state?.from?.pathname || '/app/map';
-      navigate(from, { replace: true });
+      const from = location.state?.from;
+      const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
+      const isInternalPath = pathname.startsWith('/') && !pathname.startsWith('//') && !pathname.includes('\\');
+      navigate(isInternalPath ? {
+        pathname,
+        search: typeof from.search === 'string' ? from.search : '',
+        hash: typeof from.hash === 'string' ? from.hash : '',
+      } : '/app/map', { replace: true });
     }
   }, [user, navigate, location]);
 
@@ -245,7 +260,7 @@ export const SignInPage = () => {
                     <span className="text-xs opacity-100 font-mono">CODE: AUTH_VERIFY</span>
                     <button 
                       type="button" 
-                      onClick={() => { setIsForgotOpen(true); setForgotStatus(''); }}
+                      onClick={openPasswordRecovery}
                       className="text-xs text-primary-400 hover:text-primary-300 font-bold transition-colors uppercase tracking-widest"
                     >
                       Retrieve Key &rarr;
@@ -287,12 +302,18 @@ export const SignInPage = () => {
                 {isLoading ? 'Decrypting...' : 'Initialize Session'}
               </Button>
               <div className="text-center">
-                  <button type="button" onClick={() => { setIsForgotOpen(true); setForgotStatus(''); }} className="text-xs text-surface-400 hover:text-primary-400 font-bold uppercase tracking-widest transition-colors">Forgot Security Key?</button>
+                  <button type="button" onClick={openPasswordRecovery} className="text-xs text-surface-400 hover:text-primary-400 font-bold uppercase tracking-widest transition-colors">Forgot Security Key?</button>
               </div>
             </form>
 
             <Dialog open={isForgotOpen} onOpenChange={setIsForgotOpen}>
-              <DialogContent className="bg-surface-950 border-surface-700/50 text-surface-50 rounded-[2rem] p-8 max-w-sm">
+              <DialogContent
+                className="bg-surface-950 border-surface-700/50 text-surface-50 rounded-[2rem] p-8 max-w-sm"
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  recoveryTriggerRef.current?.focus();
+                }}
+              >
                 <DialogHeader className="space-y-3">
                   <DialogTitle className="text-xl font-bold text-surface-50 tracking-tight font-display">Recover Security Key</DialogTitle>
                   <DialogDescription className="text-surface-400 text-xs leading-relaxed font-sans">

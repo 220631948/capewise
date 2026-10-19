@@ -4,7 +4,6 @@
       "/home/mr/.nvm/versions/node/v24.15.0/bin/node",
       "/home/mr/Desktop/firebase-project/node_modules/.bin/playwright",
       "test",
-      "e2e-verification/app-map-probe.spec.ts",
       "--config=playwright.appmap.config.ts"
     ],
     "configFile": "/home/mr/Desktop/firebase-project/playwright.appmap.config.ts",
@@ -96,12 +95,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 11391,
+                      "duration": 9956,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-10-07T09:54:47.960Z",
+                      "startTime": "2026-10-18T14:39:17.091Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -130,12 +129,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 56396,
+                      "duration": 52750,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-10-07T09:54:59.618Z",
+                      "startTime": "2026-10-18T14:39:27.443Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -164,12 +163,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 18897,
+                      "duration": 14392,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-10-07T09:55:56.059Z",
+                      "startTime": "2026-10-18T14:40:20.285Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -179,7 +178,7 @@
               ],
               "id": "90af74abcc2799811f9d-4a9b410a9a894c51f04f",
               "file": "app-map-probe.spec.ts",
-              "line": 389,
+              "line": 390,
               "column": 3
             },
             {
@@ -198,12 +197,12 @@
                       "workerIndex": 0,
                       "parallelIndex": 0,
                       "status": "passed",
-                      "duration": 7475,
+                      "duration": 7998,
                       "errors": [],
                       "stdout": [],
                       "stderr": [],
                       "retry": 0,
-                      "startTime": "2026-10-07T09:56:15.006Z",
+                      "startTime": "2026-10-18T14:40:34.747Z",
                       "annotations": [],
                       "attachments": []
                     }
@@ -213,7 +212,58 @@
               ],
               "id": "90af74abcc2799811f9d-878f1520cdddb7a74abb",
               "file": "app-map-probe.spec.ts",
-              "line": 412,
+              "line": 413,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "map-workstation-composition.spec.ts",
+      "file": "map-workstation-composition.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "CapeWise Map Workstation Composition & QA Audit",
+          "file": "map-workstation-composition.spec.ts",
+          "line": 114,
+          "column": 6,
+          "specs": [
+            {
+              "title": "S0 through S12 Visual Regression and Zero-Error Audit",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 120000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium-map",
+                  "projectName": "chromium-map",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 47575,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-10-18T14:40:42.833Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a90151d0ac584e62d444-8cea456be18f4a8dfa8b",
+              "file": "map-workstation-composition.spec.ts",
+              "line": 115,
               "column": 3
             }
           ]
@@ -223,9 +273,9 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-10-07T09:54:47.312Z",
-    "duration": 95441.89899999999,
-    "expected": 4,
+    "startTime": "2026-10-18T14:39:15.520Z",
+    "duration": 135368.719,
+    "expected": 5,
     "skipped": 0,
     "unexpected": 0,
     "flaky": 0

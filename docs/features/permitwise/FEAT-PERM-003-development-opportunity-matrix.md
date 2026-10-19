@@ -1,16 +1,17 @@
 <!--
 FILE: docs/features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md
-PURPOSE: Level A Implementation-Ready Feature Specification for Development Potential & Multi-Parcel Assembly Feasibility Engine.
-LAST-VERIFIED: 2026-10-14
+PURPOSE: Expanded feature brief with source/legal/readiness gates for Development Potential & Multi-Parcel Assembly Feasibility Engine.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
 -->
 
 # FEAT-PERM-003 — Development Opportunity Matrix & Assembly Feasibility Engine
 
 ## Document Control
-- **Status:** `PROPOSED` (Gate 1 Approved, Specification Authored)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P1` (Core Feasibility & Value Optimization Anchor)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL B (expanded brief; Level A promotion blocked on complete contracts and evidence)
 - **Owner:** Financial GIS Architect / Lead Data Scientist
 - **Product Domain:** Permitting & Land Use Feasibility (`PERM` / Domain 13)
 - **Source Documents:** `SRC-031`, `SRC-035` (Opportunity Engine), DMS 2015
@@ -18,16 +19,26 @@ AUTHORITY: High (Product Feature Specification)
 
 ---
 
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** PBI-028 scenario-only PARTIAL/BLOCKED; no full acceptance.
+- **Required boundary:** Use-specific DMS Table 13 and verified PT-area/use evidence are required for parking numbers; generic PT1 half/PT2 zero claims are withdrawn. Missing infrastructure/slope/synergy inputs remain unknown.
+- **Acceptance / adverse case:** Unsupported zone or missing area is rejected; caller-supplied inputs stay USER_SUPPLIED_UNVERIFIED; absent parking evidence returns null; inconsistent ADR/spec weights prevent statutory/commercial release.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
+
 ## 1. Executive Summary
-The Development Opportunity Matrix & Assembly Feasibility Engine quantifies the maximum economic development potential of single parcels or multi-parcel site assemblies across Cape Town. Combining base statutory zoning bulk parameters (DMS 2015 Floor Factor, Maximum Permissible Height, Maximum Coverage) with multi-criteria location intelligence (MyCiTi / Metrorail public transport accessibility zones PT1/PT2, municipal infrastructure servicing capacity, proximity to economic hubs, and slope buildability), it computes a composite Development Opportunity Score (0–100) and projects potential gross leasable area (GLA) in square meters. For multi-parcel development sites, it calculates consolidated bulk yields upon erf consolidation.
+
+Use-specific DMS Table 13 and verified PT-area/use evidence are required for parking numbers; generic PT1 half/PT2 zero claims are withdrawn. Missing infrastructure/slope/synergy inputs remain unknown.
+
+PBI-028 scenario-only PARTIAL/BLOCKED; no full acceptance. Current code is scenario support or partial plumbing, not official planning approval, legal clearance or validated approval probability. Timing/financial targets in inherited seed material are unvalidated hypotheses.
 
 ---
 
 ## 2. Customer Problem
-Property developers, land syndicators, and investment funds face severe opacity when assessing development potential:
-1. Two adjacent erven with the identical zoning code (e.g. `GB1`) often have radically different development yields due to overlay zones: one may sit within a Standard Parking Zone requiring 2 bays per 100m² of floor space, while the other sits inside a designated PT1/PT2 public transport zone with zero minimum parking requirements, unlocking an extra floor of residential yield.
-2. Evaluating development assemblies (buying 3 adjacent single residential houses to build a 20-unit apartment block) requires manual geometric calculations to project the combined building footprint, common boundary eliminations, and consolidated floor factor.
-3. Investors waste weeks running spreadsheet pro-formas without spatial validation of actual permissible bulk ceilings.
+
+Developers need transparent scenario capacity estimates and a trustworthy distinction between source-backed rights and user assumptions. Transit areas, land use, overlays, site constraints and services can affect evaluation, but generic PT1 half/PT2 zero parking or automatic consolidated rights are not justified. Infrastructure/cost/yield evidence is unavailable until supplied and verified.
 
 ---
 
@@ -47,69 +58,34 @@ Property developers, land syndicators, and investment funds face severe opacity 
 
 ## 5. Detailed Functional Requirements
 
-### 5.1 Statutory Bulk Envelope Calculation
-- **FR-PERM-003.1:** Engine computes statutory bulk capacity for any erf:
-  - $\text{Site Area } (A) = \text{Erf Area in } \text{m}^2$
-  - $\text{Max Permissible Coverage Area} = A \times \text{Coverage \%}$
-  - $\text{Max Permissible Gross Floor Area (GFA)} = A \times \text{Floor Factor (FAR)}$
-  - $\text{Max Permissible Height Ceiling} = \text{Height in Meters} \text{ and Estimated Storeys}$
-- **FR-PERM-003.2:** Integrates Parking Overlay Zone (PT1 / PT2) status:
-  - If erf intersects PT1 zone: minimum parking requirements reduced by 50%.
-  - If erf intersects PT2 zone: zero minimum off-street parking required for commercial/residential uses under DMS 2015 Chapter 15.
+### 5.1 Scenario envelope and parking
 
-### 5.2 Multi-Parcel Assembly Simulation (`PBI-033`)
-- **FR-PERM-003.3:** User can select multiple adjacent parcels using a multi-select tool on the map.
-- **FR-PERM-003.4:** The engine executes a spatial union (`ST_Union`) of parcel geometries, validates adjacency (`ST_Touches`), and eliminates shared interior boundary lines.
-- **FR-PERM-003.5:** Calculates consolidated development parameters:
-  - Total Consolidated Site Area: $\sum A_i$
-  - Combined Gross Permissible Bulk: $\sum (A_i \times \text{FAR}_i)$
-  - Internal boundary setbacks are removed, expanding the buildable core envelope.
+FR-PERM-003.1 retains area × coverage and area × floor-factor arithmetic only for valid positive area and an explicitly supported rule-table zone; source identity/date/applicability and exceptions are required before a rights claim. PBI-028 rejects absent/invalid area and unsupported zones, and labels caller input USER_SUPPLIED_UNVERIFIED. Scenario output is not gross leasable area or an approved storey count.
 
-### 5.3 Composite Development Opportunity Score (0–100)
-- **FR-PERM-003.6:** Computes an explainable multi-criteria development index (ADR-0025):
-  - **Zoning Bulk & Density Headroom (35%):** Permissible FAR vs estimated current built area.
-  - **Public Transit Accessibility (25%):** Distance to MyCiTi BRT station or Metrorail node; PT1/PT2 overlay relief.
-  - **Infrastructure Servicing Capacity (20%):** Water, electrical, and stormwater grid capacity status.
-  - **Topography & Slope Buildability (10%):** DEM slope analysis (steep slopes >15% penalized for excavation cost).
-  - **Surrounding Land Use Synergies (10%):** Proximity to retail, schools, and medical facilities.
+FR-PERM-003.2 generic parking relief is withdrawn. MPBL item 137 / DMS Table 13 requires the applicable land-use row and verified PT-area designation. Until available, parking bay requirements and relief factors remain null with explanation; a CBD location alone does not prove PT2 or zero bays.
+
+### 5.2 Multi-parcel scope and identity
+
+FR-PERM-003.3–003.5 belong to PBI-030/031 with SPAT-001, not historical PBI-033 (which owns cryptographic feasibility sealing). Union/contiguity/topology can model a scenario; they cannot approve cadastral consolidation, legally eliminate setbacks, merge distinct zones or establish servitude clearance. Do not count area overlaps twice; retain per-parcel evidence.
+
+### 5.3 Explainable opportunity score
+
+FR-PERM-003.6 remains conditional. Seed weights 35/25/20/10/10 differ from ADR-0025/plan and are not ratified here; no new weights/thresholds chosen. Show source/caller/default/unknown for every dimension, validity and missing-data impact. Higher opportunity is distinct from higher risk; potential constraints need their own review disposition. PBI-028 source/priority-score conflict remains BLOCKED for full acceptance.
 
 ---
 
 ## 6. Technical Architecture & Data Contracts
 
-### 6.1 API Contract
-```typescript
-// POST /api/permitwise/opportunity/evaluate
-interface OpportunityEvaluationRequest {
-  sg26Codes: string[]; // 1 to N parcels for assembly
-  consolidationSimulation: boolean;
-}
-
-interface OpportunityEvaluationResponse {
-  assemblyId?: string;
-  totalSiteAreaSqm: number;
-  totalPermissibleBulkSqm: number;
-  maxPermissibleStoreys: number;
-  parkingZone: "STANDARD" | "PT1" | "PT2";
-  opportunityScore: number; // 0 - 100
-  subScores: {
-    zoningHeadroom: number;
-    transitAccessibility: number;
-    infrastructureCapacity: number;
-    slopeBuildability: number;
-    neighborhoodSynergy: number;
-  };
-  unlockedAssemblyBonusSqm: number; // Extra buildable footprint from eliminated setbacks
-  statutoryCitations: string[];
-  evaluatedAt: string;
-}
-```
+Observed `POST /api/permitwise/parcels/:sg26/opportunity-eval` is authenticated and rate-limited; `OpportunityScoringService.ts` handles a single supported scenario with caller inputs. Historical `/api/permitwise/opportunity/evaluate` multi-parcel interface is not the mounted contract. Current output carries USER_SUPPLIED_UNVERIFIED and limitations, with null parking counts absent use-specific evidence. Proposed authoritative/assembly contract requires a separately approved plan, source provenance, tenant access, source-date/coverage and scoring reconciliation.
 
 ---
 
 ## 7. Acceptance Criteria (Definition of Done)
-1. Single parcel evaluation on an `SR1` erf correctly calculates max coverage (50%), max floor factor (1.0), and max height (10.0m).
-2. Selecting an erf in the Cape Town CBD correctly flags PT2 overlay status and zero parking bay minimums under DMS 2015 Chapter 15.
-3. Multi-parcel assembly simulation across 2 adjacent erven eliminates internal common setbacks and returns consolidated bulk square meters.
-4. Composite score (0–100) mathematically equals the sum of its five weighted sub-scores.
-5. All calculations run in under 400ms for up to 5 assembled parcels.
+
+1. Positive valid area/supported zone produce reproducible scenario arithmetic; unsupported zone/absent or invalid area fail rather than inherit SR1.
+2. Caller PT1/PT2 does not create verified area membership or parking quota: bay count/relief factor remain null pending applicable evidence.
+3. Potential blocker flags remain unverified review prompts, independent of favorable score.
+4. Missing infrastructure/slope/synergy sources are disclosed, never presented as surveyed serviceability or parcel facts.
+5. Multi-parcel legal consolidation/yield and ADR/spec weight acceptance are not claimed complete. Performance must be measured on representative inputs before a latency promise.
+
+---
