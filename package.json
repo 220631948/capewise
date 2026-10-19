@@ -99,7 +99,7 @@
     "mapbox-gl-draw-rectangle-mode": "^1.0.4",
     "mapbox-gl-draw-snap-mode": "^0.5.0",
     "maplibre-gl": "^6.11.2",
-    "motion": "^13.4.6",
+    "motion": "^14.3.0",
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.0",
     "pmtiles": "^4.5.0",
