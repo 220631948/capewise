@@ -40,6 +40,7 @@
  *   - Fallback structured tenant data when Firestore unavailable
  *   - 2026-09-04 UI/UX: tenants table gains sr-only caption, scope=col, tabular-nums;
  *     form labels + row badges minimum 11px.
+ *   - 2026-10-18 (DEF-001): Resolve Invalid Date in Created column by supporting Firestore Timestamp objects in formatTenantDate.
  *
  * AI AGENT NOTES:
  *   - Uses safeFirestore wrappers for Firestore writes
@@ -55,6 +56,14 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/Dialog';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
+
+function formatTenantDate(val: any): string {
+  if (!val) return 'N/A';
+  if (typeof val.toDate === 'function') return val.toDate().toLocaleDateString();
+  if (typeof val.seconds === 'number') return new Date(val.seconds * 1000).toLocaleDateString();
+  const d = new Date(val);
+  return isNaN(d.getTime()) ? 'N/A' : d.toLocaleDateString();
+}
 
 export const TenantsPage: React.FC = () => {
   const [tenants, setTenants] = useState<any[]>([]);
@@ -315,7 +324,7 @@ export const TenantsPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-4 px-4 text-right transform-none text-[11px] font-mono text-surface-400 dark:text-surface-500">
-                      {tenant.createdAt ? new Date(tenant.createdAt).toLocaleDateString() : 'N/A'}
+                      {formatTenantDate(tenant.createdAt)}
                     </td>
                     <td className="py-4 px-4 text-right">
                       <div className="flex justify-end gap-2">

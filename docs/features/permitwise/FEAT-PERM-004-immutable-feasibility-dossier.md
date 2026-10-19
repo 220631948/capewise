@@ -1,16 +1,17 @@
 <!--
 FILE: docs/features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md
-PURPOSE: Level A Implementation-Ready Feature Specification for Cryptographically Sealed Feasibility Dossier PDF Export.
-LAST-VERIFIED: 2026-10-14
+PURPOSE: Expanded feature brief with source/legal/readiness gates for Cryptographically Sealed Feasibility Dossier PDF Export.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
 -->
 
 # FEAT-PERM-004 — Cryptographically Sealed Feasibility Dossier PDF Export
 
 ## Document Control
-- **Status:** `PROPOSED` (Gate 1 Approved, Specification Authored)
+- **Status:** `PROPOSED` — documented intent/research; implementation readiness and evidence gates remain open.
 - **Priority:** `P1` (Primary Commercial Deliverable Anchor)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL B (expanded brief; Level A promotion blocked on complete contracts and evidence)
 - **Owner:** PDF Generation Specialist / FinOps Lead
 - **Product Domain:** Permitting & Land Use Feasibility (`PERM` / Domain 13)
 - **Source Documents:** `SRC-031`, `SRC-036` (Report Engine), DMS 2015
@@ -18,8 +19,20 @@ AUTHORITY: High (Product Feature Specification)
 
 ---
 
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `proposed`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** LATER; shared report lifecycle, legal sources and acceptance first.
+- **Required boundary:** This is a PermitWise report variant: REP-001 owns artifact orchestration and REP-002 integrity. Preserve historical versions privately and distinguish an assessment revision from a live reassessment.
+- **Acceptance / adverse case:** Tampered PDF bytes must fail a defined artifact verification scheme; JSON record lookup alone cannot pass that test; public verification reveals no tenant/owner PII; unresolved source interpretation blocks release.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
+
 ## 1. Executive Summary
-The Cryptographically Sealed Feasibility Dossier PDF Export generates a publication-grade, multi-page property intelligence and land use due diligence document suitable for institutional investment committees, commercial banks, and municipal planning submissions. Aggregating cadastral boundary surveys, base zoning rights, departure risk analysis, environmental overlays, 3D building massing perspectives, and grounded AI narrative synthesis, the dossier is digitally signed with a cryptographic SHA-256 content seal. Any stakeholder can independently verify the authenticity and unaltered integrity of the document at a public verification URL (`/verify/:sealId`).
+
+This is a PermitWise report variant: REP-001 owns artifact orchestration and REP-002 integrity. Preserve historical versions privately and distinguish an assessment revision from a live reassessment.
+
+LATER; shared report lifecycle, legal sources and acceptance first. Current code is scenario support or partial plumbing, not official planning approval, legal clearance or validated approval probability. Timing/financial targets in inherited seed material are unvalidated hypotheses.
 
 ---
 
@@ -29,7 +42,7 @@ Property developers, land buyers, and financial underwriters currently spend ten
 2. Reports quickly become outdated, and third parties cannot verify whether the document accurately reflected official municipal data at the time of compilation.
 3. Generating a consolidated due diligence pack requires days of manual copy-pasting from municipal portals, GIS software, and legal tables into PDF layout software.
 
-Confirmed Decision #4 dictates: **"Preserve immutable historical reports, with separate live reassessments; never silently rewrite purchased report findings."**
+Historical seed intent (not a new ADR ratification) states: **"Preserve immutable historical reports, with separate live reassessments; never silently rewrite purchased report findings."**
 
 ---
 
@@ -43,14 +56,14 @@ Confirmed Decision #4 dictates: **"Preserve immutable historical reports, with s
 ## 4. Jobs To Be Done (JTBD)
 - **JTBD 1:** When I complete a feasibility evaluation on an erf, I want to export a high-resolution, branded PDF dossier in under 15 seconds, so that I can immediately share it with my investment committee.
 - **JTBD 2:** When an external investor or municipal official receives a CapeWise dossier, I want them to scan a QR code or visit a public verification link, so that they can confirm the report is authentic and has not been altered.
-- **JTBD 3:** When municipal regulations change months after a report was issued, I want the original report to remain permanently accessible and immutable, so that our investment records remain legally auditable.
+- **JTBD 3:** When municipal regulations change months after a report was issued, I want the original report to retain a historically identifiable version under an agreed retention/access policy, so that our investment records remain legally auditable.
 
 ---
 
 ## 5. Detailed Functional Requirements
 
 ### 5.1 Multi-Page Publication-Grade Dossier Structure
-- **FR-PERM-004.1:** System shall generate a clean, branded PDF dossier (A4 Portrait) utilizing `@react-pdf/renderer` or server-side Puppeteer:
+- **FR-PERM-004.1:** Target report may use the existing REP-001/PDF rendering pipeline. No new renderer/package/server-side browser dependency is selected. Proposed content, each subject to evidence gates:
   - **Cover Page:** High-resolution orthophoto / satellite plate of the erf, official SG26 code, erf number, allotment area, assessment timestamp, and cryptographic SHA-256 seal.
   - **Page 1: Executive Feasibility Summary:** High-level feasibility verdict, base zoning rights, Permitted Rights schedule, and overall Opportunity Score (0–100).
   - **Page 2: Statutory Zoning & Permitted Uses:** Complete schedule of Primary, Additional, and Consent uses under DMS 2015 with section citations.
@@ -59,7 +72,7 @@ Confirmed Decision #4 dictates: **"Preserve immutable historical reports, with s
   - **Page 5: 3D Massing & Bulk Yield:** 3D perspective rendering of permissible volumetric building envelope and consolidated floor space yield metrics.
   - **Page 6: Provenance, Legal Disclaimers & Verification:** Full provenance table listing data publishers, dataset retrieval dates, and mandatory non-statutory advisory legal disclaimer.
 
-### 5.2 Cryptographic Tamper-Evidence & Public Verification (`PBI-035`)
+### 5.2 Cryptographic Tamper-Evidence & Public Verification (`PBI-033` (shared with REP-002; PBI-035 owns amendment detection/reassessment))
 - **FR-PERM-004.2:** Prior to PDF rendering, the canonical assessment JSON payload is hashed using SHA-256:
   $$\text{SealHash} = \text{SHA-256}(\text{CanonicalJSON}(\text{AssessmentData}))$$
 - **FR-PERM-004.3:** Seal is registered in Firestore `/report_seals/{sealId}` with metadata: `tenantId`, `erfId`, `createdAt`, `hash`, `dmsVersion`.
@@ -74,26 +87,16 @@ Confirmed Decision #4 dictates: **"Preserve immutable historical reports, with s
 
 ## 6. Technical Architecture & Data Contracts
 
-### 6.1 Verification API Contract
-```typescript
-// GET /api/reports/verify/:sealId
-interface ReportVerificationResponse {
-  sealId: string;
-  isValid: boolean;
-  erfNumber: number;
-  allotmentArea: string;
-  asOfDate: string; // ISO 8601
-  statutoryDmsVersion: string;
-  evidenceHashMatches: boolean;
-  disclaimer: string;
-}
-```
+Reuse REP-001 report lifecycle/orchestration and REP-002 verification contracts. Observed GET /api/reports/verify/:sealId performs a stored-record lookup, not final-PDF verification. A response field evidenceHashMatches cannot be asserted without specifying the artifact, expected digest, algorithm/version and comparison performed. Public fields must avoid private tenant/owner/source disclosure. No new independent report store/queue/renderer or API implementation is authorized.
 
 ---
 
 ## 7. Acceptance Criteria (Definition of Done)
-1. Complete 6-page PDF compiles and downloads in under 12 seconds.
-2. PDF includes verifiable QR code linking to public verification endpoint.
-3. Modifying a single character in the underlying assessment record causes the verification endpoint to report `evidenceHashMatches: false`.
-4. Exporting without valid quota returns `HTTP 402 Payment Required`.
-5. Non-statutory legal disclaimer is prominently displayed on the cover and footer of every page.
+
+1. Generated content includes only source-qualified modules and explicit gaps; source/legal/scoring prerequisites cannot be hidden behind a polished six-page report.
+2. Preserve version/source appendix/private historical artifact and separate reassessment; no permanence/immutability guarantee from mutable server storage alone.
+3. Tamper with final PDF: the future artifact-bound verification scheme fails; record lookup alone does not pass.
+4. Unauthorized/cross-tenant report access is denied; public verification exposes only approved minimal metadata.
+5. No SHA-256 digest is called a digital signature, certified fact or municipal approval. Performance and accessible PDF/text must be verified before their release claims.
+
+---

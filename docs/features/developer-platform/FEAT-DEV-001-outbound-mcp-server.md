@@ -1,16 +1,17 @@
 <!--
 FILE: docs/features/developer-platform/FEAT-DEV-001-outbound-mcp-server.md
-PURPOSE: Level A Implementation-Ready Feature Specification for the Production Outbound Model Context Protocol (MCP) Property Server.
-LAST-VERIFIED: 2026-10-07
+PURPOSE: Feature requirements and evidence limits for the partially implemented outbound Model Context Protocol (MCP) property server and deferred commercial expansion.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
 -->
 
-# FEAT-DEV-001 — Production Outbound Model Context Protocol (MCP) Server
+# FEAT-DEV-001 — Outbound Model Context Protocol (MCP) Server
 
 ## Document Control
-- **Status:** `PARTIAL` (Core tools implemented in `src/mcp/capewiseMcpServer.ts`; API key auth and remote SSE transport required)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P2` (Developer Platform & AI Agent Ecosystem Standard — Wave 3)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL A (readiness conditional; see portfolio disposition)
 - **Owner:** Principal AI Systems Architect / Senior Backend Engineer
 - **Product Domain:** Developer Platform & APIs (`DEV`)
 - **Source Documents:** `SRC-007`, `SRC-013`, `SRC-017`, `SRC-023`, `SRC-027` (REV-06)
@@ -18,13 +19,22 @@ AUTHORITY: High (Product Feature Specification)
 
 ---
 
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** Defer outbound expansion; distinct from external MCP clients.
+- **Required boundary:** Preserve synthetic/demo provenance through every tool response; no SR1, R1450000 or 540m² fallback may appear as a verified parcel fact. Record actual transport and auth from source.
+- **Acceptance / adverse case:** Query missing zoning/area and assert unknown rather than defaults; a synthetic comparable remains synthetic; unauthorized API key/tenant access fails; proxy allowlist is not claimed to constrain every native fetch.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
+
 ## 1. Executive Summary
-The Production Outbound Model Context Protocol (MCP) Server (`capewise-mcp`) positions CapeWise as the premier programmatic spatial data provider for external artificial intelligence agents. By implementing the open Model Context Protocol standard developed by Anthropic, it enables AI developer tools (Claude Desktop, Cursor, OpenAI Agents, LangChain) to query official City of Cape Town cadastral erf boundaries, DMS 2015 town planning zoning rights, and canonical `coctFY2025()` municipal rates. Monetized via developer subscriptions (R1,500/month) with metered API query limits, it establishes an enduring developer moat across Africa's PropTech landscape.
+CapeWise has a partial outbound MCP transport/tool surface for external AI clients. Current factual defaults and lost synthetic provenance prevent treating its responses as verified property evidence. Source/default remediation, mounted transport/auth tests and client compatibility acceptance are gates before release. Developer subscriptions, metering and expansion remain deferred hypotheses; neither a paid service nor an external inbound MCP client is established. Legacy `coctFY2025()` output cannot certify current rates or legal correctness.
 
 ---
 
 ## 2. Customer Problem
-Software developers, proptech founders, and enterprise real estate teams building custom AI workflows or automated property intelligence bots cannot access reliable, structured spatial property data for Cape Town. Existing municipal portals offer no machine-readable APIs, while incumbent deeds aggregators (Lightstone) provide legacy SOAP/XML interfaces locked behind prohibitive enterprise contracts that reject modern AI agent tool-calling patterns. External LLM agents hallucinate property rates, zoning bylaws, and erf boundaries when answering urban property queries.
+Candidate users need structured property evidence with clear identity, source dates, coverage and missing-data handling for AI workflows. Accessibility, integration cost and willingness to pay require buyer/provider research; this specification does not establish that municipal APIs are absent or that incumbent interfaces reject AI clients. A tool must expose uncertainty so an external model can distinguish sourced facts from defaults, examples and inference.
 
 ---
 
@@ -37,15 +47,15 @@ Software developers, proptech founders, and enterprise real estate teams buildin
 
 ## 4. Jobs To Be Done
 - **JTBD 1:** When I am developing an AI agent in Claude or Cursor, I want to connect the `capewise-mcp` server, so that my agent can autonomously query live erf boundaries and zoning rights in response to natural language prompts.
-- **JTBD 2:** When my AI assistant recommends an investment property, I want it to invoke canonical `coctFY2025()` rates math, so that financial pro-forma estimates are legally and mathematically sound.
+- **JTBD 2:** When assessing a calculation returned to my AI assistant, I want its tariff/category/rebate/year/source assumptions and method exposed, so that I can identify missing or outdated inputs and obtain independent confirmation. Calling `coctFY2025()` alone establishes neither currency nor legal correctness.
 - **JTBD 3:** When I manage an enterprise developer plan, I want to provision scoped API keys with rate limits and usage monitoring, so that my team can safely build on CapeWise infrastructure.
 
 ---
 
 ## 5. Business Value
-- **Developer ARR Stream:** Generates high-margin recurring SaaS revenue from developer licenses (R1,500/mo) and metered usage overages (R50 per 1,000 queries).
-- **Ecosystem Standard:** Solidifies CapeWise as the definitive spatial intelligence layer for autonomous AI agents operating in South Africa.
-- **Zero UI Maintenance:** High customer lifetime value with zero frontend UI overhead or design churn.
+- **Revenue hypothesis:** Developer subscriptions and metered queries may support a later offer; demand, support costs, data permissions and contribution are unverified.
+- **User outcome hypothesis:** Source-qualified tools may reduce repeated evidence assembly if clients preserve provenance and uncertainty.
+- **Operating cost:** Key management, metering, client support and dashboard/accessibility maintenance require validation; headless transport does not eliminate UI or support work.
 
 ---
 
@@ -53,29 +63,18 @@ Software developers, proptech founders, and enterprise real estate teams buildin
 - **Developer Subscription (HYPOTHESIS):**
   - **Developer Tier:** `HYPOTHESIS`: **R1,500 / month**, includes 5,000 tool queries/mo, 2 active API keys, standard rate limits (60 req/min).
   - **Metered Overages:** R50 per 1,000 additional queries.
-  - **Enterprise API:** Custom pricing (R6,500+/mo) with unlimited queries, dedicated webhook streaming, and 99.9% uptime SLA.
+  - **Enterprise API:** Custom pricing (R6,500+/mo) with a proposed bounded query quota, dedicated webhook streaming, and 99.9% uptime SLA.
 
 ---
 
 ## 7. Current CapeWise State
-- **Implemented Codebase Assets:**
-  - `src/mcp/capewiseMcpServer.ts` (583 lines): Mature native implementation using `@modelcontextprotocol/sdk`.
-  - Tools Implemented:
-    - `search_parcels`: Queries erf numbers by suburb and text search.
-    - `get_parcel_by_id`: Retrieves parcel boundaries, extent, and allotment area.
-    - `get_zoning_info`: Evaluates DMS 2015 zoning rights, permissible bulk, and setbacks.
-    - `calculate_property_rates`: Computes canonical `coctFY2025()` monthly rates and rebates.
-    - `get_comparable_sales`: Retrieves spatial comparable sales within radius.
-- **Current Limitations:**
-  - Operates primarily via stdio transport; lacks production-hardened Server-Sent Events (SSE) remote HTTP transport.
-  - Lacks tenant-scoped API key authentication and rate limiting (`ENAB-013`).
+`src/mcp/capewiseMcpServer.ts` and guarded server transport exist. The server search path can substitute SR1, R1450000 and area 540, and demo provenance is not consistently preserved. This is a trust defect. The inspected transport includes GET SSE and POST messages; it does not establish an inbound client for third-party MCP servers.
 
 ---
 
 ## 8. Gap Analysis
-1. Remote HTTP/SSE transport endpoint in Express (`POST /api/mcp/messages` with auth guard).
-2. API Key management dashboard in user settings (`/app/settings/api-keys`).
-3. Rate limiting and usage metering middleware (`ENAB-005`, `ENAB-013`).
+
+Preserve source/demo provenance and remove factual-default promotion; validate current SSE/message/API-key behavior rather than add a duplicate remote transport. Metering/key-management policies remain future scope. An external MCP client is a separate capability and not established by this outbound server.
 
 ---
 
@@ -102,11 +101,12 @@ Software developers, proptech founders, and enterprise real estate teams buildin
 ---
 
 ## 12. Functional Requirements
-- **`FR-FEAT-DEV-001`**: The server shall implement the MCP 2024-11-05 protocol specification via `@modelcontextprotocol/sdk`.
-- **`FR-FEAT-DEV-002`**: The server shall expose tool schemas with strict JSON Schema parameter validation for all inputs.
-- **`FR-FEAT-DEV-003`**: The server shall enforce `coctFY2025()` for all rates calculations returned to LLMs.
-- **`FR-FEAT-DEV-004`**: The server shall scrub all natural person title deed owner names from tool responses to comply with POPIA (`RISK-001`).
-- **`FR-FEAT-DEV-005`**: The server shall expose `GET /api/mcp/sse` and `POST /api/mcp/messages` supporting remote SSE connections.
+
+- **FR-FEAT-DEV-001:** Negotiate protocol/SDK behavior from the actual pinned implementation; the legacy 2024-11-05 label is not a current compatibility certification.
+- **FR-FEAT-DEV-002:** Validate schemas, bounded inputs/results and tool privileges; preserve structured unknown/partial/error states.
+- **FR-FEAT-DEV-003:** Legacy calculation output must include method/source year/assumptions; never label current property liability without current evidence.
+- **FR-FEAT-DEV-004:** Minimize/scrub personal data before LLM egress and preserve original/derived/demo provenance in tool responses.
+- **FR-FEAT-DEV-005:** Inspect/test existing GET SSE and POST message routes, session/key/tenant authority and rate limits; do not silently add a second transport.
 
 ---
 
@@ -196,7 +196,7 @@ export interface McpApiKeyRecord {
 ---
 
 ## 21. Integration Requirements
-- Fully compatible with Anthropic Claude Desktop (`claude_desktop_config.json`) and Cursor Composer.
+- Validate each supported client/version with the implemented transport and auth mechanism before claiming compatibility; configuration examples alone do not establish acceptance.
 
 ---
 
@@ -240,10 +240,8 @@ export interface McpApiKeyRecord {
 ---
 
 ## 29. Acceptance Criteria
-- `GIVEN` a developer with an active API key configuring Claude Desktop
-- `WHEN` Claude invokes `calculate_property_rates` for Erf 1234
-- `THEN` the MCP server returns the canonical `coctFY2025()` breakdown in < 350ms
-- `AND` Claude correctly presents the monthly rates to the user without hallucination.
+
+Missing parcel/zoning/area/valuation yields explicit absence, never SR1/R1450000/540 as verified facts. Demo comparables remain labelled synthetic. Invalid key/cross-tenant request and unbounded tool query fail. Current transport/SDK compatibility and metering require mounted tests in a separately approved scope. An LLM correctly presenting output cannot be guaranteed by a tool latency test.
 
 ---
 
@@ -253,7 +251,9 @@ export interface McpApiKeyRecord {
 ---
 
 ## 31. Research Questions
-- None. Protocol standard is verified and implemented in `capewiseMcpServer.ts`.
+- Which client/SDK/transport versions pass mounted compatibility, auth/session isolation and bounded-load checks?
+- Can each tool preserve real/demo/derived provenance and return unknown values without factual defaults?
+- What data reuse terms, actual provider costs and buyer demand support commercial expansion? RES-026 informs separate external-client research; it is not a pilot prerequisite.
 
 ---
 
@@ -295,7 +295,7 @@ export interface McpApiKeyRecord {
 - **DB:** `DB-ENT-028`
 - **CAP:** `CAP-014`
 - **BACKLOG:** `PBI-012`
-- **RESEARCH:** None
+- **RESEARCH:** RES-026 for separate external MCP evaluation; outbound client/data/commercial acceptance remains open.
 
 ---
 *End of Feature Specification FEAT-DEV-001*

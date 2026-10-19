@@ -8,7 +8,7 @@
  *   parcel-level RightDetailDrawer Planning tab on /app/map.
  *
  * RESPONSIBILITIES:
- *   - Authenticate with super_admin credentials via localStorage bypass
+ *   - Authenticate as the seeded super_admin via the real sign-in form
  *   - Test /app/planning workspace and all 10 interactive studios:
  *       1. Observatory: verified socio-spatial indicators
  *       2. Housing MCDA: configurable weights & ranked parcels
@@ -49,6 +49,9 @@
  *     codebase (the region heading is CSS-uppercased), and no agent run is
  *     triggered by this spec, so we now assert the rendered agent-activity
  *     panel, its heading, and its `role="status"` idle copy instead.
+ *   - 2026-10-17: replaced the dead capewise_dev_user/capewise_auth_mode
+ *     localStorage bypass (AuthContext purges the legacy key on mount) with a
+ *     real UI sign-in via helpers/auth.ts.
  *
  * AI AGENT NOTES:
  *   - Regression property: 5 Retreat Road, Cafda Village, Cape Town.
@@ -56,6 +59,7 @@
  */
 
 import { test, expect, Page } from '@playwright/test';
+import { signInViaUi } from './helpers/auth';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
 
@@ -89,20 +93,7 @@ function setupCollectors(page: Page): Collector {
 }
 
 async function injectAuth(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const devUser = {
-      uid: 'dev-super-admin-uid',
-      email: 'admin@capewise.co.za',
-      displayName: 'Dev Super Admin',
-      role: 'super_admin',
-      tenantId: 'tenant_default',
-    };
-    localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_auth_mode', 'bypass');
-    localStorage.setItem('capewise_onboarding_completed', 'true');
-    localStorage.setItem('capewise_onboarded_dev-super-admin-uid', 'true');
-    localStorage.setItem('capewise_tour_completed', 'true');
-  });
+  await signInViaUi(page, 'super_admin');
 }
 
 test.describe('Urban Planning Intelligence End-to-End Suite', () => {

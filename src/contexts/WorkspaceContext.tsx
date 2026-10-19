@@ -33,6 +33,7 @@
  *
  * CHANGE NOTES:
  *   - ensureWorkspace respects auth readiness via useProjects (no direct wait needed)
+ *   - 2026-10-18 (S2-001): defaultFallbackProject no longer fabricates tenant_companya for claim-less users; tenantId stays undefined until a real tenant resolves.
  *   - Guarded by !user and projectsLoading to avoid premature default creation
  *   - 2026-09-04: Added equality guards to setActiveProjectId to prevent re-render cascades.
  *   - 2026-09-27: REMOVED the unauthenticated mount-time bootstrap seed call
@@ -116,7 +117,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const defaultFallbackProject: SavedProject = useMemo(() => ({
     id: activeProjectId || 'proj-default-workspace',
     ownerUid: user?.uid || 'anonymous',
-    tenantId: (user as any)?.tenantId || 'tenant_companya',
+    tenantId: (user as any)?.tenantId,
     title: 'Default Workspace',
     description: 'Workspace',
     privacy: 'private',

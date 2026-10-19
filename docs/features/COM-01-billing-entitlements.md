@@ -1,14 +1,19 @@
 <!--
 FILE: docs/features/COM-01-billing-entitlements.md
-PURPOSE: Supplied CapeWise v0.2 documentation; requirements/proposals remain distinct from current evidence.
-LAST-VERIFIED: 2026-10-09 (repository source inspection; runtime limits recorded below)
-CHANGE NOTES: 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
+PURPOSE: Historical supplied CapeWise v0.2 documentation; explicitly superseded by canonical FEAT-COMM-001 and FEAT-COMM-002.
+LAST-VERIFIED: 2026-10-19 (portfolio reconciliation; explicitly marked SUPERSEDED)
+AUTHORITY: Historical brief only; holds zero active specification authority
+CHANGE NOTES:
+  - 2026-10-19: Explicitly marked SUPERSEDED by canonical FEAT-COMM-001 (subscription entitlement gateway) and FEAT-COMM-002 (pay-per-export checkout). Retained for historical provenance.
+  - 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
+  - Previous note: 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
 -->
 
-# COM-01 / COM-02: Billing, Entitlements and Usage Metering
+# COM-01 / COM-02: Billing, Entitlements and Usage Metering (Historical Brief)
 
-- **Maturity:** PROPOSED (Supplied v0.2 brief); canonical Level A engineering spec is active.
-- **Priority:** P0 commercial gate, dependent on P0 trust work.
+- **Maturity:** `SUPERSEDED` by canonical [`FEAT-COMM-001`](commercial/FEAT-COMM-001-subscription-entitlement-gateway.md) & [`FEAT-COMM-002`](commercial/FEAT-COMM-002-pay-per-export-checkout.md).
+- **Status:** Historical reference only. Holds zero active implementation authority.
+- **Priority:** P0 commercial gate, governed exclusively by canonical Level A spec.
 - **Authoritative Specifications:**
   - Canonical Level A Spec: [`docs/features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md`](commercial/FEAT-COMM-001-subscription-entitlement-gateway.md)
   - Level B Spec: [`docs/features/commercial/FEAT-COMM-002-pay-per-export-checkout.md`](commercial/FEAT-COMM-002-pay-per-export-checkout.md)
@@ -80,3 +85,7 @@ Record verified purchase and grant counts, provider and credit reconciliation, c
 ## Open decisions
 
 Payment provider and jurisdiction; currency/VAT; event storage and key management; quota reset calendar; refund semantics; whether one-off guest purchase requires account creation; admin delegation; reconciliation ownership; deployment strategy. Do not start integration before resolving decisions that affect data shape and external contract.
+
+## Portfolio reconciliation — 2026-10-15
+
+This is a supporting brief, not a second implementation owner. The canonical COMM/REP feature specifications govern their shared capabilities. Preserve this brief’s negative acceptance: denied/duplicate payment cannot grant duplicate entitlement; missing source/identity blocks report release; persistence/retrieval failures cannot masquerade as a delivered artifact. The R200 concierge scope is governed by [FEAT-COMM-002](commercial/FEAT-COMM-002-pay-per-export-checkout.md), with no automatic subscription, current rates or public cryptographic promise. Automated commerce remains deferred and separately authorized.

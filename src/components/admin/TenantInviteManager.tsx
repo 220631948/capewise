@@ -249,7 +249,7 @@ export const TenantInviteManager: React.FC = () => {
             Tenant Invitations & Multi-Seat Management
           </h2>
           <p className="text-surface-500 text-xs mt-1">
-            Mint cryptographic onboarding tokens, allocate seat quotas, and enforce role ceilings.
+            Mint cryptographic invite tokens, allocate seat quotas, and enforce role ceilings.
           </p>
         </div>
         <Button

@@ -1,22 +1,32 @@
 <!--
 FILE: docs/features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md
-PURPOSE: Level A Implementation-Ready Feature Specification for Commercial Subscriptions, Payments & Server-Side Entitlements.
-LAST-VERIFIED: 2026-10-07
+PURPOSE: Feature requirements and evidence limits for Commercial Subscriptions, Payments & Server-Side Entitlements.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
 -->
 
 # FEAT-COMM-001 — Commercial Subscription, Payment & Entitlement Gateway
 
 ## Document Control
-- **Status:** `PLANNED` (Architecture defined; zero billing code currently in repository)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P1` (Foundational Commercial Enabler — Wave 1 Gate)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL A (readiness conditional; see portfolio disposition)
 - **Owner:** Principal Fullstack Architect / FinOps Engineer
 - **Product Domain:** Commercial & Monetization (`COMM`)
 - **Source Documents:** `SRC-007`, `SRC-010`, `SRC-013`, `SRC-025`, `SRC-026`, `SRC-027`
 - **Last Reviewed:** 2026-10-07
 
 ---
+
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** Automated commerce deferred; RES-005 and separate payment activation approval.
+- **Required boundary:** Existing provider ports, stores and entitlement middleware are assets to evaluate. Manual pilot payment is a separately approved operating route; it does not prove a subscription or fulfillment lifecycle.
+- **Acceptance / adverse case:** Forged/replayed/out-of-order payment events cannot release an artifact or grant credits twice; absent PSP configuration remains unavailable; price/amount mismatch blocks fulfillment.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
 
 ## 1. Executive Summary
 The Commercial Subscription, Payment & Entitlement Gateway is CapeWise's monetization engine. It integrates a dual payment provider architecture—PayFast for South African local ZAR transactions (credit card, instant EFT, recurring debit) and Stripe Checkout for international corporate cards—backed by automated webhook lifecycle processing and server-side entitlement middleware (`requireEntitlement`). It governs plan subscriptions (Free, Professional @ R850/mo, Team @ R2,450/mo, Enterprise), single-export purchase tokens, export quota metering, and paywall protection across the application.
@@ -55,24 +65,20 @@ CapeWise currently hosts high-value GIS analysis, parcel cadastre data, and valu
   - **Free Tier:** R0/mo. Public map view, public rates scorecard, watermarked report previews.
   - **Pay-Per-Export:** R350 per unwatermarked Due Diligence Dossier via one-click checkout.
   - **Professional Tier:** R850 / month (or R8,500 / year). 25 unwatermarked exports/mo, Comparable Sales Finder, Rezoning Wizard.
-  - **Developer / Team Tier:** R2,450 / month (or R24,500 / year). Unlimited exports, 3 team seats, 3D Massing Extrusion, Site Assembly Studio, Deals CRM.
+  - **Developer / Team Tier:** R2,450 / month (or R24,500 / year). Proposed bounded exports; quotas unvalidated, 3 team seats, 3D Massing Extrusion, Site Assembly Studio, Deals CRM.
   - **Enterprise Tier:** Custom pricing (from R6,500/mo). Dedicated API quota, Outbound MCP server access, bespoke data ingestion, custom SLA.
 
 ---
 
 ## 7. Current CapeWise State
-- **Codebase Reality (`CAP-021`, `CAP-022`):**
-  - There is currently **zero payment processing code** in `server.ts` or `src/`.
-  - There are no subscription models, payment webhook handlers, or entitlement guards.
-  - Custom claims currently only store administrative roles (`super_admin`, `tenant_admin`, `standard_user`) without subscription tier metadata.
+`server.ts` checkout session route returns `503 PSP_NOT_CONFIGURED`; the webhook route acknowledges a nonempty body without verified provider fulfillment. Ports, transaction/subscription stores and `requireEntitlement` exist. Historical tests cover isolated contracts and do not establish a functioning production payment lifecycle.
 
 ---
 
 ## 8. Gap Analysis
-1. Need payment gateway integration (PayFast API + Stripe SDK) in Express (`ENAB-004`).
-2. Need Firestore schema for `/subscriptions` and `/transactions` (`DB-ENT-026`).
-3. Need server-side middleware `requireEntitlement(featureKey)` to enforce paywalls (`ENAB-005`).
-4. Need client-side Pricing Modal and subscription management settings screen.
+Existing provider ports, stores and entitlement middleware are assets to evaluate. Manual pilot payment is a separately approved operating route; it does not prove a subscription or fulfillment lifecycle.
+
+Acceptance gap: Forged/replayed/out-of-order payment events cannot release an artifact or grant credits twice; absent PSP configuration remains unavailable; price/amount mismatch blocks fulfillment.
 
 ---
 
@@ -210,17 +216,8 @@ export interface PaymentTransactionRecord {
 ---
 
 ## 18. API Requirements
-- `POST /api/billing/create-checkout-session`
-  - Body: `{ planId: "pro_monthly" | "team_monthly" | "export_token_single", returnUrl: string }`
-  - Response: `{ checkoutUrl: string, sessionId: string }`
-- `POST /api/billing/create-customer-portal-session`
-  - Response: `{ portalUrl: string }` (Stripe billing portal for card update/cancel)
-- `POST /api/billing/webhook/payfast`
-  - Verifies PayFast passphrase signature hash.
-- `POST /api/billing/webhook/stripe`
-  - Verifies `stripe-signature` header via `stripe.webhooks.constructEvent()`.
-- `GET /api/billing/subscription`
-  - Returns current tenant subscription details, usage counters, and remaining quota.
+
+Observed `POST /api/billing/create-checkout-session` is authenticated and returns 503 PSP_NOT_CONFIGURED. Observed `POST /api/billing/webhook` acknowledges nonempty body without financial side effects; the comment describing a signature-verified port is not implementation proof. Subscription query and provider/entitlement services exist. Provider-specific routes/customer portal/session schemas below were historical proposals; define exact contracts only after RES-005 choice and separately approved implementation scope. A manual concierge payment method does not complete this API lifecycle.
 
 ---
 
@@ -250,9 +247,8 @@ export interface PaymentTransactionRecord {
 ---
 
 ## 21. Integration Requirements
-- **PayFast Custom Integration:** Uses PayFast ITN (Instant Transaction Notification) protocol with MD5/SHA256 signature hashing.
-- **Stripe Integration:** Uses official `stripe` Node.js SDK (API version 2024-06-20+).
-- **Firebase Auth:** Uses `firebase-admin` to execute `setCustomUserClaims(uid, { ...claims, plan: newPlan })`.
+
+Choose an appropriate merchant/provider through RES-005; record current eligibility, settlement/refunds, fees/taxes, integration/auth and sandbox terms from official provider documentation. No Stripe API version, PayFast hash scheme, Yoco fee, signature verification or plan custom-claim synchronization is claimed implemented by this spec. Provider adapters and entitlement authority remain separate contracts.
 
 ---
 
@@ -303,6 +299,9 @@ export interface PaymentTransactionRecord {
 ---
 
 ## 29. Acceptance Criteria
+
+**Portfolio acceptance (required in addition to retained target cases):** Forged/replayed/out-of-order payment events cannot release an artifact or grant credits twice; absent PSP configuration remains unavailable; price/amount mismatch blocks fulfillment.
+
 - `GIVEN` an authenticated user on the Free tier
 - `WHEN` they initiate checkout for the Professional plan and complete payment
 - `THEN` the webhook updates Firestore `/subscriptions` to `status: 'active'`
@@ -340,10 +339,12 @@ export interface PaymentTransactionRecord {
 ---
 
 ## 35. Definition of Ready (DoR)
-- [x] All 37 sections specified.
-- [x] PayFast and Stripe API contracts reviewed.
-- [x] Firestore `/subscriptions` schema defined.
-- [ ] Sandbox merchant credentials configured in non-production environment.
+
+- [x] Existing ports/store/guard source and mounted stub gaps identified.
+- [ ] Provider/merchant/terms decision and separate activation approval.
+- [ ] Versioned server-owned price/currency and verified webhook/settlement/refund/replay contracts.
+- [ ] Mounted auth/tenant/entitlement tests and complete lifecycle evidence before automated charges.
+- [ ] Separately approved implementation plan; concierge operating method may be independently scoped.
 
 ---
 

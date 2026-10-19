@@ -1,16 +1,17 @@
 <!--
 FILE: docs/features/spatial-analysis/FEAT-SPAT-001-site-assembly-studio.md
-PURPOSE: Level A Implementation-Ready Feature Specification for Multi-Parcel Site Assembly & Consolidation Studio.
-LAST-VERIFIED: 2026-10-07
+PURPOSE: Feature requirements and evidence limits for Multi-Parcel Site Assembly & Consolidation Studio.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
 -->
 
 # FEAT-SPAT-001 — Multi-Parcel Site Assembly & Consolidation Studio
 
 ## Document Control
-- **Status:** `PARTIAL` (Core geometric union implemented in `src/services/siteAssemblyService.ts`; UI drawer and financial feasibility cards prototyped)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P1` (High-Ticket Institutional Developer Tool — Target Wave 2)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL A (readiness conditional; see portfolio disposition)
 - **Owner:** Principal Geospatial Architect / Land Acquisition Product Lead
 - **Product Domain:** Spatial Analysis & GIS (`SPAT`)
 - **Source Documents:** `SRC-001`, `SRC-007`, `SRC-016`, `SRC-023`, `SRC-025`, `SRC-027` (REV-04)
@@ -18,8 +19,19 @@ AUTHORITY: High (Product Feature Specification)
 
 ---
 
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** Later developer workflow; not pilot minimum.
+- **Required boundary:** Spatial union is a scenario, not approved cadastral consolidation or automatic removal of legal setbacks. Validate topology, contiguity, intervening roads, mixed zones and source accuracy separately.
+- **Acceptance / adverse case:** Overlapping inputs do not double-count area; point-touch/disjoint parcels and road reserves are explicit; missing title/servitude evidence prevents a legal consolidation verdict.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
+
 ## 1. Executive Summary
-The Multi-Parcel Site Assembly & Consolidation Studio is a professional land acquisition intelligence tool designed for commercial property developers, institutional investment funds, and urban infill aggregators. It enables users to interactively select multiple contiguous or adjacent land parcels directly on the CapeWise vector map, perform automated geometric boundary unions via Turf.js, dynamically recalculate aggregated development bulk under City of Cape Town zoning regulations (DMS 2015), and model unified land purchase underwriting metrics. Bundled into Developer and Team subscriptions (R2,450/month), it replaces weeks of manual GIS and spreadsheet analysis.
+Spatial union is a scenario, not approved cadastral consolidation or automatic removal of legal setbacks. Validate topology, contiguity, intervening roads, mixed zones and source accuracy separately.
+
+Later developer workflow; not pilot minimum. Detailed functional requirements below describe the target; they are not proof of production capability or professional acceptance.
 
 ---
 
@@ -251,6 +263,9 @@ export interface SiteAssemblyModel {
 ---
 
 ## 29. Acceptance Criteria
+
+**Portfolio acceptance (required in addition to retained target cases):** Overlapping inputs do not double-count area; point-touch/disjoint parcels and road reserves are explicit; missing title/servitude evidence prevents a legal consolidation verdict.
+
 - `GIVEN` 3 adjacent residential stands in Rondebosch
 - `WHEN` a user selects all 3 in the Site Assembly Studio
 - `THEN` the system computes the dissolved boundary polygon with zero gaps
@@ -265,7 +280,7 @@ export interface SiteAssemblyModel {
 ---
 
 ## 31. Research Questions
-- None. Spatial math is verified and production-ready in `siteAssemblyService.ts`.
+- Validate geometry, boundary accuracy and business interpretation on representative Cape Town parcels; source presence does not prove production readiness.
 
 ---
 

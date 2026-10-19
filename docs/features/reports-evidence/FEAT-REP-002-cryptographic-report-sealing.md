@@ -1,16 +1,17 @@
 <!--
 FILE: docs/features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md
-PURPOSE: Level A Implementation-Ready Feature Specification for Cryptographic Report Sealing & Public Verification Service.
-LAST-VERIFIED: 2026-10-07
+PURPOSE: Feature requirements and evidence limits for Cryptographic Report Sealing & Public Verification Service.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
 -->
 
 # FEAT-REP-002 — Cryptographic Report Sealing & Public Verification Service
 
 ## Document Control
-- **Status:** `PLANNED` (Architecture designed; zero sealing or verification endpoints in repository)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P1` (Institutional Trust Anchor & Viral Customer Acquisition Engine)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL A (readiness conditional; see portfolio disposition)
 - **Owner:** Principal Security Architect / Senior Fullstack Engineer
 - **Product Domain:** Reports & Evidence Dossiers (`REP`)
 - **Source Documents:** `SRC-007`, `SRC-010`, `SRC-023`, `SRC-025`, `SRC-026`
@@ -18,8 +19,19 @@ AUTHORITY: High (Product Feature Specification)
 
 ---
 
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** Integrity automation deferred; report ID/revision/private delivered copy now.
+- **Required boundary:** Canonical JSON hashing and persisted lookup are partial implementation. Define separately content integrity, issuer authenticity, evidence accuracy and professional acceptance; a SHA-256 digest alone proves none of the latter three.
+- **Acceptance / adverse case:** Change downloaded PDF bytes and test the artifact-bound verification design; persistence failure cannot claim durable registration; unknown/revoked seal is explicit and public metadata excludes private tenant details.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
+
 ## 1. Executive Summary
-The Cryptographic Report Sealing & Public Verification Service makes CapeWise PDF dossiers legally defensible and tamper-evident. When any due diligence dossier or valuation report is compiled, the system generates an immutable SHA-256 cryptographic digest of the underlying statutory data payload and registers the seal in a public Firestore ledger. A dynamic vector QR code embedded in the document footer resolves to an unauthenticated public verification page (`https://capewise.co.za/verify/:sealId`), allowing banks, conveyancing attorneys, and municipal officials to independently verify the authentic rates, valuation, and zoning data. This eliminates document tampering and transforms every shared PDF into a viral customer acquisition funnel.
+Canonical JSON hashing and persisted lookup are partial implementation. Define separately content integrity, issuer authenticity, evidence accuracy and professional acceptance; a SHA-256 digest alone proves none of the latter three.
+
+Integrity automation deferred; report ID/revision/private delivered copy now. Detailed functional requirements below describe the target; they are not proof of production capability or professional acceptance.
 
 ---
 
@@ -44,32 +56,26 @@ Property due diligence reports shared as standard PDFs are vulnerable to post-ge
 ---
 
 ## 5. Business Value
-- **Institutional Trust Moat:** Elevates CapeWise from an informal search portal to an institutional-grade evidence standard accepted by banks and law firms.
-- **Viral Growth Loop:** Every report verified by a bank officer or client exposes a new prospective professional user to CapeWise, driving zero-cost inbound customer acquisition.
-- **Zero Ongoing Licensing Costs:** Uses open SHA-256 hashing and internal ledger storage rather than expensive third-party PKI certificate authorities.
+
+Provide precisely scoped integrity and issuer assertions without implying municipal/professional factual certification. Public recipient verification is a possible later workflow, subject to privacy, abuse, revocation and artifact-binding requirements. It is not a first-customer acquisition guarantee.
 
 ---
 
 ## 6. Commercial Model
-- **Packaging:**
-  - Included automatically in all paid Due Diligence Dossiers (R350 pay-per-export and Professional/Developer subscriptions).
-  - Free/preview tier exports receive a disabled seal ("SAMPLE — SEAL UNREGISTERED").
-  - Verification page is 100% free and unauthenticated to maximize viral reach.
+
+Deferred integrity automation. Pilot uses report/revision IDs, source appendix and a privately retained delivered copy. Later pricing/packaging is unvalidated and does not make public verification or its operating costs free by definition.
 
 ---
 
 ## 7. Current CapeWise State
-- **Codebase Reality (`CAP-023`):**
-  - Current PDF reports generated by `pdfGenerator.ts` or `dossierPdfService.ts` are standard unsigned PDFs.
-  - Zero cryptographic hashing, zero seal database collections, and zero public verification routes exist in the codebase.
+`src/services/reports/ReportSealEngine.ts` hashes canonical JSON; `ReportSealStore.ts` persists a record using `.set`; `server.ts` includes report generation and a verification lookup. Existing lookup is not verification of downloaded PDF bytes, statutory facts or professional approval. No full artifact-integrity acceptance was run in this documentation task.
 
 ---
 
 ## 8. Gap Analysis
-1. SHA-256 payload hashing algorithm in Express backend (`ENAB-007`).
-2. Firestore `/report_seals` collection schema and persistence handler (`DB-ENT-027`).
-3. Vector QR code rendering in `pdf-lib` pipeline.
-4. Public verification route `/verify/:sealId` in React router (`src/pages/public/VerifyReportPage.tsx`).
+Canonical JSON hashing and persisted lookup are partial implementation. Define separately content integrity, issuer authenticity, evidence accuracy and professional acceptance; a SHA-256 digest alone proves none of the latter three.
+
+Acceptance gap: Change downloaded PDF bytes and test the artifact-bound verification design; persistence failure cannot claim durable registration; unknown/revoked seal is explicit and public metadata excludes private tenant details.
 
 ---
 
@@ -97,11 +103,12 @@ Property due diligence reports shared as standard PDFs are vulnerable to post-ge
 ---
 
 ## 12. Functional Requirements
-- **`FR-FEAT-REP-008`**: The system shall compute an SHA-256 digest of the canonical report data payload prior to PDF binary assembly.
-- **`FR-FEAT-REP-009`**: The system shall persist `{ id: digest, parcelId, valuationZar, monthlyRatesZar, zoningCode, generatedAt, expiresAt }` to `/report_seals`.
-- **`FR-FEAT-REP-010`**: The system shall embed a vector QR code with error correction level M (15%) in the footer of every page.
-- **`FR-FEAT-REP-011`**: The system shall expose a public route `GET /verify/:sealId` resolving the authentic data snapshot without requiring user authentication.
-- **`FR-FEAT-REP-012`**: If a query is made with an invalid seal ID, the verification page shall display a high-visibility warning: *"Unverified Seal: This report has not been registered in the CapeWise trust ledger."*
+
+- **FR-FEAT-REP-008:** State what is hashed: canonical evidence JSON and, for a PDF-integrity claim, the final artifact bytes or an explicitly defined verifiable binding scheme. Avoid self-referential embedding; define the algorithm/version and independent expected digest before implementing.
+- **FR-FEAT-REP-009:** Define source snapshot, revision, issuer and access-controlled persistence; do not assume Firestore `.set` is immutable against privileged writers. Failed persistence must not claim a durably registered seal.
+- **FR-FEAT-REP-010:** A future QR points to the precise assertion and minimal metadata, not an unconditional authentic/verified badge.
+- **FR-FEAT-REP-011:** Separate content integrity, issuer authenticity, source accuracy and professional acceptance. A successful lookup only confirms a record was found.
+- **FR-FEAT-REP-012:** Unknown, unavailable, revoked, superseded and failed-integrity states must be distinguishable. Preserve historical reports and separately linked reassessments; no silent rewrite.
 
 ---
 
@@ -152,9 +159,8 @@ sequenceDiagram
 ---
 
 ## 16. Data Requirements
-- **Firestore Collection `/report_seals`:**
-  - Document ID: Canonical 64-character SHA-256 hex string.
-  - Retention: Permanent immutable record.
+
+Public metadata must be minimal and deliberately approved; property identity/coordinates/valuation can be linkable even without a name. Keep tenant identifiers, buyer contact, private report/source material and tokens out of public responses. Define retention/revocation/access to private snapshots; a digest is not anonymization.
 
 ---
 
@@ -185,9 +191,8 @@ export interface ReportSealRecord {
 ---
 
 ## 18. API Requirements
-- `GET /api/reports/verify/:sealId`
-  - Public endpoint (no auth required).
-  - Response: `{ status: 'verified', seal: PublicSealData }` or `404 Not Found`.
+
+Observed `GET /api/reports/verify/:sealId` looks up a persisted record or memory ledger and returns fields with a verified label. It accepts no uploaded/downloaded PDF bytes and therefore cannot establish their integrity. Future response fields must name the exact checks performed, version and status, with minimal approved public metadata; any response/route change requires separate implementation authorization.
 
 ---
 
@@ -229,7 +234,8 @@ export interface ReportSealRecord {
 ---
 
 ## 26. Security & Privacy
-- Zero personal names, email addresses, or payment details stored in `/report_seals` or displayed on the verification page.
+
+Review enumeration, guessing, accidental property/tenant linkage, private snapshot access, privileged storage mutation, revocation and secrets/PII in logs. Authorization and issuer authenticity must be established independently of a public hash. No zero-PII/zero-risk or legally-defensible guarantee is made.
 
 ---
 
@@ -245,11 +251,14 @@ export interface ReportSealRecord {
 ---
 
 ## 29. Acceptance Criteria
-- `GIVEN` a compiled due diligence dossier for Erf 1234
-- `WHEN` a user scans the QR code in the document footer
-- `THEN` the browser navigates to `https://capewise.co.za/verify/:sealId`
-- `AND` the page displays a green "VERIFIED AUTHENTIC" shield
-- `AND` the displayed valuation and rates match the printed document exactly.
+
+1. Change final downloaded PDF bytes: artifact-bound verification must fail under the documented design; a successful stored-record lookup is insufficient.
+2. Alter canonical JSON: expected digest mismatch is reported without silently replacing the reference.
+3. Force failed persistence/unknown/revoked record: explicit unregistered/unavailable/revoked outcome, no durable success label.
+4. Unauthorized recipient sees no private tenant/buyer/source material; public fields are reviewed for linkage/enumeration.
+5. Show integrity/issuer/source/professional claims separately; no VERIFIED AUTHENTIC shield based only on lookup.
+
+These are future acceptance criteria, not tests run here.
 
 ---
 
@@ -259,12 +268,13 @@ export interface ReportSealRecord {
 ---
 
 ## 31. Research Questions
-- None. SHA-256 standard and Firestore verification are architecturally proven.
+
+Define the intended threat model, final-PDF binding, independent expected digest/issuer proof, privileged storage policy, minimal public data and revocation/retention semantics. Existing SHA-256 and record lookup do not resolve these product/security decisions.
 
 ---
 
 ## 32. Risks
-- None. Zero PII exposure; read-only verification data.
+- Public verification may reveal linked property/tenant information; minimize metadata and review access, retention and enumeration.
 
 ---
 

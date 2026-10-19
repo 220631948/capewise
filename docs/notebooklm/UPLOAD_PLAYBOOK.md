@@ -1,17 +1,18 @@
 <!--
 FILE: docs/notebooklm/UPLOAD_PLAYBOOK.md
 PURPOSE: Current NotebookLM release hold and prerequisites, with the earlier upload instructions preserved as history. Separates verified source-format limits from unverified account capacity.
-LAST-VERIFIED: 2026-10-15 (release hold and source-capacity recheck)
+LAST-VERIFIED: 2026-10-16 (current archive comparison; release hold)
 CHANGE NOTES: 2026-10-14: created by B7 of AUDIT-2026-10 (audited revision 5eab8fc).
   - 2026-10-15 (Codex continuation): preserved historical content; added current evidence, limitations and review disposition.
   - 2026-10-15 (acceptance follow-up): clarified archive mismatch wording as a dated pre-continuation comparison.
+  - 2026-10-16 (Codex continuation): rechecked candidate paths, current bytes, archive members and bounded secret patterns; kept all sources on hold.
 -->
 
 # Upload Playbook — CapeWise master notebook
 
-## Current instruction — HOLD (2026-10-15)
-
-Do not upload the existing Desktop package. Read the release status in [SOURCE_MANIFEST.md](SOURCE_MANIFEST.md) and the exact byte comparison in [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md). The generated package README occupies the canonical repository README path; the pre-continuation comparison found five further candidate-member byte mismatches. Later overlays cause additional drift. Package regeneration is not performed by this documentation-only continuation.
+## Current instruction — HOLD (2026-10-16)
+Do not upload or regenerate the existing Desktop package. The 199 candidate paths are present and tracked, but every row remains REVIEW_REQUIRED pending material-claim review, sensitivity disposition and owner-approved source selection. The existing archive SHA-256 is 4bdcbae960b04622b8420e3da7aa6155ac69acbf42d4e8b54cd75549359f2373; 132 candidate members match current bytes and 67 differ. Its README is replaced by a generated handoff. The archive contains only Markdown files, but byte divergence makes it unsuitable as a faithful current source package. The SOURCE_PROVENANCE.md table records per-file current and archive states. No account access, upload or package mutation occurred.
+Historical 2026-10-15 wording, superseded by the current HOLD above: the earlier comparison found five further candidate-member byte mismatches; that was a dated count, and the 2026-10-16 comparison now records 62 mismatches.
 
 The sections below preserve the earlier handoff instructions as history. They do not authorize an upload, a paid plan purchase, inclusion of untracked campaign material, or transmission of unresolved security findings. A private notebook alone does not establish that internal security details are necessary for external processing.
 

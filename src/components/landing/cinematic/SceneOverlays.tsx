@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { HeroCopy } from '../HeroCopy';
 import { HERO_INSPECT_POINTS } from '../heroInspectPoints';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import type { ValuationMatrixResult } from '@/types/spatial';
 import type { CinematicCameraPose } from './cinematicTypes';
 
 export interface SceneOverlaysProps {
@@ -138,9 +138,20 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
   const isAct3 = progress >= 0.4 && progress < 0.6;
   const isAct4 = progress >= 0.6 && progress <= 0.8;
 
-  // Advisory Gardens Erf 1029 rate calculation
-  const gardensRate = React.useMemo(() => {
-    return coctFY2025(4850000, 'GR1');
+  // Advisory Gardens Erf 1029 rate calculation. PERF-landing (2026-10-15):
+  // SpatialComputationService (and its @turf/* graph) loads async so the
+  // 371 kB turf vendor chunk never blocks the landing LCP. Canonical
+  // delegation preserved — the figure still comes from coctFY2025().
+  const [gardensRate, setGardensRate] = React.useState<ValuationMatrixResult | null>(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    void import('@/services/SpatialComputationService').then(({ coctFY2025: coctFY2025Impl }) => {
+      if (cancelled) return;
+      setGardensRate(coctFY2025Impl(4850000, 'GR1'));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (

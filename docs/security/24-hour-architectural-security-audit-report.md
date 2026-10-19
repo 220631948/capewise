@@ -14,4 +14,4 @@ CANONICAL-TARGET: docs/security/24-hour-architectural-security-audit.md
 > - **Authoritative Security Audit Report:** [`docs/security/24-hour-architectural-security-audit.md`](24-hour-architectural-security-audit.md)
 > - **Archived Historical Draft Snapshot:** [`docs/archive/historical-audits/24-hour-architectural-security-audit-report.md`](../archive/historical-audits/24-hour-architectural-security-audit-report.md)
 
-Please refer to [`docs/security/24-hour-architectural-security-audit.md`](24-hour-architectural-security-audit.md) for the verified vulnerability matrix, remediation details, and passing test suite results covering all 25 security invariants.
+Do not use the referenced raw audit as an export source: a separate review found a password-bearing request example and identifying email values in the source document. Their validity is UNKNOWN. The raw source is excluded from external upload until redacted and independently re-reviewed. The older 25-invariant passing claim is historical and does not certify current API security.

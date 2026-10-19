@@ -417,7 +417,7 @@ export const CinematicMapCanvas = forwardRef<CinematicCanvasBridge, CinematicMap
         map.remove();
         mapRef.current = null;
       };
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    }, []);  
 
     return (
       <div

@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Post-login tenancy interceptor. Ensures every authenticated,
  *   non-super-admin user resolves to a tenant workspace, redirecting to
- *   `/auth/onboard` when no tenantId can be determined.
+ *   `/register-tenant` when no tenantId can be determined.
  *
  * RESPONSIBILITIES:
  *   - Waits for auth and profile state to finish loading.
@@ -12,7 +12,7 @@
  *   - Lets `super_admin` and the localStorage dev bypass flag
  *     (`capewise_force_bypass_errors`) skip the tenant check.
  *   - Resolves tenancy from `profile?.tenantId` or `claims?.tenantId`
- *     and redirects to onboarding when both are absent.
+ *     and redirects to `/register-tenant` when both are absent.
  *
  * ARCHITECTURE ROLE:
  *   The second security gate in the auth chain, wrapping protected
@@ -33,12 +33,12 @@
  *   Input:
  *     `children`; auth user/claims; profile document; router location.
  *   Output:
- *     Loading screen, `<Navigate>` to `/sign-in` or `/auth/onboard`, or
+ *     Loading screen, `<Navigate>` to `/sign-in` or `/register-tenant`, or
  *     the guarded children.
  *
  * CHANGE NOTES:
- *   - Short-circuits on `/auth/onboard` to avoid a redirect loop while
- *     the user completes onboarding.
+ *   - Short-circuits on `/register-tenant` to avoid a redirect loop while
+ *     the user sets up their workspace.
  *   - `capewise_force_bypass_errors` is a dev-only escape hatch.
  *
  * AI AGENT NOTES:
@@ -60,7 +60,7 @@ interface TenantAuthGuardProps {
 /**
  * TenantAuthGuard is a post-login interceptor.
  * If user is authenticated but does not have a tenantId in their profile,
- * they are redirected to /auth/onboard to configure or choose their tenant workspace.
+ * they are redirected to /register-tenant to configure their tenant workspace.
  */
 export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) => {
   const { user, claims, loading: authLoading } = useAuth();
@@ -114,13 +114,13 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
   // Resolve active tenant ID from profile or custom claims (belt and suspenders)
   const activeTenantId = profile?.tenantId || claims?.tenantId;
 
-  // If the user has no tenantId resolved, redirect them to onboarding
+  // If the user has no tenantId resolved, redirect them to register-tenant
   if (!activeTenantId) {
-    // Avoid redirect loops if we are already headed to onboarding
-    if (location.pathname === '/auth/onboard') {
+    // Avoid redirect loops if we are already headed to register-tenant
+    if (location.pathname === '/register-tenant') {
       return <>{children}</>;
     }
-    return <Navigate to="/auth/onboard" replace />;
+    return <Navigate to="/register-tenant" replace />;
   }
 
   return <>{children}</>;

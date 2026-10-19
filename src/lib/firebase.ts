@@ -40,6 +40,7 @@
  *
  * CHANGE NOTES:
  *   - Safe optional chaining on import.meta?.env for Node/tsx standalone script compatibility
+ *   - 2026-10-18 (S2-001): defaultProfileFor/defaultUserMirrorFor derive super_admin from the email allow-list only in emulator mode; live-mode defaults are standard_user with no fabricated tenancy.
  *   - Conditional auth persistence (browserLocalPersistence in browser, inMemoryPersistence in Node)
  *   - /// <reference types="vite/client" /> directive preserved at line 1
  *   - Connects to Firestore/Auth emulators on localhost
@@ -240,7 +241,10 @@ export type LayerPreferences = {
 };
 
 const defaultProfileFor = (user: User): AppUserProfile => {
-  const isSuperAdminEmail = isAdminEmail(user.email);
+  // Email-derived admin applies only in local emulator mode (S2-001; §6: claims/profile
+  // documents are the live authority).
+  const isSuperAdminEmail =
+    getEnv('VITE_USE_FIREBASE_EMULATOR') === 'true' && isAdminEmail(user.email);
   const role = isSuperAdminEmail ? 'super_admin' : 'standard_user';
   return {
     uid: user.uid,
@@ -257,7 +261,8 @@ const defaultProfileFor = (user: User): AppUserProfile => {
 };
 
 const defaultUserMirrorFor = (user: User): AppUserMirror => {
-  const isSuperAdminEmail = isAdminEmail(user.email);
+  const isSuperAdminEmail =
+    getEnv('VITE_USE_FIREBASE_EMULATOR') === 'true' && isAdminEmail(user.email);
   const role = isSuperAdminEmail ? 'super_admin' : 'standard_user';
   return {
     uid: user.uid,

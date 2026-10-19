@@ -35,12 +35,15 @@
  *     bridge.setLayerVisible(id, !visible) on each toggle click
  *
  * CHANGE NOTES:
+ *   - 2026-10-17: Stale `src/index.css:377`/`:384` citations repointed to `:448` (landing-token rule)
+ *     and `:457-476` (the `.public-editorial` pin) — the 2026-10-17 dark-editorial contrast fix shifted
+ *     the rule block +6 lines. Pointer-only; the rule and pin behavior are unchanged.
  *   - LAYER_META order is fixed (buildings, parcels, analysis, flows) so the
  *     UI order never depends on object key iteration of the layers record
  *   - A missing bridge.layers entry defaults to false (toggle renders off)
  *   - 2026-10-11: The knob's `bg-white` became `bg-surface-50` — AGENTS.md §7 forbids raw `white` for
- *     surfaces and the landing rule at src/index.css:377 allows only the surface, primary, state and
- *     fynbos token families. Visually equivalent here: the .public-editorial pin (src/index.css:384) keeps
+ *     surfaces and the landing rule at src/index.css:448 allows only the surface, primary, state and
+ *     fynbos token families. Visually equivalent here: the .public-editorial pin (src/index.css:457-476) keeps
  *     surface-50 at #F8FAFC on these routes, so the knob does not flip dark.
  *   - 2026-10-10: The token guardrail cited AGENTS.md Sec.9; §9 is "Engineering
  *     Baselines". The token contract (surface-* / primary-*, no raw hex) is §7.

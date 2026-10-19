@@ -1,9 +1,13 @@
 <!--
 FILE: docs/planning/05-PRODUCT-BACKLOG.md
 PURPOSE: Actionable, multi-dimensionally scored product backlog items (PBIs) for engineering and autonomous agent intake.
-LAST-VERIFIED: 2026-10-15 (SPEC-UPDATE-023 scoped PermitWise synchronization; other evidence remains dated)
+LAST-VERIFIED: 2026-10-16 (owner decision/source correction; no legal/runtime certification)
 AUTHORITY: High (Actionable Work Queue)
 CHANGE NOTES:
+  - 2026-10-16 (QDR-056, superseded for this package by QDR-060): separate-session answer selected independent estate agents; current-task answer keeps both buyer groups as research candidates pending discovery. Demand remains unproven and QDR-052/053 continuation gate remains.
+  - 2026-10-16 (QDR-058): Updated buyer arbitration and clarified source-rights/professional-scope evidence; retained continuation and operating gates.
+  - 2026-10-15 (R200 pre-sell integrity probe): added `PBI-040` (deferred automated snapshot, `BLOCKED`) so the `PBI-040` references introduced in Document 11 (`RISK-016`/`RISK-017`) resolve, and extended `PBI-039`'s gate column with the new legal gates `RES-027`/`RES-028`. No score, priority or wave was invented for `PBI-039`'s evidence state; `PBI-040` is deliberately unscored and non-dispatchable. No existing row status was rewritten.
+  - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
   - 2026-10-15 (SPEC-UPDATE-023): approved planning synchronization preserves 027 departure, 028 opportunity and 038 consent/rezoning; current acceptance is recorded separately from historical defect descriptions.
   - 2026-10-14 (PERMITWISE-DOC-AUDIT, `CONFLICT-017`/`DEC-016`): corrected the `PBI-027`/`PBI-028` identity drift against the delivered commits — `PBI-027` now names the shipped Section 42 departure delta & hard blocker engine (`5eab8fc`), `PBI-028` names the opportunity scoring engine, and the never-built consent/rezoning prerequisite specification is preserved verbatim as **`PBI-038`**. `PBI-026`/`PBI-027` downgraded `PLANNED` → `PARTIAL`; added `PBI-036` (route authorization, P0) and `PBI-037` (test executability, P0), both of which **block `PBI-028` and `PBI-038`**. Also recorded that `PBI-026`'s acceptance criteria name `POST /api/permitwise/feasibility/screen`, which no route in `server.ts` registers. No score, wave, or priority was invented for a new row; `PBI-036`/`037` are deliberately **unscored remediation**, and `PBI-038` inherits the score of the row it came from.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added `PBI-026` through `PBI-035` covering the PermitWise land use permitting, departure risk scoring, development opportunity matrix, and archival feasibility dossier engine (`FEAT-PERM-001`..`004`), with acceptance criteria and scoring.
@@ -28,7 +32,7 @@ CHANGE NOTES:
 
 ## 1. Prioritization Scoring Model
 
-To evaluate backlog candidates objectively without relying on subjective hype, each item is scored across 12 dimensions on a 1–5 scale (Max Total: 60 points):
+To compare candidates using explicit estimates and evidence confidence, each item is scored across 12 dimensions on a 1–5 scale (Max Total: 60 points):
 
 - **Value & Strategic Drivers (Max 40 pts):**
   - `CP`: Customer Pain (1 = minor annoyance, 5 = critical blocker)
@@ -61,15 +65,15 @@ To evaluate backlog candidates objectively without relying on subjective hype, e
 | `PBI-001` | **Express Route Auth Parity & Guard Coverage** | `SECURITY` | `FEAT-ADM-001` | `P0` | `M` | **54** (5/1/1/1/4/5/5/5/4/4/5/4) | `WAVE-0` | `CURRENT` | None (`IMP-001`; 30/30 guarded in `server.ts`; `SEC-008` resolved; `scripts/route-auth-parity.test.ts` 3/3 passing) |
 | `PBI-002` | **Close `/api/onboard` Privilege Escalation Vector** | `SECURITY` | `FEAT-ADM-001` | `P0` | `S` | **56** (5/1/1/1/4/5/5/5/5/5/5/4) | `WAVE-0` | `CURRENT` | None (`IMP-002`; `dea33ca`, 28/28 tests) |
 | `PBI-003` | **Statutory Rates Calculation Verification (`coctFY2025`)** | `COMPLIANCE` | `FEAT-VAL-003` | `P0` | `XS` | **58** (5/3/3/3/5/5/5/5/5/5/5/4) | `WAVE-0` | `CURRENT` | `CAP-004` |
-| `PBI-004` | **Stripe & PayFast Commercial Checkout Engine** | `ENABLER` | `FEAT-COMM-001` | `P1` | `L` | **52** (4/5/5/4/4/4/5/4/3/3/4/3) | `WAVE-1` | `CURRENT` | `PBI-001`, `PBI-002` (`021e03c`/`e1d02a6`, 22/22 tests; live merchant choice gated on `RES-005`) |
-| `PBI-005` | **Server-Side Entitlement & Quota Guard Middleware** | `ENABLER` | `FEAT-COMM-001` | `P1` | `M` | **51** (4/5/4/4/4/4/5/4/4/4/4/3) | `WAVE-1` | `CURRENT` | `PBI-004` (`021e03c`/`e1d02a6`, 22/22 tests) |
-| `PBI-006` | **Cryptographic SHA-256 Report Sealing Engine** | `FEATURE` | `FEAT-REP-002` | `P1` | `M` | **48** (4/4/4/4/5/5/4/4/4/4/4/2) | `WAVE-2` | `CURRENT` | `PBI-005` (`3d0bd5b`, 10/10 tests) |
-| `PBI-007` | **Evidence-Sealed Due Diligence Dossier PDF Export** | `FEATURE` | `FEAT-REP-001` | `P1` | `L` | **50** (5/5/5/4/4/4/4/4/3/3/4/2) | `WAVE-2` | `CURRENT` | `PBI-005`, `PBI-006` (`661db4a`) |
+| `PBI-004` | **Stripe & PayFast Commercial Checkout Engine** | `ENABLER` | `FEAT-COMM-001` | `P1` | `L` | **52** (4/5/5/4/4/4/5/4/3/3/4/3) | `WAVE-1` | `PARTIAL` (current assurance; historical implementation below) | `PBI-001`, `PBI-002` (`021e03c`/`e1d02a6`, 22/22 tests; live merchant choice gated on `RES-005`) |
+| `PBI-005` | **Server-Side Entitlement & Quota Guard Middleware** | `ENABLER` | `FEAT-COMM-001` | `P1` | `M` | **51** (4/5/4/4/4/4/5/4/4/4/4/3) | `WAVE-1` | `PARTIAL` (current assurance; historical implementation below) | `PBI-004` (`021e03c`/`e1d02a6`, 22/22 tests) |
+| `PBI-006` | **Cryptographic SHA-256 Report Sealing Engine** | `FEATURE` | `FEAT-REP-002` | `P1` | `M` | **48** (4/4/4/4/5/5/4/4/4/4/4/2) | `WAVE-2` | `PARTIAL` (current assurance; historical implementation below) | `PBI-005` (`3d0bd5b`, 10/10 tests) |
+| `PBI-007` | **Evidence-Sealed Due Diligence Dossier PDF Export** | `FEATURE` | `FEAT-REP-001` | `P1` | `L` | **50** (5/5/5/4/4/4/4/4/3/3/4/2) | `WAVE-2` | `PARTIAL` (current assurance; historical implementation below) | `PBI-005`, `PBI-006` (`661db4a`) |
 | `PBI-008` | **DMS 2015 3D Envelope & Massing UI Polish** | `FEATURE` | `FEAT-PLAN-001` | `P1` | `L` | **47** (4/4/5/4/5/3/3/4/3/3/5/4) | `WAVE-2` | `CURRENT` | `CAP-006` (`a1e4736`, 2/2 tests) |
 | `PBI-009` | **Multi-Parcel Site Assembly Feasibility Calculation** | `FEATURE` | `FEAT-SPAT-001` | `P1` | `M` | **45** (4/4/3/4/4/3/3/4/4/3/5/4) | `WAVE-2` | `CURRENT` | `CAP-007` (`85858a1`, 2/2 tests) |
 | `PBI-010` | **Valuation Objection Evidence Pack Generator** | `FEATURE` | `FEAT-VAL-001` | `P1` | `M` | **46** (5/4/5/2/4/5/3/4/4/4/3/3) | `WAVE-2` | `CURRENT` | `PBI-007`, `CAP-004` (`beac6c9`, 3/3 tests) |
 | `PBI-011` | **Comparable Sales Spatial Matching Algorithm** | `FEATURE` | `FEAT-VAL-002` | `P2` | `M` | **43** (4/4/3/4/3/3/3/3/3/3/4/3) | `WAVE-2` | `CURRENT` | `CAP-008` (`c7a3345`, 1/1 test) |
-| `PBI-012` | **Production Outbound MCP Server API Key Guard** | `ENABLER` | `FEAT-DEV-001` | `P2` | `S` | **44** (3/4/3/4/5/4/3/4/4/4/4/2) | `WAVE-3` | `CURRENT` | `CAP-014`, `PBI-001` (`7d2a0d1`, 88/88 tests) |
+| `PBI-012` | **Production Outbound MCP Server API Key Guard** | `ENABLER` | `FEAT-DEV-001` | `P2` | `S` | **44** (3/4/3/4/5/4/3/4/4/4/4/2) | `WAVE-3` | `PARTIAL` (current assurance; historical implementation below) | `CAP-014`, `PBI-001` (`7d2a0d1`, 88/88 tests) |
 | `PBI-013` | **Heritage Protection Overlay (HPOZ) Spatial Layer** | `DATA` | `FEAT-PLAN-002` | `P2` | `S` | **38** (3/3/3/3/4/3/2/4/4/4/4/3) | `WAVE-3` | `PLANNED` | `DATA-006` (`RES-007`) |
 | `PBI-014` | **Deals Pipeline Stage Validation & Team Activity** | `FEATURE` | `FEAT-COLL-001` | `P2` | `M` | **39** (3/3/2/5/3/3/2/4/4/4/4/2) | `WAVE-3` | `PARTIAL` | `CAP-009` |
 | `PBI-015` | **Sectional Title Schemes Data Ingestion Spike** | `RESEARCH` | `FEAT-PROP-001` | `P2` | `M` | **36** (4/4/3/4/4/2/4/2/3/2/1/3) | `WAVE-3` | `RESEARCH` | `RES-004` (`DATA-004`) |
@@ -96,6 +100,8 @@ To evaluate backlog candidates objectively without relying on subjective hype, e
 | `PBI-036` | **PermitWise Route Authorization Parity & Fail-Closed Token Guard** | `SECURITY` | `FEAT-PERM-002` | `P0` | `S` | **unscored** (remediation, not a feature — see scoring note) | `WAVE-3` | `CURRENT` (scoped; see plan §8 and queue) | `ENAB-023`, `RISK-011`, `CONFLICT-018`, `ADR-0017` (`PW-01`, `PW-02`) |
 | `PBI-037` | **PermitWise Test Executability & Behaviour-Assertion Conversion** | `ENABLER` | `FEAT-PERM-001`, `FEAT-PERM-002` | `P0` | `S` | **unscored** (remediation, not a feature — see scoring note) | `WAVE-3` | `CURRENT` (scoped; see plan §8 and queue) | `ENAB-024`, `RISK-012`, `PW-09`, `ENAB-008` |
 | `PBI-038` | **Automated Consent Use & Rezoning Prerequisite Engine** (re-minted from the `PBI-027` label, `CONFLICT-017`) | `FEATURE` | `FEAT-PERM-001` | `P1` | `M` | **44** (inherited from the mislabelled `PBI-027` row, `SPEC-UPDATE-017`) | `WAVE-3` | `PLANNED` | `PBI-026`, `RES-022` — **`BLOCKED`** on foundation/legal readiness and own plan/approval; 036/037 auth/test prerequisites locally satisfied |
+| `PBI-039` | **R200 concierge agent planning/source brief** (`PBI-R200` historical alias) | `VALIDATION` | `FEAT-COMM-002`, `FEAT-REP-001` | `P1` (owner intent) | `Unestimated` | **unscored** (evidence pending) | `WAVE-0.5` conditional | `PLANNED`; implementation/operation BLOCKED | Source/reuse/reviewer/delivery/refund/capacity/payment gates; **legal gates `RES-027`/`RES-028`**; separate authorization; no MCP prerequisite |
+| `PBI-040` | **Automated R200 pay-per-export snapshot (deferred automation)** | `FEATURE` | `FEAT-COMM-002`, `FEAT-REP-001`, `FEAT-REP-002`, `FEAT-COMM-001` | `P2` (subordinate to `PBI-039`) | `L` | **unscored** (no demand evidence) | Later, gated — **not** a fixed wave | `BLOCKED` — `PLANNED` only after gates | `RISK-013`..`RISK-018`, `ENAB-004`/`ENAB-005`, `RES-005`, `RES-027`/`RES-028`, and QDR-052/053 continuation evidence gate. No dispatch or implementation authorization. The checkout endpoint is a 503 PSP_NOT_CONFIGURED stub; billing ports/stores exist, but no functioning provider checkout integration or verified webhook fulfillment. |
 
 > **Scoring note for `PBI-021`…`PBI-025` (added 2026-10-08, Task #27):** these five rows are the promotion of
 > commercial-import items that previously existed only inside PDF mirrors — `PBI-021`←`RET-02`, `PBI-022`←`RET-03`,
@@ -446,4 +452,23 @@ The owner approved the documentation amendment table and handed over the existin
 - **Partial Coverage Already Present (2026-10-14):** `matchLandUseIntent` (`dms2015RulesMatrix.ts:842-910`) returns `PRIMARY_RIGHT` / `CONSENT_REQUIRED` / `REZONING_REQUIRED` for an intent string, but it runs **in the browser** (`PermitRightsMatrixView.tsx:95`), returns no checklist, and is not reachable from any route. The remaining work is therefore server-side placement, the checklist payload, and §42(b) discrimination — not a from-scratch classifier.
 
 ---
+
+## Portfolio reconciliation — 2026-10-15
+
+The actual six-round interview (QDR-026–049) and exact Markdown authorization (QDR-050) govern this amendment. [FEAT-COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) owns the R200 **total payable** standard agent planning/source brief; [conditional plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) is preparation-only. No current rates estimate, statutory clearance, certified valuation, mandatory MCP/AI, automatic subscription or public cryptographic promise. P0 trust/security retains precedence. [Document 15](15-NEXT-WORK-QUEUE.md) remains dispatch authority; documentation approval does not grant implementation or charging authority.
+
+### PBI-039 — R200 concierge source-brief hypothesis; buyer to be discovered
+
+- **Type:** strengthen-current / research-validation. **Parent:** FEAT-COMM-002 with FEAT-REP-001; `PBI-R200` historical alias only.
+- **Priority:** P1 commercial experiment by owner intent, **unscored** pending evidence; an explicit exception to score-band assignment, not fabricated 12-dimension values. P0 trust/security remains mandatory.
+- **Status:** PLANNED product intent; preparation/operating gates open, implementation BLOCKED. **Wave:** conditional WAVE-0.5 experiment; no fixed date. **Effort:** concierge work measured per order; application automation not estimated before sample/bottleneck evidence. **Owner:** founder/product, platform only after separate engineering scope.
+- **Buyer:** Independent estate agents preparing a listing or mandate and registered planners/small planning consultancies are research candidates under QDR-060; choose a first buyer only after discovery. Neither is selected now. Selection is not demand evidence: ASM-002/RES-011 stay UNVALIDATED; alternatives and reachable prospects still require validation.
+- **Dependencies:** COMM-002 R200-AC-01–09, DATA-001/002/003 exact item/map reuse and dates, RES-001/005/011/013/027/028, review/delivery/refund/capacity, plus separate operating/payment authorization. MCP/REP-002 integrity automation and subscriptions are not pilot prerequisites.
+- **Acceptance:** eligibility before payment; defensible identity, source-linked map/extent and useful dated municipal fact; actual founder release hold; private PDF and accessible text, report/version ID/source appendix; no current rates/clearance/certified valuation; refund if paid minimum cannot be met; legitimate paid delivered order + feedback + actual cash/time record. Full adverse cases in COMM-002.
+- **Disproof / stop:** weak usefulness or willingness to pay, unavailable/restricted minimum evidence, unsustainable manual effort/rework or inadequate QA. Do not automate away a failed offer.
+- **Continuation gate:** QDR-052/053 require three genuine paid-and-delivered orders plus twelve logged conversations before new wedge features, expanded specifications or automation. This is not proof of repeat demand or profitability.
+- **Expansion:** PBI-021/022/024 existing repeat-work owners, saved-property owner CW-PAR-005; client-handoff requirements proposed in their scope after repeat demand. No new feature namespace created.
+
+Existing PBI-004/005/006/007/012 implementation scores and counts are dated ledger evidence. Current mounted/source gaps in Document 02 qualify their maturity; “CURRENT” history is not release proof. PBI-028 remains scenario-only PARTIAL/BLOCKED; its priority-score/weight disagreements require a distinct decision. Scoring is a comparative estimate with uncertainty and dependency overrides, not an objective measurement; do not sum missing dimensions or convert imported 100-point scores.
+
 *End of Document 05 — Product Backlog*
