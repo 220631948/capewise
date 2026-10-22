@@ -71,7 +71,7 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
   if (!isOpen) return null;
 
   const phases = ['FRAME', 'PLAN', 'ACT', 'VERIFY', 'CLOSE'] as const;
-  const currentPhaseIndex = phases.indexOf(currentPhase);
+  const currentPhaseIndex = phases.indexOf(currentPhase as any);
 
   const toolExecutions = [
     {

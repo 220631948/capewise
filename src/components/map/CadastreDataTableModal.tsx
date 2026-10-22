@@ -714,15 +714,17 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                         {columnOrder.map(colKey => {
                           const def = COLUMN_DEFS.find(c=>c.key===colKey)!;
                           return (
-                            <SortableHeaderCell key={colKey} id={colKey}>
-                              <label className="flex items-center justify-between gap-2 w-full cursor-pointer flex-1">
-                                <span className="flex items-center gap-2 text-xs font-medium text-surface-200">
-                                  <input type="checkbox" checked={columnVisibility[colKey]} onChange={()=>setColumnVisibility(v=>({...v,[colKey]:!v[colKey]}))} className="h-3.5 w-3.5 rounded border-surface-600 bg-surface-800 text-primary-600 focus:ring-primary-500" />
-                                  {def.label}
-                                </span>
-                                <span className="text-[11px] font-mono text-surface-500">{def.width}</span>
-                              </label>
-                            </SortableHeaderCell>
+                            <React.Fragment key={colKey}>
+                              <SortableHeaderCell id={colKey}>
+                                <label className="flex items-center justify-between gap-2 w-full cursor-pointer flex-1">
+                                  <span className="flex items-center gap-2 text-xs font-medium text-surface-200">
+                                    <input type="checkbox" checked={columnVisibility[colKey]} onChange={()=>setColumnVisibility(v=>({...v,[colKey]:!v[colKey]}))} className="h-3.5 w-3.5 rounded border-surface-600 bg-surface-800 text-primary-600 focus:ring-primary-500" />
+                                    {def.label}
+                                  </span>
+                                  <span className="text-[11px] font-mono text-surface-500">{def.width}</span>
+                                </label>
+                              </SortableHeaderCell>
+                            </React.Fragment>
                           );
                         })}
                       </div>
@@ -829,21 +831,22 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                         const isSorted = sortable && sortField===sortable;
                         const isFrozen = colKey === 'erfNumber';
                         return (
-                          <SortableHeadTh
-                            key={colKey}
-                            id={colKey}
-                            widthClass={def.width}
-                            sortable={!!sortable}
-                            onSort={sortable ? () => handleSort(sortable) : undefined}
-                            isSorted={!!isSorted}
-                            sortOrderLabel={isSorted ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
-                            isFrozen={isFrozen}
-                          >
-                            <span className="flex items-center gap-1">
-                              {def.label}
-                              {sortable && sortIndicator(sortable)}
-                            </span>
-                          </SortableHeadTh>
+                          <React.Fragment key={colKey}>
+                            <SortableHeadTh
+                              id={colKey}
+                              widthClass={def.width}
+                              sortable={!!sortable}
+                              onSort={sortable ? () => handleSort(sortable) : undefined}
+                              isSorted={!!isSorted}
+                              sortOrderLabel={isSorted ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+                              isFrozen={isFrozen}
+                            >
+                              <span className="flex items-center gap-1">
+                                {def.label}
+                                {sortable && sortIndicator(sortable)}
+                              </span>
+                            </SortableHeadTh>
+                          </React.Fragment>
                         );
                       })}
                     </SortableContext>

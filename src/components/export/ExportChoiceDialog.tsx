@@ -305,14 +305,15 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             </h3>
             <div className="grid gap-2.5" role="radiogroup" aria-label="Export scope">
               {scopeOptions.map((opt) => (
-                <ScopeRadio
-                  key={opt.mode}
-                  option={opt}
-                  checked={mode === opt.mode}
-                  onSelect={() => {
-                    if (!opt.disabled) setMode(opt.mode);
-                  }}
-                />
+                <React.Fragment key={opt.mode}>
+                  <ScopeRadio
+                    option={opt}
+                    checked={mode === opt.mode}
+                    onSelect={() => {
+                      if (!opt.disabled) setMode(opt.mode);
+                    }}
+                  />
+                </React.Fragment>
               ))}
             </div>
             {!hasRows && (

@@ -202,8 +202,7 @@ import { useSavedMaps } from "@/hooks/useSavedMaps";
 import { getLiveErfRecord, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
 // Perf (2026-09-05): named d3 submodule imports so the bundler tree-shakes
 // the ~270KB full d3 build down to scale + chromatic (only usages: heat overlay).
-import { scaleSequential, scaleLinear } from "d3-scale";
-import { interpolateYlOrRd } from "d3-scale-chromatic";
+import { scaleSequential, scaleLinear, interpolateYlOrRd } from "d3";
 
 import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
@@ -277,38 +276,7 @@ import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/component
 import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
-// Modular @turf imports: tree-shakes the monolithic 1MB @turf/turf bundle down to the exact functions used
-import bbox from '@turf/bbox';
-import centroid from '@turf/centroid';
-import area from '@turf/area';
-import { feature, point, lineString, polygon, featureCollection } from '@turf/helpers';
-import polygonToLine from '@turf/polygon-to-line';
-import length from '@turf/length';
-import buffer from '@turf/buffer';
-import distance from '@turf/distance';
-import pointToLineDistance from '@turf/point-to-line-distance';
-import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
-import destination from '@turf/destination';
-import difference from '@turf/difference';
-
-const turf = {
-  bbox,
-  centroid,
-  area,
-  feature,
-  point,
-  lineString,
-  polygon,
-  featureCollection,
-  polygonToLine,
-  length,
-  buffer,
-  distance,
-  pointToLineDistance,
-  booleanPointInPolygon,
-  destination,
-  difference,
-};
+import * as turf from '@turf/turf';
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { ActiveVectorLayer } from "@/components/map/ActiveVectorLayer";
@@ -4078,7 +4046,7 @@ export const MapPage = () => {
                           setLayerOpacities(prev => {
                             const next = { ...prev };
                             pending.forEach((opacity, id) => {
-                              next[id] = opacity;
+                            next[id as string] = opacity as number;
                             });
                             return next;
                           });
@@ -4672,7 +4640,8 @@ export const MapPage = () => {
 
         {/* Dynamic Custom Sources (e.g. from URL) */}
         {customSources.filter(s => s.type === 'geojson' && activeLayers.includes(s.id)).map(source => (
-          <Source key={source.id} id={source.id} type="geojson" data={source.url}>
+          <React.Fragment key={source.id}>
+            <Source id={source.id} type="geojson" data={source.url}>
             <Layer 
               id={`${source.id}-fill`} 
               type="fill" 
@@ -4692,6 +4661,7 @@ export const MapPage = () => {
               paint={{ "circle-radius": 5, "circle-color": "#4f46e5", "circle-opacity": (layerOpacities[source.id] ?? 1) }} 
             />
           </Source>
+          </React.Fragment>
         ))}
 
         {showProjectPulse && (
@@ -5585,12 +5555,12 @@ export const MapPage = () => {
 
               {/* === Injected City of Cape Town / Western Cape Open Data Portal Layers === */}
               {injectedOpenDataLayers.map(layer => (
-                <Source
-                  key={`injected-opendata-${layer.id}`}
-                  id={`injected-opendata-${layer.id}`}
-                  type="geojson"
-                  data={layer.data as any}
-                >
+                <React.Fragment key={`injected-opendata-${layer.id}`}>
+                  <Source
+                    id={`injected-opendata-${layer.id}`}
+                    type="geojson"
+                    data={layer.data as any}
+                  >
                   <Layer
                     id={`injected-opendata-fill-${layer.id}`}
                     type="fill"
@@ -5623,6 +5593,7 @@ export const MapPage = () => {
                     }}
                   />
                 </Source>
+                </React.Fragment>
               ))}
 
               <Source id="map-annotations" type="geojson" data={{

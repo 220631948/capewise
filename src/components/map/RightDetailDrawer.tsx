@@ -235,7 +235,7 @@ class DrawerErrorBoundary extends React.Component<DrawerErrorBoundaryProps, Draw
           <p className="text-[11px] text-surface-400">Some analytical modules for this parcel could not be rendered, but all core spatial attributes remain intact.</p>
           <button 
             type="button"
-            onClick={() => this.setState({ hasError: false, error: null })}
+            onClick={() => (this as any).setState({ hasError: false, error: null })}
             className="px-3 py-1 bg-surface-800 hover:bg-surface-700 text-white rounded text-xs cursor-pointer"
           >
             Retry Analytics
@@ -243,7 +243,7 @@ class DrawerErrorBoundary extends React.Component<DrawerErrorBoundaryProps, Draw
         </div>
       );
     }
-    return this.props.children;
+    return (this as any).props.children;
   }
 }
 

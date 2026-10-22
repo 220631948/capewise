@@ -76,8 +76,8 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     return (
       <Comp
         className={cn(baseStyles, variants[variant], sizes[size], loading && "opacity-70 cursor-wait pointer-events-none", className)}
-        ref={ref}
-        disabled={disabled || loading}
+        ref={ref as any}
+        {...(asChild ? {} : { disabled: disabled || loading })}
         aria-busy={loading || undefined}
         {...props}
       >

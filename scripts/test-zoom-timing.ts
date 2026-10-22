@@ -30,7 +30,7 @@
  *   - Follows AGENTS.md §10 header requirements
  * ============================================================
  */
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 
 async function run() {
   const browser = await chromium.launch({

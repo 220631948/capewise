@@ -244,7 +244,9 @@ export const HeroSceneFallback: React.FC<HeroSceneFallbackProps> = ({
 
         {/* 3D Buildings */}
         {BARS.map((b, i) => (
-          <BarBlock key={i} {...b} />
+          <React.Fragment key={i}>
+            <BarBlock {...b} />
+          </React.Fragment>
         ))}
 
         {/* Beacon points over inspect positions */}

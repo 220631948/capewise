@@ -38,7 +38,7 @@ import { useMapsLibrary } from '@vis.gl/react-google-maps';
 export function DynamicStreetView({ location, heading, pitch }: { location: {lat: number, lng: number}, heading?: number, pitch?: number }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const streetViewLib = useMapsLibrary('streetView');
-  const [pano, setPano] = React.useState<google.maps.StreetViewPanorama | null>(null);
+  const [pano, setPano] = React.useState<any>(null);
 
   useEffect(() => {
     if (!streetViewLib || !containerRef.current) return;

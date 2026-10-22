@@ -99,7 +99,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("ErrorBoundary caught an error: " + (error?.stack || error?.message || String(error)));
     console.error("ErrorBoundary ComponentStack:\n" + (errorInfo?.componentStack || 'No stack'));
-    this.setState({ componentStack: errorInfo?.componentStack || null });
+    (this as any).setState({ componentStack: errorInfo?.componentStack || null });
   }
 
   render() {
