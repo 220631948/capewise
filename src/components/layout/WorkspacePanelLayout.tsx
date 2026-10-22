@@ -47,6 +47,8 @@
  *     slide-over sheets on mobile/tablet. Dispatches capewise:map:resize events.
  *
  * CHANGE NOTES:
+ *   - 2026-10-22: Narrow discovery has an in-flow labelled opener and a Radix
+ *     modal sheet with Escape, focus containment and return to its trigger.
  *   - 2026-09-13: Initial implementation of react-resizable-panels layout system
  *     per specification with autoSaveId="map-workspace-layout", hybrid storage
  *     adapter, MapLibre pointer shield, and WCAG AA accessible resize handles.
@@ -95,6 +97,8 @@ import {
 } from 'react-resizable-panels';
 import { cn } from '@/lib/utils';
 import { ChevronRight, Layers, X } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/Dialog';
 
 /**
  * Client-safe layout effect that runs synchronously before browser paint on client,
@@ -583,39 +587,37 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // Avoids horizontal resizers; renders fixed slide-over sheets with backdrop overlays
   if (!isDesktop) {
     return (
+      <Dialog open={Boolean(leftPanelContent) && effectiveLeftOpen} onOpenChange={(open) => {
+        if (open !== effectiveLeftOpen) effectiveToggleLeft?.();
+      }}>
       <div className={cn('relative flex flex-col h-full w-full overflow-hidden bg-surface-50', className)}>
+        {leftPanelContent && (
+          <div className="shrink-0 border-b border-surface-200 bg-surface-50 px-3">
+            <DialogTrigger asChild>
+              <Button variant="ghost" className="text-surface-900">
+                <Layers className="h-4 w-4" aria-hidden="true" />
+                Layers &amp; discovery
+              </Button>
+            </DialogTrigger>
+          </div>
+        )}
         {/* Primary Map Viewport Canvas */}
-        <div data-panel-id="map-viewport" className="flex-1 relative h-full w-full overflow-hidden">
+        <div data-panel-id="map-viewport" className="flex-1 min-h-0 relative w-full overflow-hidden">
           {mapViewportContent}
         </div>
 
         {/* Left Discovery Rail Slide-over Sheet */}
-        {leftPanelContent && effectiveLeftOpen && (
-          <div className="fixed inset-0 z-40 flex">
-            <div
-              className="fixed inset-0 bg-surface-950/60 backdrop-blur-xs transition-opacity"
-              onClick={effectiveToggleLeft}
-              aria-hidden="true"
-            />
-            <div data-panel-id="left-discovery" className="relative flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-r border-surface-200 dark:border-surface-800 animate-in slide-in-from-left duration-200">
-              <div className="flex items-center justify-between p-3 border-b border-surface-200 dark:border-surface-800 shrink-0">
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
+        {leftPanelContent && (
+            <DialogContent data-panel-id="left-discovery" aria-describedby={undefined} className="left-0 top-0 flex h-dvh max-h-dvh w-full max-w-sm translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-r border-surface-200 bg-surface-50 p-0 shadow-2xl sm:rounded-none sm:p-0">
+              <DialogHeader className="min-h-[68px] shrink-0 justify-center border-b border-surface-200 p-3 pr-16 text-left">
+                <DialogTitle className="text-xs font-bold text-surface-900 uppercase tracking-wider font-display">
                   Discovery & Intelligence
-                </span>
-                <button
-                  type="button"
-                  onClick={effectiveToggleLeft}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-                  aria-label="Close discovery panel"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-              <div className="flex-1 overflow-y-auto overscroll-contain">
+                </DialogTitle>
+              </DialogHeader>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 {leftPanelContent}
               </div>
-            </div>
-          </div>
+            </DialogContent>
         )}
 
         {/* Layer Panel Slide-over Sheet (Fallback when leftPanelContent not used) */}
@@ -663,6 +665,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           </div>
         )}
       </div>
+      </Dialog>
     );
   }
 
