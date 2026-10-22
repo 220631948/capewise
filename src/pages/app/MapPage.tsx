@@ -99,7 +99,7 @@
  *   - Uses useToast() for non-blocking feedback (toast over window.alert)
  *   - Very large file; components are being extracted into src/components/map/*
  *   - 2026-09-13 (Panel Layout Refactor): Replaced manual pointer-drag resizer and ad-hoc flex
- *     layout with WorkspacePanelLayout using react-resizable-panels (autoSaveId="map-workspace-layout");
+ *     layout with WorkspacePanelLayout using react-resizable-panels (persisted Group layout);
  *     orchestrates 4 panels (CollapsibleSidebar, Property Intelligence LayerPanel, Map Viewport,
  *     RightDetailDrawer) with local persistence, map drag shielding, and mobile sheet isolation.
  *   - UI/UX Overlap Repair: Dynamic right-dock offsets for all floating widgets when RightDetailDrawer opens.
