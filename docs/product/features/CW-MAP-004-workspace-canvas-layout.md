@@ -69,7 +69,7 @@ Provides the primary user interaction foundation for all stages of the canonical
   - `LeftRail`: Navigation, Active Layers, Basemap Picker, Spatial Bookmarks.
   - `CenterCanvas`: MapLibre GL instance, Maplibre Draw controls, Bottom-docked HUDs (`ViewportStatusBar`, `similarParcelsState`, context menu toasts).
   - `RightRail`: Unified `MapRightRail.tsx` (tabbed GIS Agent + Market Chat) and `RightDetailDrawer.tsx` (parcel statutory dossiers).
-- **Resilience Engine**: `react-resizable-panels` 4.12.4 with SSR-safe `useIsomorphicLayoutEffect`.
+- **Resilience Engine**: `react-resizable-panels` 4.14.8 (`Group`/`Separator`, `useDefaultLayout`) with SSR-safe `useIsomorphicLayoutEffect`.
 
 ## Layout Architecture & Guarantees
 
