@@ -52,7 +52,7 @@
  *   - 'use client' directive preserved at line 1 (header inserted after it)
  *   - 2026-09-13 (Panel Layout Refactor): Delegated sidebar rendering to WorkspacePanelLayout
  *     on isMapRoute so the 4 panels (sidebar, layer-panel, map-viewport, detail-drawer)
- *     share a unified autoSaveId="map-workspace-layout" PanelGroup without dual sidebars.
+ *     share a unified persisted Group layout without dual sidebars.
  *   - Integrated OmniSearchPalette in header with full Cmd/Ctrl+K support
  *   - Removed duplicate floating sign-out button from header per R4
  *   - 2026-09-04 UI/UX: offline strip uses state-error token; status text 11px.
