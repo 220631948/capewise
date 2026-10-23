@@ -33,7 +33,7 @@ Prior to remediation, the Map Workstation docked HUD toolbar (`DockedHUDToolbar.
 
 | Defect ID | Severity | Category | Component | Affected Viewports | Status | Verified Evidence |
 |---|---|---|---|---|---|---|
-| **CW-DEF-001** | P1 (High) | Responsive Layout & Stacking | [`DockedHUDToolbar.tsx`](../../../../src/components/map/DockedHUDToolbar.tsx) | Mobile (320px – 390px) | **VERIFIED_FIXED** | Playwright `02-responsive.json` (360px & 390px: 0 overflow), screenshot [`02-mobile-360.png`](../../../../qa_artifacts/app-map/02-mobile-360.png) |
+| **CW-DEF-001** | P1 (High) | Responsive Layout & Stacking | [`DockedHUDToolbar.tsx`](../../../../src/components/map/DockedHUDToolbar.tsx) | Mobile (320px – 390px) | **VERIFIED_FIXED** | Playwright `02-responsive.json` (360px & 390px: 0 overflow), screenshot `02-mobile-360.png` (gitignored evidence; not in the tracked tree) |
 | **CW-DEF-002** | P2 (Medium) | Accessibility & Hit-Targets | [`DockedHUDToolbar.tsx`](../../../../src/components/map/DockedHUDToolbar.tsx) | Mobile (<640px) | **VERIFIED_FIXED** | axe-core `03-axe.json` (0 violations), unified touch target `min-h-[44px]` |
 | **CW-DEF-003** | P2 (Medium) | Redundant Controls & Noise | [`DockedHUDToolbar.tsx`](../../../../src/components/map/DockedHUDToolbar.tsx) | Mobile (<640px) | **VERIFIED_FIXED** | Hidden `sm:flex`, permanently accessible via bottom-right `UnifiedMapControlStack` |
 | **CW-DEF-004** | P2 (Medium) | Test Harness Port Collision | [`e2e-verification/helpers/auth.ts`](../../../../e2e-verification/helpers/auth.ts) | All E2E runs | **VERIFIED_FIXED** | Real UI sign-in via Playwright, dynamic port fallback via `APP_MAP_BASE_URL` |
