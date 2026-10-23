@@ -74,13 +74,16 @@ import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
 import { DepartureDeltaSimulator } from './permitwise/DepartureDeltaSimulator';
 import { OpportunityScoreCard } from './permitwise/OpportunityScoreCard';
+import { Planning3DMassingView } from './permitwise/Planning3DMassingView';
+import { FeasibilityDossierExportModal } from './permitwise/FeasibilityDossierExportModal';
 import {
   Clock,
   Waves,
   Sparkles,
   ArrowRight,
   RefreshCw,
-  ShieldCheck
+  ShieldCheck,
+  FileText
 } from 'lucide-react';
 
 export interface ParcelPlanningTabProps {
@@ -90,8 +93,9 @@ export interface ParcelPlanningTabProps {
 export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature }) => {
   const navigate = useNavigate();
 
-  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028)
-  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'feasibility_dossier'>('rights_matrix');
+  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
+  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Potential Profile State
   const [potentialProfile, setPotentialProfile] = useState<ParcelPotentialProfile | null>(null);
@@ -199,9 +203,22 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
         <button
           type="button"
           role="tab"
+          aria-selected={activeSubView === 'massing_3d'}
+          onClick={() => setActiveSubView('massing_3d')}
+          className={`flex-1 py-2 px-1 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
+            activeSubView === 'massing_3d'
+              ? 'bg-primary-500 text-white shadow-sm'
+              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
+          }`}
+        >
+          3D Massing
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeSubView === 'feasibility_dossier'}
           onClick={() => setActiveSubView('feasibility_dossier')}
-          className={`flex-1 py-2 px-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
+          className={`flex-1 py-2 px-1 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
             activeSubView === 'feasibility_dossier'
               ? 'bg-primary-500 text-white shadow-sm'
               : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
@@ -224,6 +241,15 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
       {/* Sub-View 3: Opportunity Matrix (PBI-028 / FEAT-PERM-003) */}
       {activeSubView === 'opportunity_matrix' && (
         <OpportunityScoreCard parcel={feature} />
+      )}
+
+      {/* Sub-View 4: 3D Massing Building Envelope (PBI-029 / FEAT-PLAN-001) */}
+      {activeSubView === 'massing_3d' && (
+        <Planning3DMassingView
+          feature={feature}
+          onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
+          onNavigateToDossier={() => setIsExportModalOpen(true)}
+        />
       )}
 
       {/* Sub-View 3: Feasibility Dossier */}
@@ -319,7 +345,17 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
                 [missing] Insufficient verified data to score this parcel. Scores are modeled estimates, not municipal determinations.
               </p>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-4">
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => setIsExportModalOpen(true)}
+                className="text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] bg-primary-600 hover:bg-primary-500 text-white shadow-sm"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Export Dossier</span>
+              </Button>
+
               <Button
                 size="sm"
                 variant="outline"
@@ -341,7 +377,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
                 className="text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] bg-primary-500/10 hover:bg-primary-500/20 text-primary-600 dark:text-primary-400 border-primary-500/30"
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-primary-500" />
-                <span>Suitability & Dossier</span>
+                <span>Suitability Studio</span>
               </Button>
 
               <Button
@@ -417,6 +453,14 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
           </div>
         </div>
       )}
+
+      {/* Feasibility Dossier Export Modal (PBI-029 / FEAT-PERM-004) */}
+      <FeasibilityDossierExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        feature={feature}
+        opportunityScore={potentialProfile?.developmentPotentialScore}
+      />
     </div>
   );
 };
