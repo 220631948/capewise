@@ -16,6 +16,7 @@ CHANGE NOTES: Created during the memory/docs/root IA migration. Keep this under 
 | System architecture & deep design | `docs/architecture/` |
 | Domain checklists, per-domain baselines | `docs/engineering/` (`domains/`, `ENGINEERING-CHECKLIST.md`, `AI-AGENT-GOVERNANCE.md`, `AI-INSTRUCTIONS-ARCHITECTURE.md`) |
 | Agent operating protocols (interviews, security & Git gates, decision records) | `docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md`, `docs/engineering/SECURITY_AND_GIT_GATES.md`, `docs/engineering/DECISION-RECORDS.md` (`QDR-*`) |
+| Agent learning system (recall deck, spaced review) | `docs/engineering/AGENT_LEARNING_SYSTEM.md`, `scripts/learning/` |
 | Subsystem-scoped agent instructions | nested `AGENTS.md` files — authoritative list in `../AGENTS.md` §20.3 (`src/agent-core/`, `src/backend/`, `src/server/`, `src/components/`, `src/mcp/`, `docs/`, `docs/planning/`, `functions/`) |
 | Coding-agent instruction files (thin adapters) | repo root `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`; `.github/copilot-instructions.md`; `.github/instructions/`; `.claude/rules/` |
 | **Which document governs concern X** (ownership arbitration, contested boundaries, reading order) | `DOCUMENTATION_MAP.md` — this file owns *where*, the map owns *who is authoritative* |
