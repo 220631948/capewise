@@ -47,6 +47,7 @@ document with no owner silently creates a second authority, which is the defect 
 | Concern | Authoritative entry point | Does **not** own (go elsewhere) |
 |---|---|---|
 | Agent behaviour, git gates, completion standard | [`../AGENTS.md`](../AGENTS.md) | Feature content, product scope |
+| Agent learning system (recall deck, spaced review) | [`engineering/AGENT_LEARNING_SYSTEM.md`](engineering/AGENT_LEARNING_SYSTEM.md) | Session memory (`.ai-memory/`), product requirements |
 | Directory-scoped instruction discovery | [`../AGENTS.md`](../AGENTS.md) §20 (registry §20.3), [`AGENTS.md`](AGENTS.md) for `docs/` scope | Root precedence overrides; nested files may never weaken §2 layers 2–3 |
 | Subsystem engineering conventions (agent-core, backend, server, components, mcp, functions) | the nested `AGENTS.md` in that directory, registered in [`../AGENTS.md`](../AGENTS.md) §20.3 | Universal policy (root handbook), deep contracts (`engineering/domains/`) |
 | Requirements interviews, trade-offs & approvals | [`engineering/INTERACTIVE_DECISION_PROTOCOL.md`](engineering/INTERACTIVE_DECISION_PROTOCOL.md) | Settled ADRs or approved specs |
