@@ -36,4 +36,10 @@ paths = [
     '''\.ai-memory/''',
     '''test-results/''',
     '''node_modules/''',
+    # Generated build output. CI runs `npm run build` before the filesystem gate, and
+    # gitleaks `dir` does not honour .gitignore, so bundles of the already-scanned
+    # source were reported as findings (e.g. `private_key` in bundled JWT handling).
+    # Source and full history remain scanned; only derived artifacts are skipped.
+    '''dist/''',
+    '''dist-[^/]+/''',
 ]
