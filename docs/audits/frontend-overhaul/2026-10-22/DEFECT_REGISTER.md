@@ -39,8 +39,11 @@ User deferred existing non-production target. Role-dependent workspaces, saved-m
 | `npm run governance:gate -- --dir .` | PASS |
 | `npm run security:gate` (staged) | PASS — clean |
 | Playwright `frontend-primitives` (dev fixture, both themes) | 16 PASS |
-| Playwright `frontend-responsive` matrix (10 widths × 2 themes + 5 public routes) | 50 PASS |
+| Playwright `frontend-responsive` matrix (10 widths × 2 themes + 5 public routes) | 36 PASS (52 total with primitives) |
+| Playwright `rrp-v4-layout.spec.ts` (trunk regression) | **BLOCKED — needs seeded Firebase emulators (:9099); fails in `signInViaUi` before any layout assertion** |
 | `npm run docs:links` | **FAIL — PRE-EXISTING, not introduced here** |
+
+Post-rebase state: branch rebased onto trunk `fdd78db` (react-resizable-panels v4 migration). The rebase produced no textual conflicts, but `tsc` initially failed because `node_modules` still held v2.1.7 while the lockfile requires 4.14.8; `npm ci` resolved it and all gates above were re-run green afterwards. Desktop v4 drag/collapse/persistence remain unexecuted (emulator-blocked), so trunk's layout regression is not re-certified here.
 
 `docs:links` fails on two gating links unrelated to this work and owned elsewhere: `docs/audits/frontend-overhaul/2026-10-18/FINAL_REPORT.md → ../../../../qa_artifacts/app-map/02-mobile-360.png` (screenshot lives in gitignored `qa_artifacts/`) and `docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md → ../../PROJECT_MAP.md` (absent at repo root; also in the task brief). Both pre-date this checkout. Per §18.2/§18.9 I did not opportunistically edit another owner's tracked governance/planning file to force a green run.
 
@@ -54,7 +57,7 @@ User deferred existing non-production target. Role-dependent workspaces, saved-m
 
 Owner asked to rebase and merge into the main project branch, noting a concurrent session. Held, not done:
 
-1. All changes are verified but **uncommitted** on `feat/frontend-overhaul-20261022`; recommended safe step is atomic local commits on this branch (no push, no trunk write).
+1. All changes are **committed** on `feat/frontend-overhaul-20261022` (3 atomic commits) and the branch is rebased onto current trunk (`origin/master` @ `fdd78db`). No push has occurred; the branch's upstream is `origin/master`, so any push must name the feature branch explicitly (`git push -u origin feat/frontend-overhaul-20261022`) and must never run bare `git push`.
 2. `docs:links` is red (pre-existing) — repo policy requires gates green before clean integration.
 3. The main project directory is on `feat/pbi029-massing-and-feasibility-dossier` with a **dirty tree** (staged + unstaged owner work) and another session may be editing shared planning/governance docs; checkout/rebase there risks overwriting that work and is prohibited without explicit authorization.
 4. Trunk resolves to `origin/master` (protected; direct commits prohibited) — trunk integration is an owner PR/merge decision, not autonomous.
