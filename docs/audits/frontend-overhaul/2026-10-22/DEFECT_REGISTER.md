@@ -41,11 +41,11 @@ User deferred existing non-production target. Role-dependent workspaces, saved-m
 | Playwright `frontend-primitives` (dev fixture, both themes) | 16 PASS |
 | Playwright `frontend-responsive` matrix (10 widths × 2 themes + 5 public routes) | 36 PASS (52 total with primitives) |
 | Playwright `rrp-v4-layout.spec.ts` (trunk regression) | **BLOCKED — needs seeded Firebase emulators (:9099); fails in `signInViaUi` before any layout assertion** |
-| `npm run docs:links` | **FAIL — PRE-EXISTING, not introduced here** |
+| `npm run docs:links` | PASS (0 gating failures) — two pre-existing links repaired with owner authorization |
 
 Post-rebase state: branch rebased onto trunk `fdd78db` (react-resizable-panels v4 migration). The rebase produced no textual conflicts, but `tsc` initially failed because `node_modules` still held v2.1.7 while the lockfile requires 4.14.8; `npm ci` resolved it and all gates above were re-run green afterwards. Desktop v4 drag/collapse/persistence remain unexecuted (emulator-blocked), so trunk's layout regression is not re-certified here.
 
-`docs:links` fails on two gating links unrelated to this work and owned elsewhere: `docs/audits/frontend-overhaul/2026-10-18/FINAL_REPORT.md → ../../../../qa_artifacts/app-map/02-mobile-360.png` (screenshot lives in gitignored `qa_artifacts/`) and `docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md → ../../PROJECT_MAP.md` (absent at repo root; also in the task brief). Both pre-date this checkout. Per §18.2/§18.9 I did not opportunistically edit another owner's tracked governance/planning file to force a green run.
+`docs:links` originally failed on two gating links unrelated to this work and owned elsewhere: `docs/audits/frontend-overhaul/2026-10-18/FINAL_REPORT.md → ../../../../qa_artifacts/app-map/02-mobile-360.png` (screenshot lives in gitignored `qa_artifacts/`) and `docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md → ../../PROJECT_MAP.md` (root `*.md` is ignored and has no negation, so the atlas exists only as an untracked local file and is absent from a fresh clone). With explicit owner authorization they were repaired by citing both targets as evidence text rather than linking absent files; the gate now passes with 0 gating failures and no document meaning changed.
 
 ## Open / blocked
 
@@ -53,13 +53,10 @@ Post-rebase state: branch rebased onto trunk `fdd78db` (react-resizable-panels v
 - FO22-007..011 remain DISCOVERED/BLOCKED (overlay wiring, embedded-rail offset, camera divergence, EditDrawingDialog overflow, OmniSearchPalette dialog semantics) — each needs reproduction + approval before change.
 - FO22-012 provenance/status accuracy deferred; residual `hover:bg-primary-500` overrides in public/auth pages are a separate approved sweep.
 
-## Merge / integration hold
+## Integration record
 
-Owner asked to rebase and merge into the main project branch, noting a concurrent session. Held, not done:
-
-1. All changes are **committed** on `feat/frontend-overhaul-20261022` (3 atomic commits) and the branch is rebased onto current trunk (`origin/master` @ `fdd78db`). No push has occurred; the branch's upstream is `origin/master`, so any push must name the feature branch explicitly (`git push -u origin feat/frontend-overhaul-20261022`) and must never run bare `git push`.
-2. `docs:links` is red (pre-existing) — repo policy requires gates green before clean integration.
-3. The main project directory is on `feat/pbi029-massing-and-feasibility-dossier` with a **dirty tree** (staged + unstaged owner work) and another session may be editing shared planning/governance docs; checkout/rebase there risks overwriting that work and is prohibited without explicit authorization.
-4. Trunk resolves to `origin/master` (protected; direct commits prohibited) — trunk integration is an owner PR/merge decision, not autonomous.
-
-Needs owner decision: exact target branch (trunk vs `feat/pbi029` integration branch), how to resolve the two pre-existing broken links or grant an explicit waiver, and authorization for any push/merge/history change given the concurrent session and dirty shared checkout.
+- `feat/frontend-overhaul-20261022` is 5 commits on top of trunk `fdd78db`, pushed with an explicit refspec. Its upstream now tracks `origin/feat/frontend-overhaul-20261022`, removing the earlier hazard where a bare `git push` would have targeted `origin/master`.
+- PR **#484** opened against the dynamically resolved trunk (`master`): https://github.com/220631948/capewise/pull/484
+- `docs:links` was repaired with owner authorization and passes with 0 gating failures; no gate was waived.
+- The main checkout remains on `feat/pbi029-massing-and-feasibility-dossier` with a dirty tree owned by another session. It was never checked out, stashed, reset, or edited from this work.
+- Trunk integration is the owner's review/merge decision. No force-push or history rewrite occurred.
