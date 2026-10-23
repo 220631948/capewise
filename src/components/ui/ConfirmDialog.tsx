@@ -29,6 +29,8 @@
  *     Rendered AlertDialog modal; fires onConfirm/onCancel on button press
  *
  * CHANGE NOTES:
+ *   - 2026-10-22: Capture the ordinary opener before focus enters a controlled
+ *     dialog; restore it on close unless a caller supplies its own handler.
  *   - 2026-10-17: Forward optional onCloseAutoFocus for confirmations opened
  *     without an AlertDialogTrigger; existing consumers retain default behavior.
  *   - All props are fully controlled via open/onOpenChange
@@ -79,9 +81,27 @@ export function ConfirmDialog({
   onCancel,
   onCloseAutoFocus,
 }: ConfirmDialogProps) {
+  const openerRef = React.useRef<HTMLElement | null>(null);
+
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent aria-busy={isLoading} onCloseAutoFocus={onCloseAutoFocus}>
+      <AlertDialogContent
+        aria-busy={isLoading}
+        onOpenAutoFocus={() => {
+          const active = document.activeElement;
+          openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (onCloseAutoFocus) {
+            onCloseAutoFocus(event);
+            return;
+          }
+          if (openerRef.current?.isConnected) {
+            event.preventDefault();
+            openerRef.current.focus({ preventScroll: true });
+          }
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
