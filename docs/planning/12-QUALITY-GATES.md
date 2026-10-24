@@ -1,8 +1,12 @@
 <!--
 FILE: docs/planning/12-QUALITY-GATES.md
 PURPOSE: Comprehensive quality, security, accessibility, GIS, and compliance gates enforcing the Definition of Ready and Definition of Done.
-LAST-VERIFIED: 2026-10-07
+LAST-VERIFIED: 2026-10-16 (owner decision/source synchronization; no legal/runtime certification)
 AUTHORITY: High (Quality Assurance & Operational Verification)
+CHANGE NOTES:
+  - 2026-10-16 (QDR-060): Kept both buyer groups as discovery candidates; corrected source-rights/professional-scope wording and retained continuation gate.
+  - 2026-10-16: added professional-scope review (RES-027) and source-specific reuse (RES-028) checks. These are unresolved release questions; they do not establish that factual compilation is reserved work or that all City data is prohibited from resale. The 15 numbered mandatory gates, GATE high-water and every existing gate row are unchanged; no gate is marked passed.
+  - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
 -->
 
 # Document 12 — Quality Gates & Verification Standards
@@ -61,4 +65,27 @@ A Backlog Item or Feature is **Done** only when:
 8. **Documentation Synchronized:** Planning registers, capability matrices, and architecture docs updated.
 
 ---
+
+## Portfolio reconciliation — 2026-10-15
+
+The actual six-round interview (QDR-026–049) and exact Markdown authorization (QDR-050) govern this amendment. [FEAT-COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) owns the R200 **total payable** standard agent planning/source brief; [conditional plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) is preparation-only. No current rates estimate, statutory clearance, certified valuation, mandatory MCP/AI, automatic subscription or public cryptographic promise. P0 trust/security retains precedence. [Document 15](15-NEXT-WORK-QUEUE.md) remains dispatch authority; documentation approval does not grant implementation or charging authority.
+
+### Pilot acceptance versus application release gates
+
+| Gate | Required evidence before pilot operation/release | Adverse check |
+|---|---|---|
+| **Professional/service scope (`RES-027`)** | Check the exact service activity, current operative rules/by-laws and claims before presenting professional/statutory conclusions; obtain suitable scope review. | This research does not classify narrow factual compilation as reserved or exempt. No general prohibition/permission is inferred from the buyer, price or disclaimer; no legal clearance is claimed. |
+| **Data, service and map permissions (`RES-028`)** | Record each exact source item/service, custodian, date/version, attribution, third-party component and intended reproduction. Distinguish City released open data, City viewer maps, CSG records and NGI products. | City policy supports business reuse of released City open data; exact item/service rights remain open. Written permission is required to reproduce the City viewer map. No blanket City agreement or resale requirement is asserted. |
+| Identity / minimum | Defensible match + source-linked map/extent + useful dated municipal fact | Ambiguous/unit-parent mismatch holds before payment |
+| Source/reuse | Publisher/link, retrieval/publication/effective date, rights/attribution and fitness | Unknown/stale unsuitable fact or outside layer extent cannot become verified |
+| Actual review | Founder identity/source/date/arithmetic/wording/reuse sign-off on final version | Rejected draft stays held; dispatch log/redirect does not release |
+| Private accessible deliverable | PDF + matching structured text/source links/map explanation, ID/revision/private copy | Wrong-recipient/access and fact/date mismatch prevent release; no public metadata leak |
+| Payment and resolution | Separately approved route, R200 total treatment, confirmation, deadline/capacity/refund process | Duplicate/uncertain payment reconciled; paid minimum failure refunded |
+| Evidence of value | Independent buyer, confirmed payment, delivery, feedback and real cash/time | Test/self-payment or generated sample is not a paying customer |
+| Expansion | Repeat use + stable QA + contribution/capacity evidence | No subscription/automation promotion from one payment alone |
+
+These gates are not marked passed by specification authorship. COMM-002 R200-AC-01–09 owns detailed acceptance. Application type/lint/quality/build/security gates still apply to future code changes, not this Markdown-only pass; no current source change/testing result is claimed. Documentation verification checks exact paths, required sections/acceptance, IDs/links, provenance claims, unchanged source/protected hashes, secret/diff hygiene and read-only review.
+
+Cryptographic acceptance must explicitly test changed final PDF bytes, expected digest independence, failed persistence, unknown/revoked identifiers and minimal public metadata. Canonical JSON hashing, `.set` or a lookup labelled verified cannot pass the whole artifact/authenticity/source-truth gate. Legal/source/tenant invariants remain separate.
+
 *End of Document 12 — Quality Gates & Verification Standards*

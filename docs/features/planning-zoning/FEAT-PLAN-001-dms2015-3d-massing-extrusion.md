@@ -1,16 +1,17 @@
 <!--
 FILE: docs/features/planning-zoning/FEAT-PLAN-001-dms2015-3d-massing-extrusion.md
-PURPOSE: Level A Implementation-Ready Feature Specification for DMS 2015 3D Building Envelope & Massing Extrusion Engine.
-LAST-VERIFIED: 2026-10-07
+PURPOSE: Feature requirements and evidence limits for DMS 2015 3D Building Envelope & Massing Extrusion Engine.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
 -->
 
 # FEAT-PLAN-001 — DMS 2015 3D Envelope & Massing Extrusion Engine
 
 ## Document Control
-- **Status:** `PARTIAL` (Core geometric computation active in `ZoningEnvelopeMassingService.ts`; UI integration and performance tuning required)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P1` (Primary Visual Differentiator & Developer Subscription Anchor)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL A (readiness conditional; see portfolio disposition)
 - **Owner:** Senior 3D GIS Architect / Lead Frontend Engineer
 - **Product Domain:** Town Planning & Zoning (`PLAN`)
 - **Source Documents:** `SRC-001`, `SRC-007`, `SRC-016`, `SRC-025`, `SRC-027` (REV-02)
@@ -18,8 +19,19 @@ AUTHORITY: High (Product Feature Specification)
 
 ---
 
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** Later evidence-backed massing; RES-006/008 retained.
+- **Required boundary:** An envelope is an indicative scenario under stated inputs, not an approved right. Show site/zone source, projected measurement method and excluded conditions; support text/table fallback.
+- **Acceptance / adverse case:** Invalid/self-crossing/narrow parcels and concave insets return explainable failure; terrain or WebGL absence retains a useful 2D/text result; no unsupported zone silently inherits SR1.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
+
 ## 1. Executive Summary
-The DMS 2015 3D Building Envelope & Massing Extrusion Engine transforms complex municipal town planning regulations from the City of Cape Town Development Management Scheme (DMS 2015) into interactive, browser-rendered 3D volumetric building envelopes. By algorithmically parsing base zoning rights (SR1, GR1–6, GB1–7, MU1–2), floor factor (FAR), maximum permissible height ceilings, and boundary setbacks, it renders instantaneous 3D massing models directly over parcel boundaries in the MapLibre/Three.js viewport. Bundled exclusively into the Developer and Team subscriptions (R2,450/month), it eliminates days of manual CAD modeling for architects, developers, and town planners.
+An envelope is an indicative scenario under stated inputs, not an approved right. Show site/zone source, projected measurement method and excluded conditions; support text/table fallback.
+
+Later evidence-backed massing; RES-006/008 retained. Detailed functional requirements below describe the target; they are not proof of production capability or professional acceptance.
 
 ---
 
@@ -59,7 +71,7 @@ Property developers, land acquisition analysts, and architects currently spend b
 
 ## 7. Current CapeWise State
 - **Implemented Codebase Assets:**
-  - `src/services/ZoningEnvelopeMassingService.ts` (1,272 lines): Mature, production-grade geometric engine calculating building footprint polygon, setback inset buffers, floor plates, height ceilings, and permissible bulk across all DMS 2015 base zones.
+  - `src/services/ZoningEnvelopeMassingService.ts` (1,272 lines): Scenario geometric engine calculating scenario polygons/metrics from rule inputs; complete/current zone coverage and statutory applicability require validation.
   - `src/components/3d/MassingSimulator.tsx`: Interactive Three.js canvas component rendering extruded building envelopes.
   - `src/components/map/Parcel3DMassingCard.tsx`: Drawer summary card displaying total bulk, FAR, and height limit.
 - **Current Limitations:**
@@ -125,7 +137,7 @@ flowchart TD
     D --> E{User Has Developer Entitlement?}
     E -- No --> F[Displays 3D Preview with Upgrade Modal]
     F --> G[Redirects to Pricing Checkout]
-    E -- Yes --> H[MapLibre Tilts to 60° Pitch]
+    E -- Yes --> H[MapLibre Tilts to 45° Pitch (-15° Bearing)]
     H --> I[ZoningEnvelopeMassingService Computes 3D Mesh]
     I --> J[Three.js Layer Renders Extruded Volumetric Massing]
     J --> K[User Interacts with Floor Slices & Setbackdepartures]
@@ -245,6 +257,9 @@ export interface BuildingMassingEnvelope {
 ---
 
 ## 29. Acceptance Criteria
+
+**Portfolio acceptance (required in addition to retained target cases):** Invalid/self-crossing/narrow parcels and concave insets return explainable failure; terrain or WebGL absence retains a useful 2D/text result; no unsupported zone silently inherits SR1.
+
 - `GIVEN` an erf zoned General Business 1 (GB1) in the City Bowl
 - `WHEN` the user launches 3D Building Envelope
 - `THEN` the system renders an extruded 3D massing volume conforming to GB1 floor factor and height limits

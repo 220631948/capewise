@@ -1,8 +1,9 @@
 <!--
 FILE: docs/planning/AGENT_TASK_PROTOCOL.md
 PURPOSE: Canonical task discovery, queue consumption, authorization gates, and session handoff protocol for autonomous coding agents operating on CapeWise.
-LAST-VERIFIED: 2026-10-09
+LAST-VERIFIED: 2026-10-21 (optional recall pre-flight bullet added; no gate or authorization threshold changed)
 CHANGE NOTES:
+  - 2026-10-21: added the optional Agent Learning System pre-flight bullet. The recall check is advisory; §5 gates remain authoritative.
   - 2026-10-09: Created. Consolidates task-selection rules from AGENTS.md §19.6, §19.10, §20, and 15-NEXT-WORK-QUEUE.md §2 into one actionable reference. Does not introduce new policy — all rules traced to upstream owners.
 -->
 
@@ -76,6 +77,8 @@ Before any non-trivial code change, state:
 | **Security / tenancy surface** | any auth, Firestore rules, custom claims touched |
 | **Acceptance criteria** | from the spec or plan |
 | **Quality gates to run** | `tsc`, `eslint`, `test:quality`, `security:gate`, `compliance:check` if applicable |
+
+- **Optional recall pre-flight:** when the task touches auth/tenancy, spatial/valuation, or git/CI/script paths — or before claiming completion — run `npm run learn:check -- --paths "<changed files>"` and answer the served cards. The recall check is advisory; the §5 gates remain authoritative.
 
 Obtain explicit user approval before crossing this boundary. A pre-approved, clearly scoped plan satisfies this gate without repeated questioning — do not re-ask settled decisions.
 

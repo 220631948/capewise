@@ -33,6 +33,8 @@
  *     Rendered toast markup with variant-specific styling
  *
  * CHANGE NOTES:
+ *   - 2026-10-22: Semantic variants use opaque theme-flipping surfaces and
+ *     readable foreground text; semantic borders/icons remain status accents.
  *   - Viewport stacks bottom-right on desktop, full-width bottom on mobile
  *   - Migrated raw green/red/amber/blue to semantic state-* tokens (state-success/error/warning/info) per design system
  *   - Icon map and destructive group styles now use state-error tokens
@@ -71,10 +73,10 @@ const toastVariants = cva(
     variants: {
       variant: {
         default: "border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-50",
-        success: "border-state-success/20 bg-state-success/10 text-state-success dark:text-state-success",
-        destructive: "border-state-error/20 bg-state-error/10 text-state-error dark:text-state-error",
-        warning: "border-state-warning/20 bg-state-warning/10 text-state-warning dark:text-state-warning",
-        info: "border-state-info/20 bg-state-info/10 text-state-info dark:text-state-info",
+        success: "border-state-success/40 bg-surface-50 text-surface-900",
+        destructive: "border-state-error/40 bg-surface-50 text-surface-900",
+        warning: "border-state-warning/40 bg-surface-50 text-surface-900",
+        info: "border-state-info/40 bg-surface-50 text-surface-900",
       },
     },
     defaultVariants: {

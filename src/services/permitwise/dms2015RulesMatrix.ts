@@ -70,6 +70,13 @@ export interface DmsZoneRules {
   maxFloorFactor?: number;
   maxCoveragePct?: number;
   maxHeightM?: number;
+  streetSetbackM?: number;
+  commonSetbackM?: number;
+  parkingRules?: {
+    standardRatio?: number;
+    pt1Ratio?: number;
+    pt2Ratio?: number;
+  };
 }
 
 export type RegulatoryStatus =
@@ -187,6 +194,9 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.0,
     maxCoveragePct: 50,
     maxHeightM: 10.0,
+    streetSetbackM: 3.5,
+    commonSetbackM: 3.0,
+    parkingRules: { standardRatio: 1.0, pt1Ratio: 0.5, pt2Ratio: 0.0 },
   },
 
   SR2: {

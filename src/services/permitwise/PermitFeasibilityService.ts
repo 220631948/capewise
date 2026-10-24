@@ -22,9 +22,10 @@
  *   - ZoningFeasibilityResponse (interface)
  *   - GuestZoningFeasibilityResponse (interface)
  *   - EvaluateZoningFeasibilityOptions (interface)
+ *   - handleZoningFeasibilityRequest, FeasibilityRouteDeps, isValidSg26 (route boundary)
  *
  * DEPENDENCIES:
- *   - ./dms2015RulesMatrix (getDmsZoningRules, matchLandUseIntent)
+ *   - ./dms2015RulesMatrix (getDmsZoningRules, DmsZoneRules, DmsUseEntry)
  *
  * DATA FLOW:
  *   Input: Parcel SG26, zoning code, optional extent and erf details
@@ -32,6 +33,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-14: Created for PBI-026 / FEAT-PERM-001.
+ *   - 2026-10-15 (PBI-036): Removed mock-/test- token prefix fail-open bypass; unconfigured auth fails closed to guest view.
+ *   - Malformed headers stay anonymous; only verified results with a nonempty uid
+ *     unlock the authenticated response. Invalid verified results return 401.
  *
  * AI AGENT NOTES:
  *   - Never return un-filtered consent uses or additional uses in the guest view.
@@ -156,6 +160,7 @@ export async function handleZoningFeasibilityRequest(
     params: { sg26?: string };
     headers?: Record<string, string | string[] | undefined>;
     query?: Record<string, any>;
+    auth?: { decodedToken?: { uid?: unknown }; identity?: unknown };
   },
   res: {
     status: (code: number) => any;
@@ -178,25 +183,28 @@ export async function handleZoningFeasibilityRequest(
     const cleanSg26 = rawSg26.trim().toUpperCase();
 
     // Check authentication
-    const authHeader = (req.headers?.authorization as string) || '';
-    const bearerToken = authHeader.startsWith('Bearer ')
-      ? authHeader.slice(7).trim()
-      : '';
+    const authHeader = req.headers?.authorization ?? req.headers?.Authorization;
+    const bearerToken = typeof authHeader === 'string'
+      ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1]
+      : undefined;
 
-    let isAuthenticated = false;
-    if (bearerToken.length > 0) {
+    const middlewareUid = req.auth?.decodedToken?.uid;
+    let isAuthenticated = typeof middlewareUid === 'string' && !!middlewareUid.trim();
+    if (!isAuthenticated && bearerToken) {
       try {
         if (deps?.verifyToken) {
           const user = await deps.verifyToken(bearerToken);
-          isAuthenticated = !!user;
+          if (typeof user?.uid !== 'string' || !user.uid.trim()) throw new Error('Invalid principal');
+          isAuthenticated = true;
         } else if (deps?.adminApp) {
           const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
-          isAuthenticated = !!decoded;
-        } else if (
-          bearerToken.startsWith('mock-') ||
-          bearerToken.startsWith('test-')
-        ) {
+          if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) throw new Error('Invalid principal');
           isAuthenticated = true;
+        } else {
+          console.warn(
+            '[PERMITWISE] Auth provider unconfigured for GET feasibility check; falling back to unauthenticated guest view.'
+          );
+          isAuthenticated = false;
         }
       } catch (_err) {
         res.status(401).json({
@@ -262,4 +270,3 @@ export async function handleZoningFeasibilityRequest(
     });
   }
 }
-

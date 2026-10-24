@@ -2,8 +2,8 @@
 FILE: docs/audits/DOCUMENTATION_RECONCILIATION_MATRIX.md
 PURPOSE: Row-per-item record of documentation reconciliation decisions made during the 2026-10-09, 2026-10-12 and 2026-10-13 documentation
 refactoring and reconciliation passes — what was changed, what was archived, redirected, or retained.
-LAST-VERIFIED: 2026-10-13
-CHANGE NOTES: 2026-10-13 addendum (§1 PBI-014 rows, FEAT-* recount 23→24); docs:specs script registration row; body otherwise unchanged.
+LAST-VERIFIED: 2026-10-14
+CHANGE NOTES: 2026-10-14 (AUDIT-2026-10, audited revision 5eab8fc): added §5 conflict register for findings of the repository-verified documentation audit. 2026-10-13 addendum (§1 PBI-014 rows, FEAT-* recount 23→24); docs:specs script registration row; body otherwise unchanged.
               2026-10-12: comprehensive update documenting all duplicate resolutions, architectural disambiguations,
               traceability cross-links, capability updates, link/anchor repairs, governance synchronization,
               and 2026-10-12 post-implementation synchronization (PBI-001/PBI-018/PBI-019, SPEC-UPDATE-014, DOC-004).
@@ -86,3 +86,21 @@ node scripts/qa/verify-documented-scripts.mjs
 bash scripts/quality/compliance-check.sh && git diff --check
 # RESULT: PASS (0 errors, 0 whitespace/conflict issues)
 ```
+
+---
+
+## 5. AUDIT-2026-10 conflict register (2026-10-14, audited revision 5eab8fc)
+
+Both competing claims are recorded for every row; nothing was silently rewritten. Dispositions follow §19.4 source-of-truth precedence (code decides implementation claims; owners decide intent/policy). **Concurrent sibling pass (same day, same revision):** another repository-verified audit batch registered `CONFLICT-017`..`021` in [`../planning/01-EVIDENCE-AND-SOURCE-REGISTER.md`](../planning/01-EVIDENCE-AND-SOURCE-REGISTER.md) §3 plus `PERMITWISE_EVIDENCE_DOSSIER.md` over the same PermitWise findings — this register's CONFLICT-2026-10-01 corresponds to their CONFLICT-018 and RISK-011 ⇔ our R-SEC-09. Neither file supersedes the other: the dossier owns module depth, this matrix owns the cross-register disposition log. `CAP-026`/`CAP-027` in `02` follow the sibling numbering (rights matrix / departure delta) to keep one vocabulary.
+
+| ID | Sev | Affected files | Competing claims (doc vs evidence) | Disposition | Owner action | Blocker status |
+|---|---|---|---|---|---|---|
+| CONFLICT-2026-10-01 | P0 | `docs/decisions/ADR-0017-permitwise-modular-architecture.md:43–61` (Proposed) vs `server.ts:7010,7021`, `src/services/permitwise/DepartureDeltaService.ts:492–582`, `DepartureDeltaSimulator.tsx:136` | ADR requires RequireAuth+TenantAuthGuard on every PermitWise endpoint and server-side-only verdicts; code registers limiter-only public routes that never verify tokens and computes verdicts client-side. ADR is intent (never approved); code is E1 fact. | Recorded as risks R-SEC-09/R-SEC-10 + IVM rows; ADR left untouched (Proposed). | Ratify or reject ADR-0017 and gate SEC-010/011 remediation; do not release paywall/statutory-verdict features until closed. | BLOCKING for PermitWise release-trust; non-blocking otherwise. |
+| CONFLICT-2026-10-02 | P2 | `docs/planning/03-FEATURE-PORTFOLIO.md:369,383,397` vs `server.ts:7010,7021` | Portfolio claims three permitwise POST routes that do not exist; actual surface differs in verb and path. | Registered via `SPEC-UPDATE` in `14-SPECIFICATION-UPDATE-REGISTER.md` (portfolio body outside audit edit scope); cross-referenced by R-DOC-05. | Owner corrects the portfolio route list. | None. |
+| CONFLICT-2026-10-03 | P1 | `AGENTS.md` §13 + `src/agent-core/AGENTS.md:37–45` + `registry.ts:55–57` vs `envSolar.ts:64`, `neighborhoodProfile.ts:156`, `server.ts:702–720,1674,4349` | Rule states the proxy allowlist is the egress enforcement boundary and missing hosts "break production"; code reaches both hosts by direct fetch, so calls succeed and the allowlist is not their boundary. | Recorded as R-OPS-02 + IVM row; wording correction proposed in `AUDIT-2026-10-PROTECTED-CHANGE-PROPOSALS.md`. | Reconcile lists and amend the rule's enforcement wording, or re-scope the rule to proxied hosts. | None (contract drift, no observed breakage). |
+| CONFLICT-2026-10-04 | P2 | `AGENTS.md:238` ("~line 610") vs `server.ts:702` | Dual-write pointer cites a stale anchor. | Proposed cite fix in PROPOSALS file (§13 not in approved edit scope). | Owner applies cite fix. | None. |
+| CONFLICT-2026-10-05 | P2 | `AGENTS.md:29` vs `package.json:126` (+no `engines` anywhere; `firebase.json:10` nodejs24; `ci.yml:80` Node 22) | Vite cite pointed at the tailwindcss line; "Node 22" is CI-only, not a manifest-declared runtime. | RESOLVED in B5-P approved edit (cite corrected, caveat added). | — | Closed. |
+| CONFLICT-2026-10-06 | P2 | `AGENTS.md:56` + `docs/engineering/domains/spatial-and-projections.md:36–40` vs `SpatialComputationService.ts:380–382` | Docs said `toEPSG3857` "clamps" latitude; code throws on out-of-range values (a rejection guard, not a clamp). | RESOLVED in B5/B5-P edits (both docs corrected; guard intent preserved). | — | Closed. |
+| CONFLICT-2026-10-07 | P2 | `docs/engineering/domains/tenancy-and-authorization.md:33–43` vs `firestore.rules:82,100,118,132,162,176` | Helper line cites drifted (e.g. `isSelfEscalatingCreate()` cited at 183, actual 176; `isPrivilegedRoleValue` cited at 166, actual 162). | Verified helper definitions corrected (82/100/118/132/162/176); guard-block cites (198–235) and Algolia server cites left UNVERIFIED, flagged for next pass. | Re-verify remaining line anchors. | None. |
+| CONFLICT-2026-10-08 | P1 | `src/db/schema.ts` (Drizzle tables) vs `src/db/postgres-planning-schema.sql` (raw SQL tables); `src/db/drizzle.config.ts:61` `out:"./drizzle"` with no such dir | Two disjoint PostgreSQL table vocabularies, zero overlap, no migration record; system of record unknown per entity. | Recorded as CONFLICTING in IVM; NOT a documentation defect to "fix" — an architectural ownership question. | Owner declares authority per entity; until then no doc may assert either as THE schema. | Blocks any migration-planning claim; none else. |
+| CONFLICT-2026-10-09 | P3 | Interim investigator claim (`arcGisQuery.ts` orphaned) vs `cctFeatureTools.ts:65` import | First-pass claim retracted by second-pass evidence within AUDIT-2026-10 before publication. | IVM row marked SUPERSEDED; retraction logged in the execution ledger — example of §10 discipline. | — | Closed. |

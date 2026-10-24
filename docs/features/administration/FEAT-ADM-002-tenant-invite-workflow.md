@@ -1,23 +1,33 @@
 <!--
 FILE: docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md
 PURPOSE: Feature Specification for Multi-Seat Tenant Organization Invitations, Atomic Invite Redemption, and Admin Invite Management (PBI-019 / SEC-002).
-LAST-VERIFIED: 2026-10-12
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product & Security Feature Specification)
 CHANGE NOTES:
+  - 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
   - 2026-10-12: Created to resolve dangling specification reference `FEAT-ADM-002` (`CONFLICT-010` item 7 in `13-TRACEABILITY-MATRIX.md:232`) and codify the unified `/tenant_invites/{code}` transactional invite contract across Express (`server.ts`) and Firebase Callable (`functions/src/invite.ts`).
 -->
 
 # FEAT-ADM-002 — Multi-Seat Tenant Organization Invitations & Atomic Redemption
 
 ## Document Control
-- **Status:** `CURRENT` (Implemented in `TenantInviteService.ts`, `server.ts:POST/GET/DELETE /api/admin/invites`, `server.ts:POST /api/invite/validate`, `functions/src/invite.ts`, `TenantInviteManager.tsx`, and `TenantUsersPage.tsx`; `7/7` unit/route/UI tests passing — `PBI-019`, `SEC-002`)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P2` (Score `40/60` in `05-PRODUCT-BACKLOG.md`; closes `P0` identity lifecycle residual `SEC-002`)
-- **Spec Level:** LEVEL A/B (Implementation-Ready)
+- **Spec Level:** LEVEL A/B (readiness conditional)
 - **Owner:** Identity & Security Architect / Platform Engineering
 - **Product Domain:** Administration & Platform Security (`ADM`)
 - **Source Documents:** `SRC-007`, `SRC-012`, `SRC-025` (`COM-06`), `SRC-026` (`CFR-007`), `ADR-001`
 
 ---
+
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** Retain existing PBI-019; no account requirement for the concierge enquiry.
+- **Required boundary:** Invite redemption, expiry/revocation and seat consumption must be atomic; a supplied invite code is not authority to rebind an existing tenant.
+- **Acceptance / adverse case:** Two competing redemptions cannot exceed maxUses; revoked/expired codes fail; tenant-admin actions outside their tenant fail without exposing invite membership.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
 
 ## 1. Executive Summary & Customer Problem
 Multi-seat real estate brokerages, conveyancing firms, town planning consultancies, and municipal valuation teams require self-service organization onboarding and seat management without risking cross-tenant account hijacking or race-condition quota bypasses.

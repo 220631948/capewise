@@ -1,9 +1,16 @@
 <!--
 FILE: docs/planning/13-TRACEABILITY-MATRIX.md
 PURPOSE: Comprehensive end-to-end traceability matrix linking strategic goals, PRD requirements, technical requirements, application flows, features, PBIs, enablers, and delivery waves, plus the commercial-import crosswalk (Task #27).
-LAST-VERIFIED: 2026-10-13 (PBI-014 trace only; imported crosswalk remains dated)
+LAST-VERIFIED: 2026-10-19 (Wave 1 reconciliation: 28 canonical owners, FEAT-COLL-002 de-duplication, Dual-Tier R199/R450 wedge)
 AUTHORITY: High (Requirements Traceability & Governance)
 CHANGE NOTES:
+  - 2026-10-19 (Wave 1 Reconciliation): Updated Section 9 to 28 canonical owners, recording de-duplicated FEAT-COLL-002, and synchronized Dual-Tier R199/R450 commercial wedge acceptance criteria.
+  - 2026-10-16 (Batch 1 Reconciliation): Added §9 Canonical Feature Ownership & Complete Portfolio Traceability (100% Accounting) mapping all 62 capabilities (CW-* / CAP-*) and 24 enablers (ENAB-*) into 27 canonical feature owners across 13 domains.
+  - 2026-10-16 (QDR-058): Resolved buyer conflict; corrected source-rights/professional-scope wording and retained continuation gate.
+  - 2026-10-16 (QDR-060): Current-task answer keeps both buyer groups as discovery candidates, superseding QDR-059 for this package; source-rights/professional-scope wording corrected and QDR-052/053 continuation gate retained.
+  - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
+  - 2026-10-15 (SPEC-UPDATE-023): owner-approved PermitWise crosswalk synchronization; shared route/test acceptance prerequisites attached to screener and opportunity rows.
+  - 2026-10-14 (PERMITWISE-DOC-AUDIT): re-traced the `FEAT-PERM` rows against the delivered code after `CONFLICT-017`/`DEC-016` — `PBI-027` (departure calculator, shipped by `5eab8fc`) moved from the `FEAT-PERM-001` row to `FEAT-PERM-002`; the never-built consent/rezoning engine now appears as `PBI-038` under `FEAT-PERM-001`; `PBI-028` (opportunity scoring) moved onto the `FEAT-PERM-003` row; remediation rows `PBI-036`/`PBI-037` and enablers `ENAB-023`/`ENAB-024` attached to `FEAT-PERM-002`; `DATA-012` (unlicensed hardcoded DMS 2015 scheme text) added as a data dependency. See `docs/audits/PERMITWISE_EVIDENCE_DOSSIER.md`.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added PermitWise Permitting & Feasibility capabilities (`FEAT-PERM-001`..`004`, `PBI-026`..`035`, `ENAB-019`..`022`) to §1 Master Traceability Table.
   - 2026-10-13 (QDR-025): corrected deals PRD-FR-012 trace, added DB-ENT-016 and conditional plan/acceptance proof map including checklist exemptions, committed reopen replay and unknown-response recovery; retained research and architecture gates.
   - 2026-10-12 (QUEUE-SYNC-001): recorded creation of `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md` in `03-FEATURE-PORTFOLIO.md` §13 (`COM-06` row in §4 — closes dangling `FEAT-ADM-002` reference from `CONFLICT-010` item 7) and aligned `PBI-018` (`FEAT-ENT-001`) to `WAVE-4` (`CFR-017` row in §3.1; external SIEM/SSO/SOC2 remain `DEFERRED` in `WAVE-5`).
@@ -31,6 +38,7 @@ CHANGE NOTES:
 |---|---|---|---|---|---|---|---|---|
 | **Platform Trust & Security** | `PRD-NFR-002` (Auth) | `TRD-SEC-001` (Auth Guards) | `FLOW-002` (Onboarding) | `FEAT-ADM-001` | `PBI-001`, `PBI-002` | `ENAB-001`, `ENAB-002` | None | `WAVE-0` |
 | **Statutory Rates Accuracy** | `PRD-FR-010` (Rates) | `TRD-ARCH-003` (Statutory) | `FLOW-007` (Valuation) | `FEAT-VAL-003` | `PBI-003` | None (`coctFY2025`) | `DATA-002` (GV2025 Roll) | `WAVE-0` |
+| **R200 source-brief hypothesis** | `PRD-FR-035` (historical transactional context) | `TRD-INT-008` (later automation) | Candidate enquiry → source eligibility → agreed scope → payment → review → private delivery | `FEAT-COMM-002`, `FEAT-REP-001` | `PBI-039` (`PBI-R200` historical alias); deferred automation `PBI-040` | Existing report tools; founder QA requirement; payment route separately approved | `DATA-001/002/003` per-item rights; `RES-001/005/011/027/028`; MCP optional `RES-026` | Conditional; buyer unselected; operating gates open; PBI-040 expansion evidence/security gates retained |
 | **Commercial Monetization** | `PRD-FR-035` (Billing)| `TRD-INT-008` (Payments) | `FLOW-003` (Tenant Reg) | `FEAT-COMM-001`| `PBI-004`, `PBI-005` | `ENAB-004`, `ENAB-005` | None | `WAVE-1` |
 | **Tamper-Evident Evidence** | `PRD-NFR-008` (Trust) | `TRD-SEC-007` (Provenance) | `FLOW-010` (Export PDF) | `FEAT-REP-002` | `PBI-006` | `ENAB-007` (SHA-256) | None | `WAVE-2` |
 | **Year-Round Revenue Anchor**| `PRD-FR-025` (Dossier)| `TRD-INT-005` (PDF-Lib) | `FLOW-010` (Export PDF) | `FEAT-REP-001` | `PBI-007` | `ENAB-006`, `ENAB-007` | `DATA-001`, `002`, `003` | `WAVE-2` |
@@ -46,9 +54,9 @@ CHANGE NOTES:
 | **Agency Branding Moat** | `PRD-FR-037` (Branding)| `TRD-INT-005` (PDF Gen) | `FLOW-010` (Export PDF) | `FEAT-COMM-003`| `PBI-017` | `ENAB-006` | None | `WAVE-4` |
 | **Institutional Governance** | `PRD-NFR-005` (Audit) | `TRD-OBS-004` (Audit Logs) | `FLOW-015` (Admin) | `FEAT-ENT-001` | `PBI-018` | `ENAB-014` | None | `WAVE-4` |
 | **Multi-Seat Tenancy** | `PRD-FR-004` (Team) | `TRD-SEC-003` (Tenancy) | `FLOW-012` (Tenant Admin)| `FEAT-ADM-002` | `PBI-019` | `ENAB-001`, `ENAB-003` | None | `WAVE-4` |
-| **Land Use Permitting Feasibility** | `SRC-031` (DMS Screener) | `TRD-ARCH-003` (Statutory) | `FLOW-018` (Planning) | `FEAT-PERM-001` | `PBI-026`, `PBI-027`, `PBI-034` | `ENAB-019` | `DATA-001`, `DATA-003` | `WAVE-3` |
-| **Departure Risk & Precedent** | `SRC-031` (Risk Engine) | `TRD-ARCH-003` (Statutory) | `FLOW-018` (Planning) | `FEAT-PERM-002` | `PBI-028`, `PBI-029` | `ENAB-021` | `DATA-006`, `DATA-007` | `WAVE-3` |
-| **Development Opportunity Matrix** | `SRC-031` (Assembly) | `TRD-ARCH-003` (Spatial) | `FLOW-006` (Draw/Measure)| `FEAT-PERM-003` | `PBI-030`, `PBI-031` | `ENAB-020` | `DATA-001` | `WAVE-3` |
+| **Land Use Permitting Feasibility** | `SRC-031` (DMS Screener) | `TRD-ARCH-003` (Statutory) | `FLOW-018` (Planning) | `FEAT-PERM-001` | `PBI-026`, `PBI-038`, `PBI-034`; acceptance gates `PBI-036`/`037` | `ENAB-019`, `ENAB-023`, `ENAB-024` | `DATA-001`, `DATA-003`, `DATA-012` | `WAVE-3` |
+| **Departure Risk & Precedent** | `SRC-031` (Risk Engine) | `TRD-ARCH-003` (Statutory) | `FLOW-018` (Planning) | `FEAT-PERM-002` | `PBI-027`, `PBI-029`, `PBI-036`, `PBI-037` | `ENAB-021`, `ENAB-023`, `ENAB-024` | `DATA-006`, `DATA-007`, `DATA-012` | `WAVE-3` |
+| **Development Opportunity Matrix** | `SRC-031` (Assembly) | `TRD-ARCH-003` (Spatial) | `FLOW-006` (Draw/Measure)| `FEAT-PERM-003` | `PBI-028`, `PBI-030`, `PBI-031`; prerequisites `PBI-026`/`027`, acceptance gates `PBI-036`/`037` | `ENAB-020`, `ENAB-023`, `ENAB-024` | `DATA-001` | `WAVE-3` |
 | **Archival Feasibility Dossier** | `SRC-031` (Feasibility PDF) | `TRD-SEC-007` (Trust/Seal) | `FLOW-010` (Export PDF) | `FEAT-PERM-004` | `PBI-032`, `PBI-033`, `PBI-035` | `ENAB-022`, `ENAB-006` | `DATA-001`, `002`, `003` | `WAVE-4` |
 
 ---
@@ -120,7 +128,7 @@ is carried below with its `HYPOTHESIS` label; none was converted into a planning
 | `CFR-033` | Baseline: agent & outbound MCP | **mapped** | `CAP-013`, `CAP-014`, `PBI-012`, `ENAB-013`. "access and cost controls PARTIAL" is security-sensitive and must be re-derived from code/`firestore.rules`, never from this PDF (`08:824-826`) |
 | `CFR-034` | Baseline: 3D, massing, planning, heritage | **mapped** | `CAP-006`, `CAP-007`, `CAP-020`, `PBI-008`, `PBI-013` |
 | `CFR-035` | Baseline: identity, roles, tenant admin | **mapped** | `CAP-016`, `CAP-017`, `CAP-018`, `ENAB-001`–`ENAB-003`, `CONFLICT-009` |
-| `CFR-036` | Baseline: billing & revenue operations | **mapped** | `CAP-021`, `CAP-022`, `CONFLICT-002` — consistent with the tree's own finding of zero billing code |
+| `CFR-036` | Baseline: billing & revenue operations | **mapped** | `CAP-021`, `CAP-022`, `CONFLICT-002` — historical source statement; current partial scaffolding/stubs qualified by SRC-047 |
 | `CFR-037` | Reconciliation of roadmap `Old REV-01` | **mapped** | → `FEAT-VAL-001`/`PBI-010`, i.e. `CFR-009`; `CONFLICT-001` already adopts the evergreen framing |
 | `CFR-038` | Reconciliation of `Old REV-02` (massing) | **mapped** | `FEAT-PLAN-001`; consistent with `CONFLICT-003` (PARTIAL, not greenfield) |
 | `CFR-039` | Reconciliation of `Old REV-03` (sectional) | **mapped** | `FEAT-PROP-001`; consistent with `CONFLICT-005`; rejects the 45 % TAM claim |
@@ -381,4 +389,134 @@ Owner sources: [canonical FEAT-COLL-001](../features/collaboration/FEAT-COLL-001
 All proof above is **planned / NOT RUN**. Documentation linkage is evidence of planning traceability, not implementation, deployed security, statutory authenticity or commercial validation.
 
 ---
+
+## Portfolio reconciliation — 2026-10-15
+
+The actual six-round interview (QDR-026–049) and exact Markdown authorization (QDR-050) govern this amendment. [FEAT-COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) owns the R200 **total payable** standard agent planning/source brief; [conditional plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) is preparation-only. No current rates estimate, statutory clearance, certified valuation, mandatory MCP/AI, automatic subscription or public cryptographic promise. P0 trust/security retains precedence. [Document 15](15-NEXT-WORK-QUEUE.md) remains dispatch authority; documentation approval does not grant implementation or charging authority.
+
+### Portfolio decision-to-proof crosswalk
+
+| Intent / evidence | Feature / owner | Backlog / source | Required next proof |
+|---|---|---|---|
+| QDR-026–029 buyer/promise/concierge/channel | COMM-002 + REP-001 | PBI-039 / SRC-046 | Eligible source brief useful to real independent agent; warm contact count remains unknown |
+| QDR-030–033 differentiation/minimum/no current rates/refund | COMM-002 R200-AC-01/02/04/07 | PBI-039 / RES-001/011 | Matched identity, source-linked extent, useful dated fact before charge; paid failure refund |
+| QDR-034–037 dates/reviewer/version/recipients | REP-001/002 | PBI-039, PBI-024 | Actual release checklist, ID/revision/private copy and buyer/client scope; no public seal claim |
+| QDR-038–041 enquiry/accessibility/optional AI/NEXT | COMM-002, AI-001, COLL-001 | PBI-039/021/022/023/024; CW-PAR-005 supporting owner | No account enquiry, text parity, manual path and repeat-use proof before expansion |
+| QDR-042–045 exact total/deadline/evidence/cost | COMM-002 | PBI-039 / RES-011/013/017 | R200 confirmed, agreed deadline, independent delivery/feedback/cash/time; sustainable ceiling unresolved |
+| QDR-046–049 full cohort/extra paths/agent deferral/handover | 27 canonical FEAT owners + support/history | SPEC-UPDATE-027 | Fifty-path Markdown-only reconciliation, no protected/source/agent changes |
+| QDR-050 exact documentation approval | Named 50 paths only | PBI-R200 → PBI-039; RES-022 MCP → RES-026 | Authorization bound, preserved baseline and unchanged external files |
+| QDR-051 first-buyer deferral (2026-10-16) | `CONFLICT-023` | Both buyer candidates retained for research; estate-agent choice (QDR-026) superseded **for future work** | Selection happens only on discovery evidence; no offer copy or price may be authored from a deferred segment |
+| QDR-054/QDR-056/QDR-059 separate-session buyer answers | CONFLICT-023, superseded here by QDR-060 | Preserve estate-agent selections as history; current package keeps both groups as research candidates and selects after discovery | Do not treat parallel-session selection as current package disposition |
+| QDR-058 buyer arbitration (2026-10-16) | CONFLICT-023, superseded by QDR-060 for this package | Kept both groups as research candidates; select after discovery | Retained as decision history; no longer governs this package |
+| QDR-060 current-task buyer arbitration (2026-10-16) | CONFLICT-023 resolved for this package | Keep estate agents and registered planners as research candidates; select after discovery | No segment selected; no demand or launch inferred |
+| QDR-052 continuation gate (2026-10-16) | `CONFLICT-024` closed; `PBI-039` docs paused | 3 genuine paid-and-delivered orders + 12 logged conversations gate further wedge spec/plan authoring; single paid delivery stays the first-revenue milestone (`R200-AC-09`) | Corroborated independently by a second session; documentation pause does not gate read-only validation or factual correction |
+| QDR-053 correction allowance (2026-10-16) | `SPEC-UPDATE-028` | Factual corrections and decision synchronization permitted; new wedge features, expanded specs and automation remain gated | Registry licence correction ratified as a one-off scope exception, not precedent |
+| `SPEC-UPDATE-028` pre-sell integrity probe | `RISK-013`..`RISK-018`, `RES-027`/`RES-028`, `SRC-049`..`SRC-053` | `PBI-040` minted BLOCKED; pilot gates "Offer legality" + "Data reuse rights" added to Document 12 | Legal reserved-work list, SG/NGI deed, City written permission and current-year rates evidence remain unobtained; nothing here authorizes code, contact or charging |
+| SRC-047 current billing/seal/MCP evidence | COMM-001, REP-001/002, DEV-001 | CAP-010/014/021/022/023 | Mounted behavior/artifact/provenance tests in future approved scope |
+| SRC-048 external primary sources | Research, not implementation owner | RES-026 | Pin version/license/data/service, Cape Town quality/cost/security before integration |
+
+---
+
+## 9. Canonical Feature Ownership & Complete Portfolio Traceability (100% Accounting)
+
+> **Governance Authority:** [docs/DOCUMENTATION_MAP.md §4.1](../DOCUMENTATION_MAP.md)  
+> **Rule:** Every one of the 62 product capabilities (`CW-*` / `CAP-*`) and 24 technical enablers (`ENAB-*`) must map into exactly one of the **27 canonical feature owners (`FEAT-*`)** across 13 domains. This prevents documentation fragmentation, eliminates orphan capabilities, and preserves strict single-source-of-truth governance.
+
+### 9.1 Canonical Feature Owner Inventory (28 Owners across 13 Domains)
+
+| Canonical Feature ID | Product Domain | Title & Canonical Specification | Mapped Capabilities (`CW-*` / `CAP-*`) | Mapped Enablers (`ENAB-*`) | Primary PBIs | Target Delivery Wave |
+|---|---|---|---|---|---|---|
+| `FEAT-ADM-001` | Administration | [Route Authorization Parity](../features/administration/FEAT-ADM-001-route-authorization-parity.md) | `CW-ENT-001`, `CW-EXP-001`, `CAP-016` | `ENAB-001`, `ENAB-002` | `PBI-001`, `PBI-002` | `WAVE-0` |
+| `FEAT-ADM-002` | Administration | [Tenant Invite Workflow](../features/administration/FEAT-ADM-002-tenant-invite-workflow.md) | `CW-ENT-002`, `CAP-017` | `ENAB-001`, `ENAB-003` | `PBI-019` | `WAVE-4` |
+| `FEAT-AI-001` | AI Agent | [Spatial Planner Agent](../features/ai-agent/FEAT-AI-001-spatial-planner-agent.md) | `CW-AIX-001`, `CW-AIX-002`, `CW-AIX-003`, `CW-AIX-004`, `CAP-013` | `ENAB-017` | `PBI-023` | `WAVE-3` |
+| `FEAT-COLL-001` | Collaboration | [Deals Pipeline CRM](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md) | `CW-COL-001`..`005`, `CW-DEC-002`, `CAP-009` | `ENAB-003`, `ENAB-005` | `PBI-014`, `PBI-021`, `PBI-022` | `WAVE-3` (Blocked) |
+| `FEAT-COLL-002` | Collaboration | [Deals Pipeline Stage Validation (Historical)](../features/collaboration/FEAT-COLL-002-deals-pipeline-stage-validation.md) | Stage validation historical brief | None | `PBI-014` | `WAVE-3` (Superseded) |
+| `FEAT-COMM-001` | Commercial | [Subscription Entitlement Gateway](../features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md) | `CAP-021`, `CAP-022` | `ENAB-004`, `ENAB-005`, `ENAB-011` | `PBI-004`, `PBI-005` | `WAVE-1` |
+| `FEAT-COMM-002` | Commercial | [Pay-Per-Export Checkout](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) | `CAP-010`, `CAP-021` | `ENAB-004`, `ENAB-005`, `ENAB-017`, `ENAB-018` | `PBI-039`, `PBI-040` | Wave 0.5 (Concierge) / `WAVE-1` |
+| `FEAT-COMM-003` | Commercial | [White-Label Branded Reports](../features/commercial/FEAT-COMM-003-white-label-branded-reports.md) | `CAP-010` (White-label styling) | `ENAB-006`, `ENAB-009` | `PBI-017` | `WAVE-4` |
+| `FEAT-DATA-001` | Data Platform | [Offline Cadastre Vector Pipeline](../features/data-platform/FEAT-DATA-001-offline-cadastre-vector-pipeline.md) | `CW-DAT-001`..`004`, `CAP-001`, `CAP-015` | `ENAB-012` | `PBI-024` | `WAVE-2` |
+| `FEAT-DEV-001` | Developer Platform | [Outbound MCP Server](../features/developer-platform/FEAT-DEV-001-outbound-mcp-server.md) | `CAP-014` | `ENAB-013` | `PBI-012` | `WAVE-3` |
+| `FEAT-ENT-001` | Enterprise | [Immutable Audit Logging](../features/enterprise/FEAT-ENT-001-immutable-audit-logging.md) | `CW-ENT-003`, `CW-ENT-004`, `CW-ENT-005`, `CAP-018` | `ENAB-014` | `PBI-018` | `WAVE-4` |
+| `FEAT-PERM-001` | Permitting | [Permit Feasibility Screener](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) | `CAP-026` | `ENAB-019`, `ENAB-023`, `ENAB-024` | `PBI-026`, `PBI-036`, `PBI-037`, `PBI-038` | `WAVE-3` |
+| `FEAT-PERM-002` | Permitting | [Departure Risk Engine](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md) | `CAP-027` | `ENAB-021`, `ENAB-023`, `ENAB-024` | `PBI-027`, `PBI-029` | `WAVE-3` |
+| `FEAT-PERM-003` | Permitting | [Development Opportunity Matrix](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md) | `CW-DEC-001`, `CW-DEC-003` | `ENAB-020` | `PBI-028`, `PBI-030`, `PBI-031` | `WAVE-3` |
+| `FEAT-PERM-004` | Permitting | [Immutable Feasibility Dossier](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md) | Dossier generation extensions | `ENAB-006`, `ENAB-022` | `PBI-032`, `PBI-033`, `PBI-035` | `WAVE-4` |
+| `FEAT-PLAN-001` | Planning & Zoning | [DMS 2015 3D Massing Extrusion](../features/planning-zoning/FEAT-PLAN-001-dms2015-3d-massing-extrusion.md) | `CW-PLN-001`, `CW-PLN-002`, `CW-PLN-003`, `CW-MAP-005`, `CAP-005`, `CAP-006` | `ENAB-015`, `ENAB-016` | `PBI-008` | `WAVE-2` |
+| `FEAT-PLAN-002` | Planning & Zoning | [Heritage Overlay Screener](../features/planning-zoning/FEAT-PLAN-002-heritage-overlay-screener.md) | `CW-PLN-004` | None | `PBI-013` | `WAVE-3` |
+| `FEAT-PROP-001` | Property Intelligence | [Sectional Title Disambiguation](../features/property-intelligence/FEAT-PROP-001-sectional-title-disambiguation.md) | `CW-PAR-001`, `CW-PAR-002`, `CW-PAR-003`, `CAP-002`, `CAP-003`, `CAP-025` | `ENAB-012` | `PBI-015` | `WAVE-3` |
+| `FEAT-PROP-002` | Property Intelligence | [Deeds Transfer Pipeline](../features/property-intelligence/FEAT-PROP-002-deeds-transfer-pipeline.md) | `CW-VAL-005`, `CAP-024` | `ENAB-010` | `PBI-020` | `WAVE-3` |
+| `FEAT-REP-001` | Reports & Evidence | [Due Diligence Dossier](../features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md) | `CW-PAR-004`, `CAP-010` | `ENAB-006`, `ENAB-009` | `PBI-007` | `WAVE-2` |
+| `FEAT-REP-002` | Reports & Evidence | [Cryptographic Report Sealing](../features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md) | `CAP-023` | `ENAB-007` | `PBI-006` | `WAVE-2` |
+| `FEAT-RES-001` | Future Research | [Sub-Meter Satellite Change Detection](../features/future-research/FEAT-RES-001-sub-meter-satellite-change-detection.md) | `CAP-012` | None | Future Spikes | `WAVE-5` |
+| `FEAT-RES-002` | Future Research | [Deeds Office E-Lodgement Integration](../features/future-research/FEAT-RES-002-deeds-office-e-lodgement-integration.md) | E-Lodgement exploratory | None | Future Spikes | `WAVE-5` |
+| `FEAT-RES-003` | Future Research | [Synthetic Property Yield Underwriting](../features/future-research/FEAT-RES-003-synthetic-property-yield-underwriting.md) | Automated valuation models | None | Future Spikes | `WAVE-5` |
+| `FEAT-SPAT-001` | Spatial Analysis | [Site Assembly Studio](../features/spatial-analysis/FEAT-SPAT-001-site-assembly-studio.md) | `CW-PLN-005`, `CW-SPA-001`, `CW-SPA-002`, `CW-SPA-003`, `CW-SPA-004`, `CAP-007`, `CAP-011` | `ENAB-005` | `PBI-009` | `WAVE-2` |
+| `FEAT-SPAT-002` | Spatial Analysis | [Environmental Hazard Screening](../features/spatial-analysis/FEAT-SPAT-002-environmental-hazard-screening.md) | `CW-ENV-001`..`004`, `CW-SPA-005` | None | `PBI-016` | `WAVE-3` |
+| `FEAT-VAL-001` | Valuation | [Statutory Rates Objection Pack](../features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md) | `CW-VAL-001`, `CW-VAL-003`, `CAP-004` | `ENAB-006`, `ENAB-007` | `PBI-003`, `PBI-010` | `WAVE-2` |
+| `FEAT-VAL-002` | Valuation | [Automated Valuation CMA](../features/valuation/FEAT-VAL-002-automated-valuation-cma.md) | `CW-VAL-002`, `CW-VAL-004`, `CAP-008` | None | `PBI-011` | `WAVE-2` |
+
+### 9.2 Complete Capability-to-Feature Crosswalk (62 Capabilities Mapped)
+
+Every capability from `docs/product/feature-registry.md` and `docs/planning/02-CURRENT-CAPABILITY-MATRIX.md` maps to a canonical feature owner:
+
+| Domain | Capability ID Range | Capability Descriptions | Canonical Feature Owner (`FEAT-*`) |
+|---|---|---|---|
+| **Property (`PAR`)** | `CW-PAR-001`..`003` | Cadastral search, parcel identity card, statutory badge bar | `FEAT-PROP-001` |
+| | `CW-PAR-004` | Due diligence PDF export | `FEAT-REP-001` |
+| | `CW-PAR-005`..`006` | Bookmarks, notes, multi-parcel portfolio summary | `FEAT-COLL-001` |
+| **Planning (`PLN`)** | `CW-PLN-001`..`003` | Base zone lookup, zoning envelope, development rights card | `FEAT-PLAN-001` |
+| | `CW-PLN-004` | Heritage overlay detection | `FEAT-PLAN-002` |
+| | `CW-PLN-005` | Site Assembly Studio consolidation | `FEAT-SPAT-001` |
+| **Valuation (`VAL`)** | `CW-VAL-001`, `CW-VAL-003` | CoCT statutory rates computation (`coctFY2025`), UDZ simulator | `FEAT-VAL-001` |
+| | `CW-VAL-002`, `CW-VAL-004` | Comparable sales finder (CMA), AI market valuation (AVM) | `FEAT-VAL-002` |
+| | `CW-VAL-005` | Transaction history & deeds feed | `FEAT-PROP-002` |
+| **Environment (`ENV`)** | `CW-ENV-001`..`004` | Flood hazard, air quality/wildfire, 500m buffer, solar potential | `FEAT-SPAT-002` |
+| **Map & Layers (`MAP`)** | `CW-MAP-001`..`004`, `006` | Cadastral canvas, layer panel, action pill, workspace, presets | Core GIS Platform (Governed by `FEAT-ADM-001` / `FEAT-DATA-001`) |
+| | `CW-MAP-005` | 3D terrain + building extrusion | `FEAT-PLAN-001` |
+| **Spatial (`SPA`)** | `CW-SPA-001`..`004` | Geometry drawing, distance/area measurement, geodesic buffer, overlap | `FEAT-SPAT-001` |
+| | `CW-SPA-005` | OSM Overpass spatial queries | `FEAT-SPAT-002` |
+| **Decision (`DEC`)** | `CW-DEC-001`, `CW-DEC-003` | Feasibility summary, multi-parcel scenario comparison | `FEAT-PERM-003` |
+| | `CW-DEC-002` | Deals Kanban CRM pipeline | `FEAT-COLL-001` |
+| **AI Capabilities (`AIX`)**| `CW-AIX-001`..`004` | GIS spatial agent, market chat, parcel insight, Firebase AI Logic | `FEAT-AI-001` |
+| **Collaboration (`COL`)** | `CW-COL-001`..`005` | Projects workspace, drawings, tasks, team panel, watchlists | `FEAT-COLL-001` |
+| **Data Platform (`DAT`)** | `CW-DAT-001`..`004` | CoCT ArcGIS REST, Azure Blob, OSM geocoder, data health dashboard | `FEAT-DATA-001` |
+| **Enterprise (`ENT`)** | `CW-ENT-001` | Multi-tenant RBAC | `FEAT-ADM-001` |
+| | `CW-ENT-002` | Tenant admin panel | `FEAT-ADM-002` |
+| | `CW-ENT-003`..`005` | Super admin dashboard, GA4 consent, impersonation audit logs | `FEAT-ENT-001` |
+| **Experience (`EXP`)** | `CW-EXP-001`..`005` | WCAG focus ring, responsive canvas, clear-center, onboarding, states | `FEAT-ADM-001` |
+| **PermitWise (`PERM`)** | `CAP-026`..`027` | Rights matrix surface, departure delta & blocker scenarios | `FEAT-PERM-001`, `FEAT-PERM-002` |
+
+### 9.3 Complete Technical Enabler Crosswalk (24 Enablers Mapped)
+
+Every enabler from `docs/planning/06-TECHNICAL-ENABLER-BACKLOG.md` maps directly to its governing feature owner:
+
+| Enabler ID | Title | Governing Feature Owner (`FEAT-*`) | Target Delivery Wave |
+|---|---|---|---|
+| `ENAB-001` | Express API Route Authorization & Guard Parity | `FEAT-ADM-001`, `FEAT-ADM-002` | `WAVE-0` |
+| `ENAB-002` | Privilege Escalation Closure & Secure Invite Minting | `FEAT-ADM-001` | `WAVE-0` |
+| `ENAB-003` | Multi-Tenant Firestore Security Rules Hardening | `FEAT-ADM-002`, `FEAT-COLL-001` | `WAVE-0` |
+| `ENAB-004` | Provider-agnostic payment plumbing | `FEAT-COMM-001`, `FEAT-COMM-002` | `WAVE-1` |
+| `ENAB-005` | Entitlement and quota middleware | `FEAT-COMM-001`, `FEAT-COMM-002`, `FEAT-COLL-001` | `WAVE-1` |
+| `ENAB-006` | PDF assembly plumbing (`pdf-lib`) | `FEAT-REP-001`, `FEAT-COMM-003`, `FEAT-VAL-001` | `WAVE-1` |
+| `ENAB-007` | Canonical JSON hash/store/lookup | `FEAT-REP-001`, `FEAT-REP-002`, `FEAT-VAL-001` | `WAVE-2` |
+| `ENAB-008` | Automated Vitest / Playwright CI Testing Pipeline | Quality Architecture (Platform-wide) | `WAVE-1` |
+| `ENAB-009` | Dynamic PDF Watermark Injection for Preview Tiers | `FEAT-COMM-001`, `FEAT-COMM-003`, `FEAT-REP-001` | `WAVE-1` |
+| `ENAB-010` | Asynchronous Background Job & Webhook Worker | `FEAT-PROP-002` | `WAVE-2` |
+| `ENAB-011` | Transactional Email Service (SendGrid / Postmark) | `FEAT-COMM-001` | `WAVE-1` |
+| `ENAB-012` | Scheduled Cadastre-to-Algolia Sync Pipeline | `FEAT-DATA-001`, `FEAT-PROP-001` | `WAVE-2` |
+| `ENAB-013` | Outbound MCP API Key Auth & Rate Limiter | `FEAT-DEV-001` | `WAVE-3` |
+| `ENAB-014` | Immutable Audit Logging Stream (`/tenants/{tenantId}/auditLogs`) | `FEAT-ENT-001` | `WAVE-4` |
+| `ENAB-015` | WebGL & Three.js 3D Bundle Budget & LOD Optimization | `FEAT-PLAN-001` | `WAVE-2` |
+| `ENAB-016` | In-Memory Cache (Redis) for Spatial API Responses | `FEAT-PLAN-001` | `WAVE-3` |
+| `ENAB-017` | Tenant-Attributed Usage, Cost & Metering Ledger | `FEAT-COMM-001`, `FEAT-COMM-002`, `FEAT-AI-001` | `WAVE-1` |
+| `ENAB-018` | Commercial Funnel & Order-Ledger Instrumentation | `FEAT-COMM-001`, `FEAT-COMM-002` | `WAVE-1` |
+| `ENAB-019` | Asynchronous Feasibility Assessment Job Queue | `FEAT-PERM-001` | `WAVE-3` |
+| `ENAB-020` | Cadastral Lineage Graph & Assembly Store | `FEAT-PERM-003` | `WAVE-3` |
+| `ENAB-021` | Spatial Risk Vector & Hard Blocker Pipeline | `FEAT-PERM-002` | `WAVE-3` |
+| `ENAB-022` | Tamper-Evident Feasibility Cryptographic Seal Engine | `FEAT-PERM-004` | `WAVE-4` |
+| `ENAB-023` | PermitWise Route Authorization Parity & Fail-Closed Guards | `FEAT-PERM-001`, `FEAT-PERM-002` | `WAVE-3` |
+| `ENAB-024` | PermitWise Test Executability in Quality Gate and CI | `FEAT-PERM-001`, `FEAT-PERM-002` | `WAVE-3` |
+
+---
+
 *End of Document 13 — End-to-End Traceability Matrix*

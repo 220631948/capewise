@@ -1,9 +1,11 @@
 <!--
 FILE: docs/planning/00-PLANNING-INDEX.md
 PURPOSE: Master navigation, ontology, status vocabulary, ID allocation, and governance entry point for the CapeWise Product & Engineering Planning System.
-LAST-VERIFIED: 2026-10-08
+LAST-VERIFIED: 2026-10-16 (factual documentation and decision synchronization; no runtime acceptance)
 AUTHORITY: High (Primary Planning Registry)
 CHANGE NOTES:
+  - 2026-10-16 (QDR-053): Synchronized actual buyer/continuation decisions and qualified historical claims; factual corrections only.
+  - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Registered Domain 13 (Permitting & Land Use Feasibility,
     code `PERM`), Level A specifications `FEAT-PERM-001`..`004`, candidate ADRs `ADR-0017`..`0025`, Backlog items
     `PBI-026`..`035`, Technical enablers `ENAB-019`..`022`, Research spikes `RES-021`..`024`, and architectural
@@ -39,11 +41,11 @@ CapeWise bridges three foundational pillars:
 2. **Statutory Municipal Underwriting:** Canonical valuation and rates modeling (`coctFY2025()`), municipal rate-in-the-rand tariffs, property classifications, and statutory objection workflows (MPRA Section 49 / GV2025).
 3. **Zoning & Development Potential:** Town planning rights, development parameters under the City of Cape Town Municipal Planning By-Law / Development Management Scheme (DMS 2015), floor space factors, building envelopes, height ceilings, and land assembly consolidation.
 
-This directory (`docs/planning/`) establishes a single, verified, non-duplicative source of truth. It reconciles high-altitude commercial aspirations with granular codebase forensics, statutory realities, and technical enablers.
+This directory (`docs/planning/`) establishes a single planning authority with dated evidence and unresolved conflicts. It reconciles high-altitude commercial aspirations with granular codebase forensics, statutory realities, and technical enablers.
 
 > [!WARNING]
 > **Backlog Presence Does Not Imply Commitment:**  
-> Inclusion of an item in the feature portfolio or backlog represents verified discovery and architectural alignment; it does **not** constitute a contractual delivery commitment or immediate sprint allocation. Execution is strictly gated by delivery waves, technical prerequisites, and explicit human authorization.
+> Inclusion records a capability, requirement or candidate under evaluation; it does **not** by itself establish verified discovery, accepted architecture, a delivery commitment or immediate sprint allocation. Execution is strictly gated by delivery waves, technical prerequisites, and explicit human authorization.
 
 ---
 
@@ -63,6 +65,8 @@ To prevent status inflation and maintain uncompromising truth, all planning enti
 | `DEFERRED` | Evaluated and deliberately postponed to distant delivery waves (Wave 4+). | Explicit decision rationale documented in the Decision Register (`DEC-xxx`). |
 | `REJECTED` | Evaluated and discarded due to commercial invalidity, legal risk, or architectural misalignment. | Documented rationale in `11-RISK-ASSUMPTION-DECISION-REGISTER.md`. |
 | `TBD` | Temporary placeholder for a specific unquantified parameter, metric, or boundary condition. | Must include owner and targeted resolution milestone. |
+
+**Historical-label convention:** A retained `CURRENT` label qualified as historical/not reverified records an earlier implementation assessment only; it is not a current classification under this table and must not be counted as current release assurance. Preserve its dated evidence and disclose present gaps. New/current assessments still require the evidence standard above. Documents 02 and 06 use this explicit qualifier rather than weakening the canonical CURRENT definition.
 
 ---
 
@@ -243,4 +247,17 @@ Autonomous agents interacting with this repository must adhere to the following 
 5. **Comply with Quality Gates:** Every pull request or branch integration must satisfy all applicable gates in [`12-QUALITY-GATES.md`](12-QUALITY-GATES.md) before declaring completion.
 
 ---
+
+## Portfolio reconciliation — 2026-10-15
+
+The six-round interview (QDR-026–049) and exact Markdown authorization (QDR-050) govern this package, qualified by the current-task buyer answer QDR-060. Estate agents and registered planners/small consultancies remain research candidates; choose a first buyer only after discovery. QDR-060 supersedes QDR-059's separate-session selection for this documentation package; QDR-059 is retained as decision history. FEAT-COMM-002 owns the R200 total-payable source-brief hypothesis; its conditional plan remains preparation-only. Factual corrections and decision synchronization may proceed; new wedge features, expanded specifications and automation remain held until three genuine paid-and-delivered orders plus twelve logged conversations are evidenced. No current rates estimate, statutory clearance, certified valuation, mandatory MCP/AI, automatic subscription or public cryptographic promise. P0 trust/security retains precedence. Document 15 remains dispatch authority; no implementation, customer contact, operation or charging authority follows from documentation approval.
+
+### Canonical ownership and allocations
+
+- Reviewed cohort: 30 feature Markdown paths = 27 distinct canonical FEAT IDs + COM-01/REV-01 supporting briefs + one already-superseded FEAT-COLL-001 stage-validation brief. Registry-only features remain in Document 03; this cohort is not a count of every registry row.
+- COMM-001 owns subscription/entitlement infrastructure; COMM-002 owns the concierge/transactional offer; REP-001 owns artifact orchestration, REP-002 integrity, PERM-004 its domain variant. No duplicate engine or new FEAT ID is created.
+- PBI-039 is the numeric owner of the first R200 pilot (`PBI-R200` historical alias). RES-026 owns MCP research; RES-022 continues statutory-liability research. SRC-046/047/048 record actual intent, current source review and external research. SPEC-UPDATE-027 reconciles the inherited proposed 026 record without changing accepted ADRs.
+- All existing numeric scores are retained as estimates; new pilot work remains unscored. Scope of approval is exactly the named 50 Markdown paths; product registry/specifications/ADRs/agent definitions are read-only, with proposed protected changes in Document 14.
+- Classification crosswalk: documented/proposed/research-only describe evidence maturity, not a new dispatch enum. Code presence and historical CURRENT labels do not establish current end-to-end acceptance. [Document 03](03-FEATURE-PORTFOLIO.md) lists every reviewed canonical owner.
+
 *End of Document 00 — Planning Index*

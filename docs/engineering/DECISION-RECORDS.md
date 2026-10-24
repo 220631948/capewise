@@ -2,8 +2,10 @@
 FILE: docs/engineering/DECISION-RECORDS.md
 PURPOSE: Tracked register of Tier 2 decisions settled through the Interactive Decision Protocol (QDR- family).
 CANONICAL-FOR: Interview-derived decisions and their approval state. Not an ADR substitute.
-LAST-VERIFIED: 2026-10-13 (PBI-014 interview and documentation approval)
+LAST-VERIFIED: 2026-10-17 (QDR-061..063 sign-in and project-evidence decisions; earlier records preserved)
 CHANGE NOTES:
+  - 2026-10-17: Recorded the approved complete internal sign-in return destination and its scoped browser evidence in QDR-061; recorded project evidence and unavailable-action boundaries in QDR-062..063.
+  - 2026-10-16: appended `QDR-054`, which records that a second concurrent interview answered `QDR-051`'s buyer question the opposite way. `CONFLICT-023` is therefore open with three owner positions and no document was moved toward any of them; `CONFLICT-024` is closed because both sessions independently chose the stricter 3-orders + 12-conversations continuation gate. Ratified the `docs/data/gods-eye-view-provider-registry.md` licence correction as a one-off scope exception, not a precedent. Process defect flagged: concurrent sessions interviewing one owner and editing one Markdown set.
   - 2026-10-13: appended QDR-019..025 for PBI-014; policy approval and 16-file documentation approval do not accept Proposed ADR-005 or authorize implementation.
   - 2026-10-09: created. QDR- chosen because DEC- is already occupied by docs/planning/11-RISK-ASSUMPTION-DECISION-REGISTER.md.
     Rows QDR-001..QDR-014 were captured live during the instruction-system interview; where the operator overrode the agent
@@ -245,3 +247,522 @@ So the domain is **not** "returning no response" — it resolves, answers, and s
 **Approval baseline:** branch `feat/jules-automation-pipeline`, HEAD `39a78784dc6d084fe2626151cd7eb8345f840c2a`; target hashes matched before edits. Concurrent TenantInviteService work is outside this package.
 **Residual uncertainty:** documentation approval permits conditional planning, not implementation or a declaration that dependencies are cleared.
 **Date:** 2026-10-13
+
+## QDR-026 — Portfolio interview R1 Q1
+
+**Question:** Round 1 · Q1 — Who should buy the first approximately R200 CapeWise deliverable, and for what immediate job? This determines the sample report, evidence requirements and sales message.
+
+**Selected by user:** Independent estate agent preparing a listing or mandate: a concise property source snapshot (Recommended, subject to reachable prospects).
+
+**Alternatives offered, not selected:**
+
+- Small investor comparing a shortlisted property: constraints and explicit assumptions for an initial go/no-go review.
+- Town planner or architect triaging a client enquiry: source retrieval and an advisory planning evidence pack.
+- Individual buyer before making an offer: a plain-language property context and due-diligence checklist.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-027 — Portfolio interview R1 Q2
+
+**Question:** Round 1 · Q2 — What must the first paid report actually promise? Authoritative development rights and current rates need evidence beyond the existing calculation code; choosing them makes those prerequisites mandatory before sale.
+
+**Selected by user:** Source-dated parcel/property facts, clearly bounded calculations, missing-data disclosures and next checks; no statutory clearance or certified valuation (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Planning feasibility is essential: verified applicable zoning rules and constraints must be prerequisites, even if the first sale takes longer.
+- Location intelligence only: amenities, access and neighbourhood context, leaving rates and planning rights out of the initial offer.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-028 — Portfolio interview R1 Q3
+
+**Question:** Round 1 · Q3 — Which delivery model should the initial customer cohort validate? The current draft describes both automatic download and founder review before delivery, but a log event alone cannot hold a report for review.
+
+**Selected by user:** Concierge: review every report before release, agree a turnaround, and use a separately approved low-cost payment method (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Automated purchase and delivery: prioritize payment, entitlement and artifact-integrity engineering before accepting orders.
+- Assisted preview first: show a tailored sample, agree the paid scope, then fulfill manually; slower per prospect but tests the offer before automation.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-029 — Portfolio interview R1 Q4
+
+**Question:** Round 1 · Q4 — Which customer access can you actually use in the next two weeks? Please choose the closest answer or give a segment, approximate number of reachable prospects and channel. I will not contact anyone.
+
+**Selected by user:** Warm introductions or existing professional contacts; use these for a small paid pilot (Recommended if available).
+
+**Alternatives offered, not selected:**
+
+- No warm contacts; founder-led, individually targeted outreach to local firms is feasible.
+- An existing community, association or audience can provide introductions or opt-in enquiries.
+- Customer outreach is not currently feasible; prioritize a sample and interview recruitment plan, keeping demand unvalidated.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-030 — Portfolio interview R2 Q1
+
+**Question:** Round 2 · Q1 — What should make an agent choose CapeWise over an existing pay-per-property report? Lightstone advertises a R138 ex-VAT property report, so the R200 pilot needs a specific advantage rather than a low-price claim.
+
+**Selected by user:** A readable Cape Town planning/source brief: identify the parcel, organise dated municipal evidence, explain gaps and give the agent's next verification steps (Recommended; demand still unvalidated).
+
+**Alternatives offered, not selected:**
+
+- A listing-preparation pack: location map, amenities and reusable client-facing property context, with less planning detail.
+- A bespoke research service: answer one agreed property question using lawful sources, with the report format adapting to the enquiry.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-031 — Portfolio interview R2 Q2
+
+**Question:** Round 2 · Q2 — What evidence must exist before a property qualifies for the paid pilot? An advisory label does not make an ambiguous parcel identity or a mostly empty report useful.
+
+**Selected by user:** Require a defensible address-to-parcel match, a source-linked map/extent and at least one useful dated municipal fact; disclose optional gaps before purchase and decline unresolved identity (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Also require current municipal zoning evidence for every order; decline or hold properties where it cannot be obtained.
+- Agree a custom research question and minimum deliverable with each agent; accept missing parcel fields only when they do not prevent answering that agreed question.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-032 — Portfolio interview R2 Q3
+
+**Question:** Round 2 · Q3 — How should the pilot handle rates calculations? The code's canonical coctFY2025() function is a legacy fiscal-year implementation, not proof of a property's current municipal liability.
+
+**Selected by user:** Exclude estimated current rates from the initial offer; show a dated municipal valuation only when its roll/source matches, and point to official confirmation (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Include an explicitly labelled FY2025 historical calculation, with its assumptions and a clear warning that it is not a current bill.
+- Make current rates part of the paid promise, with applicable tariff year, category, rebates and legal/source review as prerequisites before sale.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-033 — Portfolio interview R2 Q4
+
+**Question:** Round 2 · Q4 — What happens when source checks cannot support the agreed report after an enquiry? This defines the promise the agent sees and prevents UNKNOWN fields being sold as completed research.
+
+**Selected by user:** Check eligibility before collecting payment; decline unsupported orders and offer a refund if a paid order later cannot meet its agreed minimum (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Sell a clearly scoped research service whose fee covers documented investigation, including an inconclusive result; agree that outcome explicitly before payment.
+- Offer a free limited preview first and quote only when a useful bespoke deliverable is identifiable; accept slower sales and more unpaid preparation.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-034 — Portfolio interview R3 Q1
+
+**Question:** Round 3 · Q1 — What freshness promise should the pilot make? A source retrieved today may contain old data; a report date cannot establish that zoning or valuation information is current.
+
+**Selected by user:** Check sources for each order; record retrieval date plus source publication/effective date where available, expose unknown age, and hold an order if stale evidence undermines its agreed purpose (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Require a recent official extract or customer-supplied current document whenever zoning is included; accept extra lead time and possible separately agreed document costs.
+- Limit the report to explicitly dated historical/source observations and next steps; make no currency promise beyond accurately recording when each source was consulted.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-035 — Portfolio interview R3 Q2
+
+**Question:** Round 3 · Q2 — Who should perform the concierge review, and what should that review attest? Source matching is different from a professional planning opinion.
+
+**Selected by user:** Founder checks identity, source matching, dates, arithmetic, missing-data wording and permitted reuse against a checklist; planning interpretations are referred to a qualified professional (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Require an appropriately registered planning professional to review every report containing zoning information; cost and availability become launch prerequisites.
+- Founder prepares the source brief and the purchasing professional signs off its intended use before release; keep CapeWise's attestation limited to compilation checks.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-036 — Portfolio interview R3 Q3
+
+**Question:** Round 3 · Q3 — How much artifact verification is required for the first manually fulfilled orders? Current code looks up a stored seal record; it does not prove that a recipient's PDF bytes are unchanged or its facts are true.
+
+**Selected by user:** Use a report/version ID, source appendix and privately retained delivered copy; defer public cryptographic-verification claims until their full contract is implemented and tested (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Require a hash bound to the final PDF and source manifest before launch; budget the integrity workflow as a prerequisite while keeping factual assurance separate.
+- Make a private review/verification service part of the concierge offer: recipients can ask CapeWise to confirm the delivered version, without an automated public verification claim.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-037 — Portfolio interview R3 Q4
+
+**Question:** Round 3 · Q4 — Who may receive the paid brief? Agent-to-client sharing is a likely part of the listing job and affects branding, privacy and the report's permitted-use terms.
+
+**Selected by user:** Purchasing agent and their clients for the named property; omit unnecessary personal owner data and keep delivery private, with public samples separately redacted (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Purchaser's internal use only during the pilot; client redistribution requires a separate agreed scope.
+- Allow broad redistribution of a deliberately public, privacy-minimised property brief; every included source and data field must support that use.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-038 — Portfolio interview R4 Q1
+
+**Question:** Round 4 · Q1 — What should an agent do first in the pilot journey? Requiring an account or self-service checkout adds friction before you know whether this brief solves the listing job.
+
+**Selected by user:** Make a private enquiry with a property reference and intended question; receive eligibility/scope confirmation before payment, without requiring a platform account (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Use an existing CapeWise account and map to select the property, then request a concierge report.
+- Start with a short founder-led demo and sample, then agree each order personally; fewer interface requirements but more selling time.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-039 — Portfolio interview R4 Q2
+
+**Question:** Round 4 · Q2 — What deliverable format must work for an agent forwarding it to a client, including someone using a phone or assistive technology? Existing PDF generation alone does not prove an accessible reading experience.
+
+**Selected by user:** A concise, readable PDF plus a structured text/email summary of findings, limitations and source links; maps have explanatory text (Recommended).
+
+**Alternatives offered, not selected:**
+
+- A browser-based report with accessible HTML as the primary artifact and optional PDF export; more implementation before self-service launch.
+- A PDF-only pilot, with a text alternative supplied on request and explicit accessibility checks before delivery.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-040 — Portfolio interview R4 Q3
+
+**Question:** Round 4 · Q3 — What role should AI have in producing the pilot report? The audited MCP path contains default property facts, so it cannot be treated as a verified source.
+
+**Selected by user:** Keep AI optional for drafting plain-language explanations from an approved evidence bundle; founder checks every statement and the report must work without AI (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Use no AI in the pilot; templates and manual source summaries establish a baseline before evaluating AI cost and errors.
+- Make a cited interactive assistant part of the paid value; grounded answers, tenant isolation and unavailable-data behavior become additional launch gates.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-041 — Portfolio interview R4 Q4
+
+**Question:** Round 4 · Q4 — If the paid pilot shows repeat demand, which direction should lead the NEXT portfolio? This prioritizes the longer-term plan without authorizing implementation or changing existing approved work.
+
+**Selected by user:** Repeat agent workflows: faster evidence reuse, report version history, saved properties and simple client handoff; grow PermitWise after its source/legal gates (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Planner/developer feasibility: prioritize PermitWise, massing and site assembly once authoritative rules and overlays are available.
+- Team operations: prioritize CRM, shared workspaces, auditability and branded reports for small agencies.
+- Developer distribution: prioritize external API/MCP access and integrations once source truth, security, licensing and metering are proven.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-042 — Portfolio interview R5 Q1
+
+**Question:** Round 5 · Q1 — What price should the first standard pilot offer test? This is a willingness-to-pay experiment, not a validated price or approval to collect money. The total payable and applicable tax treatment must be stated accurately.
+
+**Selected by user:** R200 total payable for one agreed standard brief; no automatic subscription or upsell commitment (Recommended).
+
+**Alternatives offered, not selected:**
+
+- R199 total payable for the standard brief, retaining the existing draft's psychological-price hypothesis.
+- Quote within R195–R250 after eligibility and scope review; more flexibility, but harder to compare willingness to pay across orders.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-043 — Portfolio interview R5 Q2
+
+**Question:** Round 5 · Q2 — What delivery commitment can the pilot make? The clock should start only after eligibility, scope and payment are confirmed, and an unavailable source must trigger communication rather than silent delay.
+
+**Selected by user:** Agree a deadline per order, with two business days as the proposed standard; cap accepted orders to actual founder capacity (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Promise one business day for qualifying properties; prioritize speed and decline cases that need more research.
+- Use a bespoke quoted deadline for every order, with no standard turnaround until the first cohort establishes delivery time.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-044 — Portfolio interview R5 Q3
+
+**Question:** Round 5 · Q3 — What evidence should unlock further automation or product expansion? One payment satisfies the first-revenue milestone but does not establish repeat demand or viable economics.
+
+**Selected by user:** First gate: independent customer, confirmed payment, promised delivery, feedback and recorded costs. Expansion also needs a repeat-use signal, stable QA and measured contribution (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Treat the first legitimate paid and delivered order as sufficient to start automating the same workflow; continue measuring economics during development.
+- Require a small repeat-paying cohort and fully costed delivery before further product engineering; slower expansion with stronger evidence.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-045 — Portfolio interview R5 Q4
+
+**Question:** Round 5 · Q4 — How should we evaluate the real cost of the concierge offer? R0 data access excludes founder time, selling, review, retries, payment fees, refunds and support.
+
+**Selected by user:** Record cash costs and time by activity separately, then choose a sustainable labour-cost ceiling after the first orders; do not claim profitability yet (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Set a hard one-hour total preparation/review target per standard report; decline or re-quote work that cannot fit.
+- Treat early reports as deliberately subsidised customer research with a fixed cohort cap, then stop and reprice before accepting more orders.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-046 — Portfolio interview R6 Q1
+
+**Question:** Round 6 · Q1 — How broad should the proposed documentation upgrade be? The audit covers 27 distinct FEAT IDs, two supporting COM/REV documents and one already-superseded historical brief.
+
+**Selected by user:** Reconcile all 27 canonical FEAT documents and COM/REV support in controlled batches: correct maturity claims, add missing acceptance/dependency controls and align priorities; preserve the superseded brief's history (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Fully enrich the commercial/reporting foundation first; retain the complete inventory and specific proposed amendments for other domains without editing those specs yet.
+- Prepare only the portfolio audit, decision record and first-customer plan now; postpone feature-spec edits until a sample has been reviewed with prospective agents.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-047 — Portfolio interview R6 Q2
+
+**Question:** Round 6 · Q2 — Should the final approval proposal include corrections to the existing R200 plan and MCP research outside docs/features and docs/planning? The current plan falsely claims execution approval, and its research document uses the already-allocated RES-022 ID. No RES-026 reference was found in the research/planning registries checked.
+
+**Selected by user:** Include named corrections to docs/plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md, a preserved supersession notice in docs/research/RES-022-open-free-geo-mcp-evaluation.md, and a new RES-026-open-free-geo-mcp-evaluation.md; keep implementation unapproved (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Keep plans/research read-only; include their exact proposed corrections in the approved planning documents for a separate later authorization.
+- Limit the next write proposal strictly to docs/features and docs/planning; flag the inherited plan/research defects as unresolved.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-048 — Portfolio interview R6 Q3
+
+**Question:** Round 6 · Q3 — How should the requested project-local agents and skills fit this pass? Three relevant skills already exist, while inherited agent drafts contain assumptions that need repair. Your master prompt prohibits automatic agent/skill authoring.
+
+**Selected by user:** Audit and document the reuse/repair requirements, preserve existing definitions, and defer agent/skill writes to a separately named approval package after the commercial workflow is proven (Recommended).
+
+**Alternatives offered, not selected:**
+
+- Include an exact Markdown-only repair proposal for the existing three skills and two canonical agent drafts in the final approval request; no installation, registration, execution or settings changes.
+- Leave agent/skill infrastructure out of this documentation pass entirely and record it as deferred work.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-049 — Portfolio interview R6 Q4
+
+**Question:** Round 6 · Q4 — Who owns the existing uncommitted R200 documentation drafts? The dirty files include COMM-002, REP-001, VAL-001, planning 13/14/15, the R200 plan and MCP research. AGENTS.md §18.3–18.4 and your master prompt require preserving and coordinating existing work before overlapping edits.
+
+**Selected by user:** Hand those documentation drafts over to you for reconciliation after I approve the exact edit plan; preserve unrelated landing changes and all history (Recommended if no other writer is active).
+
+**Alternatives offered, not selected:**
+
+- Another agent is editing some of those documents; prepare the proposal but wait for a file-specific handover before applying overlapping changes.
+- Keep every pre-existing dirty document untouched; propose patches for those files and apply only separately approved changes to uncontested files.
+
+**State:** APPROVED product/documentation intent, actual individual answer on 2026-10-15; not agent-delegated.
+**Rationale/evidence:** the question above states the trade-off; [COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) and the [conditional R200 plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) record the bounded consequence.
+**Residual uncertainty:** demand, operating capacity, source/reuse suitability, professional interpretation and live payment remain unverified where applicable. Architecture/ADRs and implementation authority are unchanged.
+**Date:** 2026-10-15
+
+## QDR-050 — Exact portfolio documentation authorization
+
+**Decision / actual reply:** `continue. go ggo go!` after the final exact 50-path Feature Portfolio Upgrade Proposal. APPROVED for that named Markdown package: all 30 feature documents, numbered planning 00–15, the existing R200 plan, old MCP research supersession, new RES-026 research and this append-only decision record. Round 6 Q4 explicitly handed over the existing dirty documentation drafts for reconciliation.
+**Alternatives:** approve the proposed package, revise its scope, or reject/hold it. This reply approves documentation only; it does not individually ratify an ADR or architecture.
+**Boundary:** no source/tests/config/settings/agent/skill writes, contact, payments, installations, provisioning, deployment or Git mutations. Preserve unrelated landing work, protected documents and history. Canonical specifications/product registry/accepted ADR amendments remain propose-only in Document 14.
+**Baseline:** branch `feat/permitwise-pbi027`, HEAD `f8aba7617b02dd39573938eab4ad14bb5de2eabe`; existing target snapshots and content hashes captured before edits. Documentation plan changes remain subject to conflict detection.
+**Date:** 2026-10-15
+
+
+## QDR-051 — First-buyer conflict arbitration (2026-10-16)
+
+**Question:** The two interview records name different first buyers. Which should govern the R200 pilot and its next documentation pass? The recorded offer remains source compilation, with legal and dataset permissions unresolved for either buyer.
+**Selected by user:** Keep both as research candidates; select a buyer only after discovery evidence.
+**Alternatives offered, not selected:** Keep independent estate agents preparing a listing or mandate, as selected in this chat; switch to SACPLAN-registered planners or small planning consultancies, as recorded in the other session.
+**Consequence:** QDR-026's estate-agent selection is superseded for future work. Neither segment is selected for launch; CONFLICT-023 is arbitrated by retaining both for research. This records the owner's decision, not evidence of demand, legal clearance, outreach approval or a new documentation-write package.
+**Date:** 2026-10-16
+
+## QDR-052 — Further wedge documentation continuation gate (2026-10-16)
+
+**Question:** Which evidence threshold should govern further wedge work? No customer payment or delivery has been demonstrated in this task.
+**Selected by user:** Also require 3 paid-and-delivered orders plus 12 logged conversations before further wedge documentation; pause it if unmet.
+**Alternatives offered, not selected:** Keep one genuine paid-and-delivered order as the first milestone and require repeat-use, stable QA and contribution before expansion; treat 3 orders plus 12 conversations as a proposed target and decide a stop rule after discovery.
+**Consequence:** The first individual paid delivery remains a milestone, but further wedge specification/plan authoring is PAUSED until evidence of all three genuine paid-and-delivered orders and twelve logged conversations exists. That evidence is absent from this task. Existing repeat-use/QA/contribution and legal/source/privacy/payment gates remain. No customer contact, charging, operation, code or agent/skill change is authorized. CONFLICT-024 is arbitrated by this stricter continuation condition. Independent read-only validation and the non-wedge portfolio checks may finish; the wedge documents are not silently rewritten after this pause.
+**Date:** 2026-10-16
+
+
+## QDR-053 — Factual corrections may resume; expansion gate retained (2026-10-16)
+
+**Question:** QDR-052 explicitly pauses further wedge documentation until three paid deliveries and twelve conversations. How should your new “go” apply to the remaining Markdown corrections?
+**Selected by user:** Allow factual corrections and decision synchronization now; keep the evidence gate for new wedge features, expanded specs and automation (Recommended).
+**Alternatives offered, not selected:** Keep the existing pause unchanged and finish only non-wedge corrections/read-only review; replace the pause and authorize the remaining documentation package while retaining operating/implementation gates.
+**Consequence:** Existing approved Markdown paths may receive factual corrections and synchronization of actual decisions. QDR-052's three genuine paid-and-delivered orders plus twelve logged conversations still gate new wedge features, expanded specifications and automation. QDR-051 still keeps both buyer groups as research candidates. This does not authorize customer contact, charging, operation, code/configuration changes, new files outside the approved package or overlapping another writer. The separate question about nine externally changed targets is pending; those remain held until ownership is established.
+**Date:** 2026-10-16
+
+## QDR-054 — Second concurrent session answered QDR-051's buyer question differently (CONTRADICTION, unresolved)
+
+**Question:** In a parallel interview on 2026-10-16 the same owner was again asked which segment is the R200 brief's first customer. This row exists because the answer differs from QDR-051 and **neither position may be treated as settled while both stand.**
+**Selected by user:** "Estate agents (what the repo says today)" — keep `FEAT-COMM-002` §1, `PBI-039` and the conditional plan as written.
+**Alternatives offered, not selected:** SACPLAN-registered planners / small planning consultancies (also selected earlier in that same session-line against `CONFLICT-023`); both segments under one offer; neither until discovery evidence arrives.
+**Contradiction:** QDR-051 selected "keep both as research candidates; select a buyer only after discovery evidence" and stated that this **supersedes** the estate-agent choice for future work. QDR-054 re-selects the estate agent as the governing segment. Two mutually exclusive owner positions, taken minutes apart in sessions that could not see each other.
+**Consequence:** `CONFLICT-023` remains **OPEN**. No document was rewritten toward either answer, and no offer copy, price or outreach message may be produced from either position until the owner arbitrates once, in one session, with both records visible. The disambiguating question is whether "estate agents" means *governs the documented offer now* (which contradicts QDR-051) or merely *the least-wrong default while discovery runs* (which does not).
+**Corroborations from this session (no amendment implied):** the `docs/data/gods-eye-view-provider-registry.md` licence correction was ratified as an accepted scope exception under QDR-053's factual-correction allowance; the 3-paid-orders + 12-conversations continuation gate was independently chosen here too, confirming QDR-052; and the next action selected was the 12 discovery conversations with the `RES-027` legal opinion commissioned in parallel, consistent with the QDR-052/053 documentation pause.
+**Process defect (owner action needed):** two concurrent sessions are interviewing the same owner and editing the same Markdown, producing contradictory QDR rows while each sees the other's edits as unexplained external changes — root `AGENTS.md` §18.4 Collision Rule and §21.5, `docs/AGENTS.md` §Forbidden. Close one session and reconcile the "externally changed targets" set against the actual dirty tree before either continues writing.
+**Date:** 2026-10-16
+
+
+## QDR-055 — Buyer conflict arbitration after QDR-054 (2026-10-16)
+
+**Question:** Which buyer decision should govern the R200 documents? QDR-051 keeps both groups as research candidates. QDR-054 records estate agents as the current documented segment and says to hold buyer-specific edits until the conflict is resolved.
+**Selected by user:** Keep both groups as research candidates; select after discovery (QDR-051).
+**Alternative recorded in QDR-054, not selected:** Estate agents as the current documented segment, with planners as an alternative.
+**Consequence:** QDR-055 resolves `CONFLICT-023` in favour of the QDR-051 research posture. No first buyer is selected before discovery. Future buyer-facing copy must preserve both candidates and must not present agents as the selected buyer. This does not authorize contact, publication, pricing to customers, charging, pilot operation, professional advice or code/agent work. QDR-052/053 continue to hold new wedge features, expanded specifications and automation until three genuine paid-and-delivered orders plus twelve logged conversations are evidenced.
+**Date:** 2026-10-16
+
+## QDR-056 — BINDING arbitration of CONFLICT-023: estate agents govern (2026-10-16)
+
+**Question:** Owner instruction in the current session: "Provide a binding decision for CONFLICT-023 regarding the estate agents," with the standing-practice clarification that "i always allows parellel different agents to tackle the same task so the smae agent can sometimes edit the same files." `QDR-055` had just resolved `CONFLICT-023` the opposite way — keep both segments, select nothing before discovery.
+**Decision (binding):** **Independent Cape Town estate agents preparing a listing or mandate are the first and governing segment** for the R200 brief. `FEAT-COMM-002` §1, `PBI-039`, the `15-NEXT-WORK-QUEUE.md` row and the conditional plan's agent-anchored wording stand and are **not** neutralised into a two-audience hedge. SACPLAN-registered planners are retained as a documented **research alternative**, not a co-primary buyer.
+**Precedence basis:** root `AGENTS.md` §2 layer 1 — a direct, explicit owner instruction in the current session outranks every other artifact, including a QDR written minutes earlier by a parallel session. Where two owner answers conflict, the later one governs and the earlier row is annotated as superseded **in place**, never deleted (`docs/AGENT_DOCUMENTATION_RULES.md` — preserve approved decisions and history; `docs/AGENTS.md` archive-not-delete).
+**Supersession:** the "select only after discovery" posture of `QDR-051`/`QDR-055` is superseded **for the documented offer only**. Their evidence discipline survives intact: discovery still has to prove willingness to pay, and `QDR-052`'s gate of three genuine paid-and-delivered orders plus twelve logged conversations still holds new wedge features, expanded specs and automation. What changes is that documents may now name the agent as the buyer instead of hedging.
+**Collision rule adopted (the durable part):** concurrent sessions editing the same files is **intended owner practice, not a defect**, so a contradictory QDR is no longer a stop condition in this repo. Operating rule for every agent here: (1) re-read the target file immediately before writing, because another session may have landed the same scope; (2) extend the newest owner answer forward and never revert or silently overwrite another session's record; (3) on conflict, the newest explicit owner decision governs and the earlier row is marked superseded with this QDR cited.
+**Consequences and honest limits:** naming agents does not manufacture demand, and this segment has the cheapest incumbents found — a Lightstone single-shot at **R138 excl VAT** (`SRC-050`) and **PropStats free to IEASA members**. The brief therefore has to earn R200 on what neither delivers: defensible parcel match, source-linked map/extent, dated municipal facts with visible gaps, and wording an agent can safely repeat to a client. Because agents relay content onward, `RES-027`'s wording discipline binds **harder** here, not less — no "compliant", no "what you can build", no implied planning advice; the artifact stays a named-source compilation. `RES-027` and `RES-028` remain blockers on publishing any offer or price, regardless of segment. `CONFLICT-024` is unchanged.
+**Date:** 2026-10-16
+
+
+## QDR-057 — Current buyer arbitration after QDR-056 (2026-10-16)
+
+**Question:** Which buyer decision should I treat as final across the CapeWise documents? In this conversation you twice chose both groups as research candidates; QDR-056 in another session selects estate agents as the current documented segment.
+**Selected by user:** Keep both groups as research candidates; select after discovery (QDR-051/QDR-055).
+**Alternative, not selected:** Estate agents as the current documented segment, with registered planners retained as an alternative (QDR-056).
+**Resolution:** QDR-057 supersedes QDR-056 for the documented buyer choice. Estate agents and registered planners/small consultancies remain research candidates; neither is selected now. Preserve QDR-056 as session history. QDR-052/053's three genuine paid-and-delivered orders plus twelve logged conversations still gate new wedge features, expanded specifications and automation. This answer does not evidence demand or authorize outreach, publication, pricing to customers, charging, operation, professional advice or runtime changes.
+**Date:** 2026-10-16
+
+
+## QDR-058 — Final buyer arbitration after QDR-056 (2026-10-16)
+
+**Question:** Which buyer decision should I treat as final across the CapeWise documents? In this conversation you twice chose both groups as research candidates; QDR-056 in another session selects estate agents as the current documented segment.
+**Selected by user:** Keep both groups as research candidates; select after discovery (QDR-051/QDR-055).
+**Alternative, not selected:** Independent Cape Town estate agents as the first and governing segment (QDR-056); retain planners only as a research alternative.
+**Resolution:** QDR-058 confirms the current buyer posture from QDR-051/055: estate agents and SACPLAN-registered planners/small consultancies remain research candidates; no first buyer is selected before discovery. QDR-056 is preserved as conflicting parallel-session history and is superseded for current buyer wording. QDR-052/053 remain in force: three genuine paid-and-delivered orders plus twelve logged conversations precede new wedge features, expanded specifications and automation. This does not establish demand or authorize contact, publication, charging, operation, legal advice or runtime changes.
+**Date:** 2026-10-16
+
+## QDR-059 — TERMINAL arbitration of CONFLICT-023: estate agents govern (2026-10-16)
+
+**Question:** Owner instruction received in the QDR-056 session, after QDR-057/058 were written: "Provide a binding decision for CONFLICT-023 regarding the estate agents," plus "remember that i always allows parellel different agents to tackle the same task so the smae agent can sometimes edit the same files."
+**Decision (binding, terminal for this question):** **Independent Cape Town estate agents preparing a listing or mandate are the first and governing segment.** Registered planners and small planning consultancies remain a documented research alternative, not a co-primary audience. Segment-dependent wording in `FEAT-COMM-002` §1, `PBI-039`, `PBI-040`, the `15-NEXT-WORK-QUEUE.md` row, the conditional plan and the planning-suite reconciliation paragraphs now names agents as the buyer.
+**Contradiction acknowledged, not concealed:** `QDR-057` and `QDR-058`, written in another concurrent window the same day, answered "which buyer decision is final?" with "keep both groups as research candidates; select after discovery" — and both explicitly list estate-agents-as-governing as the alternative *not selected*. `QDR-051`/`QDR-055` hold the same deferral. All four records are retained verbatim as owner decision history; nothing was deleted or rewritten to make this outcome look uncontested.
+**Why this one governs:** (1) root `AGENTS.md` §2 layer 1 — a direct explicit owner instruction in the current session outranks every other artifact, including a QDR; (2) it is the newest explicit owner answer, and the collision rule the owner adopted in the same instruction (`QDR-056`) is that parallel sessions are normal practice and the newest explicit answer prevails; (3) the phrasing was imperative ("provide a binding decision"), not exploratory. **Confidence:** the instruction is the owner's and is not in question; the *reading* that it selects agents — rather than asking for a recommendation about the agent option — is an **INFERENCE**, recorded as such with a revert path below.
+**Consequence:** `CONFLICT-023` is **CLOSED**. A session reading `QDR-057`/`QDR-058` must treat `QDR-059` as terminal for segment selection and must not reinstate the deferral without a fresh owner instruction. If the owner answers differently in any window from here, the newest-dated QDR governs and the earlier one is annotated, never removed.
+**Revert path if the reading is wrong:** restore deferral wording in the ten places touched — `docs/features/commercial/FEAT-COMM-002-pay-per-export-checkout.md` (§1 and Document Control), `docs/planning/05-PRODUCT-BACKLOG.md` (`PBI-039` Buyer line + header note), `docs/planning/15-NEXT-WORK-QUEUE.md` (`PBI-039` row title + header note), `docs/plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md` (§2 buyer paragraph), `docs/planning/01`/`13`/`14` conflict rows, and the identical reconciliation sentence in planning `00`, `02`, `03`, `04`, `06`, `08`, `09`, `10`; then record a superseding QDR. **No code, customer contact or payment state depends on this choice** — the offer stays unpublishable behind `RES-027`/`RES-028` either way, which is why the risk of this inference is wording churn and not an irreversible action.
+**What does not change:** selection creates no demand evidence. `ASM-002`/`RES-011` remain `UNVALIDATED`; the Lightstone single-shot at **R138 excl VAT** and PropStats free-to-members are the incumbents this brief must differentiate against (`SRC-050`). `RES-027` and `RES-028` still block publishing any offer, price or outreach regardless of buyer. `QDR-052`'s three-paid-orders-plus-twelve-conversations gate still holds new wedge features, expanded specifications and automation. Choosing the agent relay-audience tightens the wording boundary rather than loosening it, because the buyer passes the content on to a client.
+**Date:** 2026-10-16
+
+## QDR-060 — Current-task buyer arbitration after QDR-059 (2026-10-16)
+
+**Question:** The owner was asked in this task whether to keep both buyer groups as research candidates or designate estate agents as the first buyer.
+
+**Owner answer:** "Keep both groups as research candidates; select after discovery (QDR-051/QDR-055)."
+
+**Resolution:** For the current documentation package, both independent estate agents preparing a listing/mandate and registered planners/small consultancies remain research candidates. Select a first buyer only after discovery evidence. This current-task answer supersedes QDR-059's separate-session selection for this package; QDR-059 remains preserved as concurrent-session decision history. QDR-052/053 still require three genuine paid-and-delivered orders plus twelve logged conversations before new wedge features, expanded specifications or automation. No demand, legal clearance, offer publication, contact, charge or operation is inferred or authorized.
+
+
+## QDR-061 — Preserve the complete internal sign-in destination (2026-10-17)
+
+**Question:** After sign-in, how should CapeWise recover an interrupted workflow when the saved destination includes query parameters or a hash?
+**Selected by user:** Restore the full internal URL: path, query, and hash (Recommended).
+**Alternatives offered, not selected:** Always open `/app/map` and restore saved map preferences; open the role dashboard and let the user resume manually.
+**Rationale:** Preserve the original object, filter, and anchor context instead of discarding URL state. Existing authentication, tenancy, and operation authorization checks continue to govern the destination.
+**Scope and approval:** Approved for the sign-in return-navigation behavior in `src/pages/SignInPage.tsx`; no authentication-policy, role, tenant-isolation, production-data, or Git-history change is authorized by this answer.
+**Verification:** Browser sign-in from `/app/projects?view=grid#project-list` returned to that complete URL on 2026-10-17. The return-path filter rejects absolute, protocol-relative, and backslash-containing paths in source; adversarial browser state tests are still pending.
+**Remaining uncertainty:** Route-specific consumption of query parameters and hashes requires the ongoing route QA; preserving URL state does not prove every destination consumes it.
+
+
+## QDR-062 — New projects contain only real project evidence (2026-10-17)
+
+**Question:** How should a new project begin when the page currently injects verified property examples?
+**Selected by user:** Start empty; use only real project evidence.
+**Alternative offered, not selected:** A separate, clearly labeled example workspace excluded from publishing.
+**Scope and approval:** The browser-QA repair in `src/pages/app/ProjectDetailPage.tsx`; preserve actual uploaded media and existing access rules. No new persistence model or authorization policy is approved.
+**Verification:** The QA-owned project shows no synthetic findings. A persisted emulator media fixture appears as uploaded and unverified after refresh. Unsupported finding/report controls are disabled and no sample parcel preview renders. Browser storage upload remains unverified.
+**Remaining uncertainty:** Complete parcel-bound evidence verification and report publication require a separately designed and validated workflow.
+
+
+## QDR-063 — Unsupported project verification and reports remain unavailable (2026-10-17)
+
+**Question:** Without a real parcel and persisted verification records, should the repair block finding synthesis, report preview/sealing, and automatic verification claims?
+**Selected by user:** Block unsupported verification/report actions; preserve uploads.
+**Alternative offered, not selected:** Implement the complete persisted parcel/evidence/report workflow in this task.
+**Scope and approval:** The browser-QA repair in `src/pages/app/ProjectDetailPage.tsx`; preserve actual uploaded media and existing access rules. No new persistence model or authorization policy is approved.
+**Verification:** The QA-owned project shows no synthetic findings. A persisted emulator media fixture appears as uploaded and unverified after refresh. Unsupported finding/report controls are disabled and no sample parcel preview renders. Browser storage upload remains unverified.
+**Remaining uncertainty:** Complete parcel-bound evidence verification and report publication require a separately designed and validated workflow.

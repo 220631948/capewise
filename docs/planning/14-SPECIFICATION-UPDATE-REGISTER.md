@@ -1,9 +1,22 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-LAST-VERIFIED: 2026-10-13 (SPEC-UPDATE-015 only; earlier records preserved)
+LAST-VERIFIED: 2026-10-19 (Wave 1 reconciliation: Dual-Tier R199/R450 wedge, SAPOA rates notice, cryptographic sealing, FEAT-COLL-002)
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
+  - 2026-10-19 (Wave 1 Reconciliation): Added `SPEC-UPDATE-034` registering the approved Dual-Tier Commercial Wedge (R199 Factual Snapshot / R450 Planning Feasibility), High Court rates shock judicial notice (SAPOA v City of Cape Town, 30 April 2026), two-stage dual-digest cryptographic report sealing, POPIA separable identity layer, fail-closed cadastre gap ledger, and FEAT-COLL-002 de-duplication.
+  - 2026-10-16 (Batch 4 Reconciliation): Added `SPEC-UPDATE-032` registering enterprise administration, tenancy isolation, and frontier research governance across `FEAT-ADM-001/002`, `FEAT-ENT-001`, and `FEAT-RES-001..003`, confirming zero-trust route guards, dual-scoped audit logs, and Level C exit gates.
+  - 2026-10-16 (Batch 3 Reconciliation): Added `SPEC-UPDATE-031` registering TDD implementation plans for `FEAT-DEV-001` (Outbound MCP Server, PBI-012) and `FEAT-AI-001` (Autonomous Spatial Planner Agent, PBI-023), pinning dual-transport MCP contracts, 6 spatial tools, 60 req/min rate limiting, DAG validation, PII scrubbing, and SSE streaming.
+  - 2026-10-16 (Batch 2 Reconciliation): Added `SPEC-UPDATE-030` registering TDD implementation plans for `FEAT-VAL-001` (Statutory Rates & Objection Pack, PBI-010), `FEAT-PLAN-001` (DMS 2015 3D Massing Extrusion, PBI-008), and `FEAT-SPAT-001` (Site Assembly Studio, PBI-009), pinning canonical spatial and statutory invariants.
+  - 2026-10-16 (Batch 1 Reconciliation): Added `SPEC-UPDATE-029` registering root visual navigation atlas `PROJECT_MAP.md`, complete 100% portfolio traceability crosswalk in Document 13, TDD plans for `FEAT-COMM-003` and `FEAT-REP-002`, and Wave 0.5 founder concierge payment bypass.
+  - 2026-10-16: added `SPEC-UPDATE-028` (R200 pre-sell integrity, legal and licence amendment) with its applied-target table, protected-owner proposals, `PBI-039` persona-ownership note, and an in-place correction of a defect this pass briefly asserted against Document 07 but could not reproduce. No protected file was edited; the highest number previously allocated was 027 (025 still has a table row without a prose section, unchanged by this pass).
+  - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
+  - 2026-10-15 (SPEC-UPDATE-026): Added Wave 0.5 First R200 Customer Validation Wedge and zero-cost open MCP integration strategy (RES-022, FEAT-COMM-002, 13, 15).
+  - 2026-10-15 (SPEC-UPDATE-025): PBI-028 scenario API and test registration completed locally with explicit unverified-input limits; feature retained PARTIAL and downstream statutory use blocked pending authoritative data, parking/source review, decision reconciliation, and licensed provenance.
+  - 2026-10-15 (SPEC-UPDATE-023): explicit owner approval of the existing documentation amendment table; synchronized 05/09/11/13/14/15 and the PBI-036/037 plan, preserving historical SPEC-UPDATE-021/022 decisions. PBI-036 handover locally verified after an external landing import correction; no downstream dispatch.
+  - 2026-10-15 (PBI-036-037-COMPLETION): added `SPEC-UPDATE-022` (`ACCEPTED`) recording verified implementation completion of PBI-036 (fail-closed auth parity on departure-eval and feasibility GET) and PBI-037 (wiring of pbi026/027 test suites into test:quality and CI, and conversion of 4 readFileSync text assertions to behavioral contract tests).
+  - 2026-10-15 (PLAN-PBI-036-037): added `SPEC-UPDATE-021` (`ACCEPTED`) recording the reconciliation and approval of `PLAN-2026-10-14-PBI-036-PERMITWISE-AUTH-AND-TEST-REGISTRATION` via Socratic interview and the promotion of `PBI-036` and `PBI-037` to `§1.A NOW READY` in `15-NEXT-WORK-QUEUE.md`.
+  - 2026-10-14 (PERMITWISE-DOC-AUDIT): added `SPEC-UPDATE-017` (PermitWise backlog ID drift corrected against the delivered commits; `PBI-038` re-minted), `SPEC-UPDATE-018` (eight static-inspection findings plus the remediation IDs they imply, cross-referenced to the concurrent `AUDIT-2026-10` `R-SEC-*`/`R-DOC-05` rows rather than duplicated), and `SPEC-UPDATE-019` (`PENDING OWNER APPROVAL` — protected-governance proposals in `docs/audits/PROTECTED_FILE_PROPOSED_CORRECTIONS.md`). **No protected surface was edited by this pass.** All `017`..`019` evidence is E1 static inspection at `5eab8fc`; nothing in these rows was executed at runtime.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added `SPEC-UPDATE-016` (`ACCEPTED` for documentation planning) registering Domain 13 (`PERM`), Level A specifications `FEAT-PERM-001`..`004`, candidate ADRs `ADR-0017`..`0025`, `PBI-026`..`035`, `ENAB-019`..`022`, and `RES-021`..`024`.
   - 2026-10-13 (QDR-025): recorded SPEC-UPDATE-015 documentation amendment; preserved original spine census and existing accepted records. ADR-005 remains Proposed; implementation BLOCKED.
   - 2026-10-12 (QUEUE-SYNC-001): added `SPEC-UPDATE-014` (`ACCEPTED`) recording the creation of `docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md` (`PBI-019` / `SEC-002`), the tenant-subcollection and compliance-viewer alignment of `FEAT-ENT-001` (`PBI-018` / `OBS-001`), the `SEC-008` residual scope update on `FEAT-ADM-001` (`PBI-001`), and the Wave 0–2 ledger synchronization across `02`, `03`, `05`, `06`, `10`, `13`, and `15`.
@@ -42,9 +55,25 @@ CHANGE NOTES:
 | `SPEC-UPDATE-012` | `01-PRODUCT-REQUIREMENTS.md`, `06-IMPLEMENTATION-PLAN.md` | namespace governance | **Declare mirror-owned ID families non-authoring in the spine** | `IMP-001`, `REV-##`, `COM-##` collide between the spine and the mirrors (`09:146`, `08:159`, `04` §2). See §3 and `CONFLICT-010` items 4/5. | `PROPOSED` | Medium |
 | `SPEC-UPDATE-013` | `docs/plans/2026-10-07-feat-comm-001-commercial-entitlement-gateway.md` | Whole document | **Rewrite PBI-004 + PBI-005 Plan to PBI-001 Evidentiary Standard** | Replaced Vitest with node:test/tsx, eliminated router package split (AGENTS.md §12), decoupled hardcoded SDKs to preserve RES-005 neutrality (CONFLICT-011), added Firestore billing security rules, and resolved billing-cycle reset and claim fallback design decisions. | `ACCEPTED` | High |
 | `SPEC-UPDATE-014` | `FEAT-ADM-002`, `FEAT-ENT-001`, `FEAT-ADM-001`, `02`, `03`, `05`, `06`, `10`, `13`, `15` | Multi-document | **Author `FEAT-ADM-002` Spec, Align `FEAT-ENT-001` Audit Storage, and Reconcile Wave 0–2 Ledgers (`QUEUE-SYNC-001`)** | Authored `FEAT-ADM-002` (`PBI-019` / `SEC-002`, closing `CONFLICT-010` item 7), aligned `FEAT-ENT-001` (`PBI-018` / `OBS-001`) to `/tenants/{tenantId}/auditLogs` + `/__platform__/superadmin/auditLogs` in `WAVE-4`, recorded `PBI-001` residual `SEC-008` (`POST /api/maps/session`), and synchronized Wave 0–2 statuses across all planning ledgers. | `ACCEPTED` | High |
-
 | `SPEC-UPDATE-015` | FEAT-COLL-001 pair; specification 03/05/06; planning 03/05/09/11/13/14/15; dated plan; ADR-005/index; QDR register | PBI-014 scoped package | **Reconcile ten-stage/checklist/activity requirements and author conditional plan** | Owner decisions QDR-019..025, inspected baseline 39a7878, supplied-evidence critical review. Preserve PARTIAL; correct PRD-FR-012 / DB-ENT-016 trace and queue M complexity; expose unresolved gates. | `ACCEPTED` for documentation only; architecture **Proposed**, implementation **BLOCKED** | High |
 | `SPEC-UPDATE-016` | `docs/features/permitwise/`, `docs/planning/00`..`15` | Domain 13 & PermitWise Expansion | **PermitWise Land Use Permitting & Feasibility Expansion** | Integrates 40 founder pack briefs into CapeWise as Domain 13 (`PERM`), with Level A specifications `FEAT-PERM-001`..`004`, candidate ADRs `ADR-0017`..`0025`, `PBI-026`..`035`, `ENAB-019`..`022`, and `RES-021`..`024` without codebase changes. | `ACCEPTED` for documentation planning | Critical |
+| `SPEC-UPDATE-017` | `docs/planning/05` §2/§4, `13` §1, `15` §1.B/§1.E | PermitWise `PBI-027`/`028` identity | **Correct register-vs-code backlog ID drift; re-mint the un-built engine as `PBI-038`** | Commits `be2da97`/`5eab8fc` are the arbiter of what shipped (`DEC-016`). `05` titled `PBI-027` as the consent/rezoning engine the code never built while `15` recorded the delivered departure calculator under that number. Titles corrected, `PBI-026`/`027` downgraded `PLANNED`→`PARTIAL`, traceability re-mapped, no specification text deleted. Evidence `SRC-041`, `SRC-042`, `CONFLICT-017`. | `ACCEPTED` for documentation only; implementation untouched | Critical |
+| `SPEC-UPDATE-018` | `docs/planning/01`/`02`/`05`/`06`/`07`/`08`/`11`/`13`/`15`, `docs/audits/PERMITWISE_EVIDENCE_DOSSIER.md` | PermitWise verified state | **Register eight static-inspection findings and the remediation items they imply** | Adds `SRC-041`..`045`, `CONFLICT-017`..`022`, `CAP-026`/`027` (`PARTIAL`), `PBI-036`/`037`/`038`, `ENAB-023`/`024`, `RISK-011`/`012`, `ASM-009`, `DEC-016`/`017`, `OQ-004`, `DATA-012`, `RES-025`. Records the unauthenticated `departure-eval` endpoint, the shadowed fail-open token branch, SR1 defaults across 11 zones, caller-supplied hard blockers, absent persistence/agent surface, unexecuted test suites, and the divergent duplicate DMS 2015 schedule. Cross-referenced to `R-SEC-09`/`R-SEC-10`/`R-DOC-05` (`AUDIT-2026-10`) rather than duplicated. | `ACCEPTED` for documentation only; **all findings are E1 static evidence, no test or runtime probe performed** | Critical |
+| `SPEC-UPDATE-019` | `AGENTS.md` §5, `docs/features/permitwise/FEAT-PERM-001`..`004`, `docs/planning/00` §5 | Protected-governance and specification accuracy | **Record propose-only corrections to surfaces this pass may not edit** | `AGENTS.md` §5 states hardcoded valuation rate factors occur in "planning services"; a repository search finds none in `src/services/planning` or `src/services/permitwise` (they live in 7 UI components and `postgres-planning-schema.sql:294-299`). Also registers that the four `FEAT-PERM` specs self-label `LEVEL A (Implementation-Ready)` (`FEAT-PERM-001:13`, `002:13`, `003:13`) while carrying 8–11 `##` sections each, against 38 in the `FEAT-PLAN-001` Level A reference, and that `00-PLANNING-INDEX.md` §5 registers no `AUD-nnn` family although `15` §1.B now dispatches `AUD-SEC-010`/`AUD-ENAB-024`. **Proposed only — no target file was modified.** | `PENDING OWNER APPROVAL` (protected governance, §17) | High |
+| `SPEC-UPDATE-020` | `AGENTS.md` §1/§3/§15, `docs/engineering/domains/spatial-and-projections.md`, `docs/engineering/domains/tenancy-and-authorization.md`, `docs/API_CONTRACTS.md`, `docs/DOCUMENTATION_MAP.md`, `docs/audits/*` (risks, IVM, recon §5, current-state, gap, inventory), `docs/planning/02` `02/15`, `docs/notebooklm/**` | AUDIT-2026-10 applied documentation pass | **Apply the owner-approved protected edits and register the full audit outcome + curated NotebookLM corpus** | Approved scope executed 2026-10-14/15 @ `5eab8fc`: §1 vite cite → `package.json:126` + Node-22 scoped to CI (no `engines`; Functions `nodejs24`); §3 `toEPSG3857` "clamps" → "throws on" (`SpatialComputationService.ts:380–382`); §15 freshness entry; domain-doc cite corrections (verified helper lines 82/100/118/132/162/176); API_CONTRACTS route-access reality section; DOCUMENTATION_MAP §3 ownership rows (notebooklm, AUDIT-2026-10 family, dossier); risk/IVM/conflict registers updated with B6 9/9 CONFIRMED verdicts; 199-source curated manifest (≤200, zero-secret screening, official capacity tiers 50/100/300/500+) with deferred bundle index. Remaining §13 "~line 610" cite and portfolio `03` route list stay PROPOSED (`AUDIT-2026-10-PROTECTED-CHANGE-PROPOSALS.md` P-01/P-03). | `APPLIED` for the approved subset; unapproved items `PROPOSED`; **E1/E4 static documentation evidence only — no test/build/runtime executed** | Critical |
+| `SPEC-UPDATE-021` | `docs/plans/2026-10-14-pbi-036-*.md`, `docs/planning/15-NEXT-WORK-QUEUE.md` | §1.A NOW READY | **Reconcile PBI-036/037 TDD Implementation Plan and Promote to NOW READY** | Reconciles TDD execution plan with 4 owner-approved interview decisions: requireAuth() mounted on departure-eval route; test placement in scripts/ wired via tsx --test; ADR-0017 retained as Proposed with backend middleware errata; promotes PBI-036 and PBI-037 to NOW READY. | `ACCEPTED` | High |
+| `SPEC-UPDATE-022` | Existing PBI-036/037 plan, implementation and queue | Completion record | Historical owner completion entry retained; later acceptance qualified by 023. | Concurrent commit `9056e5c`; current plan §8 records later tests, initial failure and final passing type gate. | `ACCEPTED` historical record; current scope qualified | High |
+| `SPEC-UPDATE-023` | Planning 05/09/11/13/14/15 and existing PBI-036/037 plan | Approved synchronization and resume | Correct identities/edges, represent 038, retain unresolved decisions and replace fixed counts; resume exactly PBI-036. | Direct owner approval and handover; plan §8 actual checks. | Documentation `ACCEPTED/APPLIED`; PBI-036 `LOCALLY VERIFIED` | High |
+| `SPEC-UPDATE-025` | PBI-028 implementation plan, API contract and queue/backlog disposition | Scenario-only opportunity scoring | **Record local PBI-028 implementation with evidence and statutory limits** | Authenticated rate-limited endpoint, exact-supported-zone envelope calculation, weighted scenario score, fail-closed required inputs, caller-provenance disclosure, and `POTENTIAL_BLOCKER_REQUIRES_REVIEW`. Quality suite 65/65; tsc, ESLint, build, security:gate worktree and docs:links passed. MPBL/DMS item 137/Table 13 is use-specific and the PT-area designation is caller supplied; no bay counts or statutory determination are emitted. | Applied; PBI-028 `PARTIAL`; statutory/data completion blocked; ADR-0025 remains Proposed | High |
+| `SPEC-UPDATE-026` | Inherited R200 plan/features/research draft | Historical proposal | **Superseded by SPEC-UPDATE-027 and QDR-026–050** | Preserve wrong-ID/free commercial MCP/automatic fulfillment/agent creation assertions as history only; actual R200 concierge intent now governs. | `SUPERSEDED` proposal; never implementation authority | High |
+| `SPEC-UPDATE-027` | All 30 feature specs, numbered planning 00–15 | Whole documentation suite | **Approved portfolio reconciliation and protected proposals** | Applied across feature specs and planning ledgers: 27 canonical feature owners, negative acceptance, R200 concierge scope, PBI-039 alias, source-backed partial capabilities. | `ACCEPTED` (Docs only) | Critical |
+| `SPEC-UPDATE-028` | `11`, `07`, `01`, `05`, `15`, `13`, `FEAT-COMM-002`, provider registry | Multi-document | **R200 pre-sell integrity, legal and licence amendment** | Added RISK-013..018, opened RES-027/028, added SRC-049..056, minted PBI-040 BLOCKED, pilot legality/data reuse gates. | `ACCEPTED` (Docs only) | High |
+| `SPEC-UPDATE-029` | `PROJECT_MAP.md`, `13`, `FEAT-COMM-002`, `plans/2026-10-15*`, `plans/2026-10-16*` | Portfolio architecture & Batch 1 | **Comprehensive Portfolio Traceability, Visual Navigation Atlas & Wave 0.5 Concierge Alignment** | Created root visual atlas `PROJECT_MAP.md` with 5 Mermaid diagrams; mapped 100% of capabilities (62) and enablers (24) to the 27 canonical feature owners in Document 13; authored formal TDD plans for `FEAT-COMM-003` (`PBI-017`) and `FEAT-REP-002` (`PBI-006`); codified founder-assisted payment bypass (Yoco/SnapScan/EFT) and 6-point verification checklist for initial 10 orders; established 10-minute consultative discovery guide under QDR-060. | `ACCEPTED` (Batch 1 Docs) | Critical |
+| `SPEC-UPDATE-030` | `docs/plans/2026-10-16-feat-val-001*`, `docs/plans/2026-10-16-feat-plan-001*`, `docs/plans/2026-10-16-feat-spat-001*` | Spatial, Valuation & Planning TDD | **Spatial, Valuation & 3D Massing Engine Implementation Planning (Batch 2)** | Authored formal TDD implementation plans for `FEAT-VAL-001` (`PBI-010`), `FEAT-PLAN-001` (`PBI-008`), and `FEAT-SPAT-001` (`PBI-009`); pinned canonical `coctFY2025()` statutory math, 111 deterministic DMS 2015 massing assertions, and Turf.js contiguity/blended FAR calculations. | `ACCEPTED` (Batch 2 Docs) | Critical |
+| `SPEC-UPDATE-031` | `docs/plans/2026-10-16-feat-dev-001*`, `docs/plans/2026-10-16-feat-ai-001*` | Developer Platform & AI Agent TDD | **Developer Platform & AI Agent Engine Implementation Planning (Batch 3)** | Authored formal TDD implementation plans for `FEAT-DEV-001` (`PBI-012`) and `FEAT-AI-001` (`PBI-023`); pinned dual-transport MCP contracts, 6 spatial tools, 60 req/min rate limiting, DAG validation, PII scrubbing, and SSE streaming. | `ACCEPTED` (Batch 3 Docs) | Critical |
+| `SPEC-UPDATE-032` | `FEAT-ADM-001/002`, `FEAT-ENT-001`, `FEAT-RES-001..003`, `plans/2026-10-12*` | Admin, Tenancy & Frontier Research | **Administration, Tenancy, Enterprise Logging & Frontier Research Governance (Batch 4)** | Reconciled and confirmed TDD implementation plans for `FEAT-ADM-001` (`PBI-001`/`SEC-008`), `FEAT-ADM-002` (`PBI-019`/`SEC-002`), and `FEAT-ENT-001` (`PBI-018`/`OBS-001`); pinned zero-trust route guards, dual-scoped audit logging, POPIA IP hashing, and cryptographic immutability; locked research cards `FEAT-RES-001..003` to Level C with exit gates. | `ACCEPTED` (Batch 4 Docs) | Critical |
+| `SPEC-UPDATE-033` | `docs/plans/`, `docs/features/` | Multi-document | **Multi-Agent Portfolio Audit, Invariant Hardening & Technical Debt Codification** | Read-only audit verification across 3 specialist subagents: reconciled plan statuses, corrected MapLibre camera pitch to 45° in FEAT-PLAN-001, codified technical debt in siteAssemblyService.ts, server.ts, and capewiseMcpServer.ts. | `ACCEPTED` (Docs only) | High |
+| `SPEC-UPDATE-034` | `PROJECT_MAP.md`, `03`, `13`, `14`, `15`, `FEAT-COLL-002`, `COM-01`, `REV-01`, `docs/plans/` | Multi-document | **Dual-Tier Commercial Wedge, SAPOA High Court Rates Shock Judicial Notice, Two-Stage Cryptographic Sealing & Portfolio De-Duplication** | Approved 48-decision baseline and Wave 1 modernization: R199/R450 packaging, fail-closed cadastre gap ledger, SAPOA v CoCT judicial disclaimer, two-stage payload+binary SHA-256 seal, POPIA Section 14/24 separable identity layer, and FEAT-COLL-002 de-duplication. | `ACCEPTED` (Docs only) | Critical |
 
 ---
 
@@ -153,7 +182,7 @@ side-effect of a docs reconciliation. They are annotated here instead.
 ### `SPEC-UPDATE-015`: PBI-014 conditional planning package
 
 - **Authorization:** [QDR-025](../engineering/DECISION-RECORDS.md#qdr-025--pbi-014-scoped-documentation-authorization), 2026-10-13, exactly 16 documentation files. No product source/test/schema/migration/configuration/operational/Git authority.
-- **Artifacts:** [canonical feature](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md), [superseded historical brief](../features/collaboration/FEAT-COLL-001-deals-pipeline-stage-validation.md), [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md), [ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) and ADR index, QDR register, scoped specification 03/05/06 amendments and planning 03/05/09/11/13/14/15.
+- **Artifacts:** [canonical feature](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md), [superseded historical brief](../features/collaboration/FEAT-COLL-002-deals-pipeline-stage-validation.md), [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md), [ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) and ADR index, QDR register, scoped specification 03/05/06 amendments and planning 03/05/09/11/13/14/15.
 - **Approved policies:** same-tenant visibility, owner ordinary stage moves, explicit lost/close/admin reopen; stable three verified analyst attestations with no waivers or missing-item pass; gate all later targets/reopen; immutable stage/value/assignee activity. QDR records own these policies; the plan does not independently accept architecture.
 - **Preservation:** original frozen-spine census and earlier ACCEPTED/APPROVED decisions remain; dated additive amendments distinguish historical findings, approved intent and Proposed interfaces. No historical runtime PASS is refreshed by authoring.
 - **Execution status:** feature `PARTIAL`, plan authored, implementation `BLOCKED`; queue no longer advertises zero blockers. Resolve ADR-005 acceptance/open decisions, IMP-012, commercial quota/availability and RES-013/RES-017/MS-08 disposition; obtain separate implementation permission.
@@ -179,4 +208,250 @@ side-effect of a docs reconciliation. They are annotated here instead.
 - **Status:** `ACCEPTED` for documentation planning | **Severity:** Critical (Core Platform Domain Expansion)
 
 ---
+
+### `SPEC-UPDATE-021`: Reconcile PBI-036 & PBI-037 TDD Execution Plan and Promote to NOW READY
+
+- **Authorization:** Repository Owner Socratic Interview Approval (2026-10-15).
+- **Target Documents:**
+  - `docs/plans/2026-10-14-pbi-036-permitwise-route-authorization-and-test-registration.md`
+  - `docs/planning/15-NEXT-WORK-QUEUE.md`
+- **Scope & Changes:**
+  1. Resolves open design decisions in `PLAN-2026-10-14-PBI-036-PERMITWISE-AUTH-AND-TEST-REGISTRATION`:
+     - Mounts `requireAuth()` middleware on `POST /api/permitwise/parcels/:sg26/departure-eval` (Decision D6), enforcing verified Firebase principal and fail-closed security parity with existing private analysis endpoints. Commercial entitlement checks (`requireEntitlement`) remain deferred to `CDG-01` / `RES-023`.
+     - Preserves guest tiering on `GET /api/permitwise/parcels/:sg26/zoning-feasibility` while deleting the prefix fail-open branch (`mock-`/`test-`) in `PermitFeasibilityService.ts:195-200`.
+     - Retains test suites in `scripts/` (Decision D7) to prevent breaking existing document citations, wiring them via `npx tsx --test` in `package.json` (`test:quality`) and `.github/workflows/ci.yml`.
+     - Replaces four `fs.readFileSync` text assertions in `pbi026` and `pbi027` test suites with runtime contract calls.
+     - Clarifies that `ADR-0017` remains `Proposed (Gate 2 Pending)` with errata noting that backend route protection uses `requireAuth()` (resolving the frontend `TenantAuthGuard` confusion).
+  2. Promotes `PBI-036` and `PBI-037` from §1.B `NEXT` to §1.A `NOW READY` in `15-NEXT-WORK-QUEUE.md`, satisfying the Definition of Ready for implementation in a future session.
+- **Status:** `ACCEPTED` | **Severity:** High (Security Parity & Quality Gate Integrity)
+
+### `SPEC-UPDATE-022`: PBI-036 & PBI-037 Implementation Completion and Promotion to RECENTLY COMPLETED
+
+**Historical completion record:** the entry below is retained. The subsequent owner-approved handover and additional acceptance tests are qualified by SPEC-UPDATE-023 and the plan §8; this older all-gates-pass statement does not certify the later working tree.
+
+- **Authorization:** Repository Owner Socratic Interview Approval (2026-10-15).
+- **Target Documents:**
+  - `docs/planning/15-NEXT-WORK-QUEUE.md`
+  - `server.ts`
+  - `src/services/permitwise/DepartureDeltaService.ts`
+  - `src/services/permitwise/PermitFeasibilityService.ts`
+  - `package.json`
+  - `.github/workflows/ci.yml`
+  - `scripts/pbi026.permit_rights_matrix.test.ts`
+  - `scripts/pbi027.departure_delta.test.ts`
+- **Scope & Changes:**
+  1. **Route Authorization Parity (`PBI-036`):**
+     - Mounted `requireAuth()` middleware on `POST /api/permitwise/parcels/:sg26/departure-eval` in `server.ts:7021`.
+     - In `DepartureDeltaService.ts`, implemented fail-closed Bearer token verification supporting both direct handler invocation (mock dependencies) and Express middleware (`req.auth.identity`), rejecting unauthenticated callers with HTTP 401 (`UNAUTHENTICATED`) and unconfigured auth dependencies with HTTP 500 (`AUTH_PROVIDER_UNAVAILABLE`).
+     - In `PermitFeasibilityService.ts:186-210`, purged legacy `mock-`/`test-` token prefix bypass; requests with unconfigured auth dependencies fail closed to the guest view (HTTP 200 with 3 primary uses and sign-up CTA).
+  2. **Test Wiring & Behavior Conversion (`PBI-037`):**
+     - Updated `package.json:15` (`test:quality`) to run `tsx --test scripts/pbi026.permit_rights_matrix.test.ts scripts/pbi027.departure_delta.test.ts src/services/planning/capewise-quality.regression.test.ts`.
+     - Updated `.github/workflows/ci.yml:96` to execute `npm run test:quality`.
+     - Converted four `fs.readFileSync` text assertions in `pbi026` and `pbi027` test scripts to behavioral runtime contract tests; verified zero occurrences of `readFileSync`.
+  3. **Verification Evidence:** All 27 tests in the quality test suite pass (14 in `pbi026`, 12 in `pbi027`, 40 regression assertions in `capewise-quality`); `tsc --noEmit`, `eslint "src/" --quiet`, `security:gate`, `verify-doc-links.mjs`, and `governance:gate` pass with 0 errors.
+  4. **Queue Transitions:** Promoted `PBI-036` and `PBI-037` to §1.E `RECENTLY COMPLETED` in `15-NEXT-WORK-QUEUE.md`; resolved prerequisite blocker for `PBI-028`.
+- **Status:** `ACCEPTED` | **Severity:** High (Security & Quality Verification)
+
+---
+### `SPEC-UPDATE-023`: Approved PermitWise planning synchronization and PBI-036 resume
+
+- **Authorization:** direct owner approval in this session of planning 05/09/11/13/14/15 and the existing PBI-036/037 plan, followed by explicit implementation handover. Exactly PBI-036 was resumed; no new PBI-037 dispatch.
+- **Amendments applied:** corrected 09's 027/028 identities, added 038 and prerequisite edges for 036/037, linked shared acceptance in 05/13, retained open risks/research/ADRs in 11, represented 038 as nondispatchable in 15, and replaced fixed 61-check acceptance with execution of all required suites and actual emitted totals in the existing plan. Scores, waves, DEC-016, D6/D7 and approval history are preserved.
+- **Implementation continuation:** nonempty verified uids, robust Bearer parsing, reuse of `req.auth.decodedToken.uid`, and departure-only structured auth errors. The shared auth helper adds an opt-in supported by local mounted middleware-to-handler tests; existing callers keep their default error bodies. No paywall, tenant/schema/persistence or statutory rule change.
+- **Current evidence:** the [plan §8](../plans/2026-10-14-pbi-036-permitwise-route-authorization-and-test-registration.md#8-resume-ledger--2026-10-15) records executed commands and final validation. Local quality, lint, build, shared auth/access, security and docs checks pass. TypeScript initially failed TS1361 in inherited landing source; a separate working-tree correction restored the runtime import and final tsc passes. This qualification supersedes relying on SPEC-UPDATE-022's blanket completion statement for the resumed tree.
+- **Disposition:** documentation amendments **ACCEPTED/APPLIED**; PBI-036 scoped implementation **LOCALLY VERIFIED IN WORKTREE**; PBI-028/038 **NONDISPATCHABLE**. PBI-037's inherited registration record is preserved. Portfolio/spec-level amendments, Proposed ADR ratification, PBI-029 scope and database authority remain separate owner decisions.
+
+---
+
+### `SPEC-UPDATE-024`: PBI-028 TDD Implementation Plan Authored and Promoted to NOW READY
+
+- **Authorization:** Repository Owner Socratic Interview & `/grill-me` Approval (2026-10-15).
+- **Target Documents:**
+  - `docs/plans/2026-10-15-pbi-028-opportunity-scoring-engine.md`
+  - `docs/planning/15-NEXT-WORK-QUEUE.md`
+- **Scope & Changes:**
+  1. Authored implementation-ready TDD plan `PLAN-2026-10-15-PBI-028-OPPORTUNITY-SCORING-ENGINE` defining:
+     - Statutory envelope calculation across DMS 2015 base zones.
+     - PT1/PT2 parking relief under DMS 2015 Chapter 15 (PT2 = 0 minimum bays, PT1 = 50% relief, Standard = 100%).
+     - Explainable 5-factor MCDA opportunity scoring model (30/25/20/15/10) adhering to `ADR-0025`.
+     - Deterministic Tier 1 statutory hard blocker pre-flight filter capping composite score at $\le 25/100$, returning `STATUTORILY_BLOCKED`, preserving transparent raw sub-scores, and including municipal wastewater connection moratoriums (`CRITICAL_MORATORIUM`).
+     - Express route `POST /api/permitwise/parcels/:sg26/opportunity-eval` mounted with `planningLimiter` and `requireAuth()`.
+  2. Promoted `PBI-028` from §1.B `NEXT` to §1.A `NOW READY` in `15-NEXT-WORK-QUEUE.md` for immediate implementation under the subagent-driven development workflow.
+- **Status:** `ACCEPTED` | **Severity:** High (PermitWise Domain Engine Expansion)
+
+---
+
+### SPEC-UPDATE-026 — Superseded inherited proposal
+
+The preserved text below is historical, not authorization. Actual QDR-046–050 explicitly defer agent/skill writes and application implementation, choose R200 total, and replace mandatory MCP/current rates/automatic fulfillment.
+
+<details>
+<summary>Inherited proposal retained as history</summary>
+
+### `SPEC-UPDATE-026`: Wave 0.5 First R200 Customer Wedge & Zero-Cost Open MCP Strategy
+
+- **Authorization:** User Prompt (2026-10-15) — Feature Portfolio, Open MCP Due Diligence & R200 Commercial Strategy.
+- **Target Documents:**
+  - `docs/research/RES-022-open-free-geo-mcp-evaluation.md`
+  - `docs/features/commercial/FEAT-COMM-002-pay-per-export-checkout.md`
+  - `docs/features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md`
+  - `docs/features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md`
+  - `docs/planning/13-TRACEABILITY-MATRIX.md`
+  - `docs/planning/15-NEXT-WORK-QUEUE.md`
+  - `docs/plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md`
+- **Scope & Changes:**
+  1. **Commercial Grounding:** Establishes the Wave 0.5 First R200 Customer Wedge targeting independent estate agents and boutique property investors with an introductory R199 (`HYPOTHESIS: R195–R250`) single-erf Verified Property & Zoning Snapshot Dossier.
+  2. **Zero Recurring Data Cost:** Enforces the "R200 Data Budget Rule": zero paid APIs or external connectors before first customer conversion. Leverages existing working code (`coctFY2025()` rates, DMS 2015 zoning, `PaymentGatewayService`, `requireEntitlement`, and `ReportSealStore`) enriched by open/free MCP servers (`RES-022`: PlaceRoot / Overture buildings via DuckDB, Open-Meteo elevation/climate, MapSmith provenance).
+  3. **Low-Friction Fulfillment:** Hosted South African ZAR payment link (Yoco / PayFast) issuing a 24-hour cryptographic download token, with founder concierge oversight on the initial 10 customer cohort.
+  4. **Commercial Upsell Ladder (`CFB-056`):** Maps the progressive conversion from Free Watermarked Preview (R0) $\to$ Verified Snapshot (~R200) $\to$ Comprehensive Feasibility Dossier (R350–R450) $\to$ Professional SaaS (R850/mo) $\to$ Developer Tier (R2,450/mo).
+  5. **Agent & Skill Automation:** Authorizes the creation of 3 project skills in `.agents/skills/` (`r200-dossier-truth-auditor`, `open-mcp-connector-builder`, `commercial-wedge-funnel-validator`) and 2 canonical subagents in `docs/agent/agents/` (`mcp-scout-integrator.md`, `commercial-dossier-qa.md`).
+- **Status:** `PROPOSED` (Documentation & TDD Plan Ready) | **Severity:** High (First Revenue Validation)
+
+
+</details>
+
+
+## Portfolio reconciliation — 2026-10-15
+
+The actual six-round interview (QDR-026–049) and exact Markdown authorization (QDR-050) govern this amendment. [FEAT-COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) owns the R200 **total payable** standard agent planning/source brief; [conditional plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) is preparation-only. No current rates estimate, statutory clearance, certified valuation, mandatory MCP/AI, automatic subscription or public cryptographic promise. P0 trust/security retains precedence. [Document 15](15-NEXT-WORK-QUEUE.md) remains dispatch authority; documentation approval does not grant implementation or charging authority.
+
+### SPEC-UPDATE-027 — Approved portfolio reconciliation and protected proposals
+
+**Status:** ACCEPTED for the named documentation package only, QDR-050; no source implementation or protected ADR/policy edits. Preserves inherited SPEC-UPDATE-026 as a superseded proposal, not an accepted creation/activation mandate.
+
+Applied targets: all 30 feature Markdown documents; numbered planning 00–15; existing R200 plan; old MCP research supersession; new RES-026; append-only QDR interview/authorization records. Outcomes: feature-specific negative acceptance/readiness, 27-owner inventory, R200 total concierge scope, PBI-039 numeric alias resolution, source-backed partial capabilities, research/data/service limits, dependency/queue separation and six-round decision traceability.
+
+| Read-only/protected owner | Proposed amendment only | Approval / evidence still needed |
+|---|---|---|
+| `docs/specifications/01`–`09` commercial/source/implementation sections | Align guest concierge preparation with actual R200 offer; separate automated checkout, historical tariffs/fixtures and public seal claims | Exact path-level later approval; preserve existing accepted requirements/history |
+| `docs/product/feature-registry.md` and `features/**` | Link existing CW-PAR-005 saved properties to dated evidence/history/private handoff rather than invent a new FEAT | Canonical product-owner review, repeat-use/access/retention scope |
+| `docs/decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md` | Resolve weight directions/thresholds and potential blocker disposition; correct PBI-028 priority score conflict in its own owner | Separate explicit architecture/scoring acceptance; remains Proposed |
+| Existing report/commercial/identity ADRs and `docs/COMMERCIAL_MODEL.md` | Define any approved account-free delivery, total-payable/tax/refund policy, report lifecycle and PDF-bound verification | Legal/security/product owner decision and separately named edit package; no ratification here |
+| Root handbook / domain statutory docs | Correct current-year/source claims if authoritative tariff review establishes them | Current official schedule/category/rebate evidence; PBI-003 implementation alone insufficient |
+| Three existing project skills and two agent drafts | Reuse/repair unsupported methods/free commercial API/release hold assumptions | Plan appendix only now; exact separately approved file package later |
+| New standalone FEAT-VAL-003 spec | If needed, define legacy calculator/current-year assurance and proof | New exact file path not authorized in this package; do not auto-create |
+
+No protected amendment is marked complete. “Ratified” historical research/architecture text is not evidence of legal clearance, WTP, data access or statutory correctness. Source-code header repairs noticed in this docs task remain out of scope.
+
+### SPEC-UPDATE-028 — R200 pre-sell integrity, legal and licence amendment (2026-10-16)
+
+**Status:** `PROPOSED`/applied to authorized owner documents only. No `docs/specifications/**`, `docs/decisions/**`, `docs/product/**`, source, test, config or agent-file change. Documentation authority grants nothing beyond these paths (§19.10).
+
+**Authorization:** owner documentation-plan approval 2026-10-15 plus QDR-050's handover of the dirty documentation drafts (QDR-049).
+
+**Applied targets and outcomes:**
+
+| Path | Change | Basis |
+|---|---|---|
+| `11-RISK-ASSUMPTION-DECISION-REGISTER.md` | Added `RISK-013`..`RISK-018`; annotated `DEC-005` in place without rewriting the row | Direct source inspection (`server.ts:6658-6662`, `:6721-6722`, `:6904-6940`, `:6571`, `:5453-5460`, `:3750-3756`; `scrubParcelData` at 2 call sites; `SpatialComputationService.ts:190-249`) versus `SRC-049` |
+| 07-RESEARCH-VALIDATION-BACKLOG.md | Opened RES-027 for unresolved professional-scope classification and RES-028 for exact SG/NGI, City item/service/map reuse rights | SRC-052, SRC-054..SRC-056, SRC-053 |
+| `01-EVIDENCE-AND-SOURCE-REGISTER.md` | Added `SRC-049`..`SRC-056`; registered `CONFLICT-023` (buyer candidates, later arbitrated QDR-058) and `CONFLICT-024` (one paid order vs 3 paid + 12 conversations) | Two same-day owner interviews; primary-source terms |
+| `05-PRODUCT-BACKLOG.md` | Minted `PBI-040` (`BLOCKED`, unscored) so the `RISK-016`/`RISK-017` references resolve; extended `PBI-039` gates | ID-band discipline (`00` §5) |
+| `15-NEXT-WORK-QUEUE.md` | `PBI-040` into BLOCKED; `RES-027`/`RES-028` attached to `PBI-039`; nothing promoted | §21.1 queue-is-not-authorization |
+| 13-TRACEABILITY-MATRIX.md | R200 row extended with PBI-040, scoped professional/source-specific release checks and the risk gate list | Duty 11 |
+| `docs/features/commercial/FEAT-COMM-002-…md` | §7 gained the two legal gates, the wording rule, and the `PBI-040` automation gate list; §§1–6 unchanged | `PBI-039` is the concierge offer owner |
+| `docs/data/gods-eye-view-provider-registry.md` | Corrected the Open-Meteo and CoCT licence cells; slim header added; other rows left on their 2026-09-09 basis and labelled as such | `SRC-053`, `SRC-051` |
+
+**Correction recorded against this own pass:** an earlier draft of this section asserted that `07-RESEARCH-VALIDATION-BACKLOG.md` cited the Planning Profession Act as "45 of 2002" and misnamed SACPLAN. `grep` over `07` on 2026-10-16 returns **no** "45 of 2002" string, and `07:284` names the body "South African Council for Planners", which matches the regulator's own usage. **The "45 of 2002" error originated in this session's incoming prompt text, not in the repository**, and it was corrected in `RES-027`/`SRC-052` before any document shipped. It is recorded here so the trail shows a claim that was caught before publication rather than an in-repo defect. No `07` text was amended on that basis.
+
+**Scope exception, ratified by the owner 2026-10-16:** docs/data/gods-eye-view-provider-registry.md was edited although it is not in the QDR-050 package. The change is two source-rights cells (Open-Meteo's free hosted tier is non-commercial-only; City policy supports business use of released open data, while exact item/service/map permissions remain open) plus the slim header. The registry must not claim universal City resale permission or a universal resale ban. Recorded as a one-off exception, not as precedent for out-of-package edits. QDR-054.
+
+**Concurrent-session integrity note (updated 2026-10-16 by QDR-060):** parallel sessions recorded conflicting buyer choices. The owner's latest direct answer in this task is to keep estate agents and planners as research candidates and select after discovery. QDR-060 governs this documentation package and supersedes the separate-session QDR-059 choice without deleting it. CONFLICT-024 remains governed by QDR-052/053: three genuine paid-and-delivered orders plus twelve logged conversations precede new wedge features, expanded specifications and automation. Concurrent edits require re-reading the current file and applying only the authorized exact correction; this note does not alter repo collision or approval rules.
+
+**Items this register does not resolve, and that no document may treat as closed:** whether the exact paid compilation includes reserved work is unknown; the SG/NGI licence deed was not obtained; exact City item/service/map permissions remain to be recorded even though the policy supports business use of released open data; the City's rand amount for an official zoning extract is UNVERIFIED and must not be quoted; the repo's rates bands are stale against SRC-049 but correcting them is a code change and was not performed; CONFLICT-023 is resolved for this package by QDR-060; CONFLICT-024 is resolved by QDR-052/053.
+
+### Addendum — protected-owner proposals arising from SPEC-UPDATE-028
+
+| Read-only/protected owner | Proposed amendment only | Approval / evidence still needed |
+|---|---|---|
+| `docs/COMMERCIAL_MODEL.md`, `docs/product/feature-registry.md` | Record the falsified market positions (`SRC-050`: Lightstone single-shot R138 excl VAT; `SRC-051`: paid official City extract) as the competitive baseline for the R200 offer, and align persona authority to one owner instead of five documents naming four audiences | Canonical product/commercial owner package; both files were deliberately untouched this pass |
+| `docs/specifications/07`, `09` (commercial roadmap mirrors) | Replace the invented ~R200/subscription ladder cells with a pointer to `FEAT-COMM-002` plus the pricing-conflict disposition already recorded at `07:856-861` | Exact path-level approval; mirrors are citable provenance, not allocatable authority (`00` §5) |
+| `src/services/SpatialComputationService.ts`, `src/agent-core/tools/*`, `src/mcp/*`, `server.ts` (code, not docs) | Re-derive 2026/27 rate factors from the City annexure; recompute digests in verify routes; move the seal ledger off the in-process `Map`; remove the hardcoded MCP dev key and query-string credentials; apply the PII scrub at the server boundary | Separate implementation authorization, tests and gates (`PBI-040` prerequisites). **Nothing in this pass changed runtime behaviour.** |
+| `docs/engineering/DECISION-RECORDS.md` | Append the owner's arbitration of `CONFLICT-023` and `CONFLICT-024` as new QDR rows | Owner answers; append-only, not authored by this pass |
+
+### SPEC-UPDATE-029 — Comprehensive Portfolio Traceability, Visual Navigation Atlas & Wave 0.5 Concierge Alignment (2026-10-16)
+
+**Status:** `ACCEPTED` for the authorized documentation modernization program (Batch 1); no runtime application code, database schema, or git state modified.
+
+**Applied Targets and Outcomes:**
+
+| Path | Change | Rationale & Governance Basis |
+|---|---|---|
+| `PROJECT_MAP.md` (untracked local atlas; not in the tracked tree) | Created root visual repository atlas with 5 GitHub-compatible Mermaid diagrams | Visualizes full architectural boundaries, 13 domain topologies, data pipelines, R200 buyer journeys, and documentation navigation without creating competing authoritative state. |
+| [`13-TRACEABILITY-MATRIX.md`](13-TRACEABILITY-MATRIX.md) | Added §9 Canonical Feature Ownership & Complete Portfolio Traceability (100% Accounting) | Establishes 100% structural mapping of all 62 product capabilities (`CW-*` / `CAP-*`) and 24 technical enablers (`ENAB-*`) to the 27 canonical feature owners (`FEAT-*`) per `docs/DOCUMENTATION_MAP.md §4.1`. |
+| [`docs/plans/2026-10-16-feat-comm-003-whitelabel-reports.md`](../plans/2026-10-16-feat-comm-003-whitelabel-reports.md) | Authored formal TDD implementation plan for White-Label Branded Reports (`FEAT-COMM-003`) | Provides full regression test plan and behavioral contract tests for `PBI-017` / `CAP-010` branding capabilities (`scripts/pbi017.whitelabel_pdf.test.ts`). |
+| [`docs/plans/2026-10-16-feat-rep-002-cryptographic-sealing.md`](../plans/2026-10-16-feat-rep-002-cryptographic-sealing.md) | Authored formal TDD implementation plan for Cryptographic Report Sealing (`FEAT-REP-002`) | Provides full regression test plan, SHA-256 canonical hashing contracts, and PDF-byte verification design for `PBI-006` / `CAP-023` (`scripts/pbi006.report_sealing.test.ts`). |
+| [`docs/features/commercial/FEAT-COMM-002-pay-per-export-checkout.md`](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) | Codified founder payment link bypass and 6-point verification checklist | Reconciles Wave 0.5 concierge payment bypass (Yoco / SnapScan / Instant EFT) bypassing backend 503; codifies 6-point founder QA checklist and dual-buyer discovery posture (`QDR-060`). |
+| [`docs/plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md`](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) | Added Warm Outreach Discovery Protocol (§2.1) and reconciled Step E/F | Outlines 10-minute problem interview guide for estate agents and town planners; enforces `QDR-052/053` continuation gates (3 paid deliveries + 12 logged conversations). |
+
+### SPEC-UPDATE-030 — Spatial, Valuation & 3D Massing Engine Implementation Planning (2026-10-16)
+
+**Status:** `ACCEPTED` for the authorized documentation modernization program (Batch 2); no runtime application code, database schema, or git state modified.
+
+**Applied Targets and Outcomes:**
+
+| Path | Change | Rationale & Governance Basis |
+|---|---|---|
+| [`docs/plans/2026-10-16-feat-val-001-statutory-rates-objection-pack.md`](../plans/2026-10-16-feat-val-001-statutory-rates-objection-pack.md) | Authored formal TDD implementation plan for Statutory Rates & Objection Pack (`FEAT-VAL-001` / `PBI-010`) | Enforces `SpatialComputationService.coctFY2025(valuationZar, zoning)` as the single statutory calculation entry point; models MPRA Section 49 Form A/B payload contracts, evidence tiers, and test suite `scripts/pbi010.valuation_objection.test.ts`. |
+| [`docs/plans/2026-10-16-feat-plan-001-dms2015-3d-massing-extrusion.md`](../plans/2026-10-16-feat-plan-001-dms2015-3d-massing-extrusion.md) | Authored formal TDD implementation plan for DMS 2015 3D Massing & Building Envelope Extrusion (`FEAT-PLAN-001` / `PBI-008`) | Pins 111 deterministic contract assertions from `scripts/test_zoning_envelope_massing.ts`; formalizes SR1 1500m² capping, setback insets, deck.gl polygon extrusion, and dual-perspective camera positioning. |
+| [`docs/plans/2026-10-16-feat-spat-001-site-assembly-studio.md`](../plans/2026-10-16-feat-spat-001-site-assembly-studio.md) | Authored formal TDD implementation plan for Site Assembly Studio & Contiguity Merging (`FEAT-SPAT-001` / `PBI-009`) | Pins Turf.js polygon union, shared boundary topological contiguity checks (`scripts/site-assembly-feasibility.test.ts`), and area-weighted blended FAR/coverage math across disparate parcel zonings. |
+
+### SPEC-UPDATE-031 — Developer Platform & AI Agent Engine Implementation Planning (2026-10-16)
+
+**Status:** `ACCEPTED` for the authorized documentation modernization program (Batch 3); no runtime application code, database schema, or git state modified.
+
+**Applied Targets and Outcomes:**
+
+| Path | Change | Rationale & Governance Basis |
+|---|---|---|
+| [`docs/plans/2026-10-16-feat-dev-001-outbound-mcp-server.md`](../plans/2026-10-16-feat-dev-001-outbound-mcp-server.md) | Authored formal TDD implementation plan for Outbound MCP Server (`FEAT-DEV-001` / `PBI-012`) | Pins Decision D19 / ADR-0013 Dual-Transport architecture (Stdio CLI & Express SSE), 6 registered spatial tools, strict WGS84 EPSG:4326 `[lng, lat]` ordering, Null-Island `[0,0]` rejection, `mcpLimiter` (60 req/min), and `authenticateMcp` API key & token auth. |
+| [`docs/plans/2026-10-16-feat-ai-001-spatial-planner-agent.md`](../plans/2026-10-16-feat-ai-001-spatial-planner-agent.md) | Authored formal TDD implementation plan for Autonomous Spatial Planner Agent (`FEAT-AI-001` / `PBI-023`) | Pins `POST /api/agent/stream` with `requireAuth()` and `geminiLimiter`, DAG validation rules (cyclical plan rejection, Null-Island rejection, unregistered tool rejection), Server-Sent Events streaming (`AgentStreamEvent`), natural person PII scrubbing via `scrubParcelData()` prior to prompt serialization, and statutory disclaimers. |
+
+### SPEC-UPDATE-032 — Administration, Tenancy, Enterprise Logging & Frontier Research Governance (2026-10-16)
+
+**Status:** `ACCEPTED` for the authorized documentation modernization program (Batch 4); no runtime application code, database schema, or git state modified.
+
+**Applied Targets and Outcomes:**
+
+| Path | Change | Rationale & Governance Basis |
+|---|---|---|
+| [`docs/features/administration/FEAT-ADM-001-route-authorization-parity.md`](../features/administration/FEAT-ADM-001-route-authorization-parity.md) & [`docs/plans/2026-10-12-pbi-001-sec-008-maps-session-auth-and-pbi-018-audit-logging.md`](../plans/2026-10-12-pbi-001-sec-008-maps-session-auth-and-pbi-018-audit-logging.md) | Confirmed zero-trust route authorization parity and `SEC-008` residual closure plan | Ensures all private endpoints are guarded by `requireAuth()` or `adminRequireRole()` without client-side mock bypasses (`scripts/route-auth-parity.test.ts`), and guards `POST /api/maps/session` with server-only key access. |
+| [`docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md`](../features/administration/FEAT-ADM-002-tenant-invite-workflow.md) & [`docs/plans/2026-10-12-pbi-019-feat-adm-002-tenant-invite-workflow.md`](../plans/2026-10-12-pbi-019-feat-adm-002-tenant-invite-workflow.md) | Confirmed tenant invitation and single-use escalation closure plan (`PBI-019` / `SEC-002`) | Enforces cryptographically signed, single-use invite records in `/tenant_invites/{code}` (`scripts/pbi019.tenant_invites.test.ts`), preventing self-escalation to `tenant_admin` or `super_admin`. |
+| [`docs/features/enterprise/FEAT-ENT-001-immutable-audit-logging.md`](../features/enterprise/FEAT-ENT-001-immutable-audit-logging.md) | Confirmed dual-scoped immutable audit logging architecture (`PBI-018` / `OBS-001`) | Directs tenant logs to `/tenants/{tenantId}/auditLogs` and platform logs to `/__platform__/superadmin/auditLogs` with `allow create: false; allow update, delete: false;` in Firestore rules, plus SHA-256 IP hashing for POPIA compliance (`scripts/pbi018.audit_logging.test.ts`). |
+| [`docs/features/future-research/FEAT-RES-001-sub-meter-satellite-change-detection.md`](../features/future-research/FEAT-RES-001-sub-meter-satellite-change-detection.md) .. [`003`](../features/future-research/FEAT-RES-003-synthetic-property-yield-underwriting.md) | Locked Level C research cards and defined exit gates | Establishes explicit commercial, licensing, and accuracy gates ($1.50/km² imagery, e-DRS standards, institutional underwriting validation) required before any promotion to Level B specifications. |
+
+### SPEC-UPDATE-033 — Multi-Agent Portfolio Audit, Invariant Hardening & Technical Debt Codification (2026-10-16)
+
+**Status:** `ACCEPTED` for the authorized documentation modernization program; read-only audit verification across 3 independent specialist subagents. Zero runtime application code, database schema, or git state modified.
+
+**Audited Domains & Outcomes:**
+
+| Path | Change | Rationale & Governance Basis |
+|---|---|---|
+| [`docs/plans/2026-10-16-feat-comm-003-whitelabel-reports.md`](../plans/2026-10-16-feat-comm-003-whitelabel-reports.md) | Reconciled plan status to `PLANNED (TDD Target Specification)` and corrected code baseline | Clarified that `scripts/pbi017.whitelabel_pdf.test.ts` is the planned target contract test suite to be created, and distinguished baseline PDF services from target white-label branding parameters. |
+| [`docs/plans/2026-10-16-feat-rep-002-cryptographic-sealing.md`](../plans/2026-10-16-feat-rep-002-cryptographic-sealing.md) | Reconciled plan status to `PLANNED (TDD Target Specification; Partial Implementation in Tree)` | Formally documented existing `ReportSealEngine.ts` and `ReportSealStore.ts` implementations, target verification harness `scripts/pbi006.report_sealing.test.ts`, and addressed `RISK-014` canonical JSON digest hashing. |
+| [`docs/features/planning-zoning/FEAT-PLAN-001-dms2015-3d-massing-extrusion.md`](../features/planning-zoning/FEAT-PLAN-001-dms2015-3d-massing-extrusion.md) | Reconciled MapLibre camera tilt angle in user flow from 60° to 45° pitch (-15° bearing) | Eliminates documentation drift with production `ZoningEnvelopeMassingService.ts` and passing test assertions in `scripts/test_zoning_envelope_massing.ts`. |
+| [`docs/plans/2026-10-16-feat-spat-001-site-assembly-studio.md`](../plans/2026-10-16-feat-spat-001-site-assembly-studio.md) | Codified technical debt in `siteAssemblyService.ts` as mandatory implementation tasks | Identified and logged current hardcoded rate factors (0.0126/0.0063) and missing pre-flight Null-Island validation in `siteAssemblyService.ts:237-239`, mandating canonical delegation to `SpatialComputationService.coctFY2025()` upon implementation. |
+| [`docs/plans/2026-10-16-feat-ai-001-spatial-planner-agent.md`](../plans/2026-10-16-feat-ai-001-spatial-planner-agent.md) | Codified tenant identity binding security debt in `POST /api/agent/stream` | Identified and logged current unverified caller-supplied `body.tenantId` in `server.ts:5411-5412`, mandating binding to verified token claims `(req as AuthedRequest).auth.identity` matching `/api/agent/run`. |
+| [`docs/plans/2026-10-16-feat-dev-001-outbound-mcp-server.md`](../plans/2026-10-16-feat-dev-001-outbound-mcp-server.md) | Codified synthetic factual fallback debt in MCP `search_parcels` | Identified and logged fallback default values (`SR1`, `R1,450,000`, `540m²`) in `src/mcp/capewiseMcpServer.ts:200-204`, mandating preservation of nulls and `provenance: 'cct-remote-unverified'` badge. |
+
+### SPEC-UPDATE-034 — Dual-Tier Commercial Wedge, SAPOA High Court Rates Shock Judicial Notice, Two-Stage Cryptographic Sealing & Portfolio De-Duplication (2026-10-19)
+
+**Status:** `ACCEPTED` for the authorized documentation modernization program (Wave 1); approved under the 48-interview decision baseline and maximum agent autonomy execution authority. Zero runtime application code, database schema, or git state modified.
+
+**Applied Targets and Outcomes:**
+
+| Path | Change | Rationale & Governance Basis |
+|---|---|---|
+| `PROJECT_MAP.md` (untracked local atlas; not in the tracked tree) | Synchronized root visual navigation atlas to 28 canonical feature owners and Dual-Tier commercial wedge | Codified approved Dual-Tier R199/R450 packaging, High Court *SAPOA v City of Cape Town* rates notice, two-stage cryptographic seal, POPIA separable identity layer, and de-duplicated `FEAT-COLL-002`. |
+| [`docs/features/collaboration/FEAT-COLL-002-deals-pipeline-stage-validation.md`](../features/collaboration/FEAT-COLL-002-deals-pipeline-stage-validation.md) | Re-minted duplicate `FEAT-COLL-001` stage-validation brief to `FEAT-COLL-002` | Resolves duplicate specification ID collision with canonical `FEAT-COLL-001-deals-pipeline-crm.md`, preserving historical provenance while preventing ID fragmentation. |
+| [`docs/features/COM-01-billing-entitlements.md`](../features/COM-01-billing-entitlements.md) | Formally marked `SUPERSEDED` by canonical `FEAT-COMM-001` and `FEAT-COMM-002` | Retained historical v0.2 brief for provenance while explicitly redirecting active requirement authority to canonical Level A/B specs. |
+| [`docs/features/REV-01-due-diligence-dossier.md`](../features/REV-01-due-diligence-dossier.md) | Formally marked `SUPERSEDED` by canonical `FEAT-REP-001` and `FEAT-REP-002` | Retained historical v0.2 brief for provenance while explicitly redirecting active requirement authority to canonical Level A specs. |
+| [`docs/plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md`](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) | Synchronized Dual-Tier R199/R450 architecture, SAPOA High Court rates notice, two-stage cryptographic sealing, and POPIA separable identity layer | Formalizes Tier 1 (R199 Factual Snapshot; fail-closed cadastre, zero SACPLAN liability) and Tier 2 (R450 Planning Feasibility; Section 42 departure, HPOZ, planner co-sign), dual-model rates display, and in-process deterministic geoprocessing. |
+| [`docs/plans/2026-10-16-feat-val-001-statutory-rates-objection-pack.md`](../plans/2026-10-16-feat-val-001-statutory-rates-objection-pack.md) | Synchronized SAPOA High Court judicial notice and Dual-Model calculation requirement (`AC-010-07`) | Pinned requirement to output both historical banded rates (`coctFY2025()`) and post-judgment uniform rate (0.654% base), accompanied by statutory litigation notice citing *SAPOA v City of Cape Town* (30 April 2026). |
+| [`docs/plans/2026-10-16-feat-rep-002-cryptographic-sealing.md`](../plans/2026-10-16-feat-rep-002-cryptographic-sealing.md) | Synchronized two-stage dual-digest verification and POPIA separable identity architecture | Pinned Stage 1 URL query digest (`/verify/{sealId}?digest=...`) for instant data verification + Stage 2 binary digest in Firestore, with customer PII isolated in tenant tables. |
+| [`docs/planning/03-FEATURE-PORTFOLIO.md`](03-FEATURE-PORTFOLIO.md) | Reconciled portfolio count (28 canonical feature owners) and updated COLL domain | Documented de-duplicated `FEAT-COLL-002` entry and updated collision/gap register. |
+| [`docs/planning/13-TRACEABILITY-MATRIX.md`](13-TRACEABILITY-MATRIX.md) | Reconciled Section 9.1 canonical feature owner inventory to 28 owners | Mapped `FEAT-COLL-002` and synchronized Dual-Tier R199/R450 commercial acceptance criteria. |
+| [`docs/planning/15-NEXT-WORK-QUEUE.md`](15-NEXT-WORK-QUEUE.md) | Synchronized Wave 1 documentation status and PBI-039 execution state | Confirmed completion of Wave 1 documentation modernization while keeping production code untouched. |
+
 *End of Document 14 — Specification Update Register*

@@ -1,9 +1,11 @@
 <!--
 FILE: docs/planning/03-FEATURE-PORTFOLIO.md
 PURPOSE: Master product capability catalogue mapping all existing, partial, planned, and proposed CapeWise features across 13 product domains.
-LAST-VERIFIED: 2026-10-14 (PERM Domain 13 added under PRAR-X PermitWise Expansion Gate 1)
+LAST-VERIFIED: 2026-10-16 (factual documentation and decision synchronization; no runtime acceptance)
 AUTHORITY: High (Product Capability Taxonomy)
 CHANGE NOTES:
+  - 2026-10-16 (QDR-053): Synchronized actual buyer/continuation decisions and qualified historical claims; factual corrections only.
+  - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added Domain 13 (`PERM` - Permitting & Land Use Feasibility) with Level A specifications `FEAT-PERM-001` through `FEAT-PERM-004`; updated domain taxonomy matrix (total features 58 -> 62).
   - 2026-10-13 (QDR-025): linked canonical PBI-014 requirements/conditional plan, corrected its PRD trace, retained PARTIAL and exposed implementation gates.
   - 2026-10-12: Added `FEAT-ADM-002` (`Multi-Seat Tenant Organization Invitations`) under §13 Domain 12 (resolving `CONFLICT-010` item 7 in `13-TRACEABILITY-MATRIX.md:232`); synchronized statuses of Wave 1–2 features (`FEAT-COMM-001`, `FEAT-COMM-003`, `FEAT-VAL-001`, `FEAT-VAL-002`, `FEAT-PLAN-001`, `FEAT-SPAT-001`, `FEAT-REP-001`, `FEAT-REP-002`, `FEAT-DEV-001`) and `FEAT-ENT-001` audit path (`/tenants/{tenantId}/auditLogs`).
@@ -16,6 +18,15 @@ CHANGE NOTES:
 > **Scope:** The authoritative catalogue of all product capabilities across CapeWise.
 
 ---
+
+## Current reading and historical catalogue boundary
+
+The reviewed [28-owner cohort](#reviewed-canonical-feature-cohort-28-owners) below is the assessment of the canonical feature documents inspected by this task. The older catalogue covers a different 62-capability universe; its numerical maturity totals were not recalculated or runtime-verified. Neither catalogue size nor historical CURRENT labels establish production readiness. Current code/assurance corrections are in [Document 02](02-CURRENT-CAPABILITY-MATRIX.md).
+
+The original domain taxonomy and entries are preserved verbatim as historical planning lineage. Their checkout/token, official-data, statutory, permanent-verification and completion claims are superseded where they conflict with the current evidence corrections and reviewed cohort. They are not current launch requirements or proof of implementation.
+
+<details>
+<summary>Historical catalogue and domain entries — superseded maturity claims</summary>
 
 ## 1. Domain Taxonomy & Feature Distribution
 
@@ -255,8 +266,17 @@ CHANGE NOTES:
 - **Commercial Value:** High (SaaS retention engine).
 - **Strategic Value:** High (Creates network effects across real estate firms).
 - **Implementation Summary:** Existing Kanban and direct-write hook do not establish server stage/checklist validation or atomic stage/value/assignee activity (`src/hooks/useDeals.ts:153-224`, inspected at 39a7878). No new runtime proof was executed.
-- **Specification / Plan:** [canonical FEAT-COLL-001](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md), [conditional PBI-014 plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md), [ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) **Proposed**. Competing stage brief is superseded, preserved as history.
+- **Specification / Plan:** [canonical FEAT-COLL-001](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md), [conditional PBI-014 plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md), [ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) **Proposed**. Competing stage brief is re-minted to FEAT-COLL-002, preserved as history.
 - **Execution gates:** ADR-005 acceptance/open field/lifecycle/membership/legacy/capacity decisions; retained IMP-012 disposition; commercial quota/availability and RES-013/RES-017/MS-08 disposition; separate implementation authorization. See [09](09-DEPENDENCY-MAP.md). User policies QDR-020..024 are approved; documentation approval is not architecture acceptance.
+
+### `FEAT-COLL-002`: Deals Pipeline Stage Validation & Team Activity (Historical Brief)
+- **Domain:** Collaboration & Portfolio Management (`COLL`)
+- **Customer Problem:** Acquisition teams need server-side stage transition validation and auditable activity streams rather than raw client writes on the Kanban board.
+- **Target User:** Deal Owners, Tenant Admins.
+- **Status:** `SUPERSEDED` as an independent specification; re-minted from FEAT-COLL-001 collision to preserve forensic history. Points to canonical [FEAT-COLL-001](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md).
+- **Sources:** `SRC-023`, `SRC-026`
+- **Traceability:** `PRD-FR-012` · `FLOW-008` · `DB-ENT-016` · `CAP-009` · `PBI-014`.
+- **Specification / Plan:** [FEAT-COLL-002 historical brief](../features/collaboration/FEAT-COLL-002-deals-pipeline-stage-validation.md), [conditional PBI-014 plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md).
 
 ---
 
@@ -411,4 +431,66 @@ CHANGE NOTES:
 - **Implementation Summary:** Two-phase reserve/compile/capture lifecycle, PDF generation via headless renderer, SHA-256 seal record stored in Firestore, and public verification endpoint `GET /api/reports/verify/:hash`.
 
 ---
+
+</details>
+
+## Portfolio reconciliation — 2026-10-15
+
+The six-round interview (QDR-026–049) and exact Markdown authorization (QDR-050) govern this package, qualified by the current-task buyer answer QDR-060. Estate agents and registered planners/small consultancies remain research candidates; choose a first buyer only after discovery. QDR-060 supersedes QDR-059's separate-session selection for this documentation package; QDR-059 is retained as decision history. FEAT-COMM-002 owns the R200 total-payable source-brief hypothesis; its conditional plan remains preparation-only. Factual corrections and decision synchronization may proceed; new wedge features, expanded specifications and automation remain held until three genuine paid-and-delivered orders plus twelve logged conversations are evidenced. No current rates estimate, statutory clearance, certified valuation, mandatory MCP/AI, automatic subscription or public cryptographic promise. P0 trust/security retains precedence. Document 15 remains dispatch authority; no implementation, customer contact, operation or charging authority follows from documentation approval.
+
+### Ownership/collision and gap register
+
+| Item | Disposition | Remaining gate |
+|---|---|---|
+| FEAT-COLL-001 / FEAT-COLL-002 | De-duplicated: CRM Level A is canonical FEAT-COLL-001; stage-validation brief re-minted to FEAT-COLL-002 (superseded, history preserved) | ADR-005/IMP-012/RES-013/017 and separate execution authorization |
+| COM-01 / REV-01 | Supporting sources; unique negative acceptance retained by reference in canonical COMM/REP specs | Do not create parallel billing/report backlog owners |
+| REP-001 / REP-002 / PERM-004 | Artifact orchestration / integrity / PermitWise variant | Shared version/source/auth model; no independent seal engine |
+| FEAT-VAL-003 | Registry-only calculator owner linked to PBI-003; no standalone spec in approved paths | Proposed spec/authoritative-year correction in Document 14; no new file silently added |
+| Saved properties/client handoff | Reuse CW-PAR-005 and PBI-021/022/024; client handoff is an enrichment candidate | Repeat demand, permissions/expiry/revocation and source-age policy before implementation |
+| PBI-R200 / RES-022 MCP | Historical alias → PBI-039; wrong-ID research draft → RES-026 | Older references outside scope remain proposed protected amendments |
+
+### Ranked outcomes and deliberate deferrals
+
+1. **strengthen-current:** P0 truth/security and report identity/source/access controls before any paid launch. Existing approved trust priorities are not displaced by first revenue.
+2. **strengthen-current / research-validation:** PBI-039 R200 source-brief hypothesis for two unselected research segments, with actual founder review, private delivery, eligibility/refund/capacity and cost evidence. Product intent approved; operating prerequisites open.
+3. **strengthen-current:** repeat agent work (saved property, dated evidence reuse, version history and private client handoff), using existing owners; expand only after repeat-use, stable QA and contribution evidence.
+4. **consolidate / technical-enabler:** shared reporting/integrity and provider/entitlement plumbing; automate only a proven bottleneck after independent authorization.
+5. **research-validation:** PermitWise source/legal/scoring/data gates, licensed sectional/deeds, heritage/hazard coverage and local mobile/spatial correctness. No default rights, predicted approvals or clearance from absent data.
+6. **defer/reject:** broad MCP catalogue integration, unlimited AI/data, automatic upsell, enterprise SIEM, sub-meter surveillance, e-lodgement and synthetic underwriting. Reconsider only with named buyer, lawful inputs and measured operation evidence; avoid extra runtimes and spend before demand.
+
+Near-term / mid-term / future sequencing is an outcome-based proposal, not dates or automatic queue promotion. Work to add entirely new features is deferred: the reviewed owners already cover the interview’s useful outcomes.
+
+### Reviewed canonical feature cohort (28 owners)
+
+| Canonical feature | Evidence classification | Outcome / readiness and adverse acceptance owner |
+|---|---|---|
+| [FEAT-ADM-001](../features/administration/FEAT-ADM-001-route-authorization-parity.md) | `partially-implemented-verified` | P0 foundation; no commercial launch waiver; feature disposition contains its required boundary and adverse case |
+| [FEAT-ADM-002](../features/administration/FEAT-ADM-002-tenant-invite-workflow.md) | `partially-implemented-verified` | Retain existing PBI-019; no account requirement for the concierge enquiry; feature disposition contains its required boundary and adverse case |
+| [FEAT-AI-001](../features/ai-agent/FEAT-AI-001-spatial-planner-agent.md) | `partially-implemented-verified` | Optional drafting; PBI-023 and ENAB-017 before wider automation; feature disposition contains its required boundary and adverse case |
+| [FEAT-COLL-001](../features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md) | `partially-implemented-verified` | NEXT repeat agent use through PBI-014/021/022; ADR-005 remains Proposed; feature disposition contains its required boundary and adverse case |
+| [FEAT-COLL-002](../features/collaboration/FEAT-COLL-002-deals-pipeline-stage-validation.md) | `historical-superseded` | Historical stage validation brief; points to canonical FEAT-COLL-001 and conditional PBI-014 plan |
+| [FEAT-COMM-001](../features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md) | `partially-implemented-verified` | Automated commerce deferred; RES-005 and separate payment activation approval; feature disposition contains its required boundary and adverse case |
+| [FEAT-COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) | `approved-planned` | R200 total concierge hypothesis; buyer unselected; operation/implementation and expansion evidence gates open; feature disposition contains its required boundary and adverse case |
+| [FEAT-COMM-003](../features/commercial/FEAT-COMM-003-white-label-branded-reports.md) | `partially-implemented-verified` | LATER; branding demand and repeat workflow evidence first; feature disposition contains its required boundary and adverse case |
+| [FEAT-DATA-001](../features/data-platform/FEAT-DATA-001-offline-cadastre-vector-pipeline.md) | `partially-implemented-verified` | Later offline workflow; no offline freshness promise; feature disposition contains its required boundary and adverse case |
+| [FEAT-DEV-001](../features/developer-platform/FEAT-DEV-001-outbound-mcp-server.md) | `partially-implemented-verified` | Defer outbound expansion; distinct from external MCP clients; feature disposition contains its required boundary and adverse case |
+| [FEAT-ENT-001](../features/enterprise/FEAT-ENT-001-immutable-audit-logging.md) | `partially-implemented-verified` | Retain security baseline; defer enterprise SIEM packaging; feature disposition contains its required boundary and adverse case |
+| [FEAT-PERM-001](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) | `partially-implemented-verified` | Later PermitWise; PBI-026/038 and legal/source gates retained; feature disposition contains its required boundary and adverse case |
+| [FEAT-PERM-002](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md) | `partially-implemented-verified` | Later PermitWise; RES-021/022 and scoring decision unresolved; feature disposition contains its required boundary and adverse case |
+| [FEAT-PERM-003](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md) | `partially-implemented-verified` | PBI-028 scenario-only PARTIAL/BLOCKED; no full acceptance; feature disposition contains its required boundary and adverse case |
+| [FEAT-PERM-004](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md) | `proposed` | LATER; shared report lifecycle, legal sources and acceptance first; feature disposition contains its required boundary and adverse case |
+| [FEAT-PLAN-001](../features/planning-zoning/FEAT-PLAN-001-dms2015-3d-massing-extrusion.md) | `partially-implemented-verified` | Later evidence-backed massing; RES-006/008 retained; feature disposition contains its required boundary and adverse case |
+| [FEAT-PLAN-002](../features/planning-zoning/FEAT-PLAN-002-heritage-overlay-screener.md) | `documented-unverified` | RESEARCH FIRST; DATA-006 and RES-007; feature disposition contains its required boundary and adverse case |
+| [FEAT-PROP-001](../features/property-intelligence/FEAT-PROP-001-sectional-title-disambiguation.md) | `documented-unverified` | RESEARCH FIRST; DATA-004/RES-004; feature disposition contains its required boundary and adverse case |
+| [FEAT-PROP-002](../features/property-intelligence/FEAT-PROP-002-deeds-transfer-pipeline.md) | `documented-unverified` | RESEARCH FIRST; licensed feed, dates and reuse permission; feature disposition contains its required boundary and adverse case |
+| [FEAT-REP-001](../features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md) | `partially-implemented-verified` | Near-term R200 concierge pilot via COMM-002; full dossier deferred; feature disposition contains its required boundary and adverse case |
+| [FEAT-REP-002](../features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md) | `partially-implemented-verified` | Integrity automation deferred; report ID/revision/private delivered copy now; feature disposition contains its required boundary and adverse case |
+| [FEAT-RES-001](../features/future-research/FEAT-RES-001-sub-meter-satellite-change-detection.md) | `research-only` | DEFER; enterprise demand and licensed imagery first; feature disposition contains its required boundary and adverse case |
+| [FEAT-RES-002](../features/future-research/FEAT-RES-002-deeds-office-e-lodgement-integration.md) | `research-only` | DEFER; official API/access and practitioner demand first; feature disposition contains its required boundary and adverse case |
+| [FEAT-RES-003](../features/future-research/FEAT-RES-003-synthetic-property-yield-underwriting.md) | `research-only` | DEFER; verified rental inputs and institutional validation first; feature disposition contains its required boundary and adverse case |
+| [FEAT-SPAT-001](../features/spatial-analysis/FEAT-SPAT-001-site-assembly-studio.md) | `partially-implemented-verified` | Later developer workflow; not pilot minimum; feature disposition contains its required boundary and adverse case |
+| [FEAT-SPAT-002](../features/spatial-analysis/FEAT-SPAT-002-environmental-hazard-screening.md) | `documented-unverified` | RESEARCH FIRST; DATA-007 validity and source review; feature disposition contains its required boundary and adverse case |
+| [FEAT-VAL-001](../features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md) | `partially-implemented-verified` | Deferred seasonal product; R200 excludes rates/objection promises; feature disposition contains its required boundary and adverse case |
+| [FEAT-VAL-002](../features/valuation/FEAT-VAL-002-automated-valuation-cma.md) | `partially-implemented-verified` | Later CMA; DATA-004 and validation first; feature disposition contains its required boundary and adverse case |
+
 *End of Document 03 — Master Feature Portfolio*

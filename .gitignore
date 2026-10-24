@@ -149,6 +149,7 @@ test-results/
 artifacts/composition/
 artifacts/landing-qa/
 artifacts/qa/
+docs/qa/browser-audits/
 docs/testing/lighthouse-full.json
 # Authenticated browser profile + session handoff for the perf harness (OPT-003).
 # Holds a live Firebase session in IndexedDB — never commit, never copy into artifacts/.
@@ -178,3 +179,9 @@ docs/performance/artifacts-baseline/
 .codex/*
 opencode.json
 opencode.json5
+# QA fixture identity files with disposable passwords (local-only, never commit)
+docs/qa/**/*.local.json
+docs/qa/**/qa-fixtures.local.json
+
+# Repo-authored recall skill (tracked despite the blanket *.md rule).
+!.agents/skills/capewise-recall/SKILL.md
