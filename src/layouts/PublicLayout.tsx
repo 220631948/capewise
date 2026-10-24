@@ -155,11 +155,11 @@ export const PublicLayout: React.FC = () => {
         </div>
       </nav>
       
-      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col">
+      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col pb-8 md:pb-0">
         <Outlet />
       </main>
       
-      <footer className="border-t border-surface-800 bg-surface-950 py-12">
+      <footer className="border-t border-surface-800 bg-surface-950 py-12 pb-24 md:pb-12">
         <div className="max-w-7xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-8">
           <div className="flex flex-col items-center md:items-start gap-4">
             <div className="flex items-center gap-3">
