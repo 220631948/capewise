@@ -29,7 +29,8 @@
     "deploy:hosting": "./scripts/deploy-firebase.sh",
     "deploy:azure": "./scripts/deploy-azure.sh",
     "deploy:all": "./scripts/deploy-all.sh",
-    "smoke": "tsx scripts/smoke-test-deployment.ts"
+    "smoke": "tsx scripts/smoke-test-deployment.ts",
+    "test:hooks": "tsx src/hooks/__tests__/useProjectEvidence.test.ts"
   },
   "dependencies": {
     "@azure/storage-blob": "^12.34.0",
@@ -176,5 +177,9 @@
     "globals": "^17.13.0",
     "lighthouse": "^13.5.0",
     "typescript-eslint": "^8.72.0"
+  },
+  "x-proposed-devDependencies-notes": {
+    "@testing-library/react": "^16.2.0 (MIT License, ~1.2 MB bundle, compatible with React 19)",
+    "jsdom": "^26.0.0 (MIT License, ~8.5 MB, provides window/DOM globals for node test runner)"
   }
 }
