@@ -1,9 +1,12 @@
 <!--
 FILE: docs/planning/09-DEPENDENCY-MAP.md
 PURPOSE: System-wide dependency analysis, Mermaid structural graphs, critical path identification, and unblocking sequences.
-LAST-VERIFIED: 2026-10-13 (PBI-014 amendment only; original dependency census preserved)
+LAST-VERIFIED: 2026-10-16 (factual documentation and decision synchronization; no runtime acceptance)
 AUTHORITY: High (Dependency & Critical Path Mapping)
 CHANGE NOTES:
+  - 2026-10-16 (QDR-053): Synchronized actual buyer/continuation decisions and qualified historical claims; factual corrections only.
+  - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
+  - 2026-10-15 (SPEC-UPDATE-023): owner-approved PermitWise identity and dependency synchronization; remediation gates and PBI-038 represented without ratifying candidate ADRs.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added §6 detailing the PermitWise land use permitting and feasibility dependency graph (`FEAT-PERM-001`..`004`, `ENAB-019`..`022`, `RES-021`..`024`, `PBI-026`..`035`, and candidate ADRs).
   - 2026-10-13 (QDR-025): added PBI-014 execution-gate table, replaced its dangling DEC-007 reference with canonical authority, retained undisposed IMP-012 and research/commercial gates.
   - 2026-10-08 (Task #27): added §4 (dependency map for the promoted retention set `PBI-014`/`PBI-017`/
@@ -20,9 +23,9 @@ CHANGE NOTES:
 
 ---
 
-## 1. System Critical Path to First Commercial Revenue
+## 1. Deferred automated platform path
 
-The critical path to launching CapeWise’s first paying customer involves seven tightly coupled dependencies across four domains:
+The inherited graph below describes the automated subscription/payment/report platform proposal. It is not the mandatory path to the first paying customer and does not establish implemented integration. The candidate concierge path in the current portfolio reconciliation later in this document has its own source/privacy/review/payment/refund/operating approvals; it does not require subscription or public-seal automation. Both buyer groups remain research candidates and QDR-052/053 retain the expansion evidence gate.
 
 ```mermaid
 graph TD
@@ -124,7 +127,7 @@ graph LR
 ```
 
 - **3D Massing & Site Assembly UI Polish:** Core math and geometry computation already exist in `ZoningEnvelopeMassingService.ts` and `siteAssemblyService.ts`. UI polish can proceed without waiting for payment gateway integration.
-- **Outbound MCP Server Hardening:** `capewiseMcpServer.ts` is functional; adding API key auth and JSON-RPC tests can run independently of the frontend web application.
+- **Outbound MCP Server Hardening:** Existing transport and API-key guard code are partial implementation evidence. Preserve and verify the current SSE/message surface, source/demo provenance and client compatibility before release; do not assume a new auth/transport layer is required or that tool output is factual because the protocol responds.
 - **Environmental Hazard Screening:** Ingesting provincial floodline vectors (`DATA-007`) and running spatial intersection with parcel bounds is a pure geospatial task decoupled from commercial billing.
 
 ---
@@ -209,11 +212,11 @@ graph TD
     classDef adr fill:#3b82f6,stroke:#1d4ed8,color:#ffffff,font-weight:bold;
 
     subgraph "Governance & Architecture (Candidate ADRs)"
-        ADR017["ADR-0017 Modular Monolith"]:::adr
-        ADR018["ADR-0018 Async Job Orchestration"]:::adr
-        ADR019["ADR-0019 Cadastral Lineage DAG"]:::adr
-        ADR022["ADR-0022 Scheme Change Detection"]:::adr
-        ADR025["ADR-0025 Hard Blocker Gate"]:::adr
+        ADR017["ADR-0017 Modular Monolith - PROPOSED"]:::adr
+        ADR018["ADR-0018 Async Job Orchestration - PROPOSED"]:::adr
+        ADR019["ADR-0019 Cadastral Lineage DAG - PROPOSED"]:::adr
+        ADR022["ADR-0022 Scheme Change Detection - PROPOSED"]:::adr
+        ADR025["ADR-0025 Hard Blocker Gate - PROPOSED"]:::adr
     end
 
     subgraph "Research Validation Gates (Spikes)"
@@ -221,6 +224,7 @@ graph TD
         R022["RES-022 Statutory Disclaimers (Wave 3)"]:::research
         R023["RES-023 Feasibility Pricing WTP (Wave 3)"]:::research
         R024["RES-024 Lineage Feeds (Wave 3)"]:::research
+        R025["RES-025 Scheme Authority - OPEN"]:::research
     end
 
     subgraph "Technical Enablers"
@@ -232,8 +236,11 @@ graph TD
 
     subgraph "Wave 3: Permitting Feasibility Core"
         P026["PBI-026 Permitted Rights Matrix"]
-        P027["PBI-027 Consent Use Engine"]
-        P028["PBI-028 Departure Delta Calc"]
+        P027["PBI-027 Departure Delta Calc"]
+        P028["PBI-028 Opportunity Scoring"]
+        P036["PBI-036 Route Auth Acceptance (ENAB-023)"]
+        P037["PBI-037 Executable Tests (ENAB-024)"]
+        P038["PBI-038 Consent and Rezoning - BLOCKED"]
         P029["PBI-029 Hard Blocker Gate"]
         P030["PBI-030 Cadastral Union"]
         P031["PBI-031 Bulk Yield Delta"]
@@ -255,14 +262,27 @@ graph TD
     E019 --> P034
     P034 --> FPERM01
     P026 --> P027
+    P026 --> P038
+    P038 --> FPERM01
+    P036 --> P028
+    P037 --> P028
+    P036 --> P038
+    P037 --> P038
+    P026 --> P028
+    P027 --> P028
+    P028 --> FPERM03
     P026 --> FPERM01
     R022 --> FPERM01
+    R022 --> P038
+    R025 -.-> P026
+    R025 -.-> P027
 
     ADR025 --> P029
-    E021 --> P028
+    E021 --> P029
     P028 --> P029
+    P027 --> FPERM02
     P029 --> FPERM02
-    R021 -.-> P028
+    R021 -.-> FPERM02
 
     ADR019 --> E020
     R024 --> E020
@@ -285,6 +305,8 @@ graph TD
 
 ### 6.2 Pre-requisite Summary Table
 
+**Graph ownership (SPEC-UPDATE-023):** Document 05 §4 and `DEC-016` own the identities and PBI edges: 026 → 027; 026/027 → 028; 026/036/037/RES-022 → 038; 036/037 → 028; 028 → 029. The approved PBI-036/037 plan owns the remediation acceptance gate. `ENAB-021` feeds 029's real spatial remainder; `OQ-004` still requires owner disposition and is not resolved by this graph correction. Research-to-feature and candidate-ADR arrows remain design dependencies, not evidence of completed spikes or accepted ADRs. `RES-025`/`DATA-012` still gate statutory authority; 036/037 acceptance alone cannot dispatch 028/038. The execution queue owns current statuses.
+
 | PermitWise Feature | Direct Enabler Prerequisites | Research Gates | Architectural Governance | Target Delivery Wave |
 |---|---|---|---|---|
 | [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) (Permitting Screener) | `ENAB-019` (Job Queue), `CAP-004` (Zoning Service) | `RES-022` (Disclaimers), `RES-023` (WTP) | [`ADR-0017`](../decisions/ADR-0017-permitwise-modular-architecture.md), [`ADR-0024`](../decisions/ADR-0024-gis-data-provenance-and-spatial-compute.md) | `WAVE-3` |
@@ -293,4 +315,27 @@ graph TD
 | [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md) (Feasibility Dossier) | `ENAB-022` (Cryptographic Seal), `ENAB-006` (PDF Lib) | `RES-023` (Dossier Pricing) | [`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md), [`ADR-0021`](../decisions/ADR-0021-commercial-entitlement-report-lifecycle.md), [`ADR-0022`](../decisions/ADR-0022-regulatory-change-and-report-validity.md) | `WAVE-4` |
 
 ---
+
+## Portfolio reconciliation — 2026-10-15
+
+The six-round interview (QDR-026–049) and exact Markdown authorization (QDR-050) govern this package, qualified by the current-task buyer answer QDR-060. Estate agents and registered planners/small consultancies remain research candidates; choose a first buyer only after discovery. QDR-060 supersedes QDR-059's separate-session selection for this documentation package; QDR-059 is retained as decision history. FEAT-COMM-002 owns the R200 total-payable source-brief hypothesis; its conditional plan remains preparation-only. Factual corrections and decision synchronization may proceed; new wedge features, expanded specifications and automation remain held until three genuine paid-and-delivered orders plus twelve logged conversations are evidenced. No current rates estimate, statutory clearance, certified valuation, mandatory MCP/AI, automatic subscription or public cryptographic promise. P0 trust/security retains precedence. Document 15 remains dispatch authority; no implementation, customer contact, operation or charging authority follows from documentation approval.
+
+### Concierge dependency path and automation separation
+
+```mermaid
+flowchart LR
+  I[Defensible parcel identity] --> E[Minimum source evidence and reuse review]
+  E --> S[Agreed scope and deadline]
+  S --> P[Separately approved payment and confirmation]
+  P --> Q[Draft and actual founder release review]
+  Q --> D[Private PDF and accessible text delivery]
+  D --> F[Feedback and actual cash/time evidence]
+  F --> R[Repeat-use and stable QA gate]
+  R --> A[Separately scoped automation proposal]
+```
+
+Missing minimum evidence routes to decline/hold before payment; a paid inability to meet the minimum routes to refund. These are operating requirements, not a new implemented lifecycle or accepted schema. MCP, public cryptographic verification, automated subscription billing and mandatory account creation are absent from this pilot critical path. Security/privacy and source integrity remain required.
+
+The full automated dossier retains ENAB-004/005/006/007 acceptance gates; PERM-004 reuses shared reporting. Keep PBI-028 unverified scenario calculations distinct from authoritative parcel/overlay inputs; use-specific parking evidence, ADR/spec scoring reconciliation and legal/source gates block full release. A blanket “research ratified” label cannot close RES-021–025. No existing accepted dependency/ADR is silently removed: proposed protected amendments are Document 14.
+
 *End of Document 09 — System Dependency Map*

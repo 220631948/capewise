@@ -5,8 +5,9 @@ PURPOSE: Canonical three-tier role model, firestore.rules anti-escalation surfac
 CANONICAL-FOR: firestore.rules, src/contexts/useLayerPreferences.ts,
   src/hooks/useMapSessionPersistence.ts, src/contexts/EnvironmentalContext.tsx,
   src/types/domain.ts, server.ts
-LAST-VERIFIED: 2026-10-02
+LAST-VERIFIED: 2026-10-14
 CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/tenancy-and-authorization.md during instruction-system refactor; fact corrections applied
+  - 2026-10-14: AUDIT-2026-10 re-verified firestore.rules helper definition lines (82/100/118/132/162/176) at revision 5eab8fc; removed the unverified guard-block range cite. Algolia server-route cites (:1221/:1233/:1243) and persistence line cites were NOT re-verified in this pass — treat as approximate.
 -->
 
 # Tenancy, Roles, and Map Preferences
@@ -30,17 +31,17 @@ Users may never write-escalate their own role. `firestore.rules` enforces this o
 - On `update`, `role` and `tenantId` must equal the existing document's values unless the
   writer carries `super_admin`.
 - On `create` there is no prior document to compare against; the rules use a denylist via
-  `isSelfEscalatingCreate()` (firestore.rules:183-193): a user cannot self-create as privileged
+  `isSelfEscalatingCreate()` (firestore.rules:176-185): a user cannot self-create as privileged
   roles via `role` (denylist `super_admin`, `superadmin`, `tenant_admin`, `owner` in
-  `isPrivilegedRoleValue()`, line 166), cannot set `isSuperAdmin: true`, cannot seed a privileged
+  `isPrivilegedRoleValue()`, line 162), cannot set `isSuperAdmin: true`, cannot seed a privileged
   entry into the `roles` array (`hasAny(...)` includes `super_admin`, `superadmin`,
   `tenant_admin`, `owner`), and cannot self-assign a non-null `tenantId` (tenant != null).
   Absent fields and `tenantId: null` remain legal.
 
-Helpers in use (exact): `isSuperAdmin()` (line 87), `hasTenant()` (line 97), `isTenantMember(tenantId)`
-(line 123), `isDocTenantMember()` (line 137), `isPrivilegedRoleValue(role)` (line 166),
-`isSelfEscalatingCreate()` (line 183). These form the anti-escalation surface for `/users/{uid}`
-and `/user_profiles/{uid}` create/update guards (lines 198-235).
+Helpers in use (definition lines, re-verified by AUDIT-2026-10 on 2026-10-14 at `5eab8fc`): `isSuperAdmin()` (line 82), `hasTenant(tenantId)` (line 100), `isTenantMember(tenantId)`
+(line 118), `isDocTenantMember()` (line 132), `isPrivilegedRoleValue(role)` (line 162),
+`isSelfEscalatingCreate()` (line 176). These form the anti-escalation surface for `/users/{uid}`
+and `/user_profiles/{uid}` create/update guards.
 
 If you add a new privileged role alias, add it to **every** denylist location: the literal set in
 `isPrivilegedRoleValue()` and the `roles.hasAny([...])` list inside `isSelfEscalatingCreate()`

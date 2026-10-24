@@ -357,6 +357,7 @@ test.describe('/app/map — evidence collection', () => {
           while (p) {
             const cs = getComputedStyle(p);
             if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && p.scrollHeight > p.clientHeight + 2) return true;
+            if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') && p.scrollWidth > p.clientWidth + 2) return true;
             p = p.parentElement;
           }
           return false;

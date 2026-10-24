@@ -2,11 +2,15 @@
 FILE: docs/specifications/03-APP-FLOW.md
 PURPOSE: The movement layer of the CapeWise specification spine — how actors actually enter,
   navigate, transact, fail and recover inside the application, modelled as named flows.
-LAST-VERIFIED: 2026-10-08 against src/App.tsx, src/main.tsx, src/layouts/{AppLayout,PublicLayout}.tsx,
+LAST-VERIFIED: 2026-10-17 sign-in return and recovery-focus scope only; full census 2026-10-08 against src/App.tsx, src/main.tsx, src/layouts/{AppLayout,PublicLayout}.tsx,
   src/components/{RequireAuth,TenantSwitcher}.tsx, src/components/auth/*, src/components/layout/*,
   src/components/map/rail/LeftDiscoveryRail.tsx, src/contexts/{AuthContext,useProfile,ConnectionHealthContext,
   ImpersonationContext}.tsx, src/hooks/*, src/pages/**, firestore.rules, server.ts, firebase.json.
 CHANGE NOTES:
+  - 2026-10-17 (scoped browser QA): sign-in return navigation now retains internal pathname,
+    query, and hash; password-recovery dismissal restores its opening button's focus.
+    FLOW-011's project-page fixture finding is superseded by the scoped amendment below.
+    Other census findings and verification dates remain the historical baseline below.
   - 2026-10-13 (PBI-014 only, QDR-025): appended a scoped FLOW-008 amendment; original census preserved. Policies QDR-020..024 are approved, architecture ADR-005 remains Proposed, runtime proof NOT RUN.
   - 2026-10-08 (Task #6 factual re-derivation only — no flow, requirement or design decision changed):
     `MapPage.tsx` line count corrected 7,183 → **7,210** in §5 (route table) and §6 (Mermaid node);
@@ -408,7 +412,8 @@ an `AU` by routing; only screen-internal checks and the data layer stop them ([0
 | Condition | What happens today | Evidence |
 |---|---|---|
 | Wrong credentials | Field-level error plus a diagnostics panel; no account enumeration | `SignInPage.tsx:90-95` |
-| Already signed in, hits `/sign-in` | `navigate(from)` back to the intended route | `:120` |
+| Already signed in, hits `/sign-in` | Restore the internal `state.from` pathname, query, and hash; use `/app/map` when no valid internal path is available | `src/pages/SignInPage.tsx:132-143`; browser QA 2026-10-17 restored `/app/projects?view=grid#project-list` |
+| Password-recovery dialog closes | Restore focus to the button that opened recovery, including the invalid-credential alert action | `src/pages/SignInPage.tsx:96-102` and `DialogContent.onCloseAutoFocus`; Escape from the normal recovery action retested 2026-10-17 |
 | Guarded route, no session | `Navigate to="/sign-in"` carrying `state.from` | `RequireAuth.tsx:87-91` |
 | Firestore `permission-denied` / `auth/*` | `handleFirestoreError` dispatches window event `auth-required`; provider force-refreshes the token | `safeFirestore.ts:128-132`, `AuthContext.tsx:158-172` |
 | Claims unresolved after ~6 s | Provider resolves "ready" anyway; screens render with whatever profile flags exist | `AuthContext.tsx:221-288` |
@@ -775,6 +780,20 @@ flowchart TD
 | Notifications | Toast on create/save/delete |
 | Permission checks | Projects owner+tenant create, owner-or-tenant-admin update (`firestore.rules:282-287`); tasks owner-only read/write (`:333`); notes/observations/leads tenant-or-owner (`:433-449`) |
 | Related requirements | PRD-FR-013, PRD-FR-017, PRD-FR-019 · PRD-BR-005, PRD-BR-007 · TRD-ARCH-002, TRD-ARCH-004 · DB-ENT-011/017/025/031..033 · Phase 4 |
+
+**Scoped amendment — 2026-10-17, ProjectDetailPage only:** The fixed project evidence,
+findings, Erf 1029 report preview, and automatic verification-success toast described in
+E2 have been removed. New projects start without synthetic findings. The evidence tab
+reads existing project uploads through `useProjectEvidence`, labels them unverified, and
+shows load errors separately from an empty library. Finding synthesis, agent verification,
+report preview and publication preflight remain visibly unavailable until a real parcel
+binding and persisted verification records exist. The owner explicitly selected this
+bounded repair instead of implementing a new evidence/report persistence workflow.
+Existing upload controls remain; no collection schema, rules, tariff or authorization
+contract changed. Browser checks covered an empty QA-owned project, persisted-media
+loading after refresh, blocked finding/report actions, and mobile header layout. This
+amendment does not promote the broader report pipeline, storage upload or other historical
+FLOW-011 claims to verified status.
 
 ### FLOW-012 — Tenant administration (members, roles, settings, consent)
 

@@ -162,7 +162,7 @@ The four orientation questions, answered against the current shell:
 | App shell | `div.flex h-screen w-screen overflow-hidden bg-surface-50`; header `h-14 sm:h-16`, `px-4 sm:px-6`, `z-20` | `AppLayout.tsx:144,244` |
 | Main region | `<main id="main-content" role="main" tabIndex={-1} class="flex-1 … bg-surface-100">` | `AppLayout.tsx:357` |
 | Sidebar | Desktop `hidden md:flex`, suppressed on `/map` and `/map3d`; mobile drawer `w-64` `z-50` with `bg-black/80` backdrop | `AppLayout.tsx:158-164,167-207` |
-| Tri-panel workspace | `react-resizable-panels` with `autoSaveId="map-workspace-layout"` — **not** the `--spacing-panel-*` tokens, which exist in CSS and are referenced nowhere | `WorkspacePanelLayout.tsx:703`, `index.css:159-163` |
+| Tri-panel workspace | `react-resizable-panels` with `Group`/`Separator` and `useDefaultLayout` persistence — **not** the `--spacing-panel-*` tokens, which exist in CSS and are referenced nowhere | `WorkspacePanelLayout.tsx`, `index.css:159-163` |
 | Public shell | `min-h-screen flex flex-col bg-surface-950 text-surface-50`; header `max-w-7xl px-6 h-20`, sticky, `backdrop-blur-xl` | `PublicLayout.tsx:55,62` |
 | Content width | Public `max-w-7xl`; authenticated screens are fluid with panel constraints; several cards cap at their own `max-w-*` | — |
 | Grid | Tailwind default 12-column utilities; landing uses `grid` sections; app screens use flex panels rather than a page grid | — |

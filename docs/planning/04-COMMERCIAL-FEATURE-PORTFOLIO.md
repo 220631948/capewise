@@ -1,9 +1,11 @@
 <!--
 FILE: docs/planning/04-COMMERCIAL-FEATURE-PORTFOLIO.md
 PURPOSE: Comprehensive commercial feature evaluation, monetization mechanics, buyer personas, willing-to-pay hypotheses, and packaging models.
-LAST-VERIFIED: 2026-10-08
+LAST-VERIFIED: 2026-10-16 (factual documentation and decision synchronization; no runtime acceptance)
 AUTHORITY: High (Commercial Product Strategy)
 CHANGE NOTES:
+  - 2026-10-16 (QDR-053): Synchronized actual buyer/continuation decisions and qualified historical claims; factual corrections only.
+  - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added §5 detailing PermitWise commercial packaging, entitlement tiers, and transactional pricing profiles (`FEAT-PERM-001`..`004`), with all price and TAM numbers strictly marked `HYPOTHESIS`.
   - 2026-10-08 (Task #27): §3 now carries an explicit HYPOTHESIS warning — none of its ZAR figures is a
     CapeWise price, they appear in NO commercial mirror, and the mirrors print a different price regime
@@ -22,6 +24,13 @@ CHANGE NOTES:
 > **Methodology:** Reconciles the prior Commercial Roadmap (`REV-01`..`REV-06`) against the Commercial Blueprint (`SRC-025`) and fresh codebase forensics.
 
 ---
+
+## Current commercial reading
+
+The [current reconciliation](#portfolio-reconciliation--2026-10-15) records the actual offer hypothesis, unselected research segments, economics and authority limits. The inherited strategy, profiles, pricing ladders, conversion/workload assumptions and competitor/statutory descriptions below are preserved as historical hypotheses. No certification, statutory timing, measured demand, savings or competitor capability claim in that historical body is current evidence or an approved customer promise.
+
+<details>
+<summary>Inherited commercial strategy and profiles — historical hypotheses, not current commitments</summary>
 
 ## 1. Commercial Strategy & Reconciliation
 
@@ -255,9 +264,26 @@ PermitWise expands CapeWise into the high-value statutory land use and developme
 
 ### 5.2 Unit Economics & Lifecycle Rationale
 
-- **High Willingness to Pay:** A typical town planner desktop feasibility review in Cape Town costs between R3,500 and R15,000 and requires 3–7 business days. A certified, tamper-evident CapeWise Feasibility Dossier delivered in under 60 seconds at R1,250 delivers a >70% cost saving and 99% time saving (`HYPOTHESIS`).
-- **Commercial Entitlement Lifecycle (Candidate [`ADR-0021`](../decisions/ADR-0021-commercial-entitlement-report-lifecycle.md)):** Transactional dossier purchases follow a two-phase reserve/compile/capture pattern to protect customers from paying for failed or unroutable assessments.
-- **Regulatory Change & Report Validity (Candidate [`ADR-0022`](../decisions/ADR-0022-regulatory-change-and-report-validity.md)):** Purchased dossiers remain permanently valid historical artifacts pinned to the effective date of the statutory scheme. When municipal amendments occur, customers are offered discounted reassessment tokens rather than silent mutations.
+- **Economics hypothesis, unvalidated:** The inherited planner-price/time comparisons and R1,250 automated dossier proposition are not established market or delivery evidence. Willingness to pay, turnaround, operating cost and professional review must be measured; no certification, margin or percentage saving is promised. This is separate from the R200 concierge experiment.
+- **Proposed automated lifecycle (Candidate [`ADR-0021`](../decisions/ADR-0021-commercial-entitlement-report-lifecycle.md)):** Reserve/compile/capture is a candidate architecture, not the existing payment flow or an accepted ADR amendment. Provider fulfillment, failure/refund and artifact-access acceptance remain gates.
+- **Historical versions and retention (Candidate [`ADR-0022`](../decisions/ADR-0022-regulatory-change-and-report-validity.md)):** Preserve delivered content and source/effective dates under an approved privacy/retention policy; historical reproducibility does not confer permanent legal or factual validity. Amendment notices, reassessment offers/tokens and retention architecture remain proposals. Source/professional acceptance and formal ADR decisions are still required.
 
 ---
+
+</details>
+
+## Portfolio reconciliation — 2026-10-15
+
+The six-round interview (QDR-026–049) and exact Markdown authorization (QDR-050) govern this package, qualified by the current-task buyer answer QDR-060. Estate agents and registered planners/small consultancies remain research candidates; choose a first buyer only after discovery. QDR-060 supersedes QDR-059's separate-session selection for this documentation package; QDR-059 is retained as decision history. FEAT-COMM-002 owns the R200 total-payable source-brief hypothesis; its conditional plan remains preparation-only. Factual corrections and decision synchronization may proceed; new wedge features, expanded specifications and automation remain held until three genuine paid-and-delivered orders plus twelve logged conversations are evidenced. No current rates estimate, statutory clearance, certified valuation, mandatory MCP/AI, automatic subscription or public cryptographic promise. P0 trust/security retains precedence. Document 15 remains dispatch authority; no implementation, customer contact, operation or charging authority follows from documentation approval.
+
+### R200 offer, buyer and honest economics
+
+The candidate experiment is a readable Cape Town source brief. Estate-agent listing/mandate work and registered-planner source gathering remain two research hypotheses under QDR-051; neither buyer is selected. Test useful identity matching, dated context and clear gaps against existing alternatives before asserting differentiation. Eligible property minimum and refund requirements remain COMM-002 R200-AC-01/02/04/07. Named-property sharing is limited to the agreed buyer/recipient scope; public samples require redaction and source-specific permission.
+
+The exact price is R200 total payable for agreed standard scope, not R199 or an open R195–R250 range. Two business days is a proposed standard only after eligibility/scope/payment and actual capacity; each order’s deadline is agreed. No automatic subscription, current rates or compulsory upsell. Existing tier/price/revenue figures elsewhere remain historical/unvalidated hypotheses, not the pilot’s contract.
+
+Record gross receipt, provider/tax/other cash costs, refunds and net cash contribution separately from founder acquisition/research/draft/QA/delivery/support/rework time. Labour-cost ceiling is selected after actual orders. Warm contact count, demand, conversion, repeat use, service capacity and profitability are UNKNOWN. First-customer milestone requires a legitimate independent buyer, confirmed payment, promised delivery, feedback and costs. New wedge features, expanded specifications and automation additionally require three genuine paid-and-delivered orders plus twelve logged conversations under QDR-052/053; repeat-use, stable QA and contribution evidence remain expansion requirements.
+
+Reuse COM-01 as support and COMM-001 for later payment infrastructure. A separately approved low-cost manual method can validate demand without completed subscription automation; required security/privacy/source assurance is not waived. No contact or payment has been made by this task.
+
 *End of Document 04 — Commercial Feature Portfolio*

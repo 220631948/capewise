@@ -1,16 +1,17 @@
 <!--
 FILE: docs/features/valuation/FEAT-VAL-002-automated-valuation-cma.md
-PURPOSE: Level A Implementation-Ready Feature Specification for Verified Spatial Comparative Market Analysis & Automated Valuation Model (AVM).
-LAST-VERIFIED: 2026-10-07
+PURPOSE: Feature requirements and evidence limits for Verified Spatial Comparative Market Analysis & Automated Valuation Model (AVM).
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
 -->
 
 # FEAT-VAL-002 — Verified Spatial Comparative Market Analysis & AVM
 
 ## Document Control
-- **Status:** `PARTIAL` (Prototyped in `src/components/property/ComparableSalesFinder.tsx`; requires verified deeds feed and statistical regression engine)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P2` (Daily Workflow Anchor & Professional Plan Retention Engine)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL A (readiness conditional; see portfolio disposition)
 - **Owner:** Principal Valuation Architect / Financial Modeling Specialist
 - **Product Domain:** Valuation & Rates Intelligence (`VAL`)
 - **Source Documents:** `SRC-002`, `SRC-004`, `SRC-007`, `SRC-016`, `SRC-023`, `SRC-025`
@@ -18,13 +19,25 @@ AUTHORITY: High (Product Feature Specification)
 
 ---
 
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** Later CMA; DATA-004 and validation first.
+- **Required boundary:** Distinguish listing, registered sale, model estimate and professional valuation. Separate test fixtures from market observations and use hold-out validation with coverage/bias reporting.
+- **Acceptance / adverse case:** Synthetic comps are excluded from factual market estimates; insufficient samples produce no estimate; no A–E confidence label is described as objective without calibrated validation.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
+
 ## 1. Executive Summary
-The Verified Spatial Comparative Market Analysis (CMA) and Automated Valuation Model (AVM) provides algorithmic, market-driven property valuations based on actual registered Deeds Office transfers rather than speculative listing asking prices. By analyzing spatial proximity (within 500m–1,500m), transfer recency (sold within 24 months), erf extent normalization, and time-adjusted price trends, it generates an instant estimated market value with an objective statistical confidence scorecard (A–E rating). Bundled into the Professional subscription (R850/month), it serves as the daily retention anchor for estate agents, mortgage brokers, and property investors.
+Distinguish listing, registered sale, model estimate and professional valuation. Separate test fixtures from market observations and use hold-out validation with coverage/bias reporting.
+
+Later CMA; DATA-004 and validation first. Detailed functional requirements below describe the target; they are not proof of production capability or professional acceptance.
 
 ---
 
 ## 2. Customer Problem
-Real estate brokers, investors, and lenders in South Africa currently rely on listing portals (Property24) where asking prices are inflated by 15% to 30% above actual registered transaction prices. Alternative institutional valuation reports (Lightstone) present tabular sales data without interactive spatial context, leaving users to manually guess which comparable properties are truly relevant based on topography, micro-location, and zoning. Estate agents spend hours manually compiling comparative market analysis spreadsheets for seller listing presentations.
+
+Agents need useful comparable evidence for listing discussions. Current sample fixtures do not establish real sale prices or market bias. Any later market estimate requires licensed registered-sale data, reliable unit/parent matching, recency/condition normalization and validated uncertainty. Unsupported competitor/asking-price percentage comparisons are withdrawn.
 
 ---
 
@@ -200,7 +213,7 @@ export interface AvmValuationResult {
 ---
 
 ## 23. AI Requirements
-- *Not LLM-based; uses deterministic statistical spatial regression to guarantee reproducible financial results.*
+- *Not LLM-based; uses deterministic statistical spatial regression to support reproducible scenario results under recorded inputs.*
 
 ---
 
@@ -230,6 +243,9 @@ export interface AvmValuationResult {
 ---
 
 ## 29. Acceptance Criteria
+
+**Portfolio acceptance (required in addition to retained target cases):** Synthetic comps are excluded from factual market estimates; insufficient samples produce no estimate; no A–E confidence label is described as objective without calibrated validation.
+
 - `GIVEN` a property in Rondebosch with 6 recent transfers within 500m
 - `WHEN` CMA analysis is executed
 - `THEN` the system returns Grade A confidence with estimated valuation within 5% of recent median sales

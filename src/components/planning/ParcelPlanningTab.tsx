@@ -54,6 +54,10 @@
  *   - 2026-09-14: Mounted DevelopmentRightsCard at top of planning tab (Task 4).
  *   - 2026-10-14 (PBI-026 / FEAT-PERM-001): Added segmented sub-navigation
  *     (Rights Matrix DMS 2015, Departure Deltas, Feasibility Dossier) and mounted PermitRightsMatrixView.
+ *   - 2026-10-14 (PBI-027 / FEAT-PERM-002): Mounted interactive DepartureDeltaSimulator
+ *     under departure_deltas sub-view replacing legacy mock pre-screening form.
+ *   - 2026-10-15 (PBI-028 / FEAT-PERM-003): Mounted OpportunityScoreCard
+ *     under opportunity_matrix sub-view for statutory envelope and ADR-0025 MCDA scoring.
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -63,24 +67,23 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
-import { PlanningScreeningService } from '@/services/planning/PlanningScreeningService';
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
-import { DevelopmentProposalInput, ScreeningAssessment, ParcelPotentialProfile } from '@/types/planning';
+import { ParcelPotentialProfile } from '@/types/planning';
 import { Button } from '@/components/ui/Button';
 import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
+import { DepartureDeltaSimulator } from './permitwise/DepartureDeltaSimulator';
+import { OpportunityScoreCard } from './permitwise/OpportunityScoreCard';
+import { Planning3DMassingView } from './permitwise/Planning3DMassingView';
+import { FeasibilityDossierExportModal } from './permitwise/FeasibilityDossierExportModal';
 import {
-  Building2,
-  AlertTriangle,
-  CheckCircle2,
   Clock,
   Waves,
   Sparkles,
   ArrowRight,
-  HelpCircle,
-  FileCheck,
   RefreshCw,
-  ShieldCheck
+  ShieldCheck,
+  FileText
 } from 'lucide-react';
 
 export interface ParcelPlanningTabProps {
@@ -90,26 +93,15 @@ export interface ParcelPlanningTabProps {
 export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature }) => {
   const navigate = useNavigate();
 
-  // Segmented Sub-View State (PBI-026 / FEAT-PERM-001)
-  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'feasibility_dossier'>('rights_matrix');
+  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
+  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Potential Profile State
   const [potentialProfile, setPotentialProfile] = useState<ParcelPotentialProfile | null>(null);
   const [isLoadingPotential, setIsLoadingPotential] = useState(true);
   const [potentialError, setPotentialError] = useState<string | null>(null);
 
-  // Proposal Pre-Screening State
-  const [landUse, setLandUse] = useState<string>('Residential Multi-Unit');
-  const [floorArea, setFloorArea] = useState<number>(() => {
-    const area = Number(feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 500);
-    return Math.round(area * 0.8);
-  });
-  const [units, setUnits] = useState<number>(3);
-  const [height, setHeight] = useState<number>(8.5);
-  const [parkingBays, setParkingBays] = useState<number>(3);
-
-  const [screeningResult, setScreeningResult] = useState<ScreeningAssessment | null>(null);
-  const [isScreening, setIsScreening] = useState(false);
 
   // Load baseline potential score on mount or feature change
   useEffect(() => {
@@ -157,61 +149,13 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
         ? 'Moderate Feasibility (estimate)'
         : 'Constrained (estimate)';
 
-  // Initial screening evaluation
-  useEffect(() => {
-    handleRunScreening();
-  }, [feature.id]);
-
-  const handleRunScreening = () => {
-    setIsScreening(true);
-    const proposal: DevelopmentProposalInput = {
-      proposedLandUse: landUse,
-      estimatedFloorAreaM2: Number(floorArea) || 300,
-      estimatedUnits: Number(units) || 1,
-      proposedHeightM: Number(height) || 8.0,
-      parkingBaysProvided: Number(parkingBays) || 2
-    };
-
-    const assessment = PlanningScreeningService.evaluateProposal(feature, proposal);
-    setScreeningResult(assessment);
-    setIsScreening(false);
-  };
-
-  const statusBadge = (status: string) => {
-    switch (status) {
-      case 'clear':
-        return (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-            <CheckCircle2 className="w-3 h-3" /> CLEAR RIGHTS
-          </span>
-        );
-      case 'review_required':
-        return (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-            <AlertTriangle className="w-3 h-3" /> REVIEW REQUIRED
-          </span>
-        );
-      case 'constraint_identified':
-        return (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
-            <AlertTriangle className="w-3 h-3" /> DEPARTURE REQUIRED
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-surface-500/10 text-surface-600 border border-surface-500/20">
-            <HelpCircle className="w-3 h-3" /> INSUFFICIENT DATA
-          </span>
-        );
-    }
-  };
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Statutory Development Rights & HPOZ Clearance Card */}
       <DevelopmentRightsCard feature={feature} />
 
-      {/* Segmented Sub-Navigation Control (DEC-PERM026-03) */}
+      {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}
       <div
         role="tablist"
         aria-label="Planning intelligence sub-views"
@@ -222,39 +166,65 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
           role="tab"
           aria-selected={activeSubView === 'rights_matrix'}
           onClick={() => setActiveSubView('rights_matrix')}
-          className={`flex-1 py-2 px-2 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
+          className={`flex-1 py-2 px-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
             activeSubView === 'rights_matrix'
               ? 'bg-primary-500 text-white shadow-sm'
               : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
           }`}
         >
-          Rights Matrix (DMS 2015)
+          Rights Matrix
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={activeSubView === 'departure_deltas'}
           onClick={() => setActiveSubView('departure_deltas')}
-          className={`flex-1 py-2 px-2 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
+          className={`flex-1 py-2 px-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
             activeSubView === 'departure_deltas'
               ? 'bg-primary-500 text-white shadow-sm'
               : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
           }`}
         >
-          Departure Deltas
+          Departures
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSubView === 'opportunity_matrix'}
+          onClick={() => setActiveSubView('opportunity_matrix')}
+          className={`flex-1 py-2 px-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
+            activeSubView === 'opportunity_matrix'
+              ? 'bg-primary-500 text-white shadow-sm'
+              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
+          }`}
+        >
+          Opportunity
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSubView === 'massing_3d'}
+          onClick={() => setActiveSubView('massing_3d')}
+          className={`flex-1 py-2 px-1 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
+            activeSubView === 'massing_3d'
+              ? 'bg-primary-500 text-white shadow-sm'
+              : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
+          }`}
+        >
+          3D Massing
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={activeSubView === 'feasibility_dossier'}
           onClick={() => setActiveSubView('feasibility_dossier')}
-          className={`flex-1 py-2 px-2 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
+          className={`flex-1 py-2 px-1 text-xs font-bold rounded-lg transition-all cursor-pointer min-h-[40px] text-center ${
             activeSubView === 'feasibility_dossier'
               ? 'bg-primary-500 text-white shadow-sm'
               : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100'
           }`}
         >
-          Feasibility Dossier
+          Dossier
         </button>
       </div>
 
@@ -263,119 +233,23 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
         <PermitRightsMatrixView feature={feature} />
       )}
 
-      {/* Sub-View 2: Departure Deltas (Pre-Screening Assessment) */}
+      {/* Sub-View 2: Departure Deltas (Section 42 Simulator) */}
       {activeSubView === 'departure_deltas' && (
-        <div className="space-y-4">
-          <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 p-4 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-primary-500" />
-                <h4 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">
-                  Statutory Pre-Screening
-                </h4>
-              </div>
-              {screeningResult && statusBadge(screeningResult.overallStatus)}
-            </div>
+        <DepartureDeltaSimulator parcel={feature} />
+      )}
 
-            {/* Input Parameters */}
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div>
-                <label htmlFor="parcel-land-use" className="block text-[10px] font-semibold text-surface-500 mb-1">Proposed Land Use</label>
-                <select
-                  id="parcel-land-use"
-                  value={landUse}
-                  onChange={(e) => setLandUse(e.target.value)}
-                  className="w-full px-2.5 py-1.5 min-h-[44px] rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  <option value="Residential Multi-Unit">Residential Multi-Unit</option>
-                  <option value="Second Dwelling / ADU">Second Dwelling / ADU</option>
-                  <option value="Mixed Commercial / Retail">Mixed Commercial / Retail</option>
-                  <option value="Home Occupation / Office">Home Occupation / Office</option>
-                </select>
-              </div>
+      {/* Sub-View 3: Opportunity Matrix (PBI-028 / FEAT-PERM-003) */}
+      {activeSubView === 'opportunity_matrix' && (
+        <OpportunityScoreCard parcel={feature} />
+      )}
 
-              <div>
-                <label htmlFor="parcel-floor-area" className="block text-[10px] font-semibold text-surface-500 mb-1">Floor Area (m²)</label>
-                <input
-                  id="parcel-floor-area"
-                  type="number"
-                  value={floorArea}
-                  onChange={(e) => setFloorArea(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 min-h-[44px] rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="parcel-height" className="block text-[10px] font-semibold text-surface-500 mb-1">Building Height (m)</label>
-                <input
-                  id="parcel-height"
-                  type="number"
-                  step="0.5"
-                  value={height}
-                  onChange={(e) => setHeight(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 min-h-[44px] rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="parcel-parking" className="block text-[10px] font-semibold text-surface-500 mb-1">Parking Bays (count)</label>
-                <input
-                  id="parcel-parking"
-                  type="number"
-                  value={parkingBays}
-                  onChange={(e) => setParkingBays(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 min-h-[44px] rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                />
-              </div>
-            </div>
-
-            <Button
-              size="sm"
-              onClick={handleRunScreening}
-              disabled={isScreening}
-              className="w-full text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            >
-              <FileCheck className="w-3.5 h-3.5" aria-hidden />
-              <span>{isScreening ? 'Evaluating Rules...' : 'Re-run Advisory By-Law Check'}</span>
-            </Button>
-
-            {/* Rule Evaluations List */}
-            {screeningResult && (
-              <div className="mt-3 pt-3 border-t border-surface-200 dark:border-surface-800 space-y-2">
-                {screeningResult.ruleEvaluations.map((rule) => (
-                  <div 
-                    key={rule.ruleId}
-                    className="p-2.5 rounded-lg bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 text-xs"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-surface-800 dark:text-surface-200">
-                        {rule.ruleName}
-                      </span>
-                      {statusBadge(rule.status)}
-                    </div>
-                    <p className="text-[11px] text-surface-600 dark:text-surface-400 mt-1">
-                      {rule.message}
-                    </p>
-                    <div className="mt-1.5 flex items-center justify-between text-[10px] text-surface-400 font-mono">
-                      <span>Threshold: {rule.thresholdValue}</span>
-                      <span>Proposed: {rule.proposedValue}</span>
-                    </div>
-                    {rule.recommendedFollowUp && (
-                      <p className="mt-1 text-[10px] font-medium text-primary-600 dark:text-primary-400">
-                        Action: {rule.recommendedFollowUp}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Statutory Disclaimer Notice */}
-          <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-[10px] text-surface-400 leading-relaxed italic">
-            {screeningResult?.advisoryDisclaimer || 'Advisory Planning Aid: Does not constitute formal municipal approval or statutory authorization under the City of Cape Town Municipal Planning By-Law.'}
-          </div>
-        </div>
+      {/* Sub-View 4: 3D Massing Building Envelope (PBI-029 / FEAT-PLAN-001) */}
+      {activeSubView === 'massing_3d' && (
+        <Planning3DMassingView
+          feature={feature}
+          onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
+          onNavigateToDossier={() => setIsExportModalOpen(true)}
+        />
       )}
 
       {/* Sub-View 3: Feasibility Dossier */}
@@ -471,7 +345,17 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
                 [missing] Insufficient verified data to score this parcel. Scores are modeled estimates, not municipal determinations.
               </p>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-4">
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => setIsExportModalOpen(true)}
+                className="text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] bg-primary-600 hover:bg-primary-500 text-white shadow-sm"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Export Dossier</span>
+              </Button>
+
               <Button
                 size="sm"
                 variant="outline"
@@ -493,7 +377,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
                 className="text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] bg-primary-500/10 hover:bg-primary-500/20 text-primary-600 dark:text-primary-400 border-primary-500/30"
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-primary-500" />
-                <span>Suitability & Dossier</span>
+                <span>Suitability Studio</span>
               </Button>
 
               <Button
@@ -569,6 +453,14 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
           </div>
         </div>
       )}
+
+      {/* Feasibility Dossier Export Modal (PBI-029 / FEAT-PERM-004) */}
+      <FeasibilityDossierExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        feature={feature}
+        opportunityScore={potentialProfile?.developmentPotentialScore}
+      />
     </div>
   );
 };

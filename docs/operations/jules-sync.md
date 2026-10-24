@@ -120,6 +120,36 @@ systemctl --user enable --now jules-sync.timer
 systemctl --user list-timers | grep jules-sync
 ```
 
+### Option C: Antigravity Scheduled Automation sidecar (GUI/AI dashboard)
+
+A scheduled background automation sidecar (`daily-jules-sync-merge`) configured at
+`~/.gemini/config/sidecars/daily-jules-sync-merge/sidecar.json`. Runs daily at `07:00 AM (Africa/Johannesburg)`:
+1. Executes `./scripts/merge-and-pull-jules-prs.sh`
+2. Rebase-updates branches behind `master` and squash-merges clean Jules PRs via GitHub API
+3. Safely fast-forwards local `master` pointer without interrupting active feature branches
+4. Opens a morning summary briefing conversation with merged/skipped/blocked status
+
+Enable or manage via Antigravity Automations Dashboard (`sidecar://dashboard`).
+
+## Automated Merge Runner (`scripts/merge-and-pull-jules-prs.sh`)
+
+When ready to auto-merge eligible Jules PRs into `origin/master`:
+
+```bash
+# List matching PRs and their merge states (read-only)
+./scripts/merge-and-pull-jules-prs.sh --list-only
+
+# Dry-run evaluation (shows what would be rebased or merged)
+./scripts/merge-and-pull-jules-prs.sh --dry-run
+
+# Full automated merge & safe local master sync
+./scripts/merge-and-pull-jules-prs.sh
+```
+
+- Logs to: `.logs/jules-merge.log`
+- Local sync uses `git fetch origin master:master` when on feature branches, leaving uncommitted work untouched.
+
+
 ## Logs and results
 
 - Run log: `.logs/jules-sync.log` (timestamped lines, per-PR result,

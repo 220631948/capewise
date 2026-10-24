@@ -1,0 +1,148 @@
+/**
+ * ============================================================
+ * FILE: e2e-verification/helpers/auth.ts
+ * PURPOSE:
+ *   Shared authenticated-session helper for the Playwright
+ *   verification suites. Drives the real sign-in UI against the
+ *   Firebase Auth emulator so seeded accounts resolve their
+ *   Firestore profile + custom-claim role, replacing the removed
+ *   `capewise_dev_user` localStorage injectors.
+ * RESPONSIBILITIES:
+ *   - Expose the seeded emulator accounts + role union.
+ *   - Seed non-auth localStorage keys via addInitScript.
+ *   - Navigate to /sign-in (signing out first if needed) and
+ *     authenticate a role through the live form.
+ *   - Provide injectSuperAdmin/injectTenantAdmin/injectStandardUser
+ *     wrappers preserving the legacy (page) signature.
+ * ARCHITECTURE ROLE:
+ *   Test-only utility imported by e2e-verification/*.spec.ts.
+ * KEY ELEMENTS:
+ *   - SEEDED_ACCOUNTS, SeededRole, BASE, seedKeys,
+ *     ensureOnSignIn, signInViaUi, inject*
+ * DEPENDENCIES:
+ *   - @playwright/test (Page)
+ *   - Firebase Auth emulator on :9099, seeded via scripts/emulator-seed.mjs
+ * DATA FLOW:
+ *   Input: role name (+ optional extra localStorage keys)
+ *   Output: authenticated Playwright page on /app/*
+ * CHANGE NOTES:
+ *   - 2026-10-17: Created to replace dead capewise_dev_user injection
+ *     (AuthContext purges that key on mount). UI sign-in is the only
+ *     path that yields a valid Firebase session + role claims.
+ *   - signInViaUi is idempotent: ensureOnSignIn signs out an existing
+ *     session before re-authenticating a different role.
+ * AI AGENT NOTES:
+ *   - BASE reads BASE_URL (spec convention), NOT PLAYWRIGHT_BASE_URL.
+ *   - Only super_admin/tenant_admin/standard_user are seeded; any
+ *     other synthetic email now fails sign-in by design.
+ * ============================================================
+ */
+import { type Page } from '@playwright/test';
+
+export const SEEDED_ACCOUNTS = {
+  super_admin: {
+    email: 'fdavids0214@gmail.com',
+    password: 'CapeWise_Admin_2026!',
+    uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1',
+  },
+  tenant_admin: {
+    email: 'admin@companya.com',
+    password: 'TenantAdmin_2026!',
+    uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2',
+  },
+  standard_user: {
+    email: 'user@companya.com',
+    password: 'StandardUser_2026!',
+    uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2',
+  },
+} as const;
+
+export type SeededRole = keyof typeof SEEDED_ACCOUNTS;
+
+export const BASE =
+  process.env.BASE_URL ||
+  process.env.PLAYWRIGHT_BASE_URL ||
+  process.env.APP_MAP_BASE_URL ||
+  'http://localhost:3000';
+
+function roleStorage(role: SeededRole): Record<string, string> {
+  const base: Record<string, string> = {
+    capewise_force_bypass_errors: 'true',
+    capewise_onboarding_completed: 'true',
+    capewise_tour_completed: 'true',
+    'vite-ui-theme': 'light',
+  };
+  if (role === 'super_admin') return { ...base, capewise_browse_mode: 'general' };
+  if (role === 'tenant_admin') return { ...base, capewise_browse_mode: 'admin' };
+  return base;
+}
+
+/** Register localStorage keys that apply on every subsequent navigation. */
+export async function seedKeys(
+  page: Page,
+  values: Record<string, string>,
+): Promise<void> {
+  await page.addInitScript((entries: Record<string, string>) => {
+    for (const [key, value] of Object.entries(entries)) {
+      localStorage.setItem(key, value);
+    }
+  }, values);
+}
+
+/**
+ * Land on /sign-in with the email field visible. If an existing session
+ * redirects away from the form, sign out and retry.
+ */
+export async function ensureOnSignIn(page: Page): Promise<void> {
+  await page.goto(`${BASE}/sign-in`, { waitUntil: 'domcontentloaded' });
+  const email = page.locator('#email');
+  const ready = await email
+    .waitFor({ state: 'visible', timeout: 8000 })
+    .then(() => true)
+    .catch(() => false);
+  if (ready) return;
+
+  const signOut = page.getByRole('button', { name: /Sign Out Session/i });
+  if (await signOut.isVisible().catch(() => false)) {
+    await signOut.click();
+    await page.waitForURL(/\/sign-in/, { timeout: 10000 }).catch(() => {});
+  }
+  await page.goto(`${BASE}/sign-in`, { waitUntil: 'domcontentloaded' });
+  await email.waitFor({ state: 'visible', timeout: 10000 });
+}
+
+/**
+ * Authenticate a seeded role through the real sign-in form. Idempotent:
+ * an existing session is signed out first, so a spec may inject a
+ * different role mid-test.
+ */
+export async function signInViaUi(
+  page: Page,
+  role: SeededRole,
+  extraKeys: Record<string, string> = {},
+): Promise<void> {
+  const account = SEEDED_ACCOUNTS[role];
+  await seedKeys(page, {
+    ...roleStorage(role),
+    ...extraKeys,
+    capewise_onboarding_completed: 'true',
+    [`capewise_onboarded_${account.uid}`]: 'true',
+    capewise_tour_completed: 'true',
+  });
+
+  await ensureOnSignIn(page);
+  await page.fill('#email', account.email);
+  await page.fill('#password', account.password);
+  await page.getByRole('button', { name: /Initialize Session|Decrypting/i }).first().click();
+  await page.waitForURL(/\/app/, { timeout: 30000 });
+  await page.waitForTimeout(500);
+}
+
+export const injectSuperAdmin = (page: Page): Promise<void> =>
+  signInViaUi(page, 'super_admin');
+
+export const injectTenantAdmin = (page: Page): Promise<void> =>
+  signInViaUi(page, 'tenant_admin');
+
+export const injectStandardUser = (page: Page): Promise<void> =>
+  signInViaUi(page, 'standard_user');

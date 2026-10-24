@@ -40,6 +40,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     never surface on the public path
  *   - /api/db/property-notes|field-observations|property-leads GET: requireAuth
  *     + RequesterScope ownership (super_admin sees all, others own rows only)
+ *   - /api/permitwise/parcels/:sg26/opportunity-eval: authenticated indicative
+ *     single-parcel scenario scoring with caller-input provenance disclosure
  *
  * DEPENDENCIES:
  *   - express, @google/genai, firebase-admin, @google-cloud/bigquery
@@ -53,6 +55,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-10-15 (PBI-028): mounted authenticated, rate-limited opportunity scenario evaluation.
  *   - Configured Express 5 root SPA fallback route array ['/', '/*splat']
  *   - Strict upstream live proxying for CCT Open Data MapServer
  *   - 2026-09-04 ODP live-swap: /api/proxy allowlist extended with
@@ -153,6 +156,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
   *     super_admin identity; every Bearer value must now verify via Firebase Admin.
   *     A missing Admin app fails CLOSED in production (503 AUTH_UNAVAILABLE) instead
   *     of trusting the caller-supplied x-user-role header.
+ *   - 2026-10-15 (PBI-036): Mounted requireAuth() on departure-eval with
+ *     opt-in structured errors and credential checks before provider readiness.
+ *     Enforces authenticated principal parity with protected planning routes.
+ *   - 2026-10-15 (PBI-028): Mounted authenticated opportunity-scenario evaluation;
+ *     parcel facts remain caller supplied and explicitly unverified.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -216,6 +224,8 @@ import { computeCanonicalPayloadDigest, deriveShortCode, createReportSealRecord 
 import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
 import { TenantBrandingStore } from "./src/services/branding/TenantBrandingStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
+import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
+import { handleOpportunityEvaluationRequest } from './src/services/permitwise/OpportunityScoringService.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import {
   createRequireAuth,
@@ -528,18 +538,25 @@ async function startServer() {
   // Phase 2 (self-service family): any-authenticated gate. Verifies the bearer
   // token and resolves identity via the same resolver; role/tenant checks stay
   // in the handler on (req as AuthedRequest).auth.identity.
-  const requireAuth = (): express.RequestHandler => {
+  const requireAuth = (options: { structuredErrors?: boolean } = {}): express.RequestHandler => {
     return (req, res, next) => {
+      if (options.structuredErrors && !extractBearerToken(req)) {
+        res.status(401).json({ error: 'missing bearer token', code: 'UNAUTHENTICATED' });
+        return;
+      }
       const db = getDb();
       if (!adminApp || !db) {
-        res.status(500).json({ error: 'Firebase Admin not initialized' });
+        res.status(500).json({
+          error: 'Firebase Admin not initialized',
+          ...(options.structuredErrors ? { code: 'AUTH_PROVIDER_UNAVAILABLE' } : {}),
+        });
         return;
       }
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminApp!.auth().verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
       };
-      createRequireAuth(deps)(req, res, next);
+      createRequireAuth(deps, options)(req, res, next);
     };
   };
 
@@ -652,6 +669,10 @@ async function startServer() {
     'http://localhost:5000',
     'http://localhost:3000',
     'http://127.0.0.1:3000',
+    'http://localhost:3001',
+    'http://127.0.0.1:3001',
+    `http://localhost:${PORT}`,
+    `http://127.0.0.1:${PORT}`,
     'http://localhost:3005',
     'http://127.0.0.1:3005',
     'http://localhost:3100',
@@ -7010,6 +7031,27 @@ Your answers MUST adhere to the following rules:
     await handleZoningFeasibilityRequest(req, res, {
       adminApp,
       parcelsStore: CADASTRE_PARCELS_STORE,
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Planning Departure Delta & Hard Blocker Rules Engine (PBI-027 / FEAT-PERM-002)
+  // Computes Section 42(b) permanent departure variances and enforces fatal blocker gates
+  // ---------------------------------------------------------------------------
+  app.post('/api/permitwise/parcels/:sg26/departure-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleDepartureEvaluationRequest(req, res, {
+      adminApp,
+      parcelsStore: CADASTRE_PARCELS_STORE,
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Development Opportunity & Bulk Headroom Scoring Engine (PBI-028 / FEAT-PERM-003)
+  // Computes statutory envelopes, PT1/PT2 parking relief, and ADR-0025 MCDA scores
+  // ---------------------------------------------------------------------------
+  app.post('/api/permitwise/parcels/:sg26/opportunity-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleOpportunityEvaluationRequest(req, res, {
+      adminApp,
     });
   });
 

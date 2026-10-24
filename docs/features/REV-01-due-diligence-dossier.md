@@ -1,14 +1,19 @@
 <!--
 FILE: docs/features/REV-01-due-diligence-dossier.md
-PURPOSE: Supplied CapeWise v0.2 documentation; requirements/proposals remain distinct from current evidence.
-LAST-VERIFIED: 2026-10-09 (repository source inspection; runtime limits recorded below)
-CHANGE NOTES: 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
+PURPOSE: Historical supplied CapeWise v0.2 documentation; explicitly superseded by canonical FEAT-REP-001 and FEAT-REP-002.
+LAST-VERIFIED: 2026-10-19 (portfolio reconciliation; explicitly marked SUPERSEDED)
+AUTHORITY: Historical brief only; holds zero active specification authority
+CHANGE NOTES:
+  - 2026-10-19: Explicitly marked SUPERSEDED by canonical FEAT-REP-001 (due diligence dossier) and FEAT-REP-002 (cryptographic report sealing). Retained for historical provenance.
+  - 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
+  - Previous note: 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
 -->
 
-# REV-01: Evidence-Sealed Property Due-Diligence Dossier
+# REV-01: Evidence-Sealed Property Due-Diligence Dossier (Historical Brief)
 
-- **Maturity:** PARTIAL (Supplied v0.2 brief); canonical Level A engineering spec is active.
-- **Priority:** P1, blocked by P0 statutory/GIS/report assurance and commerce gates.
+- **Maturity:** `SUPERSEDED` by canonical [`FEAT-REP-001`](reports-evidence/FEAT-REP-001-due-diligence-dossier.md) & [`FEAT-REP-002`](reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md).
+- **Status:** Historical reference only. Holds zero active implementation authority.
+- **Priority:** P1, governed exclusively by canonical Level A specs.
 - **Authoritative Specifications:**
   - Canonical Level A Spec: [`docs/features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md`](reports-evidence/FEAT-REP-001-due-diligence-dossier.md)
   - Cryptographic Report Sealing: [`docs/features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md`](reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md)
@@ -82,3 +87,7 @@ Build golden reports from licensed fixtures (not live-record snapshots accidenta
 ## Commercial KPI hypotheses
 
 Preview → purchased completed report; median time to credible report; rate of source gaps; payment-to-artifact failure rate; verification success; external cost per report; repeat orders; buyer correction/support requests. No target numerical thresholds are asserted until instrumentation and pilot baselines exist.
+
+## Portfolio reconciliation — 2026-10-15
+
+This is a supporting brief, not a second implementation owner. The canonical COMM/REP feature specifications govern their shared capabilities. Preserve this brief’s negative acceptance: denied/duplicate payment cannot grant duplicate entitlement; missing source/identity blocks report release; persistence/retrieval failures cannot masquerade as a delivered artifact. The R200 concierge scope is governed by [FEAT-COMM-002](commercial/FEAT-COMM-002-pay-per-export-checkout.md), with no automatic subscription, current rates or public cryptographic promise. Automated commerce remains deferred and separately authorized.

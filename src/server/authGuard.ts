@@ -38,6 +38,8 @@
  *           failures forwarded to Express error handling (500).
  *
  * CHANGE NOTES:
+ *   - 2026-10-15: PermitWise can opt into structured UNAUTHENTICATED
+ *     codes and nonempty-uid validation; default callers retain their bodies.
  *   - Role decisions read resolver output (verified claims first), never
  *     email/address identity; isSuperAdmin from verified claims always
  *     satisfies createRequireRole.
@@ -86,19 +88,31 @@ export function extractBearerToken(req: Request): string | null {
   return match ? match[1] : null;
 }
 
-export function createRequireAuth(deps: AuthGuardDeps): RequestHandler {
+export function createRequireAuth(
+  deps: AuthGuardDeps,
+  options: { structuredErrors?: boolean } = {}
+): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
       const token = extractBearerToken(req);
       if (!token) {
-        res.status(401).json({ error: 'missing bearer token' });
+        res.status(401).json({
+          error: 'missing bearer token',
+          ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
+        });
         return;
       }
       let decoded: DecodedIdToken;
       try {
         decoded = await deps.verifyToken(token);
+        if (options.structuredErrors && (typeof decoded?.uid !== 'string' || !decoded.uid.trim())) {
+          throw new Error('Invalid verified principal');
+        }
       } catch {
-        res.status(401).json({ error: 'invalid or expired token' });
+        res.status(401).json({
+          error: 'invalid or expired token',
+          ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
+        });
         return;
       }
       const identity = await deps.resolveIdentity(decoded);

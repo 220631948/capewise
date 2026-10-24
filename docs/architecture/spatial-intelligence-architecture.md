@@ -1,4 +1,4 @@
-/**
+<!--
  * ============================================================
  * FILE: docs/architecture/spatial-intelligence-architecture.md
  * PURPOSE:
@@ -30,15 +30,18 @@
  *   Output: Verified EvidenceItems, MapLibre vector overlays, attested dossiers
  *
  * CHANGE NOTES:
+ * LAST-VERIFIED: 2026-10-16 (current-state and source-boundary review)
  *   - 2026-09-07: Initial master blueprint incorporating D1-D19 decisions.
  *
  * AI AGENT NOTES:
  *   - Never hardcode statutory municipal tax rates (use coctFY2025()).
  *   - Never mock satellite NDVI or terrain elevations (Zero-Mock policy).
  * ============================================================
- */
+-->
 
 # CapeWise Spatial Intelligence Architecture
+
+> **Current-state boundary (2026-10-16):** This page combines design intent with reported components; it is not a deployment inventory. Current source does not verify CARTO/H3/published workflows, Firestore as the system of record, or durable attested-dossier storage. The audit records an unresolved Firestore/PostgreSQL authority split and an optional database-backed dossier store with an in-process fallback. See [CURRENT_STATE_AUDIT.md](../audits/CURRENT_STATE_AUDIT.md) and [IMPLEMENTATION_VERIFICATION_MATRIX.md](../audits/IMPLEMENTATION_VERIFICATION_MATRIX.md).
 
 ## 1. System Vision & Purpose
 CapeWise is an enterprise Urban Property Intelligence and Geospatial AI workbench focused on the City of Cape Town (CoCT), South Africa. It integrates statutory municipal valuation rolls, real-time spatial buffer computation, statutory zoning registries, open-data feeds (OSM, Overpass, ODC), satellite Earth Observation (STAC/COG, GEE), and composable MCP tools.

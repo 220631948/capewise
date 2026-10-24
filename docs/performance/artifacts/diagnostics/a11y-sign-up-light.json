@@ -1,7 +1,7 @@
 {
- "url": "http://localhost:4191/sign-up",
- "at": "2026-10-08T08:08:05.283Z",
- "settleMs": 8000,
+ "url": "http://localhost:4173/sign-up",
+ "at": "2026-10-17T09:26:23.066Z",
+ "settleMs": 2500,
  "tags": [
   "wcag2a",
   "wcag2aa",
@@ -13,24 +13,80 @@
  "theme": "light",
  "viewports": {
   "mobile": {
-   "landed": "http://localhost:4191/sign-up",
+   "landed": "http://localhost:4173/sign-up",
    "axeVersion": "4.13.0",
-   "violationRules": 0,
-   "violationNodes": 0,
-   "byRule": [],
+   "violationRules": 1,
+   "violationNodes": 2,
+   "byRule": [
+    {
+     "id": "color-contrast",
+     "impact": "serious",
+     "nodeCount": 2,
+     "wcag": [
+      "wcag143",
+      "wcag2aa"
+     ],
+     "nodes": [
+      {
+       "target": ".gap-3.font-semibold.justify-center",
+       "html": "<div class=\"flex items-center justify-center gap-3 font-semibold\">"
+      },
+      {
+       "target": ".text-surface-500",
+       "html": "<a class=\"inline-flex items-ce...\" href=\"/sign-in\" data-discover=\"true\">"
+      }
+     ]
+    }
+   ],
+   "renderSanity": {
+    "buttons": 18,
+    "nodes": 145,
+    "title": "Create your account — CapeWise GIS"
+   },
    "appliedTheme": "light",
-   "forbiddenHits": 0,
-   "forbiddenRules": []
+   "eligibleRuleCount": 90,
+   "forbiddenHits": 2,
+   "forbiddenRules": [
+    "color-contrast"
+   ]
   },
   "desktop": {
-   "landed": "http://localhost:4191/sign-up",
+   "landed": "http://localhost:4173/sign-up",
    "axeVersion": "4.13.0",
-   "violationRules": 0,
-   "violationNodes": 0,
-   "byRule": [],
+   "violationRules": 1,
+   "violationNodes": 2,
+   "byRule": [
+    {
+     "id": "color-contrast",
+     "impact": "serious",
+     "nodeCount": 2,
+     "wcag": [
+      "wcag143",
+      "wcag2aa"
+     ],
+     "nodes": [
+      {
+       "target": ".gap-3.font-semibold.justify-center",
+       "html": "<div class=\"flex items-center justify-center gap-3 font-semibold\">"
+      },
+      {
+       "target": ".text-surface-500",
+       "html": "<a class=\"inline-flex items-ce...\" href=\"/sign-in\" data-discover=\"true\">"
+      }
+     ]
+    }
+   ],
+   "renderSanity": {
+    "buttons": 18,
+    "nodes": 148,
+    "title": "Create your account — CapeWise GIS"
+   },
    "appliedTheme": "light",
-   "forbiddenHits": 0,
-   "forbiddenRules": []
+   "eligibleRuleCount": 90,
+   "forbiddenHits": 2,
+   "forbiddenRules": [
+    "color-contrast"
+   ]
   }
  }
 }

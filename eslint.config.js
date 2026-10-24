@@ -10,6 +10,7 @@
  * RESPONSIBILITIES:
  *   - Composes @eslint/js recommended + typescript-eslint recommended for src TS/TSX.
  *   - Configures node-targeted lint rules and environment globals for server.ts and bin.
+ *   - Configures the same node-targeted rule set for scripts/learning TypeScript.
  *   - Registers the custom-rules plugin (./eslint-rules/index.cjs) and eslint-plugin-unused-imports.
  *   - Errors on unused-imports/no-unused-imports (AGENTS.md §6 quality gate).
  *   - Restricts direct setDoc/addDoc/updateDoc imports from firebase/firestore.
@@ -24,6 +25,7 @@
  *   - default export: tseslint.config array of flat config blocks
  *   - src client block: globals.browser, reactHooks, custom-rules, unused-imports
  *   - node server/bin block: globals.node, unused-imports
+ *   - node scripts/learning block: globals.node, unused-imports
  *
  * DEPENDENCIES:
  *   - @eslint/js, globals, typescript-eslint
@@ -32,13 +34,16 @@
  *
  * DATA FLOW:
  *   Input:
- *     src files ({ts,tsx}), server.ts, bin files ({ts,js}), and firebase.rules
+ *     src files ({ts,tsx}), server.ts, bin files ({ts,js}), scripts/learning/*.ts,
+ *     and firebase.rules
  *   Output:
  *     Lint diagnostics; failures gate CI/build quality checks.
  *
  * CHANGE NOTES:
  *   - Added server.ts and bin files targets to ensure npx eslint --quiet "src/" server.ts bin/ passes cleanly.
  *   - Configured globals.node for backend and CLI scripts.
+ *   - 2026-10-21: added a node-targeted block for scripts/learning so the
+ *     Agent Learning System is actually linted rather than silently ignored.
  *
  * AI AGENT NOTES:
  *   - Keep custom-rules registration intact; do not re-enable no-unused-vars.
@@ -119,6 +124,28 @@ export default tseslint.config(
       'no-empty': 'off',
       'prefer-const': 'off',
       'no-control-regex': 'off',
+    },
+  },
+  {
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    files: ['scripts/learning/**/*.ts'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: {
+        ...globals.node,
+      },
+    },
+    plugins: {
+      'unused-imports': unusedImports,
+    },
+    rules: {
+      'no-unused-vars': 'off',
+      '@typescript-eslint/no-unused-vars': 'off',
+      'unused-imports/no-unused-imports': 'error',
+      'unused-imports/no-unused-vars': 'off',
+      'no-undefined': 'off',
+      '@typescript-eslint/no-explicit-any': 'warn',
+      'no-unsafe-optional-chaining': 'error',
     },
   }
 );

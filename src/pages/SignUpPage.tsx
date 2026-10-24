@@ -9,7 +9,6 @@
  *
  * RESPONSIBILITIES:
  *   - Render email/password and Google sign-up flows
- *   - Capture tenant selection (create or join) and pass it to onboarding
  *   - Guard rendering on low-end devices with a low-GPU warning/check
  *   - Navigate to the appropriate app route after sign-up
  *
@@ -24,13 +23,13 @@
  *   - react, react-router (useNavigate)
  *   - firebase/auth (createUserWithEmailAndPassword, GoogleAuthProvider)
  *   - @/contexts/AuthContext
- *   - @/utils/auth, @/lib/onboarding
+ *   - @/utils/auth
  *
  * DATA FLOW:
  *   Input:
  *     email/password or Google OAuth + tenant context
  *   Output:
- *     successful sign-up -> onboarding provisioning -> navigate to /app
+ *     successful sign-up -> navigate to /app/map
  *
  * CHANGE NOTES:
  *   - 2026-10-07 WCAG: three contrast-probe fixes on the dark sign-up card —
