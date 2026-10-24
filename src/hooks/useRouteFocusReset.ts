@@ -25,7 +25,7 @@
  *     affordance, and the browser scrolls on its own when focus moves to the next
  *     real control.
  *   - [aria-modal] is included because several overlays (e.g.
- *     CadastreDataTableModal, DataAttributionModal, OnboardingFlow) set both that and
+ *     CadastreDataTableModal, DataAttributionModal) set both that and
  *     role="dialog"; a dialog opened without role would still be protected.
  * AI AGENT NOTES:
  *   - Do not call this from page components. One call per shell keeps a single focus

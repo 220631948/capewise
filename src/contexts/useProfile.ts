@@ -35,13 +35,14 @@
  *     ProfileContextValue: { profile, loading, error, updateProfile, role flags, browseMode, toggleBrowseMode, setBrowseMode }
  *
  * CHANGE NOTES:
- *   - Known admin emails may be auto-promoted to super_admin.
+ *   - Known admin emails may be auto-promoted to super_admin, but ONLY while the Firebase emulator flag (`VITE_USE_FIREBASE_EMULATOR=true`) is active. In live mode the fallback profile fabricates nothing: no tenantId/tenantName, no admin role — server claims and the `user_profiles/{uid}` document are the only role authorities (AGENTS.md §6: email addresses are not role authority). QA defect S2-001 (2026-10-18).
  *   - Prevented infinite re-render loop on admin role promotion by keying on profile?.role and guarding execution with attemptedRolePromotionRef.
  *   - 2026-09-06: Added resilience timeout to onSnapshot listener to resolve fallback profile after 2.5s and prevent hanging TenantAuthGuard loading states during initial network negotiation.
  *   - 2026-09-07: Updated defaultZoom from 12 to 14 to match City of Cape Town cadastral resolution scale.
  *   - 2026-09-08: Introduced ProfileProvider and ProfileContext so all 36 application consumers share a single onSnapshot listener and single memoized profile instance, eliminating duplicate Firestore snapshot subscriptions, 2.5s fallback timer storms, and cascading re-render loops.
  *   - 2026-09-09: Stabilized onSnapshot subscription dependency to user?.uid to eliminate listener teardown churn on user reference updates.
  *   - 2026-09-11: Immediate fallback resolution in automated Lighthouse audit environments to eliminate network delays.
+ *   - 2026-10-18: onSnapshot ERROR branch no longer swallows the failure (sets `error` + warn). Tenant-less users now reach TenantAuthGuard's /register-tenant redirect instead of a fabricated `tenant_companya` membership.
  *
  * AI AGENT NOTES:
  *   - Browse mode is persisted under localStorage 'capewise_browse_mode'.
@@ -54,6 +55,14 @@ import { setDoc } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { isAdminEmail } from '@/lib/adminEmails';
 import { useAuth } from '@/contexts/AuthContext';
+
+// Mirrors the emulator-connect gate in src/lib/firebase.ts: email-derived admin is a
+// local-development convenience only. Against live capewise-fd-dev, custom claims and
+// the user_profiles document are the only role/tenant authorities (AGENTS.md §6).
+const IS_DEV_EMULATOR_MODE =
+  typeof import.meta !== 'undefined' &&
+  Boolean(import.meta.env) &&
+  import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true';
 
 export interface UserProfile {
   uid: string;
@@ -105,13 +114,12 @@ function useProfileInternal(): ProfileContextValue {
     setLoading(true);
     setError(null);
 
-    const emailIsAdmin = isAdminEmail(user.email) || user.email === 'admin@companya.com';
+    const emailIsAdmin = IS_DEV_EMULATOR_MODE && (isAdminEmail(user.email) || user.email === 'admin@companya.com');
     const fallbackProfile: UserProfile = {
       uid: user.uid,
       fullName: user.displayName || user.email?.split('@')[0] || 'User Profile',
-      role: emailIsAdmin ? (user.email === 'admin@companya.com' ? 'tenant_admin' : 'super_admin') : 'standard_user',
-      tenantId: (user as any).tenantId || 'tenant_companya',
-      tenantName: 'Company A',
+      role: emailIsAdmin ? (user.email === 'admin@companya.com' ? 'tenant_admin' : 'super_admin') : undefined,
+      tenantId: (user as any).tenantId,
       defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
       defaultZoom: 14,
       defaultBasemap: 'hybrid',
@@ -144,11 +152,14 @@ function useProfileInternal(): ProfileContextValue {
         setProfile(fallbackProfile);
       }
       setLoading(false);
-    }, (_err) => {
+    }, (err) => {
       resolved = true;
       clearTimeout(timeoutId);
       setProfile(fallbackProfile);
-      setError(null);
+      // S2-001: never silence a failed profile read — surface it for diagnostics while
+      // keeping the neutral (fabrication-free) fallback so guards stay fail-closed.
+      setError('profile_read_failed');
+      console.warn('[useProfile] user_profiles/{uid} snapshot failed; falling back to claim-scoped profile.', err?.code || err);
       setLoading(false);
     });
 
@@ -178,7 +189,7 @@ function useProfileInternal(): ProfileContextValue {
     });
   }, [user]);
 
-  const emailIsAdmin = isAdminEmail(user?.email);
+  const emailIsAdmin = IS_DEV_EMULATOR_MODE && isAdminEmail(user?.email);
   const isSuperAdmin = profile?.role === 'super_admin' || emailIsAdmin;
   const isTenantAdmin = profile?.role === 'tenant_admin';
   const isAdmin = isSuperAdmin || isTenantAdmin;
@@ -188,6 +199,7 @@ function useProfileInternal(): ProfileContextValue {
   useEffect(() => {
     if (
       user &&
+      IS_DEV_EMULATOR_MODE &&
       emailIsAdmin &&
       profile &&
       profile.role !== 'super_admin' &&

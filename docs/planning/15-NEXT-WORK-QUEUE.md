@@ -1,9 +1,22 @@
 <!--
 FILE: docs/planning/15-NEXT-WORK-QUEUE.md
 PURPOSE: The active operational execution queue categorizing immediate engineering priorities into NOW READY, NEXT, RESEARCH FIRST, BLOCKED, LATER, and DEFERRED, plus program alignment against the PROPOSED 13-week overlay in Document 10.
-LAST-VERIFIED: 2026-10-14 (PBI-026 completed and verified)
+LAST-VERIFIED: 2026-10-19 (Wave 1 reconciliation: Dual-Tier R199/R450 wedge, SAPOA rates notice, documentation modernization complete)
 AUTHORITY: High (Active Work Dispatch)
 CHANGE NOTES:
+  - 2026-10-19 (RES-027 & RES-028 Research Resolution): Resolved Task 0 research spikes for PBI-039 in dedicated research files (Planning Profession Act scope boundary and CoCT Policy 27781 / CSG data rights codified).
+  - 2026-10-19 (Wave 1 Reconciliation): Synchronized PBI-039 status with approved Dual-Tier R199/R450 architecture, recorded completion of Wave 1 documentation modernization under maximum autonomy, and kept runtime application code untouched.
+  - 2026-10-16 (Batch 1 Reconciliation): Reconciled `PBI-039` (Wave 0.5 R200 concierge wedge) and `PBI-040` (deferred automation); recorded authoring of formal TDD plans for `FEAT-COMM-003` (`PBI-017`) and `FEAT-REP-002` (`PBI-006`); mapped active documentation work across the 4 approved batches with zero application code changes.
+  - 2026-10-16 (QDR-060): Current-task answer keeps both buyer groups as research candidates; corrected legal/source-rights scope and retained the QDR-052/053 continuation gate.
+  - 2026-10-16 (R200 pre-sell probe): added `PBI-040` to BLOCKED (deferred automation, gated by `RISK-013`..`RISK-018`, `ENAB-004`/`ENAB-005` and `RES-005`) and attached the new legal gates `RES-027`/`RES-028` to `PBI-039`. Nothing was promoted; queue listing is not authorization (§21.1), and this pass touched no dispatchable `NOW READY` item.
+  - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
+  - 2026-10-15 (PLAN-R200-WEDGE): registered PBI-R200 (First R200 Customer Wedge: Single-Erf Property & Zoning Snapshot Dossier & Low-Friction ZAR Checkout) into §1.A NOW READY backed by verified implementation plan docs/plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md, parent spec FEAT-COMM-002 §6, and open MCP research RES-022. Commercial pricing figures are explicitly marked HYPOTHESIS.
+  - 2026-10-15 (SPEC-UPDATE-023, current disposition): owner-approved planning amendment and implementation handover; PBI-036 resumed alone and verified with expanded behavioural acceptance tests. Initial landing type-gate failure was corrected outside this task; final tsc passes. Inherited PBI-037 registration retained. PBI-038 now explicitly nondispatchable; PBI-028 still requires a plan, requirement/dependency review and approval.
+  - 2026-10-15 (PBI-036-037-COMPLETION): PBI-036 and PBI-037 completed and verified under PLAN-2026-10-14-PBI-036-PERMITWISE-AUTH-AND-TEST-REGISTRATION. Route auth parity (requireAuth() on departure-eval, fail-closed GET feasibility) and test suite executability (wired into package.json test:quality and CI, 4 readFileSync converted to behavior) verified with all 27 tests passing; unblocks PBI-028.
+  - 2026-10-15 (PLAN-PBI-036-037): promoted PBI-036 and PBI-037 to §1.A NOW READY backed by approved TDD plan `docs/plans/2026-10-14-pbi-036-permitwise-route-authorization-and-test-registration.md` following Socratic interview and explicit owner approval; PBI-028 promoted to §1.B NEXT #1 (blocked on completion of PBI-036/037).
+  - 2026-10-14 (PERMITWISE-DOC-AUDIT): corrected the §1.E `PBI-026`/`PBI-027` ledger cells, which still asserted "13/13" and "8/8 unit & contract tests **passed** … **verified**" after the `AUDIT-2026-10` note above claimed those counts had already been reclassified — the two cells are now recorded as **suite authored, executed by no wired command**, citing `SRC-043`/`PW-09`/`RISK-012`, and `PBI-027`'s cell names the unauthenticated route. This pass edited no code and ran no suite.
+  - 2026-10-14 (AUDIT-2026-10): registered audit-derived remediation in §1.B under the `05`-owned primary IDs `PBI-036`/`PBI-037` (scope originated by this audit's R-SEC-09/10 + B6 verdicts; re-issued into the backlog by the sibling pass via `SPEC-UPDATE-017`/`018`), ahead of `PBI-028`, whose prerequisite now names them; §1.E ledger counts reclassified as authored-not-wired evidence after SRC-043 (no wired command executed pbi026/pbi027 at `5eab8fc`). Backlog ID mapping follows `05-PRODUCT-BACKLOG.md` `CONFLICT-017` resolution; no status was upgraded.
+  - 2026-10-14 (PBI-027-COMPLETION): PBI-027 (Section 42 Departure Delta Calculator & Hard Blocker Rules Engine, FEAT-PERM-002) completed and verified; 8/8 unit and contract tests passing; promoted to §1.E RECENTLY COMPLETED, unblocking downstream PBI-028 (Opportunity Scoring Engine).
   - 2026-10-14 (PBI-026-COMPLETION): PBI-026 (Land Use Permitting Rights Matrix) completed and verified under TDD plan PLAN-2026-10-14-PBI-026-PERMIT-RIGHTS-MATRIX; 13/13 unit and contract tests passing; promoted to §1.E RECENTLY COMPLETED, unblocking downstream PBI-027 and PBI-028.
   - 2026-10-14 (PERMITWISE-TRIAGE): triaged PermitWise Wave 3–4 backlog items into §1.B NEXT (`PBI-026`..`028` awaiting execution plans in `docs/plans/`), §1.C RESEARCH FIRST (`RES-021`..`024` statutory, data, and liability spikes), and §4 LATER (`PBI-029`..`035`, `ENAB-019`..`022` sequenced behind prerequisite foundations and research spikes per Document 05, 06, and 10).
   - 2026-10-13 (QDR-025): linked conditional PBI-014 plan, moved implementation from NOW READY to BLOCKED, retained priority 39/60 and aligned complexity M; stale intake/overlay references to completed work now identified as historical.
@@ -37,24 +50,21 @@ CHANGE NOTES:
 ## 1. The Active Work Queues
 
 ### A. `NOW READY` Queue (Zero Blockers — Immediate Engineering Execution)
-*These items have complete specifications, zero unresolved dependencies, and verified implementation plans.*
+*Only genuinely unblocked, explicitly authorized implementation may appear here. No R200 engineering item is ready; the inherited promotion was withdrawn by this reconciliation.*
 
 | Queue Pos | Work Item ID | Title | Domain | Priority | Complexity | Owner Plan |
 |---|---|---|---|---|---|---|
-| — | None currently verified by this planning cycle | Reassess through the intake protocol | — | — | — | No automatic substitution of a blocked item. |
 
-**PBI-014 planning exception:** QDR-019 selected the former #1 for documentation remediation despite its missing plan. QDR-025 authorized the 16-document package. The [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) is now authored; it has open Task 0 gates and cannot satisfy this zero-blockers heading. Implementation remains in §1.D below. No new task is automatically selected.
+**PBI-014 planning exception:** QDR-019 selected the former #1 for documentation remediation despite its missing plan. QDR-025 authorized the 16-document package. The [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) is now authored; it has open Task 0 gates and cannot satisfy this zero-blockers heading. Implementation remains in §1.D below.
 
 ---
 
 ### B. `NEXT` Queue (Queued Next — Ready Upon Plan Authoring)
-*Highest-scored unblocked backlog items awaiting dedicated implementation plans in `docs/plans/`.*
+*Candidate backlog items awaiting dedicated implementation plans and the stated dependencies. A NEXT row does not grant dispatch authority.*
 
 | Queue Pos | Work Item ID | Title | Domain | Priority | Prerequisite Blocker |
 |---|---|---|---|---|---|
-| **#1** | `PBI-027` | **Automated Consent Use & Rezoning Prerequisite Engine** | Town Planning (`FEAT-PERM-001`) | `P1` (44/60) | Authoring TDD plan in `docs/plans/`; unblocked by `PBI-026` |
-| **#2** | `PBI-028` | **Section 42 Departure Delta Calculator** | Town Planning (`FEAT-PERM-002`) | `P1` (45/60) | Authoring TDD plan in `docs/plans/`; unblocked by `PBI-026`, `ADR-0025` |
-| **#3** | `PBI-015` | **Sectional Title Schemes Ingestion** | Property Data | `P2` (36/60) | Data vendor evaluation (`RES-004`) |
+| **#1** | `PBI-015` | **Sectional Title Schemes Ingestion** | Property Data | `P2` (36/60) | Data vendor evaluation (`RES-004`) |
 
 ---
 
@@ -77,9 +87,12 @@ CHANGE NOTES:
 ### D. `BLOCKED` Queue (Technical or External Prerequisites Incomplete)
 
 | Work Item ID | Title | Target Domain | Hard Blocker | Resolution Path |
-|---|---|---|---|---|
+| PBI-039 (PBI-R200 historical alias) | Dual-Tier R199/R450 founder concierge wedge — Task 0 Research Resolved (RES-027 / RES-028) | COMM-002 / REP-001, P1 | Fail-closed cadastre gap ledger, SAPOA v CoCT judicial notice, two-stage cryptographic seal, and founder out-of-band payment link bypass (Yoco/SnapScan/EFT). [RES-027](../research/RES-027-planning-profession-act-scope.md) (Planning Profession Act scope) and [RES-028](../research/RES-028-cadastral-municipal-reuse-rights.md) (CSG / CoCT Policy 27781 data rights) resolved. | Approved conditional plan ([2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md)); QDR-052/053 gate automation on 3 genuine paid orders + 12 logged interviews. Production code untouched. |
+| `PBI-040` | **Automated R200 pay-per-export snapshot (deferred automation)** | `FEATURE` | `FEAT-COMM-002`, `FEAT-REP-001`, `FEAT-REP-002`, `FEAT-COMM-001` | `P2` subordinate to PBI-039 | `L` | unscored — no demand evidence | Later, no fixed wave | `BLOCKED` | `RISK-013`..`RISK-018`, `ENAB-004/005`, `RES-005`, exact source/legal gates and QDR-052/053 continuation evidence (3 paid deliveries + 12 logged conversations). No dispatch or implementation authorization. The current checkout endpoint returns503 PSP_NOT_CONFIGURED; billing ports/stores exist, but no functioning provider integration or verified webhook fulfillment. |
+| `PBI-038` | **Automated Consent Use & Rezoning Prerequisite Engine** | Town Planning (`FEAT-PERM-001`) | PBI-026 completeness, RES-022 legal disposition; no dedicated implementation plan/approval. The narrower PBI-036/037 auth/test prerequisites are locally satisfied as recorded in §1.E. | Preserve reminted identity (DEC-016); validate statutory/data requirements and research gates. No automatic promotion from either remediation. |
 | `PBI-014` | **Deals Pipeline Stage Validation & Team Activity (`FEAT-COLL-001`)** — planning priority #1, `P2` 39/60, complexity `M`, maturity `PARTIAL` | Collaboration | [ADR-005](../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) Proposed/open decisions; retained IMP-012; commercial quota/availability and RES-013/RES-017/MS-08 disposition; separate execution authority | Complete Task 0 of the [conditional plan](../plans/2026-10-13-pbi-014-deals-stage-validation-and-team-activity.md) using [09's gate table](09-DEPENDENCY-MAP.md). No product execution until explicit unblocking and DoR evidence. |
 | `PBI-016` | **Environmental Flood & Coastal Setback Screener (`FEAT-SPAT-002`)** | Spatial GIS | `DATA-007` (CoCT Flood & Coastal Lines) | Ingest and validate `DATA-007` GeoJSON/PMTiles source layer before implementation. |
+| `PBI-028` | **Development Potential & Opportunity Scoring Engine** | Town Planning (`FEAT-PERM-003`) | Authoritative parcel, zoning/overlay, PT-area, infrastructure, slope and synergy inputs are not resolved or provenance-wired; MPBL/DMS parking is use-specific; feature and ADR scoring weights conflict; score differs between Document 05 (45) and the plan/queue (48). | Keep the authenticated scenario API explicitly unverified. Reconcile the scoring decision, portfolio score, source licensing, and missing-data policy; integrate verified inputs before any statutory verdict or full feature acceptance. ADR-0025 remains Proposed. |
 
 ---
 
@@ -105,7 +118,11 @@ The verification counts below are retained dated ledger claims, not tests rerun 
 | `PBI-017` | **White-Label Corporate Branding for PDF Dossiers** | `FEAT-COMM-003` | `683f431` | `3/3` contract tests passed (`scripts/pbi017.whitelabel_pdf.test.ts`) |
 | `PBI-018` | **Enterprise Immutable Audit Logging Stream (`ENAB-014` / `OBS-001`)** | `FEAT-ENT-001` | `CURRENT` | `6/6` service/route tests (`scripts/pbi018.audit_logging.test.ts`) & `3/3` static rule tests (`scripts/firestore_rules.static.test.ts`) |
 | `PBI-019` | **Multi-Seat Tenant Invitations & Atomic Redemption (`SEC-002`)** | `FEAT-ADM-002` | `CURRENT` | `7/7` contract/unit/UI tests passed (`scripts/pbi019.tenant_invites.test.ts`) |
-| `PBI-026` | **Land Use Permitting Rights Matrix (DMS 2015 Rules)** | `FEAT-PERM-001` | `feat/permitwise-pbi026` | `13/13` unit & contract tests passed (`scripts/pbi026.permit_rights_matrix.test.ts`), DMS 2015 rules matrix, tiered Express API route, and drawer sub-navigation verified |
+| `PBI-026` | **Land Use Permitting Rights Matrix (DMS 2015 Rules)** | `FEAT-PERM-001` | `be2da97` (feature remains PARTIAL in Document 05) | `npm run test:quality` on 2026-10-15 executes the expanded rights-matrix suite (16 top-level + five nested cases). Earlier 14-test count is historical. Registration/conversion inherited from PBI-037; statutory completeness and licensing remain open. |
+| `PBI-027` | **Section 42 Departure Delta Calculator & Hard Blocker Rules Engine** | `FEAT-PERM-002` | `5eab8fc` (feature remains PARTIAL in Document 05) | `npm run test:quality` on 2026-10-15 executes the expanded departure suite (17 top-level + 12 nested cases). Earlier 12-test count is historical. PBI-036 auth checks pass locally; tests do not establish real spatial derivation, statutory authority or deployed behavior. |
+| `PBI-036` | **PermitWise Route Authorization Parity & Fail-Closed Token Guard** | `FEAT-PERM-001` / `002` | `9056e5c` plus current worktree | Explicit owner handover; new regressions reproduced and passed. `npm run test:quality`: 51 runner tests, zero failures/skips/cancellations; shared auth/access 11 runner tests pass. Final tsc, lint, build, scoped/history security and docs-link gates pass. [Plan §8](../plans/2026-10-14-pbi-036-permitwise-route-authorization-and-test-registration.md#8-resume-ledger--2026-10-15) records exact checks and local/deployed boundary. No new commit or deployment by this session. |
+| `PBI-037` | **PermitWise Test Executability & Behaviour-Assertion Conversion** | Quality / CI | `9056e5c` (inherited completion record) | Inherited registration/conversion retained; source confirms `test:quality` and CI wiring, zero `readFileSync` checks. Current `npm run test:quality`: 51 runner tests, zero failures, including nested cases and one regression file that internally prints 40 passed checks. This session does not newly dispatch PBI-037 or certify hosted CI. |
+| `PBI-028` | **Development Potential & Opportunity Scoring Engine** | `FEAT-PERM-003` | `feat/permitwise-pbi027` + current worktree | `npm run test:quality`: 65 runner tests pass, including 14 PBI-028 tests; `tsc`, ESLint, build, worktree security and docs-link gates pass. Authenticated scenario endpoint and MCDA service are implemented. Status remains **PARTIAL/BLOCKED**: inputs are caller-supplied and unverified, unsupported zoning is rejected, parking quota fields remain null pending use-specific Table 13 evidence, and caller-reported constraints return `POTENTIAL_BLOCKER_REQUIRES_REVIEW`. No live data integration, legal/statutory certification or deployment. See the [PBI-028 plan](../plans/2026-10-15-pbi-028-opportunity-scoring-engine.md). |
 
 ---
 
@@ -139,7 +156,7 @@ When an autonomous implementation agent enters this repository:
 | #3 | `PBI-019` (`FEAT-ADM-002` / `SEC-002`) | `MS-02` / `MS-09` | `GATE-04`, `GATE-05`, `GATE-06` |
 
 > **Standing caveat on `PBI-004`/`PBI-005` (`§1.E`), re-confirmed 2026-10-12:** `PBI-004`'s title ("Stripe & PayFast Commercial
-> Checkout Engine") names providers, and its provider-agnostic port/webhook engine is implemented (`021e03c`/`e1d02a6`),
+> Checkout Engine") names providers. Billing ports/stores and an acknowledgement-only webhook exist; checkout returns 503 PSP_NOT_CONFIGURED (SRC-047). Historical implementation records (`021e03c`/`e1d02a6`) do not establish verified payment fulfillment,
 > but `RES-005` is still **`PLANNED`/OPEN** and `MS-03` requires it to close before live merchant activation —
 > while `DEC-006`/`SPEC-UPDATE-003` already mark a dual adapter `APPROVED`/`ACCEPTED`. That contradiction is
 > `CONFLICT-011` and this queue does **not** resolve it.
@@ -147,7 +164,7 @@ When an autonomous implementation agent enters this repository:
 **Two rules the overlay introduces, binding on this queue:**
 
 1. **No `MS-` milestone may pull work that is not already in one of the queues above.** A milestone is a sequencing statement, never a work item. If a milestone needs something absent from `05`/`06`, that is a backlog gap to record. `CONFLICT-008` was the live example — `RET-01`…`RET-06` existed only in the PDF mirror, so `MS-08` had nothing executable. **That gap is now closed** (2026-10-08, Task #27): the retention set is represented by `PBI-021`…`PBI-024` plus the pre-existing `PBI-014`/`PBI-017`, and all seven import-promoted rows appear in the `LATER` queue below so the rule keeps biting. **The rule itself is unchanged and still binding** — closing G-4 moved the work into `05`, it did not let `10` §4 invent it. The remaining unrepresented import families (`GROW-##`, `ENT-##`, `MOAT-01`, `REV-08`, `REV-10`) are still gaps by design, held with per-row reasons in `09` §5 and `13` §4.
-2. **`CDG-01` ("Safe to charge?") is a precondition for taking live money.** Even though `PBI-004`, `PBI-005`, `PBI-006`, and `PBI-007` are implemented in code (`§1.E`), `CDG-01` still governs whether live charging may be activated and remains blocked until `SEC-008` (`PBI-001`), `SEC-002` (`PBI-019`), `RES-005`, and `G-1` (`ENAB-018`) close (§5 of Document 10).
+2. **Automated launch and manual pilot each require explicit charging approval.** The inherited automated `CDG-01` checklist remains blocked on its specified platform, merchant and instrumentation gates (`SEC-008`/`PBI-001`, `SEC-002`/`PBI-019`, `RES-005`, `G-1`/`ENAB-018`; Document 10 §5). PBI-039 may instead prepare a separately approved manual pilot without subscription automation or ENAB-018 software completion. Before any manual payment, review a concrete eligible evidence bundle, agreed R200 total/scope/deadline, approved payment method with receipt/reconciliation, private handling/delivery and retention, founder QA, refund handling and a manual cost/time/feedback record. Relevant security/privacy/source risks must be resolved for that actual process. No approval to charge, contact buyers or operate the pilot is granted here; manual process evidence is required, not an exemption from assurance.
 
 **Owner lanes** (`PO/GTM`, `PLATFORM`, `WEB/GIS`, `DATA`, `QA/SEC`, `AGENT`) are defined in [`10-DELIVERY-WAVES.md` §3](10-DELIVERY-WAVES.md) and referenced, never redefined, here. Lanes are accountability boundaries, not headcount.
 
@@ -204,4 +221,15 @@ Wave, status, and dependency columns below are **copied from `05`**, not re-deri
 > Deferring is a decision, not a deletion: each item above keeps its ID and re-enters `NEXT` only when its wave entry criteria are met.
 
 ---
+
+## Portfolio reconciliation — 2026-10-15
+
+The actual six-round interview (QDR-026–049) and exact Markdown authorization (QDR-050) govern this amendment. [FEAT-COMM-002](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) owns the R200 **total payable** standard agent planning/source brief; [conditional plan](../plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md) is preparation-only. No current rates estimate, statutory clearance, certified valuation, mandatory MCP/AI, automatic subscription or public cryptographic promise. P0 trust/security retains precedence. [Document 15](15-NEXT-WORK-QUEUE.md) remains dispatch authority; documentation approval does not grant implementation or charging authority.
+
+### PBI-039 operating-preparation boundary
+
+The inherited PBI-R200 NOW READY row is withdrawn by the actual interview and exact documentation authorization, not executed. Numeric owner PBI-039 remains a conditional product/operating preparation item in BLOCKED. The R200 plan is not an approved TDD implementation plan. No PBI-039 code, payment, prospect contact, merchant activation or agent/skill write may be pulled from this queue.
+
+Next action after this package: separately scope the redacted sample and source bundle; resolve founder QA/private delivery/refund/capacity and payment/operating approval. Then validate a legitimate paid delivered order and repeat-use/economics before proposing automation. MCP/cryptographic public verification/subscription implementation are not pilot minimums. Existing P0 trust items and unrelated approved work retain their own priority and authority.
+
 *End of Document 15 — Next Work Queue*

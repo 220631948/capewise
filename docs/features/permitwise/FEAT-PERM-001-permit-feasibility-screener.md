@@ -1,16 +1,17 @@
 <!--
 FILE: docs/features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md
-PURPOSE: Level A Implementation-Ready Feature Specification for Land Use Permitting & Zoning Feasibility Screener under CoCT DMS 2015.
-LAST-VERIFIED: 2026-10-14
+PURPOSE: Expanded feature brief with source/legal/readiness gates for Land Use Permitting & Zoning Feasibility Screener under CoCT DMS 2015.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
 -->
 
 # FEAT-PERM-001 — Land Use Permitting & Zoning Feasibility Screener
 
 ## Document Control
-- **Status:** `PROPOSED` (Gate 1 Approved, Specification Authored)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P1` (Core Anchor for PermitWise Expansion)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL B (expanded brief; Level A promotion blocked on complete contracts and evidence)
 - **Owner:** Senior Town Planning Lead / GIS Architect
 - **Product Domain:** Permitting & Land Use Feasibility (`PERM` / Domain 13)
 - **Source Documents:** `SRC-031` (PRD), `SRC-032` (User Stories), `SRC-033` (Architecture), DMS 2015
@@ -18,15 +19,27 @@ AUTHORITY: High (Product Feature Specification)
 
 ---
 
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** Later PermitWise; PBI-026/038 and legal/source gates retained.
+- **Required boundary:** Rights matrices are incomplete. Site-specific zoning, amendments, split zoning, approvals and conditions require source evidence and qualified interpretation. Section numbers are not accepted solely because the seed brief cites them.
+- **Acceptance / adverse case:** Unsupported zone or unresolved parcel returns requires-review; unknown use/condition is never permitted-by-default; a primary-use label is not a statement that every other approval is unnecessary.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
+
 ## 1. Executive Summary
-The Land Use Permitting & Zoning Feasibility Screener enables property developers, conveyancers, and architects to evaluate the legal development feasibility of any cadastral erf in Cape Town in under 5 seconds. By automatically cross-referencing the property's SG26 cadastral footprint against the City of Cape Town Development Management Scheme (DMS 2015) and municipal base zoning layers, it extracts primary permitted land uses, identifies mandatory consent uses, and highlights statutory land use approval prerequisites (e.g. rezoning, council consent, or administrative approval). Embedded within the CapeWise interactive map, it eliminates days of manual town planning research during pre-purchase due diligence.
+
+Rights matrices are incomplete. Site-specific zoning, amendments, split zoning, approvals and conditions require source evidence and qualified interpretation. Section numbers are not accepted solely because the seed brief cites them.
+
+Later PermitWise; PBI-026/038 and legal/source gates retained. Current code is scenario support or partial plumbing, not official planning approval, legal clearance or validated approval probability. Timing/financial targets in inherited seed material are unvalidated hypotheses.
 
 ---
 
 ## 2. Customer Problem
 When evaluating candidate property acquisitions or advising clients on commercial redevelopment, property professionals face severe regulatory friction:
 1. Municipal zoning certificates take 7 to 21 business days to issue from the City of Cape Town and cost municipal fees.
-2. Understanding whether a proposed use (e.g. boutique hotel, medical consulting rooms, place of instruction, or second dwelling) is a **Primary Right** (no permission required), a **Consent Use** (requires formal Section 42(i) municipal application), or **Prohibited** (requires full rezoning under Section 42(a)) requires manual inspection of a 300-page statutory document.
+2. Understanding whether a proposed use (e.g. boutique hotel, medical consulting rooms, place of instruction, or second dwelling) is a a listed primary/additional/consent use or a use not established by the current schedule requires manual inspection of a 300-page statutory document.
 3. Investors frequently acquire residential properties with the intention of operating businesses, only to discover fatal statutory prohibitions after transfer.
 
 ---
@@ -49,7 +62,7 @@ When evaluating candidate property acquisitions or advising clients on commercia
 ## 5. Business Value & Commercial Packaging
 - **Conversion Engine:** Drives free guest users to register for tenant workspaces to unlock detailed permitted use matrices.
 - **Subscription Tier:** Core feature of the Professional (R850/mo) and Developer/Team (R2,450/mo) tiers.
-- **Competitive Differentiator:** The first automated statutory land use screener in South Africa with spatial map integration.
+- **Competitive Differentiator:** Proposed value is readable, source-linked screening; no first-in-market assertion is established.
 
 ---
 
@@ -64,7 +77,7 @@ When evaluating candidate property acquisitions or advising clients on commercia
 - **FR-PERM-001.4:** For the resolved base zone, system shall return the structured statutory rights matrix defined under DMS 2015:
   - **Primary Permitted Uses:** Uses allowed as-of-right without town planning application (e.g. in `SR1`: Dwelling house, private road, open space, home occupation).
   - **Additional Use Rights:** Uses allowed subject to specific conditions without formal application (e.g. in `SR1`: Second dwelling, bed & breakfast establishment up to 3 bedrooms).
-  - **Consent Uses:** Uses permitted only with formal municipal approval under Section 42(i) (e.g. in `SR1`: Place of instruction, place of worship, house shop, guest house).
+  - **Consent Uses:** Return the source-defined use, conditions and application reference only after current schedule/qualified review; do not infer a universal application section or SR1 example from the seed brief.
   - **Prohibited Uses:** All uses not falling into the above categories.
 
 ### 6.3 Land Use Intent Screener Search

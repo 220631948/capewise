@@ -1,9 +1,11 @@
 <!--
 FILE: docs/planning/06-TECHNICAL-ENABLER-BACKLOG.md
 PURPOSE: Inventory and mapping of foundational architectural, security, billing, and data pipeline enablers that unlock user-facing features.
-LAST-VERIFIED: 2026-10-12
+LAST-VERIFIED: 2026-10-16 (factual documentation and decision synchronization; no runtime acceptance)
 AUTHORITY: High (Technical Architecture & Enablers)
 CHANGE NOTES:
+  - 2026-10-16 (QDR-053): Synchronized actual buyer/continuation decisions and qualified historical claims; factual corrections only.
+  - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Added `ENAB-019` (Asynchronous Feasibility Assessment Job Queue), `ENAB-020` (Cadastral Lineage Graph & Assembly Store), `ENAB-021` (Spatial Risk Vector & Hard Blocker Pipeline), and `ENAB-022` (Tamper-Evident Feasibility Cryptographic Seal Engine).
   - 2026-10-12 (QUEUE-SYNC-001): synchronized `ENAB-002`, `ENAB-004`, `ENAB-005`, `ENAB-007`, `ENAB-009`, `ENAB-013`, and `ENAB-015` to `CURRENT` reflecting verified branch commits (`dea33ca`, `021e03c`/`e1d02a6`, `3d0bd5b`, `661db4a`, `7d2a0d1`, `a1e4736`); updated `ENAB-001` to `PARTIAL` (29/30 routes guarded in `dd2553c`; residual `SEC-008` on `POST /api/maps/session`); updated `ENAB-003` to `PARTIAL` (28/28 isolation tests in `dea33ca`; audit-log immutability rule lock in `PBI-018`); updated `ENAB-014` title to reflect canonical `/tenants/{tenantId}/auditLogs` + `/__platform__/superadmin/auditLogs` paths.
   - 2026-10-08 (Task #27): added `ENAB-017` (tenant-attributed usage/cost ledger) and `ENAB-018`
@@ -25,23 +27,25 @@ CHANGE NOTES:
 
 ## 1. Technical Enabler Master Registry
 
+Historical CURRENT qualifiers and commit/test references retain earlier ledger assessments; they are not new runtime acceptance. ENAB-004–007 remain PARTIAL for the source gaps described below. Provider-specific titles do not prove configured adapters, verified fulfillment or PDF-byte/factual integrity. Apply Document 00’s evidence standard before a new CURRENT classification.
+
 | Enabler ID | Title | Domain | Status | Target Wave | Unlocked Features | Owner Specification | Complexity |
 |---|---|---|---|---|---|---|---|
-| `ENAB-001` | **Express API Route Authorization & Guard Parity** | Security | `CURRENT` | `WAVE-0` | All paid APIs & User data | `02 §14`, `06 IMP-001` (`dd2553c` + `SEC-008` closed; 30/30 guarded; `scripts/route-auth-parity.test.ts` 3/3 passing) | `M` |
-| `ENAB-002` | **Privilege Escalation Closure & Secure Invite Minting** | Identity | `CURRENT` | `WAVE-0` | Multi-tenancy, RBAC | `01 §16`, `06 IMP-002` (`dea33ca`, 28/28 tests) | `S` |
-| `ENAB-003` | **Multi-Tenant Firestore Security Rules Hardening** | Security | `CURRENT` | `WAVE-0` | `FEAT-COLL-001`, `FEAT-ENT-001` | `05 §14`, `06 IMP-004` (`firestore.rules` audit immutability & invite lockdown; `scripts/firestore_rules.static.test.ts` 4/4 passing) | `M` |
-| `ENAB-004` | **Stripe & PayFast Payment Integration Engine** | Billing | `CURRENT` | `WAVE-1` | `FEAT-COMM-001`, `FEAT-COMM-002` | `02 §17`, TRD-INT-008 (`021e03c`/`e1d02a6`, 22/22 tests; PSP choice gated on `RES-005`) | `L` |
-| `ENAB-005` | **Server-Side Entitlement & Quota Enforcement Middleware** | Entitlements | `CURRENT` | `WAVE-1` | All commercial paywalls | `02 §18`, TRD-SEC-010 (`021e03c`/`e1d02a6`, 22/22 tests) | `M` |
-| `ENAB-006` | **Publication-Grade PDF Assembly Pipeline (`pdf-lib`)** | Document Gen | `CURRENT` | `WAVE-1` | `FEAT-REP-001`, `FEAT-VAL-001` | `02 §17`, TRD-INT-005 (`661db4a`) | `M` |
-| `ENAB-007` | **Cryptographic SHA-256 Report Sealing & QR Verification** | Trust & Security | `CURRENT` | `WAVE-2` | `FEAT-REP-001`, `FEAT-REP-002` | `02 §18`, TRD-SEC-007 (`3d0bd5b`, 10/10 tests) | `M` |
+| `ENAB-001` | **Express API Route Authorization & Guard Parity** | Security | `CURRENT` (historical; not reverified) | `WAVE-0` | All paid APIs & User data | `02 §14`, `06 IMP-001` (`dd2553c` + `SEC-008` closed; 30/30 guarded; `scripts/route-auth-parity.test.ts` 3/3 passing) | `M` |
+| `ENAB-002` | **Privilege Escalation Closure & Secure Invite Minting** | Identity | `CURRENT` (historical; not reverified) | `WAVE-0` | Multi-tenancy, RBAC | `01 §16`, `06 IMP-002` (`dea33ca`, 28/28 tests) | `S` |
+| `ENAB-003` | **Multi-Tenant Firestore Security Rules Hardening** | Security | `CURRENT` (historical; not reverified) | `WAVE-0` | `FEAT-COLL-001`, `FEAT-ENT-001` | `05 §14`, `06 IMP-004` (`firestore.rules` audit immutability & invite lockdown; `scripts/firestore_rules.static.test.ts` 4/4 passing) | `M` |
+| `ENAB-004` | **Provider-agnostic payment plumbing; configured PSP absent** | Billing | `PARTIAL` | `WAVE-1` | `FEAT-COMM-001`, `FEAT-COMM-002` | `02 §17`, TRD-INT-008 (`021e03c`/`e1d02a6`, 22/22 tests; PSP choice gated on `RES-005`) | `L` |
+| `ENAB-005` | **Entitlement and quota middleware; mounted assurance partial** | Entitlements | `PARTIAL` | `WAVE-1` | All commercial paywalls | `02 §18`, TRD-SEC-010 (`021e03c`/`e1d02a6`, 22/22 tests) | `M` |
+| `ENAB-006` | **PDF assembly plumbing; evidence and durability gaps** | Document Gen | `PARTIAL` | `WAVE-1` | `FEAT-REP-001`, `FEAT-VAL-001` | `02 §17`, TRD-INT-005 (`661db4a`) | `M` |
+| `ENAB-007` | **Canonical JSON hash/store/lookup; artifact verification incomplete** | Trust & Security | `PARTIAL` | `WAVE-2` | `FEAT-REP-001`, `FEAT-REP-002` | `02 §18`, TRD-SEC-007 (`3d0bd5b`, 10/10 tests) | `M` |
 | `ENAB-008` | **Automated Vitest / Playwright CI Testing Pipeline** | Quality & CI | `PARTIAL` | `WAVE-1` | Entire engineering delivery | `02 §24`, TRD-TEST-001 (`node:test` + `tsx` quality suite active) | `L` |
-| `ENAB-009` | **Dynamic PDF Watermark Injection for Free/Preview Tiers** | Document Gen | `CURRENT` | `WAVE-1` | `FEAT-COMM-001`, `FEAT-REP-001` | `04 §15`, UX-045 (`661db4a`) | `S` |
+| `ENAB-009` | **Dynamic PDF Watermark Injection for Free/Preview Tiers** | Document Gen | `CURRENT` (historical; not reverified) | `WAVE-1` | `FEAT-COMM-001`, `FEAT-REP-001` | `04 §15`, UX-045 (`661db4a`) | `S` |
 | `ENAB-010` | **Asynchronous Background Job & Webhook Worker** | Infrastructure | `PLANNED` | `WAVE-2` | Deeds ingest, heavy exports | `02 §20`, TRD-REL-002 | `M` |
 | `ENAB-011` | **Transactional Email Service (SendGrid / Postmark)** | Communications | `PLANNED` | `WAVE-1` | Receipts, objection notices | `02 §17`, TRD-INT-009 | `S` |
 | `ENAB-012` | **Scheduled Cadastre-to-Algolia Sync Pipeline** | Data Pipeline | `PARTIAL` | `WAVE-2` | `CAP-002`, `FEAT-PROP-001` | `02 §19`, TRD-PERF-002 | `M` |
-| `ENAB-013` | **Outbound MCP API Key Authentication & Rate Limiter** | Developer API | `CURRENT` | `WAVE-3` | `FEAT-DEV-001` | `02 §14`, TRD-SEC-005 (`7d2a0d1`, 88/88 tests) | `M` |
-| `ENAB-014` | **Immutable Audit Logging Stream (`/tenants/{tenantId}/auditLogs`)** | Governance | `CURRENT` | `WAVE-4` | `FEAT-ENT-001`, Impersonation | `02 §22`, TRD-OBS-004 (`PBI-018` / `OBS-001`; `AuditLogService` & `GET /api/admin/audit-logs`) | `M` |
-| `ENAB-015` | **WebGL & Three.js 3D Bundle Budget & LOD Optimization** | Performance | `CURRENT` | `WAVE-2` | `FEAT-PLAN-001` | `02 §19`, TRD-PERF-005 (`a1e4736`, 2/2 tests) | `M` |
+| `ENAB-013` | **Outbound MCP API Key Authentication & Rate Limiter** | Developer API | `CURRENT` (historical; not reverified) | `WAVE-3` | `FEAT-DEV-001` | `02 §14`, TRD-SEC-005 (`7d2a0d1`, 88/88 tests) | `M` |
+| `ENAB-014` | **Immutable Audit Logging Stream (`/tenants/{tenantId}/auditLogs`)** | Governance | `CURRENT` (historical; not reverified) | `WAVE-4` | `FEAT-ENT-001`, Impersonation | `02 §22`, TRD-OBS-004 (`PBI-018` / `OBS-001`; `AuditLogService` & `GET /api/admin/audit-logs`) | `M` |
+| `ENAB-015` | **WebGL & Three.js 3D Bundle Budget & LOD Optimization** | Performance | `CURRENT` (historical; not reverified) | `WAVE-2` | `FEAT-PLAN-001` | `02 §19`, TRD-PERF-005 (`a1e4736`, 2/2 tests) | `M` |
 | `ENAB-016` | **In-Memory Cache (Redis) for Spatial API Responses** | Performance | `PROPOSED` | `WAVE-3` | Vector tile & rates endpoints | `02 §19`, TRD-PERF-003 | `M` |
 | `ENAB-017` | **Tenant-Attributed Usage, Cost & Metering Ledger** | FinOps & Cost Control | `PROPOSED` | `WAVE-1` | `FEAT-COMM-001`, `FEAT-COMM-002`, `FEAT-DEV-001`, `PBI-023` | `SRC-025` `COM-08` (`07:204`), `SRC-026` `F4` (`08:523`) | `M` |
 | `ENAB-018` | **Commercial Funnel & Order-Ledger Instrumentation (consent-separated)** | Analytics & Operations | `PROPOSED` | `WAVE-1` | `MS-04`, `MS-06`, `CDG-02`, `CDG-03`, `RES-017` | `SRC-025` `COM-05` (`07:201`), `SRC-026` `CF-20` (`08:436-443`) | `M` |
@@ -49,6 +53,8 @@ CHANGE NOTES:
 | `ENAB-020` | **Cadastral Lineage Graph & Assembly Store** | Spatial Data | `PLANNED` | `WAVE-3` | `FEAT-PERM-003` | `docs/decisions/ADR-0019-property-identity-and-cadastral-lineage.md` | `L` |
 | `ENAB-021` | **Spatial Risk Vector & Hard Blocker Pipeline** | Spatial Compute | `PLANNED` | `WAVE-3` | `FEAT-PERM-002` | `docs/decisions/ADR-0024-gis-data-provenance-and-spatial-compute.md`, `ADR-0025` | `M` |
 | `ENAB-022` | **Tamper-Evident Feasibility Cryptographic Seal Engine** | Trust & Security | `PLANNED` | `WAVE-4` | `FEAT-PERM-004` | `docs/decisions/ADR-0018-assessment-execution-orchestration.md`, `ADR-0021` | `S` |
+| `ENAB-023` | **PermitWise Route Authorization Parity & Fail-Closed Guards** | Security | `PLANNED` | `WAVE-3` | `FEAT-PERM-001`, `FEAT-PERM-002` (`PBI-036`) | `docs/audits/PERMITWISE_EVIDENCE_DOSSIER.md` (`PW-01`, `PW-02`), `ADR-0017`, extends `ENAB-001` | `S` |
+| `ENAB-024` | **PermitWise Test Executability in the Quality Gate and CI** | Quality & CI | `PLANNED` | `WAVE-3` | `FEAT-PERM-001`, `FEAT-PERM-002` (`PBI-037`) | `docs/audits/PERMITWISE_EVIDENCE_DOSSIER.md` (`PW-09`), `package.json:15`, extends `ENAB-008` | `S` |
 
 > **Notes added 2026-10-08 (Task #27, commercial-import reconciliation):**
 > 1. **`ENAB-004`'s title presumes a decision this repository has not made.** It names "Stripe & PayFast";
@@ -178,5 +184,22 @@ the `RES-005` edge is the point `CONFLICT-011` makes — the billing engine is g
 
 ---
 
-*End of Document 06 — Technical Enabler Backlog*
 
+## Portfolio reconciliation — 2026-10-15
+
+The six-round interview (QDR-026–049) and exact Markdown authorization (QDR-050) govern this package, qualified by the current-task buyer answer QDR-060. Estate agents and registered planners/small consultancies remain research candidates; choose a first buyer only after discovery. QDR-060 supersedes QDR-059's separate-session selection for this documentation package; QDR-059 is retained as decision history. FEAT-COMM-002 owns the R200 total-payable source-brief hypothesis; its conditional plan remains preparation-only. Factual corrections and decision synchronization may proceed; new wedge features, expanded specifications and automation remain held until three genuine paid-and-delivered orders plus twelve logged conversations are evidenced. No current rates estimate, statutory clearance, certified valuation, mandatory MCP/AI, automatic subscription or public cryptographic promise. P0 trust/security retains precedence. Document 15 remains dispatch authority; no implementation, customer contact, operation or charging authority follows from documentation approval.
+
+### Existing enabler reuse and acceptance gaps
+
+| Existing owner | Reuse / current evidence | Required future acceptance, not a new enabler ID |
+|---|---|---|
+| ENAB-004/005 | Provider ports, stores, entitlement guard exist; actual billing routes remain stubbed | Mounted verified settlement, signature/replay/amount/refund/idempotent fulfillment and fail-closed access before automated commerce |
+| ENAB-006 | Existing PDF/report rendering | Real minimum-evidence/reviewer hold and accessible text parity; do not introduce a second report engine |
+| ENAB-007/022 | Hash/lookup source exists; PermitWise is a variant | Define shared JSON/PDF/issuer verification boundaries and privacy; do not equate record lookup with artifact correctness |
+| ENAB-017/018 | Existing cost/usage and order/funnel owners | Pilot may measure cash/time privately without a new metered telemetry platform; analytics consent remains denied by default |
+| ENAB-020/021 | Later cadastral/risk pipelines | Topology/provenance/source-date/coverage/reuse evidence; no union-as-legal-consolidation or overlay-as-prohibition |
+| ENAB-023/024 | Historical scoped 036/037 auth/test remediation | Retain dated evidence; no broader statutory source or data assurance inferred |
+
+No Python/Go sidecar, queue, database migration, MCP client or new agent/skill is required or authorized here. Repair/reuse criteria for the existing three skills/two drafts live only in the R200 plan appendix. Future implementation requires concrete bottleneck evidence, contracts and approved file scope.
+
+*End of Document 06 — Technical Enabler Backlog*

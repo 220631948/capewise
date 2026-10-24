@@ -1,22 +1,32 @@
 <!--
 FILE: docs/features/enterprise/FEAT-ENT-001-immutable-audit-logging.md
 PURPOSE: Level B Feature Brief for Immutable Audit Logging & Enterprise Tenancy Governance.
-LAST-VERIFIED: 2026-10-12
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Brief)
 CHANGE NOTES:
+  - 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
   - 2026-10-12: Aligned §3 storage model with `firestore.rules:260-264` (`/tenants/{tenantId}/auditLogs/{logId}`) and `firestore.rules:193-195` (`/__platform__/superadmin/auditLogs/{logId}`), locked `allow update, delete: if false;` across all audit collections, specified `GET /api/admin/audit-logs` (`tenant_admin` confined to own `tenantId`; `super_admin` global), and replaced raw IP logging with SHA-256 `ipHash` for POPIA compliance (`PBI-018` / `OBS-001`).
 -->
 
 # FEAT-ENT-001 — Immutable Audit Logging & Tenancy Governance
 
 ## Document Control
-- **Status:** `CURRENT` (Implemented in `AuditLogService.ts`, `server.ts:GET /api/admin/audit-logs`, `firestore.rules`, and `RBACDiagnosticView.tsx` with zero mock fallbacks; `6/6` contract & route tests passing, `3/3` rules tests passing — `PBI-018`, `ENAB-014`, `OBS-001`)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P2` (Score `41/60` in `05-PRODUCT-BACKLOG.md`; closes `P1` observability gap `OBS-001`) | **Spec Level:** LEVEL B (Feature Brief)
 - **Owner:** Principal Security Architect / Enterprise Compliance Officer
 - **Product Domain:** Enterprise & Governance (`ENT`)
 - **Source Documents:** `SRC-007`, `SRC-012`, `SRC-014`, `SRC-026`, `ADR-001`
 
 ---
+
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** Retain security baseline; defer enterprise SIEM packaging.
+- **Required boundary:** Client rules preventing mutation do not prove storage immutable against privileged server credentials. Define retention/access/redaction separately and keep buyer emails, tokens and report contents out of unnecessary logs.
+- **Acceptance / adverse case:** Tenant A cannot query Tenant B events; failed required audit writes cannot be reported as audited success; a hashed IP is treated as potentially linkable data, not anonymous by assertion.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
 
 ## 1. Value Proposition & Customer Problem
 Institutional financial corporations, banks, and major property funds cannot adopt SaaS platforms without immutable audit trails. When multiple team members or external consultants access sensitive parcel underwriting records, modify roles, redeem invitations, or export sealed dossiers, enterprise compliance requires an append-only, tenant-isolated record of every security-sensitive action.

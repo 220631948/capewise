@@ -1,16 +1,17 @@
 <!--
 FILE: docs/features/permitwise/FEAT-PERM-002-departure-risk-engine.md
-PURPOSE: Level A Implementation-Ready Feature Specification for Planning Departure Risk Scoring Engine & Statutory Blocker Gates.
-LAST-VERIFIED: 2026-10-14
+PURPOSE: Expanded feature brief with source/legal/readiness gates for Planning Departure Risk Scoring Engine & Statutory Blocker Gates.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
 -->
 
 # FEAT-PERM-002 — Planning Departure Risk Scoring Engine & Statutory Blocker Gates
 
 ## Document Control
-- **Status:** `PROPOSED` (Gate 1 Approved, Specification Authored)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P1` (Core Risk Management Anchor)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL B (expanded brief; Level A promotion blocked on complete contracts and evidence)
 - **Owner:** Risk Modeling Specialist / Lead Town Planning Engineer
 - **Product Domain:** Permitting & Land Use Feasibility (`PERM` / Domain 13)
 - **Source Documents:** `SRC-031`, `SRC-034` (Risk Engine), DMS 2015 Section 42
@@ -18,17 +19,26 @@ AUTHORITY: High (Product Feature Specification)
 
 ---
 
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** Later PermitWise; RES-021/022 and scoring decision unresolved.
+- **Required boundary:** Separate mathematical departure deltas from predicted approval risk and blocker disposition. Opportunity scores increase with opportunity; risk scores increase with risk. No empirical probability is asserted without validation.
+- **Acceptance / adverse case:** A potential blocker cannot map to LOW risk through a score cap; zero/unknown baseline produces undefined delta with explanation; an overlay intersection prompts review rather than automatic statutory prohibition.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
+
 ## 1. Executive Summary
-The Planning Departure Risk Scoring Engine evaluates the likelihood, complexity, and statutory risk of obtaining municipal planning departures under Section 42(b) of the City of Cape Town Municipal Planning By-Law (MPBL). When a developer proposes building heights, floor factors (FAR), coverage percentages, or boundary setbacks exceeding statutory DMS 2015 limits, the engine computes an empirical Departure Risk Score (0–100) and assesses the risk tier (`LOW`, `MODERATE`, `HIGH`, `SEVERE_BLOCKER`). Crucially, the engine enforces a strict pre-flight **Hard Regulatory Blocker Gate** (ADR-0025) that automatically detects fatal statutory impediments (e.g. heritage demolition prohibitions, coastal setbacks, high-hazard floodlines) and prevents misleadingly favorable aggregate scores from masking fatal project flaws.
+
+Separate mathematical departure deltas from predicted approval risk and blocker disposition. Opportunity scores increase with opportunity; risk scores increase with risk. No empirical probability is asserted without validation.
+
+Later PermitWise; RES-021/022 and scoring decision unresolved. Current code is scenario support or partial plumbing, not official planning approval, legal clearance or validated approval probability. Timing/financial targets in inherited seed material are unvalidated hypotheses.
 
 ---
 
 ## 2. Customer Problem
-Over 80% of urban real estate development in Cape Town requires municipal planning departures (e.g. building to 15m instead of 10m, relaxing common boundary setbacks from 3m to 0m, or reducing minimum on-site parking bays). 
-However, determining whether a departure application will be approved or vehemently contested is a high-stakes gamble:
-1. Municipal planning applications cost R50,000 to R250,000 in professional fees and take 6 to 18 months to progress through the Municipal Planning Tribunal (MPT).
-2. If an erf has an unflagged statutory fatal flaw (such as an unrelaxable road widening servitude or heritage demolition ban), developers waste hundreds of thousands of rands on architectural drawings for a development that is statutorily dead-on-arrival.
-3. Current pre-purchase screening lacks an automated tool that flags both mathematical departure deltas and hard statutory prohibitions simultaneously.
+
+Developers and planners need reproducible proposed-versus-baseline deltas with clear missing inputs and potential constraints. Approval probabilities, fee ranges, application timelines and the proportion of developments requiring departures are unverified market/legal hypotheses, not established facts. Overlay membership alone does not determine a prohibition or outcome.
 
 ---
 
@@ -48,86 +58,32 @@ However, determining whether a departure application will be approved or vehemen
 
 ## 5. Detailed Functional Requirements
 
-### 5.1 Hard Regulatory Blocker Pre-Flight Gate (ADR-0025)
-- **FR-PERM-002.1:** Prior to calculating any departure score, the engine shall execute a deterministic binary evaluation of statutory fatal blockers:
-  - `HERITAGE_GRADE_1_OR_2`: Intersects Heritage Western Cape Provincial Heritage Site or Grade 1/2 register prohibiting demolition.
-  - `COASTAL_HAZARD_BUFFER`: Lies seaward of the CoCT High Risk Coastal Setback Line.
-  - `STORMWATER_100YR_FLOODLINE`: Building footprint intersects official 1:100 year storm hazard corridor.
-  - `STATUTORY_ROAD_RESERVATION`: Boundary intersects gazetted transport road widening reserve.
-- **FR-PERM-002.2:** If any blocker is detected, the engine shall:
-  - Set `status: "FATAL_BLOCKER_DETECTED"`.
-  - Cap overall departure feasibility score to a maximum of `25/100`.
-  - Display a prominent red advisory alert naming the specific statute and prohibiting statutory assumption.
+### 5.1 Potential constraint disposition
 
-### 5.2 Mathematical Departure Variance Engine
-- **FR-PERM-002.3:** For compliant properties, user enters proposed development parameters:
-  - `proposedHeightMeters` (e.g. 15.0m vs base legal limit 10.0m)
-  - `proposedFloorFactor` (e.g. 1.8 vs base legal limit 1.0)
-  - `proposedCoveragePercent` (e.g. 75% vs base legal limit 50%)
-  - `proposedStreetSetbackMeters` (e.g. 0.0m vs base legal limit 3.5m)
-  - `proposedCommonSetbackMeters` (e.g. 1.0m vs base legal limit 3.0m)
-- **FR-PERM-002.4:** The engine shall calculate the exact percentage variance for each dimension:
-  $$\Delta\% = \frac{\text{Proposed} - \text{Permissible}}{\text{Permissible}} \times 100$$
-- **FR-PERM-002.5:** Calculates composite Departure Risk Score (0–100) using weighted multi-criteria decision analysis:
-  - Height Departure Delta (30% weight)
-  - Bulk / Floor Factor Delta (30% weight)
-  - Boundary Setback Relaxations (25% weight)
-  - Parking Departure Delta (PT1/PT2 context relief) (15% weight)
+FR-PERM-002.1/002.2 are narrowed: record a potential constraint, its source/date/geometry/accuracy, applicable legal text and review disposition separately from any numeric score. Caller-supplied flags stay unverified. Heritage grade, coastal/flood/road intersection alone does not establish non-relaxable prohibition. Missing evidence is REQUIRES REVIEW. Withdraw the contradictory rule that caps a risk score at 25 then labels 0–25 LOW risk; ADR-0025 remains Proposed and must resolve scoring semantics before release.
 
-### 5.3 Risk Tiers & Public Participation Advisory
-- **FR-PERM-002.6:** Engine assigns risk category:
-  - `0 - 25: LOW RISK` (Minor deviation, high precedent for administrative approval).
-  - `26 - 55: MODERATE RISK` (Standard Section 42(b) departure, requires neighbor notification).
-  - `56 - 80: HIGH RISK` (Substantial deviation, full public participation, high appeal risk).
-  - `81 - 100: CRITICAL RISK / SEVERE` (Extreme departure, likely tribunal contestation or refusal).
-- **FR-PERM-002.7:** Automatically flags required public participation channels (e.g. registered mail to immediate neighbors, advert in provincial gazette and local press).
+### 5.2 Mathematical deltas
+
+FR-PERM-002.3/002.4 retain proposed inputs and reproducible relative change `(proposed - baseline) / baseline * 100` only where the baseline is positive, valid and source-qualified. Unknown/zero baseline gives undefined with reason, not infinity/zero. For setbacks show direction (reduction) as well as magnitude. No default SR1 limits; no parking delta without use-specific applicable row and verified PT area.
+
+### 5.3 Scoring and application interpretation
+
+FR-PERM-002.5/002.6/002.7 are conditional proposals: weights, tiers, calibration, missing-data treatment and blocker override require explicit acceptance, distinct opportunity-high/risk-high directions and local validation. Do not output empirical likelihood, tribunal forecast, consent/neighbor-notification requirement or approval-month range from an arithmetic delta. Qualified review and current source citations determine any application guidance.
 
 ---
 
 ## 6. Technical Architecture & Data Contracts
 
-### 6.1 API Contract
-```typescript
-// POST /api/permitwise/parcels/:sg26/departure-risk
-interface DepartureRiskRequest {
-  sg26: string;
-  proposedHeightMeters?: number;
-  proposedFloorFactor?: number;
-  proposedCoveragePercent?: number;
-  proposedStreetSetbackMeters?: number;
-  proposedCommonSetbackMeters?: number;
-  proposedParkingBays?: number;
-}
-
-interface DepartureRiskResponse {
-  sg26: string;
-  hasFatalBlocker: boolean;
-  fatalBlockers: Array<{
-    code: string;
-    statutoryAct: string;
-    description: string;
-  }>;
-  departureRiskScore: number; // 0 - 100
-  riskCategory: "LOW" | "MODERATE" | "HIGH" | "CRITICAL_RISK" | "FATAL_BLOCKER";
-  dimensionDeltas: Array<{
-    dimension: "HEIGHT" | "FLOOR_FACTOR" | "COVERAGE" | "STREET_SETBACK" | "COMMON_SETBACK";
-    permissible: number;
-    proposed: number;
-    deltaPercent: number;
-    requiresSection42Departure: boolean;
-    byLawSection: string;
-  }>;
-  estimatedApprovalWindowMonths: { min: number; max: number };
-  statutoryAdvisory: string;
-  evaluatedAt: string;
-}
-```
+Observed route `POST /api/permitwise/parcels/:sg26/departure-eval` is authenticated after the scoped PBI-036 remediation. Historical `departure-risk` route/interface is a target proposal, not the mounted API. Current caller-supplied blocker/default-rule behavior is PARTIAL; a future contract needs source-qualified baselines, original/caller provenance, nullable deltas with reason, separate potential-constraint disposition and explicitly unvalidated scoring. Schema/route changes require their own approved plan.
 
 ---
 
 ## 7. Acceptance Criteria (Definition of Done)
-1. Testing an erf intersecting a coastal setback line immediately triggers `FATAL_BLOCKER_DETECTED` with score capped at <= 25.
-2. Evaluating a height increase from 10m to 15m on `SR1` erf correctly calculates a 50% departure delta and cites DMS 2015 Section 22.
-3. Common boundary setback reduction from 3.0m to 0.0m correctly flags mandatory neighbor consent requirement under MPBL Section 42.
-4. All mathematical scoring formulas run deterministically without LLM prompt variance.
-5. All risk metrics output plain-language statutory disclaimers.
+
+1. Given a caller-reported/overlay potential constraint, show unverified/requires-review independently of score; never LOW risk because a numeric cap was applied.
+2. Given positive fixture baseline 10m and proposed 15m, arithmetic delta is 50%, labelled scenario; no legal applicability or section citation is inferred.
+3. Given missing/zero baseline, unsupported zone or absent applicable parking row, return explicit unavailable/undefined rather than fallback rights.
+4. Wrong/missing auth and cross-tenant access fail under the relevant mounted contract; source truth remains a separate gate.
+5. No application approval probability, mandatory neighbor consent or fixed approval window appears without reviewed source-specific authority. Scoring/threshold decisions remain unapproved.
+
+---

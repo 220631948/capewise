@@ -1,7 +1,7 @@
 <!--
 FILE: docs/audits/DOCUMENTATION_SOURCE_INVENTORY.md
 PURPOSE: Comprehensive documentation source inventory and classification covering the repository documentation set (475 baselined 2026-10-12; 483 tracked under docs/ at 2026-10-13 — see §3 addendum), preserving the v0.2 baseline audit and providing structured domain accounting.
-LAST-VERIFIED: 2026-10-13 (addendum: 16 unlisted files classified; body re-tabulation deferred — see §3)
+LAST-VERIFIED: 2026-10-14 (AUDIT-2026-10 recount addendum appended at §4; prior 2026-10-13 addendum: 16 unlisted files classified, body re-tabulation deferred — see §3)
 AUTHORITY: High (Documentation Governance and Audit Inventory)
 -->
 
@@ -665,3 +665,18 @@ Method: `git ls-files 'docs/*.md' 'docs/**/*.md'` → 483 tracked (clean tree, b
 | [`docs/archive/historical-audits/stale-root-docs/gods-eye-view-provider-registry.md`](../archive/historical-audits/stale-root-docs/gods-eye-view-provider-registry.md) | Archived duplicate registry (added post-baseline) | `HISTORICAL` | FEAT-DATA-001, GEV-001 | — | Archive copy of the tombstoned root duplicate |
 
 Known debt (not changed here): §2 says "471 files" in its COLLECTION-2 preamble while the summary table says 475 — a pre-existing 4-file discrepancy that predates this addendum; resolving it requires the full re-tabulation deferred above. Scope note: "475" never equalled repo-wide Markdown (881 tracked `*.md` repo-wide at `2026-10-13`, dominated by vendored `.agents/skills/` content excluded from documentation gating) — this inventory covers the curated `docs/` (+ v0.2 root) set.
+
+## §4 AUDIT-2026-10 recount addendum (2026-10-14, revision `5eab8fc`)
+
+| Measure | Value | Evidence |
+|---|---|---|
+| Tracked `docs/**/*.md` (nested) | 474 | `git ls-files 'docs/**/*.md' \| wc -l` |
+| Tracked under `docs/` incl. `docs/` root | 499 | `git ls-files 'docs/*.md'` (474 + 25) |
+| Tracked repo-wide `.md` | 897 | `git ls-files '*.md' \| wc -l` (incl. vendored `.agents/skills/**`, adapters, root suite) |
+| Header census — docs carrying `^LAST-VERIFIED:` | 182 / 499 = **36.5%** | grep (loose any-line match: 184) |
+| Untracked non-ignored `.md` under docs/ at audit close | **10** — this campaign's `AUDIT-2026-10-{EXECUTION-LEDGER,SESSION-HANDOFF,DOCUMENT-OWNERSHIP,PROTECTED-CHANGE-PROPOSALS}.md`, `docs/notebooklm/{SOURCE_MANIFEST,SOURCE_PROVENANCE,UPLOAD_PLAYBOOK,VALIDATION_QUESTIONS}.md`, `docs/notebooklm/BUNDLES/README.md`, and the sibling pass's `docs/audits/PERMITWISE_EVIDENCE_DOSSIER.md` | `git status --porcelain -uall -- docs/` |
+| `docs/audit/` directory | still **absent by design** — audit outputs live in canonical `docs/audits/`; a sibling directory would create competing ownership (same adjudication as `CONFLICT-020` in `docs/planning/01`) | DOCUMENTATION_MAP §3 |
+| NotebookLM curated corpus | **199 sources** (≤200 met honestly, no filler) with per-file tier/state/readiness + exclusion log | [`../notebooklm/SOURCE_MANIFEST.md`](../notebooklm/SOURCE_MANIFEST.md) |
+| Instruction chain | 11 tracked `AGENTS.md` (root + 9 nested; vendored `.agents/skills/**` copies excluded from gating) | B1 inventory report |
+
+Known-debt update for the deferred re-tabulation: `05` now carries `PBI-036`..`038`, and `SPEC-UPDATE-020` registers this campaign's applied doc pass; the §2 "471"-vs-summary discrepancy persists — the next full re-tab should start from 499.

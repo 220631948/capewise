@@ -1,16 +1,17 @@
 <!--
 FILE: docs/features/property-intelligence/FEAT-PROP-001-sectional-title-disambiguation.md
-PURPOSE: Level A Implementation-Ready Feature Specification for Sectional Title Unit Disambiguation & Scheme Register.
-LAST-VERIFIED: 2026-10-07
+PURPOSE: Feature requirements and evidence limits for Sectional Title Unit Disambiguation & Scheme Register.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
 -->
 
 # FEAT-PROP-001 — Sectional Title Unit Disambiguation & Scheme Register
 
 ## Document Control
-- **Status:** `RESEARCH_REQUIRED` / `PLANNED` (Blocked on licensed sectional schemes data feed `DATA-004`; parent erf mapping active)
+- **Status:** `PROPOSED` — documented intent/research; implementation readiness and evidence gates remain open.
 - **Priority:** `P2` (Critical Market Parity Milestone for Residential Real Estate Adoption)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL A (readiness conditional; see portfolio disposition)
 - **Owner:** Data Acquisition Lead / Senior Geospatial Architect
 - **Product Domain:** Property Intelligence & Identity (`PROP`)
 - **Source Documents:** `SRC-004`, `SRC-005`, `SRC-007`, `SRC-010`, `SRC-018`, `SRC-025`, `SRC-027` (REV-03)
@@ -18,13 +19,25 @@ AUTHORITY: High (Product Feature Specification)
 
 ---
 
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `documented-unverified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** RESEARCH FIRST; DATA-004/RES-004.
+- **Required boundary:** Parent erf, scheme, registered section and marketing unit/door are distinct identities. Show candidate ambiguity and retain the matching evidence; never attach parent-extent/valuation to a unit as if unit-specific.
+- **Acceptance / adverse case:** Same door number in two schemes prompts selection; missing licensed unit data declines unit-specific output; no owner PII is needed for an agent planning/source brief.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
+
 ## 1. Executive Summary
-Sectional Title Unit Disambiguation closes CapeWise’s most significant data coverage gap by resolving individual apartment, townhouse, and commercial sectional title units within parent cadastral erven. Over 40% of residential property transactions in metropolitan Cape Town are sectional title units governed by the Sectional Titles Schemes Management Act (STSMA Act 8 of 2011). While open municipal cadastre only maps the ground parcel (parent erf), this feature introduces a multi-tier resolution engine that indexes Sectional Scheme Names (SS), Door / Unit Numbers, Registered Section Numbers, Participation Quotas (PQ), and unit-specific transfer histories. Bundled into Professional and Team subscriptions, it achieves full competitive parity with incumbent deeds aggregators (Lightstone).
+Parent erf, scheme, registered section and marketing unit/door are distinct identities. Show candidate ambiguity and retain the matching evidence; never attach parent-extent/valuation to a unit as if unit-specific.
+
+RESEARCH FIRST; DATA-004/RES-004. Detailed functional requirements below describe the target; they are not proof of production capability or professional acceptance.
 
 ---
 
 ## 2. Customer Problem
-When an estate agent, buyer, or conveyancer searches for an apartment in Sea Point, Century City, or the City Bowl (e.g. "Unit 402, The Verge, Sea Point"), existing open municipal maps return only the underlying parent erf (e.g. Erf 1234 Sea Point). The user cannot see individual unit floor sizes, participation quotas, section numbers, or historical unit sales. Estate agents are forced to leave CapeWise and pay R120+ per query on legacy portals (Lightstone/WinDeed) to disambiguate individual sectional units, preventing CapeWise from becoming their primary desktop tool.
+
+An apartment marketing address may resolve only to its parent erf. Agents need to distinguish scheme, registered section and door number before describing unit-specific extent, value or transfer history. Public parent geometry cannot establish unit data; vendor availability, current prices and demand are unverified research gates.
 
 ---
 
@@ -223,6 +236,9 @@ export interface SectionalSchemeRecord {
 ---
 
 ## 29. Acceptance Criteria
+
+**Portfolio acceptance (required in addition to retained target cases):** Same door number in two schemes prompts selection; missing licensed unit data declines unit-specific output; no owner PII is needed for an agent planning/source brief.
+
 - `GIVEN` an apartment search for "The Verge Unit 402"
 - `WHEN` selected by a Pro subscriber
 - `THEN` the system displays the unit extent, participation quota, and canonical `coctFY2025()` rates

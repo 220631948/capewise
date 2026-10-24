@@ -1,7 +1,7 @@
 {
- "url": "http://localhost:4191/register-tenant",
- "at": "2026-10-08T08:08:55.947Z",
- "settleMs": 8000,
+ "url": "http://localhost:3001/register-tenant",
+ "at": "2026-10-17T08:55:35.018Z",
+ "settleMs": 2500,
  "tags": [
   "wcag2a",
   "wcag2aa",
@@ -13,7 +13,7 @@
  "theme": "light",
  "viewports": {
   "mobile": {
-   "landed": "http://localhost:4191/register-tenant",
+   "landed": "http://localhost:3001/register-tenant",
    "axeVersion": "4.13.0",
    "violationRules": 1,
    "violationNodes": 1,
@@ -33,12 +33,18 @@
      ]
     }
    ],
+   "renderSanity": {
+    "buttons": 13,
+    "nodes": 92,
+    "title": "Register an organisation — CapeWise GIS"
+   },
    "appliedTheme": "light",
+   "eligibleRuleCount": 90,
    "forbiddenHits": 0,
    "forbiddenRules": []
   },
   "desktop": {
-   "landed": "http://localhost:4191/register-tenant",
+   "landed": "http://localhost:3001/register-tenant",
    "axeVersion": "4.13.0",
    "violationRules": 1,
    "violationNodes": 1,
@@ -58,7 +64,13 @@
      ]
     }
    ],
+   "renderSanity": {
+    "buttons": 13,
+    "nodes": 95,
+    "title": "Register an organisation — CapeWise GIS"
+   },
    "appliedTheme": "light",
+   "eligibleRuleCount": 90,
    "forbiddenHits": 0,
    "forbiddenRules": []
   }

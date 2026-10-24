@@ -1,15 +1,17 @@
 <!--
 FILE: docs/features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md
 PURPOSE: Canonical Level A requirements, observed gaps and conditional PBI-014 workflow planning contract.
-LAST-VERIFIED: 2026-10-13 (source census at 39a7878; documentation validation only, no runtime proof)
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
-CHANGE NOTES: 2026-10-13 (QDR-025): reconciled ten-stage, tenant/checklist/activity policies and conditional plan; PARTIAL maturity retained, architecture Proposed and execution BLOCKED. Corrected unknown-response recovery and checklist exemption wording after review.
+CHANGE NOTES:
+  - 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
+  - Previous note: 2026-10-13 (QDR-025): reconciled ten-stage, tenant/checklist/activity policies and conditional plan; PARTIAL maturity retained, architecture Proposed and execution BLOCKED. Corrected unknown-response recovery and checklist exemption wording after review.
 -->
 
 # FEAT-COLL-001 — Institutional Deals Pipeline & Due Diligence Workspaces
 
 ## Document Control
-- **Status:** `PARTIAL` (Kanban deals board and dossier drawer active in code; team activity stream and stage transition validation missing)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P2` (Primary Multi-Seat Team Tier SaaS Expansion Engine — Wave 3)
 - **Spec Level:** LEVEL A (37-section specification; implementation readiness BLOCKED)
 - **Owner:** Principal Product Architect / Senior Frontend Engineer
@@ -20,6 +22,15 @@ CHANGE NOTES: 2026-10-13 (QDR-025): reconciled ten-stage, tenant/checklist/activ
 - **Architecture / policy:** [ADR-005](../../decisions/ADR-005-deal-workflow-and-activity-atomicity.md) **Proposed**; [QDR-019..025](../../engineering/DECISION-RECORDS.md#qdr-019--pbi-014-planning-selection) records approved intent and documentation scope, not architecture acceptance.
 
 ---
+
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** NEXT repeat agent use through PBI-014/021/022; ADR-005 remains Proposed.
+- **Required boundary:** Reuse the existing saved-property and workspace owners. Evidence reuse must retain source dates, parcel identity, revision and access; a newer source creates a new assessment rather than rewriting a delivered version.
+- **Acceptance / adverse case:** An agent can revisit a saved property and see changed/expired sources; revoking a client handoff prevents further access; stage/activity writes retain the existing atomicity approval gate.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
 
 ## 1. Executive Summary
 The existing Deals board and dossier support a property-acquisition workflow; source inspection does not establish server validation or immutable team activity. PBI-014 plans a trustworthy tenant workflow using the canonical ten stages in `src/types/domain.ts`: lead, qualified, site_analysis, due_diligence, valuation, negotiation, offer, under_contract, closed and lost. The owner approved stage/checklist/visibility intent; the transaction and lifecycle architecture remains Proposed. Rates/PDF behavior is separate existing-feature scope, and commercial packaging and retention remain unvalidated hypotheses.
@@ -245,6 +256,9 @@ The plan's types define command/event/receipt interfaces once. Existing `value`,
 ---
 
 ## 29. Acceptance Criteria
+
+**Portfolio acceptance (required in addition to retained target cases):** An agent can revisit a saved property and see changed/expired sources; revoking a client handoff prevents further access; stage/activity writes retain the existing atomicity approval gate.
+
 | ID | GIVEN / WHEN / THEN |
 |---|---|
 | AC-014-01 | GIVEN an authorized owner and a current version, WHEN an allowed ordinary transition occurs, THEN exactly one deal/version/history/activity change persists. |

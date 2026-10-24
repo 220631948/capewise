@@ -30,6 +30,8 @@
  *     <button> (or child element) with theme-aware styles
  *
  * CHANGE NOTES:
+ *   - 2026-10-22: Primary/default hover uses primary-700 to retain normal-text
+ *     AA contrast with white labels; canonical brand tokens are unchanged.
  *   - Default variant is "primary"; all variants live in one map
  *   - Touch-friendly min-height of 44px on default/sm sizes on mobile viewports
  *   - Added aria-busy attribute on loading state for screen reader accessibility (Workstream E, 2026-09-04)
@@ -68,11 +70,11 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const baseStyles = "inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98]";
     
     const variants = {
-      primary: "bg-primary-600 text-white hover:bg-primary-500 shadow-md transition-colors",
+      primary: "bg-primary-600 text-white hover:bg-primary-700 shadow-md transition-colors",
       secondary: "bg-surface-100 dark:bg-surface-800 text-surface-800 dark:text-surface-100 hover:bg-surface-200 dark:hover:bg-surface-700 border border-surface-200 dark:border-surface-700/50",
       ghost: "text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-50 transition-colors",
       outline: "border border-surface-200 dark:border-surface-700 bg-transparent hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-700 hover:text-surface-900 dark:hover:text-surface-50",
-      default: "bg-primary-600 text-white hover:bg-primary-500 shadow-md",
+      default: "bg-primary-600 text-white hover:bg-primary-700 shadow-md",
       destructive: "bg-red-600 dark:bg-red-700 text-white hover:bg-red-500 dark:hover:bg-red-600 shadow-sm",
       link: "text-primary-600 dark:text-primary-400 underline-offset-4 hover:underline",
     };

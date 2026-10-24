@@ -5,9 +5,10 @@ PURPOSE: Canonical EPSG interchange/render invariants, CoCT ArcGIS REST contract
 CANONICAL-FOR: src/agent-core/**, src/services/Spatial*, src/services/planning/**,
   src/services/geospatialProviders/**, src/source_connectors/cctOpenDataClient.ts,
   src/utils/geo*.ts, server.ts
-LAST-VERIFIED: 2026-10-02
+LAST-VERIFIED: 2026-10-14
 CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/spatial-and-projections.md during instruction-system refactor; fact corrections applied
   - 2026-10-02: added dense-layer zoom-14 render gate (was orphaned in .github/instructions adapter only)
+  - 2026-10-14: AUDIT-2026-10 corrected the toEPSG3857 latitude-bound wording (throws/rejects, not clamps) against SpatialComputationService.ts:380–382 at revision 5eab8fc
 -->
 
 # Spatial Invariants (CapeWise)
@@ -35,8 +36,10 @@ Mandatory guardrails:
    existing one, normalise the error type rather than assuming uniformity.
 2. **Range validation.** Longitude must satisfy `[-180, 180]`. Latitude bounds differ by
    path and the difference is intentional: `calculateBuffer` allows the full
-   `[-90, 90]`, while `toEPSG3857` clamps validation to `[-85.0511, 85.0511]` because
-   Web Mercator is undefined beyond that. Do not widen `toEPSG3857` to `[-90, 90]` — the
+   `[-90, 90]`, while `toEPSG3857` **rejects (throws on)** values outside
+   `[-85.0511, 85.0511]` — it clamps nothing — because Web Mercator is undefined beyond
+   that (`SpatialComputationService.ts:380–382`, corrected by AUDIT-2026-10 on 2026-10-14;
+   earlier prose said "clamps"). Do not widen `toEPSG3857` to `[-90, 90]` — the
    `Math.log(Math.tan(...))` term diverges there.
 3. **Axis order.** GeoJSON requires `[lon, lat]`. Inverting to `[lat, lon]` silently
    relocates every Cape Town parcel into the ocean and raises nothing.

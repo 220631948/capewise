@@ -1,3 +1,10 @@
+<!--
+FILE: docs/security/SECRETS_MANAGEMENT.md
+PURPOSE: Secret-handling policy and current detection controls with execution and coverage limits.
+LAST-VERIFIED: 2026-10-16 (source claim review)
+CHANGE NOTES: 2026-10-16: marked the untracked scratch scanner as historical and listed configured controls without claiming a clean scan.
+-->
+
 # CapeWise Urban Property Intelligence — Secrets Management & Governance
 
 This document establishes the security contract, variable taxonomy, and rotation lifecycle for all credentials, keys, and tokens used in CapeWise GIS across Firebase and Azure deployments.
@@ -120,10 +127,13 @@ This document establishes the security contract, variable taxonomy, and rotation
 
 ---
 
-## 5. Automated CI / Pre-Commit Leak Detection
-To guarantee that high-privilege keys never leak into the client bundle again:
-- Pre-deployment bundles are audited with the automated leak verification scanner:
-  ```bash
-  node .system_generated/scratch/verify_algolia_clean.cjs
-  ```
-- Git pre-commit guards verify that `.env*` (except `.env.example`) remains gitignored.
+## 5. Current CI / Pre-Commit Leak Detection
+
+Configured scanners reduce risk but do not guarantee that credentials cannot reach a client bundle. The scratch scanner path cited in the older text is not a tracked, reproducible repository control.
+
+Current tracked controls include staged Gitleaks in .githooks/pre-commit, Gitleaks and the working-tree security gate in CI, and the security:scan/security:gate npm scripts. Their presence does not establish that a scan was run or that every client artifact is clean.
+
+No clean-scan result is asserted by this document. Record the actual command, date and outcome before describing a scan as passed.
+
+- Git pre-commit guards reject forbidden staged files and scan the staged diff.
+- CI declares Gitleaks and a working-tree security scan in the validate job.

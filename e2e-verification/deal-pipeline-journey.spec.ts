@@ -9,7 +9,7 @@
  *   Stage Progression -> Priority Filter & Search -> 1-Click Return to Map.
  *
  * RESPONSIBILITIES:
- *   - Authenticate with super_admin context via localStorage
+ *   - Authenticate as the seeded super_admin via the real sign-in form
  *   - Navigate to /app/map and select regression property Erf 1029
  *   - Verify property details and open AddDealDialog
  *   - Assert deterministic CoCT rates calculation (AGENTS.md §5)
@@ -26,7 +26,7 @@
  * KEY ELEMENTS:
  *   - test('Spatial-to-CRM Deal Creation and Pipeline Progression Journey')
  *   - setupCollectors (console error & network fail tracker)
- *   - injectAuth (session injector)
+ *   - injectAuth (real UI sign-in super_admin session)
  *
  * DEPENDENCIES:
  *   - @playwright/test
@@ -38,6 +38,8 @@
  *
  * CHANGE NOTES:
  *   - Initial creation for Spatial-to-CRM vertical slice certification
+ *   - 2026-10-17: replaced the dead capewise_dev_user/capewise_auth_mode localStorage bypass
+ *     (AuthContext purges the legacy key on mount) with a real UI sign-in via helpers/auth.ts.
  *
  * AI AGENT NOTES:
  *   - Regression property: 5 Retreat Road, Cafda Village, Cape Town (Erf 1029)
@@ -46,6 +48,7 @@
  */
 
 import { test, expect, Page } from '@playwright/test';
+import { signInViaUi } from './helpers/auth';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
 
@@ -77,24 +80,11 @@ function setupCollectors(page: Page): Collector {
   return c;
 }
 
+// Real UI sign-in as the seeded super_admin (fdavids0214@gmail.com). The former
+// capewise_dev_user/capewise_auth_mode bypass was dead — AuthContext.tsx purges the
+// legacy forged key on mount — so the session now comes from the actual sign-in form.
 async function injectAuth(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const devUser = {
-      uid: 'dev-super-admin-uid',
-      email: 'admin@capewise.co.za',
-      displayName: 'Dev Super Admin',
-      role: 'super_admin',
-      tenantId: 'tenant_default',
-    };
-    localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_auth_mode', 'bypass');
-    // Onboarding preconditions (mirror verification.spec.ts / planning-intelligence.spec.ts)
-    // so the OnboardingModal does not overlay the app. P0 contract: fresh-context specs
-    // must carry all three keys before navigation.
-    localStorage.setItem('capewise_onboarding_completed', 'true');
-    localStorage.setItem(`capewise_onboarded_${devUser.uid}`, 'true');
-    localStorage.setItem('capewise_tour_completed', 'true');
-  });
+  await signInViaUi(page, 'super_admin');
 }
 
 test.describe('Spatial-to-CRM Deal Pipeline & Underwriting Journey', () => {
