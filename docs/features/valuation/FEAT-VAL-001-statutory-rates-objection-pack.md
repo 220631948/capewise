@@ -1,30 +1,46 @@
 <!--
 FILE: docs/features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md
-PURPOSE: Level A Implementation-Ready Feature Specification for GV2025 Statutory Rates Revaluation & Objection Evidence Pack.
-LAST-VERIFIED: 2026-10-07
+PURPOSE: Feature requirements and evidence limits for GV2025 Statutory Rates Revaluation & Objection Evidence Pack.
+LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
+CHANGE NOTES:
+  - 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
+  - 2026-10-15: Cross-referenced FEAT-COMM-002 Wave 0.5 First R200 Customer Validation Wedge (R200 planning/source brief).
 -->
 
 # FEAT-VAL-001 — GV2025 Statutory Rates Revaluation & Objection Pack
 
 ## Document Control
-- **Status:** `PLANNED` (UI prototype exists in `ValuationAppealStudioDrawer.tsx`; live deeds comparables & PDF export missing)
+- **Status:** `PARTIAL` — source surfaces exist; full data/end-to-end acceptance unverified; see portfolio disposition.
 - **Priority:** `P1` (High-Yield Seasonal Acquisition & Revenue Product)
-- **Spec Level:** LEVEL A (Implementation-Ready)
+- **Spec Level:** LEVEL A (readiness conditional; see portfolio disposition)
 - **Owner:** Principal Valuation Architect / Senior Geospatial Engineer
 - **Product Domain:** Valuation & Rates Intelligence (`VAL`)
 - **Source Documents:** `SRC-002`, `SRC-004`, `SRC-010`, `SRC-025`, `SRC-027` (REV-01)
-- **Last Reviewed:** 2026-10-07
+- **Cross-References:** [`FEAT-COMM-002`](../commercial/FEAT-COMM-002-pay-per-export-checkout.md) (R200 total concierge pilot)
+- **Last Reviewed:** 2026-10-15
 
 ---
 
+## Portfolio disposition — 2026-10-15
+
+- **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
+- **Sequence / buyer outcome:** Deferred seasonal product; R200 excludes rates/objection promises.
+- **Required boundary:** Validate the actual roll, base date, current notice/form and applicable objection period before proposing a submission. coctFY2025 is a legacy implementation entry point, not confirmation of today’s tariff.
+- **Acceptance / adverse case:** Closed/unknown objection window blocks submission claim; fixtures never become comparable evidence; no current monthly-rate or guaranteed savings claim appears in the pilot.
+- **Traceability:** [portfolio](../../planning/03-FEATURE-PORTFOLIO.md), [backlog](../../planning/05-PRODUCT-BACKLOG.md), [release gates](../../planning/12-QUALITY-GATES.md), [queue](../../planning/15-NEXT-WORK-QUEUE.md). Documentation approval is not implementation or charging authority. Remaining architecture and performance figures below are proposed targets unless accompanied by dated proof.
+
+
 ## 1. Executive Summary
-The GV2025 Statutory Rates Revaluation & Objection Pack is a turnkey evidence-generation product designed to empower residential and commercial property owners to contest inflated municipal property valuations under Section 49 / Section 50 of the Municipal Property Rates Act (MPRA Act 6 of 2004). It combines automated comparable registered sales matching within a 500m radius, statutory rates reduction modeling via canonical `coctFY2025()`, and automated population of official City of Cape Town Section 49 objection forms into an unalterable PDF submission pack. Sold as a high-velocity transactional purchase (R450–R750) or included with Professional subscriptions, it generates high-margin customer acquisition spikes during active municipal valuation roll inspection windows.
+Validate the actual roll, base date, current notice/form and applicable objection period before proposing a submission. coctFY2025 is a legacy implementation entry point, not confirmation of today’s tariff.
+
+Deferred seasonal product; R200 excludes rates/objection promises. Detailed functional requirements below describe the target; they are not proof of production capability or professional acceptance.
 
 ---
 
 ## 2. Customer Problem
-When the City of Cape Town gazettes its General Valuation Roll (GV2025), tens of thousands of homeowners and commercial landlords experience sharp rateable value increases, leading to monthly property rates spikes of 25% to 80%. Property owners have a strict statutory window of **45 to 60 days** from publication to lodge a formal objection. Under the MPRA, the burden of proof rests entirely on the property owner, who must provide verifiable registered sales of comparable properties in the immediate vicinity as of the valuation base date. Hiring a private professional valuer costs between R5,000 and R15,000, which is economically prohibitive for most residential homeowners, while manual searches through deeds offices are complex and time-consuming.
+
+Owners may need to understand a published municipal roll and the applicable objection process. Before offering an objection pack, verify the current official notice, roll/base date, form, category and actual deadline. No generic 45–60-day window, percentage increase, savings or professional-fee range is asserted. The R200 pilot does not include a submission or rates-liability promise.
 
 ---
 
@@ -96,7 +112,7 @@ When the City of Cape Town gazettes its General Valuation Roll (GV2025), tens of
 ## 11. User Stories
 - **`US-FEAT-VAL-01`**: As a property owner, I want to input my Erf number and see my GV2025 valuation alongside recent sales on my street, so that I can immediately determine if an objection is mathematically worthwhile.
 - **`US-FEAT-VAL-02`**: As an objection filer, I want to select the best 3 comparable sales and see my projected annual rates savings update in real time.
-- **`US-FEAT-VAL-03`**: As a user, I want to download a certified PDF objection pack with all evidence formatted to official City specifications.
+- **`US-FEAT-VAL-03`**: As a user, I want to download an evidence-qualified draft objection pack for review with all evidence formatted to official City specifications.
 
 ---
 
@@ -252,6 +268,9 @@ export interface ValuationObjectionDossier {
 ---
 
 ## 29. Acceptance Criteria
+
+**Portfolio acceptance (required in addition to retained target cases):** Closed/unknown objection window blocks submission claim; fixtures never become comparable evidence; no current monthly-rate or guaranteed savings claim appears in the pilot.
+
 - `GIVEN` a property with GV2025 valuation of R4,500,000
 - `WHEN` a user selects 3 comparable sales averaging R3,800,000 and generates the objection pack
 - `THEN` the system outputs a complete Section 49 PDF displaying R3,800,000 proposed valuation
@@ -288,7 +307,7 @@ export interface ValuationObjectionDossier {
 
 ## 35. Definition of Ready (DoR)
 - [x] All 37 sections specified.
-- [x] Official Section 49 form template analyzed.
+- [ ] Official Section 49 form template analyzed. Requires current dated evidence; not established by this review.
 - [ ] Live deeds transfer data feed contracted (`DATA-004`).
 
 ---

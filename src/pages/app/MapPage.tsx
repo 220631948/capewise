@@ -99,7 +99,7 @@
  *   - Uses useToast() for non-blocking feedback (toast over window.alert)
  *   - Very large file; components are being extracted into src/components/map/*
  *   - 2026-09-13 (Panel Layout Refactor): Replaced manual pointer-drag resizer and ad-hoc flex
- *     layout with WorkspacePanelLayout using react-resizable-panels (autoSaveId="map-workspace-layout");
+ *     layout with WorkspacePanelLayout using react-resizable-panels (persisted Group layout);
  *     orchestrates 4 panels (CollapsibleSidebar, Property Intelligence LayerPanel, Map Viewport,
  *     RightDetailDrawer) with local persistence, map drag shielding, and mobile sheet isolation.
  *   - UI/UX Overlap Repair: Dynamic right-dock offsets for all floating widgets when RightDetailDrawer opens.
@@ -306,7 +306,6 @@ const ArcGisSpatialGeoprocessingHUD = lazy(() => import("@/components/map/ArcGis
 const OpenDataPortalExplorerModal = lazy(() => import("@/components/map/OpenDataPortalExplorerModal").then(m => ({ default: m.OpenDataPortalExplorerModal })));
 const SpatialSuitabilityStudioDrawer = lazy(() => import("@/components/map/SpatialSuitabilityStudioDrawer").then(m => ({ default: m.SpatialSuitabilityStudioDrawer })));
 const ValuationAppealStudioDrawer = lazy(() => import("@/components/valuation/ValuationAppealStudioDrawer").then(m => ({ default: m.ValuationAppealStudioDrawer })));
-const GuidedTour = lazy(() => import("@/components/ui/GuidedTour").then(m => ({ default: m.GuidedTour })));
 const DrawingStyleEditor = lazy(() => import("@/components/map/DrawingStyleEditor").then(m => ({ default: m.DrawingStyleEditor })));
 const AnnotationEditor = lazy(() => import("@/components/annotations/AnnotationEditor").then(m => ({ default: m.AnnotationEditor })));
 const FilterPanel = lazy(() => import("@/components/map/FilterPanel").then(m => ({ default: m.FilterPanel })));
@@ -401,7 +400,6 @@ import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 import type { HeatmapMode } from "@/types/spatial";
 import { LeftDiscoveryRail, type LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
-const OnboardingFlow = lazy(() => import("@/components/ui/OnboardingFlow").then(m => ({ default: m.OnboardingFlow })));
 import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -1449,9 +1447,6 @@ export const MapPage = () => {
     window.localStorage?.getItem('capewise:legacy-radius') === '1';
 
   const [is3DMap, setIs3DMap] = useState(false);
-  const [isOnboardingOpen, setIsOnboardingOpen] = useState(() => {
-    return !localStorage.getItem('capewise_onboarding_completed');
-  });
   const [activeHeatmapMode, setActiveHeatmapMode] = useState<HeatmapMode>('none');
   // Slice 1 toolbar hierarchy: hover inspect is always-on (no toggle surface);
   // hover state stays local to MapPage and drives ParcelHoverTooltip.
@@ -6523,7 +6518,6 @@ export const MapPage = () => {
               <>
                 <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
                 <Suspense fallback={null}>
-                  <GuidedTour />
                   <RecentActivityPanel 
                     onRestoreActivity={handleRestoreActivity} 
                     className="absolute bottom-1.5 left-[216px] z-20 hidden sm:flex" 
@@ -6617,23 +6611,6 @@ export const MapPage = () => {
                 <Video className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
-
-            {/* High-Level User Onboarding Wizard */}
-            {isOnboardingOpen && (
-              <Suspense fallback={null}>
-                <OnboardingFlow
-                  isOpen={isOnboardingOpen}
-                  onClose={() => {
-                    setIsOnboardingOpen(false);
-                    localStorage.setItem('capewise_onboarding_completed', 'true');
-                  }}
-                  onStartExploration={() => {
-                    setIsOnboardingOpen(false);
-                    localStorage.setItem('capewise_onboarding_completed', 'true');
-                  }}
-                />
-              </Suspense>
-            )}
 
             {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
                <div 

@@ -1,9 +1,11 @@
 <!--
 FILE: docs/planning/10-DELIVERY-WAVES.md
 PURPOSE: Long-horizon strategic delivery waves sequencing CapeWise engineering, commercialization, and data expansion across Waves 0 through 7, plus the PROPOSED 13-week commercial execution overlay (MS-01…MS-13), the Day-30/60/90 commercial decision gates (CDG-01…CDG-03), and the owner accountability lanes.
-LAST-VERIFIED: 2026-10-12
+LAST-VERIFIED: 2026-10-16 (factual documentation and decision synchronization; no runtime acceptance)
 AUTHORITY: High (Delivery Sequencing & Horizon Architecture)
 CHANGE NOTES:
+  - 2026-10-16 (QDR-053): Synchronized actual buyer/continuation decisions and qualified historical claims; factual corrections only.
+  - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
   - 2026-10-14 (PRAR-X PermitWise Expansion Gate 1): Sequenced PermitWise Land Use Permitting & Feasibility into `WAVE-3` (`FEAT-PERM-001`, `002`, `003`, `ENAB-019`..`021`) and `WAVE-4` (`FEAT-PERM-004`, `ENAB-022`, `RES-021`).
   - 2026-10-12 (QUEUE-SYNC-001): resolved the `WAVE-4` vs `WAVE-5` discrepancy for `PBI-018` / `FEAT-ENT-001` (`ENAB-014` / `OBS-001`) — core immutable audit logging (`/tenants/{tenantId}/auditLogs` + `/__platform__/superadmin/auditLogs` + `GET /api/admin/audit-logs`) ships in `WAVE-4` alongside multi-seat tenancy (`PBI-019` / `FEAT-ADM-002`), while external SIEM streaming, SAML 2.0 / SSO, and SOC2 / ISO-27001 readiness remain in `WAVE-5`. Updated §5 `CDG-01` precondition states to reflect verified branch implementations (`dd2553c`, `dea33ca`, `021e03c`/`e1d02a6`, `3d0bd5b`, `661db4a`) while keeping `CDG-01` blocked on `SEC-008`, `SEC-002`, `RES-005`, and `G-1`.
   - 2026-10-08 (Task #27, commercial-import reconciliation): gap **G-4 closed** — `MS-08` now names real
@@ -271,6 +273,23 @@ A **lane is an accountability boundary, not a person and not a headcount.** Noth
 These are **reviews, not build tasks**. Each has exactly one owner lane (`PO/GTM`, with `QA/SEC` veto on `CDG-01`) and one question. A gate is passed only by recorded evidence; "we finished the week" is not evidence.
 
 ### `CDG-01` — "Safe to charge?" (operator offset: Day 30, after `MS-04`)
+Every applicable precondition requires dated verification of the actual release/process. The table below records assurance limits from source inspection and retained evidence; no fresh runtime suite was run by this documentation correction. Historical counts and state claims are preserved below, not repeated as current acceptance.
+
+| Precondition | Mapped control | Current assurance boundary |
+|---|---|---|
+| Authentication and tenancy | GATE-04/05/06; IMP-001–004 | PARTIAL assurance. Retained route/tenant test records in Documents 02 and 15 are dated evidence; they do not certify every current/deployed path. Validate the operation-specific tenant/access boundary before release. |
+| Statutory calculations and source versions | GATE-12; IMP-005; canonical calculation delegation | Legacy coctFY2025() delegation is not current tariff/category/rebate or legal correctness. Current adopted source/effective-date acceptance remains open; do not copy historical factors into a current liability claim. |
+| GIS correctness | GATE-03 | EPSG:4326 interchange and Null-Island guards are requirements, not proof of every geometry/measurement. Verify actual input CRS, source accuracy and geodesic/projected measurement. |
+| Evidence truth and report integrity | Provenance model D9; REP-001/002 | PARTIAL. Caller/default inputs and synthetic provenance defects remain; canonical JSON hashing/record lookup does not prove PDF-byte integrity, authoritative facts or professional approval. |
+| Entitlements | GATE-15; ENAB-005; PBI-005 | Middleware/stores exist, but mounted fail-closed behavior needs verification. The dossier middleware's missing-DB branch continues; a signed guest artifact token is not established. |
+| Automated payment and reconciliation | ENAB-004/010; RES-005 | NOT OPERATIONAL: checkout returns503 PSP_NOT_CONFIGURED; the webhook acknowledges nonempty payloads without proving settlement/fulfillment. Merchant credentials alone would not close verification and refund/access gaps. |
+| Measurement | G-1; ENAB-018 | Automated instrumentation is not established by a roadmap. An approved manual experiment needs actual consent, order, cash/time, delivery, refund and feedback records; no transaction is evidenced here. |
+
+**Automated-launch gate:** the applicable platform, merchant, fulfillment, evidence, entitlement and instrumentation controls remain required; no charging authorization is granted here. A separately approved manual process must demonstrate equivalent applicable privacy/source/payment/review/refund assurance for its actual scope, rather than being treated as an automatic exemption or requiring subscription automation by default. Document 15 remains dispatch authority. QDR-051–053 retain two research segments and the evidence gate for new wedge features/specification expansion/automation.
+
+<details>
+<summary>Superseded CDG-01 state table and blanket automated-launch wording — historical lineage</summary>
+
 Every precondition below must carry a pasted verification result. Status shown is the **current in-repo state**, not the target state.
 
 | Precondition | Mapped control | Current state |
@@ -284,6 +303,8 @@ Every precondition below must carry a pasted verification result. Status shown i
 | Funnel can be measured at all | G-1 | `MISSING` |
 
 **Gate rule (hard):** charging before `SEC-008`, `SEC-002`, `RES-005`, and `G-1` close remains prohibited. `CDG-01` therefore **still fails by default today** until the residual auth/invite gaps (`PBI-001`, `PBI-019`), merchant evaluation (`RES-005`), and funnel ledger (`ENAB-018`) close.
+
+</details>
 
 ### `CDG-02` — "Is there a business?" (offset: Day 60, after `MS-07`)
 Operator-proposed thresholds, all `PROPOSED` with zero baseline: ≥R7,500 MRR · ≥R10,000 cumulative transaction value · ≥8 paying Pro accounts · ≥5 % preview→purchase.
@@ -302,4 +323,21 @@ Operator-proposed funnel: free discovery → parcel intelligence → paid dossie
 - Nothing in §3–§6 may be copied into an external commitment, marketing page, or investor document without an explicit operator decision — these are internal planning hypotheses (`PROPOSED`), and pricing in particular is `HYPOTHESIS` until customer evidence exists.
 
 ---
+
+## Portfolio reconciliation — 2026-10-15
+
+The six-round interview (QDR-026–049) and exact Markdown authorization (QDR-050) govern this package, qualified by the current-task buyer answer QDR-060. Estate agents and registered planners/small consultancies remain research candidates; choose a first buyer only after discovery. QDR-060 supersedes QDR-059's separate-session selection for this documentation package; QDR-059 is retained as decision history. FEAT-COMM-002 owns the R200 total-payable source-brief hypothesis; its conditional plan remains preparation-only. Factual corrections and decision synchronization may proceed; new wedge features, expanded specifications and automation remain held until three genuine paid-and-delivered orders plus twelve logged conversations are evidenced. No current rates estimate, statutory clearance, certified valuation, mandatory MCP/AI, automatic subscription or public cryptographic promise. P0 trust/security retains precedence. Document 15 remains dispatch authority; no implementation, customer contact, operation or charging authority follows from documentation approval.
+
+### Revised portfolio sequencing — conditional, no dates promised
+
+| Horizon | Buyer outcome / existing work | Entry evidence | Stop / expansion rule |
+|---|---|---|---|
+| Foundation first | P0 trust/security/source correctness | Applicable route/access/provenance checks, no demo facts promoted | Revenue urgency never waives trust |
+| Near-term conditional WAVE-0.5 | PBI-039 R200 source-brief hypothesis, two research segments, concierge preparation | Minimum evidence, source/reuse/reviewer/private delivery/refund/capacity and approved payment/operation | First legitimate paid delivered order is a milestone; QDR-052/053 hold new features, expanded specs and automation until three such orders plus twelve conversations; no activity count is claimed |
+| NEXT after pilot evidence | Saved properties, evidence reuse, history, private handoff via CW-PAR-005 and PBI-021/022/024 | Repeat-use need, stable QA and contribution evidence; resolve feature-specific permissions/retention | Do not auto-promote merely because first cash arrived |
+| Mid-term gated | Existing report/billing integrity, PermitWise/massing/assembly and licensed-data scope | Source/legal/scoring/data gates; separately approved implementation plans | No current rights, hazards or returns from defaults/synthetic data |
+| Future / experimental | Enterprise SIEM, e-lodgement, high-resolution change detection, synthetic underwriting | Named buyer, lawful inputs, demonstrable feasibility and viable total costs | Defer while evidence absent |
+
+The older 13-week overlay, MS-01–13 numeric revenue/retention targets and tier ladders remain historical PROPOSED hypotheses; they are not approved dates, observed demand or dispatch authority. Its automatic checkout/sealed-report acceptance describes later automation, not a requirement to build before the R200 concierge experiment. Existing CDG-01 assurance cannot be waived; document an applicable concierge operating/payment disposition before charging. Do not edit accepted commercial policy/ADRs through this overlay; proposed reconciliations live in Document 14.
+
 *End of Document 10 — Delivery Waves Architecture*

@@ -7,7 +7,7 @@
  *   Captures console, pageerrors, unhandled rejections, network 4xx/5xx.
  *
  * RESPONSIBILITIES:
- *   - Auth injection via capewise_dev_user (super_admin)
+ *   - Authenticated sessions via the real sign-in form (helpers/auth.ts)
  *   - 22 journey assertions with evidence
  *   - Console zero errors, network clean
  *   - Responsive + theme toggles
@@ -31,6 +31,7 @@
  *   - 2026-09-23: buffer test drives ArcGIS HUD live engine (Geodesic Buffer Radius Slider) — capewise:open-geoprocessing does NOT open ParametricBufferPanel (#buffer-distance lives there); removed in-browser turf import fallback
  *   - 2026-09-23: attribute-table test uses stable markers (role=dialog[aria-modal] + #cadastre-spreadsheet-title + input[aria-label="Search within spreadsheet"]); no comma-OR text selectors
  *   - 2026-09-23: deal test uses heading role regex; duplicate-search test uses exact header aria-label (left-rail lookup coexists by design)
+ *   - 2026-10-17: replaced dead capewise_dev_user injectors with real UI sign-in via helpers/auth.ts (AuthContext purges the legacy key on mount); the local injectTenantAdmin wrapper preserves the legacy map-session seed
  *
  * AI AGENT NOTES:
  *   - Keep EPSG:4326 guards in mind — no [0,0] selections
@@ -40,6 +41,7 @@
 import { test, expect, Page, BrowserContext } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
+import { signInViaUi, injectSuperAdmin } from './helpers/auth';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
 const REPORT_DIR = path.join(process.cwd(), 'qa_artifacts');
@@ -126,72 +128,18 @@ function setupCollectors(page: Page): Collector {
   return c;
 }
 
-async function injectSuperAdmin(page: Page) {
-  await page.addInitScript(() => {
-    const devUser = {
-      uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1',
-      email: 'fdavids0214@gmail.com',
-      displayName: 'Super Admin',
-      role: 'super_admin',
-      tenantId: null,
-      isSuperAdmin: true,
-    };
-    localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
-    localStorage.setItem('capewise_mock_profile', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, role: 'super_admin', tenantId: null, organizationName: 'CapeWise Platform', activeTenantId: null, permissions: ['*'] }));
-    localStorage.setItem('capewise_active_role', 'super_admin');
-    localStorage.setItem('capewise_force_bypass_errors', 'true');
-    localStorage.setItem('capewise_browse_mode', 'general');
-    localStorage.setItem('capewise_onboarding_completed', 'true');
-    localStorage.setItem(`capewise_onboarded_${devUser.uid}`, 'true');
-    localStorage.setItem('capewise_tour_completed', 'true');
-    // also ensure theme storage not polluting
-    localStorage.setItem('vite-ui-theme', 'light');
-  });
-}
-
+// Thin local wrapper: real UI sign-in as the seeded tenant_admin, preserving the
+// legacy map-session seed the tenant-admin checks relied on. (The former
+// capewise_dev_user/mock_* injectors were dead — AuthContext.tsx purges the
+// legacy key on mount — so sessions now come from the actual sign-in form.)
 async function injectTenantAdmin(page: Page) {
-  await page.addInitScript(() => {
-    const devUser = {
-      uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2',
-      email: 'admin@companya.com',
-      displayName: 'Tenant Admin',
-      role: 'tenant_admin',
-      tenantId: 'tenant_companya',
-    };
-    localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
-    localStorage.setItem('capewise_mock_profile', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, role: 'tenant_admin', tenantId: 'tenant_companya', organizationName: 'Company A', activeTenantId: 'tenant_companya', permissions: ['*'] }));
-    localStorage.setItem('capewise_active_role', 'tenant_admin');
-    localStorage.setItem('capewise_force_bypass_errors', 'true');
-    localStorage.setItem('capewise_browse_mode', 'admin');
-    localStorage.setItem('capewise_onboarding_completed', 'true');
-    localStorage.setItem(`capewise_onboarded_${devUser.uid}`, 'true');
-    localStorage.setItem('capewise_tour_completed', 'true');
-    localStorage.setItem('vite-ui-theme', 'light');
-    // prevent local map session restoring stale activeLayers duplicate
-    localStorage.setItem('capewise_map_session', JSON.stringify({ center: { lat: -33.9249, lng: 18.4241 }, zoom: 12, activeLayers: ['erf_boundaries','zoning_dms'], baseMap: 'hybrid' }));
-  });
-}
-
-async function injectStandardUser(page: Page) {
-  await page.addInitScript(() => {
-    const devUser = {
-      uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2',
-      email: 'user@companya.com',
-      displayName: 'Standard User',
-      role: 'standard_user',
-      tenantId: 'tenant_companya',
-    };
-    localStorage.setItem('capewise_dev_user', JSON.stringify(devUser));
-    localStorage.setItem('capewise_mock_user', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, photoURL: null, emailVerified: true }));
-    localStorage.setItem('capewise_mock_profile', JSON.stringify({ uid: devUser.uid, email: devUser.email, displayName: devUser.displayName, role: 'standard_user', tenantId: 'tenant_companya', organizationName: 'Company A', activeTenantId: 'tenant_companya', permissions: ['*'] }));
-    localStorage.setItem('capewise_active_role', 'standard_user');
-    localStorage.setItem('capewise_force_bypass_errors', 'true');
-    localStorage.setItem('capewise_onboarding_completed', 'true');
-    localStorage.setItem(`capewise_onboarded_${devUser.uid}`, 'true');
-    localStorage.setItem('capewise_tour_completed', 'true');
-    localStorage.setItem('vite-ui-theme', 'light');
+  await signInViaUi(page, 'tenant_admin', {
+    capewise_map_session: JSON.stringify({
+      center: { lat: -33.9249, lng: 18.4241 },
+      zoom: 12,
+      activeLayers: ['erf_boundaries', 'zoning_dms'],
+      baseMap: 'hybrid',
+    }),
   });
 }
 

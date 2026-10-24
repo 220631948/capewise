@@ -41,6 +41,8 @@
  *     Routed UI tree wrapped in providers, Google Maps APIProvider
  *
  * CHANGE NOTES:
+ *   - 2026-10-17: Gate privileged route components before mounting them;
+ *     role checks use resolved claims and never email addresses.
  *   - Licensed under Apache-2.0 (see @license / SPDX header above)
  *   - Pages are lazy-loaded to keep the initial bundle small
  *   - Uses stable weekly version for Google Maps APIProvider to avoid alpha deprecation errors.
@@ -70,6 +72,7 @@ import { LandingPage } from '@/pages/Landing';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { ProfileProvider } from '@/contexts/useProfile';
 import { RequireAuth } from '@/components/RequireAuth';
+import { RequireRole } from '@/components/RequireRole';
 import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
@@ -87,7 +90,6 @@ const SignUpPage = lazy(() => import('@/pages/SignUpPage').then(m => ({ default:
 const RegisterTenantPage = lazy(() => import('@/pages/RegisterTenantPage').then(m => ({ default: m.RegisterTenantPage })));
 const SourcesPage = lazy(() => import('@/pages/SourcesPage').then(m => ({ default: m.SourcesPage })));
 const SourceDetailPage = lazy(() => import('@/pages/SourceDetailPage').then(m => ({ default: m.SourceDetailPage })));
-const OnboardPage = lazy(() => import('@/pages/auth/OnboardPage').then(m => ({ default: m.OnboardPage })));
 
 const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
@@ -214,9 +216,6 @@ export default function App() {
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
                     </Route>
 
-                    {/* Onboarding interceptor path - secure, renders standalone outside AppLayout */}
-                    <Route path="/auth/onboard" element={<RequireAuth><OnboardPage /></RequireAuth>} />
-
                     {/* App Routes - Map is public-first with guest access; workspace/tenant suites are protected */}
                     <Route path="/app" element={<AppLayout />}>
                       <Route index element={<IndexRedirect />} />
@@ -228,14 +227,14 @@ export default function App() {
                         <Route path="planning" element={<RequireAuth><PlanningPage /></RequireAuth>} />
                         
                         {/* SuperAdmin Specific Suites */}
-                        <Route path="admin-dashboard" element={<RequireAuth><SuperAdminDashboard /></RequireAuth>} />
-                        <Route path="admin-tenants" element={<RequireAuth><TenantsPage /></RequireAuth>} />
-                        <Route path="admin-users" element={<RequireAuth><SuperAdminUsersPage /></RequireAuth>} />
-                        <Route path="admin-roles" element={<RequireAuth><SuperAdminRolesPage /></RequireAuth>} />
-                        <Route path="admin-impersonation-logs" element={<RequireAuth><ImpersonationLogsPage /></RequireAuth>} />
+                        <Route path="admin-dashboard" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><SuperAdminDashboard /></RequireRole></RequireAuth>} />
+                        <Route path="admin-tenants" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><TenantsPage /></RequireRole></RequireAuth>} />
+                        <Route path="admin-users" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><SuperAdminUsersPage /></RequireRole></RequireAuth>} />
+                        <Route path="admin-roles" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><SuperAdminRolesPage /></RequireRole></RequireAuth>} />
+                        <Route path="admin-impersonation-logs" element={<RequireAuth><RequireRole allowedRoles={["super_admin"]}><ImpersonationLogsPage /></RequireRole></RequireAuth>} />
 
                         {/* TenantAdmin Specific Suites */}
-                        <Route path="tenant-dashboard" element={<RequireAuth><TenantDashboard /></RequireAuth>} />
+                        <Route path="tenant-dashboard" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantDashboard /></RequireRole></RequireAuth>} />
                         <Route path="map3d" element={
                           <RequireAuth>
                             <Suspense fallback={
@@ -252,13 +251,13 @@ export default function App() {
                         <Route path="projects/:projectId" element={<RequireAuth><ProjectDetailPage /></RequireAuth>} />
                         <Route path="tasks" element={<RequireAuth><TasksPage /></RequireAuth>} />
                         <Route path="team" element={<RequireAuth><TenantUsersPage /></RequireAuth>} />
-                        <Route path="team/invite" element={<RequireAuth><TenantAddUserPage /></RequireAuth>} />
-                        <Route path="team/:uid/edit" element={<RequireAuth><TenantUserRolePage /></RequireAuth>} />
-                        <Route path="roles" element={<RequireAuth><TenantRolesPage /></RequireAuth>} />
-                        <Route path="roles/new" element={<RequireAuth><TenantRoleEditPage /></RequireAuth>} />
-                        <Route path="roles/:roleId/edit" element={<RequireAuth><TenantRoleEditPage /></RequireAuth>} />
+                        <Route path="team/invite" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantAddUserPage /></RequireRole></RequireAuth>} />
+                        <Route path="team/:uid/edit" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantUserRolePage /></RequireRole></RequireAuth>} />
+                        <Route path="roles" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantRolesPage /></RequireRole></RequireAuth>} />
+                        <Route path="roles/new" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantRoleEditPage /></RequireRole></RequireAuth>} />
+                        <Route path="roles/:roleId/edit" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantRoleEditPage /></RequireRole></RequireAuth>} />
                         <Route path="permissions" element={<RequireAuth><TenantPermissionsPage /></RequireAuth>} />
-                        <Route path="settings" element={<RequireAuth><TenantSettingsPage /></RequireAuth>} />
+                        <Route path="settings" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantSettingsPage /></RequireRole></RequireAuth>} />
                         <Route path="drawings" element={<RequireAuth><DrawingsPage /></RequireAuth>} />
                         <Route path="annotations" element={<RequireAuth><AnnotationsPage /></RequireAuth>} />
                         <Route path="bookmarks" element={<RequireAuth><BookmarksPage /></RequireAuth>} />
@@ -283,8 +282,8 @@ export default function App() {
                         <Route path="heritage" element={<RequireAuth><HeritagePage /></RequireAuth>} />
                         <Route path="rezoning-wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
                         <Route path="planning/wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
-                        <Route path="workspaces" element={<RequireAuth><WorkspacesPage /></RequireAuth>} />
-                        <Route path="admin-workspaces" element={<RequireAuth><WorkspacesPage /></RequireAuth>} />
+                        <Route path="workspaces" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><WorkspacesPage /></RequireRole></RequireAuth>} />
+                        <Route path="admin-workspaces" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><WorkspacesPage /></RequireRole></RequireAuth>} />
                       </Route>
                     </Route>
 

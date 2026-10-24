@@ -12,7 +12,7 @@
  * RESPONSIBILITIES:
  *   - Compose the primary portal frame (sidebar, header, main content area)
  *   - Render connectivity/offline strips, impersonation and profile-error banners
- *   - Mount OnboardingModal, OmniSearchPalette, CompareTray, and route Outlet
+ *   - Mount OmniSearchPalette, CompareTray, and route Outlet
  *   - Consolidate global command search with Cmd/Ctrl + K shortcut integration
  *   - Prevent redundant floating sign-out buttons in the primary header
  *
@@ -22,7 +22,7 @@
  *
  * KEY ELEMENTS:
  *   - AppLayout (exported functional component)
- *   - CollapsibleSidebar, OmniSearchPalette, OnboardingModal, CompareTray
+ *   - CollapsibleSidebar, OmniSearchPalette, CompareTray
  *
  * DEPENDENCIES:
  *   - react, react-router (Outlet, useNavigate, useLocation)
@@ -52,7 +52,7 @@
  *   - 'use client' directive preserved at line 1 (header inserted after it)
  *   - 2026-09-13 (Panel Layout Refactor): Delegated sidebar rendering to WorkspacePanelLayout
  *     on isMapRoute so the 4 panels (sidebar, layer-panel, map-viewport, detail-drawer)
- *     share a unified autoSaveId="map-workspace-layout" PanelGroup without dual sidebars.
+ *     share a unified persisted Group layout without dual sidebars.
  *   - Integrated OmniSearchPalette in header with full Cmd/Ctrl+K support
  *   - Removed duplicate floating sign-out button from header per R4
  *   - 2026-09-04 UI/UX: offline strip uses state-error token; status text 11px.
@@ -67,7 +67,7 @@
  *     Lighthouse WCAG 2.1 compliance and screen-reader tree standardization.
  *   - 2026-10-07 (A11Y-002/OPT-011): useRouteFocusReset() moves focus to #main-content on
  *     navigation. The hook no-ops while a dialog is mounted, so the Cmd/Ctrl+K palette keeps
- *     focus when it opens (it does not change pathname) and onboarding modals are unbroken.
+ *     focus when it opens (it does not change pathname) and active dialogs are unbroken.
  *
  * AI AGENT NOTES:
  *   - Keep directive at line 1; header must remain after the directive
@@ -92,7 +92,6 @@ import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useNotifications } from '@/hooks/useNotifications';
 import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
 import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
-import { OnboardingModal } from '@/components/layout/OnboardingModal';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { motion, AnimatePresence } from 'motion/react';
@@ -166,9 +165,6 @@ export const AppLayout = () => {
         Skip to main content
       </a>
 
-      {/* 0. Onboarding Flow */}
-      <OnboardingModal />
-      
       {/* 1. Large Screen Collapsible Sidebar Navigator */}
       {!showFullscreenElements && !isMapRoute && (
         <CollapsibleSidebar 

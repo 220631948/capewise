@@ -1,7 +1,16 @@
-# Firestore Multi-Tenant Security & Scoping Mandate
+<!--
+FILE: docs/security/firestore-tenant-scoping.md
+PURPOSE: Proposed Firestore tenant-scoping design example; not the deployed/current rule set.
+LAST-VERIFIED: 2026-10-16 (current rules distinction)
+CHANGE NOTES: 2026-10-16: marked nested-rule sample as a proposal and pointed to current rules evidence.
+-->
+
+# Firestore Multi-Tenant Security & Scoping Proposal
+
+> **Status (2026-10-16): proposal/example only; not the current production rules.** The root firestore.rules has owner-based read/write paths and collection-specific rules; this sample's nested tenant path is not evidence of deployed isolation. Use firestore.rules and an emulator/deployed rules test for current behavior.
 
 ## 1. Overview
-This document specifies the mandatory Firestore database security rules, database path structures, and the migration strategy for **Cape Town Urban Property Intelligence**. It addresses the common `"Missing or insufficient permissions"` error by enforcing strict token-level tenant checks across all spatial collections.
+This historical design proposal describes a target Firestore tenant-scoping architecture and migration approach. It does not describe the current root rules file or establish deployed enforcement.
 
 ---
 
@@ -34,7 +43,7 @@ To eliminate security risks and protect client property assessments, all tenant-
     └── preferences/{userId}/
 ```
 
-### Production Security Rules (`firestore.rules`)
+### Proposed example rules (not the current root firestore.rules)
 
 ```javascript
 rules_version = '2';

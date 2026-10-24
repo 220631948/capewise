@@ -28,6 +28,19 @@
  *     None (reads current Firebase auth session)
  *   Output:
  *     Console warn/error logs; returns the diagnostic result object or undefined
+ *
+ * CHANGE NOTES:
+ *   - 2026-10-18 (QA DEF-001): HTTP 401/403 from the admin-gated diagnostics
+ *     endpoint is expected for unauthenticated callers (failed sign-in path) and
+ *     is now logged at info level and skipped, instead of a misleading
+ *     "CRITICAL: Diagnostics Connectivity Failure" console error on every
+ *     failed login. Genuine connectivity failures still log CRITICAL.
+ *
+ * AI AGENT NOTES:
+ *   - Remediation text must never suggest a browser-reachable privileged
+ *     account-creation path; that surface is server-only by design.
+ *   - This utility is operator-facing console tooling, not a user-visible UI
+ *     element; keep messages diagnostic, never block auth flows on its result.
  *     when the request fails.
  *
  * CHANGE NOTES:
@@ -85,6 +98,18 @@ export async function runAuthDiagnostics() {
     }
     return result;
   } catch (err: any) {
+    const statusText = typeof err?.message === 'string' ? err.message : '';
+    // HTTP 401/403 is the EXPECTED outcome for an unauthenticated caller: the
+    // diagnostics endpoint is admin-gated, and runAuthDiagnostics also runs on
+    // failed sign-in attempts when no session exists. Logging that as CRITICAL
+    // produced misleading console noise on every failed login (QA 2026-10-18,
+    // DEF-001). Downgrade to info; keep genuine connectivity failures loud.
+    if (statusText.includes('status 401') || statusText.includes('status 403')) {
+      console.info(
+        "ℹ️ [CAPEWISE AUTH DIAGNOSTICS] Skipped: admin diagnostics are unavailable to unauthenticated sessions (expected after a failed sign-in attempt)."
+      );
+      return;
+    }
     const errorDetails = {
       timestamp: new Date().toISOString(),
       status: "CRITICAL: Diagnostics Connectivity Failure",

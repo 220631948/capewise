@@ -46,7 +46,7 @@
  *   - 2026-09-03: Consolidated standard navigation groups into Spatial & Planning, Pipelines & Work,
  *     and Workspace Library; merged fragmented sub-page links into unified Library workspace.
  *   - 2026-09-13: Added `fluid?: boolean` prop supporting zero-shift integration into
- *     react-resizable-panels horizontal PanelGroup (id="sidebar").
+ *     react-resizable-panels horizontal Group panel (id="sidebar").
  *
  * AI AGENT NOTES:
  *   - Large presentational shell; route list is static per role group.

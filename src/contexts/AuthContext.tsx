@@ -44,6 +44,7 @@
  * CHANGE NOTES:
  *   - Claims polling waits up to ~6s before fallback.
  *   - Do not remove super-admin email allowlist without review.
+ *   - 2026-10-18 (S2-001): isSuperAdmin() email fallback applies ONLY when VITE_USE_FIREBASE_EMULATOR='true'; live sessions resolve from custom claims / cached claims only.
  *   - authInitialized flag tracks first onIdTokenChanged; resolveAuthReady contract clarified
  *   - auth-required CustomEvent listener triggers token refresh
  *   - 2026-09-05: Implemented lazy Firebase auth initialization on public routes
@@ -360,6 +361,10 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     // predates the purge-on-mount in the provider above.
     try {
       localStorage.removeItem(LEGACY_DEV_SESSION_KEY);
+      // S2-005 (2026-10-18 QA): drop the claims cache on sign-out as well as on sign-in,
+      // so a later identity never reads a predecessor's tenant_admin claims.
+      localStorage.removeItem('capewise_cached_claims');
+      localStorage.removeItem('capewise_last_token_refresh');
     } catch {
       // Storage unavailable; never fatal on sign-out.
     }
@@ -383,10 +388,16 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     if (claims?.role === 'super_admin' || claims?.role === 'superadmin') return true;
     if (!user) return false;
     const userRole = ((user as any).role as string) || '';
-    const emailIsAdmin = isAdminEmail(user.email);
+    // Email allow-list admin is a local-emulator convenience only (S2-001, AGENTS.md §6:
+    // email addresses are not role authority against live backends).
+    const devEmailAdmin =
+      typeof import.meta !== 'undefined' &&
+      Boolean(import.meta.env) &&
+      import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true' &&
+      isAdminEmail(user.email);
     return userRole.toLowerCase() === 'superadmin' || 
            userRole.toLowerCase() === 'super_admin' || 
-           emailIsAdmin;
+           devEmailAdmin;
   }, [user, claims]);
 
   const logPermissionDeniedError = useCallback((error: any, contextInfo: string) => {

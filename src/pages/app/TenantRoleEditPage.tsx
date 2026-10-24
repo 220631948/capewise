@@ -13,7 +13,7 @@
  *   - Create or update the role via tenancy library
  *
  * ARCHITECTURE ROLE:
- *   Route-level page under /app/roles/:roleId ('new' for creation); UI over
+ *   Route-level page under /app/roles/new and /app/roles/:roleId/edit; UI over
  *   @/lib/tenancy role operations.
  *
  * KEY ELEMENTS:
@@ -34,6 +34,8 @@
  *     createTenantRole / updateTenantRole writes; navigation to /app/roles
  *
  * CHANGE NOTES:
+ *   - 2026-10-17: Treat the parameterless /app/roles/new route as creation,
+ *     so it renders its empty form instead of waiting for a role lookup forever.
  *   - Only the organization 'owner' role may save changes
  *   - System roles cannot be edited
  *   - 2026-09-04 UI/UX: name/description labels explicitly associated (htmlFor).
@@ -53,6 +55,7 @@ import { cn } from '@/lib/utils';
 
 export const TenantRoleEditPage: React.FC = () => {
   const { roleId } = useParams();
+  const isNewRole = !roleId || roleId === 'new';
   const navigate = useNavigate();
   const { profile } = useProfile();
   
@@ -92,12 +95,16 @@ export const TenantRoleEditPage: React.FC = () => {
   const [roleName, setRoleName] = useState('');
   const [roleDesc, setRoleDesc] = useState('');
   
-  const [loading, setLoading] = useState(roleId !== 'new');
+  const [loading, setLoading] = useState(!isNewRole);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadRole() {
+      if (isNewRole) {
+        setLoading(false);
+        return;
+      }
       if (profile?.tenantId && roleId && roleId !== 'new') {
         try {
           const r = await getTenantRoles(profile.tenantId);
@@ -121,7 +128,7 @@ export const TenantRoleEditPage: React.FC = () => {
       }
     }
     loadRole();
-  }, [profile, roleId]);
+  }, [profile, roleId, isNewRole]);
 
   const togglePermission = (permId: string) => {
     setSelectedPerms(prev => 
@@ -182,7 +189,7 @@ export const TenantRoleEditPage: React.FC = () => {
           Back to Roles
         </button>
         <h1 className="text-3xl font-bold text-surface-900 mb-2">
-          {roleId === 'new' ? 'Create Custom Role' : 'Edit Custom Role'}
+          {isNewRole ? 'Create Custom Role' : 'Edit Custom Role'}
         </h1>
         <p className="text-surface-500">Define access permissions for this role.</p>
       </div>

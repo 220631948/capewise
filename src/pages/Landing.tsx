@@ -24,27 +24,46 @@ import { SectionDivider } from "@/components/landing/spatial/SpatialPrimitives";
 
 // ── Cinematic Engine Modules ────────────────────────────────────────────────
 import {
-  CinematicMapCanvas,
   CameraController,
-  ScrollDirector,
   InteractionHUD,
   SceneOverlays,
   A11yManager,
   CINEMATIC_KEYFRAMES,
 } from "@/components/landing/cinematic";
+
+// PERF-landing (2026-10-15): the WebGL canvas module (maplibre-gl, ~291 kB gzip)
+// is code-split and only fetched after window load + idle — see canvasMountReady.
+const CinematicMapCanvas = lazy(() =>
+  import("@/components/landing/cinematic/CinematicMapCanvas").then((m) => ({
+    default: m.CinematicMapCanvas,
+  }))
+);
 import type {
   CinematicCameraPose,
   CinematicCanvasBridge,
   InteractionMode,
+  ScrollDirector,
 } from "@/components/landing/cinematic";
 import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
 
 // ── Commercial & Below-the-Fold Sections (Lazy Loaded) ──────────────────────
+const AppScreensExplorer = lazy(() =>
+  import("@/components/landing/AppScreensExplorer").then((m) => ({ default: m.AppScreensExplorer }))
+);
 const CustomerSolutionsSection = lazy(() =>
   import("@/components/landing/CustomerSolutionsSection").then((m) => ({ default: m.CustomerSolutionsSection }))
 );
 const FeatureCards = lazy(() =>
   import("@/components/landing/FeatureCards").then((m) => ({ default: m.FeatureCards }))
+);
+const ProductCapabilitiesMatrix = lazy(() =>
+  import("@/components/landing/ProductCapabilitiesMatrix").then((m) => ({ default: m.ProductCapabilitiesMatrix }))
+);
+const ArchitectureEngineeringSection = lazy(() =>
+  import("@/components/landing/ArchitectureEngineeringSection").then((m) => ({ default: m.ArchitectureEngineeringSection }))
+);
+const ProductRoadmapSection = lazy(() =>
+  import("@/components/landing/ProductRoadmapSection").then((m) => ({ default: m.ProductRoadmapSection }))
 );
 const PricingSection = lazy(() =>
   import("@/components/landing/PricingSection").then((m) => ({ default: m.PricingSection }))
@@ -129,6 +148,10 @@ export const LandingPage: React.FC = () => {
   const [currentPose, setCurrentPose] = useState<CinematicCameraPose>(CINEMATIC_KEYFRAMES[0].camera);
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('CINEMATIC_SCROLL');
   const [isCanvasReady, setIsCanvasReady] = useState<boolean>(false);
+  // Perf (PERF-landing, 2026-10-15): WebGL canvas must not compete with LCP.
+  // Mount only after window load + browser idle so the initial trace reaches
+  // network idle and LCP lands on the hero copy, not tile fetches.
+  const [canvasMountReady, setCanvasMountReady] = useState<boolean>(false);
 
   // References
   const canvasBridgeRef = useRef<CinematicCanvasBridge | null>(null);
@@ -137,7 +160,33 @@ export const LandingPage: React.FC = () => {
   const pinnedContainerRef = useRef<HTMLDivElement | null>(null);
   const unpinnedContainerRef = useRef<HTMLDivElement | null>(null);
 
-  // ── Scroll Director Setup ─────────────────────────────────────────────────
+  // ── Deferred Canvas Mount (window load + requestIdleCallback) ─────────────
+  useEffect(() => {
+    if (isReducedMotion) return;
+
+    let idleId: number | null = null;
+    const schedule = () => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(() => setCanvasMountReady(true), { timeout: 2000 });
+      } else {
+        idleId = window.setTimeout(() => setCanvasMountReady(true), 200);
+      }
+    };
+    if (document.readyState === 'complete') {
+      schedule();
+    } else {
+      window.addEventListener('load', schedule, { once: true });
+    }
+    return () => {
+      window.removeEventListener('load', schedule);
+      if (idleId !== null) {
+        if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
+        else window.clearTimeout(idleId);
+      }
+    };
+  }, [isReducedMotion]);
+
+  // ── Scroll Director Setup (gsap loaded async, after canvas ready) ─────────
   useEffect(() => {
     if (isReducedMotion) {
       scrollDirectorRef.current?.destroy();
@@ -149,24 +198,29 @@ export const LandingPage: React.FC = () => {
     const canvasBridge = canvasBridgeRef.current;
     if (!pinnedEl || !canvasBridge || !isCanvasReady) return;
 
-    const director = new ScrollDirector({
-      pinnedContainer: pinnedEl,
-      unpinnedContainer: unpinnedContainerRef.current ?? undefined,
-      cameraController: cameraControllerRef.current,
-      canvasBridge,
-      onProgress: (p, state) => {
-        setTimelineProgress(p);
-        setCurrentPose(state.pose);
-      },
-      onActChange: (_actId, keyframe) => {
-        setActiveActLabel(keyframe.label);
-      },
+    let cancelled = false;
+    let director: ScrollDirector | null = null;
+    void import('@/components/landing/cinematic/ScrollDirector').then(({ ScrollDirector: ScrollDirectorImpl }) => {
+      if (cancelled) return;
+      director = new ScrollDirectorImpl({
+        pinnedContainer: pinnedEl,
+        unpinnedContainer: unpinnedContainerRef.current ?? undefined,
+        cameraController: cameraControllerRef.current,
+        canvasBridge,
+        onProgress: (p, state) => {
+          setTimelineProgress(p);
+          setCurrentPose(state.pose);
+        },
+        onActChange: (_actId, keyframe) => {
+          setActiveActLabel(keyframe.label);
+        },
+      });
+      scrollDirectorRef.current = director;
     });
 
-    scrollDirectorRef.current = director;
-
     return () => {
-      director.destroy();
+      cancelled = true;
+      director?.destroy();
       scrollDirectorRef.current = null;
     };
   }, [isCanvasReady, isReducedMotion]);
@@ -198,17 +252,20 @@ export const LandingPage: React.FC = () => {
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-primary-500/30">
       {/* ── 1. Single Persistent Background WebGL Map Canvas ───────────────── */}
-      {!isReducedMotion ? (
-        <CinematicMapCanvas
-          ref={canvasBridgeRef}
-          onReady={() => setIsCanvasReady(true)}
-          interactive={interactionMode === 'USER_EXPLORING'}
-        />
-      ) : (
+      {isReducedMotion ? (
         <div className="fixed! inset-0 z-0 h-screen w-screen overflow-hidden opacity-40">
           <ReducedMotionFallback />
         </div>
-      )}
+      ) : canvasMountReady ? (
+        <Suspense fallback={null}>
+          <CinematicMapCanvas
+            ref={canvasBridgeRef}
+            onReady={() => setIsCanvasReady(true)}
+            interactive={interactionMode === 'USER_EXPLORING'}
+            className={isCanvasReady ? 'opacity-100 transition-opacity duration-1000' : 'opacity-0'}
+          />
+        </Suspense>
+      ) : null}
 
       {/* ── 2. Cinematic Atmosphere & Vignette Gradient Overlays ────────────── */}
       <div
@@ -260,6 +317,13 @@ export const LandingPage: React.FC = () => {
         ref={unpinnedContainerRef}
         className="relative z-10 border-t border-surface-50/10 bg-surface-950"
       >
+        <SectionBoundary label="App workstations and screens">
+          <div className="px-4 sm:px-6 py-2">
+            <SectionDivider label="Platform Workstations · Core Screens & GIS Suites" />
+          </div>
+          <AppScreensExplorer />
+        </SectionBoundary>
+
         <SectionBoundary label="Industry solutions">
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Industry Solutions · Four Roles · Schematic View" />
@@ -274,6 +338,13 @@ export const LandingPage: React.FC = () => {
           <FeatureCards />
         </SectionBoundary>
 
+        <SectionBoundary label="Product capabilities matrix">
+          <div className="px-4 sm:px-6 py-2">
+            <SectionDivider label="Product Specifications · CW Feature Matrix" />
+          </div>
+          <ProductCapabilitiesMatrix />
+        </SectionBoundary>
+
         <SectionBoundary label="Cape Town spatial story">
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Cape Town Spatial Fabric · Layer by Layer" />
@@ -281,11 +352,11 @@ export const LandingPage: React.FC = () => {
           <SpatialStorySection />
         </SectionBoundary>
 
-        <SectionBoundary label="Workspace & Access Paths">
+        <SectionBoundary label="Architecture and engineering">
           <div className="px-4 sm:px-6 py-2">
-            <SectionDivider label="Workspace Access · Free Self-Service & Guest Map" />
+            <SectionDivider label="System Architecture · Geodetic Invariants & Multi-Tenancy" />
           </div>
-          <PricingSection />
+          <ArchitectureEngineeringSection />
         </SectionBoundary>
 
         <SectionBoundary label="Spatial compute chain">
@@ -293,6 +364,20 @@ export const LandingPage: React.FC = () => {
             <SectionDivider label="Spatial Compute Chain · Five Steps" />
           </div>
           <SpatialWorkflowStrip />
+        </SectionBoundary>
+
+        <SectionBoundary label="Product roadmap and backlog">
+          <div className="px-4 sm:px-6 py-2">
+            <SectionDivider label="Release Status · Active Beta & Strategic Backlog" />
+          </div>
+          <ProductRoadmapSection />
+        </SectionBoundary>
+
+        <SectionBoundary label="Workspace & Access Paths">
+          <div className="px-4 sm:px-6 py-2">
+            <SectionDivider label="Workspace Access · Free Self-Service & Guest Map" />
+          </div>
+          <PricingSection />
         </SectionBoundary>
 
         <SectionBoundary label="Get started">

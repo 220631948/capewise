@@ -1,6 +1,6 @@
 {
- "url": "http://localhost:4191/sources",
- "at": "2026-10-08T08:13:17.136Z",
+ "url": "http://localhost:3001/sources",
+ "at": "2026-10-17T07:56:29.904Z",
  "settleMs": 8000,
  "tags": [
   "wcag2a",
@@ -13,22 +13,72 @@
  "theme": "dark",
  "viewports": {
   "mobile": {
-   "landed": "http://localhost:4191/sources",
+   "landed": "http://localhost:3001/sources",
    "axeVersion": "4.13.0",
-   "violationRules": 0,
-   "violationNodes": 0,
-   "byRule": [],
+   "violationRules": 1,
+   "violationNodes": 2,
+   "byRule": [
+    {
+     "id": "region",
+     "impact": "moderate",
+     "nodeCount": 2,
+     "wcag": [
+      "best-practice"
+     ],
+     "nodes": [
+      {
+       "target": "#loader-title",
+       "html": "<div id=\"loader-title\" style=\"font-size: 1.25rem; font-weight: 600; letter-spacing: -0.025em; margin-bottom: 8px;\">CapeWise Spatial Environment</div>"
+      },
+      {
+       "target": "#loader-status",
+       "html": "<div id=\"loader-status\" style=\"font-size: 0.875rem; color: #94a3b8;\">Loading spatial intelligence and cadastre indices...</div>"
+      }
+     ]
+    }
+   ],
+   "renderSanity": {
+    "buttons": 0,
+    "nodes": 40,
+    "title": "CapeWise GIS — Urban Property Intelligence"
+   },
    "appliedTheme": "dark",
+   "eligibleRuleCount": 90,
    "forbiddenHits": 0,
    "forbiddenRules": []
   },
   "desktop": {
-   "landed": "http://localhost:4191/sources",
+   "landed": "http://localhost:3001/sources",
    "axeVersion": "4.13.0",
-   "violationRules": 0,
-   "violationNodes": 0,
-   "byRule": [],
+   "violationRules": 1,
+   "violationNodes": 2,
+   "byRule": [
+    {
+     "id": "region",
+     "impact": "moderate",
+     "nodeCount": 2,
+     "wcag": [
+      "best-practice"
+     ],
+     "nodes": [
+      {
+       "target": "#loader-title",
+       "html": "<div id=\"loader-title\" style=\"font-size: 1.25rem; font-weight: 600; letter-spacing: -0.025em; margin-bottom: 8px;\">CapeWise Spatial Environment</div>"
+      },
+      {
+       "target": "#loader-status",
+       "html": "<div id=\"loader-status\" style=\"font-size: 0.875rem; color: #94a3b8;\">Loading spatial intelligence and cadastre indices...</div>"
+      }
+     ]
+    }
+   ],
+   "renderSanity": {
+    "buttons": 0,
+    "nodes": 40,
+    "title": "CapeWise GIS — Urban Property Intelligence"
+   },
    "appliedTheme": "dark",
+   "eligibleRuleCount": 90,
    "forbiddenHits": 0,
    "forbiddenRules": []
   }

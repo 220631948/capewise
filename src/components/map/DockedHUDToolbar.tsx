@@ -4,16 +4,16 @@
  * PURPOSE:
  *   Canonical docked HUD toolbar for the CapeWise GIS workstation.
  *   Consolidates fragmented floating toolbars (Select, Buffer, Measure,
- *   Draw, 3D, and Legend) into a single cohesive, collision-free docked bar
- *   governed by the canonical overlay state machine (INV-01, INV-02).
+ *   Draw, 3D, and Legend) into a docked bar governed by the canonical overlay
+ *   state machine (INV-01, INV-02). Portalled mode menus escape its scroll container.
  *
  * RESPONSIBILITIES:
  *   - Connect to useOverlayRegistry to synchronize active primary tool.
  *   - Enforce single active tool invariant: select XOR draw XOR measure XOR buffer.
  *   - Yield competing tool panels and search surfaces deterministically.
  *   - Provide 44px touch targets, keyboard navigation, and WCAG AA contrast.
- *   - Provide dropdown affordances for selection (single, multi, lasso, box)
- *     and drawing modes (point, line, polygon, rectangle).
+ *   - Provide one mode-menu trigger per tool across viewport sizes for selection
+ *     (single, multi, lasso, box) and drawing (point, line, polygon, rectangle).
  *   - Display inline selected parcel count badge and clear action.
  *
  * ARCHITECTURE ROLE:
@@ -23,20 +23,31 @@
  * KEY ELEMENTS:
  *   - DockedHUDToolbar (main exported component)
  *
+ * DEPENDENCIES:
+ *   - useOverlayRegistry for tool and panel state; parent-supplied mode callbacks.
+ *   - ui/DropdownMenu for portalling, collision handling, keyboard focus and dismissal.
+ *   - lucide-react icons and cn for token-based presentation.
+ *
+ * DATA FLOW:
+ *   Input: Current tool/mode state, selection count and parent action callbacks.
+ *   Output: Mode changes followed by primary-tool activation, or existing panel toggles.
+ *
  * CHANGE NOTES:
- *   - WCAG 2.5.3 (A11Y-010): the AI Query button's accessible name was
- *     "AI Spatial Query Assistant" while its visible label is "AI Query", so no
- *     contiguous substring related them — voice-control users saying the words on
- *     screen did not match the computed name. Name is now "AI Query spatial assistant".
- *   - The Select button's visible label changes with selectionMode ("Select" / "Multi" /
- *     "Lasso" / "Box") but its aria-label was fixed, so the control broke 2.5.3 in every
- *     mode except the default. That state never rendered during the Lighthouse passes,
- *     which is why automated runs counted 3 nodes and the markup held a 4th (code-latent).
- *     Name now interpolates getSelectLabel() so it always contains the visible word.
+ *   - Select/Draw split controls are single menu triggers; choosing a mode activates it.
+ *     Missing mode callbacks retain direct tool activation instead of an empty menu.
+ *   - Radix owns outside dismissal, Escape and focus restoration for portalled menus;
+ *     content scrolls within its available height without toolbar overflow clipping.
+ *   - Surface tokens flip with the theme; inactive controls retain readable hover states.
+ *   - Accessible names retain the visible AI Query and changing Select mode labels.
+ *
+ * AI AGENT NOTES:
+ *   - Preserve parent callback order and Buffer/Measure/AI/Legend/3D state semantics.
+ *   - Do not add document outside-click listeners: menu content lives outside the nav.
+ *   - Keep 44px targets and use the shared menu's positioning rather than manual offsets.
  * ============================================================
  */
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   MousePointer,
   Users,
@@ -55,6 +66,12 @@ import {
 import { useOverlayRegistry, type PrimaryToolId } from '@/store/overlayRegistryStore';
 import type { SelectionMode } from '@/hooks/useSpatialSelection';
 import { cn } from '@/lib/utils';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from '@/components/ui/DropdownMenu';
 
 export interface DockedHUDToolbarProps {
   className?: string;
@@ -101,29 +118,6 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
 
   const [selectMenuOpen, setSelectMenuOpen] = useState(false);
   const [drawMenuOpen, setDrawMenuOpen] = useState(false);
-  const toolbarRef = useRef<HTMLElement>(null);
-
-  // Close dropdowns on outside click or Escape
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setSelectMenuOpen(false);
-        setDrawMenuOpen(false);
-      }
-    };
-    const handleClickOutside = (e: MouseEvent) => {
-      if (toolbarRef.current && !toolbarRef.current.contains(e.target as Node)) {
-        setSelectMenuOpen(false);
-        setDrawMenuOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, []);
 
   const handleToolClick = useCallback(
     (tool: PrimaryToolId) => {
@@ -163,11 +157,11 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
   const getSelectIcon = () => {
     switch (selectionMode) {
       case 'multi':
-        return <Users className="w-4 h-4 text-primary-400" />;
+        return <Users className="w-4 h-4" />;
       case 'lasso':
-        return <Hexagon className="w-4 h-4 text-primary-400" />;
+        return <Hexagon className="w-4 h-4" />;
       case 'box':
-        return <Square className="w-4 h-4 text-primary-400" />;
+        return <Square className="w-4 h-4" />;
       default:
         return <MousePointer className="w-4 h-4" />;
     }
@@ -188,133 +182,134 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
 
   const isDrawingActive = drawMode !== 'select' && drawMode !== 'edit';
 
+  const selectButton = (
+    <button
+      type="button"
+      onClick={onSelectionModeChange ? undefined : () => handleToolClick('select')}
+      aria-pressed={activePrimaryTool === 'select'}
+      title="Select & Inspect Parcels (S)"
+      aria-label={`Select and inspect parcels (${getSelectLabel()})`}
+      className={cn(
+        'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+        activePrimaryTool === 'select'
+          ? 'bg-primary-600 text-white shadow-sm font-semibold'
+          : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
+      )}
+    >
+      {getSelectIcon()}
+      <span className="hidden sm:inline">{getSelectLabel()}</span>
+      {onSelectionModeChange && (
+        <ChevronDown
+          className={cn('w-3 h-3 transition-transform', selectMenuOpen && 'rotate-180')}
+          aria-hidden="true"
+        />
+      )}
+    </button>
+  );
+
+  const drawButton = (
+    <button
+      type="button"
+      onClick={onDrawModeChange ? undefined : () => handleToolClick('draw')}
+      aria-pressed={activePrimaryTool === 'draw' || isDrawingActive}
+      title="Draw & Annotate Boundary (D)"
+      aria-label="Draw and annotate boundary"
+      className={cn(
+        'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+        activePrimaryTool === 'draw' || isDrawingActive
+          ? 'bg-primary-600 text-white shadow-sm font-semibold'
+          : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
+      )}
+    >
+      <PenTool className="w-4 h-4" />
+      <span className="hidden sm:inline">Draw</span>
+      {onDrawModeChange && (
+        <ChevronDown
+          className={cn('w-3 h-3 transition-transform', drawMenuOpen && 'rotate-180')}
+          aria-hidden="true"
+        />
+      )}
+    </button>
+  );
+
   return (
     <nav
-      ref={toolbarRef}
       aria-label="GIS Workstation Primary Tools"
       className={cn(
-        'flex items-center gap-1 p-1 bg-surface-900/90 dark:bg-surface-950/95 backdrop-blur-md border border-surface-700/80 rounded-xl shadow-xl text-surface-200 select-none transition-all max-w-[calc(100vw-1rem)] overflow-x-auto no-scrollbar',
+        'flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl shadow-xl text-surface-900 select-none transition-all max-w-[calc(100vw-1rem)] overflow-x-auto no-scrollbar',
         className
       )}
     >
-      {/* 1. Select Tool + Dropdown */}
-      <div className="relative flex items-center">
-        <button
-          type="button"
-          onClick={() => {
-            handleToolClick('select');
-            setSelectMenuOpen(false);
-          }}
-          aria-pressed={activePrimaryTool === 'select'}
-          title="Select & Inspect Parcels (S)"
-          aria-label={`Select and inspect parcels (${getSelectLabel()})`}
-          className={cn(
-            'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-l-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
-            activePrimaryTool === 'select'
-              ? 'bg-primary-600 text-white shadow-sm font-semibold'
-              : 'text-surface-300 hover:text-white hover:bg-surface-800'
-          )}
-        >
-          {getSelectIcon()}
-          <span className="hidden sm:inline">{getSelectLabel()}</span>
-        </button>
-
+      {/* 1. Select Tool Mode Menu */}
+      <DropdownMenu open={selectMenuOpen} onOpenChange={setSelectMenuOpen}>
+        {onSelectionModeChange ? (
+          <DropdownMenuTrigger asChild>{selectButton}</DropdownMenuTrigger>
+        ) : selectButton}
         {onSelectionModeChange && (
-          <button
-            type="button"
-            onClick={() => setSelectMenuOpen(!selectMenuOpen)}
-            aria-expanded={selectMenuOpen}
-            aria-haspopup="menu"
-            aria-label="Selection modes menu"
-            className={cn(
-              'px-1.5 py-2 min-h-[44px] rounded-r-lg text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
-              activePrimaryTool === 'select'
-                ? 'bg-primary-700 text-white hover:bg-primary-800'
-                : 'text-surface-400 hover:text-white hover:bg-surface-800'
-            )}
-          >
-            <ChevronDown className={cn('w-3.5 h-3.5 transition-transform', selectMenuOpen && 'rotate-180')} />
-          </button>
-        )}
-
-        {/* Selection Modes Dropdown */}
-        {selectMenuOpen && onSelectionModeChange && (
-          <div
-            role="menu"
+          <DropdownMenuContent
+            align="start"
             aria-label="Spatial Selection Modes"
-            className="absolute top-full left-0 mt-2 w-44 rounded-xl border border-surface-700 bg-surface-900/95 p-1.5 shadow-2xl backdrop-blur-md z-50 text-xs"
+            className="w-48 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto rounded-xl bg-surface-50 p-1.5 text-surface-900"
           >
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
+            <DropdownMenuItem
+              onSelect={() => {
                 onSelectionModeChange('single');
                 setActivePrimaryTool('select');
-                setSelectMenuOpen(false);
               }}
               className={cn(
-                'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
-                selectionMode === 'single' ? 'bg-primary-600 text-white font-semibold' : 'text-surface-300 hover:bg-surface-800 hover:text-white'
+                'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
+                selectionMode === 'single' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
               )}
             >
               <MousePointer className="w-3.5 h-3.5" />
               <span>Single Parcel</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
                 onSelectionModeChange('multi');
                 setActivePrimaryTool('select');
-                setSelectMenuOpen(false);
               }}
               className={cn(
-                'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
-                selectionMode === 'multi' ? 'bg-primary-600 text-white font-semibold' : 'text-surface-300 hover:bg-surface-800 hover:text-white'
+                'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
+                selectionMode === 'multi' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
               )}
             >
               <Users className="w-3.5 h-3.5" />
               <span>Multi-Select (Shift)</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
                 onSelectionModeChange('lasso');
                 setActivePrimaryTool('select');
-                setSelectMenuOpen(false);
               }}
               className={cn(
-                'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
-                selectionMode === 'lasso' ? 'bg-primary-600 text-white font-semibold' : 'text-surface-300 hover:bg-surface-800 hover:text-white'
+                'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
+                selectionMode === 'lasso' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
               )}
             >
               <Hexagon className="w-3.5 h-3.5" />
               <span>Lasso Polygon</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
                 onSelectionModeChange('box');
                 setActivePrimaryTool('select');
-                setSelectMenuOpen(false);
               }}
               className={cn(
-                'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
-                selectionMode === 'box' ? 'bg-primary-600 text-white font-semibold' : 'text-surface-300 hover:bg-surface-800 hover:text-white'
+                'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
+                selectionMode === 'box' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
               )}
             >
               <Square className="w-3.5 h-3.5" />
               <span>Box Rectangle</span>
-            </button>
-          </div>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
         )}
-      </div>
+      </DropdownMenu>
 
       {/* Selected Count Badge & Clear */}
       {selectedCount > 0 && (
-        <div className="flex items-center gap-1 pl-1 pr-1.5 bg-primary-950/80 border border-primary-500/40 rounded-lg text-primary-300 text-xs font-bold">
+        <div className="flex shrink-0 items-center gap-1 pl-1 pr-1.5 bg-primary-950/80 border border-primary-500/40 rounded-lg text-primary-300 text-xs font-bold">
           <span className="px-1.5 py-0.5 rounded bg-primary-500/20 text-[11px]">{selectedCount}</span>
           {onClearSelection && (
             <button
@@ -322,7 +317,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
               onClick={onClearSelection}
               title="Clear selection"
               aria-label="Clear selection"
-              className="p-1 hover:text-white hover:bg-primary-500/30 rounded transition-colors"
+              className="flex items-center justify-center min-h-[44px] min-w-[44px] p-1 hover:text-white hover:bg-primary-500/30 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <X className="w-3 h-3" />
             </button>
@@ -338,10 +333,10 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         title="Parametric Catchment Buffer (B)"
         aria-label="Parametric Catchment Buffer"
         className={cn(
-          'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+          'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           activePrimaryTool === 'buffer' || showBuffer || isBufferActive
             ? 'bg-primary-600 text-white shadow-sm font-semibold'
-            : 'text-surface-300 hover:text-white hover:bg-surface-800'
+            : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
         )}
       >
         <CircleDot className="w-4 h-4" />
@@ -356,134 +351,86 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         title="Measure Distance & Area (M)"
         aria-label="Measure distance and area"
         className={cn(
-          'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+          'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           activePrimaryTool === 'measure' || isMeasuring
             ? 'bg-primary-600 text-white shadow-sm font-semibold'
-            : 'text-surface-300 hover:text-white hover:bg-surface-800'
+            : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
         )}
       >
         <Ruler className="w-4 h-4" />
         <span className="hidden sm:inline">Measure</span>
       </button>
 
-      {/* 4. Draw & Annotate Tool + Dropdown */}
-      <div className="relative flex items-center">
-        <button
-          type="button"
-          onClick={() => {
-            handleToolClick('draw');
-            setDrawMenuOpen(false);
-          }}
-          aria-pressed={activePrimaryTool === 'draw' || isDrawingActive}
-          title="Draw & Annotate Boundary (D)"
-          aria-label="Draw and annotate boundary"
-          className={cn(
-            'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-l-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
-            activePrimaryTool === 'draw' || isDrawingActive
-              ? 'bg-primary-600 text-white shadow-sm font-semibold'
-              : 'text-surface-300 hover:text-white hover:bg-surface-800'
-          )}
-        >
-          <PenTool className="w-4 h-4" />
-          <span className="hidden sm:inline">Draw</span>
-        </button>
-
+      {/* 4. Draw & Annotate Mode Menu */}
+      <DropdownMenu open={drawMenuOpen} onOpenChange={setDrawMenuOpen}>
+        {onDrawModeChange ? (
+          <DropdownMenuTrigger asChild>{drawButton}</DropdownMenuTrigger>
+        ) : drawButton}
         {onDrawModeChange && (
-          <button
-            type="button"
-            onClick={() => setDrawMenuOpen(!drawMenuOpen)}
-            aria-expanded={drawMenuOpen}
-            aria-haspopup="menu"
-            aria-label="Drawing modes menu"
-            className={cn(
-              'px-1.5 py-2 min-h-[44px] rounded-r-lg text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
-              activePrimaryTool === 'draw' || isDrawingActive
-                ? 'bg-primary-700 text-white hover:bg-primary-800'
-                : 'text-surface-400 hover:text-white hover:bg-surface-800'
-            )}
-          >
-            <ChevronDown className={cn('w-3.5 h-3.5 transition-transform', drawMenuOpen && 'rotate-180')} />
-          </button>
-        )}
-
-        {/* Draw Modes Dropdown */}
-        {drawMenuOpen && onDrawModeChange && (
-          <div
-            role="menu"
+          <DropdownMenuContent
+            align="start"
             aria-label="Vector Drawing Modes"
-            className="absolute top-full left-0 mt-2 w-44 rounded-xl border border-surface-700 bg-surface-900/95 p-1.5 shadow-2xl backdrop-blur-md z-50 text-xs"
+            className="w-48 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto rounded-xl bg-surface-50 p-1.5 text-surface-900"
           >
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
+            <DropdownMenuItem
+              onSelect={() => {
                 onDrawModeChange('draw_point');
                 setActivePrimaryTool('draw');
-                setDrawMenuOpen(false);
               }}
               className={cn(
-                'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
-                drawMode === 'draw_point' ? 'bg-primary-600 text-white font-semibold' : 'text-surface-300 hover:bg-surface-800 hover:text-white'
+                'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
+                drawMode === 'draw_point' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
               )}
             >
               <Pencil className="w-3.5 h-3.5" />
               <span>Point Marker</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
                 onDrawModeChange('draw_line_string');
                 setActivePrimaryTool('draw');
-                setDrawMenuOpen(false);
               }}
               className={cn(
-                'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
-                drawMode === 'draw_line_string' ? 'bg-primary-600 text-white font-semibold' : 'text-surface-300 hover:bg-surface-800 hover:text-white'
+                'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
+                drawMode === 'draw_line_string' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
               )}
             >
               <Ruler className="w-3.5 h-3.5" />
               <span>Line / Distance</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
                 onDrawModeChange('draw_polygon');
                 setActivePrimaryTool('draw');
-                setDrawMenuOpen(false);
               }}
               className={cn(
-                'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
-                drawMode === 'draw_polygon' ? 'bg-primary-600 text-white font-semibold' : 'text-surface-300 hover:bg-surface-800 hover:text-white'
+                'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
+                drawMode === 'draw_polygon' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
               )}
             >
               <Hexagon className="w-3.5 h-3.5" />
               <span>Polygon Area</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
                 onDrawModeChange('draw_rectangle');
                 setActivePrimaryTool('draw');
-                setDrawMenuOpen(false);
               }}
               className={cn(
-                'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
-                drawMode === 'draw_rectangle' ? 'bg-primary-600 text-white font-semibold' : 'text-surface-300 hover:bg-surface-800 hover:text-white'
+                'gap-2.5 rounded-lg px-2.5 py-2 text-xs',
+                drawMode === 'draw_rectangle' ? 'bg-primary-600 text-white font-semibold focus:bg-primary-700 focus:text-white' : 'text-surface-900'
               )}
             >
               <Square className="w-3.5 h-3.5" />
               <span>Rectangle</span>
-            </button>
-          </div>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
         )}
-      </div>
+      </DropdownMenu>
 
-      <div className="h-5 w-px bg-surface-700 mx-1" aria-hidden="true" />
+      <div className="hidden sm:block h-5 w-px bg-surface-200 mx-0.5 sm:mx-1" aria-hidden="true" />
 
-      {/* 5. 3D Massing Toggle */}
+      {/* 5. 3D Massing Toggle (hidden on mobile where 3D toggle is in the bottom-right control stack) */}
       {onToggle3d && (
         <button
           type="button"
@@ -492,10 +439,10 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
           title="Toggle 3D Perspective & Massing"
           aria-label="Toggle 3D perspective and massing"
           className={cn(
-            'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+            'hidden sm:flex shrink-0 items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             is3dActive
-              ? 'bg-indigo-600 text-white shadow-sm font-semibold'
-              : 'text-surface-300 hover:text-white hover:bg-surface-800'
+              ? 'bg-primary-600 text-white shadow-sm font-semibold'
+              : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
           )}
         >
           <Boxes className="w-4 h-4" />
@@ -511,10 +458,10 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         title="AI Spatial Query Assistant"
         aria-label="AI Query spatial assistant"
         className={cn(
-          'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+          'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           showSpatialBuilder
             ? 'bg-purple-600 text-white shadow-sm font-semibold'
-            : 'text-surface-300 hover:text-white hover:bg-surface-800'
+            : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
         )}
       >
         <Sparkles className="w-4 h-4" />
@@ -529,10 +476,10 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         title="Toggle Map Legend & Layer Symbology"
         aria-label="Toggle map legend"
         className={cn(
-          'flex items-center gap-1.5 px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+          'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           isLegendExpanded
-            ? 'bg-surface-700 text-white shadow-sm'
-            : 'text-surface-300 hover:text-white hover:bg-surface-800'
+            ? 'bg-surface-200 text-surface-900 shadow-sm'
+            : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
         )}
       >
         <Layers className="w-4 h-4" />
@@ -546,7 +493,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
           onClick={() => setActivePrimaryTool('none')}
           title="Clear active tool (Escape)"
           aria-label="Clear active tool"
-          className="p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center text-surface-400 hover:text-rose-400 hover:bg-surface-800 rounded-md transition-colors"
+          className="p-1.5 min-w-[44px] min-h-[44px] flex shrink-0 items-center justify-center text-surface-700 hover:text-state-error hover:bg-surface-100 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <X className="w-4 h-4" />
         </button>
