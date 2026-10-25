@@ -463,7 +463,7 @@ No protected amendment is marked complete. “Ratified” historical research/ar
 
 | Approved target | Applied correction |
 |---|---|
-| [PBI-029 plan](../plans/2026-10-19-pbi-029-statutory-hard-blocker-gate.md) | Conditional plan with current-source evidence, open Task 0 dependency/source/legal/scoring/contract/UX gates, ordered future tasks and feature-requirement-to-test traceability. Added slim FILE header and replaced four machine-absolute links. |
+| PBI-029 plan | Conditional plan with current-source evidence, open Task 0 dependency/source/legal/scoring/contract/UX gates, ordered future tasks and feature-requirement-to-test traceability. Added slim FILE header and replaced four machine-absolute links. |
 | [Product backlog](05-PRODUCT-BACKLOG.md) | PBI-029 BLOCKED; retained its priority/score/identity, marked the inherited promotion superseded and replaced unaccepted fatality/score/route claims with feature-aligned acceptance directions. |
 | [Next-work queue](15-NEXT-WORK-QUEUE.md) | Withdrew the sole NOW READY row; retained PBI-029 under BLOCKED and synchronized the later-queue reference. |
 | [Decision register](../engineering/DECISION-RECORDS.md) | Captured the actual blocked-status answer and subsequent exact five-file approval in QDR-064/065. |
@@ -552,5 +552,24 @@ Task additions registered under this entry (visualization and tooling only; zero
 6. Cryptographic integrity wired to `ReportSealEngine.ts` canonical JSON SHA-256 and `ReportSealStore.ts` Firestore store.
 7. Statutory safe-harbor framing under Planning Profession Act 36 of 2002 §41/§42.
 8. Pre-payment erf disambiguation requiring explicit SG26 / suburb confirmation.
+
+> **Evidence limit (2026-10-24, updated 2026-10-25):** Items 2, 3, and 6 are documentation plus branch code, not verified statutory or integrity guarantees. The *SAPOA v City of Cape Town* judgment (`[2026] ZAWCHC 197`, 30 April 2026) and the amended 2026/27 figures (0.007010 residential / 0.016910 commercial, R620,000 rates-free threshold, effective 1 July 2026) are **verified against primary sources** — SAFLII (`https://www3.saflii.org/za/cases/ZAWCHC/2026/197.html`) plus the City's 27 May 2026 amended-budget publication; see `RISK-018` and the register's change notes. Following that verification, the working code's "Post-Judgment Interim Uniform Rate" (`0.00654`/`0.01308`, R300k rebate) was **corrected on the 2026-10-25 working tree** (uncommitted) to the verified figures, with PDF labels and the regression test updated; runtime verification is still pending. The verify-route recompute fix (409 `SEAL_UNVERIFIABLE`) and the fail-closed entitlement middleware (`RISK-019`) are likewise applied-but-unverified; the durable-store swap for the process-local verify ledger (`RISK-014`, second half) remains open. No rate, seal or entitlement claim is authorized for sale, and PBI-039 payment/entitlement work is `BLOCKED`; the PBI-032 plan fences Task 3/4 accordingly.
+
+### SPEC-UPDATE-041 — PBI-028 Development Opportunity Scoring Engine Plan Reconciliation & Promotion (2026-10-25)
+
+**Status:** ACCEPTED/APPLIED for planning ledger and queue dispatch (promoted PBI-028 to §1.A NOW READY #1; TDD implementation plan approved; implementation execution gated on explicit step authorization).
+
+| Approved target | Applied correction |
+|---|---|
+| `docs/plans/2026-10-15-pbi-028-opportunity-scoring-engine.md` | Reconciled TDD plan to Plan ID `PLAN-2026-10-25-PBI-028-OPPORTUNITY-SCORING-RECONCILIATION`. Encoded dual-mode resolution (`CADASTRE_PARCELS_STORE` vs caller scenario simulation), integration of `StatutoryHardBlockerService` two-tier taxonomy, DMS 2015 Chapter 15 Table 13 land use parking bay math with null fallback, ratification of ADR-0025 weights (30/25/20/15/10), and explicit `dimensionProvenance` audit map. |
+| `docs/features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md` | §5.3 updated: formally ratified ADR-0025 MCDA weights (30% Headroom, 25% Infra, 20% Transit, 15% Slope, 10% Synergy), resolved historical 35/25/20/10/10 seed draft conflict, and synchronized backlog priority score to the verified 12-factor sum of 45/60. |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Promoted PBI-028 from §1.D BLOCKED to §1.A NOW READY (#1, P1, Score 45/60, FEAT-PERM-003) following Socratic interview resolving all five architectural, statutory, and data provenance readiness gaps. |
+
+**Verification basis (2026-10-25):** Socratic interview confirmed five architectural and statutory resolutions:
+1. Dual-Mode Resolution: If `siteAreaSqm` or `baseZoningCode` are omitted, query `CADASTRE_PARCELS_STORE` by `:sg26` / `erfNumber` (`evidenceStatus: 'AUTHORITATIVE_CADASTRE'`). If caller supplies them, treat as scenario simulation (`evidenceStatus: 'USER_SUPPLIED_UNVERIFIED'`). Fail with 400 `MISSING_PARCEL_FACTS` if not found in store and omitted by caller.
+2. Tiered Evidence Verdict: Under `AUTHORITATIVE_CADASTRE`, a `FATAL_BLOCKER` evaluated by `StatutoryHardBlockerService` sets `verdict: 'STATUTORILY_BLOCKED'` (score capped at $\le 25$). Under `USER_SUPPLIED_UNVERIFIED`, it sets `verdict: 'POTENTIAL_BLOCKER_REQUIRES_REVIEW'` (score capped at $\le 25$). `CONDITIONAL_GATE` items apply exact point deductions (-10 to -20 pts) without the fatal score cap in both modes.
+3. DMS 2015 Table 13 Land Use Parking Quotas: Accept optional `proposedLandUseClass` (`dwelling_house`, `second_dwelling`, `flats`, `office`, `retail`, `restaurant`, `industry`). When provided, calculate exact Table 13 baseline and PT1/PT2 relief bays. When omitted, retain `standardBayRequirement: null` with statutory citation while scoring transit accessibility via the approved rubric.
+4. Ratification of ADR-0025 Weights & Backlog Score: Formally ratify ADR-0025 weights (30/25/20/15/10) across `FEAT-PERM-003 §5.3` and reconcile backlog priority score to the verified 12-factor sum of 45/60.
+5. Explicit Dimension Provenance Audit Map: Add `dimensionProvenance` map to `OpportunityEvaluationResult` tagging each of the 5 MCDA factors as `'AUTHORITATIVE'`, `'USER_SUPPLIED'`, or `'DEFAULT_ASSUMPTION'` per FEAT-PERM-003 §5.3.
 
 *End of Document 14 — Specification Update Register*
