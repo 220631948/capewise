@@ -32,6 +32,11 @@
  *   - ./DepartureDeltaService (isValidSg26, ParcelSpatialContext)
  *
  * CHANGE NOTES:
+ *   - 2026-10-25: SPEC-UPDATE-041 (PBI-028 Reconciliation). Wired CADASTRE_PARCELS_STORE
+ *     dual-mode resolution, integrated StatutoryHardBlockerService tiered verdicts
+ *     (STATUTORILY_BLOCKED vs POTENTIAL_BLOCKER_REQUIRES_REVIEW), added DMS Table 13
+ *     use-specific parking bay calculations with null fallback, ratified ADR-0025 weights
+ *     (30/25/20/15/10), and emitted explicit dimensionProvenance audit map.
  *   - 2026-10-15: Created for PBI-028 / FEAT-PERM-003. Enforces ADR-0025 MCDA weights
  *     and fail-closed Bearer authentication parity matching PBI-036.
  *   - Unknown zoning and omitted parcel area fail closed; scenario results expose
@@ -45,7 +50,16 @@
  */
 
 import { DMS_2015_RULES_MATRIX } from './dms2015RulesMatrix';
-import { isValidSg26 } from './DepartureDeltaService';
+import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
+
+/**
+ * Validates South African cadastre SG26 identifiers and WCGP demo fixture IDs.
+ */
+export function isValidSg26(code: string): boolean {
+  if (!code || typeof code !== 'string') return false;
+  const clean = code.trim().toUpperCase();
+  return /^[A-Z0-9]{18,26}$/.test(clean) || /^WCGP-\d+$/i.test(code.trim());
+}
 
 export type ParkingZone = 'STANDARD' | 'PT1' | 'PT2';
 export type InfrastructureTier =
@@ -55,22 +69,53 @@ export type InfrastructureTier =
   | 'CRITICAL_MORATORIUM';
 export type SynergyTier = 'HIGH' | 'MODERATE' | 'LOW';
 
+export type ProposedLandUseClass =
+  | 'dwelling_house'
+  | 'second_dwelling'
+  | 'flats'
+  | 'office'
+  | 'retail'
+  | 'restaurant'
+  | 'industry';
+
+export type DimensionSource =
+  | 'AUTHORITATIVE'
+  | 'USER_SUPPLIED'
+  | 'DEFAULT_ASSUMPTION';
+
+export interface DimensionProvenance {
+  zoningHeadroom: DimensionSource;
+  infrastructureCapacity: DimensionSource;
+  transitAccessibility: DimensionSource;
+  slopeBuildability: DimensionSource;
+  neighborhoodSynergy: DimensionSource;
+}
+
+export type OpportunityEvidenceStatus =
+  | 'AUTHORITATIVE_CADASTRE'
+  | 'USER_SUPPLIED_UNVERIFIED';
+
 export interface OpportunityEvaluationInput {
   sg26: string;
   siteAreaSqm: number;
   baseZoningCode: string;
+  proposedLandUseClass?: ProposedLandUseClass;
   existingBuiltGfaSqm?: number;
   parkingZone?: ParkingZone;
   transitDistanceM?: number;
   infrastructureTier?: InfrastructureTier;
   slopePct?: number;
   synergyTier?: SynergyTier;
+  evidenceProvenance?: OpportunityEvidenceStatus;
   spatialContext?: {
     isHeritageProtected?: boolean;
+    heritageGrade?: string;
     isCoastalSetbackZone?: boolean;
     isFloodLineHazard?: boolean;
     hasRoadReserveRestriction?: boolean;
     hasCriticalInfrastructureMoratorium?: boolean;
+    hasSewerMoratorium?: boolean;
+    additionalUnits?: number;
   };
 }
 
@@ -85,6 +130,7 @@ export interface StatutoryEnvelope {
 
 export interface ParkingReliefResult {
   parkingZone: ParkingZone;
+  proposedLandUseClass?: ProposedLandUseClass;
   standardBayRequirement: number | null;
   reliefFactor: number | null;
   effectiveBayRequirement: number | null;
@@ -111,7 +157,8 @@ export type OpportunityVerdict =
   | 'HIGH_OPPORTUNITY'
   | 'MODERATE_OPPORTUNITY'
   | 'LOW_OPPORTUNITY'
-  | 'POTENTIAL_BLOCKER_REQUIRES_REVIEW';
+  | 'POTENTIAL_BLOCKER_REQUIRES_REVIEW'
+  | 'STATUTORILY_BLOCKED';
 
 export interface OpportunityEvaluationResult {
   sg26: string;
@@ -121,6 +168,7 @@ export interface OpportunityEvaluationResult {
   parking: ParkingReliefResult;
   headroom: ZoningHeadroomResult;
   subScores: OpportunitySubScores;
+  dimensionProvenance: DimensionProvenance;
   rawCompositeScore: number;
   opportunityScore: number;
   hasPotentialBlocker: boolean;
@@ -128,7 +176,7 @@ export interface OpportunityEvaluationResult {
   verdict: OpportunityVerdict;
   statutoryCitations: string[];
   evaluatedAt: string;
-  evidenceStatus: 'USER_SUPPLIED_UNVERIFIED';
+  evidenceStatus: OpportunityEvidenceStatus;
   limitations: string[];
 }
 
@@ -176,59 +224,226 @@ export class OpportunityScoringService {
   }
 
   /**
+   * Calculates off-street parking bay quotas under DMS Table 13 (Item 137).
+   */
+  public static calculateDmsParkingRequirement(
+    landUse: ProposedLandUseClass,
+    siteAreaSqm: number,
+    maxPermissibleGfaSqm: number,
+    parkingZone: ParkingZone = 'STANDARD'
+  ): {
+    standardBayRequirement: number;
+    reliefFactor: number;
+    effectiveBayRequirement: number;
+    citation: string;
+  } {
+    let standard: number;
+    let effective: number;
+    let reliefFactor: number;
+    let citation: string;
+
+    switch (landUse) {
+      case 'dwelling_house': {
+        standard = siteAreaSqm <= 350 ? 1 : 2;
+        if (parkingZone === 'PT2') {
+          effective = 0;
+          reliefFactor = 0.0;
+          citation = `DMS Table 13 (dwelling_house): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
+        } else if (parkingZone === 'PT1') {
+          effective = Math.max(1, Math.ceil(standard * 0.5));
+          reliefFactor = 0.5;
+          citation = `DMS Table 13 (dwelling_house): PT1 zone grants 50% relief (effective ${effective} bay vs ${standard} standard).`;
+        } else {
+          effective = standard;
+          reliefFactor = 1.0;
+          citation = `DMS Table 13 (dwelling_house): Standard parking ratio requires ${standard} bay(s) for site area ${siteAreaSqm}m².`;
+        }
+        break;
+      }
+      case 'second_dwelling': {
+        standard = 1;
+        if (parkingZone === 'PT2') {
+          effective = 0;
+          reliefFactor = 0.0;
+          citation = 'DMS Table 13 (second_dwelling): PT2 zone exempts off-street parking (0 bays required vs 1 standard).';
+        } else if (parkingZone === 'PT1') {
+          effective = 1;
+          reliefFactor = 1.0;
+          citation = 'DMS Table 13 (second_dwelling): PT1 zone requires 1 bay.';
+        } else {
+          effective = 1;
+          reliefFactor = 1.0;
+          citation = 'DMS Table 13 (second_dwelling): Standard parking ratio requires 1 bay.';
+        }
+        break;
+      }
+      case 'flats': {
+        const units = Math.max(1, Math.floor(maxPermissibleGfaSqm / 80));
+        standard = Math.ceil(units * 1.25);
+        if (parkingZone === 'PT2') {
+          effective = 0;
+          reliefFactor = 0.0;
+          citation = `DMS Table 13 (flats): PT2 zone exempts off-street parking (0 bays required for ${units} estimated units).`;
+        } else if (parkingZone === 'PT1') {
+          effective = units;
+          reliefFactor = Math.round((units / standard) * 100) / 100;
+          citation = `DMS Table 13 (flats): PT1 zone reduces quota to 1 bay per unit (${units} bays vs ${standard} standard).`;
+        } else {
+          effective = standard;
+          reliefFactor = 1.0;
+          citation = `DMS Table 13 (flats): Standard parking ratio requires 1.25 bays per unit (${standard} bays for ${units} units).`;
+        }
+        break;
+      }
+      case 'office': {
+        standard = Math.ceil((maxPermissibleGfaSqm / 100) * 4);
+        if (parkingZone === 'PT2') {
+          effective = 0;
+          reliefFactor = 0.0;
+          citation = `DMS Table 13 (office): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
+        } else if (parkingZone === 'PT1') {
+          effective = Math.ceil((maxPermissibleGfaSqm / 100) * 2);
+          reliefFactor = 0.5;
+          citation = `DMS Table 13 (office): PT1 zone reduces quota to 2 bays/100m² GFA (${effective} bays vs ${standard} standard).`;
+        } else {
+          effective = standard;
+          reliefFactor = 1.0;
+          citation = `DMS Table 13 (office): Standard parking ratio requires 4 bays/100m² GFA (${standard} bays).`;
+        }
+        break;
+      }
+      case 'retail': {
+        standard = Math.ceil((maxPermissibleGfaSqm / 100) * 4);
+        if (parkingZone === 'PT2') {
+          effective = 0;
+          reliefFactor = 0.0;
+          citation = `DMS Table 13 (retail): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
+        } else if (parkingZone === 'PT1') {
+          effective = Math.ceil((maxPermissibleGfaSqm / 100) * 2);
+          reliefFactor = 0.5;
+          citation = `DMS Table 13 (retail): PT1 zone reduces quota to 2 bays/100m² GFA (${effective} bays vs ${standard} standard).`;
+        } else {
+          effective = standard;
+          reliefFactor = 1.0;
+          citation = `DMS Table 13 (retail): Standard parking ratio requires 4 bays/100m² GFA (${standard} bays).`;
+        }
+        break;
+      }
+      case 'restaurant': {
+        standard = Math.ceil(maxPermissibleGfaSqm / 25);
+        if (parkingZone === 'PT2') {
+          effective = 0;
+          reliefFactor = 0.0;
+          citation = `DMS Table 13 (restaurant): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
+        } else if (parkingZone === 'PT1') {
+          effective = Math.ceil(maxPermissibleGfaSqm / 50);
+          reliefFactor = 0.5;
+          citation = `DMS Table 13 (restaurant): PT1 zone reduces quota to 1 bay/50m² GFA (${effective} bays vs ${standard} standard).`;
+        } else {
+          effective = standard;
+          reliefFactor = 1.0;
+          citation = `DMS Table 13 (restaurant): Standard parking ratio requires 1 bay/25m² GFA (${standard} bays).`;
+        }
+        break;
+      }
+      case 'industry': {
+        standard = Math.ceil((maxPermissibleGfaSqm / 100) * 2);
+        if (parkingZone === 'PT2') {
+          effective = 0;
+          reliefFactor = 0.0;
+          citation = `DMS Table 13 (industry): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
+        } else if (parkingZone === 'PT1') {
+          effective = Math.ceil((maxPermissibleGfaSqm / 100) * 1);
+          reliefFactor = 0.5;
+          citation = `DMS Table 13 (industry): PT1 zone reduces quota to 1 bay/100m² GFA (${effective} bays vs ${standard} standard).`;
+        } else {
+          effective = standard;
+          reliefFactor = 1.0;
+          citation = `DMS Table 13 (industry): Standard parking ratio requires 2 bays/100m² GFA (${standard} bays).`;
+        }
+        break;
+      }
+      default: {
+        throw new Error(`Unsupported land use class for Table 13 parking calculation: ${landUse}`);
+      }
+    }
+
+    return {
+      standardBayRequirement: standard,
+      reliefFactor,
+      effectiveBayRequirement: effective,
+      citation,
+    };
+  }
+
+  /**
    * Calculates off-street parking bay requirements and PT1/PT2 relief under DMS 2015 Chapter 15.
    */
   public static calculateParkingRelief(
     gfaSqm: number,
     parkingZone: ParkingZone = 'STANDARD',
-    transitDistanceM?: number
+    transitDistanceM?: number,
+    proposedLandUseClass?: ProposedLandUseClass,
+    siteAreaSqm?: number
   ): ParkingReliefResult {
     if (!Number.isFinite(gfaSqm) || gfaSqm < 0) {
       throw new Error('gfaSqm must be a finite nonnegative number');
     }
-    // MPBL item 137 / DMS Table 13 defines use-specific requirements. This
-    // endpoint has no verified use-class input, so it must not invent a quota.
-    const standardBayRequirement = null;
 
+    let subScore: number;
     if (parkingZone === 'PT2') {
+      subScore = 100;
+    } else if (parkingZone === 'PT1') {
+      subScore = 75;
+    } else {
+      const isTransitProximate =
+        typeof transitDistanceM === 'number' && Number.isFinite(transitDistanceM) && transitDistanceM >= 0 && transitDistanceM <= 500;
+      subScore = isTransitProximate ? 50 : 25;
+    }
+
+    if (proposedLandUseClass) {
+      const dms = OpportunityScoringService.calculateDmsParkingRequirement(
+        proposedLandUseClass,
+        siteAreaSqm || 0,
+        gfaSqm,
+        parkingZone
+      );
       return {
-        parkingZone: 'PT2',
-        standardBayRequirement,
-        reliefFactor: null,
-        effectiveBayRequirement: null,
-        subScore: 100,
-        citation:
-          'PT2 area supplied by caller. No bay quota calculated: MPBL item 137 / DMS Table 13 requires a use-specific parking row and a verified PT-area designation.',
+        parkingZone,
+        proposedLandUseClass,
+        standardBayRequirement: dms.standardBayRequirement,
+        reliefFactor: dms.reliefFactor,
+        effectiveBayRequirement: dms.effectiveBayRequirement,
+        subScore,
+        citation: dms.citation,
       };
     }
 
-    if (parkingZone === 'PT1') {
-      return {
-        parkingZone: 'PT1',
-        standardBayRequirement,
-        reliefFactor: null,
-        effectiveBayRequirement: null,
-        subScore: 75,
-        citation:
-          'PT1 area supplied by caller. No bay quota calculated: MPBL item 137 / DMS Table 13 requirements vary by use and PT-area designation.',
-      };
+    // When proposedLandUseClass is omitted:
+    const standardBayRequirement = null;
+    let citation: string;
+    if (parkingZone === 'PT2') {
+      citation =
+        'PT2 area supplied by caller. No bay quota calculated: MPBL item 137 / DMS Table 13 requires a use-specific parking row and a verified PT-area designation.';
+    } else if (parkingZone === 'PT1') {
+      citation =
+        'PT1 area supplied by caller. No bay quota calculated: MPBL item 137 / DMS Table 13 requirements vary by use and PT-area designation.';
+    } else {
+      const isTransitProximate =
+        typeof transitDistanceM === 'number' && Number.isFinite(transitDistanceM) && transitDistanceM >= 0 && transitDistanceM <= 500;
+      const distMsg = isTransitProximate
+        ? 'Caller-supplied transit distance is within the 500m opportunity-score heuristic.'
+        : 'Caller-supplied transit distance is outside the 500m opportunity-score heuristic or unavailable.';
+      citation = `${distMsg} No statutory bay quota calculated: MPBL item 137 / DMS Table 13 is use-specific.`;
     }
-
-    // STANDARD Parking Zone
-    const isTransitProximate =
-      typeof transitDistanceM === 'number' && Number.isFinite(transitDistanceM) && transitDistanceM >= 0 && transitDistanceM <= 500;
-    const subScore = isTransitProximate ? 50 : 25;
-    const citation = isTransitProximate
-      ? 'Caller-supplied transit distance is within the 500m opportunity-score heuristic.'
-      : 'Caller-supplied transit distance is outside the 500m opportunity-score heuristic or unavailable.';
 
     return {
-      parkingZone: 'STANDARD',
+      parkingZone,
       standardBayRequirement,
       reliefFactor: null,
-      effectiveBayRequirement: standardBayRequirement,
+      effectiveBayRequirement: null,
       subScore,
-      citation: `${citation} No statutory bay quota calculated: MPBL item 137 / DMS Table 13 is use-specific.`,
+      citation,
     };
   }
 
@@ -352,8 +567,26 @@ export class OpportunityScoringService {
       if (!input.spatialContext || typeof input.spatialContext !== 'object' || Array.isArray(input.spatialContext)) {
         throw new Error('spatialContext must be an object of caller-reported flags');
       }
+      if (input.spatialContext.heritageGrade !== undefined && typeof input.spatialContext.heritageGrade !== 'string') {
+        throw new Error('spatialContext.heritageGrade must be a string');
+      }
+      if (
+        input.spatialContext.additionalUnits !== undefined &&
+        (!Number.isFinite(input.spatialContext.additionalUnits) || input.spatialContext.additionalUnits < 0)
+      ) {
+        throw new Error('spatialContext.additionalUnits must be a finite nonnegative number');
+      }
+      const booleanKeys = [
+        'isHeritageProtected',
+        'isCoastalSetbackZone',
+        'isFloodLineHazard',
+        'hasRoadReserveRestriction',
+        'hasCriticalInfrastructureMoratorium',
+        'hasSewerMoratorium',
+      ] as const;
       for (const [key, value] of Object.entries(input.spatialContext)) {
-        if (!['isHeritageProtected', 'isCoastalSetbackZone', 'isFloodLineHazard', 'hasRoadReserveRestriction', 'hasCriticalInfrastructureMoratorium'].includes(key) || typeof value !== 'boolean') {
+        if (value === undefined || key === 'heritageGrade' || key === 'additionalUnits') continue;
+        if (!booleanKeys.includes(key as any) || typeof value !== 'boolean') {
           throw new Error(`spatialContext.${key} must be a supported boolean flag`);
         }
       }
@@ -371,7 +604,9 @@ export class OpportunityScoringService {
     const parking = OpportunityScoringService.calculateParkingRelief(
       envelope.maxPermissibleGfaSqm,
       input.parkingZone,
-      input.transitDistanceM
+      input.transitDistanceM,
+      input.proposedLandUseClass,
+      input.siteAreaSqm
     );
 
     const slopeScore = OpportunityScoringService.calculateSlopeScore(input.slopePct);
@@ -398,14 +633,75 @@ export class OpportunityScoringService {
       0.15 * subScores.slopeBuildability +
       0.10 * subScores.neighborhoodSynergy;
 
-    // Evaluate Tier 1 Regulatory Hard Blockers
+    const isAuthoritative = input.evidenceProvenance === 'AUTHORITATIVE_CADASTRE';
+
+    // Dimension Provenance Mapping per DEC-PERM028-13
+    const dimensionProvenance: DimensionProvenance = {
+      zoningHeadroom: isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED',
+      infrastructureCapacity:
+        input.infrastructureTier !== undefined
+          ? (isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED')
+          : 'DEFAULT_ASSUMPTION',
+      transitAccessibility:
+        input.parkingZone !== undefined || input.transitDistanceM !== undefined
+          ? (isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED')
+          : 'DEFAULT_ASSUMPTION',
+      slopeBuildability:
+        input.slopePct !== undefined
+          ? (isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED')
+          : 'DEFAULT_ASSUMPTION',
+      neighborhoodSynergy:
+        input.synergyTier !== undefined
+          ? (isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED')
+          : 'DEFAULT_ASSUMPTION',
+    };
+
+    // Evaluate Tier 1 Regulatory Hard Blockers via unified StatutoryHardBlockerService
+    const blockerAssessment = StatutoryHardBlockerService.evaluate(
+      input.sg26,
+      {
+        isHeritageProtected: input.spatialContext?.isHeritageProtected,
+        isHeritageGrade1Or2: Boolean(
+          input.spatialContext?.isHeritageProtected &&
+            (input.spatialContext?.heritageGrade === 'Grade 1' ||
+              input.spatialContext?.heritageGrade === 'Grade 2' ||
+              input.spatialContext?.heritageGrade === '1' ||
+              input.spatialContext?.heritageGrade === '2')
+        ),
+        heritageGrade: input.spatialContext?.heritageGrade,
+        isCoastalHazardZone: Boolean(input.spatialContext?.isCoastalSetbackZone),
+        isCoastalSetbackZone: Boolean(input.spatialContext?.isCoastalSetbackZone),
+        isFloodLineHazard: Boolean(input.spatialContext?.isFloodLineHazard),
+        hasRoadReservation: Boolean(input.spatialContext?.hasRoadReserveRestriction),
+        hasCriticalInfrastructureMoratorium: Boolean(
+          input.infrastructureTier === 'CRITICAL_MORATORIUM' ||
+            input.spatialContext?.hasCriticalInfrastructureMoratorium ||
+            input.spatialContext?.hasSewerMoratorium
+        ),
+        slopePercentage: input.slopePct,
+        evidenceProvenance: isAuthoritative ? 'SERVER_VERIFIED_SPATIAL' : 'USER_SUPPLIED_UNVERIFIED',
+      },
+      {
+        additionalUnits: input.spatialContext?.additionalUnits ?? 1,
+      }
+    );
+
     const reportedPotentialBlockers: string[] = [];
     const statutoryCitations: string[] = [
       `DMS rules matrix scenario: ${input.baseZoningCode.toUpperCase()} (Coverage: ${envelope.maxCoveragePct}%, Floor Factor: ${envelope.floorFactor}, Height: ${envelope.maxHeightM}m; inputs and matrix version unverified for this parcel)`,
       parking.citation,
     ];
 
-    if (input.spatialContext?.isHeritageProtected) {
+    // Collect active blocker findings
+    for (const finding of blockerAssessment.findings.filter((f) => f.active)) {
+      if (finding.severity === 'FATAL_BLOCKER') {
+        reportedPotentialBlockers.push(`${finding.key}: ${finding.reason}`);
+      }
+      statutoryCitations.push(`${finding.statute}: ${finding.statutoryNotice}`);
+    }
+
+    // Preserve caller-reported spatial context notices if not already covered
+    if (input.spatialContext?.isHeritageProtected && !reportedPotentialBlockers.some((b) => b.includes('HERITAGE_REQUIRES_REVIEW'))) {
       reportedPotentialBlockers.push(
         'HERITAGE_REQUIRES_REVIEW: Caller reported possible heritage protection; the parcel status and applicable restrictions are unverified.'
       );
@@ -414,7 +710,7 @@ export class OpportunityScoringService {
       );
     }
 
-    if (input.spatialContext?.isCoastalSetbackZone) {
+    if (input.spatialContext?.isCoastalSetbackZone && !reportedPotentialBlockers.some((b) => b.includes('COASTAL_REQUIRES_REVIEW'))) {
       reportedPotentialBlockers.push(
         'COASTAL_REQUIRES_REVIEW: Caller reported a possible coastal setback; the parcel status and applicable restrictions are unverified.'
       );
@@ -423,7 +719,7 @@ export class OpportunityScoringService {
       );
     }
 
-    if (input.spatialContext?.isFloodLineHazard) {
+    if (input.spatialContext?.isFloodLineHazard && !reportedPotentialBlockers.some((b) => b.includes('FLOOD_REQUIRES_REVIEW'))) {
       reportedPotentialBlockers.push(
         'FLOOD_REQUIRES_REVIEW: Caller reported a possible flood hazard; the parcel status and applicable restrictions are unverified.'
       );
@@ -432,7 +728,7 @@ export class OpportunityScoringService {
       );
     }
 
-    if (input.spatialContext?.hasRoadReserveRestriction) {
+    if (input.spatialContext?.hasRoadReserveRestriction && !reportedPotentialBlockers.some((b) => b.includes('TITLE_OR_RESERVE_REQUIRES_REVIEW'))) {
       reportedPotentialBlockers.push(
         'TITLE_OR_RESERVE_REQUIRES_REVIEW: Caller reported a possible title or road-reserve restriction; the parcel status and legal effect are unverified.'
       );
@@ -442,8 +738,9 @@ export class OpportunityScoringService {
     }
 
     if (
-      input.infrastructureTier === 'CRITICAL_MORATORIUM' ||
-      input.spatialContext?.hasCriticalInfrastructureMoratorium
+      (input.infrastructureTier === 'CRITICAL_MORATORIUM' ||
+        input.spatialContext?.hasCriticalInfrastructureMoratorium) &&
+      !reportedPotentialBlockers.some((b) => b.includes('INFRASTRUCTURE_REQUIRES_REVIEW'))
     ) {
       reportedPotentialBlockers.push(
         'INFRASTRUCTURE_REQUIRES_REVIEW: Caller reported a possible service moratorium; current provider status and parcel applicability are unverified.'
@@ -453,16 +750,20 @@ export class OpportunityScoringService {
       );
     }
 
-    const hasPotentialBlocker = reportedPotentialBlockers.length > 0;
+    const hasPotentialBlocker = reportedPotentialBlockers.length > 0 || blockerAssessment.hasFatalBlocker;
     let opportunityScore: number;
     let verdict: OpportunityVerdict;
 
     if (hasPotentialBlocker) {
       // Scenario cap only: the reported constraint has not been independently verified.
       opportunityScore = Math.min(25, Math.round(rawCompositeScore));
-      verdict = 'POTENTIAL_BLOCKER_REQUIRES_REVIEW';
+      verdict = isAuthoritative
+        ? 'STATUTORILY_BLOCKED'
+        : 'POTENTIAL_BLOCKER_REQUIRES_REVIEW';
     } else {
-      opportunityScore = Math.round(rawCompositeScore);
+      const deductions = blockerAssessment.totalScoreDeductions || 0;
+      const penalizedScore = Math.max(0, Math.round(rawCompositeScore) - deductions);
+      opportunityScore = penalizedScore;
       if (opportunityScore >= 75) {
         verdict = 'HIGH_OPPORTUNITY';
       } else if (opportunityScore >= 50) {
@@ -480,6 +781,7 @@ export class OpportunityScoringService {
       parking,
       headroom,
       subScores,
+      dimensionProvenance,
       rawCompositeScore: Math.round(rawCompositeScore * 10) / 10,
       opportunityScore,
       hasPotentialBlocker,
@@ -487,7 +789,7 @@ export class OpportunityScoringService {
       verdict,
       statutoryCitations,
       evaluatedAt: new Date().toISOString(),
-      evidenceStatus: 'USER_SUPPLIED_UNVERIFIED',
+      evidenceStatus: isAuthoritative ? 'AUTHORITATIVE_CADASTRE' : 'USER_SUPPLIED_UNVERIFIED',
       limitations: [
         'Parcel area, zoning, overlay, infrastructure, slope, and synergy inputs are supplied by the caller and have not been independently verified.',
         'Outputs are indicative scenarios, not a zoning certificate, statutory determination, or planning advice.',
@@ -517,6 +819,7 @@ export async function handleOpportunityEvaluationRequest(
   deps?: {
     verifyToken?: (token: string) => Promise<{ uid?: string; [key: string]: any } | null>;
     adminApp?: any;
+    parcelsStore?: any[];
   }
 ): Promise<void> {
   const rawSg26 = req.params?.sg26 || '';
@@ -605,8 +908,84 @@ export async function handleOpportunityEvaluationRequest(
 
   // Parse input payload
   const body = req.body || {};
-  const siteAreaSqm = body.siteAreaSqm;
-  const baseZoningCode = body.baseZoningCode;
+  let siteAreaSqm = body.siteAreaSqm;
+  let baseZoningCode = body.baseZoningCode;
+  let evidenceProvenance: OpportunityEvidenceStatus = 'USER_SUPPLIED_UNVERIFIED';
+  let mergedSpatialContext = body.spatialContext;
+
+  // Dual-mode resolution: Check parcelsStore if siteAreaSqm or baseZoningCode is omitted
+  if (siteAreaSqm === undefined || baseZoningCode === undefined) {
+    if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
+      const match = deps.parcelsStore.find(
+        (p: any) =>
+          p.id?.toUpperCase() === cleanSg26 ||
+          p.sg26Code?.toUpperCase() === cleanSg26 ||
+          p.sg26?.toUpperCase() === cleanSg26 ||
+          p.properties?.SG26?.toUpperCase() === cleanSg26 ||
+          (p.erfNumber && cleanSg26.includes(String(p.erfNumber)))
+      );
+      if (match) {
+        const props = match.properties || match;
+        if (siteAreaSqm === undefined) {
+          siteAreaSqm =
+            props.extentM2 !== undefined
+              ? Number(props.extentM2)
+              : props.areaSqm !== undefined
+                ? Number(props.areaSqm)
+                : props.siteAreaSqm !== undefined
+                  ? Number(props.siteAreaSqm)
+                  : undefined;
+        }
+        if (baseZoningCode === undefined) {
+          baseZoningCode = props.zoningCode || props.zoning || props.zoningCategory || props.baseZoningCode;
+        }
+        evidenceProvenance = 'AUTHORITATIVE_CADASTRE';
+        const spatial: Record<string, any> = {};
+        if (props.isHeritage !== undefined || props.isHeritageGrade1Or2 !== undefined) {
+          spatial.isHeritageProtected = Boolean(props.isHeritage ?? props.isHeritageGrade1Or2);
+        }
+        if (props.heritageGrade !== undefined) spatial.heritageGrade = String(props.heritageGrade);
+        if (
+          props.isCoastalSetbackZone !== undefined ||
+          props.isCoastalSetback !== undefined ||
+          props.isCoastalHazardZone !== undefined
+        ) {
+          spatial.isCoastalSetbackZone = Boolean(
+            props.isCoastalSetbackZone ?? props.isCoastalSetback ?? props.isCoastalHazardZone
+          );
+        }
+        if (props.isFloodLineHazard !== undefined || props.isFloodline100Yr !== undefined) {
+          spatial.isFloodLineHazard = Boolean(props.isFloodLineHazard ?? props.isFloodline100Yr);
+        }
+        if (props.hasRoadReservation !== undefined || props.hasRoadReserveRestriction !== undefined) {
+          spatial.hasRoadReserveRestriction = Boolean(
+            props.hasRoadReservation ?? props.hasRoadReserveRestriction
+          );
+        }
+        if (props.hasCriticalInfrastructureMoratorium !== undefined) {
+          spatial.hasCriticalInfrastructureMoratorium = Boolean(props.hasCriticalInfrastructureMoratorium);
+        }
+        if (props.hasSewerMoratorium !== undefined) {
+          spatial.hasSewerMoratorium = Boolean(props.hasSewerMoratorium);
+        }
+        mergedSpatialContext =
+          Object.keys(spatial).length > 0 || body.spatialContext
+            ? { ...spatial, ...body.spatialContext }
+            : undefined;
+      }
+    }
+  }
+
+  // If still missing siteAreaSqm or baseZoningCode, reject with MISSING_PARCEL_FACTS
+  if (siteAreaSqm === undefined || baseZoningCode === undefined) {
+    res.status(400).json({
+      success: false,
+      code: 'MISSING_PARCEL_FACTS',
+      error: `Parcel "${cleanSg26}" is not indexed in authoritative cadastre. siteAreaSqm and baseZoningCode must be provided by caller.`,
+    });
+    return;
+  }
+
   if (!Number.isFinite(siteAreaSqm) || siteAreaSqm <= 0 || typeof baseZoningCode !== 'string' || !baseZoningCode.trim()) {
     res.status(400).json({
       success: false,
@@ -619,16 +998,18 @@ export async function handleOpportunityEvaluationRequest(
   let evaluation: OpportunityEvaluationResult;
   try {
     evaluation = OpportunityScoringService.evaluateOpportunity({
-    sg26: cleanSg26,
-    siteAreaSqm,
-    baseZoningCode,
-    existingBuiltGfaSqm: body.existingBuiltGfaSqm,
-    parkingZone: body.parkingZone,
-    transitDistanceM: body.transitDistanceM,
-    infrastructureTier: body.infrastructureTier,
-    slopePct: body.slopePct,
-    synergyTier: body.synergyTier,
-    spatialContext: body.spatialContext,
+      sg26: cleanSg26,
+      siteAreaSqm,
+      baseZoningCode,
+      proposedLandUseClass: body.proposedLandUseClass,
+      existingBuiltGfaSqm: body.existingBuiltGfaSqm,
+      parkingZone: body.parkingZone,
+      transitDistanceM: body.transitDistanceM,
+      infrastructureTier: body.infrastructureTier,
+      slopePct: body.slopePct,
+      synergyTier: body.synergyTier,
+      evidenceProvenance,
+      spatialContext: mergedSpatialContext,
     });
   } catch (err) {
     res.status(400).json({

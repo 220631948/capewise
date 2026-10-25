@@ -221,6 +221,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningDescription: "Single Residential 1: Conventional Housing (SR1)",
     zoningScheme: "DMS 2015",
     valuationZar: 1450000,
+    extentM2: 495,
     center: { lng: 18.4720, lat: -34.0580 },
     coordinates: [[
       [18.47175, -34.05785],
