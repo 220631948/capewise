@@ -4,6 +4,7 @@ PURPOSE: Formal register of proposed amendments and synchronizations for the cor
 LAST-VERIFIED: 2026-10-24 (SPEC-UPDATE-038 PBI-032 / PBI-039 Unified Dossier Engine plan reconciliation)
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
+  - 2026-10-25: Added SPEC-UPDATE-039 registering the verified PBI-032 dossier seal-registration route, pure canonical mapping module, modal ledger action, route contract tests, and the matching API_CONTRACTS section (isolated worktree; all local gates green; PBI-039 payment surface untouched and owner-review gated).
   - 2026-10-24: Added SPEC-UPDATE-038 registering the reconciled TDD implementation plan for PBI-032 unified with PBI-039 (Dual-Profile Dossier Engine, Dual-Model rates calculation with SAPOA v City of Cape Town judicial notice, POPIA separable identity layer, zero-mock hazard screening, and pluggable payment gateway with admin concierge override).
   - 2026-10-21: Added SPEC-UPDATE-036 registering the already-applied 2026-10-20 specification-family relocation (commit 815dae7) and the docs-architecture verification pass that adopted it. Registration only; no specification content was altered by this entry.
   - 2026-10-19: Added SPEC-UPDATE-035 under QDR-064/065 for the five-file PBI-029 documentation correction. No feature/ADR acceptance or implementation approval; existing source edits preserved.
@@ -552,5 +553,19 @@ Task additions registered under this entry (visualization and tooling only; zero
 6. Cryptographic integrity wired to `ReportSealEngine.ts` canonical JSON SHA-256 and `ReportSealStore.ts` Firestore store.
 7. Statutory safe-harbor framing under Planning Profession Act 36 of 2002 §41/§42.
 8. Pre-payment erf disambiguation requiring explicit SG26 / suburb confirmation.
+
+### SPEC-UPDATE-039 — PBI-032 Dossier Seal Registration Route & Verified Implementation (2026-10-25)
+
+**Status:** APPLIED with verified local implementation (isolated worktree; server route, mapping module, modal action, contract test). Implementation authorized under the PBI-032 NOW READY dispatch (owner selected "PBI-032 only, no payment code" for this pass).
+
+| Approved target | Applied change |
+|---|---|
+| `server.ts` | Mounted `POST /api/permitwise/parcels/:sg26/dossier` (requireAuth structured errors + planningLimiter), fail-closed 503 `SEAL_STORE_UNAVAILABLE`, 400 `SG26_MISMATCH` / `INVALID_DOSSIER` / `INVALID_COORDINATES` / `NULL_ISLAND`. |
+| `src/services/permitwise/dossierSealMapping.ts` (new) | Pure client-payload→canonical-seal mapping; impersonal fields only; explicit failure type-guard (`isSealMappingFailure`) because boolean-literal discriminant narrowing is unavailable under the repo tsconfig. |
+| `src/components/planning/permitwise/FeasibilityDossierExportModal.tsx` | Ledger-registration action with Loading/Success/Error+Retry states via `resolveApiUrl`; header updated. |
+| `scripts/pbi032.routes.test.ts` (new) | 6 behavioral/contract tests; wired evidence for the API_CONTRACTS section added in the same change. |
+| `docs/API_CONTRACTS.md` | New "PermitWise dossier seal registration — 2026-10-25" contract section. |
+
+**Verification basis (2026-10-25):** `tsc --noEmit` 0 errors; `eslint src/ --quiet` clean; `npm run test:quality` 88/88; PBI-032/039 suites 9+5+8+1+6 all pass; `governance:gate` PASS; pre-commit/pre-push hooks green on push. Browser QA of the register-seal flow NOT RUN (headless session; requires live Firebase auth). The PBI-039 payment surface already committed on the branch by a prior session remains owner-review gated under FEAT-COMM-002 "payment activation not authorized" (no PSP credentials; checkout stays 503-by-default); this SPEC-UPDATE did not add payment code.
 
 *End of Document 14 — Specification Update Register*
