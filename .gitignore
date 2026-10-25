@@ -84,6 +84,7 @@ test-results/
 !DESIGN.md
 !CONTRIBUTING.md
 !PROJECT_STRUCTURE.md
+!PROJECT_MAP.md
 !docs/**/*.md
 !HANDOVER.md
 # Tracked product docs must stay committable even though *.md is ignored above
@@ -185,3 +186,9 @@ docs/qa/**/qa-fixtures.local.json
 
 # Repo-authored recall skill (tracked despite the blanket *.md rule).
 !.agents/skills/capewise-recall/SKILL.md
+
+# Local scratch and trash
+.Trash-1000/
+qa_artifacts/
+PROJECT_MAP.md
+
