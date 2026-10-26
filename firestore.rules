@@ -49,6 +49,9 @@ rules_version = '2';
  *     reads restricted to owner/super_admin; ai_configurations writes
  *     restricted to tenant_admin/super_admin; added explicit tenant-scoped
  *     jobs, gis_reports, participatory_submissions rules.
+ *   - 2026-10-23 SECURITY: added impersonation_logs rule with super_admin get/list,
+ *     authenticated/super_admin create with actor and timestamp validation,
+ *     and immutable update/delete denial.
  *
  * AI AGENT NOTES:
  *   - Never allow self role/tenant escalation; verify role == resource.role
@@ -199,6 +202,17 @@ service cloud.firestore {
     match /audit_logs/{logId} {
       allow get, list: if isSuperAdmin();
       allow create, update, delete: if false; // Deprecated legacy collection locked
+    }
+
+    // ─── Platform Session Impersonation Logs (Superadmin audit trail; immutable) ────
+    match /impersonation_logs/{logId} {
+      allow get, list: if isSuperAdmin();
+      allow create: if isSuperAdmin() || (
+        isAuth() &&
+        request.resource.data.get('adminUid', request.auth.uid) == request.auth.uid &&
+        request.resource.data.get('timestamp', request.time) == request.time
+      );
+      allow update, delete: if false; // Strictly immutable audit trail
     }
 
     // ─── Tenant Organization Invitations (Server Admin SDK transactional access only) ────

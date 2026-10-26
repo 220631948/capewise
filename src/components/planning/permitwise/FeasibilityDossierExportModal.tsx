@@ -10,6 +10,8 @@
  *   - Display complete statutory feasibility dossier in modal
  *   - Provide 1-click Browser Print / Save as PDF button
  *   - Display verifiable cryptographic SHA-256 seal & legal disclaimer
+ *   - Register the dossier seal in the server ledger (PBI-032) so
+ *     /api/reports/verify/:sealId resolves the CW- short code
  *   - Support closing modal and navigating back to interactive planning views
  *
  * ARCHITECTURE ROLE:
@@ -17,6 +19,7 @@
  *
  * DEPENDENCIES:
  *   - @/services/permitwise/FeasibilityDossierService
+ *   - @/utils/apiConfig (resolveApiUrl for authenticated /api calls)
  *   - lucide-react, @/components/ui/Button
  * ============================================================
  */
@@ -24,6 +27,7 @@
 import React, { useState, useEffect } from 'react';
 import { ErfRecord } from '@/types/spatial';
 import { FeasibilityDossierService, FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
+import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { X, Printer, ShieldCheck, Download, Copy, Check, FileText } from 'lucide-react';
 
@@ -47,6 +51,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [dossier, setDossier] = useState<FeasibilityDossierPayload | null>(null);
   const [isGenerating, setIsGenerating] = useState(true);
   const [copiedSeal, setCopiedSeal] = useState(false);
+  const [sealState, setSealState] = useState<'idle' | 'registering' | 'registered' | 'error'>('idle');
+  const [sealInfo, setSealInfo] = useState<{ shortCode: string; verificationPath: string } | null>(null);
+  const [sealError, setSealError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -78,6 +85,38 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     navigator.clipboard.writeText(dossier.legalAndProvenance.cryptographicSealSha256);
     setCopiedSeal(true);
     setTimeout(() => setCopiedSeal(false), 2000);
+  };
+
+  // PBI-032: register the computed dossier in the server seal ledger so the
+  // public /api/reports/verify endpoint can resolve the short code.
+  const handleRegisterSeal = async () => {
+    if (!dossier || !feature.center) {
+      setSealError('Missing dossier or parcel center — cannot anchor the seal.');
+      setSealState('error');
+      return;
+    }
+    setSealState('registering');
+    setSealError(null);
+    try {
+      const resp = await fetch(
+        resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(dossier.property.sg26Code)}/dossier`),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            dossierPayload: dossier,
+            coordinates: [feature.center.lng, feature.center.lat],
+          }),
+        }
+      );
+      const json = await resp.json().catch(() => ({} as Record<string, unknown>));
+      if (!resp.ok) throw new Error(String(json?.error || `Registration failed (HTTP ${resp.status})`));
+      setSealInfo({ shortCode: String(json.shortCode), verificationPath: String(json.verificationPath) });
+      setSealState('registered');
+    } catch (err) {
+      setSealError(err instanceof Error ? err.message : 'Seal registration failed.');
+      setSealState('error');
+    }
   };
 
   return (
@@ -225,6 +264,44 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 </div>
                 <div className="font-mono text-[10px] bg-surface-200/60 dark:bg-surface-900 px-2 py-1.5 rounded border border-surface-300 dark:border-surface-800 break-all select-all">
                   SHA256: {dossier.legalAndProvenance.cryptographicSealSha256}
+                </div>
+                <div className="pt-1 border-t border-surface-200 dark:border-surface-800 space-y-1.5">
+                  {sealState === 'registered' && sealInfo ? (
+                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono">
+                      Ledger-registered {sealInfo.shortCode} · {sealInfo.verificationPath}
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleRegisterSeal}
+                      disabled={sealState === 'registering'}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                    >
+                      {sealState === 'registering' ? (
+                        <>
+                          <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
+                          Registering seal…
+                        </>
+                      ) : (
+                        <>
+                          <ShieldCheck className="w-3 h-3" aria-hidden="true" />
+                          Register seal on verification ledger
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {sealState === 'error' && sealError && (
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] text-state-error" role="alert">{sealError}</p>
+                      <button
+                        type="button"
+                        onClick={handleRegisterSeal}
+                        className="text-[10px] font-bold text-primary-600 hover:text-primary-700 cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <p className="text-[10px] text-surface-500 leading-tight">
                   {dossier.legalAndProvenance.statutoryDisclaimer}
