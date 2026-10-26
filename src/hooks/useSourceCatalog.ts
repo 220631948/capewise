@@ -44,7 +44,7 @@
 import { getDocs } from '@/lib/safeFirestore';
 import { useState, useCallback, useEffect } from 'react';
 import { collection } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { db, auth } from '@/lib/firebase';
 
 export interface SourceRecord {
   id: string;
@@ -294,6 +294,14 @@ export function useSourceCatalog() {
   const fetchSources = useCallback(async () => {
     setIsLoading(true);
     try {
+      // If unauthenticated or no current user session exists, default immediately
+      // to the verified static catalog to avoid unauthenticated SafeFirestore error logs
+      // and WebChannel network retry errors on public routes.
+      if (!auth.currentUser) {
+        setSources(VERIFIED_SOURCES);
+        setIsLoading(false);
+        return;
+      }
       const snap = await getDocs(collection(db, 'source_catalog'));
       if (!snap.empty) {
          setSources(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as SourceRecord)));

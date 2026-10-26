@@ -102,3 +102,23 @@ test('Firestore Rules: Legacy audit logs and internal tenant audit logs must be 
     'Internal tenant audit logs must deny update and delete completely'
   );
 });
+
+test('Firestore Rules: Platform impersonation logs must be readable only by super_admin and strictly immutable', () => {
+  const impersonationMatch = rulesContent.match(/match\s+\/impersonation_logs\/\{logId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(impersonationMatch, 'match /impersonation_logs/{logId} rule block must exist in firestore.rules');
+  const body = impersonationMatch[1];
+
+  assert.ok(
+    body.includes('allow get, list: if isSuperAdmin();'),
+    'Impersonation logs must restrict get/list to isSuperAdmin()'
+  );
+  assert.ok(
+    body.includes('allow update, delete: if false;'),
+    'Impersonation logs must be strictly immutable (update and delete denied)'
+  );
+  assert.ok(
+    body.includes('isSuperAdmin()') && body.includes('isAuth()'),
+    'Impersonation logs create must validate caller authentication or superadmin'
+  );
+});
+
