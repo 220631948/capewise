@@ -42,6 +42,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     + RequesterScope ownership (super_admin sees all, others own rows only)
  *   - /api/permitwise/parcels/:sg26/opportunity-eval: authenticated indicative
  *     single-parcel scenario scoring with caller-input provenance disclosure
+ *   - /api/permitwise/parcels/:sg26/dossier: authenticated PBI-032 seal
+ *     registration of the client-computed feasibility dossier payload
+ *     (validated, never re-derived; fail-closed 503 when the seal ledger is down)
  *
  * DEPENDENCIES:
  *   - express, @google/genai, firebase-admin, @google-cloud/bigquery
@@ -226,6 +229,7 @@ import { TenantBrandingStore } from "./src/services/branding/TenantBrandingStore
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleOpportunityEvaluationRequest } from './src/services/permitwise/OpportunityScoringService.ts';
+import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/permitwise/dossierSealMapping.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import {
   createRequireAuth,
@@ -7053,6 +7057,60 @@ Your answers MUST adhere to the following rules:
     await handleOpportunityEvaluationRequest(req, res, {
       adminApp,
     });
+  });
+
+  // PBI-032: authenticated registration of the client-computed feasibility
+  // dossier into the cryptographic seal ledger so /api/reports/verify/:sealId
+  // can resolve it. The payload is VALIDATED here, never re-derived (the client
+  // dossier owns coctFY2025 math); the ledger write fails closed with 503.
+  app.post('/api/permitwise/parcels/:sg26/dossier', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const sg26 = String(req.params.sg26 || '').trim().toUpperCase();
+      const raw = req.body || {};
+      const payload = raw.dossierPayload;
+      if (!payload || typeof payload !== 'object' || !payload.property) {
+        return res.status(400).json({
+          error: 'A complete FeasibilityDossierPayload is required under dossierPayload.',
+          code: 'INVALID_DOSSIER',
+        });
+      }
+      const declaredSg26 = String(payload.property.sg26Code || '').trim().toUpperCase();
+      if (declaredSg26 !== sg26) {
+        return res.status(400).json({
+          error: 'Dossier SG26 code does not match the parcel route.',
+          code: 'SG26_MISMATCH',
+        });
+      }
+      const { tenantId } = await resolvePlanningTenant(req);
+      const mapped = mapDossierToSealPayload(payload, raw.coordinates, tenantId);
+      if (isSealMappingFailure(mapped)) {
+        return res.status(400).json({ error: mapped.message, code: mapped.code });
+      }
+      const db = getDb();
+      if (!db) {
+        return res.status(503).json({
+          error: 'Seal ledger is unreachable; the dossier was not registered.',
+          code: 'SEAL_STORE_UNAVAILABLE',
+        });
+      }
+      const sealRecord = createReportSealRecord(mapped.canonical, {
+        parcelId: sg26,
+        reportType: 'due_diligence_dossier',
+        generatedByUserId: (req as any).auth?.identity?.uid,
+        expiresAt: null,
+      });
+      const sealStore = new ReportSealStore({ db });
+      await sealStore.saveSeal(sealRecord);
+      res.json({
+        status: 'sealed',
+        sealId: sealRecord.id,
+        shortCode: sealRecord.shortCode,
+        verificationPath: `/api/reports/verify/${sealRecord.shortCode}`,
+        dossierProfile: String(payload.dossierProfile || ''),
+      });
+    } catch (err: any) {
+      planningError(res, err);
+    }
   });
 
   // ---------------------------------------------------------------------------
