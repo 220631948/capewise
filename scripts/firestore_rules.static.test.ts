@@ -5,6 +5,16 @@
  *   Static contract verification test suite for Firestore Security Rules.
  *   Validates immutability of audit log collections and secure isolation
  *   of tenant invites without requiring the live Firestore emulator.
+ * RESPONSIBILITIES:
+ *   - Assert audit/impersonation log collections deny client create/update/delete
+ *   - Assert tenant invite redemption stays server-only
+ * CHANGE NOTES:
+ *   - 2026-10-27: the impersonation_logs assertions previously REQUIRED an
+ *     `isAuth()` create branch, which codified an audit-trail pollution hole.
+ *     They now require `allow create: if false;` and reject any `isAuth()`
+ *     fallback in that block.
+ *   - This file is not wired into `npm run test:quality`; run it directly with
+ *     `npx tsx --test scripts/firestore_rules.static.test.ts`.
  * ============================================================
  */
 import { test } from 'node:test';
@@ -117,8 +127,12 @@ test('Firestore Rules: Platform impersonation logs must be readable only by supe
     'Impersonation logs must be strictly immutable (update and delete denied)'
   );
   assert.ok(
-    body.includes('isSuperAdmin()') && body.includes('isAuth()'),
-    'Impersonation logs create must validate caller authentication or superadmin'
+    body.includes('allow create: if false;'),
+    'Impersonation logs must deny client create (Admin SDK writes only)'
+  );
+  assert.ok(
+    !body.includes('isAuth()'),
+    'Impersonation logs create must not fall back to any authenticated caller'
   );
 });
 

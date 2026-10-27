@@ -52,6 +52,12 @@ rules_version = '2';
  *   - 2026-10-23 SECURITY: added impersonation_logs rule with super_admin get/list,
  *     authenticated/super_admin create with actor and timestamp validation,
  *     and immutable update/delete denial.
+ *   - 2026-10-27 SECURITY: the 2026-10-23 create clause let ANY authenticated
+ *     user insert impersonation_logs rows (the adminUid/timestamp guards were
+ *     self-referential — a caller supplied its own uid and the server clock).
+ *     Create is now denied to clients: the only writer is the Admin SDK path in
+ *     server.ts, which bypasses rules entirely, and no client code creates these
+ *     documents.
  *
  * AI AGENT NOTES:
  *   - Never allow self role/tenant escalation; verify role == resource.role
@@ -207,11 +213,7 @@ service cloud.firestore {
     // ─── Platform Session Impersonation Logs (Superadmin audit trail; immutable) ────
     match /impersonation_logs/{logId} {
       allow get, list: if isSuperAdmin();
-      allow create: if isSuperAdmin() || (
-        isAuth() &&
-        request.resource.data.get('adminUid', request.auth.uid) == request.auth.uid &&
-        request.resource.data.get('timestamp', request.time) == request.time
-      );
+      allow create: if false; // Server Admin SDK writes only (server.ts); no client writer exists
       allow update, delete: if false; // Strictly immutable audit trail
     }
 
