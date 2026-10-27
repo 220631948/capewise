@@ -81,7 +81,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install -g npm@latest && npm ci
+        run: npm install -g npm@11.14.1 && npm ci
 
       - name: Static lint analysis
         run: npx eslint "src/" --quiet
@@ -113,7 +113,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install -g npm@latest && npm ci
+        run: npm install -g npm@11.14.1 && npm ci
 
       - name: Build production bundles
         run: npm run build
@@ -151,7 +151,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install -g npm@latest && npm ci
+        run: npm install -g npm@11.14.1 && npm ci
 
       - name: Build production SPA
         run: npm run build
@@ -180,7 +180,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install -g npm@latest && npm ci
+        run: npm install -g npm@11.14.1 && npm ci
 
       - name: Run Smoke Tests with Retries & Diagnostics
         run: npx tsx scripts/smoke-test-deployment.ts
