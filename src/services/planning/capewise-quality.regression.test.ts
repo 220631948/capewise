@@ -26,7 +26,7 @@
  *   - Static source assertions over server.ts and firestore.rules
  *
  * DEPENDENCIES:
- *   - node:assert/strict, node:fs, node:path
+ *   - node:assert/strict, node:fs, node:os, node:path, node:child_process
  *   - ../SpatialComputationService, ../valuationService, ../forecastService
  *   - ./PlanningScreeningService, ./HousingSuitabilityService
  *   - ./DatasetAdapterService, ./PlanningAgentRuntime
@@ -53,6 +53,8 @@
  *     and 30 (SpatialComputationService.filterComparableSales); added check 31 for
  *     formatSg26Code strict 26-character Surveyor-General cadastre key invariants.
  *   - Added check 32 for EvidenceEngine coordinate validation, Null Island rejection, and finding linkage.
+ *   - Added check 43 for the pre-commit governance hook: docs-only commits pass without
+ *     `typescript`, while a source file without the parser aborts the commit (fail closed).
  *
  * AI AGENT NOTES:
  *   - All coordinates in this file are EPSG:4326 [longitude, latitude].
@@ -62,7 +64,9 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { SpatialComputationService } from '../SpatialComputationService';
 import { calculatePropertyValuation, filterAndRankComparables } from '../valuationService';
 import type { ComparableSale } from '../../types/valuation';
@@ -1074,6 +1078,46 @@ async function main(): Promise<void> {
     const src = readRepo('src/pages/app/MapPage.tsx');
     assert.ok(!src.includes('!topo.isValid && topo.hasSelfIntersection'));
     assert.ok(src.includes('if (!topo.isValid)'));
+  });
+
+  // 43. Governance hook fails closed on an unresolvable parser, but docs-only commits pass.
+  await check('governance/pre-commit-fails-closed-without-typescript', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'capewise-gov-hook-'));
+    try {
+      fs.mkdirSync(path.join(tmp, '.githooks'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'scripts', 'qa'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'docs'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'src'), { recursive: true });
+      fs.copyFileSync(
+        path.resolve(process.cwd(), '.githooks/pre-commit'),
+        path.join(tmp, '.githooks/pre-commit'),
+      );
+      fs.copyFileSync(
+        path.resolve(process.cwd(), 'scripts/qa/verify-user-facing-governance-leaks.mjs'),
+        path.join(tmp, 'scripts/qa/verify-user-facing-governance-leaks.mjs'),
+      );
+
+      const git = (args: string[]) => spawnSync('git', args, { cwd: tmp, encoding: 'utf8' });
+      assert.equal(git(['init', '-q']).status, 0);
+      assert.equal(git(['config', 'user.email', 'quality-gate@example.invalid']).status, 0);
+      assert.equal(git(['config', 'user.name', 'Quality Gate']).status, 0);
+      assert.equal(git(['config', 'commit.gpgsign', 'false']).status, 0);
+
+      fs.writeFileSync(path.join(tmp, 'docs', 'example.md'), '# Doc\n');
+      assert.equal(git(['add', 'docs/example.md']).status, 0);
+      const docsOnly = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, encoding: 'utf8' });
+      assert.equal(docsOnly.status, 0, `docs-only hook failed: ${String(docsOnly.stdout)}${String(docsOnly.stderr)}`);
+      assert.match(String(docsOnly.stdout), /nothing to certify/);
+
+      assert.equal(git(['reset', '-q']).status, 0);
+      fs.writeFileSync(path.join(tmp, 'src', 'example.ts'), "export const label = 'AGENTS.md §5';\n");
+      assert.equal(git(['add', 'src/example.ts']).status, 0);
+      const sourceNoTs = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, encoding: 'utf8' });
+      assert.equal(sourceNoTs.status, 1, `source hook must fail closed: ${String(sourceNoTs.stdout)}${String(sourceNoTs.stderr)}`);
+      assert.match(String(sourceNoTs.stdout), /BLOCKED/);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);
