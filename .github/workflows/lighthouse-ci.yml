@@ -99,6 +99,11 @@ jobs:
       - name: Start server on :3001
         id: server
         env:
+          # PORT is required: server.ts falls back to 3000 when it is unset
+          # (`const PORT = Number(process.env.PORT) || 3000`), so without this the
+          # readiness probe below polls port 3001 and every matrix cell fails with
+          # "Server failed to start".
+          PORT: 3001
           CORS_ORIGINS: http://localhost:3001
         run: |
           # Start server in background
@@ -135,8 +140,10 @@ jobs:
             PRESET_FLAGS="--preset=desktop"
           fi
 
-          # Output file name
+          # Output file name. "/" must become "root": stripping the leading dash alone
+          # yields an empty page segment (lighthouse--desktop-run1.json).
           SAFE_URL=$(echo "${{ matrix.url }}" | sed 's|/|-|g' | sed 's|^-||')
+          if [ -z "$SAFE_URL" ]; then SAFE_URL="root"; fi
           OUTFILE="lighthouse-${SAFE_URL}-${DEVICE}-run${RUN_INDEX}.json"
 
           # Run Lighthouse
@@ -158,11 +165,14 @@ jobs:
           fi
 
           echo "OUTFILE=$OUTFILE" >> $GITHUB_OUTPUT
+          echo "SAFE_URL=$SAFE_URL" >> $GITHUB_OUTPUT
 
       - name: Upload Lighthouse JSON
         uses: actions/upload-artifact@v4
         with:
-          name: lighthouse-${{ matrix.url }}-${{ matrix.device }}-run${{ matrix.run }}
+          # matrix.url is "/" or "/app/map"; a raw "/" inside an artifact name is
+          # rejected by upload-artifact, so use the filesystem-safe segment instead.
+          name: lighthouse-${{ steps.lh.outputs.SAFE_URL }}-${{ matrix.device }}-run${{ matrix.run }}
           path: ${{ steps.lh.outputs.OUTFILE }}
           retention-days: 14
 
