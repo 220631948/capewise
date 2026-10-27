@@ -95,6 +95,7 @@ import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMas
 import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS, evaluateFloodAndWaterTableRisk } from '../riskService';
 import { formatSg26Code } from '../../types/domain';
 import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
+import { reprojectLoToWgs84 } from '../../source_connectors/cctOpenDataClient';
 
 const RETREAT_LNG = 18.4877;
 const RETREAT_LAT = -34.0547;
@@ -1006,6 +1007,73 @@ async function main(): Promise<void> {
     assert.equal(dryRisk.waterTableDepthEstimate, '> 3.0m (Deep)');
     assert.equal(dryRisk.hasStatutoryWarning, false);
     assert.equal(dryRisk.hasWaterTableAlert, false);
+  });
+
+  // 37. Geometry validation rejects out-of-range, Null-Island, empty and unclosed input.
+  await check('topology/coordinate-range-and-ring-closure', () => {
+    assert.equal(SpatialComputationService.validateGeometry({ type: 'Point', coordinates: [999, 999] }).isValid, false);
+    assert.equal(SpatialComputationService.validateGeometry({ type: 'Point', coordinates: [] }).isValid, false);
+    assert.equal(SpatialComputationService.validateGeometry({ type: 'Point', coordinates: [0, 0] }).isValid, false);
+    assert.equal(
+      SpatialComputationService.validateGeometry({
+        type: 'Polygon',
+        coordinates: [[[18.47, -34.05], [18.48, -34.05], [18.48, -34.06], [18.49, -34.06]]],
+      }).isValid,
+      false,
+    );
+    assert.equal(
+      SpatialComputationService.validateGeometry({
+        type: 'Polygon',
+        coordinates: [[[18.47, -34.05], [18.48, -34.05], [18.47, -34.05]]],
+      }).isValid,
+      false,
+    );
+    assert.equal(
+      SpatialComputationService.validateGeometry({ type: 'Point', coordinates: [RETREAT_LNG, RETREAT_LAT] }).isValid,
+      true,
+    );
+  });
+
+  // 38. TariffEstimator must delegate statutory rates, never hardcode them.
+  await check('valuation/tariff-estimator-canonical-rates', () => {
+    const src = readRepo('src/components/property/TariffEstimator.tsx');
+    assert.ok(src.includes('computeValuationMatrix'));
+    assert.ok(!src.includes('0.006843'));
+    assert.ok(!src.includes('0.013686'));
+    assert.ok(!src.includes('residentialRebateZar'));
+  });
+
+  // 39. Solar panel must not invent yield or claim a CoCT solar model.
+  await check('environmental/solar-panel-no-invented-yield', () => {
+    const src = readRepo('src/components/env/SolarPotentialPanel.tsx');
+    assert.ok(!src.includes('isFallback'));
+    assert.ok(!src.includes('maxArrayPanelsCount || 14'));
+    assert.ok(!src.includes('maxArrayAreaMeters2 || 28'));
+    assert.ok(src.includes('no coverage'));
+  });
+
+  // 40. Lo19 inverse projection matches PROJ and rejects invalid input.
+  await check('spatial/lo19-reprojection-proj-fixture', () => {
+    const projected = reprojectLoToWgs84(45803.28, 3742119.36, 19);
+    assert.ok(projected, 'expected a reprojected pair');
+    assert.ok(Math.abs(projected[0] - 18.5053429) < 1e-4, `lng ${projected[0]}`);
+    assert.ok(Math.abs(projected[1] + 33.8047966) < 1e-4, `lat ${projected[1]}`);
+    assert.equal(reprojectLoToWgs84(NaN, 0), null);
+    assert.equal(reprojectLoToWgs84(0, 0), null);
+    assert.deepEqual(reprojectLoToWgs84(18.4877, -34.0547), [18.4877, -34.0547]);
+  });
+
+  // 41. Canonical monthly rates helper matches the FY2025 matrix.
+  await check('valuation/canonical-monthly-rates', () => {
+    assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, false), 312);
+    assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, true), 893);
+  });
+
+  // 42. Lasso selection blocks on any invalid geometry, not only self-intersection.
+  await check('spatial/lasso-blocks-any-invalid-geometry', () => {
+    const src = readRepo('src/pages/app/MapPage.tsx');
+    assert.ok(!src.includes('!topo.isValid && topo.hasSelfIntersection'));
+    assert.ok(src.includes('if (!topo.isValid)'));
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);

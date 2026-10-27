@@ -71,6 +71,7 @@ import {
   DialogDescription,
 } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
+import { COCT_FY2025_STANDARD_FACTORS } from '@/services/SpatialComputationService';
 import {
   CADASTRE_COLUMN_PREVIEW,
   CADASTRE_GEOJSON_COLUMN_PREVIEW,
@@ -369,7 +370,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             </details>
             <ul className="mt-2.5 grid gap-1 text-[11px] leading-snug text-surface-600 list-disc pl-4">
               <li>
-                <span className="font-semibold text-surface-700">CSV</span>: BOM UTF-8, RFC4180 quoted strings, ZAR as integers, lng/lat EPSG:4326, rate = (taxable×0.0063|0.0126)/12.
+                <span className="font-semibold text-surface-700">CSV</span>: BOM UTF-8, RFC4180 quoted strings, ZAR as integers, lng/lat EPSG:4326, rate = (taxable×{COCT_FY2025_STANDARD_FACTORS.residential}|{COCT_FY2025_STANDARD_FACTORS.commercial})/12.
               </li>
               <li>
                 <span className="font-semibold text-surface-700">GeoJSON</span>: FeatureCollection, WGS84, properties include erf/address/zoning/extent/valuation + isSelected.
