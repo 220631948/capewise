@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/13-TRACEABILITY-MATRIX.md
 PURPOSE: Comprehensive end-to-end traceability matrix linking strategic goals, PRD requirements, technical requirements, application flows, features, PBIs, enablers, and delivery waves, plus the commercial-import crosswalk (Task #27).
-LAST-VERIFIED: 2026-10-19 (Wave 1 reconciliation: 28 canonical owners, FEAT-COLL-002 de-duplication, Dual-Tier R199/R450 wedge)
+LAST-VERIFIED: 2026-10-27 (FEAT-SOL-001 registration: 29 owners / 15 domains; §9 counts re-derived from the tables)
 AUTHORITY: High (Requirements Traceability & Governance)
 CHANGE NOTES:
+  - 2026-10-27 (FEAT-SOL-001): registered `FEAT-SOL-001` (Solar & Storage) as the 29th canonical owner and 15th domain, mapped `CW-ENV-005` to `FEAT-SPAT-002`, and corrected the §9 rule line, which still read "27 canonical feature owners" and "62 product capabilities" after the 2026-10-19 pass updated only the heading. Capability counts re-derived from `docs/product/feature-registry.md`: 59 `CW-*`, plus 27 `CAP-*` from Document 02.
   - 2026-10-19 (Wave 1 Reconciliation): Updated Section 9 to 28 canonical owners, recording de-duplicated FEAT-COLL-002, and synchronized Dual-Tier R199/R450 commercial wedge acceptance criteria.
   - 2026-10-16 (Batch 1 Reconciliation): Added §9 Canonical Feature Ownership & Complete Portfolio Traceability (100% Accounting) mapping all 62 capabilities (CW-* / CAP-*) and 24 enablers (ENAB-*) into 27 canonical feature owners across 13 domains.
   - 2026-10-16 (QDR-058): Resolved buyer conflict; corrected source-rights/professional-scope wording and retained continuation gate.
@@ -420,9 +421,9 @@ The actual six-round interview (QDR-026–049) and exact Markdown authorization 
 ## 9. Canonical Feature Ownership & Complete Portfolio Traceability (100% Accounting)
 
 > **Governance Authority:** [docs/DOCUMENTATION_MAP.md §4.1](../DOCUMENTATION_MAP.md)  
-> **Rule:** Every one of the 62 product capabilities (`CW-*` / `CAP-*`) and 24 technical enablers (`ENAB-*`) must map into exactly one of the **27 canonical feature owners (`FEAT-*`)** across 13 domains. This prevents documentation fragmentation, eliminates orphan capabilities, and preserves strict single-source-of-truth governance.
+> **Rule:** Every one of the 86 registered capabilities — 59 product capabilities (`CW-*`) and 27 technical capabilities (`CAP-*`) — and 24 technical enablers (`ENAB-*`) must map into exactly one of the **29 canonical feature owners (`FEAT-*`)** across 15 domains. This prevents documentation fragmentation, eliminates orphan capabilities, and preserves strict single-source-of-truth governance.
 
-### 9.1 Canonical Feature Owner Inventory (28 Owners across 13 Domains)
+### 9.1 Canonical Feature Owner Inventory (29 Owners across 15 Domains)
 
 | Canonical Feature ID | Product Domain | Title & Canonical Specification | Mapped Capabilities (`CW-*` / `CAP-*`) | Mapped Enablers (`ENAB-*`) | Primary PBIs | Target Delivery Wave |
 |---|---|---|---|---|---|---|
@@ -450,12 +451,13 @@ The actual six-round interview (QDR-026–049) and exact Markdown authorization 
 | `FEAT-RES-001` | Future Research | [Sub-Meter Satellite Change Detection](../features/future-research/FEAT-RES-001-sub-meter-satellite-change-detection.md) | `CAP-012` | None | Future Spikes | `WAVE-5` |
 | `FEAT-RES-002` | Future Research | [Deeds Office E-Lodgement Integration](../features/future-research/FEAT-RES-002-deeds-office-e-lodgement-integration.md) | E-Lodgement exploratory | None | Future Spikes | `WAVE-5` |
 | `FEAT-RES-003` | Future Research | [Synthetic Property Yield Underwriting](../features/future-research/FEAT-RES-003-synthetic-property-yield-underwriting.md) | Automated valuation models | None | Future Spikes | `WAVE-5` |
+| `FEAT-SOL-001` | Solar & Storage | [Solar & Storage Intelligence](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `CW-ENV-006` | None | `PBI-041`..`PBI-050` | Unassigned (Level C) |
 | `FEAT-SPAT-001` | Spatial Analysis | [Site Assembly Studio](../features/spatial-analysis/FEAT-SPAT-001-site-assembly-studio.md) | `CW-PLN-005`, `CW-SPA-001`, `CW-SPA-002`, `CW-SPA-003`, `CW-SPA-004`, `CAP-007`, `CAP-011` | `ENAB-005` | `PBI-009` | `WAVE-2` |
-| `FEAT-SPAT-002` | Spatial Analysis | [Environmental Hazard Screening](../features/spatial-analysis/FEAT-SPAT-002-environmental-hazard-screening.md) | `CW-ENV-001`..`004`, `CW-SPA-005` | None | `PBI-016` | `WAVE-3` |
+| `FEAT-SPAT-002` | Spatial Analysis | [Environmental Hazard Screening](../features/spatial-analysis/FEAT-SPAT-002-environmental-hazard-screening.md) | `CW-ENV-001`..`005`, `CW-SPA-005` (`005` `PROPOSED`, no PBI) | None | `PBI-016` | `WAVE-3` |
 | `FEAT-VAL-001` | Valuation | [Statutory Rates Objection Pack](../features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md) | `CW-VAL-001`, `CW-VAL-003`, `CAP-004` | `ENAB-006`, `ENAB-007` | `PBI-003`, `PBI-010` | `WAVE-2` |
 | `FEAT-VAL-002` | Valuation | [Automated Valuation CMA](../features/valuation/FEAT-VAL-002-automated-valuation-cma.md) | `CW-VAL-002`, `CW-VAL-004`, `CAP-008` | None | `PBI-011` | `WAVE-2` |
 
-### 9.2 Complete Capability-to-Feature Crosswalk (62 Capabilities Mapped)
+### 9.2 Complete Capability-to-Feature Crosswalk (59 `CW-*` Capabilities Mapped)
 
 Every capability from `docs/product/feature-registry.md` and `docs/planning/02-CURRENT-CAPABILITY-MATRIX.md` maps to a canonical feature owner:
 
@@ -470,7 +472,8 @@ Every capability from `docs/product/feature-registry.md` and `docs/planning/02-C
 | **Valuation (`VAL`)** | `CW-VAL-001`, `CW-VAL-003` | CoCT statutory rates computation (`coctFY2025`), UDZ simulator | `FEAT-VAL-001` |
 | | `CW-VAL-002`, `CW-VAL-004` | Comparable sales finder (CMA), AI market valuation (AVM) | `FEAT-VAL-002` |
 | | `CW-VAL-005` | Transaction history & deeds feed | `FEAT-PROP-002` |
-| **Environment (`ENV`)** | `CW-ENV-001`..`004` | Flood hazard, air quality/wildfire, 500m buffer, solar potential | `FEAT-SPAT-002` |
+| **Environment (`ENV`)** | `CW-ENV-001`..`005` | Flood hazard, air quality/wildfire, 500m buffer, solar potential, NDVI change detection (`005` is `PROPOSED`/`DEFER`) | `FEAT-SPAT-002` |
+| | `CW-ENV-006` | Solar & storage intelligence (`PLANNED`, Level C) | `FEAT-SOL-001` |
 | **Map & Layers (`MAP`)** | `CW-MAP-001`..`004`, `006` | Cadastral canvas, layer panel, action pill, workspace, presets | Core GIS Platform (Governed by `FEAT-ADM-001` / `FEAT-DATA-001`) |
 | | `CW-MAP-005` | 3D terrain + building extrusion | `FEAT-PLAN-001` |
 | **Spatial (`SPA`)** | `CW-SPA-001`..`004` | Geometry drawing, distance/area measurement, geodesic buffer, overlap | `FEAT-SPAT-001` |

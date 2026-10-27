@@ -1,9 +1,9 @@
 <!--
   FILE: docs/product/feature-registry.md
   PURPOSE: Canonical registry of all CapeWise product capabilities.
-  Last verified: 2026-09-22
+  Last verified: 2026-10-27
   Evidence basis: Repository inspection, route inventory, source component tracing + SDD coherence package (PAR-004/SPA-004/DEC-003).
-  Change: 2026-09-22 — Added Owner column (domain ownership) + Spec relative links to docs/product/features/ (feat/feature-specs-coverage, uncommitted, pending user review).
+  Change: 2026-10-27 — Registered `CW-ENV-005` (`PROPOSED`, closes a dangling reference) and `CW-ENV-006` (`PLANNED`, engineering owner `FEAT-SOL-001`); ENV summary 4→6. 2026-09-22 — Added Owner column (domain ownership) + Spec relative links to docs/product/features/ (feat/feature-specs-coverage, uncommitted, pending user review).
 -->
 
 # CapeWise Feature Registry
@@ -21,7 +21,7 @@
 | PAR — Property & Parcel | 6 | 4 | 2 | 0 |
 | PLN — Planning & Zoning | 5 | 3 | 2 | 0 |
 | VAL — Valuation & Market | 5 | 4 | 1 | 0 |
-| ENV — Environmental & Risk | 4 | 3 | 1 | 0 |
+| ENV — Environmental & Risk | 6 | 3 | 2 | 1 |
 | MAP — Map & Layers | 6 | 4 | 2 | 0 |
 | SPA — Spatial Analysis | 5 | 3 | 2 | 0 |
 | DEC — Decision Intelligence | 3 | 2 | 1 | 0 |
@@ -78,6 +78,8 @@
 | CW-ENV-002 | Air quality, wildfire, and NDVI risk panel | `COMPLETE` | `PRODUCTION` | P1 | Environmental Intelligence Lead | `RightDetailDrawer` → Environment tab | `src/components/env/AirQualityPanel.tsx`, `src/components/env/SolarPotentialPanel.tsx`, `src/components/map/EnvironmentalSummaryCard.tsx` | [spec](./features/CW-ENV-002-air-quality-wildfire-ndvi.md) | 2026-09-21 |
 | CW-ENV-003 | 500m catchment buffer + amenity scanner | `COMPLETE` | `PRODUCTION` | P0 | Environmental Intelligence Lead | MapPage — Buffer tool + Environment tab trigger | `src/agent-core/tools/spatialBuffer.ts`, `src/components/map/buffer/`, `src/components/map/drawer/EnvironmentTab.tsx` | [spec](./features/CW-ENV-003-catchment-buffer-amenity.md) | 2026-09-21 |
 | CW-ENV-004 | Solar potential assessment | `PARTIAL` | `BETA` | P2 | Environmental Intelligence Lead | `RightDetailDrawer` → Environment tab | `src/components/env/SolarPotentialPanel.tsx` — component exists, data source UNKNOWN | [spec](./features/CW-ENV-004-solar-potential.md) | 2026-09-21 |
+| CW-ENV-005 | Satellite imagery NDVI change detection | `PROPOSED` | `UNASSIGNED` | P4 | Environmental Intelligence Lead | — | No implementation. Registered to resolve the dangling `CW-ENV-005` reference (`feature-backlog.md:116-117`) | [spec](./features/CW-ENV-005-ndvi-change-detection.md) | 2026-10-27 |
+| CW-ENV-006 | Solar & storage intelligence | `PLANNED` | `BETA` | P1 | Environmental Intelligence Lead | `/app/solar` (planned) | No implementation. Engineering owner `FEAT-SOL-001`; five existing solar paths map in plan §3 | [spec](./features/CW-ENV-006-solar-storage-intelligence.md) | 2026-10-27 |
 
 ---
 
