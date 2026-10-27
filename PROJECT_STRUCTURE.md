@@ -76,7 +76,7 @@ CapeWise is a multi-tenant urban property intelligence and WebGIS platform for C
 | `.gitignore` / `.gitleaks.toml` | config | Ignore rules (blanket `*.md` + negations); secrets scanner |
 | `.env.example` | env template | Public variable names only — never real secrets |
 | `metadata.json` / `skills-lock.json` | json meta | Provisioning metadata; skills provenance |
-| `pnpm-lock.yaml` | lockfile | **Deprecated/duplicated** — repo policy is npm + `package-lock.json` only; retained file, do not use |
+| `package-lock.json` | lockfile | Sole lockfile — repo policy is npm only (`pnpm-lock.yaml` was deleted 2026-10-27 as drift; `.github/dependabot.yml` declares no pnpm ecosystem) |
 
 > Note: dual `eslint.config.js` + `eslint.config.ts` at root is an observed duplication (UNVERIFIED which one governs — check `package.json` eslint invocation before editing either).
 
@@ -167,7 +167,7 @@ CapeWise is a multi-tenant urban property intelligence and WebGIS platform for C
 |---|---|
 | Generated (never hand-edit) | `functions/lib/*.js`, `dist*/`, `package-lock.json`, `public/*.map`, `.playwright-mcp/` |
 | Archived (read-only evidence) | `docs/archive/`, `docs/engineering/archive/`, `scripts/archive/`, `docs/engineering/archive/2026-10-02-instruction-refactor/` (pre-refactor `AGENTS`/`GEMINI`/`CLAUDE` copies) |
-| Duplicated (known) | `pnpm-lock.yaml` vs `package-lock.json` (npm wins); `eslint.config.js` vs `eslint.config.ts` (verify which governs); root `ARCHITECTURE.md`/`DESIGN.md` vs `docs/` counterparts (root suite is tracked by negation) |
+| Duplicated (known) | `eslint.config.js` vs `eslint.config.ts` (verify which governs); root `ARCHITECTURE.md`/`DESIGN.md` vs `docs/` counterparts (root suite is tracked by negation). Resolved 2026-10-27: `pnpm-lock.yaml` deleted, `package-lock.json` is the only lockfile |
 | Deprecated | `src/theme/colors.ts` + `capeTownPalette.ts` (removed 2026-08-04 — never restore); legacy AI Studio provisioning (`studio-77615614-4629c`) reference; `test:security`/`test:cct`/`test:planning` script names (never existed — do not invoke) |
 | Gitignored session state | `.ai-memory/` (timestamped session notes), `.agents/*` local state, `node_modules/`, coverage/caches |
 
