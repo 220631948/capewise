@@ -88,6 +88,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSiteReport } from '@/hooks/useSiteReport';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 
 interface RatesScorecardProps {
   className?: string;
@@ -111,7 +112,6 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
 
     // Resolve valuation attributes from multiple spatial sources
     const valuationVal = parcel.properties?.OFC_VAL || parcel.properties?.OFFICIAL_VALUE || parcel.properties?.OFFICIAL_VAL || 3500000;
-    const isCommercial = parcel.zoning?.toLowerCase().includes('business') || parcel.zoning?.toLowerCase().includes('mixed');
 
     // Valuation Band Matrix
     const valuationBands: ValuationBand[] = [
@@ -124,14 +124,14 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
     const activeBand = valuationBands.find(b => valuationVal >= b.minVal && valuationVal <= b.maxVal) || valuationBands[2];
 
     // 2. Compute estimated service allocations & rates
-    // CoCT Exemption: first R300,000 of residential property value is exempt from property rates
-    const exemptValue = isCommercial ? 0 : 300000;
-    const taxableValue = Math.max(0, valuationVal - exemptValue);
-    
-    // CoCT Residential rate factor ~0.0063 per ZAR per annum. Commercial rate factor is roughly ~0.0126.
-    const rateFactor = isCommercial ? 0.0126 : 0.0063;
-    const annualRates = taxableValue * rateFactor;
-    const monthlyRates = Math.round(annualRates / 12);
+    const ratesMatrix = SpatialComputationService.computeValuationMatrix(
+      valuationVal,
+      parcel.zoning || 'Single Residential 1',
+      '2025'
+    );
+    const isCommercial = ratesMatrix.isCommercial;
+    const rateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
+    const monthlyRates = ratesMatrix.monthlyPropertyRatesZar;
 
     // Dynamic water grid connection flat maintenance rate card based on valuation bands
     let monthlyWaterBase = 120;
@@ -198,8 +198,8 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
         }
       ],
       totalBill: totalEstimatedMonthlyBill,
-      taxableValue,
-      exemptValue
+      taxableValue: ratesMatrix.taxableValueZar,
+      exemptValue: ratesMatrix.exemptValueZar
     };
   }, [parcel]);
 
