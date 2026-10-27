@@ -2944,8 +2944,11 @@ export const MapPage = () => {
         // Topology guard via SpatialComputationService
         const { SpatialComputationService } = await import("@/services/SpatialComputationService");
         const topo = SpatialComputationService.validateGeometry(geom);
-        if (!topo.isValid && topo.hasSelfIntersection) {
-          setIntersectionError('Selection polygon self-intersects — topology check failed. Redraw without crossing edges.');
+        if (!topo.isValid) {
+          setIntersectionError(
+            topo.errorReason ||
+              'Selection polygon failed geometry validation — redraw within valid WGS84 bounds.'
+          );
           drawRef.current?.delete(feature.id);
           return;
         }

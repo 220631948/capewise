@@ -109,6 +109,7 @@ import {
   GripVertical,
 } from 'lucide-react';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat } from '@/components/export/ExportChoiceDialog';
@@ -358,10 +359,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   const rawData: CadastreParcelRecord[] = useMemo(() => {
     if (parcels && parcels.length > 0) return parcels;
     return CADASTRE_PARCELS_STORE.map(p => {
-      const taxable = Math.max(0, p.valuationZar - 300000);
-      const isCommercial = p.zoningCode.startsWith('GB') || p.zoningCode.startsWith('MU') || p.zoningCode.startsWith('GI');
-      const rateFactor = isCommercial ? 0.0126 : 0.0063;
-      const monthlyRates = Math.round((taxable * rateFactor) / 12);
+      const monthlyRates = SpatialComputationService.coctFY2025(p.valuationZar, p.zoningCode).monthlyPropertyRatesZar;
       const utilityEstimate = monthlyRates + 185 + 224;
       const extentM2 = (p as unknown as { extentM2?: number }).extentM2 || Math.round(p.valuationZar / 2800) || 492;
       return {

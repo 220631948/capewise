@@ -54,7 +54,10 @@
  */
 
 import type { LngLatTuple } from '@/types/domain';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import {
+  COCT_FY2025_STANDARD_FACTORS,
+  SpatialComputationService,
+} from '@/services/SpatialComputationService';
 
 // ---------------------------------------------------------------------------
 // Types — discriminated, strict, no any leakage
@@ -386,7 +389,7 @@ export function exportCadastreJson(
     recordCount: records.length,
     spatialReference: 'EPSG:4326 (WGS84)',
     provenance: 'City of Cape Town General Valuation (GV2025) & WCG Surveyor-General',
-    rateFormula: '(taxableValuation * rateFactor) / 12 — taxable = max(0, valuation - 300000) for SR/GR residential; commercial uses 0.0126, residential 0.0063 per the CoCT GV2025 band table',
+    rateFormula: `(taxableValuation * rateFactor) / 12 — taxable = max(0, valuation - 300000) for SR/GR residential; commercial uses ${COCT_FY2025_STANDARD_FACTORS.commercial}, residential ${COCT_FY2025_STANDARD_FACTORS.residential} per the CoCT GV2025 band table`,
     datum: 'WGS84 / EPSG:4326',
     tenantId: opts?.tenantId ?? null,
     selection: opts?.selectedIds ? `${opts.selectedIds.size} selected` : undefined,
@@ -643,7 +646,7 @@ export async function generateCadastreGisPdf(
     drawText('COCT STATUTORY RATE FORMULA  —  GV2025 BANDS', margin, cursorY, 7, slate, fontBold);
     cursorY -= 10;
     drawText(
-      'Residential: taxable = max(0, valuation − R300 000) · Commercial (GB/MU/GI): taxable = valuation · monthly = (taxable × 0.0063|0.0126) / 12 · Utilities add water+electricity+refuse per valuation band (± GV2025). Figures below use per-parcel CoCT math.',
+      `Residential: taxable = max(0, valuation − R300 000) · Commercial (GB/MU/GI): taxable = valuation · monthly = (taxable × ${COCT_FY2025_STANDARD_FACTORS.residential}|${COCT_FY2025_STANDARD_FACTORS.commercial}) / 12 · Utilities add water+electricity+refuse per valuation band (± GV2025). Figures below use per-parcel CoCT math.`,
       margin,
       cursorY,
       5.5,
