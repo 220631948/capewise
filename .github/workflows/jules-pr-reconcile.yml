@@ -42,6 +42,12 @@
 #   - GitHub CLI (preinstalled on ubuntu-latest)
 #   - Labels: auto-merge, do-not-merge, manual-review
 #
+# CHANGE NOTES:
+#   - 2026-10-26: the settings health-check step ran every `gh api` lookup under
+#     bash -e, so a 403 on /rulesets (the job token has no `administration`
+#     scope) aborted the reconcile job instead of printing its warning row. Each
+#     read is now best-effort and degrades to "unknown".
+#
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata, does not
 #     check out code or run builds
@@ -245,12 +251,15 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "### GitHub settings health check" >> "$GITHUB_STEP_SUMMARY"
 
+          # Health check only — every read here is best-effort. Under bash -e an
+          # unguarded `gh api`/`jq` failure would abort the reconcile job, so each
+          # lookup degrades to "unknown" and the summary reports the gap instead.
           REPO_SETTINGS=$(gh api "repos/${{ github.repository }}" \
             --jq '{allow_auto_merge, delete_branch_on_merge, allow_squash_merge}' \
-            2>&1)
+            2>/dev/null || echo '{}')
 
-          AUTO_MERGE=$(echo "$REPO_SETTINGS" | jq -r '.allow_auto_merge')
-          SQUASH=$(echo "$REPO_SETTINGS" | jq -r '.allow_squash_merge')
+          AUTO_MERGE=$(echo "$REPO_SETTINGS" | jq -r '.allow_auto_merge // "unknown"' 2>/dev/null || echo "unknown")
+          SQUASH=$(echo "$REPO_SETTINGS" | jq -r '.allow_squash_merge // "unknown"' 2>/dev/null || echo "unknown")
 
           if [[ "$AUTO_MERGE" == "true" ]]; then
             echo "- ✅ allow_auto_merge: enabled" >> "$GITHUB_STEP_SUMMARY"
@@ -264,10 +273,13 @@ jobs:
             echo "- ❌ allow_squash_merge: DISABLED — squash strategy unavailable" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          # Check required status check is still in place
+          # Check required status check is still in place.
+          # `|| true` is required: this step runs under bash -e, the job token has no
+          # `administration` scope, so a 403 on /rulesets must degrade to the warning
+          # branch below instead of aborting the whole reconcile job.
           RULESET=$(gh api "repos/${{ github.repository }}/rulesets" \
             --jq '[.[] | select(.name | contains("Protect Default Branch"))] | .[0].id' \
-            2>&1)
+            2>&1 || true)
           if [[ -n "$RULESET" && "$RULESET" != "null" ]]; then
             echo "- ✅ Branch protection ruleset found (ID: $RULESET)" >> "$GITHUB_STEP_SUMMARY"
           else
