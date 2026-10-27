@@ -29,10 +29,11 @@
  *     Request to the solar proxy; rendered solar insight UI.
  *
  * CHANGE NOTES:
+ *   - 2026-10-27: removed the heuristic 5.6 kW / 8.4 MWh fallback and the
+ *     false "Tier-0 · CoCT Solar Model" badge; missing provider data now
+ *     renders an explicit no-coverage card.
  *   - Estimates use 400W per panel and 1500 kWh/m²·yr assumptions.
- *   - Returns null when data.solarPotential is missing.
- *   - Phase 3: 503 unavailable renders explicit card (no invented numbers);
- *     heuristic fallback badged Tier-0 with assumption disclaimer.
+ *   - 503 unavailable renders an explicit card (no invented numbers).
  *
  * AI AGENT NOTES:
  *   - Values are rough estimates, not authoritative solar engineering output.
@@ -128,14 +129,29 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
      );
   }
 
-  // Fallback heuristic model for Cape Town Mediterranean Solar Regime (~1850 kWh/m2/yr)
-  const isFallback = !data?.solarPotential;
-  const panelsCount = data?.solarPotential?.maxArrayPanelsCount || 14;
-  const kw = data?.solarPotential ? panelsCount * 0.4 : 5.6;
-  const mwhPerYear = data?.solarPotential 
-    ? (data.solarPotential.maxArrayAreaMeters2 * 0.2 * 1500) / 1000 
-    : 8.4;
-  const roofArea = data?.solarPotential?.maxArrayAreaMeters2 || 28;
+  // No provider data => no numbers. Never invent yield or roof capacity.
+  const solar = data?.solarPotential;
+  if (!solar) {
+    return (
+      <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none">
+        <div className="flex items-center gap-2 text-surface-500 mb-2">
+          <Sun className="h-4 w-4" />
+          <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Solar Potential</h4>
+          <span className="text-[9px] uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">Tier-1 · no coverage</span>
+        </div>
+        <p className="text-xs text-surface-600 dark:text-surface-400">
+          No modelled solar potential is available for this location. CapeWise does not estimate panel counts or annual
+          yield without solar-provider data.
+        </p>
+        <p className="mt-1 text-[10px] text-surface-500">Source: Google Solar API via server proxy.</p>
+      </Card>
+    );
+  }
+
+  const panelsCount = solar.maxArrayPanelsCount || 0;
+  const kw = panelsCount * 0.4;
+  const roofArea = solar.maxArrayAreaMeters2 || 0;
+  const mwhPerYear = (roofArea * 0.2 * 1500) / 1000;
 
   return (
     <Card className="p-4 bg-gradient-to-br from-amber-500/10 to-orange-500/5 border border-amber-500/20 shadow-sm">
@@ -145,7 +161,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
            <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Solar Potential</h4>
          </div>
           <span className="text-[9px] uppercase font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
-            {isFallback ? 'Tier-0 · CoCT Solar Model' : 'Tier-1 · Google Maps API'}
+            Tier-1 · Google Maps API
           </span>
       </div>
 
@@ -164,7 +180,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
       
       <p className="text-[10px] text-surface-600 dark:text-surface-400 leading-relaxed text-center px-2">
         Based on ~{panelsCount} viable solar panels on clear roof space ({Math.round(roofArea)} m²).
-        {isFallback && ' Heuristic estimate: 400W/panel, 1500 kWh/m²·yr. Not authoritative engineering.'}
+        {' '}Heuristic conversion: 400 W/panel, 1500 kWh/m²·yr. Not authoritative engineering.
       </p>
     </Card>
   );

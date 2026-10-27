@@ -1,0 +1,509 @@
+/**
+ * FILE: src/services/permitwise/StatutoryHardBlockerService.ts
+ * PURPOSE: Domain evaluator for statutory hard blockers and conditional development gates
+ *          under the National Heritage Resources Act (Act 25 of 1999), NEM:ICMA 24 of 2008,
+ *          City of Cape Town Stormwater By-Law, Roads Ordinance 19 of 1976, and MPBL Section 42.
+ * LAST-VERIFIED: 2026-10-25
+ * ARCHITECTURE ROLE: Single source of truth for statutory feasibility and opportunity caps.
+ */
+
+export type BlockerSeverity = 'FATAL_BLOCKER' | 'CONDITIONAL_GATE';
+
+export type BlockerEvidenceStatus = 'USER_SUPPLIED_UNVERIFIED' | 'SERVER_VERIFIED_SPATIAL';
+
+export type AssessmentVerdict =
+  | 'PROVISIONAL_SCENARIO_CAP'
+  | 'AUTHORITATIVE_FATAL_BLOCKER'
+  | 'CONDITIONAL_CLEARANCE_REQUIRED'
+  | 'CLEAR_OF_IDENTIFIED_BLOCKERS';
+
+export interface StatutoryHardBlockerFinding {
+  key: string;
+  name: string;
+  statute: string;
+  severity: BlockerSeverity;
+  reason: string;
+  active: boolean;
+  scoreDeduction: number;
+  statutoryNotice: string;
+}
+
+export interface ProposalContext {
+  additionalUnits?: number;
+  additionalFar?: number;
+  isDemolitionOrAlteration?: boolean;
+  hasOnSiteSewagePackagePlant?: boolean;
+}
+
+export interface SpatialBlockerContext {
+  isHeritageGrade1Or2?: boolean;
+  heritageGrade?: string;
+  isHeritageProtected?: boolean;
+  isStructureAge60Plus?: boolean;
+  structureAgeYears?: number;
+  isCoastalHazardZone?: boolean;
+  isCoastalSetbackZone?: boolean;
+  isFloodLineHazard?: boolean;
+  hasRoadReservation?: boolean;
+  hasCriticalInfrastructureMoratorium?: boolean;
+  infrastructureTier?: string;
+  slopePercentage?: number;
+  isProtectedNatureReserve?: boolean;
+  evidenceProvenance?: BlockerEvidenceStatus;
+}
+
+export interface StatutoryBlockerAssessment {
+  sg26: string;
+  verdict: AssessmentVerdict;
+  hasFatalBlocker: boolean;
+  fatalBlockersCount: number;
+  conditionalGatesCount: number;
+  scoreCap: number | null;
+  totalScoreDeductions: number;
+  findings: StatutoryHardBlockerFinding[];
+  statutoryNotices: string[];
+  approvalPathway: string;
+  evidenceStatus: BlockerEvidenceStatus;
+  evaluatedAt: string;
+}
+
+export class StatutoryHardBlockerService {
+  /**
+   * Deterministically evaluate parcel spatial context and development proposal
+   * against statutory fatal blockers and conditional regulatory gates.
+   */
+  public static evaluate(
+    sg26: string,
+    context?: SpatialBlockerContext,
+    proposal?: ProposalContext
+  ): StatutoryBlockerAssessment {
+    const findings: StatutoryHardBlockerFinding[] = [];
+    const statutoryNotices: string[] = [];
+
+    const evidenceStatus: BlockerEvidenceStatus =
+      context?.evidenceProvenance ?? 'USER_SUPPLIED_UNVERIFIED';
+
+    // 1. Heritage: Grade 1 or 2 Declared Site / HPOZ Demolition Ban (FATAL_BLOCKER)
+    const isHeritageFatal = Boolean(
+      context?.isHeritageGrade1Or2 ||
+        (context?.isHeritageProtected &&
+          (context?.heritageGrade === 'Grade 1' ||
+            context?.heritageGrade === 'Grade 2' ||
+            context?.heritageGrade === '1' ||
+            context?.heritageGrade === '2'))
+    );
+
+    findings.push({
+      key: 'HERITAGE_GRADE_1_OR_2',
+      name: 'Provincial / National Heritage Site (Grade 1/2)',
+      statute: 'National Heritage Resources Act (Act 25 of 1999) NHRA §27',
+      severity: 'FATAL_BLOCKER',
+      reason:
+        'Erf intersects a declared National or Provincial Heritage Site. Demolition, alteration, or vertical massing is strictly prohibited without ministerial heritage consent.',
+      active: isHeritageFatal,
+      scoreDeduction: 0,
+      statutoryNotice:
+        'NHRA §27: Declared National/Provincial Heritage Site. Strict statutory bar on unauthorized development or demolition.',
+    });
+
+    // 2. Heritage: Structure Age >= 60 Years (CONDITIONAL_GATE)
+    const isHeritageSec34 = Boolean(
+      !isHeritageFatal &&
+        (context?.isStructureAge60Plus ||
+          (context?.structureAgeYears !== undefined && context.structureAgeYears >= 60))
+    );
+
+    findings.push({
+      key: 'HERITAGE_STRUCTURE_60YR',
+      name: 'Heritage Resource Protection (Structure Age >= 60 Years)',
+      statute: 'National Heritage Resources Act (Act 25 of 1999) NHRA §34',
+      severity: 'CONDITIONAL_GATE',
+      reason:
+        'Structures older than 60 years carry statutory heritage protection. Demolition or structural alteration requires a prior permit from Heritage Western Cape (HWC).',
+      active: isHeritageSec34,
+      scoreDeduction: 10,
+      statutoryNotice:
+        'NHRA §34: Alteration or demolition of structures older than 60 years requires a prior permit from Heritage Western Cape.',
+    });
+
+    // 3. Coastal: Seaward of High-Risk Hazard / Wave Run-Up Line (FATAL_BLOCKER)
+    const isCoastalFatal = Boolean(context?.isCoastalHazardZone);
+
+    findings.push({
+      key: 'COASTAL_HAZARD_BUFFER',
+      name: 'High Risk Coastal Hazard Setback Line',
+      statute:
+        'National Environmental Management: Integrated Coastal Management Act 24 of 2008 & CoCT Coastal By-Law',
+      severity: 'FATAL_BLOCKER',
+      reason:
+        'Erf lies seaward of the Coastal Hazard Setback Line (1:50yr wave run-up/erosion risk). Permanent building footprint expansion is prohibited.',
+      active: isCoastalFatal,
+      scoreDeduction: 0,
+      statutoryNotice:
+        'NEM:ICMA: Development seaward of coastal erosion/hazard line is statutorily prohibited.',
+    });
+
+    // 4. Coastal: 100m Coastal Protection Zone (CPZ, Landward of Hazard) (CONDITIONAL_GATE)
+    const isCoastalCpz = Boolean(!isCoastalFatal && context?.isCoastalSetbackZone);
+
+    findings.push({
+      key: 'COASTAL_NEM_ICMA_CPZ',
+      name: 'NEM:ICMA Coastal Protection Zone (100m Buffer)',
+      statute:
+        'National Environmental Management: Integrated Coastal Management Act 24 of 2008 NEMA §17',
+      severity: 'CONDITIONAL_GATE',
+      reason:
+        'Erf sits within the 100m Coastal Protection Zone. Development triggers NEMA Environmental Impact Assessment / Basic Assessment screening.',
+      active: isCoastalCpz,
+      scoreDeduction: 10,
+      statutoryNotice:
+        'NEMA §17 / Coastal Management: Development within 100m of the High-Water Mark triggers an Environmental Impact Assessment (EIA) / Basic Assessment.',
+    });
+
+    // 5. Stormwater: 1:100 Year Stormwater Hazard Corridor (FATAL_BLOCKER)
+    const isFloodFatal = Boolean(context?.isFloodLineHazard);
+
+    findings.push({
+      key: 'STORMWATER_100YR_FLOODLINE',
+      name: '1:100 Year Stormwater Hazard Corridor',
+      statute: 'City of Cape Town Stormwater Management By-Law (2020 Amendment)',
+      severity: 'FATAL_BLOCKER',
+      reason:
+        'Cadastral boundary intersects the official 1:100 year flood hazard line. Habitable floor space and basement excavations are statutorily prohibited below design flood level.',
+      active: isFloodFatal,
+      scoreDeduction: 0,
+      statutoryNotice:
+        'CoCT Stormwater By-Law: Habitable structures prohibited below the 1:100 year flood level.',
+    });
+
+    // 6. Transport: Gazetted Road Reserve Widening Reservation (FATAL_BLOCKER)
+    const isRoadFatal = Boolean(context?.hasRoadReservation);
+
+    findings.push({
+      key: 'STATUTORY_ROAD_RESERVATION',
+      name: 'Statutory Transport Road Reserve Widening',
+      statute: 'Roads Ordinance 19 of 1976 and CoCT Transport By-Law',
+      severity: 'FATAL_BLOCKER',
+      reason:
+        'A gazetted public road reservation traverses the site boundary, requiring uncompensated land surrender prior to building plan approval.',
+      active: isRoadFatal,
+      scoreDeduction: 0,
+      statutoryNotice:
+        'Roads Ordinance 19 of 1976: Road reserve widening requires uncompensated land surrender.',
+    });
+
+    // 7. Infrastructure: Sewer Moratorium (Density-Dependent: FATAL vs CONDITIONAL)
+    const inSewerMoratorium = Boolean(
+      context?.hasCriticalInfrastructureMoratorium ||
+        context?.infrastructureTier === 'CRITICAL_MORATORIUM'
+    );
+    const addsDensity = Boolean(
+      (proposal?.additionalUnits !== undefined && proposal.additionalUnits > 0) ||
+        (proposal?.additionalFar !== undefined && proposal.additionalFar > 0)
+    );
+
+    const isSewerFatal = inSewerMoratorium && addsDensity;
+    const isSewerConditional = inSewerMoratorium && !addsDensity;
+
+    findings.push({
+      key: 'INFRASTRUCTURE_SEWER_MORATORIUM_FATAL',
+      name: 'Critical Infrastructure Sewer Capacity Moratorium (Density Restricted)',
+      statute: 'City of Cape Town Water & Sanitation By-Law & MPBL §42(e)',
+      severity: 'FATAL_BLOCKER',
+      reason:
+        'Erf is within a catchment under a wastewater treatment works (WWTW) moratorium. Development adding net residential units or bulk floor area is prohibited until plant expansion is commissioned.',
+      active: isSewerFatal,
+      scoreDeduction: 0,
+      statutoryNotice:
+        'MPBL §42(e): Bulk infrastructure moratorium bars additional sewer connections.',
+    });
+
+    findings.push({
+      key: 'INFRASTRUCTURE_SEWER_MORATORIUM_CONDITIONAL',
+      name: 'Infrastructure Catchment Review (Non-Density Modification)',
+      statute: 'City of Cape Town Water & Sanitation By-Law & MPBL §42(e)',
+      severity: 'CONDITIONAL_GATE',
+      reason:
+        'Erf is within an infrastructure-constrained catchment. Non-density modifications require municipal bulk water & sanitation clearance prior to plan approval.',
+      active: isSewerConditional,
+      scoreDeduction: 15,
+      statutoryNotice:
+        'CoCT Water & Sanitation / MPBL §42(e): Non-density modification in active WWTW catchment requires municipal bulk service capacity clearance.',
+    });
+
+    // 8. Protected Nature Reserve / Mountain Catchment (FATAL_BLOCKER)
+    const isReserveFatal = Boolean(context?.isProtectedNatureReserve);
+
+    findings.push({
+      key: 'PROTECTED_NATURE_RESERVE',
+      name: 'Gazetted Nature Reserve / Mountain Catchment',
+      statute: 'National Environmental Management: Protected Areas Act 57 of 2003',
+      severity: 'FATAL_BLOCKER',
+      reason:
+        'Erf intersects a gazetted national or provincial protected area. Urban development and land subdivision are statutorily prohibited.',
+      active: isReserveFatal,
+      scoreDeduction: 0,
+      statutoryNotice:
+        'NEM:PAA: Urban development prohibited inside gazetted nature reserves and mountain catchments.',
+    });
+
+    // 9. Topographic Slope: > 25% Grade (CONDITIONAL_GATE unless in nature reserve)
+    const isSteepSlope = Boolean(
+      !isReserveFatal && context?.slopePercentage !== undefined && context.slopePercentage > 25
+    );
+
+    findings.push({
+      key: 'SLOPE_GEOTECHNICAL_BURDEN',
+      name: 'Severe Topographic Slope Constraint (>25% Grade)',
+      statute: 'City of Cape Town Municipal Planning By-Law MPBL §161',
+      severity: 'CONDITIONAL_GATE',
+      reason:
+        'Slope exceeds 25% grade. Development requires certified geotechnical foundation engineering investigation and Council slope departure approval.',
+      active: isSteepSlope,
+      scoreDeduction: 20,
+      statutoryNotice:
+        'DMS Section 161: Slopes exceeding 25% require certified geotechnical engineering investigation and Council slope departure approval.',
+    });
+
+    // Compute Totals & Verdict
+    const activeFatalBlockers = findings.filter((f) => f.active && f.severity === 'FATAL_BLOCKER');
+    const activeConditionalGates = findings.filter(
+      (f) => f.active && f.severity === 'CONDITIONAL_GATE'
+    );
+
+    const hasFatalBlocker = activeFatalBlockers.length > 0;
+    const fatalBlockersCount = activeFatalBlockers.length;
+    const conditionalGatesCount = activeConditionalGates.length;
+
+    let scoreCap: number | null = null;
+    let verdict: AssessmentVerdict;
+    let approvalPathway: string;
+
+    const totalScoreDeductions = activeConditionalGates.reduce(
+      (sum, gate) => sum + gate.scoreDeduction,
+      0
+    );
+
+    for (const gate of activeConditionalGates) {
+      if (gate.statutoryNotice) {
+        statutoryNotices.push(gate.statutoryNotice);
+      }
+    }
+    for (const fatal of activeFatalBlockers) {
+      if (fatal.statutoryNotice) {
+        statutoryNotices.push(fatal.statutoryNotice);
+      }
+    }
+
+    if (hasFatalBlocker) {
+      scoreCap = 25;
+      if (evidenceStatus === 'SERVER_VERIFIED_SPATIAL') {
+        verdict = 'AUTHORITATIVE_FATAL_BLOCKER';
+        approvalPathway =
+          'Statutorily Prohibited — Mandatory Fatal Blocker Impeding Development';
+      } else {
+        verdict = 'PROVISIONAL_SCENARIO_CAP';
+        approvalPathway =
+          'Provisional Blocker Cap (User-Supplied Scenario) — Verification Required';
+      }
+    } else if (conditionalGatesCount > 0) {
+      verdict = 'CONDITIONAL_CLEARANCE_REQUIRED';
+      approvalPathway =
+        'Requires Specialist Studies & Statutory Approvals (EIA / Heritage / Engineering)';
+    } else {
+      verdict = 'CLEAR_OF_IDENTIFIED_BLOCKERS';
+      approvalPathway =
+        'No Identified Statutory Blockers Impeding Standard Evaluation';
+    }
+
+    return {
+      sg26,
+      verdict,
+      hasFatalBlocker,
+      fatalBlockersCount,
+      conditionalGatesCount,
+      scoreCap,
+      totalScoreDeductions,
+      findings,
+      statutoryNotices,
+      approvalPathway,
+      evidenceStatus,
+      evaluatedAt: new Date().toISOString(),
+    };
+  }
+}
+
+export interface BlockerRouteDeps {
+  verifyToken?: (token: string) => Promise<any>;
+  adminApp?: any;
+  parcelsStore?: any[];
+}
+
+/**
+ * Validates South African cadastre SG26 key (18-26 alphanumeric characters).
+ */
+export function isValidSg26(code: string): boolean {
+  if (!code || typeof code !== 'string') return false;
+  const clean = code.trim().toUpperCase();
+  return /^[A-Z0-9]{18,26}$/.test(clean);
+}
+
+/**
+ * Express route handler for POST /api/permitwise/parcels/:sg26/blockers.
+ * Fail-closed authentication and input validation.
+ */
+export async function handleStatutoryBlockerRequest(
+  req: {
+    params: { sg26?: string };
+    headers?: Record<string, string | string[] | undefined>;
+    body?: any;
+    auth?: { decodedToken?: { uid?: unknown }; identity?: unknown };
+  },
+  res: {
+    status: (code: number) => any;
+    json: (body: any) => any;
+  },
+  deps?: BlockerRouteDeps
+): Promise<void> {
+  try {
+    const rawSg26 = req.params.sg26 || '';
+    if (!isValidSg26(rawSg26)) {
+      res.status(400).json({
+        success: false,
+        error:
+          'Invalid SG26 cadastral key. Expected 18-26 alphanumeric characters (e.g. C01600070000102900000).',
+        code: 'INVALID_SG26_CODE',
+      });
+      return;
+    }
+
+    const cleanSg26 = rawSg26.trim().toUpperCase();
+
+    // Fail-closed Bearer authentication guard
+    const authHeader = req.headers?.authorization ?? req.headers?.Authorization;
+    const bearerToken =
+      typeof authHeader === 'string'
+        ? /^Bearer\s+(\S+)$/i.exec(authHeader.trim())?.[1]
+        : undefined;
+
+    const middlewareUid = req.auth?.decodedToken?.uid;
+    let evaluatorUid =
+      typeof middlewareUid === 'string' && middlewareUid.trim()
+        ? middlewareUid
+        : undefined;
+
+    if (!evaluatorUid) {
+      if (!bearerToken) {
+        res.status(401).json({
+          success: false,
+          error:
+            'Authentication required. Missing or malformed Bearer authorization token.',
+          code: 'UNAUTHENTICATED',
+        });
+        return;
+      }
+
+      if (deps?.verifyToken) {
+        try {
+          const user = await deps.verifyToken(bearerToken);
+          if (typeof user?.uid !== 'string' || !user.uid.trim()) {
+            res.status(401).json({
+              success: false,
+              error: 'Invalid or revoked authentication token.',
+              code: 'UNAUTHENTICATED',
+            });
+            return;
+          }
+          evaluatorUid = user.uid;
+        } catch {
+          res.status(401).json({
+            success: false,
+            error: 'Token verification failed. Invalid credentials.',
+            code: 'UNAUTHENTICATED',
+          });
+          return;
+        }
+      } else if (deps?.adminApp) {
+        try {
+          const decoded = await deps.adminApp.auth().verifyIdToken(bearerToken);
+          if (typeof decoded?.uid !== 'string' || !decoded.uid.trim()) {
+            res.status(401).json({
+              success: false,
+              error: 'Invalid or revoked token.',
+              code: 'UNAUTHENTICATED',
+            });
+            return;
+          }
+          evaluatorUid = decoded.uid;
+        } catch {
+          res.status(401).json({
+            success: false,
+            error: 'Firebase ID token verification failed.',
+            code: 'UNAUTHENTICATED',
+          });
+          return;
+        }
+      } else {
+        // Fail-closed: No auth verifier provided in dependency injection
+        res.status(500).json({
+          success: false,
+          error: 'Authentication verification service unavailable.',
+          code: 'AUTH_PROVIDER_UNAVAILABLE',
+        });
+        return;
+      }
+    }
+
+    // Extract spatial context and proposal from request body
+    const body = req.body || {};
+    let spatialContext: SpatialBlockerContext = body.spatialContext || {};
+    const proposal: ProposalContext = body.proposal || {};
+
+    // If parcel exists in parcelsStore, augment server-verified evidence
+    if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
+      const found = deps.parcelsStore.find(
+        (p) =>
+          p.sg26 === cleanSg26 ||
+          p.id === cleanSg26 ||
+          p.properties?.SG26 === cleanSg26
+      );
+      if (found) {
+        const props = found.properties || found;
+        spatialContext = {
+          ...spatialContext,
+          isHeritageGrade1Or2: Boolean(props.isHeritageGrade1Or2 ?? props.isHeritage),
+          heritageGrade: props.heritageGrade ?? spatialContext.heritageGrade,
+          isCoastalHazardZone: Boolean(props.isCoastalHazardZone ?? props.isCoastalSetback),
+          isCoastalSetbackZone: Boolean(props.isCoastalSetbackZone),
+          isFloodLineHazard: Boolean(props.isFloodLineHazard ?? props.isFloodline100Yr),
+          hasRoadReservation: Boolean(props.hasRoadReservation),
+          hasCriticalInfrastructureMoratorium: Boolean(
+            props.hasCriticalInfrastructureMoratorium ??
+              props.infrastructureTier === 'CRITICAL_MORATORIUM'
+          ),
+          slopePercentage: props.slopePercentage ?? spatialContext.slopePercentage,
+          isProtectedNatureReserve: Boolean(props.isProtectedNatureReserve),
+          evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+        };
+      }
+    }
+
+    const assessment = StatutoryHardBlockerService.evaluate(
+      cleanSg26,
+      spatialContext,
+      proposal
+    );
+
+    res.status(200).json({
+      success: true,
+      assessment,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: `Hard blocker assessment failed: ${err?.message || 'Internal error'}`,
+      code: 'BLOCKER_EVALUATION_ERROR',
+    });
+  }
+}
+
