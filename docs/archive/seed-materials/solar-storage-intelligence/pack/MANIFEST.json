@@ -1,0 +1,66 @@
+{
+  "package_version": "0.1",
+  "created_on": "2026-10-20",
+  "files": [
+    {
+      "file": "01_PRODUCT_AND_DELIVERY.md",
+      "size_bytes": 7172,
+      "sha256": "048c1e30b3fefb68a2faad075a425ca6ecaa76f359f0133cf2221fd961d715c6"
+    },
+    {
+      "file": "02_DATA_AND_LICENSING.md",
+      "size_bytes": 10150,
+      "sha256": "e1054ae467228dee53fefee90de603dbbc94b6e302c8c39348d2074ee370510b"
+    },
+    {
+      "file": "03_ARCHITECTURE_AND_SCHEMA.md",
+      "size_bytes": 8178,
+      "sha256": "c52c4904d32b08e41c19a364762ea8ee719cb2b54eb3aa09d6de5e4df19956c6"
+    },
+    {
+      "file": "04_MODELS_AND_ACCEPTANCE.md",
+      "size_bytes": 9709,
+      "sha256": "a8287ee771d38e604e05010c6858b4c4aade2ad2a5bddec229164b2aaf59c3bf"
+    },
+    {
+      "file": "05_REGULATORY_HUB.md",
+      "size_bytes": 8995,
+      "sha256": "7e6d84ea5fc0ef12b36b13a5a38fbdbed5ae40af03dd93ef300f6c80251d51ea"
+    },
+    {
+      "file": "06_AGENT_MASTER_PROMPT.md",
+      "size_bytes": 8105,
+      "sha256": "abf2a1e93142031dfb5d2b5a2f4667de2bda8922ac6df193ad9cd78bbf8a263d"
+    },
+    {
+      "file": "07_BACKLOG_AND_QA.md",
+      "size_bytes": 6936,
+      "sha256": "16e89d9ffa822bb2253d661635af67bdde29b6c856da89e83abb16a649726051"
+    },
+    {
+      "file": "08_SOURCES_AND_EVIDENCE.md",
+      "size_bytes": 8501,
+      "sha256": "12edc23d6b9f868a14eea326eb83dddd1fbf7a8401fee164079f90d14aafd660"
+    },
+    {
+      "file": "README.md",
+      "size_bytes": 5359,
+      "sha256": "5341b23214b0f3f8d38344f62e1dd43887c6fce246e8c6f6ccdeb669dac44e39"
+    },
+    {
+      "file": "examples/scenario.json",
+      "size_bytes": 1611,
+      "sha256": "98bdbc4b2340fedd0e2c0f9c6b987c97b9ca5758042e48cc16d5e65f8c4fcd34"
+    },
+    {
+      "file": "starter/solar_dispatch.py",
+      "size_bytes": 8005,
+      "sha256": "e7228936009a3980ef8f7ceb82b61771c358daba959d813477a3208a4a6ed703"
+    },
+    {
+      "file": "starter/test_solar_dispatch.py",
+      "size_bytes": 3058,
+      "sha256": "12e910b39485dbedf454350bda76946c3bb91129d05b0519b29095eb7cddee81"
+    }
+  ]
+}
