@@ -519,4 +519,23 @@ Every enabler from `docs/planning/06-TECHNICAL-ENABLER-BACKLOG.md` maps directly
 
 ---
 
+## 10. Delivered-change trace — merges to `master` 2026-10-26 (added 2026-10-27)
+
+Duty 11 (`AGENTS.md` §19.14) requires a changed feature to update this matrix. This is the smallest trace that
+keeps the delivered work visible: one row per merged PR, pointers instead of restatement. **Merge-gate caveat
+(`RISK-019`, `DEC-018`):** hosted CI recorded no result on these heads, so every row below is *local-gate evidence
+plus an operator `--admin` bypass*, never a CI pass. Statuses use the shared vocabulary (VERIFIED / PARTIAL /
+UNKNOWN).
+
+| Merged change | Planning owner (`FEAT-*` / `PBI-*` / `ENAB-*`) | Trace evidence | Status and remaining proof |
+|---|---|---|---|
+| PR #495 `e1583a8` — PBI-032 dual-profile dossier engine + seal registration, with the PBI-039 payment surface | `FEAT-PERM-004` / `PBI-032`; `FEAT-COMM-002` / `PBI-039` | `server.ts` dossier route, `src/services/permitwise/dossierSealMapping.ts`, `scripts/pbi032.*` + `scripts/pbi039.payment_gateway.test.ts`, wired at `package.json:15`; contract section in [`docs/API_CONTRACTS.md`](../API_CONTRACTS.md); amendment record `SPEC-UPDATE-039` | `PARTIAL` — owner explicitly overrode the prior HOLD on the payment half; live PSP still gated by `RES-005`/`CDG-01`, checkout remains 503-by-default (`RISK-017`), and the `RISK-013`/`RISK-014` integrity defects are unresolved. Browser/E2E proof NOT RUN. |
+| PR #496 `3629a23` — `src/utils/__tests__/memoSpatial.test.ts` (`bboxKey` coverage) wired into `test:quality` | `ENAB-008` (CI test pipeline) / `ENAB-024` (test executability) | `package.json:15`; suite count 88 → 89 as reported 2026-10-26 | `PARTIAL` — supersedes the stuck Jules session `6353625350482163405`; local run only (`RISK-019`). |
+| PR #498 `cb46760` — four latent CI defects in `.github/workflows/` | `ENAB-008`; delivery integrity `RISK-019` | `jules-pr-reconcile.yml` (unguarded `gh api /rulesets` aborting the reconcile job under `bash -e`; `UPDATE_EXIT=$?` after a bare assignment aborting the branch-update sweep), `lighthouse-ci.yml:106` (`PORT: 3001`, since `server.ts:332` falls back to `3000`), artifact names embedding `matrix.url`, stale `codeql.yml` `FILE:` header | `PARTIAL` — **none of these caused today's red CI** (that is the runner outage, `RISK-019`); they are correctness fixes found while diagnosing it. No workflow has run green since. |
+| PR #499 `e99a3a2` — advisory clearance + `pnpm-lock.yaml` deletion | `ENAB-008`; `AGENTS.md` §1 npm-only policy | `package-lock.json`, `PROJECT_STRUCTURE.md` inventory row; registered as `SPEC-UPDATE-040` | `VERIFIED` in source (`npm audit` reports 0 at `e99a3a2`, re-read 2026-10-27); Dependabot pnpm-flavoured edits stop only once the default-branch lockfile inventory refreshes — not re-checked here. |
+| PR #500 `8187663` — `impersonation_logs` client `create` denied | `FEAT-ENT-001` / `PBI-018`; `ENAB-003`; risks `RISK-020` | `firestore.rules:216` (`allow create: if false;`), Admin SDK writer `server.ts:8693`, corrected `scripts/firestore_rules.static.test.ts`; registered as `SPEC-UPDATE-041` | `PARTIAL` — `VERIFIED` as a merged static contract, `UNKNOWN` as deployed enforcement until `firebase deploy --only firestore:rules` (Document 15 §1.D). The static suite is **not** in `test:quality`; run it with `npx tsx --test scripts/firestore_rules.static.test.ts`. |
+| Dependabot PRs #492 `a3d526f`, #493 `4805a50`, #494 `8326c15`, #497 `22991d2` (squash-merged after local gating); #491 closed by Dependabot as superseded by #497 | `ENAB-008` / supply-chain posture (`12-QUALITY-GATES.md`) | commit shas above | `PARTIAL` — local gating only; the hosted `CI & Security Checks` context never recorded on these heads (`RISK-019`). |
+
+---
+
 *End of Document 13 — End-to-End Traceability Matrix*

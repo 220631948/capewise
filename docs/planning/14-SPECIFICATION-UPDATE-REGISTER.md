@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-LAST-VERIFIED: 2026-10-24 (SPEC-UPDATE-038 PBI-032 / PBI-039 Unified Dossier Engine plan reconciliation)
+LAST-VERIFIED: 2026-10-27 (SPEC-UPDATE-040/041 registered for the merges at `e99a3a2` and `8187663`; the 2026-10-24/25 entries above are unchanged history)
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
+  - 2026-10-27 (MERGE-SYNC): added `SPEC-UPDATE-040` (npm-only package-manager enforcement: all remaining high advisories cleared by `npm audit fix` without `--force`, `pnpm-lock.yaml` deleted as a policy-contradicting second lockfile — PR #499 / `e99a3a2`) and `SPEC-UPDATE-041` (Firestore rules authorization tightening on `impersonation_logs`, PR #500 / `8187663`, with the static contract test that had been asserting the vulnerable shape). Both rows are post-hoc registration of already-merged source; no specification text was altered by this entry and no earlier ACCEPTED row was rewritten.
   - 2026-10-25: Added SPEC-UPDATE-039 registering the verified PBI-032 dossier seal-registration route, pure canonical mapping module, modal ledger action, route contract tests, and the matching API_CONTRACTS section (isolated worktree; all local gates green; PBI-039 payment surface untouched and owner-review gated).
   - 2026-10-24: Added SPEC-UPDATE-038 registering the reconciled TDD implementation plan for PBI-032 unified with PBI-039 (Dual-Profile Dossier Engine, Dual-Model rates calculation with SAPOA v City of Cape Town judicial notice, POPIA separable identity layer, zero-mock hazard screening, and pluggable payment gateway with admin concierge override).
   - 2026-10-21: Added SPEC-UPDATE-036 registering the already-applied 2026-10-20 specification-family relocation (commit 815dae7) and the docs-architecture verification pass that adopted it. Registration only; no specification content was altered by this entry.
@@ -567,5 +568,28 @@ Task additions registered under this entry (visualization and tooling only; zero
 | `docs/API_CONTRACTS.md` | New "PermitWise dossier seal registration — 2026-10-25" contract section. |
 
 **Verification basis (2026-10-25):** `tsc --noEmit` 0 errors; `eslint src/ --quiet` clean; `npm run test:quality` 88/88; PBI-032/039 suites 9+5+8+1+6 all pass; `governance:gate` PASS; pre-commit/pre-push hooks green on push. Browser QA of the register-seal flow NOT RUN (headless session; requires live Firebase auth). The PBI-039 payment surface already committed on the branch by a prior session remains owner-review gated under FEAT-COMM-002 "payment activation not authorized" (no PSP credentials; checkout stays 503-by-default); this SPEC-UPDATE did not add payment code.
+
+### SPEC-UPDATE-040 — npm-only package-manager enforcement and advisory clearance (PR #499, `e99a3a2`, 2026-10-26)
+
+**Status:** `APPLIED` (registered after the fact from the merged commit; source/configuration change, zero specification-text change).
+
+| Affected target | Applied change | Rationale & governance basis |
+|---|---|---|
+| `package-lock.json` / installed tree | `npm audit fix` (no `--force`, no dependency-range edits) cleared the remaining high advisories — `zod`, `chromium-bidi`, `puppeteer-core`, `brace-expansion`; `npm audit` now reports 0. | `AGENTS.md` §9 §L (dependency management) and `12-QUALITY-GATES.md` security gate; the fix was chosen over `--force` to avoid resolving advisories by breaking declared ranges. |
+| `pnpm-lock.yaml` (tracked file, now deleted) | Removed the second lockfile. | `AGENTS.md` §1 declares npm + `package-lock.json` only (never pnpm/yarn). The stale pnpm lock contradicted that rule **and** made Dependabot emit pnpm-flavoured update PRs against a package manager this repository does not use. |
+
+**Boundary:** this row records supply-chain posture at `e99a3a2` only. It is not an SBOM, not a deployed-version
+statement, and no runtime/CI verification is claimed — see `RISK-019` for why hosted CI could not evidence it.
+
+### SPEC-UPDATE-041 — Firestore rules authorization tightening on the impersonation audit trail (PR #500, `8187663`, 2026-10-26)
+
+**Status:** `APPLIED` in source; enforcement `PARTIAL` until the rules are deployed (dispatch row in
+`15-NEXT-WORK-QUEUE.md` §1.D; risk closed-in-source as `RISK-020` in Document 11).
+
+| Affected target | Applied change | Rationale & evidence |
+|---|---|---|
+| `firestore.rules` (`impersonation_logs/{logId}`) | `allow create` changed from the self-satisfying authenticated branch to `if false` (`firestore.rules:216`); `get, list` remain `isSuperAdmin()`; `update, delete` remain `if false`. | The prior clause let **any authenticated user** insert audit rows: `adminUid == request.auth.uid` and `timestamp == request.time` were caller-supplied, so both guards were trivially satisfiable. The only real writer is the Admin SDK path at `server.ts:8693`, which bypasses rules. |
+| `scripts/firestore_rules.static.test.ts` | Corrected: the suite had been **asserting the vulnerable shape** (i.e. pinning the hole as expected behavior). | A green contract test that encodes the defect is worse than no test — it makes removal look like a regression. Note this suite is **not** wired into `npm run test:quality` (`package.json:15`) and must be run directly: `npx tsx --test scripts/firestore_rules.static.test.ts`. Wiring it into the gate is separate, unapproved `ENAB-024`-class work. |
+| Enforcement triangle (`firestore.rules` + `server.ts` + search index, `AGENTS.md` §6) | Unchanged in shape; the rules side now agrees with the server-only writer. | Static contract evidence only — no emulator allow/deny run, no deployed-rules check. |
 
 *End of Document 14 — Specification Update Register*
