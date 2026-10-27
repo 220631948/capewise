@@ -19,8 +19,8 @@
 #   optionally on scheduled trigger. Does not block merges.
 #
 # KEY ELEMENTS:
-#   - job.lighthouse (matrix over urls × devices × run-index)
-#   - artifact: lighthouse-json-<url>-<device>-<run>.json
+#   - job.lighthouse (one runner looping urls × devices × run-index)
+#   - artifact: lighthouse-all-runs/ containing lighthouse-<url>-<device>-run<n>.json
 #   - artifact: budget-report.md (Markdown table)
 #
 # DEPENDENCIES:
@@ -39,18 +39,39 @@
 #     DevTools protocol races observed locally.
 #   - Mobile runs omit `--preset=mobile` (invalid in LH 13); default
 #     preset is mobile emulation.
+#   - Install goes through ./.github/actions/setup-node-npm, which pins npm to
+#     11.14.1. Bare `npm ci` on the runner's bundled npm 10.9.9 (Node 22.23.3)
+#     fails with `EUSAGE … Missing: esbuild@0.18.20 from lock file`, because the
+#     lockfile carries only esbuild@0.28.x platform bins while drizzle-kit's
+#     @esbuild-kit chain still wants 0.18.x. npm 11 tolerates that. Proven
+#     twice: run 37600327959 job log (2026-10-07, step "Install dependencies")
+#     and locally against master 8187663 via `npm@10.9.9 ci --dry-run` (exit 1)
+#     vs `npm@11.14.1 ci --dry-run` (exit 0) on the identical lockfile.
+#   - 2026-10-11: the 2×2×3 matrix became a single job with an inner loop. A
+#     matrix leg re-installed and re-built the entire app for one measurement,
+#     so twelve legs bought twelve samples and twelve builds. The loop keeps
+#     identical measurement counts and identical JSON filenames (the aggregate
+#     parser is untouched) at one install and one build. This is a minute-cost
+#     change only; no threshold, category or gate was weakened.
+#   - 2026-10-27: the server step must export `PORT: 3001`; server.ts falls back
+#     to 3000 when PORT is unset, so the readiness probe polled a port nothing
+#     ever bound. Artifact names use the filesystem-safe URL segment because
+#     upload-artifact rejects the "/" in matrix.url.
 #
 # AI AGENT NOTES:
 #   - Keep Node version in sync with ci.yml (22).
-#   - Server must be killed after each run set to free port.
-#   - Do not rename job "lighthouse" — referenced by artifact names.
+#   - Install stays on the shared composite action so the npm pin has one source.
+#   - One server serves the whole loop; "Stop server" is `if: always()` so the
+#     port is released even when a measurement fails.
+#   - Do not rename job "lighthouse": the aggregate job declares
+#     `needs: lighthouse` and the artifact pattern is `lighthouse-*`.
+#   - If a future change reintroduces a matrix, upload-artifact v4 requires a
+#     UNIQUE artifact name per leg — twelve legs writing one name fails the run.
 # ============================================================
 
 name: Lighthouse CI Baselines
 
 on:
-  push:
-    branches: [ feat/planning-scheme-heritage-package ]
   workflow_dispatch:
   schedule:
     # Daily at 03:00 UTC to catch regressions
@@ -68,15 +89,13 @@ concurrency:
 
 jobs:
   lighthouse:
-    name: Lighthouse (${{ matrix.url }}, ${{ matrix.device }}, run ${{ matrix.run }})
+    name: Lighthouse (2 pages x 2 devices x 3 runs)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        url: ['/', '/app/map']
-        device: ['desktop', 'mobile']
-        run: [1, 2, 3]
+    # One runner now does what twelve did: install and build happen once
+    # instead of once per measurement. Twelve sequential Lighthouse runs
+    # (each up to 120s max-wait-for-load) plus install, build and server
+    # boot need more headroom than the 30 minutes a single leg required.
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -84,14 +103,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
 
       - name: Build production bundle
         run: npm run build
@@ -125,55 +138,72 @@ jobs:
             exit 1
           fi
 
-      - name: Run Lighthouse
-        id: lh
-        env:
-          URL: http://localhost:3001${{ matrix.url }}
-          DEVICE: ${{ matrix.device }}
-          RUN_INDEX: ${{ matrix.run }}
+      - name: Run Lighthouse for every page, device and repeat
         run: |
-          # Determine flags
-          if [ "$DEVICE" = "mobile" ]; then
-            # LH 13: no --preset=mobile flag; default is mobile emulation
-            PRESET_FLAGS=""
-          else
-            PRESET_FLAGS="--preset=desktop"
+          # This loop replaces a 12-leg matrix. The matrix did not cost twelve
+          # measurements — it cost twelve installs and twelve production builds,
+          # because each leg re-provisioned the app for a single run. Same 12
+          # measurements, same output filenames, one install and one build.
+          # set -e is deliberately absent: a failed run must not hide the other
+          # eleven results; the accumulated rc decides the job at the end.
+          set -uo pipefail
+          URLS=('/' '/app/map')
+          DEVICES=('desktop' 'mobile')
+          RUNS=(1 2 3)
+          mkdir -p lighthouse-out
+          rc=0
+
+          for u in "${URLS[@]}"; do
+            for d in "${DEVICES[@]}"; do
+              for r in "${RUNS[@]}"; do
+                # LH 13: no --preset=mobile flag; default preset is mobile emulation
+                if [ "$d" = "mobile" ]; then
+                  PRESET_FLAGS=()
+                else
+                  PRESET_FLAGS=(--preset=desktop)
+                fi
+                # "/" must become "root": stripping only the leading dash yields an
+                # empty page segment (lighthouse--desktop-run1.json), which the
+                # aggregate parser then labels as a blank page.
+                SAFE_URL=$(printf '%s' "$u" | sed 's|/|-|g' | sed 's|^-||')
+                if [ -z "$SAFE_URL" ]; then SAFE_URL="root"; fi
+                OUTFILE="lighthouse-${SAFE_URL}-${d}-run${r}.json"
+
+                echo "--- $OUTFILE ---"
+                npx lighthouse "http://localhost:3001${u}" \
+                  --only-categories=performance,accessibility \
+                  "${PRESET_FLAGS[@]}" \
+                  --max-wait-for-load=120000 \
+                  --output=json \
+                  --output-path="lighthouse-out/$OUTFILE" \
+                  --quiet \
+                  --chrome-flags="--headless --no-sandbox --disable-gpu --disable-dev-shm-usage" \
+                  2>&1 | tee -a lighthouse.log
+
+                if [ -s "lighthouse-out/$OUTFILE" ]; then
+                  echo "  ok: $OUTFILE"
+                else
+                  echo "  FAIL: $OUTFILE was not produced"
+                  rc=1
+                fi
+              done
+            done
+          done
+
+          if [ "$rc" -ne 0 ]; then
+            echo "At least one Lighthouse run produced no JSON; see lighthouse.log"
           fi
+          exit "$rc"
 
-          # Output file name. "/" must become "root": stripping the leading dash alone
-          # yields an empty page segment (lighthouse--desktop-run1.json).
-          SAFE_URL=$(echo "${{ matrix.url }}" | sed 's|/|-|g' | sed 's|^-||')
-          if [ -z "$SAFE_URL" ]; then SAFE_URL="root"; fi
-          OUTFILE="lighthouse-${SAFE_URL}-${DEVICE}-run${RUN_INDEX}.json"
-
-          # Run Lighthouse
-          npx lighthouse "$URL" \
-            --only-categories=performance,accessibility \
-            $PRESET_FLAGS \
-            --max-wait-for-load=120000 \
-            --output=json \
-            --output-path="$OUTFILE" \
-            --quiet \
-            --chrome-flags="--headless --no-sandbox --disable-gpu --disable-dev-shm-usage" \
-            2>&1 | tee lighthouse.log
-
-          # Verify JSON exists
-          if [ ! -f "$OUTFILE" ]; then
-            echo "Lighthouse JSON not produced"
-            cat lighthouse.log
-            exit 1
-          fi
-
-          echo "OUTFILE=$OUTFILE" >> $GITHUB_OUTPUT
-          echo "SAFE_URL=$SAFE_URL" >> $GITHUB_OUTPUT
-
-      - name: Upload Lighthouse JSON
+      - name: Upload all Lighthouse JSON
         uses: actions/upload-artifact@v4
         with:
-          # matrix.url is "/" or "/app/map"; a raw "/" inside an artifact name is
-          # rejected by upload-artifact, so use the filesystem-safe segment instead.
-          name: lighthouse-${{ steps.lh.outputs.SAFE_URL }}-${{ matrix.device }}-run${{ matrix.run }}
-          path: ${{ steps.lh.outputs.OUTFILE }}
+          # Matches the aggregate job's `pattern: lighthouse-*` with
+          # merge-multiple, which flattens every file into lighthouse-raw/
+          # exactly as the twelve single-file artifacts did. Filenames are
+          # unchanged, so the report parser needs no edit.
+          name: lighthouse-all-runs
+          path: lighthouse-out/
           retention-days: 14
 
       - name: Stop server
