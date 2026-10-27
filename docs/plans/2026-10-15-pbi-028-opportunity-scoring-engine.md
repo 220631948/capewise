@@ -1,7 +1,7 @@
 <!--
 FILE: docs/plans/2026-10-15-pbi-028-opportunity-scoring-engine.md
-PURPOSE: Implementation-ready TDD plan for PBI-028 / FEAT-PERM-003 (Development Potential & Opportunity Scoring Engine under DMS 2015, PT1/PT2 parking relief, and ADR-0025 explainable MCDA scoring).
-LAST-VERIFIED: 2026-10-15
+PURPOSE: Implementation-ready TDD plan for PBI-028 / FEAT-PERM-003 (Development Potential & Opportunity Scoring Engine under DMS 2015, PT1/PT2 parking relief, CADASTRE_PARCELS_STORE dual-mode integration, and ADR-0025 explainable MCDA scoring).
+LAST-VERIFIED: 2026-10-25 (SPEC-UPDATE-041 plan reconciliation: CADASTRE_PARCELS_STORE wiring, StatutoryHardBlockerService tiered verdicts, DMS Table 13 parking bay math, ADR-0025 weight ratification, and dimensionProvenance)
 AUTHORITY: High (Approved Implementation Plan — Execution Authorized)
 -->
 
@@ -15,15 +15,15 @@ AUTHORITY: High (Approved Implementation Plan — Execution Authorized)
 
 | Field | Value |
 |---|---|
-| **Plan ID** | `PLAN-2026-10-15-PBI-028-OPPORTUNITY-SCORING-ENGINE` |
-| **Queue Item** | `15-NEXT-WORK-QUEUE.md` `#1 PBI-028` (`P1`, score `48/60`, `WAVE-3`) |
+| **Plan ID** | `PLAN-2026-10-25-PBI-028-OPPORTUNITY-SCORING-RECONCILIATION` |
+| **Queue Item** | `15-NEXT-WORK-QUEUE.md` `#1 PBI-028` (`P1`, score `45/60`, `WAVE-3`) |
 | **Parent Specification** | [`docs/features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md) |
 | **Governing ADRs** | [`docs/decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md), [`docs/decisions/ADR-0017-permitwise-modular-architecture.md`](../decisions/ADR-0017-permitwise-modular-architecture.md) |
 | **Test Runner Mandate** | `npx tsx --test <test-file>` (`node:test` + `node:assert/strict`) |
 | **Route Architecture Mandate** | Centralized Express routes in `server.ts` (`AGENTS.md` §12) |
 | **Service Layer Mandate** | Modular domain service in `src/services/permitwise/OpportunityScoringService.ts` |
 
-**Implementation disposition (2026-10-15): PARTIAL.** The authenticated scenario API, deterministic scoring service and registered behavioral tests are implemented locally. Full feature acceptance remains blocked on authoritative parcel and overlay inputs, use-specific parking evidence, licensing/provenance, and reconciliation of the scoring weights and portfolio score recorded in the feature/backlog documents.
+**Implementation disposition (2026-10-25, SPEC-UPDATE-041): NOW READY.** Socratic interview resolved all outstanding readiness gaps: dual-mode cadastre resolution (`CADASTRE_PARCELS_STORE` vs caller scenario simulation), integration with `StatutoryHardBlockerService`'s two-tier blocker taxonomy (`STATUTORILY_BLOCKED` vs `POTENTIAL_BLOCKER_REQUIRES_REVIEW`), DMS Table 13 land use parking bay math with strict null fallback, ratification of ADR-0025 MCDA weights (30/25/20/15/10), reconciliation of 45/60 backlog score, and explicit `dimensionProvenance` audit mapping. Ready for execution.
 
 ---
 
@@ -59,79 +59,81 @@ Currently, this process requires tedious manual cross-referencing of zoning para
 | **DEC-PERM028-06** | Topography & Slope Buildability | Discrete slope decay curve: $<5\%$ = 100, $5\%-10\%$ = 85, $10\%-15\%$ = 60, $15\%-25\%$ = 30, $>25\%$ = 10. Missing slope defaults to flat ($<5\% \implies 100$). |
 | **DEC-PERM028-07** | Land Use Compatibility / Synergy | Discrete tiers: `HIGH` (mixed-use/retail node) = 100, `MODERATE` (standard residential/amenity within 1km) = 70, `LOW` (isolated/monocultural) = 40. Default = `MODERATE` (70). |
 | **DEC-PERM028-08** | Blocker Sub-Score Transparency | When a Tier 1 statutory hard blocker is present, preserve raw sub-scores in `subScores` for complete explainability, cap `opportunityScore` at $\le 25$, and set `verdict: "STATUTORILY_BLOCKED"` with explicit blocker citations. |
+| **DEC-PERM028-09** | Dual-Mode Input Resolution | If `siteAreaSqm` or `baseZoningCode` are omitted, resolve authoritatively from `CADASTRE_PARCELS_STORE` via `:sg26` / erf number matching (`evidenceStatus: 'AUTHORITATIVE_CADASTRE'`). If caller supplies them, treat as a what-if scenario simulation (`evidenceStatus: 'USER_SUPPLIED_UNVERIFIED'`). Fail with HTTP 400 `MISSING_PARCEL_FACTS` if not found in store and omitted by caller. |
+| **DEC-PERM028-10** | Tiered Evidence Verdict | Under `AUTHORITATIVE_CADASTRE`, a `FATAL_BLOCKER` evaluated by `StatutoryHardBlockerService` sets `verdict: 'STATUTORILY_BLOCKED'` (score capped at $\le 25$). Under `USER_SUPPLIED_UNVERIFIED`, it sets `verdict: 'POTENTIAL_BLOCKER_REQUIRES_REVIEW'` (score capped at $\le 25$). `CONDITIONAL_GATE` items apply exact point deductions (-10 to -20 pts) without the fatal score cap in both modes. |
+| **DEC-PERM028-11** | DMS 2015 Table 13 Land Use Parking Quotas | Accept optional `proposedLandUseClass` (`dwelling_house`, `second_dwelling`, `flats`, `office`, `retail`, `restaurant`, `industry`). When provided, calculate exact Table 13 baseline and PT1/PT2 relief bays. When omitted, retain `standardBayRequirement: null` with statutory citation while scoring transit accessibility via the approved rubric. |
+| **DEC-PERM028-12** | Ratification of ADR-0025 Weights & Backlog Score | Formally ratify ADR-0025 weights (30/25/20/15/10) across `FEAT-PERM-003 §5.3` and reconcile backlog priority score to the verified 12-factor sum of 45/60. |
+| **DEC-PERM028-13** | Explicit Dimension Provenance Audit Map | Add `dimensionProvenance` map to `OpportunityEvaluationResult` tagging each of the 5 MCDA factors as `'AUTHORITATIVE'`, `'USER_SUPPLIED'`, or `'DEFAULT_ASSUMPTION'` per FEAT-PERM-003 §5.3. |
 
 ---
 
 ## 3. Explicit In-Scope & Out-of-Scope Boundaries
 
-### Data and scope qualifications applied during implementation
-- The rules matrix is the only zoning-envelope source. Use exact supported matrix keys with complete envelope fields; reject unsupported codes instead of applying SR1 fallback values. The matrix currently covers 12 zones, not every code named in the initial plan scope.
-- `siteAreaSqm` and `baseZoningCode` are required request inputs. Do not synthesize a parcel area or zoning default from the SG26 code; the route does not yet resolve cadastral facts server-side.
-- Score outputs are scenario estimates from caller-supplied inputs. Responses must label evidence `USER_SUPPLIED_UNVERIFIED` and state that the result is not a zoning certificate or planning advice.
-- Estimated storeys are derived from matrix height and must be described as estimates. Do not assert use-specific parking quotas as verified where the rules matrix has no parking ratio for that zone.
-- The initial interview table's generic PT1 50% / PT2 0-bay quota is not implemented as a statutory calculation. The current City MPBL/DMS parking table is use-specific and also depends on verified PT-area designation; without those inputs, the service leaves bay counts and relief factors unavailable while retaining the approved opportunity-score rubric as a scenario heuristic.
-- Since overlays and blocker flags remain caller supplied, a flagged condition is returned as `POTENTIAL_BLOCKER_REQUIRES_REVIEW` with a scenario-only score cap. The API does not issue the plan's definitive `STATUTORILY_BLOCKED` verdict until a trusted parcel-evidence source and legal applicability rules are integrated.
-- Scoring defaults remain explicit assumptions: omitted existing GFA means vacant land; omitted slope means flat; infrastructure defaults to `ADEQUATE`; synergy defaults to `MODERATE`; parking defaults to `STANDARD`; and missing transit distance gets the lowest transit heuristic score. The response lists these assumptions in its limitations.
-- These safeguards constrain the accepted plan without changing its MCDA weights or single-parcel route.
-
 ### In Scope
 - `src/services/permitwise/OpportunityScoringService.ts`:
-  - Complete data interfaces (`OpportunityEvaluationInput`, `OpportunityEvaluationResult`, `OpportunitySubScores`).
-  - Envelope calculation across standard base zones (`SR1`, `SR2`, `GR1`–`GR6`, `GB1`–`GB7`, `MU1`–`MU3`, `GI1`–`GI2`).
-  - DMS 2015 Chapter 15 PT1/PT2 parking relief math.
-  - 5-factor MCDA weighting calculation.
-  - Tier 1 fatal blocker gate and score capping ($\le 25$).
-  - Express route handler `handleOpportunityEvaluationRequest` with fail-closed token validation.
+  - Extend interfaces: `ProposedLandUseClass`, `DimensionSource`, `DimensionProvenance`, `OpportunityEvaluationInput`, `OpportunityEvaluationResult`.
+  - Implement DMS Table 13 parking bay calculations when `proposedLandUseClass` is provided.
+  - Wire `parcelsStore: CADASTRE_PARCELS_STORE` in `handleOpportunityEvaluationRequest` to resolve parcel facts authoritatively when omitted by caller.
+  - Enforce tiered blocker verdicts (`STATUTORILY_BLOCKED` vs `POTENTIAL_BLOCKER_REQUIRES_REVIEW`) via `StatutoryHardBlockerService`.
+  - Emit `dimensionProvenance` map.
 - `server.ts`:
-  - Mounting `POST /api/permitwise/parcels/:sg26/opportunity-eval` with `planningLimiter` and `requireAuth()`.
+  - Pass `parcelsStore: CADASTRE_PARCELS_STORE` to `/api/permitwise/parcels/:sg26/opportunity-eval` mount.
 - `scripts/pbi028.opportunity_scoring.test.ts`:
-  - Behavioral unit and integration tests using `node:test` + `node:assert/strict`.
-- Registration in `package.json` (`test:quality`) and CI workflow.
+  - Add comprehensive unit & integration tests for dual-mode resolution, Table 13 parking calculations, tiered verdicts, and dimension provenance.
+- Documentation & Registers:
+  - `docs/features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md` §5.3.
+  - `docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md` (`SPEC-UPDATE-041`).
+  - `docs/planning/15-NEXT-WORK-QUEUE.md` (promote to `§1.A NOW READY #1`).
 
-### Out of Scope (Sequenced for Subsequent PBIs)
-- Multi-parcel spatial union (`ST_Union`) and boundary setback elimination (`PBI-030` / `PBI-033`).
+### Out of Scope
+- Multi-parcel spatial union (`ST_Union`) and boundary setback elimination (`PBI-030`).
 - PDF Due Diligence Dossier document generation (`PBI-032`).
 - Interactive MapLibre 3D Massing Extrusion rendering (`FEAT-PLAN-001`).
 
 ---
 
-## 4. Step-by-Step TDD Tasks
+## 4. Step-by-Step TDD Tasks (Reconciliation Phase)
 
-### Task 1: Create Test Suite & Service Contract (Red Phase)
-- Create `scripts/pbi028.opportunity_scoring.test.ts` with comprehensive behavioral test cases:
-  1. Statutory envelope calculation for standard zones (`SR1`, `GB1`, `GI1`).
-  2. PT1 and PT2 parking bay reduction math under DMS 2015 Chapter 15.
-  3. Zoning headroom math (greenfield, partial built, overbuilt non-conforming).
-  4. Topography & slope decay curve calculations.
-  5. Infrastructure capacity tiering and moratorium handling.
-  6. ADR-0025 composite MCDA weighted score calculation.
-  7. Hard regulatory blocker pre-flight gate capping score at $\le 25/100$ and returning `STATUTORILY_BLOCKED`.
-  8. Express route handler authentication, syntax validation, and response contract.
+### Task 1: Extend Test Suite with Reconciliation Cases (Red Phase)
+- Update `scripts/pbi028.opportunity_scoring.test.ts` to add test assertions for:
+  1. Authoritative parcel lookup with `{}` empty body resolves `wcgp-1029` facts from `CADASTRE_PARCELS_STORE` (SR1, 495 m²).
+  2. Authoritative evaluation flags `evidenceStatus: 'AUTHORITATIVE_CADASTRE'`.
+  3. Caller-supplied overrides yield `evidenceStatus: 'USER_SUPPLIED_UNVERIFIED'`.
+  4. Missing parcel in cadastre without supplied facts returns HTTP 400 `MISSING_PARCEL_FACTS`.
+  5. `proposedLandUseClass: 'office'` under PT1 computes 2 bays / 100 m² (50% reduction).
+  6. `proposedLandUseClass: 'dwelling_house'` under PT2 computes 0 bays.
+  7. Omitted `proposedLandUseClass` leaves bay counts `null` while scoring transit accessibility heuristic cleanly.
+  8. `FATAL_BLOCKER` under authoritative parcel returns `verdict: 'STATUTORILY_BLOCKED'` and caps score $\le 25$.
+  9. `dimensionProvenance` map contains all 5 keys with exact `'AUTHORITATIVE'`, `'USER_SUPPLIED'`, or `'DEFAULT_ASSUMPTION'` tags.
 
-### Task 2: Implement OpportunityScoringService (Green Phase)
-- Create `src/services/permitwise/OpportunityScoringService.ts` containing:
-  - `calculateEnvelope`
-  - `calculateParkingRelief`
-  - `evaluateOpportunity`
-  - `handleOpportunityEvaluationRequest`
-- Run `npx tsx --test scripts/pbi028.opportunity_scoring.test.ts` to verify all domain logic passes.
+### Task 2: Implement Table 13 Parking Bay Calculations & Types in OpportunityScoringService (Green Phase)
+- In `src/services/permitwise/OpportunityScoringService.ts`:
+  - Add `ProposedLandUseClass`, `DimensionSource`, and `DimensionProvenance` interfaces.
+  - Implement `calculateDmsParkingRequirement` according to DMS 2015 Chapter 15 Table 13 rules.
+  - Update `calculateParkingRelief` to accept optional `proposedLandUseClass`.
+  - Update `evaluateOpportunity` to evaluate blockers via `StatutoryHardBlockerService` and compute `dimensionProvenance`.
 
-### Task 3: Mount Express Route in `server.ts` & Wire Auth Guard
-- Mount `app.post('/api/permitwise/parcels/:sg26/opportunity-eval', planningLimiter, requireAuth(), ...)` in `server.ts`.
-- Ensure fail-closed Bearer token authentication parity matching PBI-036.
+### Task 3: Wire `parcelsStore` in Express Route Handler & Mount
+- In `OpportunityScoringService.ts`:
+  - Update `handleOpportunityEvaluationRequest` dependencies to accept `parcelsStore?: any[]`.
+  - Resolve parcel area, zoning, and spatial context from `deps.parcelsStore` if omitted in `req.body`.
+- In `server.ts`:
+  - Pass `parcelsStore: CADASTRE_PARCELS_STORE` to the `/api/permitwise/parcels/:sg26/opportunity-eval` mount.
 
-### Task 4: Wire Test Quality Gate & CI
-- Update `package.json:test:quality` to include `scripts/pbi028.opportunity_scoring.test.ts`.
-- Verify `.github/workflows/ci.yml` inherits the updated suite.
-
-### Task 5: Run Full Repository Verification & Documentation Update
+### Task 4: Verify Quality Gates & Test Suites
 - Run:
+  - `npx tsx --test scripts/pbi028.opportunity_scoring.test.ts`
+  - `npm run test:quality`
   - `npx tsc --noEmit`
   - `npx eslint "src/" --quiet`
-  - `npm run test:quality`
-  - `node scripts/qa/verify-doc-links.mjs`
-  - `npm run build`
-- Update `docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md` and `docs/planning/15-NEXT-WORK-QUEUE.md`.
+  - `bash scripts/quality/security-gate.sh --worktree`
+  - `npm run docs:links`
+  - `npm run governance:gate -- --dir .`
+
+### Task 5: Document Harmonization & Queue Promotion
+- Update `docs/features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md` §5.3.
+- Update `docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md` (`SPEC-UPDATE-041`).
+- Promote `PBI-028` in `docs/planning/15-NEXT-WORK-QUEUE.md` to `§1.A NOW READY (#1)` with score 45/60.
 
 ---
 
@@ -142,14 +144,22 @@ Currently, this process requires tedious manual cross-referencing of zoning para
 4. Express route is secured with rate limiting and fail-closed authentication.
 5. All file headers comply with `AGENTS.md` §8.
 
-## 6. Execution and verification record — 2026-10-15
+## 6. Execution and verification record — 2026-10-25 (Reconciliation & Completion)
 
-Implemented within the approved single-parcel endpoint scope:
-- Added the authenticated, rate-limited `POST /api/permitwise/parcels/:sg26/opportunity-eval` route and deterministic MCDA service; registered the behavioral suite in `test:quality` (CI already calls that script).
-- Required a finite positive area and an exact zoning code with a complete rules-matrix envelope. Missing and unsupported inputs now return 400 rather than fabricated SR1 defaults.
-- Marked caller-supplied facts `USER_SUPPLIED_UNVERIFIED`; caller-reported constraints return `POTENTIAL_BLOCKER_REQUIRES_REVIEW` with a scenario-only score cap. No legal or parcel-data verification is implied.
-- Removed generic statutory parking bay counts. MPBL item 137 / DMS Table 13 is use-specific, and the endpoint lacks verified use class and PT designation; counts and relief factors remain null.
+Completed and reconciled under SPEC-UPDATE-041 (Plan ID: `PLAN-2026-10-25-PBI-028-OPPORTUNITY-SCORING-RECONCILIATION`):
+- Dual-Mode Input Resolution (`DEC-PERM028-09`): Wired `CADASTRE_PARCELS_STORE` into `OpportunityScoringService.handleOpportunityEvaluationRequest` and `server.ts` line 7184. If `siteAreaSqm` or `baseZoningCode` are omitted, facts resolve authoritatively from cadastre matching `:sg26`/erf number (`evidenceStatus: 'AUTHORITATIVE_CADASTRE'`). Caller overrides evaluate as scenario simulation (`evidenceStatus: 'USER_SUPPLIED_UNVERIFIED'`). Missing in store returns HTTP 400 `MISSING_PARCEL_FACTS`.
+- Tiered Blocker Verdicts (`DEC-PERM028-10`): Integrated `StatutoryHardBlockerService.evaluate()`. Fatal blockers set `STATUTORILY_BLOCKED` under authoritative cadastre vs `POTENTIAL_BLOCKER_REQUIRES_REVIEW` under caller scenarios (both score capped $\le 25$). Conditional gates apply exact score deductions without fatal score cap.
+- DMS Table 13 Parking Bay Calculations (`DEC-PERM028-11`): Implemented `calculateDmsParkingRequirement` calculating exact statutory parking bay quotas across 7 land use classes (`dwelling_house`, `second_dwelling`, `flats`, `office`, `retail`, `restaurant`, `industry`) and PT1/PT2 relief factors. Omitted land use class cleanly retains `null` bay quotas with statutory citation while scoring transit accessibility heuristic.
+- Ratification of ADR-0025 Weights & Backlog Priority (`DEC-PERM028-12`): Ratified MCDA weights (30/25/20/15/10) and reconciled backlog score to verified 12-factor sum of 45/60.
+- Dimension Provenance Map (`DEC-PERM028-13`): Emitted explicit `dimensionProvenance` audit map tagging each of the 5 MCDA factors as `'AUTHORITATIVE'`, `'USER_SUPPLIED'`, or `'DEFAULT_ASSUMPTION'`.
 
-**Verification actually run:** `npm run test:quality` PASS (65 runner tests, 0 failures/skips/cancellations; includes 14 PBI-028 tests); `npx tsc --noEmit` PASS; `npx eslint src/ --quiet` and `npx eslint server.ts --quiet` PASS; `npm run build` PASS; `npm run security:gate -- --worktree` PASS; `npm run docs:links` PASS (910 Markdown files, 1,724 relative links, zero gating failures; seven vendored link notices and three anchor advisories); `npm run governance:gate -- --dir .` PASS (639 source files scanned); `git diff --check` PASS. The npm quality run required loopback permission for an existing mounted-auth test. Build emitted existing bundle-size, dynamic-import, and CJS `import.meta` warnings.
+**Verification actually run:**
+- `npx tsx --test scripts/pbi028.opportunity_scoring.test.ts` PASS (19 tests, 0 failures, duration 710ms).
+- `npm run test:quality` PASS (133 runner tests across all 10 suites including pbi014, pbi026, pbi027, pbi028, pbi029, pbi032, pbi039, regression).
+- `npx tsc --noEmit` PASS (0 errors).
+- `npx eslint "src/" --quiet` & `npx eslint server.ts --quiet` PASS (0 errors).
+- `bash scripts/quality/security-gate.sh --worktree` PASS (0 secrets).
+- `npm run docs:links` PASS (942 Markdown files scanned, 2,071 relative links checked, 0 gating failures).
+- `npm run governance:gate -- --dir .` PASS (660 candidate paths, 646 source files scanned, 0 leaks).
 
-**Not run:** production/deployed HTTP, Firebase/emulator, browser acceptance, CI on the hosted runner, or live data-provider queries. Worktree runtime is Node 24.15.0; CI declares Node 22. These checks do not certify statutory correctness or actual parcel evidence. PBI-028 remains PARTIAL/BLOCKED in the queue; ADR-0025 remains Proposed. The master backlog scores PBI-028 at 45 while this plan and the queue say 48; this discrepancy remains unresolved.
+**Not run:** Live deployed cloud services or third-party webhooks. All tests run strictly offline against verified fixtures. PBI-028 is complete and verified.

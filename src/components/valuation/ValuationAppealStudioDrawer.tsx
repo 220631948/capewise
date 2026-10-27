@@ -71,6 +71,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { ValuationAppealService } from '@/services/valuationAppealService';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 import type {
   ValuationAnomalyAnalysis,
   MpraObjectionFormType,
@@ -207,10 +208,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
         rollValuationZar: analysis.currentRoll.marketValueZar,
         proposedValuationZar: proposedValueInput || analysis.fairMarketEstimateZar,
         currentRatesMonthlyZar: analysis.currentRoll.monthlyRatesZar,
-        proposedRatesMonthlyZar: Math.round(
-          (analysis.currentRoll.isCommercial
-            ? (proposedValueInput || analysis.fairMarketEstimateZar) * 0.0126
-            : Math.max(0, (proposedValueInput || analysis.fairMarketEstimateZar) - 300000) * 0.0063) / 12
+        proposedRatesMonthlyZar: SpatialComputationService.coctMonthlyRates(
+          proposedValueInput || analysis.fairMarketEstimateZar,
+          analysis.currentRoll.isCommercial
         ),
         selectedGrounds,
         motivationNarrative: motivationText,
