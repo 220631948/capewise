@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-LAST-VERIFIED: 2026-10-24 (SPEC-UPDATE-038 PBI-032 / PBI-039 Unified Dossier Engine plan reconciliation)
+LAST-VERIFIED: 2026-10-27 (SPEC-UPDATE-046 FEAT-SOL-001 Solar & Storage registration)
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
+  - 2026-10-27: Added SPEC-UPDATE-046 registering `FEAT-SOL-001`, `CW-ENV-005`/`006`, `ADR-0027`, `PBI-041`..`050`, `SRC-064` and `DATA-013`..`018` from the externally supplied solar pack. Level C, no implementation authority. `040`..`045` are deliberately skipped — they are already allocated in the concurrent uncommitted PBI-028 work on `feat/pbi028-opportunity-scoring-engine`; taking `046` avoids a silent collision on rebase.
   - 2026-10-25: Added SPEC-UPDATE-039 registering the verified PBI-032 dossier seal-registration route, pure canonical mapping module, modal ledger action, route contract tests, and the matching API_CONTRACTS section (isolated worktree; all local gates green; PBI-039 payment surface untouched and owner-review gated).
   - 2026-10-24: Added SPEC-UPDATE-038 registering the reconciled TDD implementation plan for PBI-032 unified with PBI-039 (Dual-Profile Dossier Engine, Dual-Model rates calculation with SAPOA v City of Cape Town judicial notice, POPIA separable identity layer, zero-mock hazard screening, and pluggable payment gateway with admin concierge override).
   - 2026-10-21: Added SPEC-UPDATE-036 registering the already-applied 2026-10-20 specification-family relocation (commit 815dae7) and the docs-architecture verification pass that adopted it. Registration only; no specification content was altered by this entry.
@@ -567,5 +568,29 @@ Task additions registered under this entry (visualization and tooling only; zero
 | `docs/API_CONTRACTS.md` | New "PermitWise dossier seal registration — 2026-10-25" contract section. |
 
 **Verification basis (2026-10-25):** `tsc --noEmit` 0 errors; `eslint src/ --quiet` clean; `npm run test:quality` 88/88; PBI-032/039 suites 9+5+8+1+6 all pass; `governance:gate` PASS; pre-commit/pre-push hooks green on push. Browser QA of the register-seal flow NOT RUN (headless session; requires live Firebase auth). The PBI-039 payment surface already committed on the branch by a prior session remains owner-review gated under FEAT-COMM-002 "payment activation not authorized" (no PSP credentials; checkout stays 503-by-default); this SPEC-UPDATE did not add payment code.
+
+### SPEC-UPDATE-046 — Solar & Storage Intelligence registration (2026-10-27)
+
+**Status:** `PROPOSED` — documentation only. Level C card; no feature code, no production change, no spending, no dispatch authorization.
+
+**ID-band note:** entries `040`..`045` are already allocated in the concurrent uncommitted PBI-028 work on `feat/pbi028-opportunity-scoring-engine`. This register takes `046` rather than the next free number in *this* checkout, so the two branches cannot silently claim the same ID when they rebase.
+
+| Target | Registered change |
+|---|---|
+| `docs/features/solar/FEAT-SOL-001-solar-storage-intelligence.md` (new) | Level C engineering owner for rooftop PV yield, battery dispatch, tariff comparison and the screening report. Deliberately **not** Level A: promotion is gated on the licence gate, the NOAA SPA and PVGIS oracles, and a measured compute benchmark (§5 of the card). |
+| `docs/product/features/CW-ENV-006-solar-storage-intelligence.md` (new) | `PLANNED`/`BETA`/`P1` product definition. `CW-ENV-004` stays the thin display capability; the two may share a surface, never an economic model. |
+| `docs/product/features/CW-ENV-005-ndvi-change-detection.md` (new) | `PROPOSED`/`P4`/`DEFER` registration of an ID already claimed by `docs/product/feature-backlog.md:116-117` but never defined. Closes the dangling reference; proposes nothing. |
+| `docs/decisions/ADR-0027-solar-storage-architecture.md` (new) | **Proposed.** Eight boundaries: single TypeScript runtime, GET-only provider access, TMY for yield vs real years for dispatch, isolated `energy` schema, worker-pool compute, two provenance vocabularies with one mapping, sealed evidence/unsealed economics, licence gate first. |
+| `docs/plans/2026-10-27-feat-sol-001-solar-storage-intelligence.md` (new) | Decision register D-01..D-40, prerequisite chain P0-A..E, phases S1..S6, acceptance gates, and the six open items that were not executed. |
+| `docs/planning/01-EVIDENCE-AND-SOURCE-REGISTER.md` | `SRC-064` — the seed pack, Tier 5, with its "no repository access" provenance and non-inherited licence claims recorded. |
+| `docs/planning/08-DATA-AND-LICENSING-BACKLOG.md` | `DATA-013`..`018` — six dataset rows, each `UNVERIFIED` pending its own licence review. |
+| `docs/planning/05-PRODUCT-BACKLOG.md` | `PBI-041`..`050` — five prerequisites and five phases, all `unscored` and non-dispatchable. |
+| `docs/planning/13-TRACEABILITY-MATRIX.md` | `FEAT-SOL-001` as the 29th canonical owner / 15th domain; `CW-ENV-005` mapped to `FEAT-SPAT-002`; §9 rule line and counts re-derived (59 `CW-*` + 27 `CAP-*`). |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | `NEXT` rows only. Nothing promoted to `NOW READY`. |
+| `docs/archive/seed-materials/solar-storage-intelligence/` (new) | All 13 pack artefacts archived with SHA-256 verified against the pack's own `MANIFEST.json`. |
+
+**Verification basis (2026-10-27):** pack read in full (12 files); PVGIS release notes fetched live and two verified breaking changes recorded (2026-07-23 snake_case rename, 2026-10-19 POST parameters moved to `multipart/form-data`); GET TMY endpoint confirmed to exist; five pre-existing solar implementations and the `TariffEstimator` non-canonical rates verified by source inspection at `8187663`; docs-governance insertion points verified against the clean `origin/master` tree. **Not run:** a live PVGIS calculation for a Cape Town coordinate, Google Solar coverage over Cape Town, the City 2026/27 annexure figures, and any simulation runtime measurement.
+
+**Deliberate non-claims:** the pack's per-dataset licence assertions are not adopted; no tariff figure is asserted as current; no structural, grid or compliance conclusion is drawn from remote sensing; no regulatory output beyond `PROPOSED` rules and official links.
 
 *End of Document 14 — Specification Update Register*
