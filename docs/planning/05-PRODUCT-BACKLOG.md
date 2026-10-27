@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/05-PRODUCT-BACKLOG.md
 PURPOSE: Actionable, multi-dimensionally scored product backlog items (PBIs) for engineering and autonomous agent intake.
-LAST-VERIFIED: 2026-10-16 (owner decision/source correction; no legal/runtime certification)
+LAST-VERIFIED: 2026-10-27 (FEAT-SOL-001 mint of PBI-041..050; no score or wave invented)
 AUTHORITY: High (Actionable Work Queue)
 CHANGE NOTES:
+  - 2026-10-27 (FEAT-SOL-001): minted `PBI-041`..`050` — five shared-infrastructure prerequisites (licence gate, seal-engine repair, `energy` schema, `TariffEstimator` rates, solar hygiene) and five delivery phases. All ten are deliberately **unscored** and non-dispatchable: the only source is the Tier 5 seed pack `SRC-064`, so populating §1's 12 dimensions would fabricate evidence. No existing row was re-scored or renumbered.
   - 2026-10-16 (QDR-056, superseded for this package by QDR-060): separate-session answer selected independent estate agents; current-task answer keeps both buyer groups as research candidates pending discovery. Demand remains unproven and QDR-052/053 continuation gate remains.
   - 2026-10-16 (QDR-058): Updated buyer arbitration and clarified source-rights/professional-scope evidence; retained continuation and operating gates.
   - 2026-10-15 (R200 pre-sell integrity probe): added `PBI-040` (deferred automated snapshot, `BLOCKED`) so the `PBI-040` references introduced in Document 11 (`RISK-016`/`RISK-017`) resolve, and extended `PBI-039`'s gate column with the new legal gates `RES-027`/`RES-028`. No score, priority or wave was invented for `PBI-039`'s evidence state; `PBI-040` is deliberately unscored and non-dispatchable. No existing row status was rewritten.
@@ -102,6 +103,16 @@ To compare candidates using explicit estimates and evidence confidence, each ite
 | `PBI-038` | **Automated Consent Use & Rezoning Prerequisite Engine** (re-minted from the `PBI-027` label, `CONFLICT-017`) | `FEATURE` | `FEAT-PERM-001` | `P1` | `M` | **44** (inherited from the mislabelled `PBI-027` row, `SPEC-UPDATE-017`) | `WAVE-3` | `PLANNED` | `PBI-026`, `RES-022` — **`BLOCKED`** on foundation/legal readiness and own plan/approval; 036/037 auth/test prerequisites locally satisfied |
 | `PBI-039` | **R200 concierge agent planning/source brief** (`PBI-R200` historical alias) | `VALIDATION` | `FEAT-COMM-002`, `FEAT-REP-001` | `P1` (owner intent) | `Unestimated` | **unscored** (evidence pending) | `WAVE-0.5` conditional | `PLANNED`; implementation/operation BLOCKED | Source/reuse/reviewer/delivery/refund/capacity/payment gates; **legal gates `RES-027`/`RES-028`**; separate authorization; no MCP prerequisite |
 | `PBI-040` | **Automated R200 pay-per-export snapshot (deferred automation)** | `FEATURE` | `FEAT-COMM-002`, `FEAT-REP-001`, `FEAT-REP-002`, `FEAT-COMM-001` | `P2` (subordinate to `PBI-039`) | `L` | **unscored** (no demand evidence) | Later, gated — **not** a fixed wave | `BLOCKED` — `PLANNED` only after gates | `RISK-013`..`RISK-018`, `ENAB-004`/`ENAB-005`, `RES-005`, `RES-027`/`RES-028`, and QDR-052/053 continuation evidence gate. No dispatch or implementation authorization. The checkout endpoint is a 503 PSP_NOT_CONFIGURED stub; billing ports/stores exist, but no functioning provider checkout integration or verified webhook fulfillment. |
+| `PBI-041` | **Machine-enforced dataset licence gate** | `ENABLER` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P0` | `L` | **unscored** (remediation, not a feature) | Unassigned — prerequisite | `PLANNED` | `SRC-064`, `DATA-013`..`018`; `scripts/quality/compliance-check.sh:178` is a non-gating `manual` line today |
+| `PBI-042` | **Report seal engine: hash the bytes, not the payload** | `SECURITY` | [`FEAT-REP-002`](../features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md) (for [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md)) | `P0` | `M` | **unscored** (remediation, not a feature) | Unassigned — prerequisite | `PLANNED` | `PBI-006`, `PBI-033`, `ADR-0027` A7; `ReportSealEngine.ts:17,31,42` |
+| `PBI-043` | **Isolated `energy` schema and migrations** | `ENABLER` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `M` | **unscored** (no measurement basis) | Unassigned — prerequisite | `PLANNED` | `ADR-0027` A4; additive only |
+| `PBI-044` | **`TariffEstimator` canonical-rate correction** | `COMPLIANCE` | [`FEAT-VAL-001`](../features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md) (for [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md)) | `P0` | `S` | **unscored** (remediation, not a feature) | Unassigned — prerequisite | `PLANNED` | `PBI-003`, `coctFY2025()`; `TariffEstimator.tsx:48-51` |
+| `PBI-045` | **Solar integration hygiene batch (one credential, egress dual-write, cache TTL, panel relabel)** | `SECURITY` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `S` | **unscored** (remediation, not a feature) | Unassigned — prerequisite | `PLANNED` | `AGENTS.md` §13, `IMPLEMENTATION_VERIFICATION_MATRIX.md:54`, `SolarPotentialPanel.tsx:131-148` |
+| `PBI-046` | **`/app/solar` site shell, roof capture and per-site CRS** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `L` | **unscored** (Tier 5 seed only) | Unassigned — plan S1 | `PROPOSED` — `BLOCKED` on `PBI-041`..`045` and Level A promotion | Level C spec; plan §5/§6 |
+| `PBI-047` | **PVGIS TMY adapter, parameter-hash cache and model oracles** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `L` | **unscored** (Tier 5 seed only) | Unassigned — plan S2 | `PROPOSED` — `BLOCKED` on `PBI-041`..`045`, `PBI-046` | `ADR-0027` A2/A3; plan D-16..D-21 |
+| `PBI-048` | **Dispatch engine, tariff plan store and two-branch comparison** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `L` | **unscored** (Tier 5 seed only) | Unassigned — plan S3 | `PROPOSED` — `BLOCKED` on `PBI-047`, measured compute benchmark | `ADR-0027` A5; plan D-22..D-25, D-35 |
+| `PBI-049` | **Load import (derived intervals only) and financing model** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `M` | **unscored** (Tier 5 seed only) | Unassigned — plan S4 | `PROPOSED` — `BLOCKED` on `PBI-048` | Plan D-12, D-26 |
+| `PBI-050` | **Evidence manifest, sealed screening report and three-property pilot** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `L` | **unscored** (Tier 5 seed only) | Unassigned — plan S5–S6 | `PROPOSED` — `BLOCKED` on `PBI-042`, `PBI-049`, pilot consents | `ADR-0027` A6/A7; plan §7 acceptance gates |
 
 > **Scoring note for `PBI-021`…`PBI-025` (added 2026-10-08, Task #27):** these five rows are the promotion of
 > commercial-import items that previously existed only inside PDF mirrors — `PBI-021`←`RET-02`, `PBI-022`←`RET-03`,
@@ -450,6 +461,156 @@ The owner approved the documentation amendment table and handed over the existin
   - `THEN` classification returns `CONSENT_USE_REQUIRED` citing MPBL Section 42(i) and DMS Chapter 5.
   - `AND` the required statutory submission documentation checklist is included in the response.
 - **Partial Coverage Already Present (2026-10-14):** `matchLandUseIntent` (`dms2015RulesMatrix.ts:842-910`) returns `PRIMARY_RIGHT` / `CONSENT_REQUIRED` / `REZONING_REQUIRED` for an intent string, but it runs **in the browser** (`PermitRightsMatrixView.tsx:95`), returns no checklist, and is not reachable from any route. The remaining work is therefore server-side placement, the checklist payload, and §42(b) discrimination — not a from-scratch classifier.
+
+---
+
+## Solar & Storage Rows — `FEAT-SOL-001` (2026-10-27)
+
+Ten rows: five prerequisites that already touch shared infrastructure, then five delivery phases. All are
+`unscored` on purpose — the 12-dimension model in §1 cannot be populated from a Tier 5 seed pack
+(`SRC-064`), and inventing values would repeat the failure mode `SPEC-UPDATE-017` corrected. Full
+rationale, decision register and acceptance gates live in
+[the plan](../plans/2026-10-27-feat-sol-001-solar-storage-intelligence.md); this section states only the
+dispatch boundary.
+
+### `PBI-041`: Machine-Enforced Dataset Licence Gate
+- **Type:** `ENABLER` | **Priority:** `P0` | **Complexity:** `L` | **Wave:** unassigned — prerequisite
+- **Parent Feature:** [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | **Governing ADR:** [`ADR-0027`](../decisions/ADR-0027-solar-storage-architecture.md) (**Proposed**)
+- **Problem Statement:** A dataset with an unresolved commercial-rights status can reach a report, a tile or an export today, because the only licensing control is a non-gating `manual` line in `scripts/quality/compliance-check.sh:178`. The solar pack declares six datasets and a licence for each; none of those declarations has been independently verified.
+- **Scope:** Make the `docs/planning/08-*` registry machine-readable, enforce it in `scripts/quality/` and CI, and retro-fit the existing Google Solar integration into it. A layer whose status is `UNKNOWN`, `NONCOMMERCIAL_ONLY`, `RESTRICTED` or past its review date cannot reach a commercial output.
+- **Acceptance Criteria:**
+  - `GIVEN` a registered dataset with status `RESTRICTED`
+  - `WHEN` a commercial report payload is assembled
+  - `THEN` the build fails and names the dataset and its registry row.
+  - `AND` the gate has been observed failing on a deliberately unlicensed fixture before it is treated as working (`AGENTS.md` §18.10 positive-control rule).
+  - `AND` Google Solar carries a `DATA-*` row and is excluded from any open-data-only claim.
+- **Out of Scope Here:** legal review of the licences themselves; promoting the pack's claims to verified findings.
+- **Evidence:** `SRC-064`, `DATA-013`..`018`, `RISK-` entries raised with the plan.
+
+### `PBI-042`: Report Seal Engine — Hash Bytes, Not Payload
+- **Type:** `SECURITY` | **Priority:** `P0` | **Complexity:** `M` | **Wave:** unassigned — prerequisite
+- **Parent Feature:** [`FEAT-REP-002`](../features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md) (for `FEAT-SOL-001`) | **Governing ADR:** `ADR-0027` A7
+- **Problem Statement:** `ReportSealEngine` verifies a payload object, not the bytes it claims to cover (`ReportSealEngine.ts:17,31,42`). Sealing a solar evidence manifest through this engine would assert integrity the artifact does not have.
+- **Scope:** Make verification cover the stored source snapshot bytes plus the manifest, keep ledger identity outside the process-local `Map`, and confirm existing dossier seals still resolve or are explicitly superseded.
+- **Acceptance Criteria:**
+  - `GIVEN` a sealed manifest whose source snapshot was edited byte-wise
+  - `WHEN` the seal is verified
+  - `THEN` verification fails and names the mismatching artifact.
+  - `AND` an untouched artifact still verifies.
+  - `AND` the check has been observed failing at least once (positive control).
+- **Out of Scope Here:** sealing economic outputs — the owner decision seals evidence only.
+- **Evidence:** `PBI-006`, `PBI-033`, `ADR-0027` A7.
+
+### `PBI-043`: Isolated `energy` Schema and Migrations
+- **Type:** `ENABLER` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — prerequisite
+- **Parent Feature:** `FEAT-SOL-001` | **Governing ADR:** `ADR-0027` A4
+- **Problem Statement:** Assessment, scenario, tariff-version and evidence tables have no home. The repository already carries two parallel database conventions (Drizzle and raw PostGIS SQL) that never meet; putting energy tables into either widens the blast radius.
+- **Scope:** Add an additive `energy` schema with its own migrations, covering site, roof capture, assessment, scenario, tariff version and evidence manifest records.
+- **Acceptance Criteria:**
+  - `GIVEN` a fresh database
+  - `WHEN` the energy migrations run
+  - `THEN` the schema is created and no existing table is altered or dropped.
+  - `AND` the migration is reversible without data loss on a scratch database.
+  - `AND` an anonymous assessment is session-scoped and carries no tenant until claimed.
+- **Evidence:** `ADR-0027` A4, plan D-33.
+
+### `PBI-044`: `TariffEstimator` Canonical-Rate Correction
+- **Type:** `COMPLIANCE` | **Priority:** `P0` | **Complexity:** `S` | **Wave:** unassigned — prerequisite
+- **Parent Feature:** [`FEAT-VAL-001`](../features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md) (for `FEAT-SOL-001`)
+- **Problem Statement:** `src/components/property/TariffEstimator.tsx:48-51` hardcodes `0.006843` and a R450 000 rebate against the canonical `0.0063` / R300 000 in `SpatialComputationService.ts:190-191,314-316`. It is also the only place electricity c/kWh appears (`:69-73`, FY2024/25), so a solar tariff engine would inherit a stale, non-canonical base.
+- **Scope:** Route property rates through `coctFY2025()` and move electricity figures out of the component into a dated tariff source. Add the VAT reconciliation display rule (D-25) to the shared tariff surface, not to the component.
+- **Acceptance Criteria:**
+  - `GIVEN` a property valuation of R1 000 000
+  - `WHEN` the estimator renders
+  - `THEN` the monthly property rates equal the `coctFY2025()` result exactly.
+  - `AND` zero rate constants remain in the component.
+  - `AND` a published incl-VAT figure that does not equal `ex-VAT × 1.15` is displayed with the discrepancy flagged, never silently corrected.
+- **Evidence:** `PBI-003`, plan §3, `AGENTS.md` §5.
+
+### `PBI-045`: Solar Integration Hygiene Batch
+- **Type:** `SECURITY` | **Priority:** `P1` | **Complexity:** `S` | **Wave:** unassigned — prerequisite
+- **Parent Feature:** `FEAT-SOL-001`
+- **Problem Statement:** Four defects sit in the same files the feature must touch: two Google credentials serve one provider (`GOOGLE_MAPS_PLATFORM_KEY` at `server.ts:4336`, `GOOGLE_SOLAR_API_KEY` at `server.ts:1700`); `solar.googleapis.com` is declared in `src/agent-core/tools/envSolar.ts:64` but absent from the `server.ts` `/api/proxy` allowlist, breaching the `AGENTS.md` §13 dual-write; the solar cache is 30 days (`server.ts:4361`) against a 25-day provider ToS bound (`src/types/environmental.ts:155-162`); and `SolarPotentialPanel.tsx:131-148` badges an invented number `Tier-0 · CoCT Solar Model`.
+- **Scope:** One credential with one documented name in `.env.example`, both egress lists in agreement, cache bounded by the ToS, panel relabelled **illustrative** with the provenance badge removed.
+- **Acceptance Criteria:**
+  - `GIVEN` the solar panel rendering with no provider result
+  - `WHEN` the fallback heuristic is shown
+  - `THEN` it is labelled illustrative and carries no provenance tier.
+  - `AND` the heuristic cannot be selected into any report artifact.
+  - `AND` `solar.googleapis.com` resolves in both the tool egress declaration and the proxy allowlist, asserted by a test rather than by reading both files.
+  - `AND` the cache TTL is at or below the documented provider bound.
+- **Evidence:** `IMPLEMENTATION_VERIFICATION_MATRIX.md:54`, plan §3, `AGENTS.md` §13.
+
+### `PBI-046`: `/app/solar` Site Shell, Roof Capture and Per-Site CRS
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `L` | **Wave:** unassigned — plan S1
+- **Parent Feature:** `FEAT-SOL-001` | **Prerequisites:** `PBI-041`..`045`
+- **Problem Statement:** No solar route exists; the capability is a 400 px drawer that cannot host a roof editor.
+- **Scope:** Dedicated route, site creation, roof polygon editor with `USER_AUTHORED` provenance, per-site UTM zone selection with EPSG:32734 validated for Cape Town, desktop-editing/mobile-read-only states, and tenancy boundaries from plan D-33/D-34.
+- **Acceptance Criteria:**
+  - `GIVEN` a user drawing a roof on a Cape Town parcel
+  - `WHEN` the polygon is saved
+  - `THEN` the area is accurate in the selected projected CRS and the record carries `USER_AUTHORED`.
+  - `AND` retrieving that site by UUID as a different tenant fails.
+  - `AND` a mobile viewport renders results read-only with an explicit state, not a broken editor.
+- **Out of Scope Here:** any yield, tariff or financial figure.
+- **Evidence:** Plan §5 S1, §7.
+
+### `PBI-047`: PVGIS TMY Adapter, Parameter-Hash Cache and Model Oracles
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `L` | **Wave:** unassigned — plan S2
+- **Parent Feature:** `FEAT-SOL-001` | **Prerequisites:** `PBI-046` | **Governing ADR:** `ADR-0027` A2/A3
+- **Problem Statement:** The provider contract is unproven and has broken twice in three months; `solarSimulationService` is orphaned and untrusted.
+- **Scope:** GET-only TMY adapter, cache keyed on a hash of every modelling parameter, last-known-good with a visible calculated-on date, and the two oracles: NOAA SPA published vectors plus solstice check for astronomy, PVGIS golden files for yield.
+- **Acceptance Criteria:**
+  - `GIVEN` a provider outage after a successful call
+  - `WHEN` the same assessment is re-run
+  - `THEN` the cached result is served with its original calculated-on date and a retry action, and no yield is invented.
+  - `AND` changing kWp alone produces a different cache entry.
+  - `AND` the astronomy core reproduces the published SPA vectors within the stated tolerance, including azimuth normalisation.
+  - `AND` the three golden files reproduce within the stated per-month tolerance.
+- **Evidence:** Plan D-16..D-21, §8 open items 1.
+
+### `PBI-048`: Dispatch Engine, Tariff Plan Store and Two-Branch Comparison
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `L` | **Wave:** unassigned — plan S3
+- **Parent Feature:** `FEAT-SOL-001` | **Prerequisites:** `PBI-047`, measured compute benchmark | **Governing ADR:** `ADR-0027` A5
+- **Problem Statement:** Battery arbitrage cannot be modelled from a TMY, and a single Express event loop cannot absorb 72 simulation cells per request.
+- **Scope:** Interval dispatch over real consecutive calendar years, tariff plan store, CoCT and Eskom branches computed together with neither marked applicable, causal and perfect-foresight modes, `worker_threads` pool with a cancellable timeout.
+- **Acceptance Criteria:**
+  - `GIVEN` an unknown distributor
+  - `WHEN` the comparison renders
+  - `THEN` both branches are present and neither is presented as applicable.
+  - `AND` per-interval energy conservation holds and state of charge never leaves its window.
+  - `AND` export revenue is zero unless export is affirmatively approved.
+  - `AND` a fixed-seed run is bit-identical across repeats.
+  - `AND` the compute benchmark is a measured number, not the §6.3 estimate.
+- **Evidence:** Plan D-22..D-25, D-35, §6.3.
+
+### `PBI-049`: Load Import (Derived Intervals Only) and Financing Model
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — plan S4
+- **Parent Feature:** `FEAT-SOL-001` | **Prerequisites:** `PBI-048`
+- **Problem Statement:** Consumption data is the most sensitive input the feature touches and there is no parser or validation contract for it.
+- **Scope:** Parse an uploaded interval series into derived intervals and discard the raw file, reject malformed/duplicate/overlapping/wrong-timezone inputs with actionable messages, then simple payback, NPV with a replacement schedule, IRR and sensitivity.
+- **Acceptance Criteria:**
+  - `GIVEN` an uploaded CSV with overlapping intervals
+  - `WHEN` the import runs
+  - `THEN` it is rejected with a message naming the offending rows.
+  - `AND` no raw CSV bytes are persisted anywhere.
+  - `AND` every financial output carries its assumptions and a provenance label.
+- **Evidence:** Plan D-12, D-26.
+
+### `PBI-050`: Evidence Manifest, Sealed Screening Report and Three-Property Pilot
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `L` | **Wave:** unassigned — plan S5–S6
+- **Parent Feature:** `FEAT-SOL-001` | **Prerequisites:** `PBI-042`, `PBI-049`, three pilot consents
+- **Problem Statement:** A report is only worth paying for if its provenance survives scrutiny, and the routing logic is unproven across the hard distributor and overlay cases.
+- **Scope:** `PROPOSED` permissions checklist with official links, sealed evidence manifest, free plain report and paid sealed report gated on entitlement, rate limits and a daily provider budget, staleness monitor, and the three-property pilot (City-supplied, Eskom-direct, heritage overlay).
+- **Acceptance Criteria:**
+  - `GIVEN` a report whose material source is unresolved
+  - `WHEN` generation is requested
+  - `THEN` it fails closed and names the unresolved source.
+  - `AND` a report regenerated from stored inputs and versions is bit-identical.
+  - `AND` the Eskom pilot property never receives City tariff values.
+  - `AND` the panel heuristic appears in no artifact.
+  - `AND` regulatory output is labelled `PROPOSED` with official links and contains no determination.
+- **Evidence:** `ADR-0027` A6/A7, plan §7, `D-06`.
 
 ---
 
