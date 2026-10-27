@@ -70,7 +70,7 @@ FR-PERM-003.3–003.5 belong to PBI-030/031 with SPAT-001, not historical PBI-03
 
 ### 5.3 Explainable opportunity score
 
-FR-PERM-003.6 remains conditional. Seed weights 35/25/20/10/10 differ from ADR-0025/plan and are not ratified here; no new weights/thresholds chosen. Show source/caller/default/unknown for every dimension, validity and missing-data impact. Higher opportunity is distinct from higher risk; potential constraints need their own review disposition. PBI-028 source/priority-score conflict remains BLOCKED for full acceptance.
+FR-PERM-003.6 ratified via SPEC-UPDATE-041. The ADR-0025 MCDA weights (Zoning Headroom 30%, Infrastructure Servicing Capacity 25%, Transit-Oriented Development PT1/PT2 Relief 20%, Topography/Slope Buildability 15%, Surrounding Land Use Synergy 10%) are formally locked and ratified, superseding the historical 35/25/20/10/10 seed draft. The backlog priority score is reconciled to the verified 12-factor sum of 45/60. Every evaluation response exposes an explicit `dimensionProvenance` map tagging each factor as `'AUTHORITATIVE'`, `'USER_SUPPLIED'`, or `'DEFAULT_ASSUMPTION'` with missing-data limitations. Tier 1 fatal blockers cap the score at $\le 25/100$ and set `STATUTORILY_BLOCKED` under authoritative cadastre and `POTENTIAL_BLOCKER_REQUIRES_REVIEW` under caller scenarios. Conditional gates apply advisory deductions and compliance citations. PBI-028 scoring weight conflict is resolved.
 
 ---
 
