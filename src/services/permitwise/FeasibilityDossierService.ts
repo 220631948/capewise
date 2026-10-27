@@ -196,7 +196,7 @@ export class FeasibilityDossierService {
         ? promulgated.band.commercialRateFactor
         : promulgated.band.residentialRateFactor;
       const interimFactor = isCommercial ? 0.01308 : 0.00654;
-      const residentialRebate = isCommercial ? 0 : 300000;
+      const residentialRebate = isCommercial ? 0 : promulgated.exemptValueZar;
       const interimTaxable = Math.max(0, rawValuation - residentialRebate);
       const interimMonthly = (interimTaxable * interimFactor) / 12;
 
