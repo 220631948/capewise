@@ -38,6 +38,7 @@
  *     ValuationAnomalyAnalysis model, MpraObjectionPacketResponse with certified PDF.
  *
  * CHANGE NOTES:
+ *   - FY2025 rate calculations use coctFY2025; source tariff applicability remains unverified.
  *   - 2026-09-04: Created for Track B Statutory Valuation Anomaly & Appeal Engine wave.
  *   - Incorporates AGENTS.md §5 residential R300k rebate & commercial tariff rate equations.
  *   - Rejects Null-Island [0,0] spatial coordinates explicitly.
@@ -80,10 +81,9 @@ export class ValuationAppealService {
     effectiveDateOverride?: string
   ): ValuationRollRecord {
     const isCommercial = /^(GB|MU|GI|B|C|IN)/i.test(zoningCode.trim());
-    const ratesMatrix = SpatialComputationService.computeValuationMatrix(
+    const ratesMatrix = SpatialComputationService.coctFY2025(
       marketValueZar,
-      isCommercial ? 'General Business GB1' : 'Single Residential 1',
-      '2025'
+      isCommercial ? 'General Business GB1' : 'Single Residential 1'
     );
     const rateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
     const exemptValueZar = isCommercial ? 0 : Math.min(marketValueZar, ratesMatrix.exemptValueZar);

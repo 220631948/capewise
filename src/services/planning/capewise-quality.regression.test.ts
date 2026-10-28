@@ -44,6 +44,7 @@
  *     Console PASS/FAIL lines, summary counts, process exit code
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: Verify exported rate explanations against the FY2025 rebate calculation.
  *   - 2026-09-04 review: bearer-strict check rescoped to the
  *     resolvePlanningTenant helper (wide slice falsely flagged strict-401
  *     checks in neighbouring routes); prompt-injection + civic-drift checks
@@ -63,6 +64,7 @@
  * ============================================================
  */
 import assert from 'node:assert/strict';
+import { resolveObjectURL } from 'node:buffer';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -100,6 +102,7 @@ import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS, evaluateFlo
 import { formatSg26Code } from '../../types/domain';
 import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
 import { reprojectLoToWgs84 } from '../../source_connectors/cctOpenDataClient';
+import { exportCadastreJson } from '../cadastreExportService';
 
 const RETREAT_LNG = 18.4877;
 const RETREAT_LAT = -34.0547;
@@ -1041,7 +1044,7 @@ async function main(): Promise<void> {
   // 38. TariffEstimator must delegate statutory rates, never hardcode them.
   await check('valuation/tariff-estimator-canonical-rates', () => {
     const src = readRepo('src/components/property/TariffEstimator.tsx');
-    assert.ok(src.includes('computeValuationMatrix'));
+    assert.ok(src.includes('SpatialComputationService.coctFY2025('));
     assert.ok(!src.includes('0.006843'));
     assert.ok(!src.includes('0.013686'));
     assert.ok(!src.includes('residentialRebateZar'));
@@ -1071,6 +1074,40 @@ async function main(): Promise<void> {
   await check('valuation/canonical-monthly-rates', () => {
     assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, false), 312);
     assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, true), 893);
+  });
+
+  await check('valuation/export-formula-includes-band-rebate', async () => {
+    const anchor = { href: '', style: { display: '' }, setAttribute() {}, click() {} };
+    const originalDocument = globalThis.document;
+    globalThis.document = {
+      createElement: () => anchor,
+      body: { appendChild() {}, removeChild() {} },
+    } as unknown as Document;
+    try {
+      exportCadastreJson([{
+        id: 'demo', erfNumber: '1', address: '', suburb: '', municipality: '',
+        allotmentArea: '', zoningCode: 'SR1', zoningDescription: '', extentM2: 500,
+        valuationZar: 1_000_000, center: { lng: 18.4, lat: -33.9 },
+      }], 'full');
+      const blob = resolveObjectURL(anchor.href);
+      assert.ok(blob);
+      const exported = JSON.parse(await blob.text());
+      assert.match(exported.rateFormula, /band rebate/i);
+      assert.match(exported.rateFormula, /round/i);
+      assert.match(exported.rateFormula, /\/ 12/);
+      const matrix = SpatialComputationService.coctFY2025(1_000_000, 'SR1');
+      assert.equal(matrix.band.rebatePercent, 15);
+      assert.equal(
+        Math.round((matrix.taxableValueZar * matrix.band.residentialRateFactor / 12) * (1 - matrix.band.rebatePercent / 100)),
+        matrix.monthlyPropertyRatesZar
+      );
+      assert.equal(matrix.monthlyPropertyRatesZar, 312);
+      assert.match(readRepo('src/services/cadastreExportService.ts'), /monthly base[^\n]*band rebate/i);
+      assert.match(readRepo('src/components/export/ExportChoiceDialog.tsx'), /band rates include the applicable rebate/i);
+    } finally {
+      globalThis.document = originalDocument;
+      if (anchor.href) URL.revokeObjectURL(anchor.href);
+    }
   });
 
   // 42. Lasso selection blocks on any invalid geometry, not only self-intersection.

@@ -2,7 +2,9 @@
 FILE: docs/plans/2026-10-15-pbi-028-opportunity-scoring-engine.md
 PURPOSE: Implementation-ready TDD plan for PBI-028 / FEAT-PERM-003 (Development Potential & Opportunity Scoring Engine under DMS 2015, PT1/PT2 parking relief, CADASTRE_PARCELS_STORE dual-mode integration, and ADR-0025 explainable MCDA scoring).
 LAST-VERIFIED: 2026-10-25 (SPEC-UPDATE-041 plan reconciliation: CADASTRE_PARCELS_STORE wiring, StatutoryHardBlockerService tiered verdicts, DMS Table 13 parking bay math, ADR-0025 weight ratification, and dimensionProvenance)
-AUTHORITY: High (Approved Implementation Plan — Execution Authorized)
+AUTHORITY: Historical implementation plan; current readiness and evidence gates are owned by the queue and feature brief.
+CHANGE NOTES:
+  - 2026-10-28: Qualified the historical readiness claim; retained the earlier plan as evidence.
 -->
 
 # Implementation Plan — `PBI-028`: Development Potential & Opportunity Scoring Engine (`FEAT-PERM-003`)
@@ -23,7 +25,12 @@ AUTHORITY: High (Approved Implementation Plan — Execution Authorized)
 | **Route Architecture Mandate** | Centralized Express routes in `server.ts` (`AGENTS.md` §12) |
 | **Service Layer Mandate** | Modular domain service in `src/services/permitwise/OpportunityScoringService.ts` |
 
-**Implementation disposition (2026-10-25, SPEC-UPDATE-041): NOW READY.** Socratic interview resolved all outstanding readiness gaps: dual-mode cadastre resolution (`CADASTRE_PARCELS_STORE` vs caller scenario simulation), integration with `StatutoryHardBlockerService`'s two-tier blocker taxonomy (`STATUTORILY_BLOCKED` vs `POTENTIAL_BLOCKER_REQUIRES_REVIEW`), DMS Table 13 land use parking bay math with strict null fallback, ratification of ADR-0025 MCDA weights (30/25/20/15/10), reconciliation of 45/60 backlog score, and explicit `dimensionProvenance` audit mapping. Ready for execution.
+**Current qualification (2026-10-28): PARTIAL/BLOCKED.** The mounted route does not inject the
+synthetic parcel store; legal applicability and verified PT-area/parking evidence remain open;
+ADR-0025 remains Proposed. The 2026-10-25 readiness and full-acceptance claims below are historical,
+not current authorization. See the [recovery checklist](2026-10-27-implementation-and-validation-plan.md#G-merge-train-recovery-checklist-2026-10-28).
+
+**Historical disposition (2026-10-25, SPEC-UPDATE-041): NOW READY was claimed.** Socratic interview resolved all outstanding readiness gaps: dual-mode cadastre resolution (`CADASTRE_PARCELS_STORE` vs caller scenario simulation), integration with `StatutoryHardBlockerService`'s two-tier blocker taxonomy (`STATUTORILY_BLOCKED` vs `POTENTIAL_BLOCKER_REQUIRES_REVIEW`), DMS Table 13 land use parking bay math with strict null fallback, ratification of ADR-0025 MCDA weights (30/25/20/15/10), reconciliation of 45/60 backlog score, and explicit `dimensionProvenance` audit mapping. Ready for execution.
 
 ---
 

@@ -4,6 +4,7 @@ PURPOSE: Implementation-ready TDD plan for PBI-032 (PermitWise Feasibility PDF D
 LAST-VERIFIED: 2026-10-24 (reconciled Dual-Profile Dossier Engine, SAPOA judicial rates notice, POPIA separable identity, zero-mock hazard screening, and pluggable payment architecture)
 AUTHORITY: High (TDD Implementation Plan)
 CHANGE NOTES:
+  - 2026-10-28: Preserved the missing research target as a historical path, not a working link.
   - 2026-10-24: Reconciled PBI-032 and PBI-039 following Socratic grill-me interview and October 2026 secondary research corpus intake (P0 evidence gaps P0-E1..E7). Unified both under a Dual-Profile Dossier Engine (Profile A: Tier 1 Factual Snapshot R199, Profile B: Tier 2 Mathematical Pre-Feasibility R450 / Subscriber). Added Dual-Model rates calculation (coctFY2025 sliding scale + interim uniform 0.654% base rate with SAPOA High Court judicial notice), POPIA separable identity layer (natural-person owner redaction), zero-mock hazard strategy (quarantining synthetic flood fixtures), and pluggable payment gateway with admin concierge override.
   - 2026-10-19 (PBI-032 Initial Draft): Authored formal TDD implementation plan for PBI-032 under FEAT-PERM-004 / FEAT-PLAN-001 (P1, Score 47/60).
 -->
@@ -14,7 +15,7 @@ CHANGE NOTES:
 > **Backlog Item:** `PBI-032` (`FEATURE`, `P1`, Score `47/60`, `WAVE-4` accelerated candidate) & `PBI-039` (Dual-Tier Commercial Wedge)  
 > **Parent Specifications:** [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md), [`FEAT-PLAN-001`](../features/planning-zoning/FEAT-PLAN-001-dms2015-3d-massing-extrusion.md), [`FEAT-COMM-002`](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md), [`FEAT-REP-001`](../features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md), [`FEAT-REP-002`](../features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md)
 > **Governing Decisions:** [`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md), [`ADR-0021`](../decisions/ADR-0021-commercial-entitlement-report-lifecycle.md), [`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md)  
-> **Statutory Research Foundations:** [`RES-027`](../research/RES-027-planning-profession-act-scope.md) (Planning Profession Act safe-harbor boundary), [`RES-028`](../research/RES-028-cadastral-municipal-reuse-rights.md) (CoCT Policy 27781 open data reuse), [`docs/research/2026-10-21-r200-p0-evidence-gap-register.md`](../research/2026-10-21-r200-p0-evidence-gap-register.md) (P0 Evidence Gaps P0-E1..E7)  
+> **Statutory Research Foundations:** [`RES-027`](../research/RES-027-planning-profession-act-scope.md) (Planning Profession Act safe-harbor boundary), [`RES-028`](../research/RES-028-cadastral-municipal-reuse-rights.md) (CoCT Policy 27781 open data reuse), `docs/research/2026-10-21-r200-p0-evidence-gap-register.md` (P0 Evidence Gaps P0-E1..E7; target unavailable in this checkout)
 > **Test Runner Mandate:** `npx tsx --test <test-file>` (`node:test` + `node:assert/strict`)
 
 ---

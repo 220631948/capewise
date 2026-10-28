@@ -4,6 +4,7 @@ PURPOSE: Comprehensive end-to-end traceability matrix linking strategic goals, P
 LAST-VERIFIED: 2026-10-27 (FEAT-SOL-001 registration: 29 owners / 15 domains; §9 counts re-derived from the tables)
 AUTHORITY: High (Requirements Traceability & Governance)
 CHANGE NOTES:
+  - 2026-10-28: Qualified PBI-028 scenario-only trace and unresolved parking/source acceptance.
   - 2026-10-27 (FEAT-SOL-001): registered `FEAT-SOL-001` (Solar & Storage) as the 29th canonical owner and 15th domain, mapped `CW-ENV-005` to `FEAT-SPAT-002`, and corrected the §9 rule line, which still read "27 canonical feature owners" and "62 product capabilities" after the 2026-10-19 pass updated only the heading. Capability counts re-derived from `docs/product/feature-registry.md`: 59 `CW-*`, plus 27 `CAP-*` from Document 02.
   - 2026-10-19 (Wave 1 Reconciliation): Updated Section 9 to 28 canonical owners, recording de-duplicated FEAT-COLL-002, and synchronized Dual-Tier R199/R450 commercial wedge acceptance criteria.
   - 2026-10-16 (Batch 1 Reconciliation): Added §9 Canonical Feature Ownership & Complete Portfolio Traceability (100% Accounting) mapping all 62 capabilities (CW-* / CAP-*) and 24 enablers (ENAB-*) into 27 canonical feature owners across 13 domains.
@@ -59,6 +60,11 @@ CHANGE NOTES:
 | **Departure Risk & Precedent** | `SRC-031` (Risk Engine) | `TRD-ARCH-003` (Statutory) | `FLOW-018` (Planning) | `FEAT-PERM-002` | `PBI-027`, `PBI-029`, `PBI-036`, `PBI-037` | `ENAB-021`, `ENAB-023`, `ENAB-024` | `DATA-006`, `DATA-007`, `DATA-012` | `WAVE-3` |
 | **Development Opportunity Matrix** | `SRC-031` (Assembly) | `TRD-ARCH-003` (Spatial) | `FLOW-006` (Draw/Measure)| `FEAT-PERM-003` | `PBI-028`, `PBI-030`, `PBI-031`; prerequisites `PBI-026`/`027`, acceptance gates `PBI-036`/`037` | `ENAB-020`, `ENAB-023`, `ENAB-024` | `DATA-001` | `WAVE-3` |
 | **Archival Feasibility Dossier** | `SRC-031` (Feasibility PDF) | `TRD-SEC-007` (Trust/Seal) | `FLOW-010` (Export PDF) | `FEAT-PERM-004` | `PBI-032`, `PBI-033`, `PBI-035` | `ENAB-022`, `ENAB-006` | `DATA-001`, `002`, `003` | `WAVE-4` |
+
+The `FEAT-PERM-003` / `PBI-028` trace remains **PARTIAL/BLOCKED**: scenario inputs and
+synthetic records are not authoritative, and use-specific parking output lacks verified PT-area
+evidence. The [API contract](../API_CONTRACTS.md) records the implementation divergence; no
+trace row or local regression changes the Proposed status of the scoring ADR.
 
 ---
 

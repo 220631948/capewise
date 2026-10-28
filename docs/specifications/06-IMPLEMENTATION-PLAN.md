@@ -6,6 +6,7 @@ LAST-VERIFIED: 2026-10-07 against the other five specification documents, plus s
   firestore.rules, src/db/*, package.json scripts, .github/workflows/ci.yml, and the debt registers in
   docs/ai/spatial-compliance-matrix.md and docs/engineering/domains/*.
 CHANGE NOTES:
+  - 2026-10-28: Extended §19 with a source-backed debt sequence; no statutory or deployment approval is implied.
   - 2026-10-13 (PBI-014 only, QDR-025): appended conditional IMP-016 execution amendment; retained IMP-012 dependency and original historical task census. ADR-005 Proposed; no product execution authorized.
   - First version. Owns IMP-* identifiers; honours the IMP numbers already cited by
     05-BACKEND-SCHEMA.md section 24 (IMP-002/003/004/010..019) rather than renumbering them.
@@ -510,6 +511,24 @@ Plan per class:
 | Deferred with an owner decision | SC-07 PostGIS, `IMP-018` jobs, `IMP-024` dead scaffolding, 19 unused primitives, phantom deps (`deck.gl`, `cobe`, `pdfmake`, `proj4`) | Decide in Phase 5/7 reviews; do not delete without sign-off |
 | Accepted for now | Single 8,060-line `server.ts`, `MapPage.tsx` 7,183 lines, 21 MB server bundle, no error tracking, react-router + react-router-dom coexistence, `motion` + `framer-motion` duplication | Cheap to leave, expensive to touch opportunistically — schedule only with a driver |
 | Never without a requirement | Queues, second server, Cloud Run/App Hosting, new paid feeds, Esri dependency, Blaze upgrade | Out of scope per [01 §7/§11](./01-PRODUCT-REQUIREMENTS.md) |
+
+### 19.1 Assessment follow-up sequence (2026-10-28)
+
+This sequence refines the existing registers above; it does not create a parallel ID family or
+promote a backlog item to ready. Evidence and initial ownership are in the
+[assessment defect register](../plans/2026-10-27-architecture-and-defect-register.md) and
+[recovery checklist](../plans/2026-10-27-implementation-and-validation-plan.md#G-merge-train-recovery-checklist-2026-10-28).
+
+| Order | Debt and existing owner | Exit evidence / constraint |
+|---|---|---|
+| 1 | PBI-028 / `FEAT-PERM-003`: scenario provenance and parcel identity | Caller labels and synthetic records must not become authoritative; test conflicting flags, missing facts and identifier collisions. Current recovery changes remain local pending gates and integration review. |
+| 2 | PBI-028 parking evidence and legal applicability | The `proposedLandUseClass` path currently produces quotas without verified PT-area evidence. Keep the feature **PARTIAL/BLOCKED** until authoritative sources, applicability and a separately reviewed contract are available. |
+| 3 | D-04 rates and exports | Route FY2025 callers through the canonical entry, disclose the implemented band rebate and rounding, and verify applicable tariffs externally. The SQL mirror remains a migration decision, not a TypeScript-only fix. |
+| 4 | D-06/D-07 and related authorization/evidence risks | Independently plan tenant-scoped tile access and durable report authenticity; require negative access tests, an agreed evidence model and separate approval where security boundaries or persistence change. |
+| 5 | D-09 documentation evidence | Keep missing targets identifiable without fabricating their contents; resolve ownership and restore verified sources separately. Passing a link checker does not establish the missing evidence. |
+
+Deployed behavior, statutory tariffs, parking law, source licences and production readiness remain
+unverified by this local sequence.
 
 ## 20. Definition of Ready
 
