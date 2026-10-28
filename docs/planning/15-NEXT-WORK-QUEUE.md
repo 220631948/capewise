@@ -96,9 +96,9 @@ CHANGE NOTES:
 | Queue Pos | Work Item ID | Title | Domain | Priority | Prerequisite Blocker |
 |---|---|---|---|---|---|
 | **#1** | `PBI-015` | **Sectional Title Schemes Ingestion** | Property Data | `P2` (36/60) | Data vendor evaluation (`RES-004`) |
-| **#2** | `PBI-041` | **Machine-enforced dataset licence gate** | Data Governance / Solar | `P0` | No TDD plan. Six `DATA-013`..`018` rows are `UNVERIFIED`; the gate must be retro-fitted to the existing Google Solar path before it can judge it. |
-| **#3** | `PBI-042` | **Report seal engine: hash the bytes, not the payload** | Reports & Evidence | `P0` | No TDD plan. Dossier blast radius — `PBI-006`/`PBI-033` consumers must be re-verified in the same scope. |
-| **#4** | `PBI-043` | **Isolated `energy` schema and migrations** | Data Platform / Solar | `P1` | No TDD plan. Additive-only constraint and reversible-migration proof required. |
+| **#2** | `PBI-041` | **Machine-enforced dataset licence gate** | Data Governance / Solar | `P0` | TDD plan authored: [`docs/plans/2026-10-28-pbi-041-dataset-licence-gate.md`](../plans/2026-10-28-pbi-041-dataset-licence-gate.md) (`PLAN_DRAFT`). Six `DATA-013`..`018` rows are `UNVERIFIED`; the gate must be retro-fitted to the existing Google Solar path before it can judge it. |
+| **#3** | `PBI-042` | **Report seal engine: hash the bytes, not the payload** | Reports & Evidence | `P0` | TDD plan authored: [`docs/plans/2026-10-28-pbi-042-report-seal-engine-hash-bytes.md`](../plans/2026-10-28-pbi-042-report-seal-engine-hash-bytes.md) (`PLAN_DRAFT`). Dossier blast radius — `PBI-006`/`PBI-033` consumers must be re-verified in the same scope. |
+| **#4** | `PBI-043` | **Isolated `energy` schema and migrations** | Data Platform / Solar | `P1` | TDD plan authored: [`docs/plans/2026-10-28-pbi-043-isolated-energy-schema.md`](../plans/2026-10-28-pbi-043-isolated-energy-schema.md) (`PLAN_DRAFT`). Additive-only constraint and reversible-migration proof required. |
 | **#5** | `PBI-044` | **`TariffEstimator` canonical-rate correction** | Valuation / Solar | `P0` | No TDD plan. `PBI-003` supplies the canonical rates contract; the component is the only place electricity c/kWh appears. |
 | **#6** | `PBI-045` | **Solar integration hygiene batch** | Solar / Security | `P1` | No TDD plan. `AGENTS.md` §13 dual-write and the panel relabel must land together; the cache TTL change needs the provider ToS bound cited. |
 
