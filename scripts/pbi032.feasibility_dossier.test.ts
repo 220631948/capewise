@@ -25,6 +25,11 @@
  *   - node:test, node:assert/strict
  *   - src/services/permitwise/FeasibilityDossierService.ts
  *   - src/services/reports/ReportSealEngine.ts
+ *
+ * CHANGE NOTES:
+ *   - 2026-10-27: Adds fail-closed zoning controls. An absent zone, or one the DMS schedule
+ *     does not carry, must seal ZONING_UNAVAILABLE with no rights list and no statutory
+ *     envelope; previously both cases sealed a fabricated SR1 entitlement onto a paid artifact.
  * ============================================================
  */
 
@@ -254,5 +259,35 @@ describe('PBI-032: Feasibility Dossier Service Unit & Contract Tests', () => {
     assert.match(legal.statutoryDisclaimer, /Planning Profession Act 36 of 2002/);
     assert.match(legal.dataLicenseAttribution, /City of Cape Town Council Open Data Policy 27781/);
     assert.match(legal.dataLicenseAttribution, /Spatial Data Infrastructure Act 54 of 2003/);
+  });
+});
+
+describe('fail-closed zoning (no fabricated statutory entitlement may be sealed)', () => {
+  const zoningLessErf: ErfRecord = { ...mockErfClaremont, zoning: undefined as any };
+
+  test('absent zoning is recorded as UNAVAILABLE, never sealed as SR1', async () => {
+    const payload = await FeasibilityDossierService.generateDossier(zoningLessErf);
+    assert.equal(payload.zoning.code, 'UNAVAILABLE');
+    assert.equal(payload.zoning.category, 'UNAVAILABLE');
+    assert.deepEqual(payload.zoning.primaryRights, [], 'no rights may be claimed for an unresolved zone');
+    assert.equal(payload.statutoryEnvelope, undefined, 'no statutory envelope may be derived from a fabricated zone');
+    const serialized = JSON.stringify(payload).toUpperCase();
+    assert.ok(!serialized.includes('"SR1"'), 'the sealed payload must not contain a fabricated SR1');
+  });
+
+  test('a zone absent from the DMS schedule is also UNAVAILABLE', async () => {
+    for (const zone of ['R1', 'MU3']) {
+      await test(zone, async () => {
+        const payload = await FeasibilityDossierService.generateDossier({ ...mockErfClaremont, zoning: zone });
+        assert.equal(payload.zoning.code, 'UNAVAILABLE');
+        assert.equal(payload.statutoryEnvelope, undefined);
+      });
+    }
+  });
+
+  test('a recognised zone still resolves and still produces its envelope', async () => {
+    const payload = await FeasibilityDossierService.generateDossier(mockErfClaremont);
+    assert.equal(payload.zoning.code, 'SR1');
+    assert.ok(payload.statutoryEnvelope, 'a real zone must still yield statutory envelope values');
   });
 });
