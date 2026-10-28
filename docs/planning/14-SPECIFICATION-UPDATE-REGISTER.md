@@ -752,4 +752,22 @@ integration review. No release, statutory decision or backlog promotion is impli
 
 **Verification basis (at implementation time, pre-rebase base):** `npx tsc --noEmit` exit 0 (excluding stashed PBI-041 `datasetLicenceGate.ts`); `npx eslint --quiet src/services/reports/ server.ts` exit 0; `npx tsx --test scripts/report-seal-{engine,store,verification-routes}.test.ts` → 16 pass / 0 fail; `npm run test:quality` → 131 pass / 0 fail; `npm run docs:links` PASS; `npm run docs:specs` OK; `npm run governance:gate -- --dir .` PASS. Post-rebase re-verification is recorded on the branch tip.
 
+### SPEC-UPDATE-049 — PBI-043 energy schema and migrations plan (2026-10-28)
+
+**Status:** PROPOSED — plan authored, implementation not yet authorized. No feature, ADR, queue or implementation status is promoted.
+
+| Approved target | Applied change |
+|---|---|
+| [`docs/plans/2026-10-28-pbi-043-energy-schema-migrations.md`](../plans/2026-10-28-pbi-043-energy-schema-migrations.md) | New TDD plan for PBI-043: adds `energy` schema table(s) to `src/db/schema.ts` via `pgTable()`; generates first Drizzle migration via `drizzle-kit` to `./drizzle/`; adds `energy` CRUD helpers to `src/db/operations.ts` with `isSqlActive()` guard; establishes additive-only + reversible-migration standard (first migration sets precedent). |
+| [`15-NEXT-WORK-QUEUE.md`](15-NEXT-WORK-QUEUE.md) | Updated PBI-043 row (§1.B #4) to reference this plan. |
+
+### SPEC-UPDATE-050 — PBI-044 TariffEstimator canonical-rate correction plan (2026-10-28)
+
+**Status:** PROPOSED — plan authored, implementation not yet authorized. No feature, ADR, queue or implementation status is promoted.
+
+| Approved target | Applied change |
+|---|---|
+| [`docs/plans/2026-10-28-pbi-044-tariff-estimator-rates.md`](../plans/2026-10-28-pbi-044-tariff-estimator-rates.md) | New TDD plan for PBI-044: verifies property rates already delegate to `SpatialComputationService.coctFY2025()` (completed 2026-10-27 T-03/T-12); adds regression tests locking in coctFY2025() delegation and FY2024/25 utility tariff labeling; no component edits needed (already correct). |
+| [`15-NEXT-WORK-QUEUE.md`](15-NEXT-WORK-QUEUE.md) | Updated PBI-044 row (§1.B #5) to reference this plan. |
+
 *End of Document 14 — Specification Update Register*
