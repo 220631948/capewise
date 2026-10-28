@@ -1,7 +1,7 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-LAST-VERIFIED: 2026-10-28 (SPEC-UPDATE-048 registers PBI-032 Phase 2 dual-profile UI, safe-harbor null safety, authenticated ledger registration, and institutional vector PDF binary download)
+LAST-VERIFIED: 2026-10-28 (SPEC-UPDATE-048 registers PBI-032 Phase 2 dual-profile UI, safe-harbor null safety, authenticated ledger registration, and institutional vector PDF binary download; SPEC-UPDATE-042/043 merged from the PBI-038/R200 evidence work; SPEC-UPDATE-040/041 registered for the merges at `e99a3a2` and `8187663`; SPEC-UPDATE-046 registers FEAT-SOL-001 Solar & Storage; the 2026-10-24/25 entries above are unchanged history. Also: the Mermaid GitHub-safety validation row was reclassified — it recorded a PASS for a `docs:mermaid` gate and `scripts/qa/verify-mermaid-blocks.mjs` that do not exist, so its measurement is marked UNVERIFIABLE CLAIM rather than assurance, figures preserved. No other row altered.)
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
   - 2026-10-28 (SPEC-UPDATE-048): Registered PBI-032 Phase 2 UI dual-profile integration, Section 41 safe harbor null-safety guards, Bearer token injection for seal ledger registration, guest CTA, and institutional vector PDF binary generation via pdf-lib. All local gates PASS (127/127 tests, tsc 0, eslint 0).
@@ -514,7 +514,7 @@ Task additions registered under this entry (visualization and tooling only; zero
 | Check | Result and evidence |
 |---|---|
 | Documentation links | PASS — `npm run docs:links`: 0 gating failures (broken active 0, absolute local 0); three pre-existing same-file anchor advisories unchanged (verified working `<a id>`/`<a name>` anchors; non-gating). |
-| Mermaid GitHub-safety | PASS — `npm run docs:mermaid` (`scripts/qa/verify-mermaid-blocks.mjs`): 0 gating failures after remediation of 60 pre-existing gating defects (raw `<br>` labels, flowchart `classDef`/`style` directives) across 8 files; 108 blocks in 68 files scanned. |
+| Mermaid GitHub-safety | UNVERIFIABLE CLAIM — this row recorded a PASS for a `docs:mermaid` gate (`scripts/qa/verify-mermaid-blocks.mjs`) with "0 gating failures after remediation of 60 pre-existing gating defects across 8 files; 108 blocks in 68 files scanned". Re-verification 2026-10-27 found **no such script file, no such npm script, and no such gate in CI, `compliance:check` or `.githooks`**. The measurement cannot have come from the named command, so it is reclassified as an unverified claim, not assurance. The original figures are preserved here rather than deleted (§19.14 duty 7). Consequence: Mermaid blocks are NOT gated; a future gate must be implemented before it can be cited. |
 | Scope and preservation | PASS — PBI-029/032 working files, planning-suite edits and `src/**` changes by other sessions were left untouched; staging was limited to explicitly enumerated task-owned paths; nothing was committed by this task. |
 
 ### SPEC-UPDATE-037 — Portfolio-accounting verification, traceability caption correction and plan-coverage batch (2026-10-21)
