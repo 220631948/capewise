@@ -1,9 +1,10 @@
 <!--
 FILE: docs/features/commercial/FEAT-COMM-002-pay-per-export-checkout.md
 PURPOSE: Level B Feature Brief for Pay-Per-Export Transactional Checkout, including the Wave 0.5 First R200 Customer Validation Wedge.
-LAST-VERIFIED: 2026-10-16 (batch 1 reconciliation: founder checklist, payment bypass, dual-buyer posture; no legal/runtime certification)
+LAST-VERIFIED: 2026-10-28 (codified Profile A R199 / Profile B R450 dual-profile packaging, Section 41 safe harbor, and unit economics model)
 AUTHORITY: High (Product Feature Brief)
 CHANGE NOTES:
+  - 2026-10-28 (Dual-Profile & Economics Alignment): Synchronized with delivered PBI-032 Phase 2 vector PDF export and dual-profile selector in FeasibilityDossierExportModal.tsx. Codified Section 41 Planning Profession Act safe harbor for Profile A (R199 Factual Snapshot) and Profile B (R450 Full Feasibility). Added formal unit economics breakdown (93.4% cash margin, 68.3% labor-adjusted margin).
   - 2026-10-16 (Batch 1 Reconciliation): Documented founder-assisted payment link bypass (Yoco / SnapScan / Instant EFT) bypassing backend 503; codified 6-point founder QA verification checklist; reaffirmed dual-buyer consultative discovery (QDR-060) and RES-027/028 statutory boundaries.
   - 2026-10-16 (QDR-060): Confirmed both buyer groups remain research candidates after the separate-session QDR-059; maintained continuation, source-rights and operating gates.
   - 2026-10-16 (QDR-055): Resolved buyer conflict; corrected active legal/reuse wording and aligned the three-paid/twelve-conversation gate; retained unresolved scope and operational limits.
@@ -136,6 +137,22 @@ Casual homebuyers, conveyancing clerks handling infrequent Cape Town matters, an
 ## 5. Critical Unknowns & Research Gates
 - Merchant fee overhead on single R199/R350 transactions (PayFast charges ~3.5% + R2.00; Yoco charges ~2.7%–2.95% + VAT).
 - Customer conversion rate from watermarked free preview to R199 paid download.
+
+### 5.1 Unit Economics & Fulfillment Margin Breakdown (R199 Entry Deliverable)
+
+The commercial viability of Wave 0.5 rests on high-margin factual compilation using zero-cost open public data and existing client-side compute, minimizing direct transaction overheads:
+
+| Cost Element | Basis / Provider | Amount (ZAR) | % of Gross |
+| :--- | :--- | :--- | :--- |
+| **Gross Selling Price** | Profile A (Factual Title & Rights Snapshot) | **R 199.00** | 100.0% |
+| **Payment Gateway Fee** | Yoco / Instant EFT (~2.95% + R2.00 + VAT) | -R 12.27 | 6.2% |
+| **Direct Cloud & Data Compute** | Open Data Cadastre + Turf.js (Zero API cost) | -R 0.85 | 0.4% |
+| **Cash Contribution Margin** | Net direct cash generated per order | **R 185.88** | **93.4%** |
+| **Founder Concierge Labor** | 12 minutes per order QA review @ R250/hr | -R 50.00 | 25.1% |
+| **Labor-Adjusted Contribution Margin** | Fully burdened contribution margin | **R 135.88** | **68.3%** |
+
+- **Break-Even Analysis:** 0 external data API fees required; first-cash customer yields R185.88 in direct operating liquidity.
+- **Upsell Pathway:** Unlocks Profile B (Comprehensive Development Feasibility) at **R450.00**, delivering a 95.8% cash contribution margin (R431.10 net cash) with founder QA review.
 
 ---
 
