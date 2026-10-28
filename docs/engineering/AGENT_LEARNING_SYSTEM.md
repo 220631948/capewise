@@ -1,7 +1,7 @@
 <!--
 FILE: docs/engineering/AGENT_LEARNING_SYSTEM.md
 PURPOSE: Implemented v1 design for a path-aware active-recall and spaced-review system that helps coding agents avoid known CapeWise failure patterns.
-LAST-VERIFIED: 2026-10-21
+LAST-VERIFIED: 2026-10-27 (removed the `docs:mermaid` gate claim it recorded as PASS; no such npm script or script file exists — see §Worked example. The phantom-script recall question at §279 was reworded so it no longer emits a runnable command token)
 STATUS: IMPLEMENTED (v1, local; no CI gate).
 CHANGE NOTES:
   - 2026-10-21: created after a brainstorming session. Captures the approved scope, nine-card deck, CLI contract, state model, skill surface, test plan and rollout gates.
@@ -276,7 +276,7 @@ Field rules:
 
 - **Domain:** workflow
 - **Paths:** `package.json`, `docs/`, `scripts/`, `README.md`
-- **Question:** You want to document `npm run test:security` as a required gate. What must you do first?
+- **Question:** You want to document a `test:security` script as a required gate in governance docs, but it is not in `package.json`. What must you do first?
 - **Options:**
   - a) Document it; CI will create the script later.
   - b) Check `package.json`; if the script does not exist, use the real script or remove the claim.
@@ -528,7 +528,6 @@ npx eslint "scripts/learning/" --quiet
 npx eslint "src/" --quiet
 npm run test:quality
 npm run docs:links
-npm run docs:mermaid
 npm run governance:gate -- --dir .
 npm run security:gate
 npm run security:scan
@@ -567,7 +566,7 @@ All commands below were run from the repository root after the implementation. N
 | `npx eslint "src/" --quiet` | exit 0 |
 | `npm run test:quality` | 66 pass, 0 fail |
 | `npm run docs:links` | PASS, 0 gating failures (advisory anchor warnings only) |
-| `npm run docs:mermaid` | PASS, 0 gating failures (pre-existing advisory label warnings only) |
+| `docs:mermaid` | **NEVER EXISTED** — removed 2026-10-27. This file taught the phantom-script lesson in its own recall questions while listing this gate here and recording it as "PASS". No such npm script, no `scripts/qa/verify-mermaid-blocks.mjs`. Kept as a worked example of exactly the failure this system is meant to prevent: a documented gate is not an executed gate. |
 | `npm run governance:gate -- --dir .` | PASS, no internal marker in user-reachable text |
 | `npm run security:gate` | PASS, staged scan clean |
 | `npm run security:scan` | no leaks found (882 commits scanned) |

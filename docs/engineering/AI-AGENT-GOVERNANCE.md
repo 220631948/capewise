@@ -3,7 +3,7 @@ FILE: docs/engineering/AI-AGENT-GOVERNANCE.md
 PURPOSE: Agent-behavior governance: proof discipline, prompt-injection hygiene, security
   review of instruction files, archival policy, change-scope discipline, and the tool-neutral
   interaction contract.
-LAST-VERIFIED: 2026-10-02
+LAST-VERIFIED: 2026-10-27 (historical VERIFY log annotated: its recorded `test:security` "exit 0 (40 passing)" measurement could not have been produced by the named command, which does not exist)
 CHANGE NOTES:
   - 2026-10-02: expanded with 5-point claim taxonomy, comprehensive prompt-injection defense,
     10-point instruction audit checklist, and Tier 0–2 interactive scoping contract
@@ -142,7 +142,13 @@ CHANGES:
 VERIFY:
   - npx tsc --noEmit: exit 0
   - npx eslint "src/" --quiet: exit 0
-  - npm run test:security: exit 0 (40 passing)
+  - `test:security` recorded here as "exit 0 (40 passing)"
+    ^ RETROSPORTIVELY UNRELIABLE (annotated 2026-10-27): no `test:security` script exists in
+      package.json, then or now, and scripts/qa/verify-documented-scripts.mjs confirms none
+      was ever defined. This recorded measurement could not have been produced by the command
+      it names. The original claim is described rather than repeated as a runnable line, so
+      the phantom-script guard cannot be satisfied by history — and the guard itself is what
+      caught it. The gate that actually ran for that pass was `test:quality`.
   - npm run security:scan: exit 0 (0 leaks found)
 -->
 ```
