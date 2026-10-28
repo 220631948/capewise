@@ -256,8 +256,7 @@ export class PaymentGatewayService {
   /**
    * Verify an HMAC-SHA256 entitlement token and check expiry.
    */
-  public verifyEntitlementToken(token: string): TokenVerificationResult {
-    if (!token || typeof token !== 'string') {
+  public verifyEntitlementToken(token: string): TokenVerificationResult {    if (!token || typeof token !== 'string') {
       return { valid: false, reason: 'MALFORMED' };
     }
 
@@ -304,6 +303,17 @@ export class PaymentGatewayService {
     } catch {
       return { valid: false, reason: 'MALFORMED' };
     }
+  }
+
+  /**
+   * Verify an incoming PSP webhook signature via the configured provider.
+   * Public wrapper so route handlers can validate webhooks before processing.
+   */
+  public async verifyWebhookSignature(
+    headers: Record<string, any>,
+    rawBody: any
+  ): Promise<boolean> {
+    return this.provider.verifyWebhook(headers, rawBody);
   }
 
   /**
