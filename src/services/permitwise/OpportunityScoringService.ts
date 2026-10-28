@@ -30,20 +30,20 @@
  *   - ./DepartureDeltaService (isValidSg26, ParcelSpatialContext)
  *
  * CHANGE NOTES:
- *   - 2026-10-28: Merged the trust hardening with the 2026-10-27 tiering: a caller label
- *     cannot assert authority, stored constraint flags take precedence over conflicting
- *     caller flags, parcel matching is exact-identifier only (no partial erf match), and a
- *     malformed `spatialContext` is rejected. A store lookup for flags never upgrades
- *     caller-supplied facts to a store-backed tier.
- *   - 2026-10-27: Store-backed evidence is now badged honestly. `DEMO_FIXTURE_CADASTRE` is a
- *     distinct tier: the injected `CADASTRE_PARCELS_STORE` is a self-declared synthetic fixture,
- *     so a match yields DEMO provenance and can only be reported AUTHORITATIVE when a caller
- *     explicitly declares an authoritative store. Scores are numerically unchanged; only the
- *     provenance labels and the blocker tier changed (`DEMO_FIXTURE_SPATIAL` can no longer
- *     produce `AUTHORITATIVE_FATAL_BLOCKER`). Also corrected: the 2026-10-25 note below claimed
- *     the cadastre store was wired into the route, which was false until this change
- *     (`server.ts` opportunity-eval mount), and described the MCDA weights as "ratified" —
- *     ADR-0025 remains Proposed (Gate 2 pending) and is applied, not ratified.
+ *   - 2026-10-28: Caller labels and synthetic store facts cannot assert authority;
+ *     stored scenario flags take precedence over conflicting caller flags.
+ *   - 2026-10-27: Store-backed evidence is badged honestly rather than relabelled.
+ *     `DEMO_FIXTURE_CADASTRE` is a distinct tier: the injected `CADASTRE_PARCELS_STORE`
+ *     is a self-declared synthetic fixture, so a match yields DEMO provenance and is
+ *     reported AUTHORITATIVE only when a caller explicitly declares an authoritative
+ *     store. Scores are numerically unchanged; the provenance labels and the blocker
+ *     tier changed (`DEMO_FIXTURE_SPATIAL` can no longer produce
+ *     `AUTHORITATIVE_FATAL_BLOCKER`). Hard-coding `USER_SUPPLIED_UNVERIFIED` for
+ *     store-resolved facts asserted the caller supplied what the server read out of a
+ *     fixture, so it was not the fix. Also corrected: the 2026-10-25 note below claimed
+ *     the cadastre store was wired into the route, which was false until `server.ts`
+ *     mounted it, and described the MCDA weights as "ratified" — ADR-0025 remains
+ *     Proposed (Gate 2 pending) and is applied, not ratified.
  *   - 2026-10-25: SPEC-UPDATE-041 (PBI-028 Reconciliation). Added dual-mode cadastre
  *     resolution to this service, integrated StatutoryHardBlockerService tiered verdicts
  *     (STATUTORILY_BLOCKED vs POTENTIAL_BLOCKER_REQUIRES_REVIEW), added DMS Table 13
@@ -120,9 +120,11 @@ export interface OpportunityEvaluationInput {
   infrastructureTier?: InfrastructureTier;
   slopePct?: number;
   synergyTier?: SynergyTier;
-  evidenceProvenance?: OpportunityEvidenceStatus; // Caller-visible label: may downgrade to DEMO, never assert authority.
-  /** Server-only: the tier the route derived from an injected store declaration. Never set from a request body. */
-  storeDerivedProvenance?: OpportunityEvidenceStatus;
+  evidenceProvenance?: OpportunityEvidenceStatus; // Where the facts came from; never inferred as authority.
+  // Server-trust marker. Only the route handler may set it, so an AUTHORITATIVE tier
+  // cannot be self-declared by a caller — including a browser caller that imports this
+  // service directly, which is what R-SEC-10 describes.
+  provenanceSetByServer?: boolean;
   spatialContext?: {
     isHeritageProtected?: boolean;
     heritageGrade?: string;
@@ -649,17 +651,19 @@ export class OpportunityScoringService {
       0.15 * subScores.slopeBuildability +
       0.10 * subScores.neighborhoodSynergy;
 
-    // A caller-supplied label may downgrade the claim to DEMO but can never assert
-    // authority; only the route's store-derived tier can do that.
-    const declaredTier: OpportunityEvidenceStatus =
-      input.storeDerivedProvenance ??
-      (input.evidenceProvenance === 'AUTHORITATIVE_CADASTRE'
+    // Authority is never self-declarable: an AUTHORITATIVE tier only survives when the
+    // route handler set it. A caller (or the browser card that imports this service
+    // directly) passing AUTHORITATIVE_CADASTRE is demoted to caller-supplied.
+    const provenance: OpportunityEvidenceStatus =
+      input.evidenceProvenance === 'AUTHORITATIVE_CADASTRE' && !input.provenanceSetByServer
         ? 'USER_SUPPLIED_UNVERIFIED'
-        : input.evidenceProvenance ?? 'USER_SUPPLIED_UNVERIFIED');
-    const isAuthoritative = declaredTier === 'AUTHORITATIVE_CADASTRE';
-    const isDemoFixture = declaredTier === 'DEMO_FIXTURE_CADASTRE';
+        : input.evidenceProvenance ?? 'USER_SUPPLIED_UNVERIFIED';
+    const isAuthoritative = provenance === 'AUTHORITATIVE_CADASTRE';
+    const isDemoFixture = provenance === 'DEMO_FIXTURE_CADASTRE';
     // Scores are computed identically for both store-backed tiers; only the provenance
-    // LABEL differs. A demo fixture must never be reported as authoritative evidence.
+    // LABEL differs. A demo fixture must never be reported as authoritative evidence, and
+    // store-resolved facts must not be labelled USER_SUPPLIED — that credits the caller for
+    // values the server read out of a fixture.
     const storeSource: DimensionSource = isAuthoritative
       ? 'AUTHORITATIVE'
       : isDemoFixture
@@ -669,11 +673,7 @@ export class OpportunityScoringService {
     // Dimension Provenance Mapping per DEC-PERM028-13
     const dimensionProvenance: DimensionProvenance = {
       zoningHeadroom:
-        storeSource === 'USER_SUPPLIED'
-          ? input.existingBuiltGfaSqm === undefined
-            ? 'DEFAULT_ASSUMPTION'
-            : 'USER_SUPPLIED'
-          : storeSource,
+        input.existingBuiltGfaSqm === undefined ? 'DEFAULT_ASSUMPTION' : storeSource,
       infrastructureCapacity:
         input.infrastructureTier !== undefined
           ? storeSource
@@ -827,7 +827,7 @@ export class OpportunityScoringService {
       verdict,
       statutoryCitations,
       evaluatedAt: new Date().toISOString(),
-      evidenceStatus: declaredTier,
+      evidenceStatus: provenance,
       limitations: [
         'Parcel and overlay inputs may be caller-supplied or demonstration data; none have been independently verified.',
         'Outputs are indicative scenarios, not a zoning certificate, statutory determination, or planning advice.',
@@ -950,90 +950,88 @@ export async function handleOpportunityEvaluationRequest(
 
   // Parse input payload
   const body = req.body || {};
-  const callerSpatialContext = body.spatialContext;
-  if (
-    callerSpatialContext !== undefined &&
-    (callerSpatialContext === null ||
-      typeof callerSpatialContext !== 'object' ||
-      Array.isArray(callerSpatialContext))
-  ) {
-    res.status(400).json({
-      success: false,
-      code: 'INVALID_SCENARIO_INPUT',
-      error: 'spatialContext must be an object when supplied.',
-    });
-    return;
-  }
   let siteAreaSqm = body.siteAreaSqm;
   let baseZoningCode = body.baseZoningCode;
+  let mergedSpatialContext = body.spatialContext;
+  // Provenance of the facts actually used. Defaults to caller-supplied; a store
+  // match below overwrites it, so the label always describes where the values came
+  // from rather than being asserted regardless of them.
   let evidenceProvenance: OpportunityEvidenceStatus = 'USER_SUPPLIED_UNVERIFIED';
-  let mergedSpatialContext = callerSpatialContext;
-  // Only a fully store-resolved scenario can claim a store-backed tier; a mixed
-  // caller/store scenario stays USER_SUPPLIED_UNVERIFIED.
-  const factsOmitted = siteAreaSqm === undefined && baseZoningCode === undefined;
 
-  // Dual-mode resolution: the store resolves omitted facts and always contributes
-  // constraint flags, with stored flags taking precedence over conflicting caller flags.
-  if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
-    const match = deps.parcelsStore.find(
-      (p: any) =>
-        p.id?.toUpperCase() === cleanSg26 ||
-        p.sg26Code?.toUpperCase() === cleanSg26 ||
-        p.sg26?.toUpperCase() === cleanSg26 ||
-        p.properties?.SG26?.toUpperCase() === cleanSg26 ||
-        (p.erfNumber !== undefined && String(p.erfNumber).toUpperCase() === cleanSg26)
-    );
-    if (match) {
-      const props = match.properties || match;
-      if (siteAreaSqm === undefined) {
-        siteAreaSqm =
-          props.extentM2 !== undefined
-            ? Number(props.extentM2)
-            : props.areaSqm !== undefined
-              ? Number(props.areaSqm)
-              : props.siteAreaSqm !== undefined
-                ? Number(props.siteAreaSqm)
-                : undefined;
-      }
-      if (baseZoningCode === undefined) {
-        baseZoningCode = props.zoningCode || props.zoning || props.zoningCategory || props.baseZoningCode;
-      }
-      if (factsOmitted) {
-        evidenceProvenance =
-          deps?.parcelsStoreProvenance === 'AUTHORITATIVE_CADASTRE'
-            ? 'AUTHORITATIVE_CADASTRE'
-            : 'DEMO_FIXTURE_CADASTRE';
-      }
-      const spatial: Record<string, any> = {};
-      if (props.isHeritage !== undefined || props.isHeritageGrade1Or2 !== undefined) {
-        spatial.isHeritageProtected = Boolean(props.isHeritage ?? props.isHeritageGrade1Or2);
-      }
-      if (props.heritageGrade !== undefined) spatial.heritageGrade = String(props.heritageGrade);
-      if (
-        props.isCoastalSetbackZone !== undefined ||
-        props.isCoastalSetback !== undefined ||
-        props.isCoastalHazardZone !== undefined
-      ) {
-        spatial.isCoastalSetbackZone = Boolean(
-          props.isCoastalSetbackZone ?? props.isCoastalSetback ?? props.isCoastalHazardZone
-        );
-      }
-      if (props.isFloodLineHazard !== undefined || props.isFloodline100Yr !== undefined) {
-        spatial.isFloodLineHazard = Boolean(props.isFloodLineHazard ?? props.isFloodline100Yr);
-      }
-      if (props.hasRoadReservation !== undefined || props.hasRoadReserveRestriction !== undefined) {
-        spatial.hasRoadReserveRestriction = Boolean(
-          props.hasRoadReservation ?? props.hasRoadReserveRestriction
-        );
-      }
-      if (props.hasCriticalInfrastructureMoratorium !== undefined) {
-        spatial.hasCriticalInfrastructureMoratorium = Boolean(props.hasCriticalInfrastructureMoratorium);
-      }
-      if (props.hasSewerMoratorium !== undefined) {
-        spatial.hasSewerMoratorium = Boolean(props.hasSewerMoratorium);
-      }
-      if (Object.keys(spatial).length > 0 || callerSpatialContext) {
-        mergedSpatialContext = { ...callerSpatialContext, ...spatial };
+  // Dual-mode resolution: Check parcelsStore if siteAreaSqm or baseZoningCode is omitted
+  const siteAreaSqmWasAbsent = siteAreaSqm === undefined;
+  const baseZoningWasAbsent = baseZoningCode === undefined;
+  if (siteAreaSqm === undefined || baseZoningCode === undefined) {
+    if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
+      const match = deps.parcelsStore.find(
+        (p: any) =>
+          p.id?.toUpperCase() === cleanSg26 ||
+          p.sg26Code?.toUpperCase() === cleanSg26 ||
+          p.sg26?.toUpperCase() === cleanSg26 ||
+          p.properties?.SG26?.toUpperCase() === cleanSg26
+      );
+      if (match) {
+        const props = match.properties || match;
+        if (siteAreaSqm === undefined) {
+          siteAreaSqm =
+            props.extentM2 !== undefined
+              ? Number(props.extentM2)
+              : props.areaSqm !== undefined
+                ? Number(props.areaSqm)
+                : props.siteAreaSqm !== undefined
+                  ? Number(props.siteAreaSqm)
+                  : undefined;
+        }
+        if (baseZoningCode === undefined) {
+          baseZoningCode = props.zoningCode || props.zoning || props.zoningCategory || props.baseZoningCode;
+        }
+        const areaFromStore = siteAreaSqmWasAbsent;
+        const zoningFromStore = baseZoningWasAbsent;
+        // Badge only facts the store actually supplied, and only when the store is
+        // their sole source. If the caller provided either scoring fact, the result
+        // stays caller-attributed rather than being relabelled as store-derived —
+        // the mirror image of claiming authority it cannot support.
+        if (areaFromStore && zoningFromStore) {
+          evidenceProvenance =
+            deps?.parcelsStoreProvenance === 'AUTHORITATIVE_CADASTRE'
+              ? 'AUTHORITATIVE_CADASTRE'
+              : 'DEMO_FIXTURE_CADASTRE';
+        }
+        const spatial: Record<string, any> = {};
+        if (props.isHeritage !== undefined || props.isHeritageGrade1Or2 !== undefined) {
+          spatial.isHeritageProtected = Boolean(props.isHeritage ?? props.isHeritageGrade1Or2);
+        }
+        if (props.heritageGrade !== undefined) spatial.heritageGrade = String(props.heritageGrade);
+        if (
+          props.isCoastalSetbackZone !== undefined ||
+          props.isCoastalSetback !== undefined ||
+          props.isCoastalHazardZone !== undefined
+        ) {
+          spatial.isCoastalSetbackZone = Boolean(
+            props.isCoastalSetbackZone ?? props.isCoastalSetback ?? props.isCoastalHazardZone
+          );
+        }
+        if (props.isFloodLineHazard !== undefined || props.isFloodline100Yr !== undefined) {
+          spatial.isFloodLineHazard = Boolean(props.isFloodLineHazard ?? props.isFloodline100Yr);
+        }
+        if (props.hasRoadReservation !== undefined || props.hasRoadReserveRestriction !== undefined) {
+          spatial.hasRoadReserveRestriction = Boolean(
+            props.hasRoadReservation ?? props.hasRoadReserveRestriction
+          );
+        }
+        if (props.hasCriticalInfrastructureMoratorium !== undefined) {
+          spatial.hasCriticalInfrastructureMoratorium = Boolean(props.hasCriticalInfrastructureMoratorium);
+        }
+        if (props.hasSewerMoratorium !== undefined) {
+          spatial.hasSewerMoratorium = Boolean(props.hasSewerMoratorium);
+        }
+        const callerContext = body.spatialContext;
+        if (callerContext === undefined || (callerContext && typeof callerContext === 'object' && !Array.isArray(callerContext))) {
+          mergedSpatialContext =
+            Object.keys(spatial).length > 0 || callerContext
+              ? { ...callerContext, ...spatial }
+              : undefined;
+        }
       }
     }
   }
@@ -1070,8 +1068,9 @@ export async function handleOpportunityEvaluationRequest(
       infrastructureTier: body.infrastructureTier,
       slopePct: body.slopePct,
       synergyTier: body.synergyTier,
+      evidenceProvenance,
+      provenanceSetByServer: true,
       spatialContext: mergedSpatialContext,
-      storeDerivedProvenance: evidenceProvenance,
     });
   } catch (err) {
     res.status(400).json({

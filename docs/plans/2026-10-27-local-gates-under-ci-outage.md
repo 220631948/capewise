@@ -1,9 +1,5 @@
 <!--
 FILE: docs/plans/2026-10-27-local-gates-under-ci-outage.md
-PURPOSE: Define what actually executes as a quality gate while GitHub Actions has no runner, record the orphaned-suite inventory by assertion strength, and log the phantom-gate corrections.
-LAST-VERIFIED: 2026-10-27 (every lane in this document was run locally; counts are measured, not inferred)
-AUTHORITY: Execution record. Changes no gate definition in docs/planning/12-QUALITY-GATES.md and adds no GATE-16.
-CHANGE NOTES:
   - 2026-10-27: created. Adds test:authz / test:domain / test:unit / test:all / gates and corrects four phantom gate claims.
 -->
 
@@ -21,15 +17,6 @@ CHANGE NOTES:
 ## 1. The premise that makes this document necessary
 
 `.github/workflows/ci.yml` *defines* a `validate` job (ESLint, `tsc --noEmit`, build,
-`test:quality`, doc links, governance scan, security gate). It does not execute. No runner has
-been allocated to this repository since 2026-10-07 (owner-verified: 500 sampled runs, zero
-non-Dependabot successes, `runner_id: 0`), so the ruleset-required "CI & Security Checks"
-context can never report and merges proceed with `--admin`. `docs/planning/15-NEXT-WORK-QUEUE.md`
-now carries an operational row for restoring runner capacity.
-
-The owner deliberately leaves the scheduled workflows failing as the outage signal. **Nothing in
-this pass "fixes CI"** — no threshold lowered, no failing automation silenced. It makes the
-*local* gate honest instead.
 
 Consequences: `npm run gates` is the only executing gate set, and no git hook runs any test
 (`.githooks/pre-push` runs gitleaks + eslint + tsc; `pre-commit` runs the denylist, staged

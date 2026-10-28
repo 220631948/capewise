@@ -21,13 +21,15 @@
  *   matches the repo. Run locally before push; wire into CI optionally.
  *
  * KEY ELEMENTS:
- *   - DOC_SURFACES: tracked governance/adapter markdown that may name scripts
+ *   - DOC_SURFACES: discovered from `git ls-files` — every tracked instruction
+ *     surface (root handbook, adapters, `.claude/rules`, `.github/instructions`,
+ *     nested `AGENTS.md`) minus vendored skill files
  *   - PHANTOM_IGNORE: opt-out list, each entry requiring a written reason
  *   - exit code 0 = every documented script exists
  *
  * DEPENDENCIES:
- *   - node:fs, node:path (no dependencies, no network)
- *   - package.json (authoritative source of real script names)
+ *   - node:fs, node:path, node:child_process (no third-party deps, no network)
+ *   - git binary (surface discovery) + package.json (authoritative script names)
  *
  * DATA FLOW:
  *   Input:  package.json + tracked markdown doc surfaces
@@ -48,24 +50,34 @@
  *   - `npm run` without a name (bare invocation) is not a claim and is skipped
  *   - PHANTOM_IGNORE exists so a future intentional rename can be recorded
  *     with its reason instead of silently re-introducing a phantom
+ *   - 2026-10-28: surfaces are discovered instead of listed. The static list had
+ *     drifted to 6 of 28 surfaces, so `.github/copilot-instructions.md`, most
+ *     `.claude/rules`, and all nested `AGENTS.md` were unscanned. When a doc must
+ *     *deny* that a script exists, name the script without the `npm run` prefix —
+ *     the scanner is literal and matching text is a claim.
  *
  * AI AGENT NOTES:
  *   - A hit here means the DOC is wrong, not that the script must be created;
  *     decide deliberately which side is authoritative before editing
- *   - Keep DOC_SURFACES in sync with the instruction-precedence order in
- *     AGENTS.md §2 — upstream first, adapters only compress it
+ *   - New adapters and nested files are picked up automatically; do not add a
+ *     static list back. Exclude a path only with a written reason.
  *   - Never widen PHANTOM_IGNORE to make this check green
  * ============================================================
  */
 
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /**
- * Tracked governance surfaces that may legitimately name npm scripts.
+ * Tracked instruction surfaces that may legitimately name npm scripts.
+ * Discovered from git rather than hardcoded: the previous static list named 6
+ * surfaces while 28 existed, so adapters and nested AGENTS.md could name a
+ * phantom script and the gate would still pass. Vendored third-party skill
+ * files (`.agents/skills/**`) are not repo governance and are excluded.
  * Ordered by AGENTS.md §2 precedence: canonical before adapters.
  *
  * 2026-10-27: widened beyond the six root/adapter files. The guard previously passed
@@ -74,7 +86,26 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
  * because those files were never scanned. Adding a surface here is the only way a new
  * instruction file gets covered; forgetting to is how the class returns.
  */
-const DOC_SURFACES = [
+function discoverSurfaces() {
+  const listed = execFileSync('git', ['ls-files', '-z'], { cwd: REPO_ROOT, encoding: 'utf8' });
+  return listed
+    .split('\0')
+    .filter(Boolean)
+    .filter(
+      (p) =>
+        p === 'AGENTS.md' ||
+        p === 'CLAUDE.md' ||
+        p === 'GEMINI.md' ||
+        p === '.github/copilot-instructions.md' ||
+        (p.startsWith('.github/instructions/') && p.endsWith('.md')) ||
+        (p.startsWith('.claude/rules/') && p.endsWith('.md')) ||
+        (p.endsWith('/AGENTS.md') && !p.startsWith('.agents/skills/')),
+    )
+    .sort();
+}
+
+const DOC_SURFACES = new Set([
+  ...discoverSurfaces(),
   'AGENTS.md',
   'CLAUDE.md',
   'GEMINI.md',
@@ -99,7 +130,7 @@ const DOC_SURFACES = [
   'docs/engineering/dom/testing.md',
   'docs/planning/12-QUALITY-GATES.md',
   'docs/planning/AGENT_TASK_PROTOCOL.md',
-];
+]);
 
 /**
  * Paths whose `npm run` claims are historical evidence rather than live instruction.

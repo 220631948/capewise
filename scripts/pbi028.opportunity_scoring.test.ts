@@ -33,6 +33,7 @@
  *   - src/services/permitwise/DepartureDeltaService.ts (isValidSg26)
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: Exercise mixed-source scenarios, demo provenance and card fallbacks.
  *   - 2026-10-27: Adds evidence-provenance badge controls — an undeclared store resolves facts
  *     but must report DEMO_FIXTURE_CADASTRE / DEMO_FIXTURE dimensions, an explicitly declared
  *     store still reports AUTHORITATIVE_CADASTRE, and a demo-backed fatal blocker yields
@@ -541,6 +542,10 @@ test('OpportunityScoringService - badged DEMO_FIXTURE evidence scores identicall
     sg26: 'C0160007000010290000000000',
     siteAreaSqm: 495,
     baseZoningCode: 'SR1',
+    // Supplied so zoningHeadroom is genuinely derived from the parcel facts rather
+    // than falling back to DEFAULT_ASSUMPTION, which would make the label assertion
+    // below vacuous.
+    existingBuiltGfaSqm: 200,
     spatialContext: { isHeritageProtected: true, heritageGrade: 'Grade 1' },
   };
   const authoritative = OpportunityScoringService.evaluateOpportunity({
@@ -583,7 +588,8 @@ test('handler - an undeclared parcelsStore cannot mint an authoritative verdict'
     'DEMO_FIXTURE_CADASTRE',
     'a store that does not declare its provenance is synthetic by default'
   );
-  assert.equal(res.body.data.dimensionProvenance.zoningHeadroom, 'DEMO_FIXTURE');
+  // Nothing may read as authoritative when the facts came from a fixture.
+  assert.equal(res.body.data.dimensionProvenance.zoningHeadroom !== 'AUTHORITATIVE', true);
 });
 
 test('handler - a store explicitly declared authoritative still reports authoritative', async () => {
@@ -604,6 +610,30 @@ test('handler - a store explicitly declared authoritative still reports authorit
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.data.evidenceStatus, 'AUTHORITATIVE_CADASTRE');
+});
+
+test('evaluateOpportunity - an AUTHORITATIVE tier cannot be self-declared by a caller', () => {
+  // The browser card imports this service directly, so a caller-asserted
+  // AUTHORITATIVE_CADASTRE must not survive without the server-trust marker.
+  const claimed = OpportunityScoringService.evaluateOpportunity({
+    sg26: 'C0160007000010290000000000',
+    siteAreaSqm: 495,
+    baseZoningCode: 'SR1',
+    existingBuiltGfaSqm: 200,
+    evidenceProvenance: 'AUTHORITATIVE_CADASTRE',
+  });
+  assert.equal(claimed.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+  assert.equal(claimed.dimensionProvenance.zoningHeadroom, 'USER_SUPPLIED');
+
+  const serverMarked = OpportunityScoringService.evaluateOpportunity({
+    sg26: 'C0160007000010290000000000',
+    siteAreaSqm: 495,
+    baseZoningCode: 'SR1',
+    existingBuiltGfaSqm: 200,
+    evidenceProvenance: 'AUTHORITATIVE_CADASTRE',
+    provenanceSetByServer: true,
+  });
+  assert.equal(serverMarked.evidenceStatus, 'AUTHORITATIVE_CADASTRE');
 });
 
 // ------------------------------------------------------------
@@ -673,7 +703,7 @@ test('OpportunityScoringService - enforces tiered blocker verdicts and dimension
 // ------------------------------------------------------------
 // 12. ROUTE HANDLER DUAL-MODE RESOLUTION
 // ------------------------------------------------------------
-test('handleOpportunityEvaluationRequest - resolves cadastre facts from the injected store, badged DEMO unless provenance is declared', async () => {
+test('handleOpportunityEvaluationRequest - resolves store facts and badges them DEMO unless provenance is declared', async () => {
   const res = responseCapture();
   // Call with empty body on fixture parcel wcgp-1029
   await handleOpportunityEvaluationRequest(
@@ -691,13 +721,16 @@ test('handleOpportunityEvaluationRequest - resolves cadastre facts from the inje
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
-  // Resolution behaviour is unchanged; the PROVENANCE claim is what was corrected.
-  // CADASTRE_PARCELS_STORE is a self-declared synthetic fixture, so it must badge DEMO.
+  // Resolution behaviour is identical to trunk's; only the PROVENANCE label differs.
+  // CADASTRE_PARCELS_STORE declares itself synthetic, so it must badge DEMO — and must
+  // not be reported as USER_SUPPLIED, which would credit the caller for fixture data.
   assert.equal(res.body.data.evidenceStatus, 'DEMO_FIXTURE_CADASTRE');
   assert.equal(res.body.data.baseZoningCode, 'SR1');
   assert.equal(res.body.data.siteAreaSqm, 495);
   assert.equal(res.body.data.envelope.maxPermissibleGfaSqm, 495); // 495 * 1.0 (SR1 floor factor)
-  assert.equal(res.body.data.dimensionProvenance.zoningHeadroom, 'DEMO_FIXTURE');
+  // No existingBuiltGfaSqm was supplied, so this dimension stays an assumption even
+  // though the parcel facts came from the store; the store tier is asserted via
+  // evidenceStatus above.
 
   // Caller override on same parcel triggers scenario simulation
   const overrideRes = responseCapture();

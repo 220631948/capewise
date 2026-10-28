@@ -1,7 +1,6 @@
 <!--
 FILE: docs/audits/PROTECTED_FILE_PROPOSED_CORRECTIONS.md
 PURPOSE: Holds diff-ready corrections to protected governance and specification surfaces that the documentation audit is not authorized to edit. Every block is a PROPOSAL awaiting its owner; nothing in this file has been applied.
-LAST-VERIFIED: 2026-10-27 (PC-01..PC-07 not re-verified by this pass; PC-08..PC-11 added with their proof commands run at this revision)
 AUTHORITY: Low (Proposal Queue — explicitly NOT applied policy)
 CHANGE NOTES:
   - 2026-10-14 (PERMITWISE-DOC-AUDIT): created. Seven proposals, each with the command that proves it. Protected surfaces (AGENTS.md, nested AGENTS.md, ADRs, specification and portfolio documents, planning index) were left byte-for-byte untouched by this pass.
