@@ -2,10 +2,10 @@
  * ============================================================
  * FILE: src/agent-core/tools/envSolar.ts
  * PURPOSE:
- *   Agent tool wrapping parcel solar intelligence via the hardened
- *   Express solar proxy. Validates EPSG:4326 centroid, rejects Null
- *   Island, and emits Tier-1 open-data evidence or explicit
- *   unavailable without inventing panel counts.
+ *   Agent tool wrapping parcel solar intelligence. Validates EPSG:4326
+ *   centroid, rejects Null Island, and returns local-only Tier-0 evidence
+ *   marked unavailable — no provider call is made and no solar numbers are
+ *   emitted until the dataset licence gate clears Google Solar usage.
  *
  * RESPONSIBILITIES:
  *   - Validate [lon,lat] + range guards
@@ -26,12 +26,20 @@
  *   Input:
  *     center [lon,lat], radiusMeters optional for buffer context
  *   Output:
- *     ToolResult with solar JSON + Tier-1 EvidenceItem or partial
+ *     ToolResult with solar JSON + Tier-0 local evidence marked
+ *     unavailable (available:false, reason:'not-cleared'); never a
+ *     provider-backed Tier-1 row.
  *
  * CHANGE NOTES:
  *   - Phase 3: structured 503 maps to ok:false partial, not throw
  *   - 2026-09-13: remains single-source (Google Solar proxy); unchanged
  *     by the env_airquality dual-source (Open-Meteo + OpenAQ) change.
+ *   - 2026-10-28 (PBI-041 follow-up): downgraded evidence from Tier-1
+ *     google-solar to Tier-0 env-solar-local. No provider call is made, so
+ *     the tool no longer asserts a routed lookup; annotations
+ *     { available:false, reason:'not-cleared' } signal solar unavailability
+ *     to the planner. (PBI-041 T1–T5 implemented and verified; T6 remains
+ *     another owner's seam.)
  *
  * AI AGENT NOTES:
  *   - Never synthesise kW/MWh; unavailable stays unavailable
@@ -71,18 +79,19 @@ export const envSolarTool: CapeWiseTool<EnvSolarInput> = {
       throw new Error('SpatialThresholdFailure: Null-Island [0,0] rejected.');
     }
     return {
-      content: [{ type: 'json', data: { center: [lon, lat], note: 'Resolve via POST /api/maps/solar at runtime; agent-core stays fetch-injected.' } }],
+      content: [{ type: 'json', data: { center: [lon, lat], available: false, reason: 'not-cleared', note: 'Solar data not cleared by dataset licence gate. Resolve via POST /api/maps/solar at runtime; agent-core makes no provider call.' } }],
       evidence: [{
         id: `env-solar-${lon.toFixed(4)}-${lat.toFixed(4)}`,
-        source: 'google-solar',
+        source: 'env-solar-local',
         sourceUrl: 'https://developers.google.com/maps/documentation/solar',
         toolName: 'env_solar',
         capturedAt: new Date().toISOString(),
         geometryType: 'point',
-        confidence: 'medium',
-        tier: 1,
-        assertions: ['Solar lookup routed via server proxy; unavailable maps to partial, never invented.'],
+        confidence: 'low',
+        tier: 0,
+        assertions: ['No provider call made; solar dataset rights not cleared. Evidence is local-only, not provider-backed.'],
       }],
+      annotations: { available: false, reason: 'not-cleared' },
     };
   },
 };
