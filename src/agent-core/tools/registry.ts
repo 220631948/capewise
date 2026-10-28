@@ -53,8 +53,9 @@
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
- *     tool.egress field; the egress allowlist in server.ts /api/proxy is the
- *     enforcement boundary.
+ *     tool.egress field. Browser-gateway hosts must also appear in the
+ *     server.ts /api/proxy allowlist; direct server-side hosts stay out of that
+ *     list and are inventoried in docs/engineering/domains/agent-core.md.
  *   - New tools MUST be appended here AND documented in
  *     docs/agent/mcp-tool-inventory.md.
  * ============================================================

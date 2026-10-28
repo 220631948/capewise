@@ -29,13 +29,17 @@ These instructions apply when reading or modifying any file under `src/agent-cor
   **fails fast**, never fabricates input.
 - Tool count: derive from `registry.ts` at runtime via `widen(...)`; do not hardcode a count.
 
-## Egress allowlist (dual-write rule)
+## Egress declarations
 
-Every new external host MUST be added to **both**:
-1. `tool.egress` in the relevant tool file under `src/agent-core/tools/`
-2. `allowedDomains` in `server.ts` at the `/api/proxy` route (~line 610)
+Two boundaries, not one:
 
-One contract, two locations — missing either breaks production outbound calls.
+1. **Browser gateway (`/api/proxy`).** A host the browser reaches through the proxy must appear
+   in both `tool.egress` (when an agent tool represents it) and `allowedDomains` in `server.ts`.
+   Missing either breaks the call.
+2. **Direct server-side egress.** Hosts fetched by dedicated `/api/*` routes are declared in
+   `tool.egress` but deliberately absent from `allowedDomains`; adding them would widen the
+   browser-reachable proxy surface. Record each one in the inventory in
+   `docs/engineering/domains/agent-core.md` § Egress enforcement.
 
 ## Evidence tiers
 
