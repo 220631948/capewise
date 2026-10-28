@@ -240,6 +240,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               <div className="bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 p-4 rounded-xl relative">
                 <button 
                   onClick={() => setUploadFile(null)}
+                  aria-label="Remove selected file"
                   className="absolute top-2 right-2 p-1 bg-surface-50 dark:bg-surface-700 rounded-full text-surface-400 hover:text-rose-500 shadow-sm border border-surface-100 dark:border-surface-600"
                 >
                   <X className="w-3 h-3" />

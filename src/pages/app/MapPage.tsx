@@ -3692,7 +3692,7 @@ export const MapPage = () => {
   }
 
   return (
-    <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="flex flex-col h-full w-full bg-surface-50 overflow-hidden">
+    <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
@@ -4176,6 +4176,7 @@ export const MapPage = () => {
                               </span>
                               <button 
                                 onClick={() => setLiveMeasurement(null)}
+                                aria-label="Clear live measurement"
                                 className="text-surface-400 hover:text-white transition-colors"
                               >
                                 <X className="h-3.5 w-3.5" />
@@ -6620,7 +6621,7 @@ export const MapPage = () => {
 
             {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
                <div 
-                 className="pointer-events-none absolute z-[60] bg-surface-900/90 backdrop-blur-md text-white text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none animate-in fade-in duration-200 uppercase"
+                 className="pointer-events-none absolute z-[var(--z-drawer,50)] bg-surface-900/90 backdrop-blur-md text-white text-[10px] font-medium tracking-wider px-3 py-1.5 rounded-md shadow-xl shadow-surface-900/20 select-none animate-in fade-in duration-200 uppercase"
                  style={{ 
                    left: mousePos.x + 15,
                    top: mousePos.y + 15,
@@ -6644,7 +6645,7 @@ export const MapPage = () => {
             )}
 
              {mapsAuthError && (
-               <div className="absolute bottom-6 left-6 z-[60] max-w-sm w-full bg-red-50/95 dark:bg-red-950/95 border border-red-200 dark:border-red-900 rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
+               <div className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full bg-red-50/95 dark:bg-red-950/95 border border-red-200 dark:border-red-900 rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
                  <div className="flex gap-3">
                    <AlertTriangle className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                    <div className="flex-1">
@@ -7060,7 +7061,7 @@ export const MapPage = () => {
         <div
           role="status"
           aria-live="polite"
-          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[60] bg-neutral-900/95 border border-amber-500/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-100 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
+          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-neutral-900/95 border border-amber-500/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-100 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
         >
           <div className="p-1 rounded-lg bg-amber-500/20 text-amber-400 shrink-0">
             <AlertTriangle className="w-4 h-4" />

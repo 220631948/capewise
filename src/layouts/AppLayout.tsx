@@ -266,7 +266,7 @@ export const AppLayout = () => {
             </button>
 
             {/* Unified Omni-Search & Command Palette Bar */}
-            <div className="relative flex-1 min-w-0 max-w-[200px] xs:max-w-xs sm:max-w-md z-50">
+            <div className="relative flex-1 min-w-0 max-w-[200px] sm:max-w-md z-50">
                <OmniSearchPalette
                   onSelectResult={(hit) => {
                     const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
@@ -278,9 +278,6 @@ export const AppLayout = () => {
                 />
             </div>
             
-            <span className="hidden sm:hidden font-display tracking-widest text-emerald-400 text-xs font-black uppercase shrink-0">
-              CAPEWISE GIS
-            </span>
           </div>
 
           {/* Top-Right action items list */}

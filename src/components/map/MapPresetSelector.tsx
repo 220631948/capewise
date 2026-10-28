@@ -284,7 +284,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
 
             {/* Custom User Presets */}
             <div className="flex flex-col gap-1 border-t border-surface-900 pt-2 max-h-40 overflow-y-auto">
-              <span className="text-[9px] uppercase font-bold tracking-widest text-[#ca8a04] font-mono mb-1">My Saved Layouts</span>
+              <span className="text-[9px] uppercase font-bold tracking-widest text-fynbos-gold font-mono mb-1">My Saved Layouts</span>
               {loading ? (
                 <div className="flex items-center justify-center p-3">
                   <Loader2 className="w-4 h-4 animate-spin text-teal-500" />
