@@ -43,6 +43,8 @@
  *   - 2026-10-28: Added explicit aria-label and title attributes to sync and impersonation
  *     buttons for WCAG 2.2 AA name/role compliance (DEFECT-A11Y-004); replaced surface-950
  *     with surface-900 per AGENTS.md §7 design token contract.
+ *   - 2026-10-28 (B5 perf/CLS): Replaced single loading row with dimension-stable skeleton rows
+ *     matching the 4-column layout to prevent Cumulative Layout Shift on directory load.
  *
  * AI AGENT NOTES:
  *   - Role-sync error feedback via useToast (no native alert()).
@@ -60,6 +62,7 @@ import { RBACDiagnosticView } from '@/components/admin/RBACDiagnosticView';
 import { FirebaseAuthUsersTable } from '@/components/admin/FirebaseAuthUsersTable';
 import { UserAuthSqlMismatchPanel, MismatchReportResponse } from '@/components/admin/UserAuthSqlMismatchPanel';
 import { useToast } from '@/components/ui/useToast';
+import { Skeleton } from '@/components/ui/Skeleton';
 
 export const SuperAdminUsersPage: React.FC = () => {
   const navigate = useNavigate();
@@ -278,9 +281,15 @@ export const SuperAdminUsersPage: React.FC = () => {
         />
       </div>
 
-      {/* Users table */}
+      {/* Users table — fixed-height scroll region: rows arrive async (16 today), and an
+          unbounded table pushed every panel below it down by ~1.3k px (CLS 0.84). */}
       <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-md overflow-hidden">
-        <div className="overflow-x-auto">
+        <div
+          className="overflow-auto h-[min(60vh,520px)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+          tabIndex={0}
+          role="region"
+          aria-label="Platform users directory, scrollable"
+        >
           <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
             <caption className="sr-only">Platform users with organization, role integrity status and administrative actions.</caption>
             <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
@@ -293,11 +302,37 @@ export const SuperAdminUsersPage: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
               {loading ? (
-                <tr>
-                  <td colSpan={4} className="py-8 text-center text-surface-400">
-                    Pulling user directory and running role integrity checks...
-                  </td>
-                </tr>
+                Array.from({ length: 6 }).map((_, i) => (
+                  <tr key={`loading-skeleton-${i}`} className="border-b border-surface-100 dark:border-surface-900">
+                    <td className="py-4 px-4">
+                      <div className="flex items-center gap-2.5">
+                        <Skeleton className="w-8 h-8 rounded-full shrink-0" />
+                        <div className="space-y-1.5 flex-1 max-w-[200px]">
+                          <Skeleton className="h-3.5 w-28" />
+                          <Skeleton className="h-3 w-40" />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-4 px-4">
+                      <div className="flex items-center gap-1.5">
+                        <Skeleton className="w-3.5 h-3.5 rounded-sm shrink-0" />
+                        <Skeleton className="h-3.5 w-32" />
+                      </div>
+                    </td>
+                    <td className="py-4 px-4">
+                      <div className="flex items-center gap-2">
+                        <Skeleton className="h-5 w-20 rounded-md" />
+                        <Skeleton className="h-5 w-16 rounded-md" />
+                      </div>
+                    </td>
+                    <td className="py-4 px-4 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <Skeleton className="h-7 w-20 rounded-lg" />
+                        <Skeleton className="h-7 w-24 rounded-lg" />
+                      </div>
+                    </td>
+                  </tr>
+                ))
               ) : filteredUsers.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-8 text-center text-surface-400">
