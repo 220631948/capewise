@@ -154,14 +154,14 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
       )}
     >
-      <div {...attributes} {...listeners} aria-label={`Drag to reorder ${name}`} className="cursor-grab hover:bg-surface-200 rounded min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
+      <div {...attributes} {...listeners} aria-label={`Drag to reorder ${name}`} className="cursor-grab hover:bg-surface-200 rounded min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
         <GripVertical className="h-3.5 w-3.5 text-surface-400" />
       </div>
       <button
         onClick={(e) => { e.stopPropagation(); onToggle(id); }}
         aria-label={`Toggle visibility for ${name}`}
         title="Hide layer"
-        className={cn("shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500", layerInfo?.color || "text-surface-700")}
+        className={cn("shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring", layerInfo?.color || "text-surface-700")}
       >
         <Eye className="h-4 w-4" />
       </button>
@@ -175,7 +175,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
             onSelect(id);
           }
         }}
-        className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500" 
+        className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring" 
         title={name}
       >
         <div className="flex items-center gap-1.5 w-full min-w-0">
@@ -218,7 +218,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
           }}
           title="Export layer as GeoJSON"
           aria-label={`Export ${name} layer as GeoJSON`}
-          className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded hover:bg-surface-200 text-surface-500 hover:text-surface-700 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+          className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded hover:bg-surface-200 text-surface-500 hover:text-surface-700 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <Download className="h-3.5 w-3.5" />
         </button>
@@ -663,7 +663,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                   title={isActive ? "Hide layer" : "Show layer"}
                   aria-label={isActive ? "Hide layer" : "Show layer"}
                   className={cn(
-                    "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-all duration-300 ease-in-out transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
+                    "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-all duration-300 ease-in-out transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isActive
                       ? layer.color
                       : "text-surface-300 hover:text-surface-500",
@@ -849,7 +849,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             <button 
               onClick={() => setSearchTerm("")}
               aria-label="Clear search query"
-              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-surface-100 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-surface-100 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <X className="h-3 w-3 text-surface-400 hover:text-surface-600" />
             </button>

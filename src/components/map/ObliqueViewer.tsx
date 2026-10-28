@@ -170,7 +170,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
               onClick={() => handleAngleChange(dir)}
               aria-label={`View from ${dir}`}
               className={cn(
-                'w-8 h-8 flex items-center justify-center rounded font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+                'w-8 h-8 flex items-center justify-center rounded font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 direction === dir ? 'bg-primary-600 text-white' : 'hover:bg-surface-800 text-surface-300'
               )}
             >

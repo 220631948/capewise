@@ -181,7 +181,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
                 selectedCenter
                   ? 'border-primary-500/30 bg-primary-500/10 text-primary-700 hover:bg-primary-500/15 dark:text-primary-300'
                   : 'border-surface-200 bg-surface-100 text-surface-400 dark:border-surface-700 dark:bg-surface-800',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500'
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
               )}
             >
               <span className="inline-flex items-center gap-1.5">
@@ -198,7 +198,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
                 isPicking
                   ? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300'
                   : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500'
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
               )}
             >
               {isPicking ? 'Click map…' : 'Pick on map'}
@@ -296,7 +296,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
             className={cn(
               'inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-colors',
               canGenerate
-                ? 'bg-primary-600 text-white hover:bg-primary-500 shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1'
+                ? 'bg-primary-600 text-white hover:bg-primary-500 shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1'
                 : 'bg-surface-200 text-surface-400 dark:bg-surface-800 dark:text-surface-500',
               'min-h-[44px]'
             )}
@@ -313,7 +313,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
               canClear
                 ? 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200'
                 : 'border-transparent bg-surface-100 text-surface-400 dark:bg-surface-800',
-              'min-h-[44px] min-w-[88px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500'
+              'min-h-[44px] min-w-[88px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
             )}
           >
             Clear
