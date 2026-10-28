@@ -6,7 +6,7 @@
  *   between 2000-2026 to filter property transactions and historical
  *   urban-growth layers, with playback animation, CoCT epoch presets, a
  *   target-mode selector and a filter-strategy picker. Also surfaces a
- *   yearly CoCT benchmark (avg price, deed volume, GV tariff) footer.
+ *   yearly model benchmark (avg price, deed volume, GV tariff) footer.
  *
  * RESPONSIBILITIES:
  *   - Emit the selectedYear via onYearChange (null = full history)
@@ -15,8 +15,8 @@
  *   - Render epoch tick presets (2010/2015/2018/2022/2026) with tooltips
  *   - Toggle target mode (all | transactions | urban_layers) and filter
  *     strategy (exact | cumulative | range)
- *   - Show the nearest lower-year benchmark (avg ZAR, volume, GV tariff,
- *     insight note)
+ *   - Show the nearest lower-year benchmark (avg ZAR, volume, GV tariff
+ *     as a model benchmark, insight note)
  *
  * ARCHITECTURE ROLE:
  *   Overlay HUD mounted over the map (bottom center). The parent map owns
@@ -49,7 +49,9 @@
  *
  * AI AGENT NOTES:
  *   - null vs a year is meaningful (null = "show all history") - preserve it.
- *   - Keep benchmark numbers labeled as CoCT reference values.
+ *   - YEARLY_BENCHMARKS is a synthetic model series, not statutory data.
+ *     Keep the GV tariff labelled "model benchmark" and expressed as a
+ *     percentage (0.63%), never as the 0.0063 factor or a municipal rate.
  *   - Playback interval = 1200ms / playbackSpeed; stop timers on cleanup.
  * ============================================================
  */
@@ -94,19 +96,20 @@ const HISTORICAL_EPOCHS = [
   { year: 2026, label: '2026 Present Roll', description: 'Latest Deeds registry & valuation roll' }
 ];
 
-// Yearly Cape Town aggregated analytics benchmark mock/calculated data
+// Synthetic yearly Cape Town benchmark series (model values, not statutory data).
+// gvTariff is the rate as a percentage: 0.63% corresponds to a 0.0063 factor.
 const YEARLY_BENCHMARKS: Record<number, { avgPriceZar: number; volume: number; gvTariff: string; notes: string }> = {
-  2000: { avgPriceZar: 450000, volume: 180, gvTariff: '0.0035%', notes: 'Early Southern Suburbs development expansion' },
-  2005: { avgPriceZar: 1100000, volume: 340, gvTariff: '0.0042%', notes: 'Coastal property boom across Atlantic Seaboard' },
-  2010: { avgPriceZar: 2200000, volume: 510, gvTariff: '0.0051%', notes: 'FIFA 2010 Stadium & Green Point revitalization' },
-  2012: { avgPriceZar: 2600000, volume: 480, gvTariff: '0.0053%', notes: 'Commercial hub expansion in Century City' },
-  2015: { avgPriceZar: 3400000, volume: 620, gvTariff: '0.0058%', notes: 'Woodstock & Salt River urban regeneration' },
-  2018: { avgPriceZar: 4500000, volume: 590, gvTariff: '0.0062%', notes: 'CoCT statutory revaluation roll implementation' },
-  2020: { avgPriceZar: 4900000, volume: 410, gvTariff: '0.0063%', notes: 'COVID-19 market shift to suburban work-from-home' },
-  2022: { avgPriceZar: 5800000, volume: 730, gvTariff: '0.0063%', notes: 'Semigration wave driving Milnerton & Blouberg demand' },
-  2024: { avgPriceZar: 6400000, volume: 820, gvTariff: '0.0064%', notes: 'Mixed-use inclusionary housing developments' },
-  2025: { avgPriceZar: 6900000, volume: 890, gvTariff: '0.0065%', notes: 'CoCT general valuation roll update' },
-  2026: { avgPriceZar: 7350000, volume: 940, gvTariff: '0.0065%', notes: 'Current spatial intelligence valuation baseline' }
+  2000: { avgPriceZar: 450000, volume: 180, gvTariff: '0.35%', notes: 'Early Southern Suburbs development expansion' },
+  2005: { avgPriceZar: 1100000, volume: 340, gvTariff: '0.42%', notes: 'Coastal property boom across Atlantic Seaboard' },
+  2010: { avgPriceZar: 2200000, volume: 510, gvTariff: '0.51%', notes: 'FIFA 2010 Stadium & Green Point revitalization' },
+  2012: { avgPriceZar: 2600000, volume: 480, gvTariff: '0.53%', notes: 'Commercial hub expansion in Century City' },
+  2015: { avgPriceZar: 3400000, volume: 620, gvTariff: '0.58%', notes: 'Woodstock & Salt River urban regeneration' },
+  2018: { avgPriceZar: 4500000, volume: 590, gvTariff: '0.62%', notes: 'CoCT statutory revaluation roll implementation' },
+  2020: { avgPriceZar: 4900000, volume: 410, gvTariff: '0.63%', notes: 'COVID-19 market shift to suburban work-from-home' },
+  2022: { avgPriceZar: 5800000, volume: 730, gvTariff: '0.63%', notes: 'Semigration wave driving Milnerton & Blouberg demand' },
+  2024: { avgPriceZar: 6400000, volume: 820, gvTariff: '0.64%', notes: 'Mixed-use inclusionary housing developments' },
+  2025: { avgPriceZar: 6900000, volume: 890, gvTariff: '0.65%', notes: 'CoCT general valuation roll update' },
+  2026: { avgPriceZar: 7350000, volume: 940, gvTariff: '0.65%', notes: 'Current spatial intelligence valuation baseline' }
 };
 
 const MIN_YEAR = 2000;
@@ -526,6 +529,12 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
             {benchmark.notes && (
               <div className="flex items-center gap-2 text-[11px] text-surface-400 bg-surface-900/40 border border-surface-800 px-3 py-2 rounded-xl">
                 <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span
+                  className="shrink-0 font-mono text-[10px] text-surface-300 bg-surface-800/80 border border-surface-700/70 px-1.5 py-0.5 rounded"
+                  title="Model benchmark, not a statutory municipal tariff"
+                >
+                  GV tariff {benchmark.gvTariff} · model benchmark
+                </span>
                 <span className="truncate">
                   <strong className="text-surface-200">{activeYear} Urban Insight:</strong> {benchmark.notes}
                 </span>
