@@ -39,6 +39,7 @@
  *   - 2026-10-02 (Palette): Added click-to-copy button for map center coordinates with
  *     temporary visual feedback ("Copied!" with checkmark) and WCAG focus-ring styling.
  *   - 2026-10-03: WCAG 2.2 AA color contrast hardening: updated product label to text-surface-300.
+ *   - 2026-10-26: Normalized status bar to neutral-900 / border-neutral-800 to maintain dark technical styling across all themes without white inversion.
  *
  * AI AGENT NOTES:
  *   - Keep coordinate formatting consistent (fixed decimal places).
@@ -75,7 +76,7 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
   }, [lat, lng]);
 
   return (
-    <div className={cn("h-8 bg-surface-950 border-t border-surface-800 flex items-center px-4 justify-between text-[11px] font-medium text-surface-300 font-mono tracking-tight shrink-0 z-20", className)}>
+    <div className={cn("h-8 bg-neutral-900 border-t border-neutral-800 flex items-center px-4 justify-between text-[11px] font-medium text-neutral-300 font-mono tracking-tight shrink-0 z-20", className)}>
       <div className="flex items-center gap-3 sm:gap-4">
         <span className="flex items-center gap-1.5" title="Current Zoom Level">
           <Navigation className="h-3 w-3 text-surface-400 shrink-0" />

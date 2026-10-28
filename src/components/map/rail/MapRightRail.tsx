@@ -29,6 +29,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-21: Initial creation (Task 3).
+ *   - 2026-10-26: Dropped dark:bg-surface-950 override so panel flips cleanly with theme.
  *
  * AI AGENT NOTES:
  *   - Design tokens only (primary-*, surface-*).
@@ -99,7 +100,7 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
       className={cn(
         'absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-50',
         'w-full md:w-80 flex flex-col',
-        'bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800',
+        'bg-surface-50 border border-surface-200 dark:border-surface-800',
         'md:rounded-2xl shadow-2xl overflow-hidden pointer-events-auto'
       )}
     >
@@ -118,7 +119,7 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
         <div
           role="tablist"
           aria-label="Right panel tabs"
-          className="flex shrink-0 border-b border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950"
+          className="flex shrink-0 border-b border-surface-200 dark:border-surface-800 bg-surface-50"
         >
           <button
             role="tab"

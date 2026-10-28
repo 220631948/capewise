@@ -45,6 +45,8 @@
  *   - 2026-10-04 (app-map QA F5): search/projects panes render an honest
  *     empty state when no content is wired instead of the layer panel
  *     fallback (MapPage passes no searchContent/projectsContent).
+ *   - 2026-10-26: Normalized slim rail to neutral-900 and removed dark:bg-surface-950 inversions on expandable drawers to maintain dark theme contrast.
+ *   - 2026-10-27: Enhanced quick-jump Links with explicit aria-label attributes and verified /app/appeals route target (remediating DEFECT-M2-001).
  *
  * AI AGENT NOTES:
  *   - Strictly use surface-*, primary-*, state-* tokens
@@ -150,7 +152,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
       case 'search':
         return (
           searchContent || (
-            <div className="p-4 space-y-2 bg-surface-50 dark:bg-surface-950">
+            <div className="p-4 space-y-2 bg-surface-50">
               <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">
                 Universal search lives in the command palette.
               </p>
@@ -168,7 +170,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
       case 'projects':
         return (
           projectsContent || (
-            <div className="p-4 space-y-2 bg-surface-50 dark:bg-surface-950">
+            <div className="p-4 space-y-2 bg-surface-50">
               <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">
                 No project drawings yet.
               </p>
@@ -206,7 +208,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
   return (
     <div className={cn('flex h-full w-full overflow-hidden bg-surface-50 select-none', className)}>
       {/* 48px Ultra-Slim Discovery Rail */}
-      <div className="w-12 h-full flex flex-col items-center justify-between py-2.5 bg-surface-950 border-r border-surface-900 shrink-0 z-20">
+      <div className="w-12 h-full flex flex-col items-center justify-between py-2.5 bg-neutral-900 border-r border-neutral-800 shrink-0 z-20 text-white">
         {/* Top: Logo & Tool Switchers */}
         <div className="flex flex-col items-center gap-1 w-full">
           {/* Brand Logo Mark */}
@@ -305,6 +307,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
           <Link
             to="/app/dashboard"
             title="Command Center Dashboard"
+            aria-label="Command Center Dashboard"
             className={cn(
               'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
@@ -319,6 +322,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
           <Link
             to="/app/planning"
             title="Urban Planning & Zoning Studio"
+            aria-label="Urban Planning & Zoning Studio"
             className={cn(
               'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
@@ -333,6 +337,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
           <Link
             to="/app/appeals"
             title="MPRA Section 49 Valuation Appeals"
+            aria-label="MPRA Section 49 Valuation Appeals"
             className={cn(
               'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
@@ -347,6 +352,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
           <Link
             to="/app/library"
             title="Workspace Library"
+            aria-label="Workspace Library"
             className={cn(
               'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
@@ -381,9 +387,9 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
 
       {/* Expandable Tool Content Drawer */}
       {isExpanded && (
-        <div className="flex-1 h-full flex flex-col min-w-0 bg-surface-50 dark:bg-surface-950 border-r border-surface-200 dark:border-surface-800 overflow-hidden">
+        <div className="flex-1 h-full flex flex-col min-w-0 bg-surface-50 border-r border-surface-200 dark:border-surface-800 overflow-hidden">
           {/* Header */}
-          <div className="px-3.5 py-2 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between bg-surface-50 dark:bg-surface-950 shrink-0 h-13">
+          <div className="px-3.5 py-2 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between bg-surface-50 shrink-0 h-13">
             <h2 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wide font-display truncate">
               {getToolTitle()}
             </h2>
