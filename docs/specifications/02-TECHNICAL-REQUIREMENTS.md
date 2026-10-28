@@ -29,6 +29,7 @@ CHANGE NOTES:
     1,020 L, 10 workflows, `verification.spec.ts` 1,244 L, `verifyIdToken` 13, `server.ts` 8,060 L,
     the `SQL_*` contract and `POSTGRES_URL` non-existence, and every `authGuard.ts` line pointer.
   - First version. Owns TRD-* identifiers. Endpoint inventory computed from server.ts, not copied from prose.
+  - 2026-10-28: Fixed mermaid sequenceDiagram parse error in §13 auth-flow block — semicolon in Note message text broke the parser; replaced with comma.
 -->
 
 # Capewise Technical Requirements Document
@@ -599,11 +600,11 @@ sequenceDiagram
   FA-->>B: ID token (claims: role, tenantId)
   B->>FS: onSnapshot users/{uid} (owner read allowed)
   FS-->>B: profile (role, tenantId, browseMode)
-  Note over B: claims trusted; profile reconciles display + extra fields
+  Note over B: claims trusted, profile reconciles display and extra fields
   B->>API: POST /api/... Authorization: Bearer <token>
   API->>FA: verifyIdToken (requireAuth)
   API-->>B: 200 payload or 401
-  Note over B,API: Token expires ~1 h; SDK refreshes silently
+  Note over B,API: Token expires ~1 h, SDK refreshes silently
   B->>FA: onAuthStateChanged(null) on signOut
   FA-->>B: session cleared → route guard redirects to /sign-in
 ```

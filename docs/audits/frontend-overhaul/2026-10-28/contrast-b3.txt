@@ -1,0 +1,53 @@
+# npm run ui:visual — measured 2026-10-28T15:05:12+02:00 (Africa/Johannesburg)
+# branch fix/frontend-overhaul-2026-10-28 @ e36c9dc (working tree; B3 changes uncommitted at run time)
+# exit code: 0 — "AUDIT PASS — every visit is clean"
+# raw report (gitignored): docs/qa/browser-audits/RUN-2026-10-27/ui-ux-visual-status.json
+
+totalVisits               28
+totalOverflows            0
+totalCollisions           0
+totalContrastViolations   0
+cleanVisits               28
+
+public-_-desktop-dark                     PASS  elements=68  overflow=0  console=0
+public-_-desktop-light                    PASS  elements=68  overflow=0  console=0
+public-_-mobile-dark                      PASS  elements=37  overflow=0  console=0
+public-_-mobile-light                     PASS  elements=37  overflow=0  console=0
+public-_sign-in-desktop-dark              PASS  elements=24  overflow=0  console=0
+public-_sign-in-desktop-light             PASS  elements=24  overflow=0  console=0
+public-_sign-in-mobile-dark               PASS  elements=24  overflow=0  console=0
+public-_sign-in-mobile-light              PASS  elements=24  overflow=0  console=0
+public-_sources-desktop-dark              PASS  elements=51  overflow=0  console=0
+public-_sources-desktop-light             PASS  elements=51  overflow=0  console=0
+public-_sources-mobile-dark               PASS  elements=32  overflow=0  console=0
+public-_sources-mobile-light              PASS  elements=32  overflow=0  console=0
+user-_app_map-desktop-dark                PASS  elements=85  overflow=0  console=1
+user-_app_map-desktop-light               PASS  elements=91  overflow=0  console=2
+user-_app_map-mobile-dark                 PASS  elements=19  overflow=0  console=1
+user-_app_map-mobile-light                PASS  elements=19  overflow=0  console=1
+user-_app_appeals-desktop-dark            PASS  elements=142  overflow=0  console=1
+user-_app_appeals-desktop-light           PASS  elements=142  overflow=0  console=1
+user-_app_appeals-mobile-dark             PASS  elements=46  overflow=0  console=1
+user-_app_appeals-mobile-light            PASS  elements=46  overflow=0  console=1
+user-_app_dashboard-desktop-dark          PASS  elements=69  overflow=0  console=1
+user-_app_dashboard-desktop-light         PASS  elements=69  overflow=0  console=1
+user-_app_dashboard-mobile-dark           PASS  elements=38  overflow=0  console=1
+user-_app_dashboard-mobile-light          PASS  elements=38  overflow=0  console=1
+admin-_app_admin-desktop-dark             PASS  elements=27  overflow=0  console=1
+admin-_app_admin-desktop-light            PASS  elements=68  overflow=0  console=1
+admin-_app_admin-mobile-dark              PASS  elements=37  overflow=0  console=1
+admin-_app_admin-mobile-light             PASS  elements=25  overflow=0  console=1
+
+# tail of run log
+
+=============================================
+🏁 AUDIT RUN COMPLETE
+Total Visits: 28
+Clean Visits: 28
+Overflows: 0
+Collisions: 0
+Contrast Violations: 0
+Report written to: /home/mr/Desktop/capewise/docs/qa/browser-audits/RUN-2026-10-27/ui-ux-visual-status.json
+=============================================
+
+✔ AUDIT PASS — every visit is clean

@@ -1,8 +1,9 @@
 <!--
 FILE: docs/AGENTS.md
 PURPOSE: Documentation subsystem scoped instructions. Complements root AGENTS.md §19.
-LAST-VERIFIED: 2026-10-09
+LAST-VERIFIED: 2026-10-28
 CHANGE NOTES:
+  - 2026-10-28: Refreshed for current state; confirmed alignment with root AGENTS.md §19 and docs/DOCUMENTATION_MAP.md.
   - 2026-10-09: created as part of §20 nested instruction system.
 -->
 

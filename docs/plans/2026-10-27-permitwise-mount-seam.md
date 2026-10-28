@@ -9,23 +9,6 @@ CHANGE NOTES:
 
 # PermitWise Mount Seam and Evidence Provenance — 2026-10-27
 
-> **Branch scope — reconciled 2026-10-28.** The `DEMO_FIXTURE_CADASTRE` badge, the mount wiring
-> and `verify-permitwise-mount-parity.mjs` **are on this branch**, merged against trunk rather
-> than replacing it. Two automations reached the same defect from opposite directions and the
-> merge kept the valid half of each:
-> - trunk hard-coded `USER_SUPPLIED_UNVERIFIED`, which is false whenever the store resolved the
->   facts; this branch replaces that with a real tier.
-> - trunk's tests correctly asserted that **a caller must not self-declare authority** — the
->   browser card imports the service directly, so a claimed `AUTHORITATIVE_CADASTRE` would
->   otherwise be self-granted. That property is preserved via `provenanceSetByServer`, set only
->   by the route handler, and now pinned by
->   `evaluateOpportunity - an AUTHORITATIVE tier cannot be self-declared by a caller`.
-> - trunk also correctly refused to relabel caller-supplied facts as store-derived. The badge
->   therefore applies **only** when both scoring facts came from the store; a partial lookup for
->   one absent field leaves the result caller-attributed.
->
-> Net: `test:quality` 118/118 on the merged result, with trunk's added tests passing unchanged.
-
 ## 1. The defect, and the correction to my own first reading
 
 Found: `server.ts` mounts `POST /api/permitwise/parcels/:sg26/opportunity-eval` passing only

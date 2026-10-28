@@ -1,7 +1,6 @@
 <!--
 FILE: docs/audits/PROTECTED_FILE_PROPOSED_CORRECTIONS.md
 PURPOSE: Holds diff-ready corrections to protected governance and specification surfaces that the documentation audit is not authorized to edit. Every block is a PROPOSAL awaiting its owner; nothing in this file has been applied.
-LAST-VERIFIED: 2026-10-28 (PC-11 carries a measured prototype result from this date; PC-01..PC-07 not re-verified by this pass; PC-08..PC-10 added with their proof commands run at 2026-10-27)
 AUTHORITY: Low (Proposal Queue — explicitly NOT applied policy)
 CHANGE NOTES:
   - 2026-10-14 (PERMITWISE-DOC-AUDIT): created. Seven proposals, each with the command that proves it. Protected surfaces (AGENTS.md, nested AGENTS.md, ADRs, specification and portfolio documents, planning index) were left byte-for-byte untouched by this pass.
@@ -173,12 +172,6 @@ That pack is the forensic basis the `docs/specifications/` suite cites for API s
 `AGENTS.md` §6 states `standard_user` is "Locked to `tenantId`" and describes rules + `server.ts` + search index as the enforcement triangle. Executed behavior does not match: a tenant-A `standard_user` can create, read and update documents tagged tenant-B.
 
 **Proposal — owner decision required before any rules edit:** (1) decide whether document ownership is ever sufficient for tenant membership; (2) if not, require `resource.data.tenantId == request.auth.token.tenantId` independently of the owner disjuncts in both helpers, and drop the tautological conjunct from the create rule; (3) re-run `npm run test:rules` to 52 pass / 0 fail; (4) only then deploy rules and treat the §6 triangle as evidenced at the rules leg. This is a tenant-isolation boundary change, which §11 gates explicitly — **not** applied here, and `firestore.rules` was deliberately left untouched.
-
-**Prototype executed 2026-10-28, then reverted (measurement, not a landing).** Removing only the two owner disjuncts from `isDocTenantMember()` and `isRequestTenantMatch()` moved the harness from `49 pass / 3 fail` to **`51 pass / 1 fail / 4 skipped`** with **no regression** among the previously passing 49 — so the cross-tenant *create* and *update* vectors close with that change alone.
-
-The surviving failure is a **product question, not a bug**: `allow read` on `/deals` carries its own explicit `isDocOwner()` disjunct (`firestore.rules:354`), so a tenant-A owner can still read a tenant-B-tagged deal. Closing it means deciding whether a document owner may read their own record when it is tagged to another tenant — and `isDocOwner()` appears as a deliberate disjunct in ~25 other rule blocks, so a blanket removal would lock users out of their own data. That is the decision this proposal asks for; two candidate shapes:
-- **Narrow:** change only `/deals` (and other tenant-scoped collections holding cross-tenant-assignable records) to require tenant membership for read, keeping owner access for records whose tenant matches the principal.
-- **Data-integrity first:** keep rules as-is and instead pin `tenantId` server-side on create (rejecting a client-chosen tenant), so a mismatched document can never be created in the first place; owner-read then stays harmless. This may be cheaper and closes the root cause — the create path accepts a caller-supplied tenant.
 
 ---
 
