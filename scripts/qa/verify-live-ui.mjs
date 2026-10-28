@@ -1,0 +1,372 @@
+/**
+ * ============================================================
+ * FILE: scripts/qa/verify-live-ui.mjs
+ * PURPOSE:
+ *   Live browser verification of the running app: text/background
+ *   contrast ratios in BOTH light and dark mode, element overlap
+ *   between fixed/sticky chrome and page content, horizontal
+ *   overflow at mobile/tablet/desktop widths, and console errors.
+ *   It exists because scripts/qa already holds a dozen browser
+ *   probes (contrast-probe, a11y-assert, perf-matrix, focus-route-assert,
+ *   run-map-browser-qa ...) that no script, hook or workflow runs —
+ *   so UI claims were being made without anything executing.
+ * RESPONSIBILITIES:
+ *   - Drive a real Chromium against a real dev server (no mocks, no JSDOM)
+ *   - Compute WCAG 2.x contrast from resolved colours, walking ancestors
+ *     for a non-transparent background instead of assuming white
+ *   - Compare light vs dark by toggling the `.dark` class the Tailwind v4
+ *     theme actually uses, and report each mode separately
+ *   - Detect overlap only between visible, painted, positioned boxes and
+ *     main-flow text so a decorative gradient cannot trigger a finding
+ *   - Report auth-blocked routes as NOT VERIFIED rather than passing them
+ *   - Exit non-zero on real failures; exit 2 when the server is unreachable
+ * ARCHITECTURE ROLE:
+ *   Manual operator/QA lane. Not in `npm run gates`: it needs a running
+ *   server, and folding a server-dependent lane into the aggregate makes the
+ *   aggregate flaky. Run it after `npm run dev`.
+ * KEY ELEMENTS:
+ *   - main(), auditPage(), contrastScan(), overlapScan(), viewportScan()
+ * DEPENDENCIES:
+ *   - playwright (already in devDependencies; chromium installed via
+ *     `npx playwright install chromium`)
+ *   - a running server: `npm run dev` (defaults to :3000; PORT overrides)
+ * DATA FLOW:
+ *   Input: BASE_URL env (default http://localhost:3100), route table below
+ *   Output: one line per finding + SUMMARY; exit 0 clean / 1 findings / 2 unreachable
+ * CHANGE NOTES:
+ *   - 2026-10-28: created and executed against a live server. Contrast uses
+ *     computed (resolved) colours, not token names, so a token that no longer
+ *     maps to a real value still gets caught.
+ *   - A route that redirects to sign-in is reported SKIP-AUTH. Treating an
+ *     unauthenticated redirect as a pass is the false-assurance failure mode
+ *     this script is meant to replace.
+ * AI AGENT NOTES:
+ *   - Do not raise thresholds to reach green. Fix the surface or report it.
+ *   - This is one page-load per route per theme: it cannot prove behaviour
+ *     for states that require interaction, data, or a paid plan.
+ * ============================================================
+ */
+
+import { chromium } from 'playwright';
+
+const BASE_URL = process.env.BASE_URL || 'http://localhost:3100';
+const THRESHOLD_NORMAL = Number(process.env.CONTRAST_MIN || 4.5);
+const THRESHOLD_LARGE = 3;
+const LARGE_PX = 18.66;
+
+// Public surfaces first; app routes are expected to bounce to sign-in and
+// will be reported as SKIP-AUTH rather than silently "passing".
+const ROUTES = [
+  { path: '/', label: 'landing' },
+  { path: '/sources', label: 'sources' },
+  { path: '/app/map', label: 'app/map (auth)' },
+  { path: '/app/dashboard', label: 'app/dashboard (auth)' },
+];
+
+const VIEWPORTS = [
+  { name: 'mobile', width: 390, height: 844 },
+  { name: 'tablet', width: 768, height: 1024 },
+  { name: 'desktop', width: 1440, height: 900 },
+];
+
+let findings = [];
+let checks = 0;
+let skipped = 0;
+let unmeasurable = 0;
+
+const record = (level, where, message) => {
+  findings.push({ level, where, message });
+  console.log(`  ${level.padEnd(5)} ${where} — ${message}`);
+};
+
+/** Injected into the page: real contrast math on resolved colours. */
+function pageAudit(opts) {
+  const { thresholdNormal, thresholdLarge, largePx } = opts;
+
+  const parse = (css) => {
+    const m = String(css).match(/-?[\d.]+/g);
+    if (!m) return null;
+    const [r, g, b, a] = m.map(Number);
+    return { r, g, b, a: a === undefined ? 1 : a };
+  };
+  const blend = (fg, bg) => {
+    const p = fg.a;
+    return { r: fg.r * p + bg.r * (1 - p), g: fg.g * p + bg.g * (1 - p), b: fg.b * p + bg.b * (1 - p), a: 1 };
+  };
+  const lum = (c) => {
+    const f = (v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  };
+  const ratio = (a, b) => {
+    const l1 = lum(a);
+    const l2 = lum(b);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  const resolveBg = (el) => {
+    let node = el;
+    while (node && node.nodeType === 1) {
+      const c = parse(getComputedStyle(node).backgroundColor);
+      if (c && c.a > 0) {
+        if (c.a < 1 && node.parentElement) return blend(c, resolveBg(node.parentElement) || { r: 255, g: 255, b: 255, a: 1 });
+        return c;
+      }
+      node = node.parentElement;
+    }
+    return { r: 255, g: 255, b: 255, a: 1 };
+  };
+  const vis = (el) => {
+    const s = getComputedStyle(el);
+    if (s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
+  };
+  const label = (el) =>
+    el.tagName.toLowerCase() +
+    (el.id ? `#${el.id}` : '') +
+    (typeof el.className === 'string' && el.className.trim() ? `.${el.className.trim().split(/\s+/).slice(0, 2).join('.')}` : '');
+
+  const contrast = [];
+  const gradient = [];
+  const textNodes = document.querySelectorAll('body *');
+  for (const el of textNodes) {
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim().length > 0);
+    if (!own) continue;
+    if (!vis(el)) continue;
+    const s = getComputedStyle(el);
+    const fg = parse(s.color);
+    if (!fg) continue;
+    // Gradient-clipped text sets the fill to transparent and paints the
+    // background through the glyphs. Its real contrast is against an image, not
+    // a colour, so the ratio computed here would be 1:1 nonsense. Counted
+    // separately as UNMEASURABLE — never as a pass, never as a failure.
+    const fill = parse(s.webkitTextFillColor || s.color);
+    const clipped = (s.backgroundClip === 'text' || s.webkitBackgroundClip === 'text') && (!fill || fill.a === 0);
+    if (clipped) {
+      gradient.push({ sel: label(el), text: el.textContent.trim().slice(0, 40) });
+      continue;
+    }
+    const bg = resolveBg(el.parentElement || el);
+    const size = parseFloat(s.fontSize) || 16;
+    const bold = Number(s.fontWeight) >= 700;
+    const isLarge = size >= largePx || (size >= 14 && bold);
+    const need = isLarge ? thresholdLarge : thresholdNormal;
+    const got = ratio(blend(fg, bg), bg);
+    if (got < need) {
+      contrast.push({ sel: label(el), text: el.textContent.trim().slice(0, 40), got: +got.toFixed(2), need, px: +size.toFixed(1) });
+    }
+  }
+
+  const overlap = [];
+  const boxes = [];
+  for (const el of document.querySelectorAll('body *')) {
+    const s = getComputedStyle(el);
+    const pos = s.position;
+    const painted = s.backgroundColor !== 'rgba(0, 0, 0, 0)' || s.backgroundImage !== 'none' || s.boxShadow !== 'none';
+    const interactive = ['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName);
+    // A decorative layer is not "chrome hiding content": it cannot be clicked,
+    // contributes almost no ink, and is hidden from assistive tech. Excluding it
+    // keeps the finding meaningful instead of drowning it in noise (e.g. the
+    // landing page's .landing-noise texture: pointer-events:none, opacity .04,
+    // mix-blend-mode:overlay, aria-hidden).
+    const decorative =
+      s.pointerEvents === 'none' &&
+      ((Number(s.opacity) || 1) < 0.15 || el.getAttribute('aria-hidden') === 'true');
+    if (decorative) continue;
+    if ((pos === 'fixed' || pos === 'sticky') && (painted || interactive) && vis(el)) {
+      const r = el.getBoundingClientRect();
+      boxes.push({ sel: label(el), x: r.x, y: r.y, w: r.width, h: r.height, area: r.width * r.height, pos });
+    }
+  }
+  const main = document.querySelector('main') || document.body.firstElementChild;
+  if (main) {
+    for (const el of main.querySelectorAll('h1,h2,h3,p,a,button,input')) {
+      if (!vis(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width * r.height < 200) continue;
+      for (const b of boxes) {
+        const ox = Math.max(0, Math.min(r.right, b.x + b.w) - Math.max(r.left, b.x));
+        const oy = Math.max(0, Math.min(r.bottom, b.y + b.h) - Math.max(r.top, b.y));
+        const inter = ox * oy;
+        if (inter <= 0) continue;
+        if (inter / (r.width * r.height) > 0.35) {
+          overlap.push({ under: el.tagName.toLowerCase() + (el.textContent || '').trim().slice(0, 24), over: b.sel, pos: b.pos, pct: Math.round((inter / (r.width * r.height)) * 100) });
+          break;
+        }
+      }
+    }
+  }
+
+  return {
+    contrast: contrast.slice(0, 25),
+    contrastCount: contrast.length,
+    gradientCount: gradient.length,
+    gradient: gradient.slice(0, 6),
+    overlap: overlap.slice(0, 15),
+    overlapCount: overlap.length,
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+    darkMode: document.documentElement.classList.contains('dark'),
+    title: document.title,
+    h1: (document.querySelector('h1') || {}).textContent?.trim().slice(0, 60) || null,
+    url: location.pathname,
+  };
+}
+
+async function auditPage(browser, route, viewport) {
+  const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 160)));
+  page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 160)));
+
+  const url = BASE_URL + route.path;
+  const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => null);
+  if (!res) {
+    record('FAIL', `${route.label}@${viewport.name}`, `navigation failed — ${url} unreachable`);
+    checks += 1;
+    await ctx.close();
+    return;
+  }
+  await page.waitForTimeout(2500);
+
+  const status = res.status();
+  const landed = new URL(page.url()).pathname;
+  if (status >= 400) {
+    record('FAIL', `${route.label}@${viewport.name}`, `HTTP ${status} on ${route.path}`);
+    checks += 1;
+    await ctx.close();
+    return;
+  }
+  if (landed !== route.path && (landed.includes('sign-in') || landed.includes('login') || landed === '/')) {
+    record('SKIP', `${route.label}@${viewport.name}`, `redirected to ${landed} — requires auth, UI not verified`);
+    skipped += 1;
+    checks += 1;
+    await ctx.close();
+    return;
+  }
+
+  for (const mode of ['light', 'dark']) {
+    await page.evaluate((m) => {
+      const root = document.documentElement;
+      if (m === 'dark') root.classList.add('dark');
+      else root.classList.remove('dark');
+      root.setAttribute('data-theme', m);
+    }, mode);
+    await page.waitForTimeout(400);
+
+    const out = await page.evaluate(pageAudit, { thresholdNormal: THRESHOLD_NORMAL, thresholdLarge: THRESHOLD_LARGE, largePx: LARGE_PX });
+    const where = `${route.label}/${mode}@${viewport.name}`;
+    checks += 1;
+
+    const toggledOk = out.darkMode === (mode === 'dark');
+    if (!toggledOk) record('WARN', where, '`.dark` class not reflected on <html> — theme may be driven elsewhere; contrast still measured on resolved colours');
+    if (out.contrastCount > 0) {
+      record('FAIL', where, `${out.contrastCount} text node(s) below WCAG AA`);
+      for (const c of out.contrast.slice(0, 6)) {
+        console.log(`        "${c.text}" ${c.got}:1 need ${c.need}:1 (${c.px}px) ${c.sel}`);
+      }
+    } else {
+      record('PASS', where, `contrast AA clean on all sampled text`);
+    }
+    if (out.gradientCount > 0) {
+      record(
+        'UNMEAS',
+        where,
+        `${out.gradientCount} gradient-clipped text node(s) skipped — background-clip:text paints glyphs through an image, so no colour ratio exists to measure. Needs human/eye check, not a threshold.`
+      );
+      for (const g of out.gradient.slice(0, 4)) console.log(`        "${g.text}" ${g.sel}`);
+      unmeasurable += out.gradientCount;
+    }
+    if (out.overlapCount > 0) {
+      record('FAIL', where, `${out.overlapCount} content block(s) overlapped by fixed/sticky chrome`);
+      for (const o of out.overlap.slice(0, 5)) {
+        console.log(`        <${o.under}> hidden under ${o.over} [${o.pos}] (${o.pct}%)`);
+      }
+    } else {
+      record('PASS', where, 'no chrome/content overlap');
+    }
+    if (out.scrollWidth > out.innerWidth + 1) {
+      record('FAIL', where, `horizontal overflow: scrollWidth ${out.scrollWidth} > viewport ${out.innerWidth}`);
+    } else {
+      record('PASS', where, `no horizontal overflow (${out.scrollWidth}/${out.innerWidth})`);
+    }
+    if (!out.h1) record('WARN', where, 'no <h1> present');
+    if (errors.length > 0) {
+      record('FAIL', where, `${errors.length} console/page error(s)`);
+      for (const e of errors.slice(0, 4)) console.log(`        ${e}`);
+    } else {
+      record('PASS', where, 'no console errors');
+    }
+  }
+  await ctx.close();
+}
+
+/**
+ * Launch a real browser without downloading anything. Playwright's pinned
+ * chromium build can lag the browsers already installed on the machine
+ * (e.g. it asks for chromium_headless_shell-1248 while 1243 is on disk), and
+ * `npx playwright install` would spend ~150 MB to fix that. A system Chrome is
+ * the same engine the user actually has, so try that first and report clearly
+ * if nothing is available.
+ */
+async function launchBrowser() {
+  const attempts = [
+    () => chromium.launch({ channel: 'chrome' }),
+    () => chromium.launch({ executablePath: '/usr/bin/google-chrome' }),
+    () => chromium.launch({ headless: true }),
+  ];
+  const errors = [];
+  for (const attempt of attempts) {
+    try {
+      return await attempt();
+    } catch (error) {
+      errors.push(String(error.message || error).split('\n')[0]);
+    }
+  }
+  console.log('BLOCKED: no launchable Chromium/Chrome found. Tried:');
+  for (const e of errors) console.log(`  - ${e}`);
+  console.log('Fix locally with `npx playwright install chromium` and re-run. An unrun check is never a pass.');
+  return null;
+}
+
+async function main() {
+  let reachable = false;
+  try {
+    const r = await fetch(BASE_URL + '/', { signal: AbortSignal.timeout(5000) });
+    reachable = r.status < 500;
+  } catch {
+    reachable = false;
+  }
+  if (!reachable) {
+    console.log(`BLOCKED: ${BASE_URL} is not serving. Start the app first:`);
+    console.log('  npm run dev            # then use BASE_URL=http://localhost:3000');
+    console.log('An unrun check is never a pass.');
+    return 2;
+  }
+
+  console.log(`Live UI verification — ${BASE_URL}`);
+  console.log(`WCAG AA thresholds: normal ${THRESHOLD_NORMAL}:1, large/sbold ${THRESHOLD_LARGE}:1\n`);
+
+  const browser = await launchBrowser();
+  if (!browser) return 2;
+  for (const route of ROUTES) {
+    for (const viewport of VIEWPORTS) {
+      console.log(`== ${route.label} :: ${viewport.name} ${viewport.width}x${viewport.height}`);
+      await auditPage(browser, route, viewport);
+    }
+  }
+  await browser.close();
+
+  const fails = findings.filter((f) => f.level === 'FAIL').length;
+  const warns = findings.filter((f) => f.level === 'WARN').length;
+  console.log(`\nSUMMARY checks=${checks} fail=${fails} warn=${warns} skip_auth=${skipped} unmeasurable_text=${unmeasurable}`);
+  if (fails === 0) console.log('PASS — no contrast, overlap, overflow or console failures on the verified surfaces.');
+  else console.log('FAIL — findings above are from a real browser on a real server.');
+  console.log('Scope: initial render only, both themes, three widths. Authenticated app routes are skipped, not certified.');
+  return fails === 0 ? 0 : 1;
+}
+
+process.exit(await main());
