@@ -4,6 +4,7 @@ PURPOSE: Feature requirements and evidence limits for DMS 2015 3D Building Envel
 LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
 CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
+  - 2026-10-28: Fixed mermaid flowchart parse error in §14 User Flow block (line 140) — parentheses `(-15° Bearing)` inside node text broke mermaid's parser; replaced with plain text `at -15° bearing`. Flowchart now validates.
 -->
 
 # FEAT-PLAN-001 — DMS 2015 3D Envelope & Massing Extrusion Engine
@@ -137,7 +138,7 @@ flowchart TD
     D --> E{User Has Developer Entitlement?}
     E -- No --> F[Displays 3D Preview with Upgrade Modal]
     F --> G[Redirects to Pricing Checkout]
-    E -- Yes --> H[MapLibre Tilts to 45° Pitch (-15° Bearing)]
+    E -- Yes --> H[MapLibre Tilts to 45° Pitch at -15° bearing]
     H --> I[ZoningEnvelopeMassingService Computes 3D Mesh]
     I --> J[Three.js Layer Renders Extruded Volumetric Massing]
     J --> K[User Interacts with Floor Slices & Setbackdepartures]
