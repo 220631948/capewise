@@ -1,9 +1,10 @@
 <!--
 FILE: PROJECT_MAP.md
 PURPOSE: Visual navigation atlas and fast-onboarding compass for humans and AI agents.
-LAST-VERIFIED: 2026-10-26 (Phase 1 truth reconciliation: capability/spec counts corrected against the working tree; un-ignored for tracking)
+LAST-VERIFIED: 2026-10-28 (29 canonical owners across 15 domains codified; FEAT-SOL-001 mapped; R199 commercial wedge aligned with delivered PBI-032 Phase 2)
 AUTHORITY: High (Navigational Router & Visual Atlas; holds zero independent authoritative state; defers to docs/DOCUMENTATION_MAP.md)
 CHANGE NOTES:
+  - 2026-10-28: Updated feature domain atlas to 29 canonical feature owners across 15 domains (incorporating FEAT-SOL-001 Solar & Storage); added complete 29-owner tabular specification crosswalk; updated R199 commercial wedge to reflect PBI-032 Phase 2 vector PDF export and dual-profile selector; aligned quality gate suite to 128 tests.
   - 2026-10-26: corrected count claims (57 CW definitions, 27 CAP rows, 28 FEAT spec files, 30 portfolio entries); the "62 capabilities" figure is retained only as the §9 accounting basis in 13-TRACEABILITY-MATRIX.md §10. Un-ignored in .gitignore.
 -->
 
@@ -26,11 +27,11 @@ Welcome to **CapeWise**, a geospatial property intelligence and urban developmen
 | **System Architecture & Boundaries** | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Express monolith in `server.ts`, MapLibre GL JS, Firestore, PostGIS target |
 | **Universal Agent Governance & Gates** | [`AGENTS.md`](AGENTS.md) | ARIS v6.1, PRAR-X loop, 4-gate verification (`tsc`, `eslint`, `test:quality`, `security:gate`) |
 | **Documentation Concern Router** | [`docs/DOCUMENTATION_MAP.md`](docs/DOCUMENTATION_MAP.md) | Concern-to-document authority mapping & reading order |
-| **Product Feature Definitions** | [`docs/product/features/`](docs/product/features/) | 57 functional capability definitions (`CW-*`); 27 `CAP-*` rows in `02-CURRENT-CAPABILITY-MATRIX.md` |
-| **Engineering Feature Specifications** | [`docs/features/`](docs/features/) | 28 Level A/B feature specification files (`FEAT-*`) covering 30 portfolio entries; `FEAT-PROP-003` / `FEAT-VAL-003` lack spec files |
+| **Product Feature Definitions** | [`docs/product/features/`](docs/product/features/) | 59 functional capability definitions (`CW-*`); 27 `CAP-*` rows in `02-CURRENT-CAPABILITY-MATRIX.md` |
+| **Engineering Feature Specifications** | [`docs/features/`](docs/features/) | 29 Level A/B feature specification files (`FEAT-*`) across 15 domains |
 | **TDD Implementation Plans** | [`docs/plans/`](docs/plans/) | Task-level TDD implementation plans (Red-Green-Refactor) |
 | **Active Work Queue & PBIs** | [`docs/planning/15-NEXT-WORK-QUEUE.md`](docs/planning/15-NEXT-WORK-QUEUE.md) | Dispatch queue: `NOW READY`, `NEXT`, `RESEARCH FIRST`, `BLOCKED` |
-| **Architecture Decision Records (ADRs)** | [`docs/decisions/`](docs/decisions/) | Accepted architectural choices (`ADR-001` through `ADR-0025`) |
+| **Architecture Decision Records (ADRs)** | [`docs/decisions/`](docs/decisions/) | Accepted architectural choices (`ADR-001` through `ADR-0027`) |
 | **Statutory Rates Math Contract** | [`docs/engineering/domains/municipal-valuation.md`](docs/engineering/domains/municipal-valuation.md) | City of Cape Town statutory rates (`coctFY2025()`) |
 | **Spatial Projections & CRS Contract** | [`docs/engineering/domains/spatial-and-projections.md`](docs/engineering/domains/spatial-and-projections.md) | EPSG:4326 interchange, [lng, lat] coordinate ordering, EPSG:3857 display |
 | **Outbound MCP Server** | [`src/mcp/capewiseMcpServer.ts`](src/mcp/capewiseMcpServer.ts) | 6 spatial intelligence tools for external AI agents |
@@ -85,16 +86,16 @@ flowchart TD
 
 ---
 
-## 3. Feature Domain Atlas (28 Canonical Feature Owners across 13 Domains)
+## 3. Feature Domain Atlas (29 Canonical Feature Owners across 15 Domains)
 
-`13-TRACEABILITY-MATRIX.md` §9 records the canonical mapping of product capabilities and 24 technical enablers (`ENAB-*`) into 28 feature owners across 13 domains. The 2026-10-26 counting basis and coverage gaps are recorded in §10 of that file; the older "62 capabilities" figure is not reproducible as a raw `CW-*` count (57) and is not restated here.
+[`docs/planning/13-TRACEABILITY-MATRIX.md §9`](docs/planning/13-TRACEABILITY-MATRIX.md) records the canonical mapping of all 86 registered capabilities (59 `CW-*` and 27 `CAP-*`) and 24 technical enablers (`ENAB-*`) into **29 feature owners across 15 domains**:
 
 ```mermaid
 mindmap
   root((CapeWise Feature Portfolio))
     Commercial & Monetization
       FEAT-COMM-001["FEAT-COMM-001: Subscription Gateway"]
-      FEAT-COMM-002["FEAT-COMM-002: Pay-Per-Export R200 Wedge"]
+      FEAT-COMM-002["FEAT-COMM-002: Pay-Per-Export R199/R450 Wedge"]
       FEAT-COMM-003["FEAT-COMM-003: White-Label Corporate Reports"]
     Property Intelligence
       FEAT-PROP-001["FEAT-PROP-001: Sectional Title Disambiguation"]
@@ -115,7 +116,7 @@ mindmap
       FEAT-REP-002["FEAT-REP-002: Cryptographic Report Sealing"]
     Collaboration & CRM
       FEAT-COLL-001["FEAT-COLL-001: Deals Pipeline CRM"]
-      FEAT-COLL-002["FEAT-COLL-002: Deals Pipeline Stage Validation"]
+      FEAT-COLL-002["FEAT-COLL-002: Deals Stage Validation (Historical)"]
     Developer Platform
       FEAT-DEV-001["FEAT-DEV-001: Outbound MCP Server"]
     Enterprise & Security
@@ -130,23 +131,59 @@ mindmap
       FEAT-PERM-002["FEAT-PERM-002: Departure Risk Engine"]
       FEAT-PERM-003["FEAT-PERM-003: Development Opportunity Matrix"]
       FEAT-PERM-004["FEAT-PERM-004: Immutable Feasibility Dossier"]
+    Solar & Storage
+      FEAT-SOL-001["FEAT-SOL-001: Solar & Storage Intelligence"]
     Future Research
       FEAT-RES-001["FEAT-RES-001: Satellite Change Detection"]
       FEAT-RES-002["FEAT-RES-002: Deeds E-Lodgement"]
       FEAT-RES-003["FEAT-RES-003: Synthetic Yield Underwriting"]
 ```
 
+### 3.1 Complete 29-Owner Specification Crosswalk
+
+| Canonical Feature ID | Product Domain | Specification Path | Mapped Capabilities | Primary PBIs | Verification State |
+|---|---|---|---|---|---|
+| `FEAT-ADM-001` | Administration | [`FEAT-ADM-001-route-authorization-parity.md`](docs/features/administration/FEAT-ADM-001-route-authorization-parity.md) | `CW-ENT-001`, `CW-EXP-001`, `CAP-016` | `PBI-001`, `PBI-002` | `VERIFIED_IMPLEMENTED` |
+| `FEAT-ADM-002` | Administration | [`FEAT-ADM-002-tenant-invite-workflow.md`](docs/features/administration/FEAT-ADM-002-tenant-invite-workflow.md) | `CW-ENT-002`, `CAP-017` | `PBI-019` | `PLAN_DRAFT` |
+| `FEAT-AI-001` | AI Agent | [`FEAT-AI-001-spatial-planner-agent.md`](docs/features/ai-agent/FEAT-AI-001-spatial-planner-agent.md) | `CW-AIX-001`..`004`, `CAP-013` | `PBI-023` | `PLAN_DRAFT` |
+| `FEAT-COLL-001` | Collaboration | [`FEAT-COLL-001-deals-pipeline-crm.md`](docs/features/collaboration/FEAT-COLL-001-deals-pipeline-crm.md) | `CW-COL-001`..`005`, `CAP-009` | `PBI-014`, `PBI-021`, `PBI-022` | `PLAN_BLOCKED` |
+| `FEAT-COLL-002` | Collaboration | [`FEAT-COLL-002-deals-pipeline-stage-validation.md`](docs/features/collaboration/FEAT-COLL-002-deals-pipeline-stage-validation.md) | Stage validation brief | `PBI-014` | `SUPERSEDED` |
+| `FEAT-COMM-001` | Commercial | [`FEAT-COMM-001-subscription-entitlement-gateway.md`](docs/features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md) | `CAP-021`, `CAP-022` | `PBI-004`, `PBI-005` | `PLAN_DRAFT` |
+| `FEAT-COMM-002` | Commercial | [`FEAT-COMM-002-pay-per-export-checkout.md`](docs/features/commercial/FEAT-COMM-002-pay-per-export-checkout.md) | `CAP-010`, `CAP-021` | `PBI-039`, `PBI-040` | `PLAN_VERIFIED` (Wedge Active) |
+| `FEAT-COMM-003` | Commercial | [`FEAT-COMM-003-white-label-branded-reports.md`](docs/features/commercial/FEAT-COMM-003-white-label-branded-reports.md) | `CAP-010` styling | `PBI-017` | `PLAN_DRAFT` |
+| `FEAT-DATA-001` | Data Platform | [`FEAT-DATA-001-offline-cadastre-vector-pipeline.md`](docs/features/data-platform/FEAT-DATA-001-offline-cadastre-vector-pipeline.md) | `CW-DAT-001`..`004`, `CAP-001`, `CAP-015` | `PBI-024` | `PLAN_DRAFT` |
+| `FEAT-DEV-001` | Developer Platform | [`FEAT-DEV-001-outbound-mcp-server.md`](docs/features/developer-platform/FEAT-DEV-001-outbound-mcp-server.md) | `CAP-014` | `PBI-012` | `VERIFIED_IMPLEMENTED` |
+| `FEAT-ENT-001` | Enterprise | [`FEAT-ENT-001-immutable-audit-logging.md`](docs/features/enterprise/FEAT-ENT-001-immutable-audit-logging.md) | `CW-ENT-003`..`005`, `CAP-018` | `PBI-018` | `VERIFIED_IMPLEMENTED` |
+| `FEAT-PERM-001` | Permitting | [`FEAT-PERM-001-permit-feasibility-screener.md`](docs/features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) | `CAP-026` | `PBI-026`, `PBI-036`..`038` | `VERIFIED_IMPLEMENTED` |
+| `FEAT-PERM-002` | Permitting | [`FEAT-PERM-002-departure-risk-engine.md`](docs/features/permitwise/FEAT-PERM-002-departure-risk-engine.md) | `CAP-027` | `PBI-027`, `PBI-029` | `VERIFIED_IMPLEMENTED` |
+| `FEAT-PERM-003` | Permitting | [`FEAT-PERM-003-development-opportunity-matrix.md`](docs/features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md) | `CW-DEC-001`, `CW-DEC-003` | `PBI-028`, `PBI-030`, `PBI-031` | `PLAN_DRAFT` |
+| `FEAT-PERM-004` | Permitting | [`FEAT-PERM-004-immutable-feasibility-dossier.md`](docs/features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md) | Dossier extensions | `PBI-032`, `PBI-033`, `PBI-035` | `VERIFIED_IMPLEMENTED` (Phase 2 Done) |
+| `FEAT-PLAN-001` | Planning & Zoning | [`FEAT-PLAN-001-dms2015-3d-massing-extrusion.md`](docs/features/planning-zoning/FEAT-PLAN-001-dms2015-3d-massing-extrusion.md) | `CW-PLN-001`..`003`, `CAP-005`, `CAP-006` | `PBI-008` | `VERIFIED_IMPLEMENTED` |
+| `FEAT-PLAN-002` | Planning & Zoning | [`FEAT-PLAN-002-heritage-overlay-screener.md`](docs/features/planning-zoning/FEAT-PLAN-002-heritage-overlay-screener.md) | `CW-PLN-004` | `PBI-013` | `PLAN_DRAFT` |
+| `FEAT-PROP-001` | Property Intel | [`FEAT-PROP-001-sectional-title-disambiguation.md`](docs/features/property-intelligence/FEAT-PROP-001-sectional-title-disambiguation.md) | `CW-PAR-001`..`003`, `CAP-002`, `CAP-003` | `PBI-015` | `PLAN_DRAFT` |
+| `FEAT-PROP-002` | Property Intel | [`FEAT-PROP-002-deeds-transfer-pipeline.md`](docs/features/property-intelligence/FEAT-PROP-002-deeds-transfer-pipeline.md) | `CW-VAL-005`, `CAP-024` | `PBI-020` | `PLAN_DRAFT` |
+| `FEAT-REP-001` | Reports & Evidence | [`FEAT-REP-001-due-diligence-dossier.md`](docs/features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md) | `CW-PAR-004`, `CAP-010` | `PBI-007` | `VERIFIED_IMPLEMENTED` |
+| `FEAT-REP-002` | Reports & Evidence | [`FEAT-REP-002-cryptographic-report-sealing.md`](docs/features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md) | `CAP-023` | `PBI-006` | `VERIFIED_IMPLEMENTED` |
+| `FEAT-RES-001` | Future Research | [`FEAT-RES-001-sub-meter-satellite-change-detection.md`](docs/features/future-research/FEAT-RES-001-sub-meter-satellite-change-detection.md) | `CAP-012` | Research Spikes | `PLAN_BLOCKED` |
+| `FEAT-RES-002` | Future Research | [`FEAT-RES-002-deeds-office-e-lodgement-integration.md`](docs/features/future-research/FEAT-RES-002-deeds-office-e-lodgement-integration.md) | E-Lodgement exploratory | Research Spikes | `PLAN_BLOCKED` |
+| `FEAT-RES-003` | Future Research | [`FEAT-RES-003-synthetic-property-yield-underwriting.md`](docs/features/future-research/FEAT-RES-003-synthetic-property-yield-underwriting.md) | Automated valuation models | Research Spikes | `PLAN_BLOCKED` |
+| `FEAT-SOL-001` | Solar & Storage | [`FEAT-SOL-001-solar-storage-intelligence.md`](docs/features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `CW-ENV-006` | `PBI-041`..`050` | `PLAN_BLOCKED` (Level C) |
+| `FEAT-SPAT-001` | Spatial Analysis | [`FEAT-SPAT-001-site-assembly-studio.md`](docs/features/spatial-analysis/FEAT-SPAT-001-site-assembly-studio.md) | `CW-PLN-005`, `CW-SPA-001`..`004`, `CAP-007` | `PBI-009` | `VERIFIED_IMPLEMENTED` |
+| `FEAT-SPAT-002` | Spatial Analysis | [`FEAT-SPAT-002-environmental-hazard-screening.md`](docs/features/spatial-analysis/FEAT-SPAT-002-environmental-hazard-screening.md) | `CW-ENV-001`..`005` | `PBI-016` | `PLAN_DRAFT` |
+| `FEAT-VAL-001` | Valuation | [`FEAT-VAL-001-statutory-rates-objection-pack.md`](docs/features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md) | `CW-VAL-001`, `CW-VAL-003`, `CAP-004` | `PBI-003`, `PBI-010` | `VERIFIED_IMPLEMENTED` |
+| `FEAT-VAL-002` | Valuation | [`FEAT-VAL-002-automated-valuation-cma.md`](docs/features/valuation/FEAT-VAL-002-automated-valuation-cma.md) | `CW-VAL-002`, `CW-VAL-004`, `CAP-008` | `PBI-011` | `PLAN_DRAFT` |
+
 ---
 
-## 4. Commercial Wedge: Dual-Tier R199 / R450 Lifecycle & Trust Architecture
+## 4. Commercial Wedge: Dual-Profile R199 / R450 Lifecycle & Trust Architecture
 
-To achieve **Goal A** (First paying customer at approximately R200) without premature checkout infrastructure, CapeWise executes an approved **Dual-Tier packaging and founder concierge lifecycle**:
+To achieve **Goal A** (First paying customer at approximately R199) without premature billing code, CapeWise executes an approved **Dual-Profile packaging and founder concierge lifecycle**:
 
-1. **Tier 1 (R199 Factual Snapshot):** Single-erf due diligence brief for estate agents and property buyers. Purely factual compilation of verified SG26 cadastre, DMS 2015 base zoning rights, and valuation roll figures. Operates strictly under a **fail-closed cadastre rule** with a visible red gap ledger (`OFFICIAL RECORD UNAVAILABLE`) and zero statutory interpretation to eliminate SACPLAN regulatory liability.
-2. **Tier 2 (R450–R750 Planning Feasibility Assessment):** Land development assessment for architects and developers. Integrates Section 42 departure screening, heritage overlay (HPOZ) triggers, and environmental constraints, governed by a registered town planner co-sign verification protocol.
-3. **High Court Rates Shock Judicial Notice:** Following the High Court judgment in *SAPOA v City of Cape Town* (30 April 2026) invalidating the City's banded property rates tariff, CapeWise renders a **Dual-Model Rates Display** showing both the historical banded tariff (`coctFY2025()`) and the post-judgment interim uniform rate (0.654% residential base), with prominent statutory litigation notice.
-4. **Two-Stage Cryptographic Sealing & POPIA Isolation:** Data payload SHA-256 digest is embedded into the verification QR code URL (`/verify/{sealId}?digest=...`) for instant client-side tamper detection, while the compiled PDF binary SHA-256 is stored in `/report_seals`. Customer PII (name, email) is maintained in an isolated tenant table so POPIA Section 14/24 right-to-erasure requests never break the immutable spatial seal.
-5. **Deterministic In-Process Geoprocessing:** Solar, slope (open 30m DEM), and flood overlays compute deterministically in-process using `suncalc` and official CoCT open vector layers, eliminating per-export cloud fees and satisfying ODbL §4.3 Produced Work attribution requirements.
+1. **Profile A (R199 Factual Snapshot):** Single-erf due diligence brief for estate agents and property buyers. Purely factual compilation of verified SG26 cadastre, DMS 2015 base zoning rights, and valuation roll figures. Operates strictly under **Section 41 Planning Profession Act (Act 36 of 2002) safe harbor** with zero speculative departure assertions and zero planning interpretation.
+2. **Profile B (R450 Feasibility & 3D Massing):** Land development assessment for architects and developers. Integrates Section 42 departure deltas, DMS 2015 3D envelope parameters, and MCDA opportunity scoring, backed by an institutional vector PDF and tamper-evident SHA-256 seal.
+3. **High Court Rates Shock Judicial Notice:** Following the High Court judgment in *SAPOA v City of Cape Town* invalidating the City's banded property rates tariff, CapeWise renders a **Dual-Model Rates Display** showing both the promulgated statutory tariff (`coctFY2025()`) and the interim uniform rate (0.654% residential base), with prominent statutory litigation notice.
+4. **Two-Stage Cryptographic Sealing & POPIA Isolation:** Data payload SHA-256 digest is embedded into the verification QR code URL (`/api/reports/verify/{sealId}`) for instant tamper detection, while the compiled vector PDF binary is registered in the server ledger. Personal owner names (`Jane Doe`) are strictly excluded from the canonical seal payload to guarantee POPIA Section 14/24 right-to-erasure compliance.
+5. **Deterministic In-Process Geoprocessing:** Solar, slope, and flood overlays compute deterministically in-process using open vector layers, eliminating per-export cloud fees and satisfying standard attribution requirements.
 
 ```mermaid
 sequenceDiagram
@@ -175,13 +212,13 @@ sequenceDiagram
 
 ## 5. Planning Dependency DAG (4-Batch Delivery Strategy)
 
-All 28 canonical feature specifications and TDD implementation plans are structured into four dependency-ordered execution batches:
+All 29 canonical feature specifications and TDD implementation plans are structured into four dependency-ordered execution batches:
 
 ```mermaid
 flowchart TD
   subgraph Batch1["Batch 1: Commercial Wedge & Security Foundations (Wave 0.5 - 1)"]
     direction TB
-    F_COMM2["FEAT-COMM-002: R200 Wedge"]
+    F_COMM2["FEAT-COMM-002: R199/R450 Wedge"]
     F_COMM1["FEAT-COMM-001: Billing Gateway"]
     F_COMM3["FEAT-COMM-003: White-Label"]
     F_REP1["FEAT-REP-001: Due Diligence Dossier"]
@@ -195,7 +232,6 @@ flowchart TD
     direction TB
     F_VAL1["FEAT-VAL-001: Objection Pack"]
     F_VAL2["FEAT-VAL-002: AVM Comps Finder"]
-    F_VAL3["FEAT-VAL-003: Statutory Rates coctFY2025"]
     F_PLAN1["FEAT-PLAN-001: 3D Massing Extrusion"]
     F_PLAN2["FEAT-PLAN-002: Heritage HPOZ Screener"]
     F_SPAT1["FEAT-SPAT-001: Site Assembly Studio"]
@@ -207,7 +243,7 @@ flowchart TD
     F_PERM1["FEAT-PERM-001: Permit Screener"]
     F_PERM2["FEAT-PERM-002: Departure Delta Engine"]
     F_PERM3["FEAT-PERM-003: Opportunity Matrix"]
-    F_PERM4["FEAT-PERM-004: Feasibility Dossier"]
+    F_PERM4["FEAT-PERM-004: Feasibility Dossier (PBI-032)"]
     F_DATA1["FEAT-DATA-001: Offline Cadastre"]
     F_DEV1["FEAT-DEV-001: Outbound MCP Server"]
     F_AI1["FEAT-AI-001: Spatial Planner Agent"]
@@ -215,11 +251,11 @@ flowchart TD
     F_COLL2["FEAT-COLL-002: Stage Validation"]
   end
 
-  subgraph Batch4["Batch 4: Property Data & Future Research (Wave 3 - 7)"]
+  subgraph Batch4["Batch 4: Property Data, Solar & Future Research (Wave 3 - 7)"]
     direction TB
     F_PROP1["FEAT-PROP-001: Sectional Title"]
     F_PROP2["FEAT-PROP-002: Deeds Pipeline"]
-    F_PROP3["FEAT-PROP-003: POPIA Scrubbing"]
+    F_SOL1["FEAT-SOL-001: Solar & Storage"]
     F_RES1["FEAT-RES-001: Satellite Detection"]
     F_RES2["FEAT-RES-002: Deeds E-Lodgement"]
     F_RES3["FEAT-RES-003: Synthetic Yield"]
@@ -258,17 +294,20 @@ npx tsc --noEmit
 # 2. ESLint Verification (Zero Errors)
 npx eslint "src/" --quiet
 
-# 3. Quality & Regression Test Suite (65+ Passing Runner Tests)
+# 3. Quality & Regression Test Suite (128+ Passing Runner Tests)
 npm run test:quality
 
-# 4. Secrets Leak Detection Gate (Zero Detected Secrets)
-npm run security:gate
+# 4. User-Facing Governance Leak Check (Zero Leaks)
+node scripts/qa/verify-user-facing-governance-leaks.mjs --dir src/components/planning/permitwise/
 
-# 5. Documentation Relative Links Gate (Zero Broken Links)
-npm run docs:links
+# 5. Secrets Leak Detection Gate (Zero Detected Secrets)
+bash scripts/quality/security-gate.sh
 
-# 6. Core Specification Suite Gate (345 IDs Verified)
-npm run docs:specs
+# 6. Documentation Relative Links Gate (Zero Gating Failures)
+node scripts/qa/verify-doc-links.mjs
+
+# 7. Production Client/Server Build (Vite + esbuild)
+npm run build
 ```
 
 For the active execution queue and immediate backlog items, navigate to [`docs/planning/15-NEXT-WORK-QUEUE.md`](docs/planning/15-NEXT-WORK-QUEUE.md).
