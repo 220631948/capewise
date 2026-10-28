@@ -3,7 +3,7 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-10-02
+LAST-VERIFIED: 2026-10-27 (§Testing reality corrected: the `test:security` CI-gate claim was false and CI has had no runner allocated since 2026-10-07; real lanes are test:quality/test:authz/test:domain/test:unit/test:all)
 CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
 -->
 
@@ -61,11 +61,24 @@ SAST. Verify it too before merge.
 
 ## Testing reality (no `npm test`)
 
-There is no unified `npm test`. The convention is `tsx --test` npm scripts
-(`test:security` / `test:cct` / `test:planning`) plus Playwright for E2E
-(`playwright.config.ts`, testDir `e2e-verification/`, run `npx playwright test`; not wired
-to an npm script). Legacy `test-express.js` / `test_endpoints.js` live in `scripts/archive/`.
-CI DOES gate on `npm run test:security` — the old "not a test suite" framing is retired.
+There is no unified `npm test`. The real gates are `tsx --test` npm scripts:
+`test:quality` (the suite registered as GATE-11), plus the lanes added 2026-10-27 —
+`test:authz`, `test:domain`, `test:unit`, aggregated by `test:all` — with `test:health`
+and `test:rules` separate. E2E is Playwright (`playwright.config.ts`, testDir
+`e2e-verification/`, run `npx playwright test`; not wired to an npm script). Legacy
+`test-express.js` / `test_endpoints.js` live in `scripts/archive/`.
+
+`test:security`, `test:cct` and `test:planning` do NOT exist in `package.json` and never
+gated anything. The previous line on this page asserted that CI gated on the
+`test:security` script — that claim was false and is corrected here. It is the same
+defect class AGENTS.md §11 records as the standing cautionary case, and it survived because
+the phantom-script guard scanned only six files.
+
+CI reality (re-verified 2026-10-27): `.github/workflows/ci.yml` *defines* a `validate` job
+running ESLint, `tsc --noEmit`, build and `test:quality`, but no runner has been allocated
+to this repository since 2026-10-07, so the job cannot execute and the required status
+context can never report. CI is documentation, not enforcement. `npm run gates` is the only
+check set that actually executes, and it must be run locally before any push.
 
 ## Local gate
 
