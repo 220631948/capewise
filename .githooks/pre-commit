@@ -82,9 +82,8 @@ echo "✅ [Security Gate] Pre-commit secrets check passed."
 # rendered JSX, product copy, generated report/PDF text or client-facing error strings.
 # The scanner classifies literal vs comment text with the TypeScript AST, so governance
 # citations in comments, FILE: headers and docs/ stay untouched — they are required evidence.
-# Fails the commit only on a real leak (exit 1). Exit 2 means the tool could not reach a
-# verdict (unresolvable `typescript`, parse failure): reported as BLOCKED so a broken
-# instrument never certifies a commit (AGENTS.md §18.6). Exit 3/4 means no staged file sits
+# Fails the commit on a real leak (exit 1) or a blocked scanner (exit 2): a broken
+# instrument must not certify a commit (AGENTS.md §18.6). Exit 3/4 means no staged file sits
 # under a user-reachable root — a docs-only commit is legitimately nothing to certify, and
 # screaming about it would train everyone to ignore this stage. No retry loop here: the
 # gitleaks retries above exist for an index race, while a parse failure is deterministic.
@@ -99,11 +98,13 @@ case "$LEAK_RC" in
     exit 1 ;;
   2)
     echo "⚠️  [Governance Gate] BLOCKED — the scanner could not run. This is NOT a pass:"
-    echo "fix the tool (node + the typescript package) and re-commit." ;;
+    echo "fix the tool (node + the typescript package) and re-commit."
+    exit 1 ;;
   3|4)
     echo "ℹ️  [Governance Gate] No staged file under a user-reachable root — nothing to certify." ;;
   *)
-    echo "⚠️  [Governance Gate] Unexpected exit $LEAK_RC — treat as BLOCKED, not as a pass." ;;
+    echo "⚠️  [Governance Gate] Unexpected exit $LEAK_RC — treat as BLOCKED, not as a pass."
+    exit 1 ;;
 esac
 
 exit 0
