@@ -1,0 +1,95 @@
+# CapeWise Frontend Overhaul — A11y Probe Evidence (B4/B5/B6)
+
+**Measured:** 2026-10-28T15:30–15:45+02:00 (Africa/Johannesburg)
+**Branch:** `fix/frontend-overhaul-2026-10-28`
+**Server:** Dev server `:3002` (tsx server.ts), Firebase auth `:9099`, Firestore `:18080` — all return 200
+**Browser:** `/opt/google/chrome/chrome` with SwiftShader args (`--no-sandbox --disable-dev-shm-usage --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`)
+**Auth:** Seeded emulator account `fdavids0214@gmail.com` / `CapeWise_Admin_2026!` (super_admin)
+
+---
+
+## 1. Zoom Button Size (D10)
+
+Probe: `getBoundingClientRect()` on zoom in/out buttons across `/app/map` light+dark, desktop+mobile.
+
+Result: **44×44px** on all visits. D10 already compliant — the `!important` min-width/min-height in `src/index.css:322` vs `:411` beat `!h-10 !w-10`; no code change needed.
+
+---
+
+## 2. Focus Indicator Sweep
+
+Probe: `focus-routes.mjs` — iterates `button, a[href], [role="button"], [role="tab"]` across 5 routes; checks `outlineStyle !== 'none' && outlineWidth > 0` or `boxShadow !== 'none'` after `el.focus()`.
+
+| Route | Total Interactive | Missing Focus Indicator |
+| :--- | :---: | :---: |
+| /app/map | 60 | **0** |
+| /app/appeals | 30 | **0** |
+| /app/dashboard | 24 | **0** |
+| /app/planning | 32 | **0** |
+| /app/admin-users | 20 | **0** |
+| **Total** | **166** | **0** |
+
+Exit code: 0. All routes pass.
+
+---
+
+## 3. Dialog Behaviour (DashboardPage)
+
+Radix `Dialog`/`DialogContent`/`DialogTitle`/`DialogDescription` conversion verified:
+- Dialog visible after trigger click
+- Focus moves inside dialog on open
+- Escape closes dialog
+- Focus returns to trigger on close
+
+---
+
+## 4. TenantSwitcher Keyboard Navigation
+
+- Opens from trigger button (`aria-haspopup="listbox"`)
+- `ArrowDown` focuses first `role="option"`
+- Second `ArrowDown` advances to next option
+- `Escape` closes listbox
+- Listbox keyboard handlers (`Escape`, `ArrowUp`, `ArrowDown`) attached to wrapper div (trigger is a sibling)
+
+---
+
+## 5. Suitability Drawer Tabs
+
+Probe: `suit-tabs.mjs` — verifies `aria-selected`, `tabindex`, `aria-labelledby` updates and `ArrowRight` moves focus + selection.
+
+Result: All tablist/tab/tabpanel semantics verified. `role="tablist"` container, `role="tab"` buttons with roving tabindex, `role="tabpanel"` sections with `aria-labelledby`.
+
+---
+
+## 6. Right Rail Theme Rendering
+
+Probe: `rail-probe.mjs` + `rail-shot.mjs` — renders MapRightRail in both themes.
+
+- Dark panel: `dark:bg-surface-100` (raised surface) confirmed via screenshot `rail-dark.png`
+- Light panel: `bg-surface-100` confirmed via screenshot `rail-light.png`
+- Inverted `dark:*surface*` tokens removed (40 tokens dropped from UnifiedIntelligenceRail)
+
+Screenshots: `/tmp/opencode/rail-dark.png`, `/tmp/opencode/rail-light.png` (gitignored; not committed)
+
+---
+
+## 7. Residuals After Fixes
+
+| Area | Residual | Disposition |
+| :--- | :--- | :--- |
+| Token inversions | 1,213 `dark:*surface*` across 135 files | Registered in RESIDUAL-LEDGER.txt; per-file sweep deferred |
+| `surface-950` | 64 files (LPD-005 ledger) | Ledger only; sanctioned in `.public-editorial` |
+| `white`/`black` utilities | 13 surface/border occurrences | Ledger only; not fail-class |
+| `text-white` on brand buttons | ~747 occurrences | Intended pairing; not a violation |
+
+---
+
+## 8. Exit Codes
+
+- `npm run ui:visual`: EXIT=0 (28/28 clean)
+- Focus probe: EXIT=0
+- CLS probe: EXIT=0 (mobile + desktop)
+- `npx tsc --noEmit`: EXIT=0
+- `npx eslint "src/" --quiet`: EXIT=0
+
+Output tails captured to `/tmp/opencode/` (not committed; `.ai-memory/` is gitignored).

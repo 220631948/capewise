@@ -52,7 +52,7 @@ AI AGENT NOTES:
 
 ## Stack truth
 
-- React 19 + Vite 8 (`^8.2.2`) + Tailwind v4 + MapLibre GL + `motion/react`.
+- React 19 + Vite 8 (`^8.3.5`, per `package.json`) + Tailwind v4 + MapLibre GL + `motion/react`.
 - Backend: Express 5 in `server.ts` (bundled to `dist/server.cjs`); single listener only.
 - Data: Firestore (dev) / PostgreSQL via Drizzle with `SQL_*` env names
   (`SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_ADMIN_USER`,
