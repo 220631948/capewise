@@ -104,7 +104,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [sealInfo, setSealInfo] = useState<{ shortCode: string; verificationPath: string } | null>(null);
   const [sealError, setSealError] = useState<string | null>(null);
 
-  const sg26Code = feature.sg26 || dossier?.property?.sg26Code || '';
+  const sg26Code = feature.propertyId || dossier?.property?.sg26Code || '';
   const erfLabel = dossier?.property?.erfNumber || feature.erfNumber || 'Parcel';
   const suburbLabel = dossier?.property?.suburb || feature.suburb || 'Cape Town';
 
