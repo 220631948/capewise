@@ -290,8 +290,7 @@ export class PaymentGatewayService {
   /**
    * Verify an HMAC-SHA256 entitlement token and check expiry.
    */
-  public verifyEntitlementToken(token: string): TokenVerificationResult {
-    if (!token || typeof token !== 'string') {
+  public verifyEntitlementToken(token: string): TokenVerificationResult {    if (!token || typeof token !== 'string') {
       return { valid: false, reason: 'MALFORMED' };
     }
 
