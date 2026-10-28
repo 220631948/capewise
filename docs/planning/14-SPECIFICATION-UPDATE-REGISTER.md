@@ -727,4 +727,18 @@ integration review. No release, statutory decision or backlog promotion is impli
 
 **Verification basis:** `npm run docs:links` PASS (0 gating failures across 971 markdown files); `npm run docs:mermaid` PASS (0 syntax errors across 628 files, 78 mermaid blocks).
 
+### SPEC-UPDATE-050 — PBI-039 Commercial Payment Gateway & Entitlement Service (2026-10-28)
+
+**Status:** IMPLEMENTED & VERIFIED LOCALLY. Backed by `PBI-039` TDD implementation plan `pbi039_commercial_payment_gateway_plan.md` and approved decisions from Socratic interview rounds.
+
+| Approved target | Applied change |
+|---|---|
+| [`src/services/commercial/PaymentGatewayService.ts`](../../src/services/commercial/PaymentGatewayService.ts) | Added `uid`, `sg26`, and `profile` binding to `CreateCheckoutParams`, `WebhookPayload`, and `issueEntitlementToken`; implemented `checkEntitlement` method for 24-hour parcel access verification; added PayFast MD5 URL-encoded signature generation in `PayFastPaymentProvider`. |
+| [`server.ts`](../../server.ts) | Mounted `/api/billing/create-checkout-session` (authenticated, dual-mode PayFast/Mock), `/api/billing/webhook` (idempotent ITN processor), `/api/billing/entitlements/status` (24h parcel entitlement query), and `/api/billing/mock-complete` (offline dev bypass); updated `dossierEntitlementMiddleware` on `/api/planning/dossier/generate` to verify 24h HMAC tokens. |
+| [`src/hooks/useDossierEntitlement.ts`](../../src/hooks/useDossierEntitlement.ts) | Created client hook for commercial entitlement state: queries status on mount/selection change, initiates PayFast popup or mock auto-complete, polls for completion without losing map context, and provides active tokens. |
+| [`src/components/planning/permitwise/FeasibilityDossierExportModal.tsx`](../../src/components/planning/permitwise/FeasibilityDossierExportModal.tsx) | Integrated `useDossierEntitlement`: conditionally renders "Unlock PDF with PayFast (R199 / R450)" vs "Download Official PDF"; displays 24-hour active access badge; injects `@media print` advisory watermark ("ADVISORY PREVIEW - NOT CERTIFIED") for unentitled users. |
+| [`scripts/pbi039.payment_gateway.test.ts`](../../scripts/pbi039.payment_gateway.test.ts) | Added tests 9 & 10 covering `checkEntitlement` 24h lookup and PayFast MD5 signature generation (10/10 tests passing). |
+
+**Verification basis:** Isolated git worktree `feat/pbi039-commercial-payment-gateway`; `npm run test:quality` PASS (132/132 tests passing); `npx tsc --noEmit` PASS (0 errors); `npx eslint` PASS (0 errors); `npm run ui:tokens` PASS (0 contract violations, 11/11 contrast pairs pass); `npm run build` PASS (Vite client 3.57s, esbuild server 1286ms); `npm run security:gate` PASS (0 secrets); `npm run compliance:check` PASS.
+
 *End of Document 14 — Specification Update Register*
