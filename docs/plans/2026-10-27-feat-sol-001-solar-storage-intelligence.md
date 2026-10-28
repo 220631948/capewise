@@ -147,7 +147,7 @@ Additional pre-existing defects inside the blast radius:
 | P0-B | Seal-engine repair | `src/services/reports/*`, dossier path | Verification covers source-snapshot bytes and the manifest; positive control proves the check can fail |
 | P0-C | Energy schema | new `energy` schema + migrations | Additive only; no existing table altered |
 | P0-D | `TariffEstimator` correction | `src/components/property/TariffEstimator.tsx` | Property-rate constants delegate to `coctFY2025()`; electricity rates leave the component |
-| P0-E | Solar hygiene | `server.ts`, `envSolar.ts`, `.env.example`, cache TTL | One Google credential; egress dual-write satisfied in both locations; cache ≤ ToS bound; panel relabelled |
+| P0-E | Solar hygiene | `server.ts`, `envSolar.ts`, `.env.example`, cache TTL | One Google credential; solar host declared in `tool.egress` and recorded in the direct-egress inventory (not the browser proxy allowlist); cache ≤ ToS bound; panel relabelled |
 
 ## 6. Delivery phases
 

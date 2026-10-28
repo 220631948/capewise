@@ -102,9 +102,14 @@ Both OSM tools assert ODbL attribution: `OSM data is © OpenStreetMap contributo
 
 ## Egress enforcement
 
-Each tool declares hosts in `tool.egress`. Those declarations must stay in sync with the
-`/api/proxy` `allowedDomains` allowlist in `server.ts` (around line 610) — that allowlist is
-the enforcement boundary for browser-gateway traffic.
+There are two separate egress boundaries. Conflating them produces either a tool that looks
+configured but fails at runtime, or a browser-reachable proxy wider than the product needs.
+
+### 1. Browser gateway: `/api/proxy`
+
+Client-supplied URLs pass through the `allowedDomains` allowlist on the `/api/proxy` route in
+`server.ts`. That allowlist — not `tool.egress` — is the enforcement boundary for
+browser-gateway traffic. A host fetched through this route must be present in both places.
 
 Current allowlist:
 
@@ -130,6 +135,24 @@ firms.modaps.eosdis.nasa.gov
 
 The proxy also rejects URLs carrying embedded credentials. Adding a host in one place and not
 the other produces a tool that looks configured but fails at runtime.
+
+### 2. Direct server-side egress
+
+Hosts fetched by the Express server itself (dedicated `/api/*` routes, the Gemini SDK, Azure
+Blob, or an agent-core tool whose handler calls a server route) are **not** governed by
+`/api/proxy`. Adding them to `allowedDomains` would let any authenticated client proxy arbitrary
+requests to those hosts, so they stay out of the browser allowlist by design.
+
+Direct-egress inventory (verified 2026-10-28):
+
+| Host | Consumer | Access path |
+|---|---|---|
+| `solar.googleapis.com` | `POST /api/maps/solar`; `env_solar` tool declaration | Server-side `fetch` with the server-held Maps key. `env_solar` makes no direct call; it resolves through the route (`src/agent-core/tools/envSolar.ts`). |
+| `places.googleapis.com` | `/api/places/*`, `/api/maps/places` and `/api/maps/autocomplete` routes; `neighborhood_profile` tool declaration | Server-side `fetch`. The agent tool calls `/api/places/nearbySearch` through injected `deps.fetch`, never the host directly (`src/agent-core/tools/neighborhoodProfile.ts`). |
+
+A new direct-egress host must be declared in the owning tool's `tool.egress` (when an agent tool
+represents it) **and** recorded in this inventory. It must not be added to `/api/proxy` unless
+the browser itself is meant to reach it, which requires an explicit decision.
 
 ## Build gate
 

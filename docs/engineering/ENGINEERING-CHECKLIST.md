@@ -108,7 +108,7 @@ Before adding **ANY** cache layer, answer the 9-point evaluation matrix:
 - [ ] **Three-role tenancy:** Enforce role boundaries (`super_admin`, `tenant_admin`, `standard_user`); write-escalation of a user's own role is strictly prohibited in both Firestore security rules and server route handlers.
 - [ ] **Server-side input validation:** Validate all incoming payloads against strict schemas (type, shape, length, numeric range, allowed enum values); enforce coordinate boundaries `[-180, 180]` / `[-90, 90]` and reject Null-Island `[0, 0]`.
 - [ ] **SQL injection prevention:** Execute SQL exclusively via parameterized Drizzle queries; ArcGIS ESRI `where` clauses must be composed server-side from validated parameters, never concatenated from raw user strings.
-- [ ] **Egress allowlist dual-write:** Any external API host must be registered in both `tool.egress` in `src/agent-core` and the `allowedDomains` list in `server.ts` `/api/proxy`.
+- [ ] **Egress boundaries:** Browser-gateway hosts must be registered in both `tool.egress` in `src/agent-core` and the `allowedDomains` list in `server.ts` `/api/proxy`. Direct server-side hosts must be registered in `tool.egress` and the inventory in `docs/engineering/domains/agent-core.md` § Egress enforcement — never added to the proxy allowlist.
 - [ ] **Rate limiting:** Enforce server-side rate limits per user/IP on expensive operations (agent runs, Gemini LLM proxy, document exports).
 - [ ] **CORS policy:** Restrict allowed CORS origins strictly to authorized production domains and localhost development ports.
 - [ ] **Secrets management:** Never prefix server-only keys with `VITE_`; prevent credential leaks via Gitleaks pre-commit hooks (`npm run security:scan`); never log credentials or session tokens.
