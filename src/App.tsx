@@ -240,7 +240,7 @@ export default function App() {
                         <Route path="map3d" element={
                           <RequireAuth>
                             <Suspense fallback={
-                              <div className="flex h-screen w-screen items-center justify-center bg-surface-950">
+                              <div className="flex h-screen w-full items-center justify-center bg-surface-950">
                                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
                               </div>
                             }>

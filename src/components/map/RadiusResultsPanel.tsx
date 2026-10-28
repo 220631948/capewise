@@ -115,11 +115,12 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
                <button 
                  key={r}
                  onClick={() => onRadiusChange?.(r)}
+                 aria-pressed={radius === r}
                  className={cn(
-                   "text-[9px] font-bold px-1.5 py-0.5 rounded border transition-all",
+                   "text-[9px] font-bold px-1.5 py-0.5 rounded border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                    radius === r 
                     ? "bg-primary-500 border-primary-500 text-white shadow-sm" 
-                    : "bg-surface-50 dark:bg-surface-800 border-surface-200 dark:border-surface-700 text-surface-500 hover:border-primary-400"
+                    : "bg-surface-50 border-surface-200 text-surface-500 hover:border-primary-400"
                  )}
                >
                  {r}m
@@ -127,7 +128,7 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
              ))}
           </div>
         </div>
-        <button onClick={onClose} aria-label="Close radius results" className="p-1 hover:bg-surface-100 dark:hover:bg-surface-800 rounded-lg text-surface-400 transition-colors">
+        <button onClick={onClose} aria-label="Close radius results" className="min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-surface-100 rounded-lg text-surface-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
@@ -184,16 +185,16 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
             </div>
 
             <div className="space-y-2">
-              <p className="text-[10px] font-bold text-surface-400 uppercase tracking-widest px-1">Detailed Breakdown</p>
+              <p className="text-[10px] font-bold text-surface-500 uppercase tracking-widest px-1">Detailed Breakdown</p>
               {results.map((group, idx) => (
-                <div key={`${group.category}-${idx}`} className="group p-3 bg-surface-50 dark:bg-surface-800/60 border border-surface-100 dark:border-surface-800 rounded-xl hover:border-primary-500/30 transition-all hover:shadow-sm cursor-pointer">
+                <div key={`${group.category}-${idx}`} className="group p-3 bg-surface-50 border border-surface-100 rounded-xl transition-all">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="h-8 w-8 bg-surface-50 dark:bg-surface-800 rounded-lg flex items-center justify-center text-surface-400 group-hover:text-primary-500 transition-colors">
+                      <div className="h-8 w-8 bg-surface-50 rounded-lg flex items-center justify-center text-surface-400 group-hover:text-primary-500 transition-colors">
                         <MapPin className="h-4 w-4" />
                       </div>
                       <div>
-                        <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 capitalize">{group.category.replace(/-/g, ' ')}</h4>
+                        <h4 className="text-xs font-bold text-surface-900 capitalize">{group.category.replace(/-/g, ' ')}</h4>
                         <p className="text-[10px] text-surface-500">{group.count} occurrences</p>
                       </div>
                     </div>

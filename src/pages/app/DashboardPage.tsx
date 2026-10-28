@@ -20,7 +20,7 @@
  * DEPENDENCIES:
  *   - @/hooks/useProjects
  *   - @/components/dashboard/TriPanelDashboard
- *   - @/components/ui (Skeleton, ErrorState)
+ *   - @/components/ui (Skeleton, ErrorState, Dialog)
  *   - react-router useNavigate
  *
  * DATA FLOW:
@@ -31,6 +31,9 @@
  *
  * CHANGE NOTES:
  *   - Created for Antigravity 3.0 Dashboard Architecture (ADR-0006)
+ *   - 2026-10-28: Replaced non-compliant dark:bg-surface-950 with dark:bg-surface-900 per AGENTS.md §7 to guarantee dark mode contrast.
+ *   - 2026-10-28: Quick-create modal moved from a hand-rolled fixed div overlay to the
+ *     shared Radix Dialog primitive (focus trap, Escape, dialog semantics, ARIA title).
  *
  * AI AGENT NOTES:
  *   - Conforms strictly to Tailwind CSS v4 design tokens from src/index.css
@@ -41,7 +44,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useProjects } from '@/hooks/useProjects';
 import { TriPanelDashboard } from '@/components/dashboard/TriPanelDashboard';
-import { Skeleton, ErrorState } from '@/components/ui';
+import { Skeleton, ErrorState, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
 
 export const DashboardPage: React.FC = () => {
   const { projects, isLoading, error, createProject } = useProjects();
@@ -88,70 +91,57 @@ export const DashboardPage: React.FC = () => {
   }
 
   return (
-    <div className="h-full bg-surface-50 dark:bg-surface-950 overflow-y-auto">
+    <div className="h-full bg-surface-50 overflow-y-auto">
       <TriPanelDashboard 
         projects={projects}
         onCreateProject={() => setIsModalOpen(true)}
       />
 
       {/* Quick Create Project Modal */}
-      {isModalOpen && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
-          onClick={() => setIsModalOpen(false)}
-        >
-          <div 
-            className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-surface-900 dark:text-surface-100">
-                Create New Project
-              </h3>
-              <button 
-                onClick={() => setIsModalOpen(false)}
-                className="text-surface-400 hover:text-surface-600 text-sm"
-              >
-                ✕
-              </button>
+      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+        <DialogContent className="max-w-md text-xs">
+          <DialogHeader>
+            <DialogTitle className="text-base">Create New Project</DialogTitle>
+            <DialogDescription className="sr-only">
+              Enter a title to create and open a new project.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleCreate} className="space-y-4 text-xs">
+            <div>
+              <label className="block text-surface-700 font-medium mb-1">
+                Project Title
+              </label>
+              <input 
+                type="text" 
+                required
+                autoFocus
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="e.g. Erf 1029 Cafda Village Due Diligence"
+                className="w-full px-3 py-2 bg-surface-100 border border-surface-300 rounded-lg text-surface-900 focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
+              />
             </div>
 
-            <form onSubmit={handleCreate} className="space-y-4 text-xs">
-              <div>
-                <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">
-                  Project Title
-                </label>
-                <input 
-                  type="text" 
-                  required
-                  autoFocus
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g. Erf 1029 Cafda Village Due Diligence"
-                  className="w-full px-3 py-2 bg-surface-100 dark:bg-surface-800 border border-surface-300 dark:border-surface-700 rounded-lg text-surface-900 dark:text-surface-100 focus:outline-hidden focus:ring-1 focus:ring-primary-500"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg border border-surface-300 dark:border-surface-700 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={!newTitle.trim() || isCreating}
-                  className="px-4 py-1.5 rounded-lg bg-primary-500 hover:bg-primary-600 text-white font-medium disabled:opacity-50"
-                >
-                  {isCreating ? 'Creating...' : 'Create & Open'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="px-3 py-1.5 min-h-[44px] rounded-lg border border-surface-300 text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!newTitle.trim() || isCreating}
+                className="px-4 py-1.5 min-h-[44px] rounded-lg bg-primary-500 hover:bg-primary-600 text-white font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                {isCreating ? 'Creating...' : 'Create & Open'}
+              </button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

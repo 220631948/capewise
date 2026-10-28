@@ -1,9 +1,14 @@
 <!--
 FILE: docs/planning/15-NEXT-WORK-QUEUE.md
 PURPOSE: The active operational execution queue categorizing immediate engineering priorities into NOW READY, NEXT, RESEARCH FIRST, BLOCKED, LATER, and DEFERRED, plus program alignment against the PROPOSED 13-week overlay in Document 10.
-LAST-VERIFIED: 2026-10-28 (§1.D `PBI-038` row now links the authored plan and its Task 0 gates; queue membership unchanged)
+LAST-VERIFIED: 2026-10-28 (PBI-032 Phase 2 UI dual-profile integration, null-safety guards, and vector PDF binary generation verified locally; all gates green)
 AUTHORITY: High (Active Work Dispatch)
 CHANGE NOTES:
+  - 2026-10-28 (PBI-032 Phase 2 Local Verification): Delivered Phase 2 UI dual-profile segmented selector (Profile A R199 vs Profile B R450), §41 Planning Profession Act safe harbor null safety, authenticated Bearer token injection for seal registration on `/api/permitwise/parcels/:sg26/dossier`, guest sign-in guard, and institutional vector PDF binary download via `pdf-lib` in `FeasibilityDossierExportModal.tsx`. 127/127 tests passing, tsc 0, eslint clean, security gate PASS.
+LAST-VERIFIED: 2026-10-28 (synchronized with SPEC-UPDATE-048 PBI-032 Phase 2 completion, SPEC-UPDATE-049 29-owner domain atlas in PROJECT_MAP.md, FEAT-COMM-002 Section 5.1 R199 commercial wedge unit economics, and docs:mermaid gate)
+AUTHORITY: High (Active Work Dispatch)
+CHANGE NOTES:
+  - 2026-10-28 (PORTFOLIO-ATLAS-AND-COMMERCIAL-WEDGE): Synchronized queue references with SPEC-UPDATE-048 (PBI-032 Phase 2 dual-profile vector PDF export and ledger integration verified in worktree feat/pbi032-pdf-export-and-profile-selector) and SPEC-UPDATE-049 (29-owner domain atlas in PROJECT_MAP.md, FEAT-COMM-002 Section 5.1 R199 commercial wedge unit economics, and implemented docs:mermaid verification gate).
   - 2026-10-28 (PBI-038 plan registration): attached `PLAN-2026-10-26-PBI-038-CONSENT-PREREQUISITE-ENGINE` to the existing §1.D `BLOCKED` row with Task 0 gates G-0.1…G-0.5. Plan authoring is **not** authorization: `PBI-038` stays `BLOCKED`, no queue membership changed, and the `RISK-019` reference was repointed to `RISK-021` because this register renumbered the 2026-amendment risk.
   - 2026-10-28: Qualified the historical PBI-028 test ledger; the use-specific parking path is not null-only.
   - 2026-10-27 (MERGE-SYNC, master `8187663`): recorded the 2026-10-26 merges (`e1583a8` PR #495 PBI-032 dossier/seal + PBI-039 payment surface with the owner overriding the payment HOLD; `3629a23` #496; `cb46760` #498; `e99a3a2` #499; `8187663` #500) against the `PBI-032` row, and added two **operational** rows to §1.D BLOCKED — restore GitHub Actions runner capacity (`RISK-019`; hosted CI has recorded no required-check result since 2026-10-22, so the Jules auto-merge automation is inoperative) and deploy the merged `impersonation_logs` rules change (`firebase deploy --only firestore:rules`; the merged contract is not yet enforced at runtime). Neither operational row carries a planning ID — `ENAB-*` allocation in Document 06 is a separate owner decision, so nothing here is dispatchable. Nothing was promoted to `NOW READY`.
@@ -68,10 +73,13 @@ CHANGE NOTES:
 
 **PBI-032 promotion:** Promoted to §1.A NOW READY backed by approved TDD implementation plan `docs/plans/2026-10-19-pbi-032-feasibility-dossier-and-3d-massing.md` following user approval; reconciled on 2026-10-24 (SPEC-UPDATE-038) to unify PBI-032 and PBI-039 under a Dual-Profile Dossier Engine with Dual-Model rates, POPIA separable identity, zero-mock hazard screening, and pluggable payment gateway. PBI-029 is retained in §1.D BLOCKED under QDR-064/065.
 
-> **PBI-032 / PBI-039 merge status annotation (2026-10-27 — annotation only; the row is NOT relocated).**
+> **PBI-032 / PBI-039 merge status annotation (2026-10-27/28 — annotation only; the row is NOT relocated).**
 > PR #495 (`e1583a8`) merged the PBI-032 dual-profile dossier + seal-registration surface **and** the PBI-039
 > payment surface (`src/services/commercial/PaymentGatewayService.ts`, `scripts/pbi039.payment_gateway.test.ts`)
-> to `master`; the owner explicitly overrode the prior HOLD on the payment half. `PBI-039` therefore stays
+> to `master`; the owner explicitly overrode the prior HOLD on the payment half. On 2026-10-28, Phase 2 UI dual-profile
+> integration (`FeasibilityDossierExportModal.tsx`), §41 Planning Profession Act safe-harbor null safety, authenticated
+> Bearer token injection for seal ledger registration, and institutional vector PDF binary generation via `pdf-lib`
+> were completed and verified locally (`SPEC-UPDATE-048`, 127/127 tests passing, tsc 0, eslint 0). `PBI-039` stays
 > `PARTIAL` in §1.D with live PSP activation still gated by `RES-005`/`CDG-01` and `RISK-017` (checkout returns 503
 > by default), and the `RISK-013`/`RISK-014` integrity defects remain open. Merge gating was local-only plus an
 > operator `--admin` bypass — see `RISK-019` and the §1.D operational rows below, and the delivered-change trace

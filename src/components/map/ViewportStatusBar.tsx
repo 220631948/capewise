@@ -39,7 +39,9 @@
  *   - 2026-10-02 (Palette): Added click-to-copy button for map center coordinates with
  *     temporary visual feedback ("Copied!" with checkmark) and WCAG focus-ring styling.
  *   - 2026-10-03: WCAG 2.2 AA color contrast hardening: updated product label to text-surface-300.
- *   - 2026-10-26: Normalized status bar to neutral-900 / border-neutral-800 to maintain dark technical styling across all themes without white inversion.
+ *   - 2026-10-28: Harmonized with CapeWise semantic token inversion (AGENTS.md §7); replaced
+ *     bg-surface-950 with bg-surface-100 / border-surface-200 and updated text tokens to
+ *     text-surface-700 / text-surface-600. Resolves 3.07:1 WCAG contrast failure on EPSG badge.
  *
  * AI AGENT NOTES:
  *   - Keep coordinate formatting consistent (fixed decimal places).
@@ -76,10 +78,10 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
   }, [lat, lng]);
 
   return (
-    <div className={cn("h-8 bg-neutral-900 border-t border-neutral-800 flex items-center px-4 justify-between text-[11px] font-medium text-neutral-300 font-mono tracking-tight shrink-0 z-20", className)}>
+    <div className={cn("h-8 bg-surface-100 border-t border-surface-200 flex items-center px-4 justify-between text-[11px] font-medium text-surface-700 font-mono tracking-tight shrink-0 z-20", className)}>
       <div className="flex items-center gap-3 sm:gap-4">
         <span className="flex items-center gap-1.5" title="Current Zoom Level">
-          <Navigation className="h-3 w-3 text-surface-400 shrink-0" />
+          <Navigation className="h-3 w-3 text-surface-600 shrink-0" />
           z{zoom.toFixed(1)}
         </span>
         <button
@@ -87,26 +89,26 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
           onClick={handleCopyCoordinates}
           aria-label={copied ? "Coordinates copied to clipboard" : `Copy center coordinates ${lat.toFixed(4)}, ${lng.toFixed(4)} to clipboard`}
           title={copied ? "Copied to clipboard!" : "Click to copy EPSG:4326 coordinates"}
-          className="flex items-center gap-1.5 px-1.5 py-0.5 rounded hover:bg-surface-800 hover:text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring group"
+          className="flex items-center gap-1.5 px-1.5 py-0.5 rounded hover:bg-surface-200 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring group"
         >
           {copied ? (
             <>
-              <Check className="h-3 w-3 text-emerald-400 shrink-0" />
-              <span className="text-emerald-400 font-semibold">Copied!</span>
+              <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Copied!</span>
             </>
           ) : (
             <>
-              <Crosshair className="h-3 w-3 text-surface-400 shrink-0 group-hover:text-surface-200 transition-colors" />
+              <Crosshair className="h-3 w-3 text-surface-600 shrink-0 group-hover:text-surface-900 transition-colors" />
               <span>{lat.toFixed(4)}, {lng.toFixed(4)}</span>
-              <Copy className="h-2.5 w-2.5 text-surface-500 opacity-60 group-hover:opacity-100 shrink-0 transition-opacity" />
+              <Copy className="h-2.5 w-2.5 text-surface-600 opacity-60 group-hover:opacity-100 shrink-0 transition-opacity" />
             </>
           )}
         </button>
       </div>
       
-      <div className="flex items-center gap-4 text-surface-400">
-        <span className="hidden sm:inline-block border-l border-surface-800 pl-4">EPSG:4326 (WGS84)</span>
-        <span className="hidden md:inline-block border-l border-surface-800 pl-4 font-sans text-[10px] uppercase font-bold text-surface-300">Cape Town Urban Property Intelligence</span>
+      <div className="flex items-center gap-4 text-surface-600">
+        <span className="hidden sm:inline-block border-l border-surface-200 pl-4">EPSG:4326 (WGS84)</span>
+        <span className="hidden md:inline-block border-l border-surface-200 pl-4 font-sans text-[10px] uppercase font-bold text-surface-700">Cape Town Urban Property Intelligence</span>
       </div>
     </div>
   );
