@@ -55,6 +55,7 @@
  *     top-25 MCDA pagination note (no city-scale raw GeoJSON in browser).
  *   - 2026-09-11 (Boost P0): Added missing id, role="tabpanel", and aria-labelledby to all 10 studio panels; added id to studio tab buttons; enhanced badge contrast to satisfy WCAG 2.2 AA (Lighthouse Accessibility 96, Agentic Browsing 98).
  *   - 2026-09-14 (UDZ Tax Evolution): Added Studio 11: SARS Section 13quad UDZ Tax Incentive Studio with UdzTaxSimulatorStudio.
+ *   - 2026-10-28 (B5 perf/CLS): Rendered dimension-stable skeleton cards in the observatory metrics grid during loading to prevent Cumulative Layout Shift on initial render.
  *
  * AI AGENT NOTES:
  *   - All spatial references adhere to EPSG:4326.
@@ -64,6 +65,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/Button';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
 import { ErfRecord } from '@/types/spatial';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
@@ -466,27 +468,44 @@ export const PlanningPage: React.FC = () => {
 
             {/* Metrics Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {metrics.map((m) => (
-                <div key={m.id} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 shadow-xs space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-600 dark:text-surface-400 font-mono">
-                      {m.category}
-                    </span>
-                    <span title={m.confidenceRating === 'Authoritative' ? 'Authoritative municipal source' : 'Derived model or community sample — advisory only, not authoritative'} className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-500/15 px-1.5 py-0.5 rounded">
-                      {m.confidenceRating}
-                    </span>
+              {isLoadingStudios ? (
+                Array.from({ length: 6 }).map((_, i) => (
+                  <div key={`metrics-skeleton-${i}`} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 shadow-xs space-y-3">
+                    <div className="flex items-center justify-between">
+                      <Skeleton className="h-3 w-16" />
+                      <Skeleton className="h-3.5 w-20 rounded" />
+                    </div>
+                    <Skeleton className="h-4 w-3/4" />
+                    <Skeleton className="h-7 w-28" />
+                    <div className="pt-2 border-t border-surface-100 dark:border-surface-800/80 flex items-center justify-between">
+                      <Skeleton className="h-3 w-20" />
+                      <Skeleton className="h-3 w-16" />
+                    </div>
                   </div>
-                  <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{m.title}</h3>
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-2xl font-black font-mono text-surface-900 dark:text-surface-50">{m.currentValue}</span>
-                    <span className="text-xs text-surface-600 dark:text-surface-400 font-medium">{m.unit}</span>
+                ))
+              ) : (
+                metrics.map((m) => (
+                  <div key={m.id} className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 shadow-xs space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-surface-600 dark:text-surface-400 font-mono">
+                        {m.category}
+                      </span>
+                      <span title={m.confidenceRating === 'Authoritative' ? 'Authoritative municipal source' : 'Derived model or community sample — advisory only, not authoritative'} className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-500/15 px-1.5 py-0.5 rounded">
+                        {m.confidenceRating}
+                      </span>
+                    </div>
+                    <h3 className="text-sm font-semibold text-surface-800 dark:text-surface-200">{m.title}</h3>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-2xl font-black font-mono text-surface-900 dark:text-surface-50">{m.currentValue}</span>
+                      <span className="text-xs text-surface-600 dark:text-surface-400 font-medium">{m.unit}</span>
+                    </div>
+                    <div className="pt-2 border-t border-surface-100 dark:border-surface-800/80 flex items-center justify-between text-[10px] text-surface-600 dark:text-surface-400">
+                      <span>Source: {m.sourceCustodian}</span>
+                      <span>Updated: {m.lastUpdated}</span>
+                    </div>
                   </div>
-                  <div className="pt-2 border-t border-surface-100 dark:border-surface-800/80 flex items-center justify-between text-[10px] text-surface-600 dark:text-surface-400">
-                    <span>Source: {m.sourceCustodian}</span>
-                    <span>Updated: {m.lastUpdated}</span>
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
 
             {/* Bounded agent activity panel (was dead state) */}
