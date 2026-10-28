@@ -85,6 +85,7 @@ export const LiveCompareColumn = ({ item, getIcon, getProjectName, onRemove }: a
          <div className={`bg-surface-50 border text-center border-surface-200 rounded-lg p-4 shadow-sm relative group h-[72px] flex flex-col items-center justify-center ${liveData ? 'border-emerald-200 bg-emerald-50/10' : ''}`}>
             <button 
               onClick={() => onRemove(item.id)}
+              aria-label="Remove from comparison"
               className="absolute -top-2 -right-2 bg-surface-50 border border-surface-200 rounded-full p-1 text-surface-400 hover:text-rose-600 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
             >
               <X className="w-4 h-4" />

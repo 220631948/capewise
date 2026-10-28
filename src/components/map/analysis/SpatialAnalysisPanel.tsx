@@ -69,7 +69,7 @@ export const SpatialAnalysisPanel: React.FC<SpatialAnalysisPanelProps> = ({
     <Card className="p-4 shadow-xl w-80 pointer-events-auto border border-surface-200 bg-surface-50">
       <div className="flex items-center justify-between mb-4">
          <h2 className="text-sm font-bold text-surface-900">Geospatial Analysis</h2>
-         <button onClick={onClose} className="text-surface-400 hover:text-surface-600">
+         <button onClick={onClose} aria-label="Close geospatial analysis" className="text-surface-400 hover:text-surface-600">
             <X className="w-4 h-4" />
          </button>
       </div>

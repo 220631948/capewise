@@ -116,7 +116,7 @@ export const AgentExecutionDrawer: React.FC<AgentExecutionDrawerProps> = ({
               <p className="text-[10px] text-surface-500 font-mono">GeoVerity Autonomous Runtime</p>
             </div>
           </div>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600 p-1">
+          <button onClick={onClose} aria-label="Close agent inspector" className="text-surface-400 hover:text-surface-600 p-1">
             <X className="w-4 h-4" />
           </button>
         </div>

@@ -29,6 +29,10 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-10-28 (B2): the icon-only-button check now parses with the TypeScript
+ *     AST instead of a regex. The regex only saw `<button …><Icon/>` written on
+ *     one line, so 9 real icon-only buttons were invisible, and it called every
+ *     `{cond ? 'A' : 'B'}` button a violation. Detection went 7 → 17 findings.
  *   - 2026-10-28 (B1): token table replaced with a src/index.css parser; the
  *     exit predicate previously ignored overflow and a11y findings, so the gate
  *     reported 112 violations and still passed. neutral-*, raw hex and the
@@ -38,11 +42,15 @@
  * AI AGENT NOTES:
  *   - Never widen an exemption to get a green run; exemptions carry a reason.
  *   - `--strict` is the post-migration mode: ledger classes become failures.
+ *   - The a11y class accepts aria-label, aria-labelledby or title, and any text
+ *     child; a toggle switch needs role="switch" + aria-checked to pass review
+ *     even though this gate only checks the name.
  * ============================================================
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 
 const STRICT = process.argv.includes('--strict');
 const SRC_DIR = path.resolve('src');
@@ -175,6 +183,66 @@ const exemptions = [];
 const files = walk(SRC_DIR);
 console.log(`\n2. Scanning ${files.length} source files for contract violations:`);
 
+/**
+ * A button carries an accessible name when it renders text. Regexes cannot tell
+ * `{busy ? 'Saving…' : 'Save'}` (named) from `{busy && <Loader />}` (icon-only),
+ * and they miss multiline tags altogether — hence the AST.
+ *
+ * Rule: a JSX expression names the button unless it renders JSX. An expression
+ * that renders JSX names it only when text is found inside those elements, so an
+ * icon never counts. Attribute values are never traversed, so `className="w-4"`
+ * cannot masquerade as a name.
+ */
+function childrenNameTheButton(node) {
+  if (ts.isJsxText(node)) return node.getText().trim().length > 0;
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text.trim().length > 0;
+  if (ts.isTemplateExpression(node)) {
+    return node.head.text.trim().length > 0 || node.templateSpans.some((s) => s.literal.text.trim().length > 0);
+  }
+  if (ts.isJsxExpression(node)) return Boolean(node.expression) && childrenNameTheButton(node.expression);
+  if (ts.isJsxSelfClosingElement(node)) return false;
+  if (ts.isJsxElement(node) || ts.isJsxFragment(node)) return node.children.some(childrenNameTheButton);
+  if (!containsJsx(node)) return true;
+  let named = false;
+  ts.forEachChild(node, (child) => {
+    if (!named && childrenNameTheButton(child)) named = true;
+  });
+  return named;
+}
+
+function containsJsx(node) {
+  if (ts.isJsxElement(node) || ts.isJsxFragment(node) || ts.isJsxSelfClosingElement(node)) return true;
+  let found = false;
+  ts.forEachChild(node, (child) => {
+    if (!found && containsJsx(child)) found = true;
+  });
+  return found;
+}
+
+function scanButtons(rel, raw, filePath) {
+  const sourceFile = ts.createSourceFile(
+    rel,
+    raw,
+    ts.ScriptTarget.Latest,
+    true,
+    /\.(tsx|jsx)$/.test(filePath) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  );
+  const visit = (node) => {
+    if (ts.isJsxElement(node) && node.openingElement.tagName.getText(sourceFile) === 'button') {
+      const labelled = node.openingElement.attributes.properties.some(
+        (attr) =>
+          ts.isJsxAttribute(attr) && ['aria-label', 'aria-labelledby', 'title'].includes(attr.name.getText(sourceFile))
+      );
+      if (!labelled && !node.children.some(childrenNameTheButton)) {
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        findings.iconA11y.push(`${rel}:${line}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+}
+
 for (const filePath of files) {
   const rel = path.relative(process.cwd(), filePath);
   const raw = fs.readFileSync(filePath, 'utf8');
@@ -211,9 +279,7 @@ for (const filePath of files) {
     }
   }
 
-  for (const m of content.matchAll(/<button[^>]*>[^<]*<[A-Z][a-zA-Z0-9]*Icon[^>]*\/>[^<]*<\/button>/g)) {
-    if (!m[0].includes('aria-label') && !m[0].includes('title')) findings.iconA11y.push(rel);
-  }
+  scanButtons(rel, raw, filePath);
 }
 
 let failClassCount = 0;
@@ -238,7 +304,7 @@ gatesFailed += report('Off-contract neutral-* palette', findings.neutralPalette)
 gatesFailed += report('Nonexistent surface shade', findings.invalidShade);
 gatesFailed += report('Raw hex arbitrary value', findings.rawHex);
 gatesFailed += report('Unguarded w-screen', findings.overflowRisk);
-gatesFailed += report('Icon-only button without accessible name', findings.iconA11y);
+gatesFailed += report('Icon-only button without accessible name', findings.iconA11y, { show: 50 });
 gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: false, show: 3 });
 gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: false, show: 3 });
 

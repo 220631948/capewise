@@ -1021,6 +1021,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-surface-700">Terrain Hillshade</span>
                       <button
+                        role="switch"
+                        aria-checked={showHillshade}
+                        aria-label="Terrain hillshade"
                         onClick={() => setShowHillshade(!showHillshade)}
                         className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", showHillshade ? "bg-primary-500" : "bg-surface-300")}
                       >
@@ -1030,6 +1033,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-surface-700 font-medium">3D Mode</span>
                       <button
+                        role="switch"
+                        aria-checked={is3DMap}
+                        aria-label="3D map mode"
                         onClick={() => setIs3DMap(!is3DMap)}
                         className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", is3DMap ? "bg-purple-500" : "bg-surface-300")}
                       >
@@ -1064,6 +1070,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                     <div className="flex items-center justify-between pointer-events-auto">
                       <span className="text-xs font-semibold text-surface-700 flex items-center gap-1.5"><Globe className="h-3.5 w-3.5 text-blue-500" /> Historical Imagery (EE)</span>
                       <button
+                        role="switch"
+                        aria-checked={historicalYear !== null}
+                        aria-label="Historical imagery"
                         onClick={() => setHistoricalYear(historicalYear ? null : 2020)}
                         className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", historicalYear ? "bg-primary-500" : "bg-surface-300")}
                       >

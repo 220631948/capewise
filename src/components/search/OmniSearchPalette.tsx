@@ -91,6 +91,7 @@
  */
 
 import React, { useState, useEffect, useRef, useId, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router';
 import {
   Search,
@@ -933,7 +934,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       </div>
 
       {/* 2. Full Omni-Search Command Palette Modal Dialog */}
-      {isOpen && (
+      {isOpen && createPortal(
         <div
           data-overlay-modal-lock="true"
           className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
@@ -1390,7 +1391,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               </span>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
