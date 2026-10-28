@@ -9,6 +9,12 @@ CHANGE NOTES:
 
 # Local Gates Under CI Outage — 2026-10-27
 
+> **Branch scope.** The lanes, `gates`, `test:rules` and the phantom-guard widening described here
+> are in this PR. The **mount-parity guard is not** — it ships only on
+> `fix/verification-honesty-2026-10-27`, pending the provenance decision recorded in
+> `2026-10-27-permitwise-mount-seam.md`, so `compliance:check` on this branch runs
+> `verify-doc-links`, `verify-documented-scripts` and `verify-sprite-integrity` only.
+
 > **Scope boundary.** Four other `docs/plans/2026-10-27-*.md` files were committed today by
 > separate passes (`repository-assessment`, `risks-and-decisions`,
 > `implementation-and-validation-plan`, `architecture-and-defect-register`). They document that
