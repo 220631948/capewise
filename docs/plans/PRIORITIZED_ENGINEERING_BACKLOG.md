@@ -108,7 +108,7 @@ P0 denotes critical security/data/correctness risk; P1 high-impact reliability/a
 
 ### VAL-001 — Route rates through one versioned calculation
 - **Category/status:** Valuation correctness; PARTIAL (divergence verified).
-- **Problem/evidence:** Hardcoded factors at valuationAppealService.ts:79, siteAssemblyService.ts:165, RatesScorecard.tsx:132, ValuationAppealStudioDrawer.tsx:212–213, CadastreDataTableModal.tsx:363, SpatialSuitabilityStudioDrawer.tsx:435 and postgres-planning-schema.sql:294–299; legacy method differs from canonical (SpatialComputationService.ts:314,321; LiveCompareColumn.tsx:143).
+- **Problem/evidence:** Hardcoded factors at valuationAppealService.ts:79, siteAssemblyService.ts:165, RatesScorecard.tsx:132, ValuationAppealStudioDrawer.tsx:212–213, CadastreDataTableModal.tsx:363 and SpatialSuitabilityStudioDrawer.tsx:435; legacy method differs from canonical (SpatialComputationService.ts:314,321; LiveCompareColumn.tsx:143). The SQL mirror was retired 2026-10-28.
 - **Affected modules:** Listed services/UI/SQL and exports.
 - **Dependencies:** Owner/legal confirmation of rate table and effective year.
 - **Acceptance:** All calculations use one fiscal-year-aware service; values agree across views/API/export; source year/assumptions disclosed.

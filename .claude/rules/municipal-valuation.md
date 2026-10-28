@@ -20,7 +20,7 @@ AGENTS.md §2: adapters may compress, never extend. Any line below that is not t
 
 # CoCT Valuation (adapter)
 
-- Never hardcode rate factors, tariffs, or exemptions; delegate to `coctFY2025()` / `computeValuationMatrix()`. Delegation is POLICY, not a verified source fact — known hardcode debt: `server.ts:5991,6114,6397,6480,6563`, `LiveMvpGisCard.tsx:105,137`, `postgres-planning-schema.sql:299`.
+- Never hardcode rate factors, tariffs, or exemptions; delegate to `coctFY2025()` / `computeValuationMatrix()`. Delegation is POLICY, not a verified source fact — known hardcode debt: `server.ts:5991,6114,6397,6480,6563`, `LiveMvpGisCard.tsx:105,137`. The SQL mirror was retired 2026-10-28.
 - Canonical order: R300,000 residential exemption → band lookup → `taxable * factor / 12` → band rebate multiplicatively → fixed tariffs into `totalMonthlyUtilityEstimateZar`. Preserve that order.
 - Commercial detection = keyword match OR token-prefix `GB/MU/GI/CO/IN` on the first `[\s-]`-split token; never "simplify" back to `includes()`.
 - `calculateValuation` is legacy, still live at `LiveCompareColumn.tsx:143`, divergent — its `exemptValueZar` means rebate amount, not the statutory exemption. Known divergence to reconcile.

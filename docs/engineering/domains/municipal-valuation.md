@@ -26,8 +26,9 @@ the value off the returned matrix instead.
 **P0 TRUST - policy, not a verified fact.** `coctFY2025()` delegation is the mandated policy;
 the former "(verified in source)" claim attached to it was FALSE and is retired. Known hardcode
 debt (FACT, 2026-10-02): `0.0063`/`0.0126` inline at `server.ts:5991,6114,6397,6480,6563`
-(`/api/planning/*` math), `src/components/landing/LiveMvpGisCard.tsx:105,137`,
-`src/db/postgres-planning-schema.sql:299`. Do not extend this list; reconcile on touch.
+(`/api/planning/*` math), `src/components/landing/LiveMvpGisCard.tsx:105,137`. The SQL mirror
+(`compute_valuation_rates`) was retired on 2026-10-28, so TS is the only rates implementation.
+Do not extend this list; reconcile on touch.
 
 ## Canonical entry points
 
