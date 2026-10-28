@@ -156,7 +156,7 @@ hdr "6. Documentation gates"
 if [[ "$SKIP_DOCS" == true ]]; then
   emit NOT_APPLICABLE "Documentation gates skipped by --skip-docs"
 else
-  for gate in verify-doc-links verify-documented-scripts; do
+  for gate in verify-doc-links verify-documented-scripts verify-sprite-integrity; do
     p="$REPO_ROOT/scripts/qa/$gate.mjs"
     if [[ ! -f "$p" ]]; then
       blocked "scripts/qa/$gate.mjs is required for this section and was not found"
