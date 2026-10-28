@@ -258,7 +258,6 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             onClick={onClose}
             aria-label="Close export modal"
             className="p-1.5 rounded-lg text-surface-400 hover:text-surface-600 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-800 transition-colors cursor-pointer"
-            aria-label="Close modal"
           >
             <X className="w-5 h-5" />
           </button>
