@@ -12,6 +12,9 @@
  *   - Seed authenticated dev user & onboarding tokens in localStorage
  *   - Run programmatic Lighthouse audit for Desktop & Mobile profiles
  *   - Output structured benchmark JSON artifacts
+ * CHANGE NOTES:
+ *   - 2026-10-28 (B5): Chrome binary is CHROME_PATH-overridable; the previous
+ *     hardcoded /usr/bin/google-chrome made the harness host-specific.
  * ============================================================
  */
 
@@ -32,7 +35,7 @@ async function auditProfile({ profileName, isMobile }) {
 
   const browser = await chromium.launch({
     headless: true,
-    executablePath: '/usr/bin/google-chrome',
+    executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',

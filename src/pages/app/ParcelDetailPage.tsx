@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-10-28 (DEFECT-M2-002): the cadastre fetch effect is cancellation-guarded
+ *     and clears stale parcelData on ID change, so rapid route transitions no longer
+ *     set state after unmount or show the previous parcel's data.
  *   - 2026-09-14 (UDZ Tax Evolution): Added dedicated 'tax_udz' tab rendering
  *     UdzTaxSimulatorStudio for accelerated tax depreciation & SARS Section 13quad modeling.
  *   - Unprefixed IDs are attempted directly against the live record lookup
@@ -97,15 +100,19 @@ export const ParcelDetailPage = () => {
   });
 
   useEffect(() => {
+    // Guard: a rapid route change resolves this fetch after unmount (DEFECT-M2-002).
+    let cancelled = false;
     if (parcelId) {
       const isCct = parcelId.startsWith('cct-');
       const isWcgp = parcelId.startsWith('wcgp-');
-      
+      setParcelData(null);
+
       if (isCct || isWcgp) {
         const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
         setIsLoading(true);
         setError(null);
         getLiveErfRecordById(objectId).then(data => {
+          if (cancelled) return;
           if (!data) {
             setError("The requested parcel record could not be found in the live cadastre registry.");
           } else {
@@ -113,6 +120,7 @@ export const ParcelDetailPage = () => {
           }
           setIsLoading(false);
         }).catch(() => {
+          if (cancelled) return;
           setError("Unable to establish a secure connection to the spatial data source. Please verify your network or try again later.");
           setIsLoading(false);
         });
@@ -120,14 +128,19 @@ export const ParcelDetailPage = () => {
         // Just try raw ID if no prefix
         setIsLoading(true);
         getLiveErfRecordById(parcelId).then(data => {
+          if (cancelled) return;
           if (data) setParcelData(data);
           setIsLoading(false);
-        }).catch(() => setIsLoading(false));
+        }).catch(() => {
+          if (cancelled) return;
+          setIsLoading(false);
+        });
       }
     } else {
       setIsLoading(false);
       setError("No parcel identifier provided.");
     }
+    return () => { cancelled = true; };
   }, [parcelId]);
 
   const handleCompareClick = () => {

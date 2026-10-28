@@ -41,6 +41,8 @@
  *   - The file opens with a leading blank line (line 1) — keep it intact.
  *   - Fix path writes to both SQL users and Firestore; it is destructive
  *     and requires explicit confirmation before POST.
+ *   - 2026-10-28 (B5 CLS): Reserved layout space with skeleton KPI cards while report resolves
+ *     asynchronously to eliminate CLS (0.38 -> 0) on /app/admin-users.
  *
  * AI AGENT NOTES:
  *   - RBAC guardrail: super_admin only; reconciliation is escalation-adjacent,
@@ -195,7 +197,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
   );
 
   return (
-    <div id="auth-sql-mismatch-panel" className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md space-y-5">
+    <div id="auth-sql-mismatch-panel" className="p-5 rounded-xl bg-surface-50 border border-surface-200 shadow-md space-y-5">
       {/* Panel Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-surface-200 dark:border-surface-900">
         <div className="space-y-1">
@@ -257,6 +259,20 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
               ))}
             </ul>
           )}
+        </div>
+      )}
+
+      {/* Reserved space: the report resolves asynchronously. Without a same-size
+          placeholder its insertion moved every sibling below (CLS 0.38 on /app/admin-users). */}
+      {!report && !error && (
+        <div className="min-h-[150px] space-y-3" aria-hidden="true">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="h-[68px] rounded-lg bg-surface-100 dark:bg-surface-900/40 animate-pulse" />
+            ))}
+          </div>
+          <div className="h-8 rounded-lg bg-surface-100 dark:bg-surface-900/40 animate-pulse" />
+          <div className="h-10 rounded-lg bg-surface-100 dark:bg-surface-900/40 animate-pulse" />
         </div>
       )}
 
