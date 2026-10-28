@@ -67,7 +67,7 @@ export const SignOutButton: React.FC<SignOutButtonProps> = ({ className, isColla
         aria-label="Sign Out Session"
         title="Sign Out Session"
         className={cn(
-          "h-10 w-10 p-0 mx-auto flex items-center justify-center text-neutral-400 hover:text-red-400 hover:bg-red-950/20 transition-all cursor-pointer rounded-lg border border-transparent focus-visible:ring-2 focus-visible:ring-focus-ring",
+          "h-10 w-10 p-0 mx-auto flex items-center justify-center text-surface-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all cursor-pointer rounded-lg border border-transparent focus-visible:ring-2 focus-visible:ring-focus-ring",
           className
         )}
       >
@@ -83,7 +83,7 @@ export const SignOutButton: React.FC<SignOutButtonProps> = ({ className, isColla
       aria-label="Sign Out Session"
       title="Sign Out Session"
       className={cn(
-        "flex items-center gap-2 text-[11px] font-medium text-neutral-300 hover:text-red-400 hover:bg-red-950/15 transition-all cursor-pointer border border-transparent focus-visible:ring-2 focus-visible:ring-focus-ring",
+        "flex items-center gap-2 text-[11px] font-medium text-surface-600 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/15 transition-all cursor-pointer border border-transparent focus-visible:ring-2 focus-visible:ring-focus-ring",
         className
       )}
     >
