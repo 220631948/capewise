@@ -258,7 +258,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             <Compass className="w-4 h-4" />
           </div>
           <div>
-            <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest leading-none">
+            <h4 className="text-xs font-bold text-surface-900 uppercase tracking-widest leading-none">
               Environmental & Spatial Context
             </h4>
             <p className="text-[10px] text-surface-500 dark:text-surface-400 mt-0.5">
@@ -273,7 +273,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             size="sm"
             onClick={() => setReloadTrigger(prev => prev + 1)}
             disabled={isLoading}
-            className="h-7 w-7 p-0 text-surface-500 hover:text-surface-900 dark:hover:text-surface-100"
+            className="h-7 w-7 p-0 text-surface-500 hover:text-surface-900"
             title="Refresh spatial feeds"
             aria-label="Refresh spatial feeds"
           >
@@ -304,7 +304,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
       ) : null}
 
       {/* Composite Intelligence Banner */}
-      <div className="p-3 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-between">
+      <div className="p-3 rounded-xl bg-surface-50 border border-surface-200 flex items-center justify-between">
         <div>
           <div className="flex items-center gap-2">
             <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">
@@ -315,11 +315,11 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             </Badge>
           </div>
           <div className="flex items-baseline gap-1.5 mt-1">
-            <span className="text-xl font-extrabold text-surface-900 dark:text-surface-100">
+            <span className="text-xl font-extrabold text-surface-900">
               {isLoading ? '--' : compositeScore}
             </span>
             <span className="text-xs text-surface-400 font-medium">/ 100</span>
-            <span className="text-[11px] font-medium text-surface-600 dark:text-surface-300 ml-2">
+            <span className="text-[11px] font-medium text-surface-600 ml-2">
               {compositeScore >= 80 ? 'Low Hazard · High Connectivity' : compositeScore >= 65 ? 'Balanced Urban Context' : 'Elevated Hazard Vulnerability'}
             </span>
           </div>
@@ -345,11 +345,11 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
       </div>
 
       {/* Sentinel-2 Earth Observation & Environmental Intelligence Card */}
-      <Card className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2.5">
+      <Card className="p-3 bg-surface-50 border border-surface-200 space-y-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-emerald-800 dark:text-emerald-400">
             <Trees className="w-4 h-4" />
-            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700">
               Earth Observation (Sentinel-2 STAC 10m)
             </span>
           </div>
@@ -381,19 +381,19 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-[10px] text-surface-500 font-medium">Vegetation Index (NDVI):</span>
-                <span className="text-sm font-extrabold text-surface-900 dark:text-surface-100 ml-1.5">
+                <span className="text-sm font-extrabold text-surface-900 ml-1.5">
                   {eo.ndvi.toFixed(2)}
                 </span>
                 <span className="text-[10px] text-surface-400 ml-1">
                   (Red: {eo.reflectanceRed.toFixed(2)}, NIR: {eo.reflectanceNir.toFixed(2)})
                 </span>
               </div>
-              <div className="text-[10px] font-medium text-surface-600 dark:text-surface-300">
+              <div className="text-[10px] font-medium text-surface-600">
                 Heat Resilience: <span className="font-bold">{eo.urbanHeatResilienceIndex}</span>
               </div>
             </div>
 
-            <div className="w-full bg-surface-200 dark:bg-surface-800 h-1.5 rounded-full overflow-hidden flex">
+            <div className="w-full bg-surface-200 h-1.5 rounded-full overflow-hidden flex">
               <div
                 className={cn(
                   'h-full rounded-full transition-all duration-300',
@@ -406,16 +406,16 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               />
             </div>
 
-            <p className="text-[11px] text-surface-700 dark:text-surface-300 leading-snug">
+            <p className="text-[11px] text-surface-700 leading-snug">
               {eo.canopyHealthDescription}
             </p>
 
-            <div className="flex flex-wrap items-center justify-between text-[10px] text-surface-500 dark:text-surface-400 pt-1 border-t border-surface-200 dark:border-surface-800">
+            <div className="flex flex-wrap items-center justify-between text-[10px] text-surface-500 dark:text-surface-400 pt-1 border-t border-surface-200">
               <span>
                 Acquired: {new Date(eo.acquisitionDate).toLocaleDateString()} · {eo.cloudCoverPercent.toFixed(1)}% cloud
               </span>
               <span>
-                Burn Scar Risk: <span className="font-semibold text-surface-700 dark:text-surface-300">{eo.burnScarRiskTier}</span>
+                Burn Scar Risk: <span className="font-semibold text-surface-700">{eo.burnScarRiskTier}</span>
               </span>
             </div>
 
@@ -439,16 +439,16 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
       {/* 4-Sector Spatial Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
         {/* 1. Weather & Atmospheric */}
-        <Card className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2">
+        <Card className="p-3 bg-surface-50 border border-surface-200 space-y-2">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400">
               <CloudSun className="w-4 h-4" />
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700">
                 Weather (Open-Meteo)
               </span>
             </div>
             {weather && (
-              <span className="text-[10px] font-bold text-surface-900 dark:text-surface-100">
+              <span className="text-[10px] font-bold text-surface-900">
                 {weather.temperatureC}°C
               </span>
             )}
@@ -456,7 +456,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
           {weather ? (
             <div className="space-y-1 text-[11px]">
-              <p className="font-semibold text-surface-800 dark:text-surface-200">
+              <p className="font-semibold text-surface-800">
                 {weather.conditionDescription}
               </p>
               <div className="grid grid-cols-2 gap-1 text-[10px] text-surface-500 dark:text-surface-400 pt-0.5">
@@ -478,11 +478,11 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         </Card>
 
         {/* 2. Wildfire Hazard (NASA FIRMS) */}
-        <Card className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2">
+        <Card className="p-3 bg-surface-50 border border-surface-200 space-y-2">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-orange-600 dark:text-orange-400">
               <Flame className="w-4 h-4" />
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700">
                 Wildfire (NASA FIRMS)
               </span>
             </div>
@@ -501,7 +501,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
           {fireRisk ? (
             <div className="space-y-1 text-[11px]">
-              <p className="text-surface-800 dark:text-surface-200 font-medium">
+              <p className="text-surface-800 font-medium">
                 {fireRisk.nearestFireDistanceKm !== null
                   ? `${fireRisk.nearestFireDistanceKm.toFixed(1)} km to thermal hotspot`
                   : 'No active hotspots within 25km'}
@@ -518,16 +518,16 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         </Card>
 
         {/* 3. Seismic Risk (USGS) */}
-        <Card className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2">
+        <Card className="p-3 bg-surface-50 border border-surface-200 space-y-2">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
               <Activity className="w-4 h-4" />
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700">
                 Seismic & Faults (USGS)
               </span>
             </div>
             {seismicRisk && (
-              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase bg-surface-200 dark:bg-surface-800 text-surface-700 dark:text-surface-300">
+              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase bg-surface-200 text-surface-700">
                 {seismicRisk.baselineHazardTier.replace('_', ' ')}
               </span>
             )}
@@ -535,7 +535,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
           {seismicRisk ? (
             <div className="space-y-1 text-[11px]">
-              <p className="text-surface-800 dark:text-surface-200 font-medium">
+              <p className="text-surface-800 font-medium">
                 ~{seismicRisk.nearestFaultDistanceEstimateKm} km to {seismicRisk.nearestFaultZone}
               </p>
               <div className="text-[10px] text-surface-500 dark:text-surface-400">
@@ -550,16 +550,16 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         </Card>
 
         {/* 4. Transit Accessibility (OSM) */}
-        <Card className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2">
+        <Card className="p-3 bg-surface-50 border border-surface-200 space-y-2">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-emerald-800 dark:text-emerald-400">
               <Bus className="w-4 h-4" />
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700">
                 Transit (Overpass/OSM)
               </span>
             </div>
             {transit && (
-              <span className="text-[10px] font-extrabold text-surface-900 dark:text-surface-100">
+              <span className="text-[10px] font-extrabold text-surface-900">
                 {transit.transitScore} / 100
               </span>
             )}
@@ -567,7 +567,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
           {transit ? (
             <div className="space-y-1 text-[11px]">
-              <p className="text-surface-800 dark:text-surface-200 font-medium truncate" title={transit.nearestTransitStop?.name || 'Local Stop'}>
+              <p className="text-surface-800 font-medium truncate" title={transit.nearestTransitStop?.name || 'Local Stop'}>
                 Nearest: {transit.nearestTransitStop?.name || 'Stop within corridor'} ({transit.nearestTransitStop?.distanceMeters ?? '<500'}m)
               </p>
               <div className="text-[10px] text-surface-500 dark:text-surface-400">
@@ -582,11 +582,11 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         </Card>
 
         {/* 5. Earth Observation & Vegetation (Sentinel-2 STAC) */}
-        <Card className="p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2 md:col-span-2">
+        <Card className="p-3 bg-surface-50 border border-surface-200 space-y-2 md:col-span-2">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-emerald-800 dark:text-emerald-400">
               <Satellite className="w-4 h-4" />
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700">
                 Earth Observation (Sentinel-2 STAC)
               </span>
             </div>
@@ -611,7 +611,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           {eo ? (
             <div className="space-y-1.5 text-[11px]">
               <div className="flex items-center justify-between flex-wrap gap-1">
-                <span className="font-semibold text-surface-800 dark:text-surface-200">
+                <span className="font-semibold text-surface-800">
                   {eo.canopyHealthRating} Canopy · {eo.urbanHeatResilienceIndex} Heat Resilience · {eo.burnScarRiskTier} Burn Risk
                 </span>
                 <span className="text-[10px] font-mono text-surface-500 dark:text-surface-400">
@@ -637,7 +637,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
       {/* Primary Opportunities & Risk Highlights */}
       {dossier && (dossier.compositeIntelligence.primaryOpportunities.length > 0 || dossier.compositeIntelligence.primaryRiskFlags.length > 0) && (
-        <div className="p-3 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-2 text-[11px]">
+        <div className="p-3 rounded-xl bg-surface-50 border border-surface-200 space-y-2 text-[11px]">
           {dossier.compositeIntelligence.primaryOpportunities.length > 0 && (
             <div className="space-y-1">
               <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
@@ -645,7 +645,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               </span>
               <ul className="space-y-0.5">
                 {dossier.compositeIntelligence.primaryOpportunities.map((op, idx) => (
-                  <li key={idx} className="flex items-start gap-1.5 text-surface-700 dark:text-surface-300">
+                  <li key={idx} className="flex items-start gap-1.5 text-surface-700">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
                     <span>{op}</span>
                   </li>
@@ -655,13 +655,13 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           )}
 
           {dossier.compositeIntelligence.primaryRiskFlags.length > 0 && (
-            <div className="space-y-1 pt-1 border-t border-surface-200 dark:border-surface-800">
+            <div className="space-y-1 pt-1 border-t border-surface-200">
               <span className="text-[9px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
                 Environmental & Physical Risk Flags
               </span>
               <ul className="space-y-0.5">
                 {dossier.compositeIntelligence.primaryRiskFlags.map((risk, idx) => (
-                  <li key={idx} className="flex items-start gap-1.5 text-surface-700 dark:text-surface-300">
+                  <li key={idx} className="flex items-start gap-1.5 text-surface-700">
                     <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
                     <span>{risk}</span>
                   </li>

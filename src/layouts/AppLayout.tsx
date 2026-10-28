@@ -37,6 +37,8 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
+ *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-28: Migrated mobile drawer background to neutral-900/800 per AGENTS.md §7 to prevent dark mode surface inversion.
  *   - 2026-10-09 (OPT-060 / A11Y-022): the offline connectivity badge no longer carries `animate-pulse`
  *     on its own container. Pulse animated the button's opacity (measured min 0.51), and axe composites
@@ -156,7 +158,7 @@ export const AppLayout = () => {
   const showFullscreenElements = isMapFullscreen && isMapRoute;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-emerald-500/20 selection:text-emerald-300 transition-colors duration-200">
+    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-emerald-500/20 selection:text-emerald-800 dark:selection:text-emerald-300 transition-colors duration-200">
 
       {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
       <a
@@ -194,13 +196,13 @@ export const AppLayout = () => {
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 210 }}
-              className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-neutral-900 flex flex-col h-full border-r border-neutral-800"
+              className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300"
             >
-              <div className="flex items-center justify-between h-16 px-4 border-b border-neutral-800 shrink-0">
+              <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0">
                 <span className="font-display font-black text-xs tracking-widest text-emerald-400">CAPEWISE PORTAL</span>
                 <button 
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-1 px-2 text-neutral-300 hover:text-white rounded border border-neutral-700 bg-neutral-800"
+                  className="p-1 px-2 text-surface-600 hover:text-surface-900 rounded border border-surface-200 dark:border-surface-300 bg-surface-100 dark:bg-surface-200"
                   aria-label="Close mobile sidebar"
                 >
                   <X className="w-4 h-4" />
@@ -351,10 +353,10 @@ export const AppLayout = () => {
                 <img 
                   src={user.photoURL} 
                   alt={user.displayName || 'User profile'} 
-                  className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-700 object-cover shadow-sm hover:border-surface-300 transition-colors" 
+                  className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors" 
                 />
               ) : (
-                <span className="h-8 w-8 rounded-full bg-surface-900 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-emerald-400 font-mono flex items-center justify-center text-xs font-semibold shadow-sm hover:border-surface-300 transition-colors uppercase">
+                <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-emerald-600 dark:text-emerald-400 font-mono flex items-center justify-center text-xs font-semibold shadow-sm hover:border-surface-300 transition-colors uppercase">
                   {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
                 </span>
               )}

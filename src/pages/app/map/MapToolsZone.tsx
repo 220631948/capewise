@@ -38,6 +38,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-04: Extracted from MapPage.tsx monolith per Phase 2 Decomposition.
+ *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
+ *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized similar parcels floating HUD to neutral-900/95 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
@@ -181,7 +183,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                   ? "Hide parametric buffer tools"
                   : "Show parametric buffer tools"
               }
-              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-900/95 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-300 dark:bg-surface-100/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
             >
               <Ruler
                 className="h-4 w-4 text-primary-600 dark:text-primary-400"
@@ -324,8 +326,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 
       {/* Similar Parcels Floating Intelligence HUD */}
       {similarParcelsState && (
-        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto bg-neutral-900/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-white max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
-          <div className="flex items-center justify-between gap-4 border-b border-neutral-800 pb-2">
+        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-surface-900 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
+          <div className="flex items-center justify-between gap-4 border-b border-surface-200 dark:border-surface-300 pb-2">
             <div className="flex items-center gap-2">
               <div className="p-1.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/40">
                 <Sparkles className="w-4 h-4 animate-pulse" />

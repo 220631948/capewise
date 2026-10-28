@@ -761,7 +761,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           </div>
         ) : isDrawing ? (
           <div className="flex flex-col gap-6 animate-in fade-in flex-1">
-            <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-lg border border-surface-200 dark:border-surface-800 space-y-4">
+            <div className="bg-surface-50 p-4 rounded-lg border border-surface-200 space-y-4">
               <div className="flex items-center gap-2 text-primary-600 dark:text-primary-400 mb-2">
                 <Layers className="w-5 h-5" />
                 <h3 className="text-sm font-bold uppercase tracking-wider font-mono">User Drawing</h3>
@@ -769,29 +769,29 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               
               <div className="space-y-1">
                 <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Title</span>
-                <p className="text-sm font-semibold text-surface-900 dark:text-surface-100">{feature.erfNumber || 'Untitled Drawing'}</p>
+                <p className="text-sm font-semibold text-surface-900">{feature.erfNumber || 'Untitled Drawing'}</p>
               </div>
 
               {activeTab === 'overview' && (
                 <div className="space-y-4 pt-2">
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="bg-surface-50 dark:bg-surface-900 p-3 rounded border border-surface-100 dark:border-surface-800 flex flex-col justify-center">
+                    <div className="bg-surface-50 p-3 rounded border border-surface-100 flex flex-col justify-center">
                       <span className="text-[9px] uppercase font-bold text-surface-400">Geometry</span>
-                      <p className="text-[11px] font-mono text-surface-700 dark:text-surface-300">{feature.geometry?.type}</p>
+                      <p className="text-[11px] font-mono text-surface-700">{feature.geometry?.type}</p>
                     </div>
                     {drawingMetrics && (drawingMetrics.area || drawingMetrics.length) ? (
-                       <div className="bg-surface-50 dark:bg-surface-900 p-3 rounded border border-surface-100 dark:border-surface-800 flex flex-col justify-center">
+                       <div className="bg-surface-50 p-3 rounded border border-surface-100 flex flex-col justify-center">
                          <span className="text-[9px] uppercase font-bold text-surface-400">
                            {drawingMetrics.area ? 'Area / Perimeter' : 'Length'}
                          </span>
-                         <p className="text-[11px] font-mono text-surface-700 dark:text-surface-300">
+                         <p className="text-[11px] font-mono text-surface-700">
                            {drawingMetrics.area ? `${drawingMetrics.area} / ${drawingMetrics.perimeter}` : drawingMetrics.length}
                          </p>
                        </div>
                     ) : (
-                       <div className="bg-surface-50 dark:bg-surface-900 p-3 rounded border border-surface-100 dark:border-surface-800 flex flex-col justify-center">
+                       <div className="bg-surface-50 p-3 rounded border border-surface-100 flex flex-col justify-center">
                          <span className="text-[9px] uppercase font-bold text-surface-400">Project</span>
-                         <p className="text-[11px] font-mono text-surface-700 dark:text-surface-300">{feature.allotmentArea?.replace('Project: ', '') || 'None'}</p>
+                         <p className="text-[11px] font-mono text-surface-700">{feature.allotmentArea?.replace('Project: ', '') || 'None'}</p>
                        </div>
                     )}
                   </div>
@@ -801,9 +801,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                     <div className="space-y-1">
                       {Object.entries(feature.properties || {}).map(([key, value]) => (
                         !['isDrawing', 'drawingId'].includes(key) && (
-                          <div key={key} className="flex justify-between text-[11px] border-b border-surface-100 dark:border-surface-800 pb-1">
+                          <div key={key} className="flex justify-between text-[11px] border-b border-surface-100 pb-1">
                             <span className="text-surface-500">{key}</span>
-                            <span className="font-mono text-surface-900 dark:text-surface-100">{String(value)}</span>
+                            <span className="font-mono text-surface-900">{String(value)}</span>
                           </div>
                         )
                       ))}
@@ -811,9 +811,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   </div>
 
                   <div className="pt-4 flex flex-col gap-2">
-                     <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 mb-2">
+                     <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 mb-2">
                         <div className="flex items-center justify-between mb-3">
-                           <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
+                           <h4 className="text-xs font-bold text-surface-900 flex items-center gap-2">
                               <MessageSquare className="w-4 h-4 text-primary-500" />
                               Annotations
                            </h4>
@@ -830,7 +830,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                         <div className="space-y-2">
                            {featureAnnotations.length > 0 ? (
                                featureAnnotations.slice(0, 1).map(note => (
-                                  <div key={note.id} className="bg-surface-50 dark:bg-surface-900 p-3 rounded-lg border border-surface-100 dark:border-surface-800 italic text-[11px] text-surface-600 dark:text-surface-400">
+                                  <div key={note.id} className="bg-surface-50 p-3 rounded-lg border border-surface-100 italic text-[11px] text-surface-600 dark:text-surface-400">
                                     "{note.body}"
                                   </div>
                               ))
@@ -998,17 +998,17 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   ];
                   const nextAction = relatedDeals.length > 0 ? `Advance ${relatedDeals[0].projectName} from ${DEAL_STAGE_LABELS[relatedDeals[0].stage as never] ?? relatedDeals[0].stage} → next stage` : "Create deal to track acquisition · then run valuation & due diligence";
                   return (
-                    <div className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900 space-y-3" role="region" aria-label="Cadastral overlays and workflow actions">
+                    <div className="rounded-xl border border-surface-200 bg-surface-50 p-4 space-y-3" role="region" aria-label="Cadastral overlays and workflow actions">
                       <div>
                         <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 mb-2 flex items-center gap-1.5"><Layers className="h-3 w-3" aria-hidden /> Relevant overlays</p>
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                           {overlays.map(o => (
-                            <div key={o.label} className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 dark:border-surface-700 dark:bg-surface-800/40">
+                            <div key={o.label} className="rounded-lg border border-surface-200 bg-surface-50 px-3 py-2">
                               <div className="flex items-center justify-between mb-1">
                                 <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">{o.label}</p>
                                 <ConfidenceBadge tier={o.tier} source={o.source} className="ml-1" />
                               </div>
-                              <p className="mt-1 text-xs font-semibold text-surface-900 dark:text-surface-100 leading-tight">{o.value}</p>
+                              <p className="mt-1 text-xs font-semibold text-surface-900 leading-tight">{o.value}</p>
                               {o.hint && <p className="text-[11px] text-surface-500">{o.hint}</p>}
                             </div>
                           ))}
@@ -1024,7 +1024,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                           </span>
                         </div>
                         <div className="mt-1 flex flex-wrap items-baseline gap-2">
-                          <span className="font-mono text-sm font-bold text-surface-900 dark:text-surface-50">
+                          <span className="font-mono text-sm font-bold text-surface-900">
                             Municipal: {feature.lastValuation || feature.landValue ? `R ${(feature.lastValuation ?? feature.landValue ?? 0).toLocaleString()}` : '—'}
                           </span>
                           <span className="text-surface-400">·</span>
@@ -1043,7 +1043,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                             </div>
                             <div>
                               <span className="text-surface-500 block text-[10px] font-semibold uppercase">Total Utilities Est.:</span>
-                              <span className="font-mono font-bold text-surface-800 dark:text-surface-200">
+                              <span className="font-mono font-bold text-surface-800">
                                 R {Math.round(coctRatesResult.totalMonthlyUtilityEstimateZar).toLocaleString()} / mo
                               </span>
                               <span className="text-[9px] text-surface-400 block">Water / grid / refuse</span>
@@ -1075,7 +1075,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                             "mt-2.5 p-2.5 rounded-lg border text-xs flex items-center justify-between gap-2",
                             udzEligibility.isEligible
                               ? "bg-purple-500/10 border-purple-500/30 text-purple-900 dark:text-purple-200"
-                              : "bg-surface-100 dark:bg-surface-800/60 border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300"
+                              : "bg-surface-100 border-surface-200 text-surface-600"
                           )}>
                             <div className="flex items-center gap-2 min-w-0">
                               <Sparkles className={cn("h-4 w-4 shrink-0", udzEligibility.isEligible ? "text-purple-600 dark:text-purple-400" : "text-surface-400")} />
@@ -1093,7 +1093,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                             <button
                               type="button"
                               onClick={() => setActiveTab('tax')}
-                              className="text-[11px] font-semibold text-primary-600 dark:text-primary-400 hover:underline shrink-0 px-2 py-1 rounded hover:bg-surface-200/50 dark:hover:bg-surface-700/50 cursor-pointer"
+                              className="text-[11px] font-semibold text-primary-600 dark:text-primary-400 hover:underline shrink-0 px-2 py-1 rounded hover:bg-surface-200/50 cursor-pointer"
                             >
                               Open Tax Studio →
                             </button>
@@ -1101,15 +1101,15 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                         )}
                       </div>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/40">
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 p-3">
                           <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1"><Users className="h-3 w-3" aria-hidden /> Ownership / Deal metadata</p>
-                          {feature.ownerName ? <p className="mt-1 text-sm font-semibold text-surface-900 dark:text-surface-50">{scrubPopiaData(feature.ownerName) ?? 'Restricted'}</p> : <p className="mt-1 text-sm text-surface-500">POPIA-restricted or not available</p>}
+                          {feature.ownerName ? <p className="mt-1 text-sm font-semibold text-surface-900">{scrubPopiaData(feature.ownerName) ?? 'Restricted'}</p> : <p className="mt-1 text-sm text-surface-500">POPIA-restricted or not available</p>}
                           <p className="text-[11px] text-surface-500">{feature.ownerType ?? 'Individual/Entity'}{feature.ownershipCategory ? ` · ${feature.ownershipCategory}` : ''}{feature.lastOwnershipChangeDate ? ` · ${new Date(feature.lastOwnershipChangeDate).toLocaleDateString()}` : ''}</p>
-                          {relatedDeals.length>0 && <div className="mt-2 space-y-1">{relatedDeals.map(d=> (<Link key={d.id} to="/app/deals" className="flex items-center justify-between rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-2 hover:bg-surface-100 dark:border-surface-700 dark:bg-surface-800/60"><span className="min-w-0"><span className="block truncate text-xs font-bold text-surface-900 dark:text-surface-100">{d.projectName}</span><span className="text-[11px] font-mono text-surface-500">{DEAL_STAGE_LABELS[d.stage as never] ?? d.stage} · R {(d.value||0).toLocaleString()}</span></span><ExternalLink className="h-3.5 w-3.5 shrink-0 text-surface-400" aria-hidden /></Link>))}</div>}
+                          {relatedDeals.length>0 && <div className="mt-2 space-y-1">{relatedDeals.map(d=> (<Link key={d.id} to="/app/deals" className="flex items-center justify-between rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-2 hover:bg-surface-100"><span className="min-w-0"><span className="block truncate text-xs font-bold text-surface-900">{d.projectName}</span><span className="text-[11px] font-mono text-surface-500">{DEAL_STAGE_LABELS[d.stage as never] ?? d.stage} · R {(d.value||0).toLocaleString()}</span></span><ExternalLink className="h-3.5 w-3.5 shrink-0 text-surface-400" aria-hidden /></Link>))}</div>}
                         </div>
-                        <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700 dark:bg-surface-800/40 flex flex-col">
+                        <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 flex flex-col">
                           <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 flex items-center gap-1"><Calendar className="h-3 w-3" aria-hidden /> Next action</p>
-                          <p className="mt-1 text-xs font-semibold text-surface-900 dark:text-surface-100 leading-relaxed">{nextAction}</p>
+                          <p className="mt-1 text-xs font-semibold text-surface-900 leading-relaxed">{nextAction}</p>
                           <div className="mt-3 flex gap-2">
                             <Button type="button" size="sm" onClick={()=>setIsAddDealOpen(true)} className="min-h-[44px] flex-1 bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold">+ Deal<ArrowRight className="ml-1 h-3 w-3" aria-hidden /></Button>
                             <Button type="button" size="sm" variant="outline" onClick={()=>setIsEditingNote(true)} className="min-h-[44px] flex-1 text-xs">+ Note</Button>
@@ -1148,18 +1148,18 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
                 {/* Street Level & Neighborhood Intel Preview */}
                 {feature.center && (
-                  <div className="p-4 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-3">
+                  <div className="p-4 rounded-xl bg-surface-50 border border-surface-200 space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <div className="p-2 bg-primary-500/10 rounded-lg text-primary-600 dark:text-primary-400">
                           <Camera className="w-4 h-4" />
                         </div>
                         <div>
-                          <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-widest leading-none">Street & Neighborhood Intel</h4>
+                          <h4 className="text-xs font-bold text-surface-900 uppercase tracking-widest leading-none">Street & Neighborhood Intel</h4>
                           <p className="text-[10px] text-surface-500 mt-0.5">Google Street View & nearby amenity analysis</p>
                         </div>
                       </div>
-                      <span className="text-[9px] font-mono px-2 py-0.5 bg-surface-200/60 dark:bg-surface-800 text-surface-600 dark:text-surface-300 rounded-full">
+                      <span className="text-[9px] font-mono px-2 py-0.5 bg-surface-200/60 text-surface-600 rounded-full">
                         {feature.center.lat.toFixed(4)}, {feature.center.lng.toFixed(4)}
                       </span>
                     </div>
@@ -1324,11 +1324,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                     )}
 
                     {/* DMS 2015 Statutory Development Rights Envelope */}
-                    <div className="bg-surface-50 dark:bg-surface-900/80 p-3.5 rounded-xl border border-surface-200 dark:border-surface-800 space-y-2.5 col-span-2">
+                    <div className="bg-surface-50 p-3.5 rounded-xl border border-surface-200 space-y-2.5 col-span-2">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5">
                           <Scale className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                          <h4 className="text-[11px] font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
+                          <h4 className="text-[11px] font-bold text-surface-900 uppercase tracking-wider">
                             DMS 2015 Development Rights Envelope
                           </h4>
                         </div>
@@ -1338,22 +1338,22 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-                        <div className="bg-surface-100/70 dark:bg-surface-800/60 p-2 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
+                        <div className="bg-surface-100/70 p-2 rounded-lg border border-surface-200/60">
                           <span className="text-[9px] uppercase font-bold text-surface-400 block mb-0.5">Floor Factor</span>
-                          <span className="text-xs font-bold text-surface-900 dark:text-surface-100">{zoningEnvelope.floorFactor.toFixed(1)}</span>
+                          <span className="text-xs font-bold text-surface-900">{zoningEnvelope.floorFactor.toFixed(1)}</span>
                           <span className="text-[9px] text-surface-400 block truncate">{zoningEnvelope.maxPermissibleBulkM2} m² bulk</span>
                         </div>
-                        <div className="bg-surface-100/70 dark:bg-surface-800/60 p-2 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
+                        <div className="bg-surface-100/70 p-2 rounded-lg border border-surface-200/60">
                           <span className="text-[9px] uppercase font-bold text-surface-400 block mb-0.5">Max Height</span>
-                          <span className="text-xs font-bold text-surface-900 dark:text-surface-100">{zoningEnvelope.maxHeightM.toFixed(1)}m</span>
+                          <span className="text-xs font-bold text-surface-900">{zoningEnvelope.maxHeightM.toFixed(1)}m</span>
                           <span className="text-[9px] text-surface-400 block">wall plate</span>
                         </div>
-                        <div className="bg-surface-100/70 dark:bg-surface-800/60 p-2 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
+                        <div className="bg-surface-100/70 p-2 rounded-lg border border-surface-200/60">
                           <span className="text-[9px] uppercase font-bold text-surface-400 block mb-0.5">Coverage</span>
-                          <span className="text-xs font-bold text-surface-900 dark:text-surface-100">{zoningEnvelope.coveragePct}%</span>
+                          <span className="text-xs font-bold text-surface-900">{zoningEnvelope.coveragePct}%</span>
                           <span className="text-[9px] text-surface-400 block truncate">{zoningEnvelope.maxFootprintM2} m² base</span>
                         </div>
-                        <div className="bg-surface-100/70 dark:bg-surface-800/60 p-2 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
+                        <div className="bg-surface-100/70 p-2 rounded-lg border border-surface-200/60">
                           <span className="text-[9px] uppercase font-bold text-surface-400 block mb-0.5">2nd Dwelling</span>
                           <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
                             {zoningEnvelope.secondDwellingAllowed ? 'Permitted' : 'Consent'}
@@ -1362,16 +1362,16 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                         </div>
                       </div>
 
-                      <div className="pt-1 flex flex-col gap-1 text-[10px] text-surface-600 dark:text-surface-400 border-t border-surface-200/60 dark:border-surface-800/60">
+                      <div className="pt-1 flex flex-col gap-1 text-[10px] text-surface-600 dark:text-surface-400 border-t border-surface-200/60">
                         <div className="flex items-center justify-between">
                           <span className="text-surface-500">Setbacks:</span>
-                          <span className="font-medium text-surface-800 dark:text-surface-200">
+                          <span className="font-medium text-surface-800">
                             Street: {zoningEnvelope.streetSetbackM}m · Common Boundary: {zoningEnvelope.boundarySetbackM}m
                           </span>
                         </div>
                         <div className="flex items-center justify-between">
                           <span className="text-surface-500">Permitted Uses:</span>
-                          <span className="font-medium text-surface-800 dark:text-surface-200 truncate max-w-[200px]" title={zoningEnvelope.primaryUses}>
+                          <span className="font-medium text-surface-800 truncate max-w-[200px]" title={zoningEnvelope.primaryUses}>
                             {zoningEnvelope.primaryUses}
                           </span>
                         </div>
@@ -1451,7 +1451,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                     </details>
 
                     {/* === 500m Statutory Catchment & Amenity Buffer Scanner === */}
-                    <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+                    <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 space-y-3">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3">
                           <div className="h-9 w-9 rounded-lg bg-violet-100 dark:bg-violet-950 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
@@ -1459,7 +1459,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                           </div>
                           <div>
                             <div className="flex items-center gap-2">
-                              <h5 className="text-sm font-semibold text-surface-900 dark:text-surface-100">500m Catchment Buffer</h5>
+                              <h5 className="text-sm font-semibold text-surface-900">500m Catchment Buffer</h5>
                               <span className="text-[10px] font-bold uppercase tracking-wider bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 px-2 py-0.5 rounded-full">
                                 ~6 min walk
                               </span>
@@ -1510,7 +1510,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                       </div>
 
                       {showBuffer && (
-                        <div className="pt-2 border-t border-surface-200 dark:border-surface-800 space-y-2.5 animate-in fade-in slide-in-from-top-2">
+                        <div className="pt-2 border-t border-surface-200 space-y-2.5 animate-in fade-in slide-in-from-top-2">
                           <div className="flex items-center justify-between px-1">
                             <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest font-mono">
                               Catchment Intelligence
@@ -1524,8 +1524,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                           </div>
                           
                           {bufferResults.length === 0 && !isAnalyzingBuffer ? (
-                            <div className="p-3 bg-surface-100 dark:bg-surface-800/50 border border-surface-200 dark:border-surface-700/50 rounded-lg text-center space-y-1">
-                              <p className="text-xs font-medium text-surface-700 dark:text-surface-300">No intersecting features detected in active layers.</p>
+                            <div className="p-3 bg-surface-100 border border-surface-200 rounded-lg text-center space-y-1">
+                              <p className="text-xs font-medium text-surface-700">No intersecting features detected in active layers.</p>
                               <p className="text-[11px] text-surface-400">Tip: Enable Infrastructure (Clinics, Schools) or Transport overlays in the left panel to detect specific amenities.</p>
                             </div>
                           ) : (
@@ -1536,13 +1536,13 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                                 const isCivic = /school|clinic|education|health|hospital|library/i.test(catName);
                                 const isParcel = /parcel|erf|cadastre/i.test(catName);
                                 return (
-                                  <div key={`${group.category}-${idx}`} className="bg-surface-100 dark:bg-surface-800/70 border border-surface-200 dark:border-surface-700/50 p-2.5 rounded-lg flex items-center justify-between shadow-xs">
+                                  <div key={`${group.category}-${idx}`} className="bg-surface-100 border border-surface-200 p-2.5 rounded-lg flex items-center justify-between shadow-xs">
                                     <div className="flex items-center gap-2 min-w-0">
                                       <div className={cn(
                                         "w-2 h-2 rounded-full shrink-0",
                                         isTransit ? "bg-amber-500" : isCivic ? "bg-emerald-500" : isParcel ? "bg-primary-500" : "bg-violet-500"
                                       )} />
-                                      <span className="text-xs font-medium text-surface-800 dark:text-surface-200 capitalize truncate">
+                                      <span className="text-xs font-medium text-surface-800 capitalize truncate">
                                         {catName}
                                       </span>
                                     </div>
@@ -1560,12 +1560,12 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
                     {/* Multi-Parcel Site Assembly trigger */}
                     {onAddCurrentFeatureToAssembly && (
-                      <div className="bg-surface-50 dark:bg-surface-900 p-3.5 mt-3 rounded-lg border border-surface-200 dark:border-surface-800 flex items-start gap-3">
+                      <div className="bg-surface-50 p-3.5 mt-3 rounded-lg border border-surface-200 flex items-start gap-3">
                         <div className="h-8 w-8 rounded-full bg-primary-100 dark:bg-primary-950 text-primary-600 flex items-center justify-center shrink-0">
                           <Building2 className="h-4 w-4" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <h5 className="text-sm font-medium text-surface-900 dark:text-surface-100 mb-0.5">Site Assembly Studio</h5>
+                          <h5 className="text-sm font-medium text-surface-900 mb-0.5">Site Assembly Studio</h5>
                           <p className="text-xs text-surface-500 leading-relaxed mb-3">Add this erf to your multi-parcel site assembly to calculate joint FAR bulk, units, and rezoning feasibility.</p>
                           <Button 
                             variant="outline" 
@@ -1935,13 +1935,13 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               return (
                 <div className="space-y-6">
                   {/* Global Compare Actions */}
-                  <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 flex flex-col gap-3">
+                  <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 flex flex-col gap-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5 uppercase font-mono">
+                      <span className="text-xs font-bold text-surface-900 flex items-center gap-1.5 uppercase font-mono">
                         <Layers className="w-4 h-4 text-primary-500 animate-pulse" />
                         Compare Session
                       </span>
-                      <span className="text-[10px] text-surface-500 bg-surface-200/60 dark:bg-surface-800 px-2 py-0.5 rounded-full font-semibold font-mono">
+                      <span className="text-[10px] text-surface-500 bg-surface-200/60 px-2 py-0.5 rounded-full font-semibold font-mono">
                         {compareItems.length} Saved in List
                       </span>
                     </div>
@@ -1956,22 +1956,22 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
                   {/* Side-by-Side Variance Table */}
                   <div className="space-y-3">
-                    <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">Side-By-Side Property Audit</h4>
-                    <div className="border border-surface-200 dark:border-surface-800 rounded-xl overflow-hidden shadow-sm bg-surface-50 dark:bg-surface-900">
+                    <h4 className="text-xs font-bold text-surface-900 tracking-wider uppercase font-mono">Side-By-Side Property Audit</h4>
+                    <div className="border border-surface-200 rounded-xl overflow-hidden shadow-sm bg-surface-50">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 text-surface-500 font-semibold uppercase tracking-wider text-[10px] font-mono">
+                          <tr className="bg-surface-50 border-b border-surface-200 text-surface-500 font-semibold uppercase tracking-wider text-[10px] font-mono">
                             <th className="p-2.5">Attribute</th>
                             <th className="p-2.5 text-primary-600 dark:text-primary-400 bg-primary-500/10">{currentKey}</th>
                             <th className="p-2.5 text-rose-600">{compKey}</th>
                             <th className="p-2.5 text-right">Variance</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-surface-100 dark:divide-surface-800 font-medium text-surface-700 dark:text-surface-300">
+                        <tbody className="divide-y divide-surface-100 font-medium text-surface-700">
                           {/* Valuation */}
                           <tr>
                             <td className="p-2.5 text-surface-500 font-semibold">Valuation</td>
-                            <td className="p-2.5 bg-primary-500/5 text-surface-900 dark:text-surface-100 font-bold font-mono">R {(currentVal / 1000000).toFixed(2)}M</td>
+                            <td className="p-2.5 bg-primary-500/5 text-surface-900 font-bold font-mono">R {(currentVal / 1000000).toFixed(2)}M</td>
                             <td className="p-2.5 text-rose-950 dark:text-rose-200 font-bold font-mono">R {(compVal / 1000000).toFixed(2)}M</td>
                             <td className={cn("p-2.5 text-right font-bold font-mono", currentVal >= compVal ? "text-emerald-600" : "text-rose-600")}>
                               {currentVal >= compVal ? '+' : ''}{Math.round(((currentVal - compVal) / compVal) * 100)}%
@@ -2009,8 +2009,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
                   {/* Visual Recharts BarChart Variance */}
                   <div className="space-y-3">
-                    <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">Visual Variance Analysis</h4>
-                    <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl p-3 relative h-[220px] w-full shadow-inner">
+                    <h4 className="text-xs font-bold text-surface-900 tracking-wider uppercase font-mono">Visual Variance Analysis</h4>
+                    <div className="bg-surface-50 border border-surface-200 rounded-xl p-3 relative h-[220px] w-full shadow-inner">
                       <ResponsiveContainer width="100%" height={196} minHeight={180} minWidth={1} initialDimension={{ width: 320, height: 196 }}>
                         <BarChart data={compareChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" opacity={0.6} />
@@ -2038,8 +2038,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
             {/* Comparable sales finder panel — Canonical Offline Cadastre CMA Studio */}
             {activeTab === 'comparables' && (
               <div className="space-y-4 animate-in fade-in">
-                <div className="bg-surface-50 dark:bg-surface-900/80 p-3 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3 shadow-xs">
-                  <div className="flex items-center justify-between text-xs font-semibold text-surface-700 dark:text-surface-300">
+                <div className="bg-surface-50 p-3 rounded-xl border border-surface-200 space-y-3 shadow-xs">
+                  <div className="flex items-center justify-between text-xs font-semibold text-surface-700">
                     <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-surface-500">
                       <SlidersHorizontal className="w-3.5 h-3.5 text-primary-500" />
                       <span>CMA Studio Controls</span>
@@ -2066,7 +2066,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                               "text-xs font-semibold py-1 px-1.5 rounded-lg border transition-all cursor-pointer text-center",
                               compRadiusKm === opt.val
                                 ? "bg-primary-500 text-white border-primary-600 shadow-xs"
-                                : "bg-surface-100 dark:bg-surface-800/80 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:bg-surface-200/70"
+                                : "bg-surface-100 text-surface-700 border-surface-200 hover:bg-surface-200/70"
                             )}
                           >
                             {opt.label}
@@ -2084,7 +2084,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                           "w-full text-xs font-semibold py-1 px-2 rounded-lg border flex items-center justify-center gap-1.5 cursor-pointer transition-all",
                           compZoningMatchOnly
                             ? "bg-emerald-600 text-white border-emerald-700 shadow-xs"
-                            : "bg-surface-100 dark:bg-surface-800/80 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:bg-surface-200/70"
+                            : "bg-surface-100 text-surface-700 border-surface-200 hover:bg-surface-200/70"
                         )}
                       >
                         <Filter className="w-3.5 h-3.5" />
@@ -2298,15 +2298,15 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
     return (
       <DrawerErrorBoundary>
         <div className={cn("h-full w-full bg-surface-50 flex flex-col overflow-hidden", props.className)}>
-          <div className="p-3 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between shrink-0">
-            <span className="text-xs font-bold uppercase tracking-wider font-display text-surface-900 dark:text-surface-100">
+          <div className="p-3 border-b border-surface-200 flex items-center justify-between shrink-0">
+            <span className="text-xs font-bold uppercase tracking-wider font-display text-surface-900">
               Portfolio Selection ({props.selectedParcels.length})
             </span>
             <Button
               variant="ghost"
               size="icon"
               onClick={() => props.setIsOpen(false)}
-              className="h-8 w-8 text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer"
+              className="h-8 w-8 text-surface-500 hover:text-surface-900 cursor-pointer"
               aria-label="Close portfolio summary"
             >
               <X className="h-4 w-4" />

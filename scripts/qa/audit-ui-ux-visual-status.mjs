@@ -26,6 +26,9 @@
  *   - node:fs, node:path
  *
  * CHANGE NOTES:
+ *   - 2026-10-28 (B3): contrast findings now carry a `selector` (tag + first
+ *     three classes). Without it a finding was only a text snippet, which named
+ *     several components at once and was not actionable.
  *   - 2026-10-28 (B1): the harness returned void and always exited 0, so a
  *     28/28 "PASS" claim could not be falsified. It now records every finding
  *     (the 10-contrast / 5-collision caps are gone), counts near-invisible text
@@ -180,8 +183,12 @@ async function evaluatePageVisuals(page) {
       const threshold = isLargeText ? 3.0 : 4.5;
 
       if (ratio < threshold) {
+        const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 3).join('.') : '';
         contrastViolations.push({
           tag: el.tagName.toLowerCase(),
+          // A finding without a locator cannot be fixed: the text snippet alone
+          // matched several components and sent the first B3 pass hunting.
+          selector: `${el.tagName.toLowerCase()}${cls ? `.${cls}` : ''}`,
           textSnippet: text.slice(0, 40),
           ratio: Math.round(ratio * 100) / 100,
           threshold,

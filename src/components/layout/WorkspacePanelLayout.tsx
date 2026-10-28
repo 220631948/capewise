@@ -626,9 +626,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               onClick={onToggleLayer}
               aria-hidden="true"
             />
-            <div data-panel-id="left-discovery" className="relative ml-auto flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-l border-surface-200 dark:border-surface-800 animate-in slide-in-from-right duration-200">
+            <div data-panel-id="left-discovery" className="relative ml-auto flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-100 shadow-2xl z-50 border-l border-surface-200 dark:border-surface-300 animate-in slide-in-from-right duration-200">
               <div className="flex items-center justify-between p-3 border-b border-surface-200 dark:border-surface-800 shrink-0">
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
+                <span className="text-xs font-bold text-surface-900 uppercase tracking-wider">
                   Property Intelligence
                 </span>
                 <button
