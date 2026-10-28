@@ -2,9 +2,10 @@
 FILE: src/agent-core/AGENTS.md
 PURPOSE: Scoped instructions for the agent-core subsystem. Covers execution boundaries,
          tool registry, MCP/egress contracts, and safe agent development patterns.
-LAST-VERIFIED: 2026-10-09
+LAST-VERIFIED: 2026-10-28 (scope re-checked; local escalation added)
 CHANGE NOTES:
   - 2026-10-09: created as part of §20 nested instruction system.
+  - 2026-10-28: added local escalation triggers. No invariant changed.
 -->
 
 # src/agent-core/ — Subsystem Instructions
@@ -29,13 +30,17 @@ These instructions apply when reading or modifying any file under `src/agent-cor
   **fails fast**, never fabricates input.
 - Tool count: derive from `registry.ts` at runtime via `widen(...)`; do not hardcode a count.
 
-## Egress allowlist (dual-write rule)
+## Egress declarations
 
-Every new external host MUST be added to **both**:
-1. `tool.egress` in the relevant tool file under `src/agent-core/tools/`
-2. `allowedDomains` in `server.ts` at the `/api/proxy` route (~line 610)
+Two boundaries, not one:
 
-One contract, two locations — missing either breaks production outbound calls.
+1. **Browser gateway (`/api/proxy`).** A host the browser reaches through the proxy must appear
+   in both `tool.egress` (when an agent tool represents it) and `allowedDomains` in `server.ts`.
+   Missing either breaks the call.
+2. **Direct server-side egress.** Hosts fetched by dedicated `/api/*` routes are declared in
+   `tool.egress` but deliberately absent from `allowedDomains`; adding them would widen the
+   browser-reachable proxy surface. Record each one in the inventory in
+   `docs/engineering/domains/agent-core.md` § Egress enforcement.
 
 ## Evidence tiers
 
@@ -62,3 +67,10 @@ All three must pass before marking any agent-core change complete.
 
 Call `scrubParcelData()` (from `src/services/geminiService.ts`) on every parcel payload
 before it leaves agent-core toward any LLM endpoint. Never log raw parcel or user PII.
+
+## Local escalation
+
+Stop and ask before: adding a host to `tool.egress` (it is half of a two-file contract, see Egress
+above); registering or widening a tool's capability; raising `MAX_STEPS` or touching budget
+enforcement; relaxing the D9 evidence prohibition; or importing a framework into agent-core.
+Root `AGENTS.md` §11 owns the general approval ladder; these are only the local triggers.

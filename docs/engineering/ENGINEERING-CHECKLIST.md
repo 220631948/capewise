@@ -3,7 +3,7 @@ FILE: docs/engineering/ENGINEERING-CHECKLIST.md
 PURPOSE: The single canonical home for engineering checklists (performance, databases,
   frontend, CDN, caching, pagination, security, GIS, review red flags, error handling,
   observability, dependencies, UX reliability, and deployment gates) tuned to this stack.
-LAST-VERIFIED: 2026-10-02
+LAST-VERIFIED: 2026-10-27 (§N local gate block corrected: the `test:security` entry named a script that does not exist; replaced with the real suites, and `npm run gates` noted as the aggregate)
 CHANGE NOTES:
   - 2026-10-02: expanded to 14 domain baselines (A–N) with stack-tuned rules, strict NO N+1,
     caching decision matrix, 10 UX reliability states, and anti-cult guardrails on every section
@@ -108,7 +108,7 @@ Before adding **ANY** cache layer, answer the 9-point evaluation matrix:
 - [ ] **Three-role tenancy:** Enforce role boundaries (`super_admin`, `tenant_admin`, `standard_user`); write-escalation of a user's own role is strictly prohibited in both Firestore security rules and server route handlers.
 - [ ] **Server-side input validation:** Validate all incoming payloads against strict schemas (type, shape, length, numeric range, allowed enum values); enforce coordinate boundaries `[-180, 180]` / `[-90, 90]` and reject Null-Island `[0, 0]`.
 - [ ] **SQL injection prevention:** Execute SQL exclusively via parameterized Drizzle queries; ArcGIS ESRI `where` clauses must be composed server-side from validated parameters, never concatenated from raw user strings.
-- [ ] **Egress allowlist dual-write:** Any external API host must be registered in both `tool.egress` in `src/agent-core` and the `allowedDomains` list in `server.ts` `/api/proxy`.
+- [ ] **Egress boundaries:** Browser-gateway hosts must be registered in both `tool.egress` in `src/agent-core` and the `allowedDomains` list in `server.ts` `/api/proxy`. Direct server-side hosts must be registered in `tool.egress` and the inventory in `docs/engineering/domains/agent-core.md` § Egress enforcement — never added to the proxy allowlist.
 - [ ] **Rate limiting:** Enforce server-side rate limits per user/IP on expensive operations (agent runs, Gemini LLM proxy, document exports).
 - [ ] **CORS policy:** Restrict allowed CORS origins strictly to authorized production domains and localhost development ports.
 - [ ] **Secrets management:** Never prefix server-only keys with `VITE_`; prevent credential leaks via Gitleaks pre-commit hooks (`npm run security:scan`); never log credentials or session tokens.
@@ -222,10 +222,14 @@ Local gates must be executed and confirmed before any commit or push:
 ```bash
 npx tsc --noEmit
 npx eslint "src/" --quiet
-npm run test:security
+npm run test:quality      # GATE-11 suite; also test:authz / test:domain / test:unit via test:all
 npm run build
 npm run security:scan
 ```
+
+The `test:security` script does not exist and must never be cited as a gate — see
+`docs/engineering/domains/git-and-ci.md` §Testing reality. `npm run gates` runs the whole
+local set in one command; CI cannot substitute for it while no runner is allocated.
 
 - [ ] **Evidence rule:** Paste command output tails into session notes and PR descriptions; never make unsupported claims.
 - [ ] **Dynamic trunk resolution:** Resolve trunk dynamically using `git rev-parse --abbrev-ref origin/HEAD` (currently `master`).

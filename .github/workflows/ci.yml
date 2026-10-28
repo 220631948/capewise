@@ -21,6 +21,8 @@
 #
 # DEPENDENCIES:
 #   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
+#   - npm pinned to 11.14.1 in the install step: runner-bundled npm 10.9.9 cannot
+#     resolve this lockfile (`npm ci` fails EUSAGE, Missing: esbuild@0.18.20)
 #   - gitleaks/gitleaks-action@v2
 #
 # DATA FLOW:
@@ -38,7 +40,7 @@
 #   - Quality regression step delegates to npm run test:quality
 #
 # AI AGENT NOTES:
-#   - Keep Node in sync with repo CI convention (22 + npm@latest)
+#   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
 #   - Ruleset edits are settings changes: propose, never assume
 # ============================================================
 
@@ -82,7 +84,7 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm install -g npm@latest && npm ci
+        run: npm install -g npm@11.14.1 && npm ci
 
       - name: Run ESLint
         run: npx eslint "src/" --quiet

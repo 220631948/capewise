@@ -130,7 +130,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
               {...attributes}
               {...listeners}
               aria-label={`Drag ${deal.projectName}`}
-              className="shrink-0 rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px] min-w-[44px] flex items-center justify-center"
+              className="shrink-0 rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
             >
               <GripVertical className="h-3.5 w-3.5" aria-hidden />
             </button>
@@ -217,7 +217,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
           <button
             type="button"
             onClick={onLocate}
-            className="min-h-[44px] text-[11px] text-primary-400 hover:text-primary-300 flex items-center gap-1 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded px-1"
+            className="min-h-[44px] text-[11px] text-primary-400 hover:text-primary-300 flex items-center gap-1 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1"
             title="Inspect on Map"
           >
             <MapIcon className="h-3 w-3" aria-hidden /> Map
@@ -226,7 +226,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
             <button
               type="button"
               onClick={onSelect}
-              className="min-h-[44px] text-[11px] text-surface-400 hover:text-surface-100 flex items-center gap-1 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary-500 rounded px-1"
+              className="min-h-[44px] text-[11px] text-surface-400 hover:text-surface-100 flex items-center gap-1 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded px-1"
               title="Open In-Pipeline Intelligence Dossier"
             >
               <FileText className="h-3 w-3" aria-hidden /> Dossier
@@ -246,7 +246,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
               type="button"
               onClick={onPrev}
               aria-label={`Move ${deal.projectName} to previous stage`}
-              className="p-1 rounded bg-surface-700 hover:bg-surface-600 text-surface-300 hover:text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px] min-w-[44px] flex items-center justify-center"
+              className="p-1 rounded bg-surface-700 hover:bg-surface-600 text-surface-300 hover:text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
               title="Previous Stage"
             >
               <ChevronLeft className="h-3 w-3" aria-hidden />
@@ -257,7 +257,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, onLoc
               type="button"
               onClick={onAdvance}
               aria-label={`Advance ${deal.projectName} to next stage`}
-              className="p-1 rounded bg-primary-600 hover:bg-primary-500 text-surface-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px] min-w-[44px] flex items-center justify-center"
+              className="p-1 rounded bg-primary-600 hover:bg-primary-500 text-surface-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
               title="Advance Stage"
             >
               <ChevronRight className="h-3 w-3" aria-hidden />

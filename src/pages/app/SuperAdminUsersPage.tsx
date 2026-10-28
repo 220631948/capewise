@@ -40,6 +40,11 @@
  *     errors caused by calling Firestore/admin APIs before auth.currentUser resolves
  *   - 2026-09-04 UI/UX: users table gains sr-only caption, scope=col, tabular-nums;
  *     role/status badges minimum 11px.
+ *   - 2026-10-28: Added explicit aria-label and title attributes to sync and impersonation
+ *     buttons for WCAG 2.2 AA name/role compliance (DEFECT-A11Y-004); replaced surface-950
+ *     with surface-900 per AGENTS.md §7 design token contract.
+ *   - 2026-10-28 (B5 perf/CLS): Replaced single loading row with dimension-stable skeleton rows
+ *     matching the 4-column layout to prevent Cumulative Layout Shift on directory load.
  *
  * AI AGENT NOTES:
  *   - Role-sync error feedback via useToast (no native alert()).
@@ -57,6 +62,7 @@ import { RBACDiagnosticView } from '@/components/admin/RBACDiagnosticView';
 import { FirebaseAuthUsersTable } from '@/components/admin/FirebaseAuthUsersTable';
 import { UserAuthSqlMismatchPanel, MismatchReportResponse } from '@/components/admin/UserAuthSqlMismatchPanel';
 import { useToast } from '@/components/ui/useToast';
+import { Skeleton } from '@/components/ui/Skeleton';
 
 export const SuperAdminUsersPage: React.FC = () => {
   const navigate = useNavigate();
@@ -228,19 +234,22 @@ export const SuperAdminUsersPage: React.FC = () => {
           <button
             onClick={handleSyncAllUserRoles}
             disabled={syncingAll || loading}
-            className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-xs transition-all disabled:opacity-50"
+            className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-xs transition-all disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             title="Sync all roles between Firebase Auth, SQL database, and Firestore"
+            aria-label="Sync All Roles: reconcile Firebase Auth, SQL database, and Firestore"
           >
-            <ShieldCheck className={`w-4 h-4 ${syncingAll ? 'animate-spin' : ''}`} />
+            <ShieldCheck className={`w-4 h-4 ${syncingAll ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>{syncingAll ? 'Syncing All Roles...' : 'Sync All Roles'}</span>
           </button>
 
           <button
             onClick={fetchUsersAndDiagnostics}
             disabled={loading}
-            className="p-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs"
+            className="p-2 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            title="Sync Profiles: reload users and diagnostics"
+            aria-label="Sync Profiles: reload users and diagnostics"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>Sync Profiles</span>
           </button>
         </div>
@@ -257,7 +266,7 @@ export const SuperAdminUsersPage: React.FC = () => {
       )}
 
       {/* Control Panel */}
-      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 focus-within:border-emerald-500 shadow-xs transition-all">
+      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 focus-within:border-emerald-500 shadow-xs transition-all">
         <label htmlFor="admin-users-search-input" className="sr-only">Filter platform users by name, email, tenant, or role</label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
@@ -272,9 +281,15 @@ export const SuperAdminUsersPage: React.FC = () => {
         />
       </div>
 
-      {/* Users table */}
-      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
-        <div className="overflow-x-auto">
+      {/* Users table — fixed-height scroll region: rows arrive async (16 today), and an
+          unbounded table pushed every panel below it down by ~1.3k px (CLS 0.84). */}
+      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-md overflow-hidden">
+        <div
+          className="overflow-auto h-[min(60vh,520px)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+          tabIndex={0}
+          role="region"
+          aria-label="Platform users directory, scrollable"
+        >
           <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
             <caption className="sr-only">Platform users with organization, role integrity status and administrative actions.</caption>
             <thead className="bg-surface-50 dark:bg-surface-900/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-surface-100 dark:border-surface-900">
@@ -287,11 +302,37 @@ export const SuperAdminUsersPage: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
               {loading ? (
-                <tr>
-                  <td colSpan={4} className="py-8 text-center text-surface-400">
-                    Pulling user directory and running role integrity checks...
-                  </td>
-                </tr>
+                Array.from({ length: 6 }).map((_, i) => (
+                  <tr key={`loading-skeleton-${i}`} className="border-b border-surface-100 dark:border-surface-900">
+                    <td className="py-4 px-4">
+                      <div className="flex items-center gap-2.5">
+                        <Skeleton className="w-8 h-8 rounded-full shrink-0" />
+                        <div className="space-y-1.5 flex-1 max-w-[200px]">
+                          <Skeleton className="h-3.5 w-28" />
+                          <Skeleton className="h-3 w-40" />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-4 px-4">
+                      <div className="flex items-center gap-1.5">
+                        <Skeleton className="w-3.5 h-3.5 rounded-sm shrink-0" />
+                        <Skeleton className="h-3.5 w-32" />
+                      </div>
+                    </td>
+                    <td className="py-4 px-4">
+                      <div className="flex items-center gap-2">
+                        <Skeleton className="h-5 w-20 rounded-md" />
+                        <Skeleton className="h-5 w-16 rounded-md" />
+                      </div>
+                    </td>
+                    <td className="py-4 px-4 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <Skeleton className="h-7 w-20 rounded-lg" />
+                        <Skeleton className="h-7 w-24 rounded-lg" />
+                      </div>
+                    </td>
+                  </tr>
+                ))
               ) : filteredUsers.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-8 text-center text-surface-400">
@@ -412,14 +453,15 @@ export const SuperAdminUsersPage: React.FC = () => {
                           <button
                             onClick={() => handleSyncUserRole(user.id)}
                             disabled={syncingUid === user.id}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold rounded-md cursor-pointer transition-all border ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold rounded-md cursor-pointer transition-all border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
                               hasInconsistency
                                 ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-xs'
                                 : 'bg-surface-50 dark:bg-surface-900 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-800'
                             }`}
-                            title="Synchronize user roles and identity between Auth custom claims, SQL users, and Firestore"
+                            title={`Sync roles for ${user.email}: reconcile Auth custom claims, SQL users, and Firestore`}
+                            aria-label={`Sync roles for ${user.email}`}
                           >
-                            <ShieldCheck className={`w-3 h-3 ${syncingUid === user.id ? 'animate-spin' : ''}`} />
+                            <ShieldCheck className={`w-3 h-3 ${syncingUid === user.id ? 'animate-spin' : ''}`} aria-hidden="true" />
                             <span>{syncingUid === user.id ? 'Syncing...' : 'Sync Roles'}</span>
                           </button>
 
@@ -430,9 +472,11 @@ export const SuperAdminUsersPage: React.FC = () => {
                             <button
                               onClick={() => startImpersonating(user.id, user.email)}
                               disabled={impingUid === user.id}
-                              className="inline-flex items-center gap-1.5 px-3 py-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-200 dark:hover:border-emerald-900/60 text-[11px] font-semibold text-surface-700 dark:text-surface-300 rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs"
+                              className="inline-flex items-center gap-1.5 px-3 py-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-200 dark:hover:border-emerald-900/60 text-[11px] font-semibold text-surface-700 dark:text-surface-300 rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                              title={`Impersonate user ${user.email}`}
+                              aria-label={`Impersonate user ${user.email}`}
                             >
-                              <Play className="w-3 h-3 fill-current shrink-0" />
+                              <Play className="w-3 h-3 fill-current shrink-0" aria-hidden="true" />
                               <span>{impingUid === user.id ? 'Loading...' : 'Impersonate'}</span>
                             </button>
                           ) : (

@@ -1,0 +1,24 @@
+{
+  "description": "SYNTHETIC toy case: rates and PV kWh are arbitrary, NOT Cape Town tariffs or PVGIS outputs",
+  "export_authorized": false,
+  "dispatch": "peak_only",
+  "battery": {
+    "usable_kwh": 5.0,
+    "max_charge_kw": 2.5,
+    "max_discharge_kw": 2.5,
+    "round_trip_efficiency": 0.9,
+    "min_soc_fraction": 0.1,
+    "max_soc_fraction": 0.95,
+    "initial_soc_fraction": 0.1
+  },
+  "intervals": [
+    {"timestamp":"2026-10-20T08:00:00+02:00","hours":1,"load_kwh":1.1,"pv_kwh":1.4,"import_rate_zar_kwh":3.0,"export_rate_zar_kwh":0.0,"peak":false},
+    {"timestamp":"2026-10-20T09:00:00+02:00","hours":1,"load_kwh":0.9,"pv_kwh":2.6,"import_rate_zar_kwh":3.0,"export_rate_zar_kwh":0.0,"peak":false},
+    {"timestamp":"2026-10-20T10:00:00+02:00","hours":1,"load_kwh":1.0,"pv_kwh":3.1,"import_rate_zar_kwh":3.0,"export_rate_zar_kwh":0.0,"peak":false},
+    {"timestamp":"2026-10-20T11:00:00+02:00","hours":1,"load_kwh":1.0,"pv_kwh":2.8,"import_rate_zar_kwh":3.0,"export_rate_zar_kwh":0.0,"peak":false},
+    {"timestamp":"2026-10-20T17:00:00+02:00","hours":1,"load_kwh":1.8,"pv_kwh":0.6,"import_rate_zar_kwh":5.0,"export_rate_zar_kwh":0.0,"peak":true},
+    {"timestamp":"2026-10-20T18:00:00+02:00","hours":1,"load_kwh":2.2,"pv_kwh":0.0,"import_rate_zar_kwh":5.0,"export_rate_zar_kwh":0.0,"peak":true},
+    {"timestamp":"2026-10-20T19:00:00+02:00","hours":1,"load_kwh":2.4,"pv_kwh":0.0,"import_rate_zar_kwh":5.0,"export_rate_zar_kwh":0.0,"peak":true},
+    {"timestamp":"2026-10-20T20:00:00+02:00","hours":1,"load_kwh":2.0,"pv_kwh":0.0,"import_rate_zar_kwh":5.0,"export_rate_zar_kwh":0.0,"peak":true}
+  ]
+}

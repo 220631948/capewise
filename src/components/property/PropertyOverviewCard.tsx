@@ -305,7 +305,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             type="button"
             onClick={handleCopySg26}
             aria-label="Copy Surveyor-General 26-character code"
-            className="inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-surface-100 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+            className="inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-surface-100 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
             title={`Surveyor-General Key: ${sg26Code} (Click to copy)`}
           >
             <span className="text-surface-400 font-sans">SG:</span>
@@ -463,7 +463,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               type="button"
               onClick={handleCopyCoords}
               aria-label="Copy WGS84 coordinates to clipboard"
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md border border-surface-200 bg-surface-100/80 px-2 py-1 text-xs font-semibold text-surface-700 hover:bg-surface-200 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700 transition-colors focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none cursor-pointer"
+              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md border border-surface-200 bg-surface-100/80 px-2 py-1 text-xs font-semibold text-surface-700 hover:bg-surface-200 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer"
             >
               {copiedCoords ? (
                 <>
@@ -490,7 +490,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             type="button"
             onClick={onAddDeal}
             aria-label={`Add ERF ${erfNumber} to deals pipeline`}
-            className="min-h-[44px] px-3 py-2 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none cursor-pointer active:scale-[0.98]"
+            className="min-h-[44px] px-3 py-2 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
           >
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>+ Add to Deals</span>
@@ -500,7 +500,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             type="button"
             onClick={onAskAI}
             aria-label={`Ask CapeWise AI about ERF ${erfNumber}`}
-            className="min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-500/10 hover:bg-primary-500/20 text-primary-700 dark:text-primary-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none cursor-pointer active:scale-[0.98]"
+            className="min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-500/10 hover:bg-primary-500/20 text-primary-700 dark:text-primary-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
           >
             <Sparkles className="h-4 w-4 shrink-0 text-primary-500" aria-hidden="true" />
             <span>Ask AI</span>
@@ -510,7 +510,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             type="button"
             onClick={onGenerateReport}
             aria-label={`Export PDF summary report for ERF ${erfNumber}`}
-            className="min-h-[44px] px-3 py-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none cursor-pointer active:scale-[0.98]"
+            className="min-h-[44px] px-3 py-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
           >
             <FileDown className="h-4 w-4 shrink-0 text-surface-600 dark:text-surface-300" aria-hidden="true" />
             <span>Export Report</span>
@@ -521,7 +521,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             onClick={onCompare}
             aria-label={`Compare ERF ${erfNumber} with other properties`}
             className={cn(
-              'min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none cursor-pointer active:scale-[0.98] border',
+              'min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98] border',
               isComparing
                 ? 'border-primary-500 bg-primary-500/15 text-primary-700 dark:text-primary-300'
                 : 'border-surface-200 dark:border-surface-700 bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200'

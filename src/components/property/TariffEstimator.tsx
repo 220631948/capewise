@@ -9,8 +9,8 @@
  *   sanitation, refuse, electricity).
  *
  * RESPONSIBILITIES:
- *   - Apply coctFY2025() statutory residential rates formula:
- *       (Valuation - R450,000 rebate) * 0.006843 / 12 months.
+ *   - Delegate FY2025 rates/rebates to SpatialComputationService.coctFY2025
+ *       (canonical bands, R300,000 residential exclusion).
  *   - Estimate water & sanitation volumetric steps per CoCT 2024/2025 tariff book.
  *   - Estimate domestic refuse removal (240L standard bin).
  *   - Estimate electricity step 1 / step 2 domestic consumption.
@@ -18,18 +18,19 @@
  *   - Provide interactive consumption sliders.
  *
  * ARCHITECTURE ROLE:
- *   Mounted in RightDetailDrawer Valuation/Tariffs tab or as a standalone
- *   property underwriting tool.
+ *   Exported but currently unmounted (no importer at 2026-10-27). Statutory
+ *   rates are canonical FY2025; local utility constants remain FY2024/25.
  *
  * KEY ELEMENTS:
  *   - TariffEstimator (main exported component)
- *   - Versioned tariff configuration (CoCT FY2024/2025)
+ *   - Local utility tariff constants (water/sanitation/refuse/electricity)
  * ============================================================
  */
 
 import React, { useState, useMemo } from 'react';
 import { Calculator, Droplets, Zap, Trash2, Home, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 
 export interface TariffEstimatorProps {
   valuationZar?: number;
@@ -38,18 +39,14 @@ export interface TariffEstimatorProps {
   className?: string;
 }
 
-// CoCT FY2024/2025 Statutory Tariff Constants (Effective 1 July 2024 - 30 June 2025)
+// CoCT FY2024/2025 utility tariff constants (effective 1 July 2024 - 30 June 2025).
+// Statutory property rates are NOT declared here: computed via the canonical
+// SpatialComputationService.coctFY2025() bands (AGENTS.md §5).
 export const COCT_TARIFF_CONFIG = {
   fiscalYear: '2024/2025',
   effectiveFrom: '2024-07-01',
   effectiveTo: '2025-06-30',
   source: 'City of Cape Town Approved Budget & Tariff Book (FY 2024/2025)',
-  rates: {
-    residentialRateInRand: 0.006843,
-    residentialRebateZar: 450000, // R450k statutory rebate (R15k general + R435k residential)
-    commercialRateInRand: 0.013686,
-    industrialRateInRand: 0.013686,
-  },
   water: {
     step1LimitKl: 6, // Step 1 (0 - 6 kl)
     step1RateZarPerKl: 23.36,
@@ -84,17 +81,15 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
   const [electricityKwh, setElectricityKwh] = useState<number>(450); // Average domestic kWh/month
   const [isBreakdownOpen, setIsBreakdownOpen] = useState(false);
 
-  // 1. Property Rates Monthly Calculation
+  // 1. Property Rates Monthly Calculation — canonical FY2025 matrix only.
   const monthlyRatesZar = useMemo(() => {
-    if (category === 'residential') {
-      const taxableVal = Math.max(0, val - COCT_TARIFF_CONFIG.rates.residentialRebateZar);
-      return Math.round((taxableVal * COCT_TARIFF_CONFIG.rates.residentialRateInRand) / 12);
-    }
-    const rateInRand =
+    const zoning =
       category === 'commercial'
-        ? COCT_TARIFF_CONFIG.rates.commercialRateInRand
-        : COCT_TARIFF_CONFIG.rates.industrialRateInRand;
-    return Math.round((val * rateInRand) / 12);
+        ? 'General Business GB1'
+        : category === 'industrial'
+          ? 'General Industrial GI1'
+          : 'Single Residential 1';
+    return SpatialComputationService.coctFY2025(val, zoning).monthlyPropertyRatesZar;
   }, [val, category]);
 
   // 2. Water Volumetric Calculation

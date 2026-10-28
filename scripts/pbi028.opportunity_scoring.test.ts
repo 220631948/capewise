@@ -32,8 +32,19 @@
  *   - src/services/permitwise/OpportunityScoringService.ts
  *   - src/services/permitwise/DepartureDeltaService.ts (isValidSg26)
  *
+ * CHANGE NOTES:
+ *   - 2026-10-28: Exercise mixed-source scenarios, demo provenance and card fallbacks.
+ *   - 2026-10-27: Adds evidence-provenance badge controls — an undeclared store resolves facts
+ *     but must report DEMO_FIXTURE_CADASTRE / DEMO_FIXTURE dimensions, an explicitly declared
+ *     store still reports AUTHORITATIVE_CADASTRE, and a demo-backed fatal blocker yields
+ *     POTENTIAL_BLOCKER_REQUIRES_REVIEW rather than a statutory prohibition. Corrected the
+ *     2026-10-25 store-resolution test, which asserted the synthetic fixture was authoritative:
+ *     its numeric resolution assertions (siteAreaSqm 495, SR1 envelope) are retained unchanged.
+ *
  * AI AGENT NOTES:
  *   - No live external services or databases are contacted.
+ *   - Handler tests inject their own parcelsStore; they cannot observe what server.ts mounts.
+ *     That gap is covered by scripts/qa/verify-permitwise-mount-parity.mjs, not by this suite.
  * ============================================================
  */
 
@@ -49,6 +60,7 @@ import {
   type SynergyTier,
 } from '../src/services/permitwise/OpportunityScoringService';
 import { isValidSg26 } from '../src/services/permitwise/DepartureDeltaService';
+import { CADASTRE_PARCELS_STORE } from '../src/source_connectors/cctOpenDataClient';
 
 const VALID_SG26 = 'C0160001000004920000100000';
 const INVALID_SG26 = 'BAD_SG26_CODE';
@@ -416,7 +428,7 @@ test('handleOpportunityEvaluationRequest - evaluates valid request for authentic
   assert.ok(res.body.data.limitations.length > 0);
 });
 
-test('handleOpportunityEvaluationRequest - rejects missing parcel inputs instead of inventing SR1 defaults', async () => {
+test('handleOpportunityEvaluationRequest - rejects missing parcel inputs with 400 MISSING_PARCEL_FACTS', async () => {
   const res = responseCapture();
   await handleOpportunityEvaluationRequest(
     {
@@ -425,14 +437,404 @@ test('handleOpportunityEvaluationRequest - rejects missing parcel inputs instead
       body: {},
     },
     res,
-    { verifyToken: async () => ({ uid: 'user_12345' }) }
+    { verifyToken: async () => ({ uid: 'user_12345' }), parcelsStore: CADASTRE_PARCELS_STORE }
+  );
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.code, 'MISSING_PARCEL_FACTS');
+});
+
+test('handleOpportunityEvaluationRequest - rejects invalid scenario input with 400 INVALID_SCENARIO_INPUT', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: VALID_SG26 },
+      headers: { authorization: 'Bearer valid-token' },
+      body: { siteAreaSqm: -50, baseZoningCode: 'SR1' },
+    },
+    res,
+    { verifyToken: async () => ({ uid: 'user_12345' }), parcelsStore: CADASTRE_PARCELS_STORE }
   );
 
   assert.equal(res.statusCode, 400);
   assert.equal(res.body.code, 'INVALID_SCENARIO_INPUT');
 });
 
+// ------------------------------------------------------------
+// 10. DMS TABLE 13 USE-SPECIFIC PARKING BAY TESTS
+// ------------------------------------------------------------
+test('OpportunityScoringService - computes DMS Table 13 parking bay quotas across land use classes', () => {
+  // Dwelling house: <= 350m² -> 1 bay, > 350m² -> 2 bays
+  const smallErf = OpportunityScoringService.calculateDmsParkingRequirement('dwelling_house', 300, 300, 'STANDARD');
+  assert.equal(smallErf.standardBayRequirement, 1);
+  assert.equal(smallErf.effectiveBayRequirement, 1);
+  assert.equal(smallErf.reliefFactor, 1.0);
+
+  const largeErf = OpportunityScoringService.calculateDmsParkingRequirement('dwelling_house', 500, 500, 'STANDARD');
+  assert.equal(largeErf.standardBayRequirement, 2);
+  assert.equal(largeErf.effectiveBayRequirement, 2);
+  assert.equal(largeErf.reliefFactor, 1.0);
+
+  // Dwelling house in PT1 (50% reduction, min 1 bay)
+  const pt1House = OpportunityScoringService.calculateDmsParkingRequirement('dwelling_house', 500, 500, 'PT1');
+  assert.equal(pt1House.standardBayRequirement, 2);
+  assert.equal(pt1House.effectiveBayRequirement, 1);
+  assert.equal(pt1House.reliefFactor, 0.5);
+
+  // Dwelling house in PT2 (0 bays)
+  const pt2House = OpportunityScoringService.calculateDmsParkingRequirement('dwelling_house', 500, 500, 'PT2');
+  assert.equal(pt2House.standardBayRequirement, 2);
+  assert.equal(pt2House.effectiveBayRequirement, 0);
+  assert.equal(pt2House.reliefFactor, 0.0);
+
+  // Office: 4 bays / 100m² GFA in STANDARD, 2 bays / 100m² in PT1 (50% relief), 0 in PT2
+  const officeStd = OpportunityScoringService.calculateDmsParkingRequirement('office', 1000, 1000, 'STANDARD');
+  assert.equal(officeStd.standardBayRequirement, 40); // (1000/100) * 4
+  assert.equal(officeStd.effectiveBayRequirement, 40);
+
+  const officePt1 = OpportunityScoringService.calculateDmsParkingRequirement('office', 1000, 1000, 'PT1');
+  assert.equal(officePt1.standardBayRequirement, 40);
+  assert.equal(officePt1.effectiveBayRequirement, 20); // (1000/100) * 2
+  assert.equal(officePt1.reliefFactor, 0.5);
+
+  const officePt2 = OpportunityScoringService.calculateDmsParkingRequirement('office', 1000, 1000, 'PT2');
+  assert.equal(officePt2.effectiveBayRequirement, 0);
+  assert.equal(officePt2.reliefFactor, 0.0);
+
+  // Flats: 1.25 bays per unit, where units = max(1, floor(GFA / 80))
+  // 400 m² GFA -> 5 units -> ceil(5 * 1.25) = 7 standard bays
+  // PT1: 1 bay / unit -> 5 bays
+  // PT2: 0 bays
+  const flatsStd = OpportunityScoringService.calculateDmsParkingRequirement('flats', 600, 400, 'STANDARD');
+  assert.equal(flatsStd.standardBayRequirement, 7);
+  assert.equal(flatsStd.effectiveBayRequirement, 7);
+
+  const flatsPt1 = OpportunityScoringService.calculateDmsParkingRequirement('flats', 600, 400, 'PT1');
+  assert.equal(flatsPt1.standardBayRequirement, 7);
+  assert.equal(flatsPt1.effectiveBayRequirement, 5);
+
+  const flatsPt2 = OpportunityScoringService.calculateDmsParkingRequirement('flats', 600, 400, 'PT2');
+  assert.equal(flatsPt2.effectiveBayRequirement, 0);
+
+  // calculateParkingRelief integration with proposedLandUseClass
+  const parkingWithClass = OpportunityScoringService.calculateParkingRelief(1000, 'PT1', 300, 'office', 1000);
+  assert.equal(parkingWithClass.proposedLandUseClass, 'office');
+  assert.equal(parkingWithClass.standardBayRequirement, 40);
+  assert.equal(parkingWithClass.effectiveBayRequirement, 20);
+  assert.equal(parkingWithClass.reliefFactor, 0.5);
+  assert.equal(parkingWithClass.subScore, 75); // PT1 transit score
+  assert.match(parkingWithClass.citation, /DMS Table 13 \(office\)/);
+
+  // calculateParkingRelief without proposedLandUseClass retains null bay requirements
+  const parkingWithoutClass = OpportunityScoringService.calculateParkingRelief(1000, 'PT1', 300);
+  assert.equal(parkingWithoutClass.proposedLandUseClass, undefined);
+  assert.equal(parkingWithoutClass.standardBayRequirement, null);
+  assert.equal(parkingWithoutClass.effectiveBayRequirement, null);
+  assert.equal(parkingWithoutClass.reliefFactor, null);
+  assert.equal(parkingWithoutClass.subScore, 75);
+});
+
+// ------------------------------------------------------------
+// 11. TIERED BLOCKER VERDICTS & DIMENSION PROVENANCE
+// ------------------------------------------------------------
+test('OpportunityScoringService - badged DEMO_FIXTURE evidence scores identically but is never authoritative', () => {
+  const sharedInput = {
+    sg26: 'C0160007000010290000000000',
+    siteAreaSqm: 495,
+    baseZoningCode: 'SR1',
+    // Supplied so zoningHeadroom is genuinely derived from the parcel facts rather
+    // than falling back to DEFAULT_ASSUMPTION, which would make the label assertion
+    // below vacuous.
+    existingBuiltGfaSqm: 200,
+    spatialContext: { isHeritageProtected: true, heritageGrade: 'Grade 1' },
+  };
+  const authoritative = OpportunityScoringService.evaluateOpportunity({
+    ...sharedInput,
+    evidenceProvenance: 'AUTHORITATIVE_CADASTRE',
+  });
+  const demoFixture = OpportunityScoringService.evaluateOpportunity({
+    ...sharedInput,
+    evidenceProvenance: 'DEMO_FIXTURE_CADASTRE',
+  });
+
+  // Scores are unchanged by the badge — only the claim about provenance differs.
+  assert.equal(demoFixture.opportunityScore, authoritative.opportunityScore);
+  assert.equal(demoFixture.hasPotentialBlocker, true);
+
+  // The claim must differ: a synthetic fixture may not report an authoritative statutory block.
+  assert.equal(demoFixture.evidenceStatus, 'DEMO_FIXTURE_CADASTRE');
+  assert.equal(demoFixture.verdict, 'POTENTIAL_BLOCKER_REQUIRES_REVIEW');
+  assert.notEqual(demoFixture.verdict, 'STATUTORILY_BLOCKED');
+  assert.equal(demoFixture.dimensionProvenance.zoningHeadroom, 'DEMO_FIXTURE');
+  assert.equal(demoFixture.dimensionProvenance.slopeBuildability, 'DEFAULT_ASSUMPTION');
+});
+
+test('handler - an undeclared parcelsStore cannot mint an authoritative verdict', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: 'wcgp-1029' },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {},
+    },
+    res,
+    { verifyToken: async () => ({ uid: 'user_12345' }), parcelsStore: CADASTRE_PARCELS_STORE }
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.success, true);
+  assert.equal(
+    res.body.data.evidenceStatus,
+    'DEMO_FIXTURE_CADASTRE',
+    'a store that does not declare its provenance is synthetic by default'
+  );
+  // Nothing may read as authoritative when the facts came from a fixture.
+  assert.equal(res.body.data.dimensionProvenance.zoningHeadroom !== 'AUTHORITATIVE', true);
+});
+
+test('handler - a store explicitly declared authoritative still reports authoritative', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: 'wcgp-1029' },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {},
+    },
+    res,
+    {
+      verifyToken: async () => ({ uid: 'user_12345' }),
+      parcelsStore: CADASTRE_PARCELS_STORE,
+      parcelsStoreProvenance: 'AUTHORITATIVE_CADASTRE',
+    }
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.data.evidenceStatus, 'AUTHORITATIVE_CADASTRE');
+});
+
+test('evaluateOpportunity - an AUTHORITATIVE tier cannot be self-declared by a caller', () => {
+  // The browser card imports this service directly, so a caller-asserted
+  // AUTHORITATIVE_CADASTRE must not survive without the server-trust marker.
+  const claimed = OpportunityScoringService.evaluateOpportunity({
+    sg26: 'C0160007000010290000000000',
+    siteAreaSqm: 495,
+    baseZoningCode: 'SR1',
+    existingBuiltGfaSqm: 200,
+    evidenceProvenance: 'AUTHORITATIVE_CADASTRE',
+  });
+  assert.equal(claimed.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+  assert.equal(claimed.dimensionProvenance.zoningHeadroom, 'USER_SUPPLIED');
+
+  const serverMarked = OpportunityScoringService.evaluateOpportunity({
+    sg26: 'C0160007000010290000000000',
+    siteAreaSqm: 495,
+    baseZoningCode: 'SR1',
+    existingBuiltGfaSqm: 200,
+    evidenceProvenance: 'AUTHORITATIVE_CADASTRE',
+    provenanceSetByServer: true,
+  });
+  assert.equal(serverMarked.evidenceStatus, 'AUTHORITATIVE_CADASTRE');
+});
+
+// ------------------------------------------------------------
+// 12. ORIGINAL TIERED VERDICT CONTROLS (unchanged behaviour)
+// ------------------------------------------------------------
+test('OpportunityScoringService - enforces tiered blocker verdicts and dimension provenance', () => {
+  // A provenance label alone cannot verify a caller-reported blocker.
+  const authFatalResult = OpportunityScoringService.evaluateOpportunity({
+    sg26: 'C0160007000010290000000000',
+    siteAreaSqm: 495,
+    baseZoningCode: 'SR1',
+    evidenceProvenance: 'AUTHORITATIVE_CADASTRE',
+    spatialContext: {
+      isHeritageProtected: true,
+      heritageGrade: 'Grade 1',
+    },
+  });
+  assert.equal(authFatalResult.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+  assert.equal(authFatalResult.hasPotentialBlocker, true);
+  assert.equal(authFatalResult.verdict, 'POTENTIAL_BLOCKER_REQUIRES_REVIEW');
+  assert.ok(authFatalResult.opportunityScore <= 25);
+  assert.equal(authFatalResult.dimensionProvenance.zoningHeadroom, 'DEFAULT_ASSUMPTION');
+  assert.ok(authFatalResult.reportedPotentialBlockers.every((b) => !/strictly prohibited/i.test(b)));
+  assert.equal(authFatalResult.dimensionProvenance.infrastructureCapacity, 'DEFAULT_ASSUMPTION');
+  assert.equal(authFatalResult.dimensionProvenance.transitAccessibility, 'DEFAULT_ASSUMPTION');
+  assert.equal(authFatalResult.dimensionProvenance.slopeBuildability, 'DEFAULT_ASSUMPTION');
+  assert.equal(authFatalResult.dimensionProvenance.neighborhoodSynergy, 'DEFAULT_ASSUMPTION');
+
+  // Caller-supplied scenario with fatal blocker -> POTENTIAL_BLOCKER_REQUIRES_REVIEW, capped at <= 25
+  const userFatalResult = OpportunityScoringService.evaluateOpportunity({
+    sg26: 'C0160007000010290000000000',
+    siteAreaSqm: 500,
+    baseZoningCode: 'SR1',
+    evidenceProvenance: 'USER_SUPPLIED_UNVERIFIED',
+    infrastructureTier: 'CRITICAL_MORATORIUM',
+    slopePct: 3.0,
+    synergyTier: 'HIGH',
+    parkingZone: 'PT1',
+  });
+  assert.equal(userFatalResult.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+  assert.equal(userFatalResult.hasPotentialBlocker, true);
+  assert.equal(userFatalResult.verdict, 'POTENTIAL_BLOCKER_REQUIRES_REVIEW');
+  assert.ok(userFatalResult.opportunityScore <= 25);
+  assert.equal(userFatalResult.dimensionProvenance.zoningHeadroom, 'DEFAULT_ASSUMPTION');
+  assert.equal(userFatalResult.dimensionProvenance.infrastructureCapacity, 'USER_SUPPLIED');
+  assert.equal(userFatalResult.dimensionProvenance.transitAccessibility, 'USER_SUPPLIED');
+  assert.equal(userFatalResult.dimensionProvenance.slopeBuildability, 'USER_SUPPLIED');
+  assert.equal(userFatalResult.dimensionProvenance.neighborhoodSynergy, 'USER_SUPPLIED');
+
+  // Authoritative parcel with conditional gate (steep slope > 25%) applies deduction without fatal cap
+  const steepSlopeResult = OpportunityScoringService.evaluateOpportunity({
+    sg26: 'C0160007000010290000000000',
+    siteAreaSqm: 495,
+    baseZoningCode: 'SR1',
+    evidenceProvenance: 'AUTHORITATIVE_CADASTRE',
+    slopePct: 28.0, // > 25% triggers CONDITIONAL_GATE deduction (-20 pts)
+    infrastructureTier: 'OPTIMAL',
+    parkingZone: 'PT2',
+    synergyTier: 'HIGH',
+  });
+  assert.equal(steepSlopeResult.hasPotentialBlocker, false);
+  assert.notEqual(steepSlopeResult.verdict, 'STATUTORILY_BLOCKED');
+  assert.ok(steepSlopeResult.opportunityScore > 25); // Not capped at 25
+  assert.ok(steepSlopeResult.statutoryCitations.some((c) => c.includes('MPBL §161') || c.includes('DMS Section 161')));
+});
+
+// ------------------------------------------------------------
+// 12. ROUTE HANDLER DUAL-MODE RESOLUTION
+// ------------------------------------------------------------
+test('handleOpportunityEvaluationRequest - resolves store facts and badges them DEMO unless provenance is declared', async () => {
+  const res = responseCapture();
+  // Call with empty body on fixture parcel wcgp-1029
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: 'wcgp-1029' },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {},
+    },
+    res,
+    {
+      verifyToken: async () => ({ uid: 'user_12345' }),
+      parcelsStore: CADASTRE_PARCELS_STORE,
+    }
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.success, true);
+  // Resolution behaviour is identical to trunk's; only the PROVENANCE label differs.
+  // CADASTRE_PARCELS_STORE declares itself synthetic, so it must badge DEMO — and must
+  // not be reported as USER_SUPPLIED, which would credit the caller for fixture data.
+  assert.equal(res.body.data.evidenceStatus, 'DEMO_FIXTURE_CADASTRE');
+  assert.equal(res.body.data.baseZoningCode, 'SR1');
+  assert.equal(res.body.data.siteAreaSqm, 495);
+  assert.equal(res.body.data.envelope.maxPermissibleGfaSqm, 495); // 495 * 1.0 (SR1 floor factor)
+  // No existingBuiltGfaSqm was supplied, so this dimension stays an assumption even
+  // though the parcel facts came from the store; the store tier is asserted via
+  // evidenceStatus above.
+
+  // Caller override on same parcel triggers scenario simulation
+  const overrideRes = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: 'wcgp-1029' },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {
+        siteAreaSqm: 1200,
+        baseZoningCode: 'GB1',
+        proposedLandUseClass: 'office',
+        parkingZone: 'PT1',
+      },
+    },
+    overrideRes,
+    {
+      verifyToken: async () => ({ uid: 'user_12345' }),
+      parcelsStore: CADASTRE_PARCELS_STORE,
+    }
+  );
+
+  assert.equal(overrideRes.statusCode, 200);
+  assert.equal(overrideRes.body.success, true);
+  assert.equal(overrideRes.body.data.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+  assert.equal(overrideRes.body.data.baseZoningCode, 'GB1');
+  assert.equal(overrideRes.body.data.siteAreaSqm, 1200);
+  assert.equal(overrideRes.body.data.parking.proposedLandUseClass, 'office');
+  assert.equal(overrideRes.body.data.parking.effectiveBayRequirement, 36); // (1800 GFA / 100) * 2
+  assert.equal(overrideRes.body.data.dimensionProvenance.zoningHeadroom, 'DEFAULT_ASSUMPTION');
+});
+
+test('handleOpportunityEvaluationRequest - mixed inputs cannot erase stored flags or gain authority', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: 'wcgp-1029' },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {
+        siteAreaSqm: 1200,
+        existingBuiltGfaSqm: 100,
+        infrastructureTier: 'OPTIMAL',
+        parkingZone: 'PT1',
+        slopePct: 8,
+        synergyTier: 'HIGH',
+        spatialContext: { isFloodLineHazard: false },
+      },
+    },
+    res,
+    {
+      verifyToken: async () => ({ uid: 'user_12345' }),
+      parcelsStore: [{ id: 'wcgp-1029', zoningCode: 'SR1', isFloodLineHazard: true }],
+    }
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.data.siteAreaSqm, 1200);
+  assert.equal(res.body.data.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+  assert.equal(res.body.data.verdict, 'POTENTIAL_BLOCKER_REQUIRES_REVIEW');
+  assert.ok(res.body.data.opportunityScore <= 25);
+  assert.ok(res.body.data.reportedPotentialBlockers.some((b: string) => b.includes('FLOOD')));
+  assert.deepEqual(Object.values(res.body.data.dimensionProvenance), [
+    'USER_SUPPLIED', 'USER_SUPPLIED', 'USER_SUPPLIED', 'USER_SUPPLIED', 'USER_SUPPLIED',
+  ]);
+});
+
+test('handleOpportunityEvaluationRequest - rejects malformed spatial context and partial identifier matches', async () => {
+  const deps = {
+    verifyToken: async () => ({ uid: 'user_12345' }),
+    parcelsStore: [{ id: 'wcgp-1029', erfNumber: '1029', extentM2: 495, zoningCode: 'SR1' }],
+  };
+  const malformed = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    { params: { sg26: 'wcgp-1029' }, headers: { authorization: 'Bearer token' }, body: { spatialContext: 'bad' } },
+    malformed,
+    deps
+  );
+  assert.equal(malformed.statusCode, 400);
+  assert.equal(malformed.body.code, 'INVALID_SCENARIO_INPUT');
+
+  const collision = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    { params: { sg26: 'C0160007000010290000000000' }, headers: { authorization: 'Bearer token' }, body: {} },
+    collision,
+    deps
+  );
+  assert.equal(collision.statusCode, 400);
+  assert.equal(collision.body.code, 'MISSING_PARCEL_FACTS');
+});
+
 test('OpportunityScoreCard - exports valid React component for planning drawer integration', async () => {
   const { OpportunityScoreCard } = await import('../src/components/planning/permitwise/OpportunityScoreCard');
   assert.strictEqual(typeof OpportunityScoreCard, 'function', 'OpportunityScoreCard must export a valid component function');
+});
+
+test('OpportunityScoreCard - does not fabricate missing parcel area or zoning', async () => {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { OpportunityScoreCard } = await import('../src/components/planning/permitwise/OpportunityScoreCard');
+  const missing = renderToStaticMarkup(React.createElement(OpportunityScoreCard, { parcel: { id: 'demo' } as any }));
+  assert.match(missing, /unavailable/i);
+  assert.doesNotMatch(missing, /Site Extent: 500|• SR1/);
+  const valid = renderToStaticMarkup(React.createElement(OpportunityScoreCard, {
+    parcel: { id: 'demo', areaSqm: 495, zoning: 'SR1' } as any,
+  }));
+  assert.match(valid, /495/);
+  assert.match(valid, /Unverified Scenario Analysis/);
 });

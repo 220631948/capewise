@@ -4,6 +4,7 @@ PURPOSE: Feature requirements and evidence limits for Sectional Title Unit Disam
 LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
 CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
+  - 2026-10-28: Fixed mermaid flowchart parse error in §14 User Flow block (line 131) — quoted text with parentheses `'Unit 402' (Section 28)` inside node text broke mermaid's parser; replaced with plain text `Unit 402 Section 28`. Flowchart now validates.
 -->
 
 # FEAT-PROP-001 — Sectional Title Unit Disambiguation & Scheme Register
@@ -128,7 +129,7 @@ flowchart TD
     A[User Searches 'The Verge Sea Point'] --> B[Algolia Matches Parent Erf 1234]
     B --> C[System Detects Sectional Scheme SS 124/2018]
     C --> D[Drawer Renders 'Sectional Units' Roster: 42 Units]
-    D --> E[User Selects 'Unit 402' (Section 28)]
+    D --> E[User Selects Unit 402 Section 28]
     E --> F[Drawer Displays Unit Detail: 85m², PQ: 2.38%, Roll Value: R3.2M]
     F --> G[Calculates coctFY2025 Rates for Unit 402]
     G --> H[User Exports Evidence-Sealed Sectional Dossier]

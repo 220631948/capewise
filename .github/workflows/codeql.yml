@@ -2,8 +2,9 @@
 # FILE: .github/workflows/codeql.yml
 # PURPOSE:
 #   CodeQL SAST for JavaScript/TypeScript on trunk pushes, PRs, and
-#   weekly schedule. Uploads results to code scanning (requires the
-#   feature enabled in repo settings; otherwise fails loud).
+#   weekly schedule. Runs source analysis only: the analyze step carries
+#   `upload: false`, so no code-scanning alerts are published and the job
+#   acts as a gate, not a dashboard.
 #
 # RESPONSIBILITIES:
 #   - Static vulnerability analysis of first-party code
@@ -12,16 +13,16 @@
 #   Complements ci.yml gitleaks (secrets) and GitGuardian.
 #
 # KEY ELEMENTS:
-#   - jobs.analyze (codeql-action init/autobuild/analyze)
+#   - jobs.analyze (codeql-action init/analyze — no build step)
 #
 # DEPENDENCIES:
-#   - github/codeql-action v4 bundle (init, autobuild, analyze)
+#   - github/codeql-action v4 bundle (init, analyze)
 #
 # DATA FLOW:
 #   Input:
 #     Trunk push, PR, weekly cron, manual dispatch
 #   Output:
-#     Code-scanning alerts (or loud config failure)
+#     Job pass/fail only (result upload is disabled)
 #
 # CHANGE NOTES:
 #   - Concurrency cancels superseded runs per workflow+ref
@@ -29,6 +30,9 @@
 #   - 2026-10-02: actions/pull-requests permissions were mis-indented under
 #     concurrency, making every run fail as a workflow-file issue; moved to
 #     permissions where they belong (codeql-action/init needs actions:read)
+#   - 2026-10-26: header corrected — it claimed init/autobuild/analyze and
+#     result upload, neither of which this file does. JavaScript/TypeScript
+#     analysis needs no build step, so no autobuild was added.
 #
 # AI AGENT NOTES:
 #   - Enabling code scanning itself is a settings change, not code

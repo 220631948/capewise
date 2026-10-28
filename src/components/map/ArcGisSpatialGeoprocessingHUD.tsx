@@ -47,6 +47,11 @@
  *   - Single-sourced CoCT rates math via SpatialComputationService.coctFY2025()
  *   - 2026-10-03 (Workspace Composition Remediation): Attached data-overlay-id="geoprocessing-hud"
  *     for canonical major-overlay exclusivity coordination and composition tracking.
+ *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
+ *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
+ *   - 2026-10-28 (DEFECT-M2-002): Added isMountedRef cancellation guards to buffer sync
+ *     and parcel intersection effects to prevent post-unmount state updates during route transitions.
+ *   - 2026-10-26: Normalized HUD container and metric cards to dark technical tokens (neutral-900/950) to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Center coordinates must always be [longitude, latitude] EPSG:4326
@@ -169,6 +174,14 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   const [selectedParcelIds, setSelectedParcelIds] = useState<string[]>([]);
   const [isMinimized, setIsMinimized] = useState(false);
 
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   // Compute live geodesic buffer with Turf.js
   const bufferGeoJson = useMemo(() => {
     if (!isOpen || !center || !center[0] || !center[1] || (Math.abs(center[0]) < 0.001 && Math.abs(center[1]) < 0.001)) {
@@ -187,7 +200,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   // Sync generated buffer up to map
   const lastSyncedBufferRef = useRef<any>(null);
   useEffect(() => {
-    if (!isOpen || !bufferGeoJson || !onBufferGenerated) return;
+    if (!isOpen || !bufferGeoJson || !onBufferGenerated || !isMountedRef.current) return;
     if (lastSyncedBufferRef.current === bufferGeoJson) return;
     lastSyncedBufferRef.current = bufferGeoJson;
     onBufferGenerated(bufferGeoJson);
@@ -227,14 +240,16 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   // Update selected IDs when intersected parcels change
   const lastSelectedIdsRef = useRef<string>('');
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !isMountedRef.current) return;
     const ids = intersectedParcels.map(p => p.id);
     const key = ids.join(',');
     if (lastSelectedIdsRef.current === key) return;
     lastSelectedIdsRef.current = key;
-    setSelectedParcelIds(ids);
-    if (onSelectParcels) {
-      onSelectParcels(intersectedParcels);
+    if (isMountedRef.current) {
+      setSelectedParcelIds(ids);
+      if (onSelectParcels) {
+        onSelectParcels(intersectedParcels);
+      }
     }
   }, [isOpen, intersectedParcels, onSelectParcels]);
 
@@ -512,7 +527,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     <div 
       data-overlay-id="geoprocessing-hud"
       className={cn(
-        "fixed z-tool-strip transition-all duration-300 shadow-2xl backdrop-blur-xl border border-surface-700 bg-surface-950/95 text-white flex flex-col font-sans",
+        "fixed z-tool-strip transition-all duration-300 shadow-2xl backdrop-blur-xl border border-surface-200/80 dark:border-surface-300/80 bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 flex flex-col font-sans",
         isMinimized 
           ? "bottom-6 left-6 w-80 rounded-2xl p-4" 
           : "bottom-6 left-6 md:left-24 w-[92vw] sm:w-[520px] max-h-[85vh] rounded-3xl overflow-hidden"
@@ -665,11 +680,11 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-                    <div className="bg-surface-950 p-2.5 rounded-xl border border-surface-800">
+                    <div className="bg-surface-50 dark:bg-surface-100 p-2.5 rounded-xl border border-surface-200 dark:border-surface-300">
                       <span className="text-[10px] text-surface-400 block mb-0.5 font-sans">Total Roll Valuation</span>
                       <span className="font-bold text-white text-sm">{formatZar(aggregateMetrics.totalValuation)}</span>
                     </div>
-                    <div className="bg-surface-950 p-2.5 rounded-xl border border-surface-800">
+                    <div className="bg-surface-50 dark:bg-surface-100 p-2.5 rounded-xl border border-surface-200 dark:border-surface-300">
                       <span className="text-[10px] text-surface-400 block mb-0.5 font-sans">Total Cadastral Extent</span>
                       <span className="font-bold text-sky-400 text-sm">{(aggregateMetrics.totalExtentM2 / 10000).toFixed(2)} Ha</span>
                     </div>
@@ -705,7 +720,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             {activeTab === 'amenity' && (
               <div className="space-y-4">
                 {/* Composite Walkability & Infrastructure Gauge */}
-                <div className="bg-gradient-to-br from-primary-950/40 via-surface-900/80 to-surface-950 border border-primary-500/30 rounded-2xl p-4 flex items-center justify-between">
+                <div className="bg-gradient-to-br from-primary-950/40 via-surface-50/80 dark:via-surface-100/80 to-surface-50 dark:to-surface-100 border border-primary-500/30 rounded-2xl p-4 flex items-center justify-between">
                   <div>
                     <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-primary-400 block mb-1">
                       Composite Urban Amenity Index
@@ -823,8 +838,8 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                           className={cn(
                             "p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between text-xs",
                             isChecked 
-                              ? "bg-surface-900 border-primary-500/50 text-white" 
-                              : "bg-surface-950/60 border-surface-800/60 text-surface-400 opacity-60"
+                              ? "bg-surface-100 dark:bg-surface-200 border-primary-500/50 text-surface-900" 
+                              : "bg-surface-50/60 dark:bg-surface-100/60 border-surface-200/60 dark:border-surface-300/60 text-surface-500 opacity-60"
                           )}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">

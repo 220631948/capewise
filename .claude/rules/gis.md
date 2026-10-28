@@ -18,7 +18,7 @@ AGENTS.md §2: adapters may compress, never extend. Any line below that is not t
 
 # GIS rules (adapter)
 
-- Interchange & DB boundary is EPSG:4326 WGS84 `[lng, lat]`; reject `[0,0]`; lng `[-180, 180]`, lat `[-90, 90]` (`toEPSG3857` clamps lat to `[-85.0511, 85.0511]` by design). EPSG:3857 is viewport-render only.
+- Interchange & DB boundary is EPSG:4326 WGS84 `[lng, lat]`; reject `[0,0]`; lng `[-180, 180]`, lat `[-90, 90]` (`toEPSG3857` throws on lat beyond ±85.0511 — it clamps nothing). EPSG:3857 is viewport-render only.
 - ArcGIS client caps differ and are load-bearing: `arcGisQuery.ts` default 50 / hard cap 200; `cctOpenDataClient.ts` `COCT_SEARCH_RESULT_CAP=10` feeds the `pageFull` paging contract — do not raise without preserving it. Polygon queries need esri rings JSON + `where` + `f=geojson`; Property layer has NO valuation fields.
 - Rates via `coctFY2025()` only; `calculateValuation` is a live legacy divergence (`LiveCompareColumn.tsx:143`, `exemptValueZar` means the rebate there).
 - Validate geometries (self-intersecting rings today; crossing/orphan checks pending) before any parcel update write.

@@ -4,8 +4,8 @@
  * PURPOSE:
  *   PostGIS spatial planning schema for CapeWise. Defines the
  *   PostGIS extent, custom types, and key functions used by the
- *   spatial services (buffer computation, valuation, zoning,
- *   risk analysis). This schema is applied via drizzle-kit migrations
+ *   spatial services (buffer computation, zoning, risk analysis).
+ *   Municipal rate computation is TS-only via coctFY2025(). This schema is applied via drizzle-kit migrations
  *   and is the single source of truth for PostGIS objects — no
  *   ad-hoc SQL scattered across service files.
  *
@@ -19,8 +19,6 @@
  *   -Export key spatial functions:
  *     compute_buffer(lng float8, lat float8, metres float8)
  *     → returns PostGIS geometry (EPSG:4326 buffer)
- *     compute_valuation_rates(valuation_zar float8, zoning text)
- *     → returns monthly_rate_zar float8, annual_rate_zar float8
  *     determine_zoning(code text) → returns zoning_code enum
  *     risk_score(lat float8, lng float8) → returns risk_rating
  *   -Create spatial indexes (GIST on geometry column) for
@@ -46,7 +44,6 @@
  *   -evidence table: id, property_id, query, inputs_json, outputs_json, origin, result_type, provenance, version, tenant_id, created_at
  *   -SPATIAL INDEX: CREATE INDEX ... ON properties USING GIST (geom);
  *   -Function: compute_buffer(lng float8, lat float8, metres float8) RETURNS geometry
- *   -Function: compute_valuation_rates(valuation_zar float8, zoning text) RETURNS record (monthly_rate_zar float8, annual_rate_zar float8)
  *   -Function: determine_zoning(code text) RETURNS zoning_code
  *   -Function: risk_score(lat float8, lng float8) RETURNS risk_rating
  *
@@ -60,9 +57,9 @@
  *     SQL queries executed by SpatialComputationService,
  *     ValuationService, ZoningService via pg client
    Output:
-     PostGIS geometries (buffers), numeric rate calculations,
-     zoning classifications, risk ratings, indexed geometry
-     columns for proximity queries. All outputs carry EPSG:4326
+     PostGIS geometries (buffers), zoning classifications, risk
+     ratings, indexed geometry columns for proximity queries.
+     All outputs carry EPSG:4326
      coordinate framing per AGENTS.md §2.
  *
  * CHANGE NOTES:
@@ -75,16 +72,12 @@
  *     ST_MakePoint(lng, lat)::geography, metres/1000::float,
  *     'quadsegs=8')::geometry — ensures geodesic buffer
  *     per CoCT expectations.
- *   - 2026-08-27: Function compute_valuation_rates() applies
- *     commercialRateFactor for zoning codes matching commercial
- *     ('GB1','SR2-Commercial','MU','IND') else residentialRateFactor
- *     per AGENTS.md §5 calculation logic.
+ *   - 2026-10-28: Removed compute_valuation_rates(). It duplicated the
+ *     FY2025 factors in SQL while the canonical path is TS-only via
+ *     coctFY2025()/computeValuationMatrix; the SQL was never applied.
   *   - 2026-09-04: Fixed compute_buffer metres/1000 divisor (geography
   *     ST_Buffer takes metres directly; old code shrank buffers 1000x),
   *     added EPSG:4326 + Null-Island guards and ST_SetSRID(4326) pin.
-  *   - 2026-09-04: Fixed compute_valuation_rates returning zero rows
-  *     (RETURNS TABLE requires RETURN QUERY), added COM mapping and
-  *     GREATEST(valuation-300000, 0) floor against negative rates.
   *   - 2026-09-04: risk_score marked STABLE (was IMMUTABLE while
   *     reading tables) and degrades to 'low' when risk tables are
   *     absent instead of raising on missing relations.
@@ -280,44 +273,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql IMMUTABLE STRICT;
 
--- 5.2 compute_valuation_rates: monthly and annual rates from valuation + zoning
-CREATE OR REPLACE FUNCTION compute_valuation_rates(
-  valuation_zar BIGINT,
-  zoning zoning_code
-) RETURNS TABLE (monthly_rate_zar NUMERIC(12,2), annual_rate_zar NUMERIC(12,2)) AS $$
-DECLARE
-  rate_factor NUMERIC(6,4);
-  taxable_valuation_zar BIGINT;
-BEGIN
-  -- Determine rate factor: commercial zoning codes get commercial factor, else residential
-  CASE zoning
-    WHEN 'COM' THEN rate_factor := 0.0126; -- commercialRateFactor
-    WHEN 'GB1' THEN rate_factor := 0.0126; -- commercialRateFactor
-    WHEN 'SR2-Commercial' THEN rate_factor := 0.0126;
-    WHEN 'MU' THEN rate_factor := 0.0126;
-    WHEN 'IND' THEN rate_factor := 0.0126;
-    ELSE rate_factor := 0.0063; -- residentialRateFactor
-  END CASE;
-
-  -- Statutory first-R300k residential deduction, floored at zero so low
-  -- valuations cannot produce negative rates. monthlyPropertyRatesZar =
-  -- (taxableValuation * rateFactor) / 12 per AGENTS.md S5 step 3.
-  taxable_valuation_zar := GREATEST(valuation_zar - 300000, 0);
-
-  -- RETURNS TABLE requires RETURN QUERY in plpgsql; without it the
-  -- function silently returns zero rows.
-  RETURN QUERY SELECT
-    ((taxable_valuation_zar * rate_factor) / 12)::NUMERIC(12,2),
-    (taxable_valuation_zar * rate_factor)::NUMERIC(12,2);
-
-  -- Add fixed service overheads (from the band row — joined in application code;
-  -- here we just return the rate portion; overheads aggregated per AGENTS.md §5 step 4)
-  -- Note: fixed water/electricity/refuse are added by the caller aggregating
-  -- the monthlyPropertyRatesZar + fixed overheads.
-END;
-$$ LANGUAGE plpgsql IMMUTABLE STRICT;
-
--- 5.3 determine_zoning: normalise a free-form zoning string to enum
+-- 5.2 determine_zoning: normalise a free-form zoning string to enum
 CREATE OR REPLACE FUNCTION determine_zoning(code text)
 RETURNS zoning_code AS $$
 BEGIN
@@ -334,7 +290,7 @@ BEGIN
 END;
 $$ LANGUAGE sql IMMUTABLE;
 
--- 5.4 risk_score: determine risk rating based on proximity to known risk polygons
+-- 5.3 risk_score: determine risk rating based on proximity to known risk polygons
 -- STABLE (reads tables; IMMUTABLE would allow the planner to cache across
 -- rows). Missing risk tables degrade to 'low' instead of raising, so the
 -- function is callable on fresh databases before risk layers are loaded.

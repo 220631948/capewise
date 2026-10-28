@@ -351,7 +351,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-surface-400 hover:text-surface-100 hover:bg-surface-800 transition-colors cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              className="p-1.5 rounded-lg text-surface-400 hover:text-surface-100 hover:bg-surface-800 transition-colors cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Close dossier drawer"
             >
               <X className="w-5 h-5" />
@@ -652,7 +652,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                         <button
                           type="button"
                           onClick={() => handleToggleChecklistItem(item.id)}
-                          className="mt-0.5 text-surface-400 hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary-500 rounded"
+                          className="mt-0.5 text-surface-400 hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
                           aria-label={`Toggle ${item.title}`}
                         >
                           {isVerified ? (

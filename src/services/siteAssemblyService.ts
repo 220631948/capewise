@@ -53,6 +53,7 @@ import area from '@turf/area';
 import length from '@turf/length';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { getZoningDetails, type ZoningRestrictionDetails } from '@/utils/zoningLookup';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 import type { 
   AssembledParcel, 
   BulkScenario, 
@@ -234,9 +235,7 @@ export function calculateScenarioBulk(
   const estimatedGdvZar = Math.round(permissibleGlaSqm * ratePerSqm);
 
   // Statutory CoCT property rates calculation (per AGENTS.md §5)
-  const rateFactor = zoning.category === 'Commercial' ? 0.0126 : 0.0063;
-  const taxableValuation = Math.max(0, estimatedGdvZar - (isResidential ? 300000 : 0));
-  const monthlyRatesZar = Math.round((taxableValuation * rateFactor) / 12);
+  const monthlyRatesZar = SpatialComputationService.coctFY2025(estimatedGdvZar, zoningCode).monthlyPropertyRatesZar;
 
   return {
     id: overrides?.id || `scenario-${zoningCode.toLowerCase()}`,

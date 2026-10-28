@@ -1,8 +1,8 @@
 <!--
 FILE: docs/decisions/README.md
 PURPOSE: Supplied CapeWise v0.2 documentation; requirements/proposals remain distinct from current evidence.
-LAST-VERIFIED: 2026-10-13 (PBI-014 index update only; broader baseline 2026-10-09)
-CHANGE NOTES: 2026-10-13: registered Proposed ADR-005 under scoped documentation approval; no architecture acceptance. 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
+LAST-VERIFIED: 2026-10-27 (ADR-0026 indexed; ADR-0027 registered as Proposed)
+CHANGE NOTES: 2026-10-27: indexed ADR-0026 (file existed, table did not list it — an inventory gap, not a decision change) and registered Proposed ADR-0027 for FEAT-SOL-001. 2026-10-13: registered Proposed ADR-005 under scoped documentation approval; no architecture acceptance. 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
 -->
 
 # Architecture Decision Records
@@ -26,6 +26,8 @@ These are **candidate decisions only**. `Proposed` ADRs are not permission to al
 | [ADR-0023](ADR-0023-audit-first-documentation-governance.md) | Audit-first documentation governance & single source of truth | Proposed (2026-10-14; Gate 2 pending) |
 | [ADR-0024](ADR-0024-gis-data-provenance-and-spatial-compute.md) | GIS data provenance, licensing boundaries and temporal reproducibility | Proposed (2026-10-14; Gate 2 pending) |
 | [ADR-0025](ADR-0025-explainable-scoring-and-ai-boundaries.md) | Explainable scoring, hard regulatory blocker gates and AI boundaries | Proposed (2026-10-14; Gate 2 pending) |
+| [ADR-0026](ADR-0026-locked-architecture-and-ux-tradeoffs.md) | Locked architecture and UX tradeoffs (ten calibration decisions) | Approved (2026-10-16) |
+| [ADR-0027](ADR-0027-solar-storage-architecture.md) | Solar & storage architecture boundaries (`FEAT-SOL-001`) | Proposed (2026-10-27) |
 
 The legacy ADR/ and product/decisions/ registries are also active. Supplied four Proposed ADRs are a third sequence with colliding IDs. Never cite by number alone; include full path.
 

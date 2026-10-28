@@ -72,7 +72,7 @@ export const CompareTray = () => {
                <span className="hidden md:inline">Compare</span>
                <span className="text-surface-400 text-xs md:text-sm bg-surface-800 px-2 py-0.5 rounded-full">{compareItems.length}/4</span>
              </div>
-             <button onClick={clearCompare} aria-label="Clear compare tray" className="text-surface-400 hover:text-white transition-colors p-1 md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
+             <button onClick={clearCompare} aria-label="Clear compare tray" className="text-surface-400 hover:text-white transition-colors p-1 md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                 <X className="w-5 h-5" />
              </button>
           </div>
@@ -84,7 +84,7 @@ export const CompareTray = () => {
                  <div className="flex flex-col min-w-0">
                     <span className="text-xs font-semibold text-white truncate w-full" title={item.title}>{item.title}</span>
                  </div>
-                 <button onClick={() => removeFromCompare(item.id)} aria-label={`Remove ${item.title} from compare`} className="shrink-0 ml-auto p-1 text-surface-400 hover:text-rose-400 rounded-md hover:bg-surface-700 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
+                 <button onClick={() => removeFromCompare(item.id)} aria-label={`Remove ${item.title} from compare`} className="shrink-0 ml-auto p-1 text-surface-400 hover:text-rose-400 rounded-md hover:bg-surface-700 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <X className="w-3.5 h-3.5" />
                  </button>
               </div>
@@ -97,7 +97,7 @@ export const CompareTray = () => {
           </div>
 
           <div className="flex items-center gap-3 shrink-0 w-full md:w-auto justify-between px-2 md:px-0">
-            <button onClick={clearCompare} aria-label="Clear compare tray" className="text-surface-400 hover:text-white transition-colors text-xs font-medium hidden md:flex min-h-[44px] items-center px-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
+            <button onClick={clearCompare} aria-label="Clear compare tray" className="text-surface-400 hover:text-white transition-colors text-xs font-medium hidden md:flex min-h-[44px] items-center px-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                Clear
             </button>
             <Button 

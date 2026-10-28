@@ -43,6 +43,9 @@
  *   - Records are plain JSON; geometry metadata must stay small.
  *   - 2026-09-05 responsive/a11y: panel capped to 100vw-2rem; chip exposes
  *     aria-expanded/controls; clear + close buttons labelled.
+ *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
+ *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
+ *   - 2026-10-26: Normalized trigger button, panel container, and icon boxes to neutral-900/950 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Keep the CustomEvent name stable; other components listen for it.
@@ -171,7 +174,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
         onClick={() => setIsOpen(true)}
         style={style}
         className={cn(
-          "flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-950/90 hover:bg-surface-950 border border-surface-800 text-xs font-semibold text-surface-300 hover:text-white shadow-xl cursor-pointer transition-all active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
+          "flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-50/90 dark:bg-surface-100/90 hover:bg-surface-50 dark:hover:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 text-xs font-semibold text-surface-600 hover:text-surface-900 shadow-xl cursor-pointer transition-all active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
           className ? className : "absolute bottom-1 left-44 z-30"
         )}
         title="View Recent Map Interaction History"
@@ -188,12 +191,12 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       style={style}
       className={cn(
         // max-w cap: fixed w-80 panel must not overflow 320px viewports.
-        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-surface-950/95 border border-surface-800 shadow-2xl p-4 overflow-hidden text-xs text-surface-300 backdrop-blur-md animate-fade-in pointer-events-auto",
+        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 shadow-2xl p-4 overflow-hidden text-xs text-surface-600 backdrop-blur-md animate-fade-in pointer-events-auto",
         className ? className : "absolute bottom-10 left-44 z-50"
       )}
     >
       {/* Header */}
-      <div className="flex items-center justify-between pb-2.5 border-b border-surface-900 shrink-0">
+      <div className="flex items-center justify-between pb-2.5 border-b border-surface-200 dark:border-surface-300 shrink-0">
         <div className="flex items-center gap-1.5 font-bold tracking-tight text-white">
           <Clock className="w-4 h-4 text-primary-400" />
           <h4 className="text-sm font-mono">Recent Interactions</h4>
@@ -234,7 +237,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
                 onClick={() => onRestoreActivity(act)}
                 className="group p-2.5 rounded-xl border border-surface-900/60 bg-surface-900/40 hover:bg-surface-900 hover:border-surface-800 cursor-pointer flex items-start gap-2.5 transition-all text-[11px]"
               >
-                <div className="mt-0.5 p-1 rounded-md bg-surface-950 border border-surface-800 shadow-inner">
+                <div className="mt-0.5 p-1 rounded-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 shadow-inner">
                   {getActivityIcon(act.type)}
                 </div>
                 <div className="flex-1 min-w-0 space-y-0.5">

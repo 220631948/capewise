@@ -8,6 +8,9 @@
  *   runs Lighthouse against production preview build on port 4174 with
  *   provided throttling (native host environment),
  *   and outputs structured scores & CWV metrics to docs/testing/lighthouse-summary.json.
+ * CHANGE NOTES:
+ *   - 2026-10-28 (B5): target port and Chrome binary are env-overridable
+ *     (QA_PORT / CHROME_PATH); the 4174 + /opt/google/chrome pair was host-specific.
  * ============================================================
  */
 
@@ -17,14 +20,14 @@ import lighthouse from "lighthouse";
 import * as fs from "fs";
 import * as path from "path";
 
-const TARGET_PORT = 4174;
+const TARGET_PORT = Number(process.env.QA_PORT || 4174);
 const TARGET_URL = `http://localhost:${TARGET_PORT}/app/map`;
 const REPORT_DIR = path.resolve("docs/testing");
 
 async function runAudit() {
   console.log("1. Launching Chrome with chrome-launcher...");
   const chrome = await chromeLauncher.launch({
-    chromePath: "/opt/google/chrome/chrome",
+    chromePath: process.env.CHROME_PATH || "/opt/google/chrome/chrome",
     chromeFlags: [
       "--headless",
       "--no-sandbox",

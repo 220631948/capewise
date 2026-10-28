@@ -6,6 +6,7 @@ LAST-VERIFIED: 2026-10-07 against the other five specification documents, plus s
   firestore.rules, src/db/*, package.json scripts, .github/workflows/ci.yml, and the debt registers in
   docs/ai/spatial-compliance-matrix.md and docs/engineering/domains/*.
 CHANGE NOTES:
+  - 2026-10-28: Extended §19 with a source-backed debt sequence; no statutory or deployment approval is implied.
   - 2026-10-13 (PBI-014 only, QDR-025): appended conditional IMP-016 execution amendment; retained IMP-012 dependency and original historical task census. ADR-005 Proposed; no product execution authorized.
   - First version. Owns IMP-* identifiers; honours the IMP numbers already cited by
     05-BACKEND-SCHEMA.md section 24 (IMP-002/003/004/010..019) rather than renumbering them.
@@ -311,7 +312,7 @@ here would be invented.
 | **IMP-004** | Tenant membership records and `owner/admin` vocabulary retirement | P0 | IMP-002 | FR-003/005/026 · FLOW-003/012/013 | TRD-SEC-003 | DB-ENT-005..010 + new `members` | `src/lib/tenancy.ts`, `firestore.rules`, tenant pages | L | `isTenantMember` derives from a membership doc, not a self-declared claim; a real `tenant_admin` can invite, edit roles and remove members; no screen compares against `owner`/`admin`/`superadmin` | Tenant isolation + role parity tests | Data migration across live tenants |
 | **IMP-005** | Remove fabricated statutory defaults | P0 | — | FR-008/010/011 · FLOW-005/007 | TRD-SEC-007, TRD-ARCH-003 | DB-ENT-020 | `PlanningScreeningService.ts:128-132,163`, `cctOpenDataClient.ts:591-716,759-775`, `capeTownMunicipalSearch.ts:293`, `useErfSearch.ts:150,371,396`, `types/domain.ts:310-320` | L | A parcel click with no source returns "no cadastral record", never a synthetic erf; zoning/area/valuation absence renders `UNAVAILABLE`; no `statutory_verified` label without a source; SG26 codes cannot collide | New regression checks inside `capewise-quality.regression.test.ts` | Some screens assume a non-null record — must handle null |
 | **IMP-006** | Provenance contract in types | P0 | IMP-005 | FR-028 · all analysis flows | TRD-INT-003, TRD-SEC-007 | DB-ENT-025/204 (P) | `src/types/evidence.ts` (serialized), `ProvenanceCard`, `SourceBadge` | S | Every numeric field carries `sourceId`, `retrievedAt`, `tier`, `status` in the type; TS cannot construct a figure without them | Type-level test + existing suite | `evidence.ts` is a shared file — serialized edits only |
-| **IMP-007** | Rate-factor single source | P0 | — | FR-011 · FLOW-007 | TRD-ARCH-003 | DB-ENT-202 (P) | `server.ts` four sites, `LiveMvpGisCard.tsx`, `postgres-planning-schema.sql:294-299` | S | `0.0126` and `0.0063` appear only in `coctFY2025()` and the FY band sets; a lint rule forbids the literal elsewhere | Lint rule + rate parity test | SQL function is dormant (SC-07) — fix anyway or retire the file |
+| **IMP-007** | Rate-factor single source | P0 | — | FR-011 · FLOW-007 | TRD-ARCH-003 | DB-ENT-202 (P) | `server.ts` four sites, `LiveMvpGisCard.tsx` | S | `0.0126` and `0.0063` appear only in `coctFY2025()` and the FY band sets; a lint rule forbids the literal elsewhere | Lint rule + rate parity test | SQL mirror retired 2026-10-28; only the TS sites remain |
 | **IMP-008** | CRS correctness for Lo19 / SG26 | P0 | — | FR-008 · FLOW-005 | TRD-INT-001 | DB-ENT-020 | `cctOpenDataClient.ts:143-184`, `coordinateTransformService.ts` | M | Two known reference points transform within tolerance; invalid output raises rather than returning a fixed coordinate; `proj4` added *or* the series expansion is proven by test | Fixture test with published control points | Choice of dependency vs. verified math — decide explicitly |
 | **IMP-009** | Guest write safety | P1 | IMP-001 | FR-007/014 · FLOW-001 | TRD-SEC-001 | — | `MapPage.tsx`, the five save hooks | M | A signed-out user pressing save/bookmark sees a sign-in prompt preserving selection; no console error and no silent no-op | Playwright guest case | `MapPage.tsx` is 7,210 lines (corrected from 7,183; FACT 2026-10-08 `wc -l src/pages/app/MapPage.tsx`) — high merge-conflict risk |
 | **IMP-010** | Preferences: merge six writers, add concurrency guard | P1 | — | FR-015/016/035/036 · FLOW-004 | TRD-PERF-004 | DB-ENT-003/004 | `MapPage.tsx:2149-2308`, `EnvironmentalContext.tsx:97-105`, `useLayerPreferences.ts` | M | One writer per field; ≥2000 ms floor preserved; two sessions no longer clobber each other silently | Debounce floor test; conflict test | Behaviour change in persistence timing |
@@ -510,6 +511,24 @@ Plan per class:
 | Deferred with an owner decision | SC-07 PostGIS, `IMP-018` jobs, `IMP-024` dead scaffolding, 19 unused primitives, phantom deps (`deck.gl`, `cobe`, `pdfmake`, `proj4`) | Decide in Phase 5/7 reviews; do not delete without sign-off |
 | Accepted for now | Single 8,060-line `server.ts`, `MapPage.tsx` 7,183 lines, 21 MB server bundle, no error tracking, react-router + react-router-dom coexistence, `motion` + `framer-motion` duplication | Cheap to leave, expensive to touch opportunistically — schedule only with a driver |
 | Never without a requirement | Queues, second server, Cloud Run/App Hosting, new paid feeds, Esri dependency, Blaze upgrade | Out of scope per [01 §7/§11](./01-PRODUCT-REQUIREMENTS.md) |
+
+### 19.1 Assessment follow-up sequence (2026-10-28)
+
+This sequence refines the existing registers above; it does not create a parallel ID family or
+promote a backlog item to ready. Evidence and initial ownership are in the
+[assessment defect register](../plans/2026-10-27-architecture-and-defect-register.md) and
+[recovery checklist](../plans/2026-10-27-implementation-and-validation-plan.md#G-merge-train-recovery-checklist-2026-10-28).
+
+| Order | Debt and existing owner | Exit evidence / constraint |
+|---|---|---|
+| 1 | PBI-028 / `FEAT-PERM-003`: scenario provenance and parcel identity | Caller labels and synthetic records must not become authoritative; test conflicting flags, missing facts and identifier collisions. Current recovery changes remain local pending gates and integration review. |
+| 2 | PBI-028 parking evidence and legal applicability | The `proposedLandUseClass` path currently produces quotas without verified PT-area evidence. Keep the feature **PARTIAL/BLOCKED** until authoritative sources, applicability and a separately reviewed contract are available. |
+| 3 | D-04 rates and exports | Route FY2025 callers through the canonical entry, disclose the implemented band rebate and rounding, and verify applicable tariffs externally. The SQL mirror remains a migration decision, not a TypeScript-only fix. |
+| 4 | D-06/D-07 and related authorization/evidence risks | Independently plan tenant-scoped tile access and durable report authenticity; require negative access tests, an agreed evidence model and separate approval where security boundaries or persistence change. |
+| 5 | D-09 documentation evidence | Keep missing targets identifiable without fabricating their contents; resolve ownership and restore verified sources separately. Passing a link checker does not establish the missing evidence. |
+
+Deployed behavior, statutory tariffs, parking law, source licences and production readiness remain
+unverified by this local sequence.
 
 ## 20. Definition of Ready
 

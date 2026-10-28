@@ -29,6 +29,7 @@ CHANGE NOTES:
     1,020 L, 10 workflows, `verification.spec.ts` 1,244 L, `verifyIdToken` 13, `server.ts` 8,060 L,
     the `SQL_*` contract and `POSTGRES_URL` non-existence, and every `authGuard.ts` line pointer.
   - First version. Owns TRD-* identifiers. Endpoint inventory computed from server.ts, not copied from prose.
+  - 2026-10-28: Fixed mermaid sequenceDiagram parse error in §13 auth-flow block — semicolon in Note message text broke the parser; replaced with comma.
 -->
 
 # Capewise Technical Requirements Document
@@ -599,11 +600,11 @@ sequenceDiagram
   FA-->>B: ID token (claims: role, tenantId)
   B->>FS: onSnapshot users/{uid} (owner read allowed)
   FS-->>B: profile (role, tenantId, browseMode)
-  Note over B: claims trusted; profile reconciles display + extra fields
+  Note over B: claims trusted, profile reconciles display and extra fields
   B->>API: POST /api/... Authorization: Bearer <token>
   API->>FA: verifyIdToken (requireAuth)
   API-->>B: 200 payload or 401
-  Note over B,API: Token expires ~1 h; SDK refreshes silently
+  Note over B,API: Token expires ~1 h, SDK refreshes silently
   B->>FA: onAuthStateChanged(null) on signOut
   FA-->>B: session cleared → route guard redirects to /sign-in
 ```
@@ -722,7 +723,7 @@ body-size bound on urlencoded; `dist/` immutable asset caching.
 | CSRF | Not applicable while auth is `Bearer` header-based; becomes applicable the moment any cookie session is introduced — record this so nobody adds cookie auth casually |
 | XSS | React escapes by default; risk concentrates in `dangerouslySetInnerHTML`, AI-rendered markdown, and Street View/tile `src` interpolation — audit needed (TBD) |
 | Injection | Drizzle parameterised queries; ESRI `where` clauses must be server-composed; audit string-concatenated ArcGIS queries (TBD) |
-| SSRF | `/api/proxy` uses an `allowedDomains` allowlist; **dual-write hazard**: agent tool `egress` and the proxy list are one contract in two places and can diverge. Any new host must land in both, with a test asserting parity |
+| SSRF | `/api/proxy` uses an `allowedDomains` allowlist. Browser-gateway hosts must land in both `tool.egress` and the proxy list. Direct server-side hosts (solar/places) are declared in `tool.egress` only and inventoried in `docs/engineering/domains/agent-core.md` § Egress enforcement — adding them to the proxy would widen client-reachable egress |
 | Uploads | MIME + size validation before accepting metadata records; SAS must not be re-usable across users |
 | Secrets | Names documented here, values never; no `VITE_`-prefixed secret (SC-04 review); `FIREBASE_SERVICE_ACCOUNT_KEY` must stay server-only |
 | Dependency | `@google/generative-ai` unused (remove); duplicate router/animation majors reconcile; Dependabot + CodeQL + gitleaks workflows exist (CURRENT) |
