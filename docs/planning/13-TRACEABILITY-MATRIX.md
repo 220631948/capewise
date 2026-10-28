@@ -1,9 +1,11 @@
 <!--
 FILE: docs/planning/13-TRACEABILITY-MATRIX.md
 PURPOSE: Comprehensive end-to-end traceability matrix linking strategic goals, PRD requirements, technical requirements, application flows, features, PBIs, enablers, and delivery waves, plus the commercial-import crosswalk (Task #27).
-LAST-VERIFIED: 2026-10-19 (Wave 1 reconciliation: 28 canonical owners, FEAT-COLL-002 de-duplication, Dual-Tier R199/R450 wedge)
+LAST-VERIFIED: 2026-10-27 (FEAT-SOL-001 registration: 29 owners / 15 domains; §9 counts re-derived from the tables)
 AUTHORITY: High (Requirements Traceability & Governance)
 CHANGE NOTES:
+  - 2026-10-28: Qualified PBI-028 scenario-only trace and unresolved parking/source acceptance.
+  - 2026-10-27 (FEAT-SOL-001): registered `FEAT-SOL-001` (Solar & Storage) as the 29th canonical owner and 15th domain, mapped `CW-ENV-005` to `FEAT-SPAT-002`, and corrected the §9 rule line, which still read "27 canonical feature owners" and "62 product capabilities" after the 2026-10-19 pass updated only the heading. Capability counts re-derived from `docs/product/feature-registry.md`: 59 `CW-*`, plus 27 `CAP-*` from Document 02.
   - 2026-10-19 (Wave 1 Reconciliation): Updated Section 9 to 28 canonical owners, recording de-duplicated FEAT-COLL-002, and synchronized Dual-Tier R199/R450 commercial wedge acceptance criteria.
   - 2026-10-16 (Batch 1 Reconciliation): Added §9 Canonical Feature Ownership & Complete Portfolio Traceability (100% Accounting) mapping all 62 capabilities (CW-* / CAP-*) and 24 enablers (ENAB-*) into 27 canonical feature owners across 13 domains.
   - 2026-10-16 (QDR-058): Resolved buyer conflict; corrected source-rights/professional-scope wording and retained continuation gate.
@@ -58,6 +60,11 @@ CHANGE NOTES:
 | **Departure Risk & Precedent** | `SRC-031` (Risk Engine) | `TRD-ARCH-003` (Statutory) | `FLOW-018` (Planning) | `FEAT-PERM-002` | `PBI-027`, `PBI-029`, `PBI-036`, `PBI-037` | `ENAB-021`, `ENAB-023`, `ENAB-024` | `DATA-006`, `DATA-007`, `DATA-012` | `WAVE-3` |
 | **Development Opportunity Matrix** | `SRC-031` (Assembly) | `TRD-ARCH-003` (Spatial) | `FLOW-006` (Draw/Measure)| `FEAT-PERM-003` | `PBI-028`, `PBI-030`, `PBI-031`; prerequisites `PBI-026`/`027`, acceptance gates `PBI-036`/`037` | `ENAB-020`, `ENAB-023`, `ENAB-024` | `DATA-001` | `WAVE-3` |
 | **Archival Feasibility Dossier** | `SRC-031` (Feasibility PDF) | `TRD-SEC-007` (Trust/Seal) | `FLOW-010` (Export PDF) | `FEAT-PERM-004` | `PBI-032`, `PBI-033`, `PBI-035` | `ENAB-022`, `ENAB-006` | `DATA-001`, `002`, `003` | `WAVE-4` |
+
+The `FEAT-PERM-003` / `PBI-028` trace remains **PARTIAL/BLOCKED**: scenario inputs and
+synthetic records are not authoritative, and use-specific parking output lacks verified PT-area
+evidence. The [API contract](../API_CONTRACTS.md) records the implementation divergence; no
+trace row or local regression changes the Proposed status of the scoring ADR.
 
 ---
 
@@ -420,9 +427,9 @@ The actual six-round interview (QDR-026–049) and exact Markdown authorization 
 ## 9. Canonical Feature Ownership & Complete Portfolio Traceability (100% Accounting)
 
 > **Governance Authority:** [docs/DOCUMENTATION_MAP.md §4.1](../DOCUMENTATION_MAP.md)  
-> **Rule:** Every one of the 62 product capabilities (`CW-*` / `CAP-*`) and 24 technical enablers (`ENAB-*`) must map into exactly one of the **27 canonical feature owners (`FEAT-*`)** across 13 domains. This prevents documentation fragmentation, eliminates orphan capabilities, and preserves strict single-source-of-truth governance.
+> **Rule:** Every one of the 86 registered capabilities — 59 product capabilities (`CW-*`) and 27 technical capabilities (`CAP-*`) — and 24 technical enablers (`ENAB-*`) must map into exactly one of the **29 canonical feature owners (`FEAT-*`)** across 15 domains. This prevents documentation fragmentation, eliminates orphan capabilities, and preserves strict single-source-of-truth governance.
 
-### 9.1 Canonical Feature Owner Inventory (28 Owners across 13 Domains)
+### 9.1 Canonical Feature Owner Inventory (29 Owners across 15 Domains)
 
 | Canonical Feature ID | Product Domain | Title & Canonical Specification | Mapped Capabilities (`CW-*` / `CAP-*`) | Mapped Enablers (`ENAB-*`) | Primary PBIs | Target Delivery Wave |
 |---|---|---|---|---|---|---|
@@ -450,12 +457,13 @@ The actual six-round interview (QDR-026–049) and exact Markdown authorization 
 | `FEAT-RES-001` | Future Research | [Sub-Meter Satellite Change Detection](../features/future-research/FEAT-RES-001-sub-meter-satellite-change-detection.md) | `CAP-012` | None | Future Spikes | `WAVE-5` |
 | `FEAT-RES-002` | Future Research | [Deeds Office E-Lodgement Integration](../features/future-research/FEAT-RES-002-deeds-office-e-lodgement-integration.md) | E-Lodgement exploratory | None | Future Spikes | `WAVE-5` |
 | `FEAT-RES-003` | Future Research | [Synthetic Property Yield Underwriting](../features/future-research/FEAT-RES-003-synthetic-property-yield-underwriting.md) | Automated valuation models | None | Future Spikes | `WAVE-5` |
+| `FEAT-SOL-001` | Solar & Storage | [Solar & Storage Intelligence](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `CW-ENV-006` | None | `PBI-041`..`PBI-050` | Unassigned (Level C) |
 | `FEAT-SPAT-001` | Spatial Analysis | [Site Assembly Studio](../features/spatial-analysis/FEAT-SPAT-001-site-assembly-studio.md) | `CW-PLN-005`, `CW-SPA-001`, `CW-SPA-002`, `CW-SPA-003`, `CW-SPA-004`, `CAP-007`, `CAP-011` | `ENAB-005` | `PBI-009` | `WAVE-2` |
-| `FEAT-SPAT-002` | Spatial Analysis | [Environmental Hazard Screening](../features/spatial-analysis/FEAT-SPAT-002-environmental-hazard-screening.md) | `CW-ENV-001`..`004`, `CW-SPA-005` | None | `PBI-016` | `WAVE-3` |
+| `FEAT-SPAT-002` | Spatial Analysis | [Environmental Hazard Screening](../features/spatial-analysis/FEAT-SPAT-002-environmental-hazard-screening.md) | `CW-ENV-001`..`005`, `CW-SPA-005` (`005` `PROPOSED`, no PBI) | None | `PBI-016` | `WAVE-3` |
 | `FEAT-VAL-001` | Valuation | [Statutory Rates Objection Pack](../features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md) | `CW-VAL-001`, `CW-VAL-003`, `CAP-004` | `ENAB-006`, `ENAB-007` | `PBI-003`, `PBI-010` | `WAVE-2` |
 | `FEAT-VAL-002` | Valuation | [Automated Valuation CMA](../features/valuation/FEAT-VAL-002-automated-valuation-cma.md) | `CW-VAL-002`, `CW-VAL-004`, `CAP-008` | None | `PBI-011` | `WAVE-2` |
 
-### 9.2 Complete Capability-to-Feature Crosswalk (62 Capabilities Mapped)
+### 9.2 Complete Capability-to-Feature Crosswalk (59 `CW-*` Capabilities Mapped)
 
 Every capability from `docs/product/feature-registry.md` and `docs/planning/02-CURRENT-CAPABILITY-MATRIX.md` maps to a canonical feature owner:
 
@@ -470,7 +478,8 @@ Every capability from `docs/product/feature-registry.md` and `docs/planning/02-C
 | **Valuation (`VAL`)** | `CW-VAL-001`, `CW-VAL-003` | CoCT statutory rates computation (`coctFY2025`), UDZ simulator | `FEAT-VAL-001` |
 | | `CW-VAL-002`, `CW-VAL-004` | Comparable sales finder (CMA), AI market valuation (AVM) | `FEAT-VAL-002` |
 | | `CW-VAL-005` | Transaction history & deeds feed | `FEAT-PROP-002` |
-| **Environment (`ENV`)** | `CW-ENV-001`..`004` | Flood hazard, air quality/wildfire, 500m buffer, solar potential | `FEAT-SPAT-002` |
+| **Environment (`ENV`)** | `CW-ENV-001`..`005` | Flood hazard, air quality/wildfire, 500m buffer, solar potential, NDVI change detection (`005` is `PROPOSED`/`DEFER`) | `FEAT-SPAT-002` |
+| | `CW-ENV-006` | Solar & storage intelligence (`PLANNED`, Level C) | `FEAT-SOL-001` |
 | **Map & Layers (`MAP`)** | `CW-MAP-001`..`004`, `006` | Cadastral canvas, layer panel, action pill, workspace, presets | Core GIS Platform (Governed by `FEAT-ADM-001` / `FEAT-DATA-001`) |
 | | `CW-MAP-005` | 3D terrain + building extrusion | `FEAT-PLAN-001` |
 | **Spatial (`SPA`)** | `CW-SPA-001`..`004` | Geometry drawing, distance/area measurement, geodesic buffer, overlap | `FEAT-SPAT-001` |
@@ -516,6 +525,25 @@ Every enabler from `docs/planning/06-TECHNICAL-ENABLER-BACKLOG.md` maps directly
 | `ENAB-022` | Tamper-Evident Feasibility Cryptographic Seal Engine | `FEAT-PERM-004` | `WAVE-4` |
 | `ENAB-023` | PermitWise Route Authorization Parity & Fail-Closed Guards | `FEAT-PERM-001`, `FEAT-PERM-002` | `WAVE-3` |
 | `ENAB-024` | PermitWise Test Executability in Quality Gate and CI | `FEAT-PERM-001`, `FEAT-PERM-002` | `WAVE-3` |
+
+---
+
+## 10. Delivered-change trace — merges to `master` 2026-10-26 (added 2026-10-27)
+
+Duty 11 (`AGENTS.md` §19.14) requires a changed feature to update this matrix. This is the smallest trace that
+keeps the delivered work visible: one row per merged PR, pointers instead of restatement. **Merge-gate caveat
+(`RISK-019`, `DEC-018`):** hosted CI recorded no result on these heads, so every row below is *local-gate evidence
+plus an operator `--admin` bypass*, never a CI pass. Statuses use the shared vocabulary (VERIFIED / PARTIAL /
+UNKNOWN).
+
+| Merged change | Planning owner (`FEAT-*` / `PBI-*` / `ENAB-*`) | Trace evidence | Status and remaining proof |
+|---|---|---|---|
+| PR #495 `e1583a8` — PBI-032 dual-profile dossier engine + seal registration, with the PBI-039 payment surface | `FEAT-PERM-004` / `PBI-032`; `FEAT-COMM-002` / `PBI-039` | `server.ts` dossier route, `src/services/permitwise/dossierSealMapping.ts`, `scripts/pbi032.*` + `scripts/pbi039.payment_gateway.test.ts`, wired at `package.json:15`; contract section in [`docs/API_CONTRACTS.md`](../API_CONTRACTS.md); amendment record `SPEC-UPDATE-039` | `PARTIAL` — owner explicitly overrode the prior HOLD on the payment half; live PSP still gated by `RES-005`/`CDG-01`, checkout remains 503-by-default (`RISK-017`), and the `RISK-013`/`RISK-014` integrity defects are unresolved. Browser/E2E proof NOT RUN. |
+| PR #496 `3629a23` — `src/utils/__tests__/memoSpatial.test.ts` (`bboxKey` coverage) wired into `test:quality` | `ENAB-008` (CI test pipeline) / `ENAB-024` (test executability) | `package.json:15`; suite count 88 → 89 as reported 2026-10-26 | `PARTIAL` — supersedes the stuck Jules session `6353625350482163405`; local run only (`RISK-019`). |
+| PR #498 `cb46760` — four latent CI defects in `.github/workflows/` | `ENAB-008`; delivery integrity `RISK-019` | `jules-pr-reconcile.yml` (unguarded `gh api /rulesets` aborting the reconcile job under `bash -e`; `UPDATE_EXIT=$?` after a bare assignment aborting the branch-update sweep), `lighthouse-ci.yml:106` (`PORT: 3001`, since `server.ts:332` falls back to `3000`), artifact names embedding `matrix.url`, stale `codeql.yml` `FILE:` header | `PARTIAL` — **none of these caused today's red CI** (that is the runner outage, `RISK-019`); they are correctness fixes found while diagnosing it. No workflow has run green since. |
+| PR #499 `e99a3a2` — advisory clearance + `pnpm-lock.yaml` deletion | `ENAB-008`; `AGENTS.md` §1 npm-only policy | `package-lock.json`, `PROJECT_STRUCTURE.md` inventory row; registered as `SPEC-UPDATE-040` | `VERIFIED` in source (`npm audit` reports 0 at `e99a3a2`, re-read 2026-10-27); Dependabot pnpm-flavoured edits stop only once the default-branch lockfile inventory refreshes — not re-checked here. |
+| PR #500 `8187663` — `impersonation_logs` client `create` denied | `FEAT-ENT-001` / `PBI-018`; `ENAB-003`; risks `RISK-020` | `firestore.rules:216` (`allow create: if false;`), Admin SDK writer `server.ts:8693`, corrected `scripts/firestore_rules.static.test.ts`; registered as `SPEC-UPDATE-041` | `PARTIAL` — `VERIFIED` as a merged static contract, `UNKNOWN` as deployed enforcement until `firebase deploy --only firestore:rules` (Document 15 §1.D). The static suite is **not** in `test:quality`; run it with `npx tsx --test scripts/firestore_rules.static.test.ts`. |
+| Dependabot PRs #492 `a3d526f`, #493 `4805a50`, #494 `8326c15`, #497 `22991d2` (squash-merged after local gating); #491 closed by Dependabot as superseded by #497 | `ENAB-008` / supply-chain posture (`12-QUALITY-GATES.md`) | commit shas above | `PARTIAL` — local gating only; the hosted `CI & Security Checks` context never recorded on these heads (`RISK-019`). |
 
 ---
 

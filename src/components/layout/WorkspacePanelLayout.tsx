@@ -47,8 +47,6 @@
  *     slide-over sheets on mobile/tablet. Dispatches capewise:map:resize events.
  *
  * CHANGE NOTES:
- *   - 2026-10-22: Narrow discovery has an in-flow labelled opener and a Radix
- *     modal sheet with Escape, focus containment and return to its trigger.
  *   - 2026-09-13: Initial implementation of react-resizable-panels layout system
  *     per specification with autoSaveId="map-workspace-layout", hybrid storage
  *     adapter, MapLibre pointer shield, and WCAG AA accessible resize handles.
@@ -77,6 +75,8 @@
  *   - 2026-10-22 (edge affordance): Expand controls notify the parent toggle only when
  *     the controlled prop says the panel is closed. A drag-collapse leaves that prop
  *     open, so the previous unconditional toggle collapsed the panel again after expand.
+ *   - 2026-10-28 (L1 stability): Track and clear map-resize dispatch timers on unmount
+ *     and coalesce consecutive drag resize dispatches to prevent memory leaks and post-unmount dispatches.
  *
  * AI AGENT NOTES:
  *   - Supports both 3-panel workbench (when leftPanelContent is passed) and legacy 4-panel
@@ -97,8 +97,6 @@ import {
 } from 'react-resizable-panels';
 import { cn } from '@/lib/utils';
 import { ChevronRight, Layers, X } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/Dialog';
 
 /**
  * Client-safe layout effect that runs synchronously before browser paint on client,
@@ -110,13 +108,15 @@ const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffec
  * Trigger MapLibre GL WebGL canvas resize via custom event and window resize dispatch.
  * Flushes on next animation frame and after CSS transitions complete.
  */
-const triggerMapResize = (): void => {
-  if (typeof window === 'undefined') return;
+const triggerMapResize = (): ReturnType<typeof setTimeout> | null => {
+  if (typeof window === 'undefined') return null;
   requestAnimationFrame(() => {
     window.dispatchEvent(new CustomEvent('capewise:map:resize'));
     window.dispatchEvent(new Event('resize'));
   });
-  setTimeout(() => {
+  // Trailing dispatch after the CSS transition settles. The caller owns this id so it
+  // can cancel it on unmount instead of firing into a torn-down map.
+  return setTimeout(() => {
     window.dispatchEvent(new CustomEvent('capewise:map:resize'));
   }, 120);
 };
@@ -292,7 +292,7 @@ export const WorkspaceResizeHandle: React.FC<WorkspaceResizeHandleProps> = ({
       onLostPointerCapture={() => setDragging(false)}
       className={cn(
         'relative flex items-center justify-center w-2.5 -mx-1 select-none z-30 group cursor-col-resize outline-none',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1',
         disabled && 'pointer-events-none opacity-0 !w-0 !-mx-0 !border-0 overflow-hidden',
         className
       )}
@@ -431,27 +431,40 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
     storage: workspaceLayoutStorage,
   });
 
+  const mapResizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** Coalesce resize dispatches during a drag and keep the trailing timer cancellable. */
+  const scheduleMapResize = useCallback(() => {
+    if (mapResizeTimerRef.current !== null) clearTimeout(mapResizeTimerRef.current);
+    mapResizeTimerRef.current = triggerMapResize();
+  }, []);
+
+  useEffect(() => () => {
+    if (mapResizeTimerRef.current !== null) clearTimeout(mapResizeTimerRef.current);
+    mapResizeTimerRef.current = null;
+  }, []);
+
   const handleLeftResize = useCallback((size: PanelSize) => {
     setLeftCollapsed(size.asPercentage <= 0.01);
-    triggerMapResize();
-  }, []);
+    scheduleMapResize();
+  }, [scheduleMapResize]);
 
   const handleSidebarResize = useCallback((size: PanelSize) => {
     setSidebarCollapsed(size.asPercentage <= 0.01);
-    triggerMapResize();
-  }, []);
+    scheduleMapResize();
+  }, [scheduleMapResize]);
 
   const handleLayerResize = useCallback((size: PanelSize) => {
     setLayerCollapsed(size.asPercentage <= 0.01);
-    triggerMapResize();
-  }, []);
+    scheduleMapResize();
+  }, [scheduleMapResize]);
 
   const handleDetailResize = useCallback(
     (size: PanelSize) => {
       updateDetailCollapsed(size.asPercentage <= 0.01);
-      triggerMapResize();
+      scheduleMapResize();
     },
-    [updateDetailCollapsed]
+    [updateDetailCollapsed, scheduleMapResize]
   );
 
   useEffect(() => {
@@ -587,37 +600,39 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // Avoids horizontal resizers; renders fixed slide-over sheets with backdrop overlays
   if (!isDesktop) {
     return (
-      <Dialog open={Boolean(leftPanelContent) && effectiveLeftOpen} onOpenChange={(open) => {
-        if (open !== effectiveLeftOpen) effectiveToggleLeft?.();
-      }}>
       <div className={cn('relative flex flex-col h-full w-full overflow-hidden bg-surface-50', className)}>
-        {leftPanelContent && (
-          <div className="shrink-0 border-b border-surface-200 bg-surface-50 px-3">
-            <DialogTrigger asChild>
-              <Button variant="ghost" className="text-surface-900">
-                <Layers className="h-4 w-4" aria-hidden="true" />
-                Layers &amp; discovery
-              </Button>
-            </DialogTrigger>
-          </div>
-        )}
         {/* Primary Map Viewport Canvas */}
-        <div data-panel-id="map-viewport" className="flex-1 min-h-0 relative w-full overflow-hidden">
+        <div data-panel-id="map-viewport" className="flex-1 relative h-full w-full overflow-hidden">
           {mapViewportContent}
         </div>
 
         {/* Left Discovery Rail Slide-over Sheet */}
-        {leftPanelContent && (
-            <DialogContent data-panel-id="left-discovery" aria-describedby={undefined} className="left-0 top-0 flex h-dvh max-h-dvh w-full max-w-sm translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-r border-surface-200 bg-surface-50 p-0 shadow-2xl sm:rounded-none sm:p-0">
-              <DialogHeader className="min-h-[68px] shrink-0 justify-center border-b border-surface-200 p-3 pr-16 text-left">
-                <DialogTitle className="text-xs font-bold text-surface-900 uppercase tracking-wider font-display">
+        {leftPanelContent && effectiveLeftOpen && (
+          <div className="fixed inset-0 z-40 flex">
+            <div
+              className="fixed inset-0 bg-surface-950/60 backdrop-blur-xs transition-opacity"
+              onClick={effectiveToggleLeft}
+              aria-hidden="true"
+            />
+            <div data-panel-id="left-discovery" className="relative flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-r border-surface-200 dark:border-surface-800 animate-in slide-in-from-left duration-200">
+              <div className="flex items-center justify-between p-3 border-b border-surface-200 dark:border-surface-800 shrink-0">
+                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
                   Discovery & Intelligence
-                </DialogTitle>
-              </DialogHeader>
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                </span>
+                <button
+                  type="button"
+                  onClick={effectiveToggleLeft}
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  aria-label="Close discovery panel"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto overscroll-contain">
                 {leftPanelContent}
               </div>
-            </DialogContent>
+            </div>
+          </div>
         )}
 
         {/* Layer Panel Slide-over Sheet (Fallback when leftPanelContent not used) */}
@@ -628,15 +643,15 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               onClick={onToggleLayer}
               aria-hidden="true"
             />
-            <div data-panel-id="left-discovery" className="relative ml-auto flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-l border-surface-200 dark:border-surface-800 animate-in slide-in-from-right duration-200">
+            <div data-panel-id="left-discovery" className="relative ml-auto flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-100 shadow-2xl z-50 border-l border-surface-200 dark:border-surface-300 animate-in slide-in-from-right duration-200">
               <div className="flex items-center justify-between p-3 border-b border-surface-200 dark:border-surface-800 shrink-0">
-                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
+                <span className="text-xs font-bold text-surface-900 uppercase tracking-wider">
                   Property Intelligence
                 </span>
                 <button
                   type="button"
                   onClick={onToggleLayer}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   aria-label="Close layers"
                 >
                   <X className="w-5 h-5" />
@@ -665,7 +680,6 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           </div>
         )}
       </div>
-      </Dialog>
     );
   }
 

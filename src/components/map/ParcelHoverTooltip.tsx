@@ -39,6 +39,9 @@
  *   - Preserves pointer-events-none for non-blocking map dragging
  *   - 2026-09-05 P0 TRUST: monthly rates delegated to canonical
  *     SpatialComputationService.coctFY2025() (hardcoded 0.0063/0.0126 removed)
+ *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
+ *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
+ *   - 2026-10-26: Normalized floating tooltip to neutral-900/95 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Keep pointer-events-none so hovering does not interrupt map drags
@@ -93,10 +96,10 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
         left: Math.min(window.innerWidth - 250, feature.lngLat.x + 15),
         top: Math.max(20, feature.lngLat.y - 110),
       }}
-      className="fixed z-50 pointer-events-none w-60 p-3.5 rounded-2xl bg-surface-950/95 border border-surface-700/90 backdrop-blur-md shadow-2xl text-white text-xs space-y-2.5"
+      className="fixed z-50 pointer-events-none w-60 p-3.5 rounded-2xl bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/90 dark:border-surface-300/90 backdrop-blur-md shadow-2xl text-surface-900 text-xs space-y-2.5"
     >
       {/* Header Tag */}
-      <div className="flex items-center justify-between pb-1.5 border-b border-surface-800">
+      <div className="flex items-center justify-between pb-1.5 border-b border-surface-200 dark:border-surface-300">
         <div className="flex items-center gap-1.5 font-bold text-cyan-400">
           <Building className="w-3.5 h-3.5" />
           <span>Erf {erfNum}</span>

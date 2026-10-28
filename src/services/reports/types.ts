@@ -2,13 +2,16 @@
  * ============================================================
  * FILE: src/services/reports/types.ts
  * PURPOSE:
- *   Domain models and interfaces for Cryptographic Report Sealing & Verification (PBI-006).
+ *   Domain models and interfaces for Cryptographic Report Sealing & Verification (PBI-006, PBI-032).
  *
  * INVARIANTS:
  *   - SHA-256 canonical hash across statutory payload fields.
  *   - Collection: /report_seals/{sha256Digest}
  *   - Short-code format: "CW-" + 8-char uppercase hex.
  *   - Public verification payload excludes PII and internal tenant metadata.
+ *
+ * CHANGE NOTES:
+ *   - 2026-10-24 (PBI-032): Added 'feasibility_dossier' to reportType union.
  * ============================================================
  */
 
@@ -37,7 +40,7 @@ export interface ReportSealRecord {
   generatedByUserId?: string;
   generatedAt: string;
   expiresAt: string | null;
-  reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo';
+  reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier';
   canonicalJson: string;
 }
 

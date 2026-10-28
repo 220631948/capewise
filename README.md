@@ -100,7 +100,7 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 ### Frontend
 - **React 19** with **Vite 8** build tool
 - **Tailwind CSS 4** for utility-first styling
-- **MapLibre GL JS 6.9** for interactive maps and 3D terrain visualization
+- **MapLibre GL JS ^6.15** for interactive maps and 3D terrain visualization
 - **Framer Motion** for accessible animations
 - **Radix UI** for accessible primitive components
 - **React Router v8** for client-side routing
@@ -121,8 +121,7 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 ### Infrastructure & Deployment
 - **Frontend**: Static SPA hosted via Firebase Hosting (production, `https://capewise-fd-dev.web.app`); local development via Vite
 - **API**: Express server deployed to Azure App Service
-- **Storage**: Azure Blob Storage (account `capewisefddev`, private container `app-uploads`, Hot LRS, East US)
-  - The provider selector defaults to Firebase and selects Azure only when VITE_STORAGE_PROVIDER=azure. Provisioning/health requires a separate environment check.
+- **Storage**: Azure Blob Storage (account `capewisefddev`, private container `app-uploads`, Hot LRS, East US) — the only working production upload path. The Firebase Storage bucket is NOT provisioned; `VITE_STORAGE_PROVIDER=azure` is required for production builds. Browser uploads PUT directly to blob via short-lived server-minted SAS (`POST /api/storage/azure/sas`, Firebase ID-token gated).
 - **Database**: 
   - Development: Firestore (local emulator or Firebase project)
   - Production: PostgreSQL via Drizzle ORM (see `src/db/`, configured through `SQL_HOST / SQL_DB_NAME / SQL_USER / SQL_PASSWORD`)
@@ -166,7 +165,6 @@ Create a `.env.local` file in the root directory with the following variables:
 | Variable | Description | Example/Format |
 |----------|-------------|----------------|
 | VITE_API_BASE_URL | Optional cross-origin API base; local dev uses same-origin /api | Leave unset locally |
-| `VITE_GOOGLE_MAPS_PLATFORM_KEY` | Google Maps Platform API key | `AIzaSy...` |
 | `VITE_STORAGE_PROVIDER` | Storage provider (`firebase` or `azure`) | `azure` |
 | `VITE_AZURE_STORAGE_CONTAINER` | Azure Blob container name | `app-uploads` |
 | AZURE_STORAGE_CONNECTION_STRING | Server-only Azure connection secret | Supply through approved secret storage; never place a value in documentation |
@@ -188,17 +186,11 @@ Create a `.env.local` file in the root directory with the following variables:
 
 ### Development
 ```bash
-# Start the development server (Vite frontend + Express backend)
+# Start the development server (Vite frontend + Express backend in one process)
 npm run dev
-
-# Frontend only (if API is running separately)
-# npm run dev:frontend
-
-# API only
-# npm run dev:api
 ```
 
-The application and Express API share the npm run dev process (tsx server.ts). The API defaults to port 3000 unless PORT is set. Check /api/health on that same host; Vite is mounted as Express middleware. There are no dev:frontend or dev:api scripts.
+The application and Express API share the `npm run dev` process (`tsx server.ts`). Vite middleware is mounted inside Express — there is no separate dev server. The API defaults to port 3000 unless `PORT` is set. Check `/api/health` on that same host. There are no `dev:frontend` or `dev:api` scripts.
 
 ### Building for Production
 ```bash
@@ -226,9 +218,13 @@ npm run seed
 npm run clean
 ```
 
-## Architecture
+## AI Agent Instructions
 
-### High-Level Structure
+This repository is governed by [`AGENTS.md`](AGENTS.md) — the canonical, tool-neutral engineering contract for all AI agents and humans working on CapeWise. It defines stack truth, instruction precedence, GIS/spatial invariants, design system tokens, engineering baselines, agent operating rules, git workflow, quality gates, and the nested `AGENTS.md` discovery system. Read [`AGENTS.md` §2](AGENTS.md#2-instruction-precedence--file-map) first to understand how instruction files relate to one another.
+
+Nested `AGENTS.md` files exist for: `docs/`, `docs/planning/`, `functions/`, `src/agent-core/`, `src/backend/`, `src/components/`, `src/db/`, `src/mcp/`, and `src/server/`. Path-scoped adapters live in `.claude/rules/` and `.github/instructions/`. Thin tool adapters: `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`.
+
+## Architecture
 ```
 capewise/
 ├── src/                  # Frontend React application

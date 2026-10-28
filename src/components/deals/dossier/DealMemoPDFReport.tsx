@@ -45,6 +45,10 @@
  *   - 2026-09-25: Created for Task 03 of evidence-to-decision-pipeline campaign.
  *     Implements 1-click Investment Committee Deal Memo export with
  *     coctFY2025 single-source rates math and due diligence checklist audit.
+ *   - 2026-10-28: Declared `token-exempt-file` — this A4 deliverable prints on
+ *     paper, so its ink colours must NOT flip with the app's dark theme.
+ *
+ * token-exempt-file: printable A4 dossier — paper is theme-independent, so slate ink is the intended output colour (LPD-005 does not apply)
  *
  * AI AGENT NOTES:
  *   - Never use Recharts in this printable container (prevents React 19 infinite render loop)

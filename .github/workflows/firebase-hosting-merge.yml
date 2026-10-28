@@ -15,7 +15,7 @@
 #   - jobs.build_and_deploy
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4 (Node 22 + npm@latest, npm 11 for EUSAGE)
+#   - actions/checkout@v4 (Node 22 + npm@11.14.1, npm 11 for EUSAGE)
 #
 # DATA FLOW:
 #   Input:
@@ -38,7 +38,7 @@
 # Until then the deploy step fails fast on missing credentials and nothing
 # ships. Manual releases remain: npm run build && firebase deploy --only hosting.
 #
-# Build env mirrors ci.yml: Node 22 + npm@latest. The lockfile (registry
+# Build env mirrors ci.yml: Node 22 + npm@11.14.1. The lockfile (registry
 # lockfileVersion 3, only esbuild@0.28.2 resolved) has no 0.18.x platform bins
 # required by drizzle-kit's @esbuild-kit chain, so npm 10 `npm ci` fails with
 # EUSAGE; npm 11 tolerates it.
@@ -68,7 +68,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm install -g npm@latest && npm ci
+      - run: npm install -g npm@11.14.1 && npm ci
       - run: npx eslint "src/" --quiet
       - run: npx tsc --noEmit
       - run: npm run build

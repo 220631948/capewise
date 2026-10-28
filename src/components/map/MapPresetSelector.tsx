@@ -37,6 +37,9 @@
  *   - Shortcuts registered globally; avoid conflicts with inputs.
  *   - Firestore writes are debounced to limit churn.
  *   - 2026-10-03: WCAG 2.2 AA color contrast hardening: index badge updated to text-surface-300 bg-surface-800.
+ *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
+ *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
+ *   - 2026-10-26: Normalized trigger button and dropdown menu to neutral-900/950 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Guard Firestore writes on auth state.
@@ -223,7 +226,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
         variant="outline"
         size="sm"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 bg-surface-950/80 border-surface-800 text-surface-200 hover:text-white"
+        className="flex items-center gap-2 bg-surface-50/90 dark:bg-surface-100/90 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 hover:text-surface-900"
         id="preset-selector-trigger"
       >
         <Sliders className="w-3.5 h-3.5 text-teal-400" />
@@ -239,7 +242,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
             className="fixed inset-0 z-40 focus:outline-none"
             onClick={() => setIsOpen(false)}
           />
-          <div className="absolute right-0 bottom-full mb-3 w-80 bg-surface-950 border border-surface-800 rounded-xl shadow-2xl p-4 z-50 text-surface-200 flex flex-col gap-3 font-sans">
+          <div className="absolute right-0 bottom-full mb-3 w-80 bg-surface-50 dark:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 rounded-xl shadow-2xl p-4 z-50 text-surface-900 flex flex-col gap-3 font-sans">
             <div className="flex items-center justify-between border-b border-surface-900 pb-2">
               <span className="text-xs font-bold uppercase tracking-wider text-surface-400 flex items-center gap-1.5 font-mono">
                 <Bookmark className="w-4 h-4 text-teal-400" /> Layer Presets Config
@@ -262,8 +265,8 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                     className={cn(
                       "w-full text-left p-2 rounded-lg text-xs flex items-center justify-between transition-colors border border-transparent cursor-pointer",
                       isActive
-                        ? "bg-teal-500/10 border-teal-500/20 text-white font-medium"
-                        : "hover:bg-surface-900 text-surface-400 hover:text-surface-200"
+                        ? "bg-teal-500/10 border-teal-500/20 text-surface-900 font-medium"
+                        : "hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-600 hover:text-surface-900"
                     )}
                   >
                     <div className="flex flex-col min-w-0 pr-2">
@@ -283,7 +286,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
 
             {/* Custom User Presets */}
             <div className="flex flex-col gap-1 border-t border-surface-900 pt-2 max-h-40 overflow-y-auto">
-              <span className="text-[9px] uppercase font-bold tracking-widest text-[#ca8a04] font-mono mb-1">My Saved Layouts</span>
+              <span className="text-[9px] uppercase font-bold tracking-widest text-fynbos-gold font-mono mb-1">My Saved Layouts</span>
               {loading ? (
                 <div className="flex items-center justify-center p-3">
                   <Loader2 className="w-4 h-4 animate-spin text-teal-500" />
@@ -305,8 +308,8 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                       className={cn(
                         "w-full text-left p-2 rounded-lg text-xs flex items-center justify-between transition-colors border border-transparent cursor-pointer",
                         isActive
-                          ? "bg-amber-500/10 border-amber-500/20 text-white font-medium"
-                          : "hover:bg-surface-900 text-surface-400 hover:text-surface-200"
+                          ? "bg-amber-500/10 border-amber-500/20 text-surface-900 font-medium"
+                          : "hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-600 hover:text-surface-900"
                       )}
                     >
                       <div className="flex flex-col min-w-0">

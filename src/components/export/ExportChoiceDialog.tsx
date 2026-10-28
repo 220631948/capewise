@@ -36,6 +36,7 @@
  *     onConfirm(mode, format) on explicit button click; onClose on cancel/ESC
  *
  * CHANGE NOTES:
+ *   - FY2025 export preview discloses the applicable band rebate.
  *   - 2026-10-22: Theme-flipping surface/foreground pairs keep scope and format
  *     text readable; one bounded scroll region keeps short-view actions reachable.
  *   - Selected radio auto-disables when selectedCount === 0 with helper copy
@@ -71,6 +72,7 @@ import {
   DialogDescription,
 } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
+import { COCT_FY2025_STANDARD_FACTORS } from '@/services/SpatialComputationService';
 import {
   CADASTRE_COLUMN_PREVIEW,
   CADASTRE_GEOJSON_COLUMN_PREVIEW,
@@ -369,7 +371,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             </details>
             <ul className="mt-2.5 grid gap-1 text-[11px] leading-snug text-surface-600 list-disc pl-4">
               <li>
-                <span className="font-semibold text-surface-700">CSV</span>: BOM UTF-8, RFC4180 quoted strings, ZAR as integers, lng/lat EPSG:4326, rate = (taxable×0.0063|0.0126)/12.
+                <span className="font-semibold text-surface-700">CSV</span>: BOM UTF-8, RFC4180 quoted strings, ZAR as integers, lng/lat EPSG:4326; FY2025 band rates include the applicable rebate. Standard factors: {COCT_FY2025_STANDARD_FACTORS.residential} residential / {COCT_FY2025_STANDARD_FACTORS.commercial} commercial.
               </li>
               <li>
                 <span className="font-semibold text-surface-700">GeoJSON</span>: FeatureCollection, WGS84, properties include erf/address/zoning/extent/valuation + isSelected.
@@ -463,7 +465,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-4 py-2 text-xs font-semibold text-surface-800 hover:bg-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              className="min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-4 py-2 text-xs font-semibold text-surface-800 hover:bg-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Cancel
             </button>

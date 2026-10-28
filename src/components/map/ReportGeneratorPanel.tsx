@@ -40,6 +40,9 @@
  * CHANGE NOTES:
  *   - Prompt fields are optional; missing values get sensible defaults.
  *   - PDF generation uses the hidden PropertyPDFReport print ref.
+ *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
+ *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
+ *   - 2026-10-26: Normalized AI panel to neutral-900 / border-neutral-800 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Sanitize/scrub PoPIA-sensitive data before sending (see utils).
@@ -98,8 +101,8 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
   };
 
   return (
-    <div className={cn("bg-surface-950 rounded-xl overflow-hidden border border-surface-800 shadow-xl", className)}>
-      <div className="p-4 flex items-start justify-between border-b border-surface-800/80">
+    <div className={cn("bg-surface-50 dark:bg-surface-100 rounded-xl overflow-hidden border border-surface-200 dark:border-surface-300 shadow-xl text-surface-900", className)}>
+      <div className="p-4 flex items-start justify-between border-b border-surface-200 dark:border-surface-300">
         <div>
           <h3 className="text-sm font-bold text-white flex items-center gap-2 font-mono">
             <Network className="w-4 h-4 text-primary-400" />

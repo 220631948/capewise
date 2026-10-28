@@ -73,7 +73,7 @@ export const PropertyComparisonModal: React.FC = () => {
           <Button size="sm" onClick={() => setIsMinimized(false)} className="h-8 text-xs bg-primary-700 hover:bg-primary-800 text-white rounded-full px-4">
             Compare
           </Button>
-          <button onClick={clearCompare} className="p-1 hover:bg-surface-200 rounded-full text-surface-400 transition-colors">
+          <button onClick={clearCompare} aria-label="Clear all compared properties" className="p-1 hover:bg-surface-200 rounded-full text-surface-400 transition-colors">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -104,7 +104,7 @@ export const PropertyComparisonModal: React.FC = () => {
             <Button variant="outline" size="sm" onClick={clearCompare} className="text-xs h-8">
               Clear All
             </Button>
-            <button onClick={() => setIsMinimized(true)} className="p-2 hover:bg-surface-200/50 rounded-xl text-surface-400 transition-colors">
+            <button onClick={() => setIsMinimized(true)} aria-label="Close comparison" className="p-2 hover:bg-surface-200/50 rounded-xl text-surface-400 transition-colors">
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -125,6 +125,7 @@ export const PropertyComparisonModal: React.FC = () => {
                   <div className="absolute top-4 right-4 z-10">
                     <button 
                       onClick={() => removeFromCompare(item.id)}
+                      aria-label="Remove property from comparison"
                       className="p-1.5 bg-surface-50/80 hover:bg-red-50 hover:text-red-600 text-surface-400 rounded-lg shadow-sm backdrop-blur-sm transition-all border border-surface-200"
                     >
                       <X className="w-4 h-4" />

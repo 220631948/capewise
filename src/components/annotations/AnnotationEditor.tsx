@@ -151,7 +151,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             {initialTitle ? 'Edit Annotation' : 'New Annotation'}
           </CardTitle>
         </div>
-        <button onClick={onClose} className="text-surface-400 hover:text-surface-900 transition-colors">
+        <button onClick={onClose} aria-label="Close annotation editor" className="text-surface-400 hover:text-surface-900 transition-colors">
           <X className="h-4 w-4" />
         </button>
       </CardHeader>

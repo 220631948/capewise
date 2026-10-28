@@ -29,6 +29,12 @@
 #   - gh CLI
 #   - Labels: auto-merge, do-not-merge
 #
+# CHANGE NOTES:
+#   - 2026-10-26: `UPDATE_EXIT=$?` after a bare assignment never ran on failure —
+#     this job executes under bash -e, so the first non-zero `gh pr update-branch`
+#     aborted the whole sweep and the intended per-PR failure row was never written.
+#     Exit code is now captured with `|| UPDATE_EXIT=$?`.
+#
 # AI AGENT NOTES:
 #   - Keep `--rebase` flag removed: merge updates are safer
 #     for PRs that could have been touched by multiple actors
@@ -114,11 +120,14 @@ jobs:
               continue
             fi
 
-            # Attempt branch update (merge update strategy)
+            # Attempt branch update (merge update strategy).
+            # `|| UPDATE_EXIT=$?` is load-bearing: this job runs under bash -e, so a
+            # plain `UPDATE_RESULT=$(...)` followed by `UPDATE_EXIT=$?` aborts the whole
+            # loop on the first non-zero update instead of reporting it per PR.
+            UPDATE_EXIT=0
             UPDATE_RESULT=$(gh pr update-branch "$PR_NUM" \
               --repo "${{ github.repository }}" \
-              2>&1)
-            UPDATE_EXIT=$?
+              2>&1) || UPDATE_EXIT=$?
 
             if [[ $UPDATE_EXIT -eq 0 ]]; then
               if echo "$UPDATE_RESULT" | grep -qi "already up-to-date\|nothing to update"; then

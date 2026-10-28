@@ -38,7 +38,7 @@ Two naming debts are visible but deliberately left alone, because renaming break
 
 ## Adjacent tooling areas
 
-- **`scripts/qa/` (14)** — the maintained QA harnesses (`run-lighthouse-dual-benchmark.mjs`, `verify-documented-scripts.mjs`, `verify-lazy-regressions.mjs`, `verify-truncation-and-zoom.mjs`, `axe-diag.mjs`, …). `verify-documented-scripts.mjs` is a guard: it fails if tracked governance names an `npm run <name>` that `package.json` does not define. Keep it working.
+- **`scripts/qa/`** — the maintained QA harnesses (`run-lighthouse-dual-benchmark.mjs`, `verify-documented-scripts.mjs`, `verify-lazy-regressions.mjs`, `verify-truncation-and-zoom.mjs`, `axe-diag.mjs`, …). `verify-documented-scripts.mjs` is a guard: it fails if tracked governance names an `npm run <name>` that `package.json` does not define. Keep it working. The **UI verification lane** exposes three of them as `npm run ui:tokens` (static token/contrast gate, no server needed, exits non-zero on contract violations; `-- --strict` promotes the ledger classes), `npm run ui:live` and `npm run ui:visual` (real Chromium against a running dev server on `QA_BASE_URL`, default `http://localhost:3002`). They are operator lanes, not pre-push gates, because they need a live server.
 - **`scripts/archive/` (13)** — historical `test-*.js` from earlier sprints. Read-only archaeology; not part of any gate.
 - **`scripts/output/solar-coverage-boundary.json`** — the one tracked *generated* file in the tree. Regenerable output of `scripts/solar-bake.ts` with no other consumer; retained because regeneration needs live GIS access CI lacks. Regenerate: `npx tsx scripts/solar-bake.ts`.
 - **`bin/capewise-mcp.ts`** — stdio entry point for the MCP server (decision D19).

@@ -21,6 +21,11 @@
  * KEY ELEMENTS:
  *   - ObliqueViewer (main exported component)
  *   - Cardinal angle switcher
+ *
+ * CHANGE NOTES:
+ *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
+ *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
+ *   - 2026-10-26: Normalized viewport frame and gradient to neutral-950 / neutral-900 to prevent dark-mode white inversion.
  * ============================================================
  */
 
@@ -71,23 +76,23 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
   return (
     <div
       className={cn(
-        'w-full flex flex-col gap-3 p-4 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl shadow-sm text-surface-900 dark:text-surface-100',
+        'w-full flex flex-col gap-3 p-4 bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-xl shadow-sm text-surface-900',
         className
       )}
     >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-surface-200 dark:border-surface-800 pb-2.5">
+      <div className="flex items-center justify-between border-b border-surface-200 dark:border-surface-300 pb-2.5">
         <div className="flex items-center gap-2">
           <Camera className="w-5 h-5 text-primary-600" />
           <h4 className="font-semibold text-sm">Oblique Aerial & Visual Inspection</h4>
         </div>
-        <div className="flex items-center gap-1 bg-surface-200 dark:bg-surface-800 p-0.5 rounded-lg text-xs">
+        <div className="flex items-center gap-1 bg-surface-200 p-0.5 rounded-lg text-xs">
           <button
             type="button"
             onClick={() => setImageryMode('oblique')}
             className={cn(
               'px-2.5 py-1 min-h-[36px] rounded-md font-medium transition-colors',
-              imageryMode === 'oblique' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-600 dark:text-surface-300'
+              imageryMode === 'oblique' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-600'
             )}
           >
             Oblique 45°
@@ -97,7 +102,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
             onClick={() => setImageryMode('street')}
             className={cn(
               'px-2.5 py-1 min-h-[36px] rounded-md font-medium transition-colors',
-              imageryMode === 'street' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-600 dark:text-surface-300'
+              imageryMode === 'street' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-600'
             )}
           >
             Street View
@@ -107,7 +112,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
             onClick={() => setImageryMode('aerial')}
             className={cn(
               'px-2.5 py-1 min-h-[36px] rounded-md font-medium transition-colors',
-              imageryMode === 'aerial' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-600 dark:text-surface-300'
+              imageryMode === 'aerial' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-600'
             )}
           >
             Nadir Aerial
@@ -116,11 +121,11 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
       </div>
 
       {/* Viewport Frame */}
-      <div className="relative aspect-video w-full rounded-lg overflow-hidden bg-surface-950 flex items-center justify-center border border-surface-700">
+      <div className="relative aspect-video w-full rounded-lg overflow-hidden bg-surface-50 dark:bg-surface-100 flex items-center justify-center border border-surface-200 dark:border-surface-300">
         {!hasError ? (
           <div className="relative w-full h-full flex flex-col items-center justify-center p-6 text-center">
             {/* Visual simulation representation with fallback indicator */}
-            <div className="absolute inset-0 bg-gradient-to-t from-surface-950 via-surface-900/60 to-surface-950/20 pointer-events-none" />
+            <div className="absolute inset-0 bg-gradient-to-t from-surface-50 dark:from-surface-100 via-surface-50/60 dark:via-surface-100/60 to-surface-50/20 dark:to-surface-100/20 pointer-events-none" />
 
             <div className="relative z-10 space-y-2">
               <Compass className="w-10 h-10 text-primary-400 mx-auto animate-pulse" />
@@ -165,7 +170,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
               onClick={() => handleAngleChange(dir)}
               aria-label={`View from ${dir}`}
               className={cn(
-                'w-8 h-8 flex items-center justify-center rounded font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400',
+                'w-8 h-8 flex items-center justify-center rounded font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 direction === dir ? 'bg-primary-600 text-white' : 'hover:bg-surface-800 text-surface-300'
               )}
             >

@@ -29,6 +29,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-21: Initial creation (Task 3).
+ *   - 2026-10-26: Dropped dark:bg-surface-950 override so panel flips cleanly with theme.
  *
  * AI AGENT NOTES:
  *   - Design tokens only (primary-*, surface-*).
@@ -94,38 +95,52 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
 
   const showTabs = showGisAgent && showMarketChat;
 
+  const TABS: RightRailTab[] = ['agent', 'chat'];
+  const onTabKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    event.preventDefault();
+    const step = event.key === 'ArrowRight' ? 1 : -1;
+    const next = TABS[(TABS.indexOf(activeTab) + step + TABS.length) % TABS.length];
+    onTabChange(next);
+    document.getElementById(`right-rail-tab-${next}`)?.focus();
+  };
+
   return (
     <div
       className={cn(
         'absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-50',
         'w-full md:w-80 flex flex-col',
-        'bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800',
+        'bg-surface-50 border border-surface-200',
         'md:rounded-2xl shadow-2xl overflow-hidden pointer-events-auto'
       )}
     >
       {/* Drag handle (mobile only) */}
-      <div
-        className="md:hidden w-full h-8 flex items-center justify-center shrink-0 border-b border-surface-200 dark:border-surface-800 cursor-pointer"
+      <button
+        type="button"
+        className="md:hidden w-full h-8 flex items-center justify-center shrink-0 border-b border-surface-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
         onClick={onClose}
-        role="button"
         aria-label="Close panel"
       >
-        <div className="w-12 h-1.5 bg-surface-300 dark:bg-surface-700 rounded-full" />
-      </div>
+        <span className="block w-12 h-1.5 bg-surface-300 rounded-full" />
+      </button>
 
       {/* Tab bar — only shown when both panels toggled active */}
       {showTabs && (
         <div
           role="tablist"
           aria-label="Right panel tabs"
-          className="flex shrink-0 border-b border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950"
+          className="flex shrink-0 border-b border-surface-200 bg-surface-50"
         >
           <button
             role="tab"
+            id="right-rail-tab-agent"
+            aria-controls="right-rail-panel-agent"
             aria-selected={activeTab === 'agent'}
+            tabIndex={activeTab === 'agent' ? 0 : -1}
+            onKeyDown={onTabKeyDown}
             onClick={() => onTabChange('agent')}
             className={cn(
-              'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
+              'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTab === 'agent'
                 ? 'text-primary-600 dark:text-primary-400 border-b-2 border-primary-500'
                 : 'text-surface-500 dark:text-surface-400 hover:text-surface-700 dark:hover:text-surface-200'
@@ -136,10 +151,14 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
           </button>
           <button
             role="tab"
+            id="right-rail-tab-chat"
+            aria-controls="right-rail-panel-chat"
             aria-selected={activeTab === 'chat'}
+            tabIndex={activeTab === 'chat' ? 0 : -1}
+            onKeyDown={onTabKeyDown}
             onClick={() => onTabChange('chat')}
             className={cn(
-              'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
+              'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTab === 'chat'
                 ? 'text-primary-600 dark:text-primary-400 border-b-2 border-primary-500'
                 : 'text-surface-500 dark:text-surface-400 hover:text-surface-700 dark:hover:text-surface-200'
@@ -151,7 +170,7 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
           <button
             onClick={onClose}
             aria-label="Close panel"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 pr-2"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring pr-2"
           >
             <X className="w-4 h-4" />
           </button>
@@ -162,24 +181,38 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
       <div className="flex-1 relative overflow-hidden">
         {/* GIS Agent */}
         {showGisAgent && (!showTabs || activeTab === 'agent') && (
-          <Suspense fallback={null}>
-            <UnifiedIntelligenceRail
-              isOpen={showGisAgent}
-              onClose={onClose}
-              initialQuery={initialQuery}
-              viewportCenter={viewportCenter}
-            />
-          </Suspense>
+          <div
+            role={showTabs ? "tabpanel" : undefined}
+            id={showTabs ? "right-rail-panel-agent" : undefined}
+            aria-labelledby={showTabs ? 'right-rail-tab-agent' : undefined}
+            className="h-full"
+          >
+            <Suspense fallback={null}>
+              <UnifiedIntelligenceRail
+                isOpen={showGisAgent}
+                onClose={onClose}
+                initialQuery={initialQuery}
+                viewportCenter={viewportCenter}
+              />
+            </Suspense>
+          </div>
         )}
         {/* Market Chat */}
         {showMarketChat && (!showTabs || activeTab === 'chat') && (
-          <Suspense fallback={null}>
-            <MarketChatPanel
-              onClose={onClose}
-              viewportStats={viewportStats}
-              getVisibleFeatures={getVisibleFeatures}
-            />
-          </Suspense>
+          <div
+            role={showTabs ? "tabpanel" : undefined}
+            id={showTabs ? "right-rail-panel-chat" : undefined}
+            aria-labelledby={showTabs ? 'right-rail-tab-chat' : undefined}
+            className="h-full"
+          >
+            <Suspense fallback={null}>
+              <MarketChatPanel
+                onClose={onClose}
+                viewportStats={viewportStats}
+                getVisibleFeatures={getVisibleFeatures}
+              />
+            </Suspense>
+          </div>
         )}
       </div>
     </div>

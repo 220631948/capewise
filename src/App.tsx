@@ -57,6 +57,7 @@
  *     to prevent duplicate network contention during initial route paint.
  *   - 2026-09-08: Mounted ProfileProvider inside AuthProvider to consolidate 36 callsites into a single shared onSnapshot listener; decoupled /app/map from TenantAuthGuard for public-first guest map access per Decision D-01.
  *   - 2026-09-14: Added /signin and /signup redirect aliases to /sign-in and /sign-up for URL resilience.
+ *   - 2026-10-27: Mounted /app/appeals route with ValuationAppealsPage, remediating DEFECT-M2-001 (orphan LeftDiscoveryRail link).
  *
  * AI AGENT NOTES:
  *   - Keep page imports dynamic (React.lazy)
@@ -128,6 +129,7 @@ const SuperAdminRolesPage = lazy(() => import('@/pages/app/SuperAdminRolesPage')
 const ImpersonationLogsPage = lazy(() => import('@/pages/app/ImpersonationLogsPage').then(m => ({ default: m.ImpersonationLogsPage })));
 const TenantDashboard = lazy(() => import('@/pages/app/TenantDashboard').then(m => ({ default: m.TenantDashboard })));
 const HeritagePage = lazy(() => import('@/pages/app/HeritagePage').then(m => ({ default: m.HeritagePage })));
+const ValuationAppealsPage = lazy(() => import('@/pages/app/ValuationAppealsPage').then(m => ({ default: m.ValuationAppealsPage })));
 const RezoningWizard = lazy(() => import('@/pages/planning/RezoningWizard').then(m => ({ default: m.RezoningWizard })));
 const WorkspacesPage = lazy(() => import('@/pages/admin/WorkspacesPage').then(m => ({ default: m.WorkspacesPage })));
 
@@ -238,7 +240,7 @@ export default function App() {
                         <Route path="map3d" element={
                           <RequireAuth>
                             <Suspense fallback={
-                              <div className="flex h-screen w-screen items-center justify-center bg-surface-950">
+                              <div className="flex h-screen w-full items-center justify-center bg-surface-950">
                                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
                               </div>
                             }>
@@ -280,6 +282,7 @@ export default function App() {
                             The 5 thin routes below are preserved as deep-links; Library cross-links to them. */}
                         <Route path="library" element={<RequireAuth><LibraryPage /></RequireAuth>} />
                         <Route path="heritage" element={<RequireAuth><HeritagePage /></RequireAuth>} />
+                        <Route path="appeals" element={<RequireAuth><ValuationAppealsPage /></RequireAuth>} />
                         <Route path="rezoning-wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
                         <Route path="planning/wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
                         <Route path="workspaces" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><WorkspacesPage /></RequireRole></RequireAuth>} />

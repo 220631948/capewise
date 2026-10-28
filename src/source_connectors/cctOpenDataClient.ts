@@ -41,6 +41,10 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-10-27: added `CADASTRE_PARCELS_STORE_PROVENANCE = 'DEMO_FIXTURE_CADASTRE'` beside
+ *     the store, so the fixture declares its own synthetic status at the point of use. Route
+ *     mounts pass it through; consumers resolve from the store but must badge evidence as a
+ *     demo fixture rather than an authoritative cadastre match.
  *   - 2026-09-06: Integrated getApiBaseUrl from @/utils/apiConfig for cross-origin Azure API routing
  *   - Implemented 3-Tier cadastre architecture per Requirement R3
  *   - Added Lo19/Lo27 coordinate reprojection & zero [0,0] Null Island rejection
@@ -140,7 +144,9 @@ export function isValidWgs84(lng: number, lat: number): boolean {
   return lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90;
 }
 
-export function reprojectLoToWgs84(y: number, x: number, centralMeridian: 19 | 21 | 23 | 25 | 27 | 29 | 31 | 33 = 19): [number, number] {
+export function reprojectLoToWgs84(y: number, x: number, centralMeridian: 19 | 21 | 23 | 25 | 27 | 29 | 31 | 33 = 19): [number, number] | null {
+  if (!Number.isFinite(y) || !Number.isFinite(x)) return null;
+  if (y === 0 && x === 0) return null;
   if (Math.abs(y) <= 180 && Math.abs(x) <= 90) {
     if (isValidWgs84(y, x)) return [y, x];
   }
@@ -151,7 +157,6 @@ export function reprojectLoToWgs84(y: number, x: number, centralMeridian: 19 | 2
   const e2 = (a * a - b * b) / (a * a);
   const ePrime2 = (a * a - b * b) / (b * b);
 
-  const footLat = -x / a;
   const n = (a - b) / (a + b);
   const M = -x;
   const mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * Math.pow(e2, 3) / 256));
@@ -178,9 +183,11 @@ export function reprojectLoToWgs84(y: number, x: number, centralMeridian: 19 | 2
                 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ePrime2 + 24 * T1 * T1) * Math.pow(D, 5) / 120) / cosPhi1;
 
   const lat = (latRad * 180) / Math.PI;
-  const lng = centralMeridian - (lngRad * 180) / Math.PI;
+  // y is the Lo westing (positive west); the series yields east-positive
+  // radians, so add to the central meridian (PROJ Lo19 fixture, 2026-10-27).
+  const lng = centralMeridian + (lngRad * 180) / Math.PI;
 
-  return isValidWgs84(lng, lat) ? [lng, lat] : [18.4241, -33.9249];
+  return isValidWgs84(lng, lat) ? [lng, lat] : null;
 }
 
 // ============================================================
@@ -205,6 +212,14 @@ export interface CadastreParcelRecord {
   coordinates: [number, number][][];
 }
 
+/**
+ * P0 TRUST: the store below is a deterministic synthetic fixture, not a municipal cadastre.
+ * Any consumer that resolves parcel facts from it must badge the resulting evidence as
+ * DEMO_FIXTURE_CADASTRE — never as an authoritative cadastre match. Plugging in a real
+ * cadastre feed replaces this constant, not the badge logic.
+ */
+export const CADASTRE_PARCELS_STORE_PROVENANCE = 'DEMO_FIXTURE_CADASTRE' as const;
+
 export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
   // P0 TRUST: deterministic synthetic DEMO fixtures (IDs preserved).
   // Never present as municipal production; consumers must badge DEMO.
@@ -221,6 +236,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningDescription: "Single Residential 1: Conventional Housing (SR1)",
     zoningScheme: "DMS 2015",
     valuationZar: 1450000,
+    extentM2: 495,
     center: { lng: 18.4720, lat: -34.0580 },
     coordinates: [[
       [18.47175, -34.05785],
@@ -794,9 +810,9 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
   let queryLng = lng;
   let queryLat = lat;
   if (!isValidWgs84(queryLng, queryLat)) {
-    const [rpLng, rpLat] = reprojectLoToWgs84(queryLng, queryLat, 19);
-    queryLng = rpLng;
-    queryLat = rpLat;
+    const reprojected = reprojectLoToWgs84(queryLng, queryLat, 19);
+    if (!reprojected) return null;
+    [queryLng, queryLat] = reprojected;
   }
 
   const cacheKey = `live_erf_coords_${queryLng.toFixed(5)}_${queryLat.toFixed(5)}`;

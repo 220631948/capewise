@@ -61,6 +61,10 @@
  *     buffer FeatureCollections.
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: coctMonthlyRates delegates through the canonical FY2025 entry.
+ *   - 2026-10-27: validateGeometry now rejects out-of-range/Null-Island
+ *     positions, unclosed or short rings, and unsupported geometry types
+ *     before Turf kinks/bbox evaluation.
  *   - 2026-09-11: Added filterComparableSales static method powering interactive CMA Studio.
  *   - calculateValuation and computeValuationMatrix differ in rebate
  *     semantics: the former applies band.rebatePercent, the latter a fixed
@@ -76,7 +80,7 @@
  * AI AGENT NOTES:
  *   - All coordinates entering Turf calls must be [longitude, latitude]
  *     (EPSG:4326); never pass [lat, lng].
- *   - The monthly rates formula is (taxableValuation * rateFactor) / 12.
+ *   - The FY2025 matrix applies the band rebate to monthly base rates before rounding.
  *   - Keep new valuation logic inside the temporal band structure; do not
  *     hardcode rate factors in callers.
  *   - Changing scoring weights in computeComparableRanking alters every
@@ -108,6 +112,7 @@ const turf = {
 };
 import { 
   SpatialValidationResult, 
+  isValidWgs84Coord,
   MunicipalValuationBand, 
   ValuationMatrixResult, 
   ComparablePropertySale, 
@@ -303,6 +308,22 @@ export const COCT_TEMPORAL_VALUATION_BANDS: Record<string, MunicipalValuationBan
  */
 export const COCT_VALUATION_BANDS: MunicipalValuationBand[] = COCT_TEMPORAL_VALUATION_BANDS['2025'];
 
+const fy2025StandardBand = COCT_TEMPORAL_VALUATION_BANDS['2025'].find(
+  (band) => band.tier === 'Standard Residential'
+);
+if (!fy2025StandardBand) {
+  throw new Error('FY2025 standard band missing from COCT_TEMPORAL_VALUATION_BANDS');
+}
+
+/**
+ * Published FY2025 standard-band factors, for formula text in exports/UI only.
+ * Rebate-independent: never use these for calculations (use coctFY2025).
+ */
+export const COCT_FY2025_STANDARD_FACTORS = {
+  residential: fy2025StandardBand.residentialRateFactor,
+  commercial: fy2025StandardBand.commercialRateFactor,
+};
+
 export class SpatialComputationService {
   /**
    * P0 TRUST canonical: single FY2025 CoCT entry.
@@ -313,6 +334,17 @@ export class SpatialComputationService {
    */
   static coctFY2025(valuationZar: number, zoning: string = 'Single Residential 1'): ValuationMatrixResult {
     return this.computeValuationMatrix(valuationZar, zoning, '2025');
+  }
+
+  /**
+   * Canonical FY2025 monthly property rates for callers that already know the
+   * rating category (no zoning string required). Never hardcode factors.
+   */
+  static coctMonthlyRates(valuationZar: number, isCommercial: boolean = false): number {
+    return this.coctFY2025(
+      valuationZar,
+      isCommercial ? 'General Business GB1' : 'Single Residential 1'
+    ).monthlyPropertyRatesZar;
   }
 
   /**
@@ -427,6 +459,52 @@ export class SpatialComputationService {
       }
 
       const geomType = geometry.type;
+
+      // EPSG:4326 range + ring topology gate (AGENTS.md §3). Turf tolerates
+      // out-of-range positions and unclosed rings, so reject them here first.
+      const isPosition = (p: any): boolean =>
+        Array.isArray(p) &&
+        p.length >= 2 &&
+        isValidWgs84Coord([p[0], p[1]] as [number, number]) &&
+        !(p[0] === 0 && p[1] === 0);
+
+      const isRing = (ring: any): boolean =>
+        Array.isArray(ring) &&
+        ring.length >= 4 &&
+        ring.every(isPosition) &&
+        ring[0][0] === ring[ring.length - 1][0] &&
+        ring[0][1] === ring[ring.length - 1][1];
+
+      const invalidGeometry = (errorReason: string) => ({
+        isValid: false,
+        errorReason,
+        geometryType: geomType,
+        coordinateCount: 0,
+        hasSelfIntersection: false,
+        boundingBox: null,
+      });
+
+      if (geomType === 'Point') {
+        if (!isPosition(geometry.coordinates)) {
+          return invalidGeometry('Point must be a finite WGS84 [longitude, latitude] outside Null Island.');
+        }
+      } else if (geomType === 'Polygon') {
+        const rings = geometry.coordinates;
+        if (!Array.isArray(rings) || rings.length === 0 || !rings.every(isRing)) {
+          return invalidGeometry('Polygon rings must contain >= 4 closed WGS84 [longitude, latitude] positions.');
+        }
+      } else if (geomType === 'MultiPolygon') {
+        const polygons = geometry.coordinates;
+        if (
+          !Array.isArray(polygons) ||
+          polygons.length === 0 ||
+          !polygons.every((poly: any) => Array.isArray(poly) && poly.length > 0 && poly.every(isRing))
+        ) {
+          return invalidGeometry('MultiPolygon members must contain closed WGS84 rings of >= 4 positions.');
+        }
+      } else {
+        return invalidGeometry(`Unsupported geometry type: ${String(geomType)}.`);
+      }
       
       // Coordinate count checks
       let coordinateCount = 0;
@@ -928,4 +1006,3 @@ export class SpatialComputationService {
 
 export const coctFY2025 = (valuationZar: number, zoning: string = 'Single Residential 1') =>
   SpatialComputationService.coctFY2025(valuationZar, zoning);
-

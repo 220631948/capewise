@@ -72,6 +72,9 @@
  *   - 2026-09-07 perf: Implemented headless row virtualization via @tanstack/react-virtual,
  *     reducing rendered DOM nodes from ~2,400+ to <100 while preserving frozen sticky Erf column,
  *     sort order, keyboard navigation, and selection sync.
+ *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
+ *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
+ *   - 2026-10-26: Normalized modal and table styling to dark technical tokens (neutral-900/950) to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [lng, lat] preserved in exports and coordinates column; use LngLatTuple reference
@@ -109,6 +112,7 @@ import {
   GripVertical,
 } from 'lucide-react';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat } from '@/components/export/ExportChoiceDialog';
@@ -218,7 +222,7 @@ function SortableHeaderCell({
         type="button"
         {...listeners}
         aria-label={`Drag to reorder ${id}`}
-        className="shrink-0 rounded p-1 text-surface-500 hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+        className="shrink-0 rounded p-1 text-surface-500 hover:text-surface-200 hover:bg-surface-700 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
       >
         <GripVertical className="h-3 w-3" aria-hidden />
       </button>
@@ -272,7 +276,7 @@ function SortableHeadTh({
           {...listeners}
           aria-label={`Drag to reorder ${id}`}
           onClick={e => e.stopPropagation()}
-          className="shrink-0 rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-800 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+          className="shrink-0 rounded p-0.5 text-surface-500 hover:text-surface-200 hover:bg-surface-800 cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <GripVertical className="h-3 w-3" aria-hidden />
         </button>
@@ -358,10 +362,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   const rawData: CadastreParcelRecord[] = useMemo(() => {
     if (parcels && parcels.length > 0) return parcels;
     return CADASTRE_PARCELS_STORE.map(p => {
-      const taxable = Math.max(0, p.valuationZar - 300000);
-      const isCommercial = p.zoningCode.startsWith('GB') || p.zoningCode.startsWith('MU') || p.zoningCode.startsWith('GI');
-      const rateFactor = isCommercial ? 0.0126 : 0.0063;
-      const monthlyRates = Math.round((taxable * rateFactor) / 12);
+      const monthlyRates = SpatialComputationService.coctFY2025(p.valuationZar, p.zoningCode).monthlyPropertyRatesZar;
       const utilityEstimate = monthlyRates + 185 + 224;
       const extentM2 = (p as unknown as { extentM2?: number }).extentM2 || Math.round(p.valuationZar / 2800) || 492;
       return {
@@ -676,8 +677,8 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-modal flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-md animate-in fade-in duration-200" role="dialog" aria-modal="true" aria-labelledby="cadastre-spreadsheet-title">
-      <div className={cn('bg-surface-950 border border-surface-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300', isFullScreen ? 'w-full h-full rounded-none m-0' : 'w-full max-w-7xl max-h-[90vh]')}>
-        <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-b border-surface-800 bg-surface-900/90 shrink-0">
+      <div className={cn('bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-3xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300', isFullScreen ? 'w-full h-full rounded-none m-0' : 'w-full max-w-7xl max-h-[90vh]')}>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-b border-surface-200 dark:border-surface-300 bg-surface-50/90 dark:bg-surface-100/90 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="p-2.5 rounded-xl bg-primary-500/10 border border-primary-500/30 text-primary-400 shrink-0"><FileSpreadsheet className="h-5 w-5" aria-hidden /></div>
             <div className="min-w-0">
@@ -694,17 +695,17 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               type="button"
               onClick={() => setIsExportDialogOpen(true)}
               aria-label={`Open export dialog — ${rawData.length} total, ${sortedData.length} filtered, ${selectedFull.length} selected`}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-lg shadow-primary-600/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-lg shadow-primary-600/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Download className="h-3.5 w-3.5" aria-hidden /> Export
               <span className="hidden sm:inline font-mono font-normal text-primary-100">· {sortedData.length}/{selectedFull.length > 0 ? `${selectedFull.length} sel` : `${rawData.length}`}</span>
             </button>
-            <button type="button" onClick={handleExportCsv} aria-label="Quick export filtered data as CSV" className="hidden lg:inline-flex min-h-[44px] px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><Download className="h-3.5 w-3.5" aria-hidden /> CSV</button>
-            <button type="button" onClick={handleExportGeoJson} aria-label="Quick export parcels as GeoJSON" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><TableIcon className="h-3.5 w-3.5" aria-hidden /> GeoJSON</button>
-            <button type="button" onClick={handleExportPdf} aria-label="Quick export parcels as PDF dossier" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><FileText className="h-3.5 w-3.5" aria-hidden /> PDF</button>
-            <button type="button" onClick={handleExportJson} aria-label="Quick export dataset as JSON" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><Download className="h-3.5 w-3.5" aria-hidden /> JSON</button>
+            <button type="button" onClick={handleExportCsv} aria-label="Quick export filtered data as CSV" className="hidden lg:inline-flex min-h-[44px] px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Download className="h-3.5 w-3.5" aria-hidden /> CSV</button>
+            <button type="button" onClick={handleExportGeoJson} aria-label="Quick export parcels as GeoJSON" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><TableIcon className="h-3.5 w-3.5" aria-hidden /> GeoJSON</button>
+            <button type="button" onClick={handleExportPdf} aria-label="Quick export parcels as PDF dossier" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><FileText className="h-3.5 w-3.5" aria-hidden /> PDF</button>
+            <button type="button" onClick={handleExportJson} aria-label="Quick export dataset as JSON" className="hidden lg:inline-flex min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white font-semibold text-xs items-center gap-1.5 transition-all border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Download className="h-3.5 w-3.5" aria-hidden /> JSON</button>
             <div className="relative">
-              <button type="button" onClick={()=>setShowColumnMenu(v=>!v)} aria-label="Toggle column visibility" aria-expanded={showColumnMenu} className="inline-flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><Columns3 className="h-4 w-4" aria-hidden /></button>
+              <button type="button" onClick={()=>setShowColumnMenu(v=>!v)} aria-label="Toggle column visibility" aria-expanded={showColumnMenu} className="inline-flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Columns3 className="h-4 w-4" aria-hidden /></button>
               {showColumnMenu && (
                 <div className="absolute right-0 top-11 z-20 w-72 rounded-2xl border border-surface-700 bg-surface-900 p-3 shadow-2xl">
                   <p className="mb-2 text-xs font-bold uppercase tracking-widest text-surface-400">Columns — drag to reorder (grip), toggle visibility</p>
@@ -734,9 +735,9 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                 </div>
               )}
             </div>
-            <button type="button" onClick={()=> setShowPerColumnFilters(v=>!v)} aria-pressed={showPerColumnFilters} aria-label="Toggle per-column filters" className={cn('inline-flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500', showPerColumnFilters? 'bg-primary-600 text-white border-primary-500':'bg-surface-800 hover:bg-surface-700 text-surface-300 border-surface-700')}><Filter className="h-4 w-4" aria-hidden /></button>
-            <button type="button" onClick={()=>setIsFullScreen(!isFullScreen)} aria-label={isFullScreen? "Exit Fullscreen":"Enter Fullscreen"} className="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white transition-colors border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px] min-w-[44px]">{isFullScreen ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}</button>
-            <button type="button" onClick={onClose} aria-label="Close Spreadsheet Modal" className="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white transition-colors border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px] min-w-[44px]"><X className="h-4 w-4" aria-hidden /></button>
+            <button type="button" onClick={()=> setShowPerColumnFilters(v=>!v)} aria-pressed={showPerColumnFilters} aria-label="Toggle per-column filters" className={cn('inline-flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', showPerColumnFilters? 'bg-primary-600 text-white border-primary-500':'bg-surface-800 hover:bg-surface-700 text-surface-300 border-surface-700')}><Filter className="h-4 w-4" aria-hidden /></button>
+            <button type="button" onClick={()=>setIsFullScreen(!isFullScreen)} aria-label={isFullScreen? "Exit Fullscreen":"Enter Fullscreen"} className="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white transition-colors border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px]">{isFullScreen ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}</button>
+            <button type="button" onClick={onClose} aria-label="Close Spreadsheet Modal" className="p-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white transition-colors border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px]"><X className="h-4 w-4" aria-hidden /></button>
           </div>
         </div>
 
@@ -750,13 +751,13 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               </div>
               <div className="hidden lg:flex items-center gap-1 bg-surface-900 p-1 rounded-xl border border-surface-800 text-xs shrink-0">
                 {[{id:'ALL',label:'All'},{id:'RESIDENTIAL',label:'Residential (SR/GR)'},{id:'BUSINESS',label:'Business (GB/MU)'},{id:'OPEN_SPACE',label:'Open Space'},{id:'UTILITY',label:'Utility'}].map(cat=>(
-                  <button key={cat.id} type="button" onClick={()=>setSelectedZoningCategory(cat.id)} className={cn('min-h-[44px] px-2.5 py-1 rounded-lg font-medium transition-all text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500', selectedZoningCategory===cat.id? 'bg-primary-600 text-white font-bold shadow-xs':'text-surface-400 hover:text-surface-200')}>{cat.label}</button>
+                  <button key={cat.id} type="button" onClick={()=>setSelectedZoningCategory(cat.id)} className={cn('min-h-[44px] px-2.5 py-1 rounded-lg font-medium transition-all text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', selectedZoningCategory===cat.id? 'bg-primary-600 text-white font-bold shadow-xs':'text-surface-400 hover:text-surface-200')}>{cat.label}</button>
                 ))}
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {effectiveSelectedIds.size>0 && (
-                <button type="button" onClick={()=>setShowSelectedOnly(v=>!v)} aria-pressed={showSelectedOnly} className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold transition-colors border-surface-700 bg-surface-900 text-surface-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]">
+                <button type="button" onClick={()=>setShowSelectedOnly(v=>!v)} aria-pressed={showSelectedOnly} className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold transition-colors border-surface-700 bg-surface-900 text-surface-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]">
                   {showSelectedOnly ? <Eye className="h-3.5 w-3.5" aria-hidden /> : <EyeOff className="h-3.5 w-3.5" aria-hidden />}
                   {showSelectedOnly ? `Selected only (${effectiveSelectedIds.size})` : `Show selected (${effectiveSelectedIds.size})`}
                 </button>
@@ -769,7 +770,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
             </div>
           </div>
           {showPerColumnFilters && (
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 rounded-xl border border-surface-800 bg-surface-950 p-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 rounded-xl border border-surface-200 dark:border-surface-300 bg-surface-50 dark:bg-surface-100 p-3">
               <label className="flex flex-col gap-1 text-[11px] font-semibold text-surface-400">Erf contains<input value={perColumnFilters.erfNumber} onChange={e=>setPerColumnFilters(v=>({...v,erfNumber:e.target.value}))} placeholder="e.g. 1029" className="rounded-lg border border-surface-700 bg-surface-900 px-2 py-1.5 font-mono text-xs text-white placeholder:text-surface-500 min-h-[44px]" /></label>
               <label className="flex flex-col gap-1 text-[11px] font-semibold text-surface-400">Suburb/Address<input value={perColumnFilters.suburb} onChange={e=>setPerColumnFilters(v=>({...v,suburb:e.target.value}))} placeholder="e.g. Retreat" className="rounded-lg border border-surface-700 bg-surface-900 px-2 py-1.5 font-mono text-xs text-white placeholder:text-surface-500 min-h-[44px]" /></label>
               <label className="flex flex-col gap-1 text-[11px] font-semibold text-surface-400">Zoning<input value={perColumnFilters.zoningCode} onChange={e=>setPerColumnFilters(v=>({...v,zoningCode:e.target.value}))} placeholder="e.g. SR1" className="rounded-lg border border-surface-700 bg-surface-900 px-2 py-1.5 font-mono text-xs text-white placeholder:text-surface-500 min-h-[44px]" /></label>
@@ -787,7 +788,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               <span className="text-surface-300 text-[11px] font-mono hidden md:inline">Combined valuation: R {selectedFiltered.reduce((acc,c)=>acc+c.valuationZar,0).toLocaleString()} · Combined extent: {(selectedFiltered.reduce((acc,c)=>acc+c.extentM2,0)/10000).toFixed(2)} Ha · Rates R {selectedFiltered.reduce((acc,c)=>acc+(c.monthlyRatesZar||0),0).toLocaleString()}/mo</span>
             </div>
             <div className="flex items-center gap-2">
-              <button type="button" onClick={handleExportSelectedCsv} className="min-h-[44px] px-3 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><Download className="h-3.5 w-3.5" aria-hidden /> Export Filtered/Selected ({exportTargets.length})</button>
+              <button type="button" onClick={handleExportSelectedCsv} className="min-h-[44px] px-3 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Download className="h-3.5 w-3.5" aria-hidden /> Export Filtered/Selected ({exportTargets.length})</button>
               {selectedFiltered.length >= 1 && (
                 <button
                   type="button"
@@ -805,19 +806,19 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                   {selectedFiltered.length > 1 ? `+ Create Deal (${selectedFiltered.length} Parcels)` : '+ Create Deal'}
                 </button>
               )}
-              <button type="button" onClick={()=> setEffectiveSelected(()=> new Set())} className="min-h-[44px] px-2.5 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-400 hover:text-white text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">Clear</button>
+              <button type="button" onClick={()=> setEffectiveSelected(()=> new Set())} className="min-h-[44px] px-2.5 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-400 hover:text-white text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">Clear</button>
             </div>
           </div>
         )}
 
-        <div ref={tableWrapRef} className="flex-1 overflow-auto bg-surface-950 scrollbar-thin" role="region" aria-label="Cadastral attribute table" tabIndex={0}>
+        <div ref={tableWrapRef} className="flex-1 overflow-auto bg-surface-50 dark:bg-surface-100 scrollbar-thin" role="region" aria-label="Cadastral attribute table" tabIndex={0}>
           <div className="min-w-[1200px] p-2">
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-20 bg-surface-900 text-surface-300 border-b border-surface-800 text-[11px] font-mono uppercase tracking-wider select-none shadow-sm">
                   <tr>
                     <th className="py-3 px-2 w-8 text-center sticky left-0 z-30 bg-surface-900 border-r border-surface-800">
-                      <button type="button" onClick={handleToggleSelectAll} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded min-h-[44px] min-w-[44px]" title={sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id))?"Deselect All":"Select All"} aria-label="Toggle select all parcels">
+                      <button type="button" onClick={handleToggleSelectAll} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded min-h-[44px] min-w-[44px]" title={sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id))?"Deselect All":"Select All"} aria-label="Toggle select all parcels">
                         {sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id)) ? <CheckSquare className="h-4 w-4 text-primary-400" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}
                       </button>
                     </th>
@@ -875,9 +876,9 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                       const { lng, lat } = getLngLat(parcel.center);
                       const isFocused = focusedRowIdx===index;
                       return (
-                        <tr key={parcel.id} id={`cadastre-row-${parcel.id}`} tabIndex={0} role="row" aria-selected={isChecked} onClick={()=>{setSelectedRowId(parcel.id); setFocusedRowIdx(index); lastSelectedIdxRef.current=index;}} onKeyDown={e=>handleRowKeyDown(e, parcel, index)} onDoubleClick={()=>{ onSelectParcel?.(parcel); window.dispatchEvent(new CustomEvent('omni:select-property',{detail: parcel}));}} className={cn('transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-inset', isChecked ? 'bg-primary-500/15 border-l-2 border-primary-500' : isSelected || isFocused ? 'bg-surface-900 border-l-2 border-surface-600' : 'bg-surface-950 hover:bg-surface-900/80')}>
+                        <tr key={parcel.id} id={`cadastre-row-${parcel.id}`} tabIndex={0} role="row" aria-selected={isChecked} onClick={()=>{setSelectedRowId(parcel.id); setFocusedRowIdx(index); lastSelectedIdxRef.current=index;}} onKeyDown={e=>handleRowKeyDown(e, parcel, index)} onDoubleClick={()=>{ onSelectParcel?.(parcel); window.dispatchEvent(new CustomEvent('omni:select-property',{detail: parcel}));}} className={cn('transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset', isChecked ? 'bg-primary-500/15 border-l-2 border-primary-500' : isSelected || isFocused ? 'bg-surface-100 dark:bg-surface-200 border-l-2 border-surface-200 dark:border-surface-300' : 'bg-surface-50 dark:bg-surface-100 hover:bg-surface-50/80 dark:hover:bg-surface-100/80')}>
                           <td className="py-2.5 px-2 text-center sticky left-0 z-10 bg-inherit border-r border-surface-800" onClick={e=> handleToggleSelectRow(parcel.id, index, e as unknown as React.MouseEvent)}>
-                            <button type="button" aria-label={`Select ERF ${parcel.erfNumber}`} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded min-h-[44px] min-w-[44px]">{isChecked ? <CheckSquare className="h-4 w-4 text-primary-400" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}</button>
+                            <button type="button" aria-label={`Select ERF ${parcel.erfNumber}`} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded min-h-[44px] min-w-[44px]">{isChecked ? <CheckSquare className="h-4 w-4 text-primary-400" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}</button>
                           </td>
                           <td className="py-2.5 px-2 text-center font-mono text-surface-500 text-[11px] sticky left-[44px] z-10 bg-inherit border-r border-surface-800">{index+1}</td>
                           {orderedVisibleColumns.includes('erfNumber') && <td className="py-2.5 px-3 font-mono font-bold text-white sticky left-[88px] z-10 bg-inherit border-r border-surface-700 shadow-[2px_0_4px_rgba(0,0,0,0.15)]"><span className="bg-surface-800 px-2 py-0.5 rounded border border-surface-700/60">{parcel.erfNumber}</span></td>}
@@ -888,7 +889,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                           {orderedVisibleColumns.includes('valuation') && <td className="py-2.5 px-3 text-right font-mono font-bold text-white">R {parcel.valuationZar.toLocaleString()}</td>}
                           {orderedVisibleColumns.includes('rates') && <td className="py-2.5 px-3 text-right font-mono text-primary-400 font-semibold">R {(parcel.monthlyRatesZar||0).toLocaleString()} / mo</td>}
                           {orderedVisibleColumns.includes('coords') && <td className="py-2.5 px-3 text-center font-mono text-[11px] text-surface-400">[{lng.toFixed(4)}, {lat.toFixed(4)}]</td>}
-                          {orderedVisibleColumns.includes('actions') && <td className="py-2.5 px-3 text-center"><div className="flex items-center justify-center gap-1.5"><button type="button" onClick={e=>{e.stopPropagation(); if(onSelectParcel){onSelectParcel(parcel);} window.dispatchEvent(new CustomEvent('omni:select-property',{detail: parcel})); onClose();}} aria-label={`View ${parcel.address} on map`} title="Locate on Map — also opens DETAIL drawer" className="min-h-[44px] px-2 py-1 rounded-lg bg-surface-800 hover:bg-primary-600 text-surface-300 hover:text-white font-medium text-[11px] transition-all border border-surface-700 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><MapPin className="h-3 w-3" aria-hidden /> Locate</button><button type="button" onClick={e=>{e.stopPropagation(); setSelectedParcelForDeal(parcel); setIsDealModalOpen(true);}} aria-label={`Create acquisition deal for ${parcel.erfNumber}`} title="Add to CRM Deal Pipeline" className="min-h-[44px] px-2 py-1 rounded-lg bg-primary-600/20 hover:bg-primary-600 text-primary-300 hover:text-white font-medium text-[11px] transition-all border border-primary-500/30 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><Building2 className="h-3 w-3" aria-hidden /> + Deal</button></div></td>}
+                          {orderedVisibleColumns.includes('actions') && <td className="py-2.5 px-3 text-center"><div className="flex items-center justify-center gap-1.5"><button type="button" onClick={e=>{e.stopPropagation(); if(onSelectParcel){onSelectParcel(parcel);} window.dispatchEvent(new CustomEvent('omni:select-property',{detail: parcel})); onClose();}} aria-label={`View ${parcel.address} on map`} title="Locate on Map — also opens DETAIL drawer" className="min-h-[44px] px-2 py-1 rounded-lg bg-surface-800 hover:bg-primary-600 text-surface-300 hover:text-white font-medium text-[11px] transition-all border border-surface-700 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><MapPin className="h-3 w-3" aria-hidden /> Locate</button><button type="button" onClick={e=>{e.stopPropagation(); setSelectedParcelForDeal(parcel); setIsDealModalOpen(true);}} aria-label={`Create acquisition deal for ${parcel.erfNumber}`} title="Add to CRM Deal Pipeline" className="min-h-[44px] px-2 py-1 rounded-lg bg-primary-600/20 hover:bg-primary-600 text-primary-300 hover:text-white font-medium text-[11px] transition-all border border-primary-500/30 flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Building2 className="h-3 w-3" aria-hidden /> + Deal</button></div></td>}
                         </tr>
                       );
                     })}
@@ -919,7 +920,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               type="button"
               onClick={() => setIsExportDialogOpen(true)}
               aria-label="Open export choice: full, filtered or selected — CSV GeoJSON PDF"
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-primary-600/20 hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 sm:self-auto"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-primary-600/20 hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring sm:self-auto"
             >
               <Download className="h-4 w-4" aria-hidden /> Export — Choose scope & format
               <span className="hidden font-mono text-[11px] font-normal text-primary-100 sm:inline">· {selectedFull.length > 0 ? `${selectedFull.length} selected` : `${sortedData.length} filtered`}</span>

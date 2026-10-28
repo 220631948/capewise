@@ -4,6 +4,7 @@ PURPOSE: Feature requirements and evidence limits for Offline Provincial Cadastr
 LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
 CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
+  - 2026-10-28: Fixed mermaid sequenceDiagram parse error in §14 User Flow block — semicolon in message text broke the parser; replaced with comma.
 -->
 
 # FEAT-DATA-001 — Offline Provincial Cadastre & Web Worker Hydration Engine
@@ -132,7 +133,7 @@ sequenceDiagram
     participant IDB as IndexedDB (Local Storage)
 
     Note over Agent,UI: Device Loses Cellular Connectivity (Offline)
-    UI->>UI: Network drops; Status switches to "Offline Mode"
+    UI->>UI: Network drops, status switches to Offline Mode
     Agent->>UI: Clicks parcel Erf 1234 on map
     UI->>Service: queryParcelOffline(lng, lat)
     Service->>IDB: Bounding box query in IndexedDB

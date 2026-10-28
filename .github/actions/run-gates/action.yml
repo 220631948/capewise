@@ -6,7 +6,7 @@
 #   so gate definitions never drift between files.
 #
 # RESPONSIBILITIES:
-#   - Run the exact gate commands from AGENTS.md section 14
+#   - Run the exact gate commands from AGENTS.md section 11 (Quality gates); AGENTS.md section 14 is the Gemini integration contract, not gates
 #
 # ARCHITECTURE ROLE:
 #   Used after ./.github/actions/setup-node-npm in gate workflows.
@@ -24,7 +24,7 @@
 #     Step failure on any lint or type error
 #
 # CHANGE NOTES:
-#   - Keep flags identical to ci.yml validate job and AGENTS.md 14
+#   - Keep flags identical to ci.yml validate job and AGENTS.md 11 (2026-10-27: corrected from a stale section-14 cite)
 #
 # AI AGENT NOTES:
 #   - Every run step in a composite action needs shell: bash

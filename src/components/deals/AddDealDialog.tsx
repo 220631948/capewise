@@ -506,7 +506,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
             <button
               type="button"
               onClick={() => setIsEvidenceExpanded(!isEvidenceExpanded)}
-              className="w-full p-2.5 flex items-center justify-between text-left hover:bg-surface-200/60 dark:hover:bg-surface-900/60 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary-500 cursor-pointer"
+              className="w-full p-2.5 flex items-center justify-between text-left hover:bg-surface-200/60 dark:hover:bg-surface-900/60 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring cursor-pointer"
             >
               <div className="flex items-center gap-2">
                 <FileCheck className="w-4 h-4 text-primary-500" />

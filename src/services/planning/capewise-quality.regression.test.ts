@@ -26,7 +26,7 @@
  *   - Static source assertions over server.ts and firestore.rules
  *
  * DEPENDENCIES:
- *   - node:assert/strict, node:fs, node:path
+ *   - node:assert/strict, node:fs, node:os, node:path, node:child_process
  *   - ../SpatialComputationService, ../valuationService, ../forecastService
  *   - ./PlanningScreeningService, ./HousingSuitabilityService
  *   - ./DatasetAdapterService, ./PlanningAgentRuntime
@@ -44,6 +44,7 @@
  *     Console PASS/FAIL lines, summary counts, process exit code
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: Verify exported rate explanations against the FY2025 rebate calculation.
  *   - 2026-09-04 review: bearer-strict check rescoped to the
  *     resolvePlanningTenant helper (wide slice falsely flagged strict-401
  *     checks in neighbouring routes); prompt-injection + civic-drift checks
@@ -53,6 +54,8 @@
  *     and 30 (SpatialComputationService.filterComparableSales); added check 31 for
  *     formatSg26Code strict 26-character Surveyor-General cadastre key invariants.
  *   - Added check 32 for EvidenceEngine coordinate validation, Null Island rejection, and finding linkage.
+ *   - Added check 43 for the pre-commit governance hook: docs-only commits pass without
+ *     `typescript`, while a source file without the parser aborts the commit (fail closed).
  *
  * AI AGENT NOTES:
  *   - All coordinates in this file are EPSG:4326 [longitude, latitude].
@@ -61,8 +64,11 @@
  * ============================================================
  */
 import assert from 'node:assert/strict';
+import { resolveObjectURL } from 'node:buffer';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { SpatialComputationService } from '../SpatialComputationService';
 import { calculatePropertyValuation, filterAndRankComparables } from '../valuationService';
 import type { ComparableSale } from '../../types/valuation';
@@ -95,6 +101,8 @@ import { calculateStatutoryBulk, getDmsZoningParams } from '../ZoningEnvelopeMas
 import { isCapeFlatsLowLyingCatchment, CAPE_FLATS_LOW_LYING_SUBURBS, evaluateFloodAndWaterTableRisk } from '../riskService';
 import { formatSg26Code } from '../../types/domain';
 import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
+import { reprojectLoToWgs84 } from '../../source_connectors/cctOpenDataClient';
+import { exportCadastreJson } from '../cadastreExportService';
 
 const RETREAT_LNG = 18.4877;
 const RETREAT_LAT = -34.0547;
@@ -1006,6 +1014,147 @@ async function main(): Promise<void> {
     assert.equal(dryRisk.waterTableDepthEstimate, '> 3.0m (Deep)');
     assert.equal(dryRisk.hasStatutoryWarning, false);
     assert.equal(dryRisk.hasWaterTableAlert, false);
+  });
+
+  // 37. Geometry validation rejects out-of-range, Null-Island, empty and unclosed input.
+  await check('topology/coordinate-range-and-ring-closure', () => {
+    assert.equal(SpatialComputationService.validateGeometry({ type: 'Point', coordinates: [999, 999] }).isValid, false);
+    assert.equal(SpatialComputationService.validateGeometry({ type: 'Point', coordinates: [] }).isValid, false);
+    assert.equal(SpatialComputationService.validateGeometry({ type: 'Point', coordinates: [0, 0] }).isValid, false);
+    assert.equal(
+      SpatialComputationService.validateGeometry({
+        type: 'Polygon',
+        coordinates: [[[18.47, -34.05], [18.48, -34.05], [18.48, -34.06], [18.49, -34.06]]],
+      }).isValid,
+      false,
+    );
+    assert.equal(
+      SpatialComputationService.validateGeometry({
+        type: 'Polygon',
+        coordinates: [[[18.47, -34.05], [18.48, -34.05], [18.47, -34.05]]],
+      }).isValid,
+      false,
+    );
+    assert.equal(
+      SpatialComputationService.validateGeometry({ type: 'Point', coordinates: [RETREAT_LNG, RETREAT_LAT] }).isValid,
+      true,
+    );
+  });
+
+  // 38. TariffEstimator must delegate statutory rates, never hardcode them.
+  await check('valuation/tariff-estimator-canonical-rates', () => {
+    const src = readRepo('src/components/property/TariffEstimator.tsx');
+    assert.ok(src.includes('SpatialComputationService.coctFY2025('));
+    assert.ok(!src.includes('0.006843'));
+    assert.ok(!src.includes('0.013686'));
+    assert.ok(!src.includes('residentialRebateZar'));
+  });
+
+  // 39. Solar panel must not invent yield or claim a CoCT solar model.
+  await check('environmental/solar-panel-no-invented-yield', () => {
+    const src = readRepo('src/components/env/SolarPotentialPanel.tsx');
+    assert.ok(!src.includes('isFallback'));
+    assert.ok(!src.includes('maxArrayPanelsCount || 14'));
+    assert.ok(!src.includes('maxArrayAreaMeters2 || 28'));
+    assert.ok(src.includes('no coverage'));
+  });
+
+  // 40. Lo19 inverse projection matches PROJ and rejects invalid input.
+  await check('spatial/lo19-reprojection-proj-fixture', () => {
+    const projected = reprojectLoToWgs84(45803.28, 3742119.36, 19);
+    assert.ok(projected, 'expected a reprojected pair');
+    assert.ok(Math.abs(projected[0] - 18.5053429) < 1e-4, `lng ${projected[0]}`);
+    assert.ok(Math.abs(projected[1] + 33.8047966) < 1e-4, `lat ${projected[1]}`);
+    assert.equal(reprojectLoToWgs84(NaN, 0), null);
+    assert.equal(reprojectLoToWgs84(0, 0), null);
+    assert.deepEqual(reprojectLoToWgs84(18.4877, -34.0547), [18.4877, -34.0547]);
+  });
+
+  // 41. Canonical monthly rates helper matches the FY2025 matrix.
+  await check('valuation/canonical-monthly-rates', () => {
+    assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, false), 312);
+    assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, true), 893);
+  });
+
+  await check('valuation/export-formula-includes-band-rebate', async () => {
+    const anchor = { href: '', style: { display: '' }, setAttribute() {}, click() {} };
+    const originalDocument = globalThis.document;
+    globalThis.document = {
+      createElement: () => anchor,
+      body: { appendChild() {}, removeChild() {} },
+    } as unknown as Document;
+    try {
+      exportCadastreJson([{
+        id: 'demo', erfNumber: '1', address: '', suburb: '', municipality: '',
+        allotmentArea: '', zoningCode: 'SR1', zoningDescription: '', extentM2: 500,
+        valuationZar: 1_000_000, center: { lng: 18.4, lat: -33.9 },
+      }], 'full');
+      const blob = resolveObjectURL(anchor.href);
+      assert.ok(blob);
+      const exported = JSON.parse(await blob.text());
+      assert.match(exported.rateFormula, /band rebate/i);
+      assert.match(exported.rateFormula, /round/i);
+      assert.match(exported.rateFormula, /\/ 12/);
+      const matrix = SpatialComputationService.coctFY2025(1_000_000, 'SR1');
+      assert.equal(matrix.band.rebatePercent, 15);
+      assert.equal(
+        Math.round((matrix.taxableValueZar * matrix.band.residentialRateFactor / 12) * (1 - matrix.band.rebatePercent / 100)),
+        matrix.monthlyPropertyRatesZar
+      );
+      assert.equal(matrix.monthlyPropertyRatesZar, 312);
+      assert.match(readRepo('src/services/cadastreExportService.ts'), /monthly base[^\n]*band rebate/i);
+      assert.match(readRepo('src/components/export/ExportChoiceDialog.tsx'), /band rates include the applicable rebate/i);
+    } finally {
+      globalThis.document = originalDocument;
+      if (anchor.href) URL.revokeObjectURL(anchor.href);
+    }
+  });
+
+  // 42. Lasso selection blocks on any invalid geometry, not only self-intersection.
+  await check('spatial/lasso-blocks-any-invalid-geometry', () => {
+    const src = readRepo('src/pages/app/MapPage.tsx');
+    assert.ok(!src.includes('!topo.isValid && topo.hasSelfIntersection'));
+    assert.ok(src.includes('if (!topo.isValid)'));
+  });
+
+  // 43. Governance hook fails closed on an unresolvable parser, but docs-only commits pass.
+  await check('governance/pre-commit-fails-closed-without-typescript', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'capewise-gov-hook-'));
+    try {
+      fs.mkdirSync(path.join(tmp, '.githooks'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'scripts', 'qa'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'docs'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'src'), { recursive: true });
+      fs.copyFileSync(
+        path.resolve(process.cwd(), '.githooks/pre-commit'),
+        path.join(tmp, '.githooks/pre-commit'),
+      );
+      fs.copyFileSync(
+        path.resolve(process.cwd(), 'scripts/qa/verify-user-facing-governance-leaks.mjs'),
+        path.join(tmp, 'scripts/qa/verify-user-facing-governance-leaks.mjs'),
+      );
+
+      const git = (args: string[]) => spawnSync('git', args, { cwd: tmp, encoding: 'utf8' });
+      assert.equal(git(['init', '-q']).status, 0);
+      assert.equal(git(['config', 'user.email', 'quality-gate@example.invalid']).status, 0);
+      assert.equal(git(['config', 'user.name', 'Quality Gate']).status, 0);
+      assert.equal(git(['config', 'commit.gpgsign', 'false']).status, 0);
+
+      fs.writeFileSync(path.join(tmp, 'docs', 'example.md'), '# Doc\n');
+      assert.equal(git(['add', 'docs/example.md']).status, 0);
+      const docsOnly = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, encoding: 'utf8' });
+      assert.equal(docsOnly.status, 0, `docs-only hook failed: ${String(docsOnly.stdout)}${String(docsOnly.stderr)}`);
+      assert.match(String(docsOnly.stdout), /nothing to certify/);
+
+      assert.equal(git(['reset', '-q']).status, 0);
+      fs.writeFileSync(path.join(tmp, 'src', 'example.ts'), "export const label = 'AGENTS.md §5';\n");
+      assert.equal(git(['add', 'src/example.ts']).status, 0);
+      const sourceNoTs = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, encoding: 'utf8' });
+      assert.equal(sourceNoTs.status, 1, `source hook must fail closed: ${String(sourceNoTs.stdout)}${String(sourceNoTs.stderr)}`);
+      assert.match(String(sourceNoTs.stdout), /BLOCKED/);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   console.log(`\nSUMMARY passed=${passed} failed=${failed}`);

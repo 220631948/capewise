@@ -41,6 +41,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-04: Extracted from MapPage.tsx monolith per Phase 2 Decomposition.
+ *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
+ *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
+ *   - 2026-10-26: Normalized telemetry and floating overlays to dark technical tokens (neutral-900) to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Never mount floating controls using fixed window offsets.
@@ -152,19 +155,19 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       >
         <div
           data-overlay-id="map-orientation-telemetry"
-          className="flex items-center gap-2.5 rounded-2xl border border-surface-800/80 bg-surface-950/90 px-3 py-2 text-white shadow-2xl backdrop-blur-md"
+          className="flex items-center gap-2.5 rounded-2xl border border-surface-200/80 dark:border-surface-300/80 bg-surface-50/90 dark:bg-surface-100/90 px-3 py-2 text-surface-900 shadow-2xl backdrop-blur-md"
           aria-label="Spatial orientation telemetry"
         >
           <Compass
-            className="h-4 w-4 shrink-0 text-primary-400 transition-transform duration-300"
+            className="h-4 w-4 shrink-0 text-primary-500 dark:text-primary-400 transition-transform duration-300"
             style={{ transform: `rotate(${-(viewState.bearing || 0)}deg)` }}
             aria-hidden="true"
           />
           <div className="flex flex-col leading-tight">
-            <span className="font-mono text-xs font-bold tracking-tight text-white">
+            <span className="font-mono text-xs font-bold tracking-tight text-surface-900">
               {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
             </span>
-            <span className="text-[11px] text-surface-400">
+            <span className="text-[11px] text-surface-600">
               {(() => {
                 const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
                 if (deg >= 337.5 || deg < 22.5) return 'North';
@@ -187,17 +190,17 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
         {/* Live Traffic Overlay Status Pill */}
         {activeLayers.includes("google-traffic") && (
-          <div className="flex items-center gap-2 bg-surface-950/90 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
+          <div className="flex items-center gap-2 bg-surface-50/90 dark:bg-surface-100/90 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
             <span className="relative flex h-2.5 w-2.5 shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
             </span>
-            <Car className="w-4 h-4 text-emerald-400 shrink-0" />
+            <Car className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <div className="flex flex-col min-w-0">
-              <span className="text-[11px] font-bold text-white leading-none truncate">
+              <span className="text-[11px] font-bold text-surface-900 leading-none truncate">
                 Google Live Traffic
               </span>
-              <span className="text-[11px] text-emerald-400 font-mono mt-0.5 truncate">
+              <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono mt-0.5 truncate">
                 Real-Time Flow Active
               </span>
             </div>
@@ -207,7 +210,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
                   activeLayers.filter((l) => l !== "google-traffic"),
                 )
               }
-              className="text-surface-400 hover:text-white ml-2 p-1 rounded-md hover:bg-surface-900 transition-colors shrink-0 cursor-pointer"
+              className="text-surface-500 hover:text-surface-900 ml-2 p-1 rounded-md hover:bg-surface-100 dark:hover:bg-surface-200 transition-colors shrink-0 cursor-pointer"
               title="Disable Traffic Overlay"
               aria-label="Disable Traffic Overlay"
             >
@@ -297,7 +300,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           aria-pressed={isTimeSeriesActive}
           aria-label={isTimeSeriesActive ? 'Close time-series slider' : 'Open spatial time-series slider'}
           title={isTimeSeriesActive ? 'Hide timeline' : 'Spatial timeline'}
-          className="pointer-events-auto mt-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-200/90 bg-surface-50/95 text-surface-700 shadow-elevation-2 backdrop-blur-md transition-colors hover:bg-surface-200/60 hover:text-surface-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-800/90 dark:bg-surface-900/95 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white"
+          className="pointer-events-auto mt-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-200/90 bg-surface-50/95 text-surface-700 shadow-elevation-2 backdrop-blur-md transition-colors hover:bg-surface-200/60 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-300/90 dark:bg-surface-100/95 dark:text-surface-600 dark:hover:bg-surface-200/60 dark:hover:text-surface-900"
         >
           <span className="text-xs font-mono font-bold" aria-hidden="true">Yr</span>
         </button>

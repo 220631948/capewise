@@ -38,6 +38,7 @@
  *     ValuationAnomalyAnalysis model, MpraObjectionPacketResponse with certified PDF.
  *
  * CHANGE NOTES:
+ *   - FY2025 rate calculations use coctFY2025; source tariff applicability remains unverified.
  *   - 2026-09-04: Created for Track B Statutory Valuation Anomaly & Appeal Engine wave.
  *   - Incorporates AGENTS.md §5 residential R300k rebate & commercial tariff rate equations.
  *   - Rejects Null-Island [0,0] spatial coordinates explicitly.
@@ -48,6 +49,10 @@
  * ============================================================
  */
 
+import {
+  COCT_FY2025_STANDARD_FACTORS,
+  SpatialComputationService,
+} from '@/services/SpatialComputationService';
 import type {
   ValuationRollCycle,
   ValuationRollRecord,
@@ -63,9 +68,9 @@ import type {
 
 export class ValuationAppealService {
   /**
-   * Computes statutory CoCT property rates according to AGENTS.md §5.
-   * Residential: (taxable - R300,000 rebate) * 0.0063 / 12
-   * Commercial: taxable * 0.0126 / 12
+   * Computes statutory CoCT property rates by delegating to the canonical
+   * FY2025 matrix (R300,000 residential exemption + band rebate).
+   * Never reintroduce local rate factors here.
    */
   public static computeValuationRollRecord(
     rollCycle: ValuationRollCycle,
@@ -76,10 +81,14 @@ export class ValuationAppealService {
     effectiveDateOverride?: string
   ): ValuationRollRecord {
     const isCommercial = /^(GB|MU|GI|B|C|IN)/i.test(zoningCode.trim());
-    const rateFactor = isCommercial ? 0.0126 : 0.0063;
-    const exemptValueZar = isCommercial ? 0 : Math.min(marketValueZar, 300000);
-    const taxableValueZar = Math.max(0, marketValueZar - exemptValueZar);
-    const monthlyRatesZar = Math.round((taxableValueZar * rateFactor) / 12);
+    const ratesMatrix = SpatialComputationService.coctFY2025(
+      marketValueZar,
+      isCommercial ? 'General Business GB1' : 'Single Residential 1'
+    );
+    const rateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
+    const exemptValueZar = isCommercial ? 0 : Math.min(marketValueZar, ratesMatrix.exemptValueZar);
+    const taxableValueZar = ratesMatrix.taxableValueZar;
+    const monthlyRatesZar = ratesMatrix.monthlyPropertyRatesZar;
     const annualRatesZar = monthlyRatesZar * 12;
 
     const defaultValuationDate = rollCycle === 'GV2022' ? '2022-07-01' : '2025-07-01';
@@ -240,7 +249,7 @@ export class ValuationAppealService {
         label: 'Rating Category Misclassification (Section 49(1)(b))',
         statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(b)',
         description: hasCategoryMismatch 
-          ? `Property is rated under '${currentRoll.ratingCategory}' with tariff factor ${currentRoll.rateFactor}, whereas approved land use and zoning is '${zoning}', which warrants residential category factor 0.0063.`
+          ? `Property is rated under '${currentRoll.ratingCategory}' with tariff factor ${currentRoll.rateFactor}, whereas approved land use and zoning is '${zoning}', which warrants residential category factor ${COCT_FY2025_STANDARD_FACTORS.residential}.`
           : `Verify that the rating category correctly reflects permitted primary use under the City of Cape Town Municipal Planning By-Law without inappropriate commercial tariff surcharge.`,
         strength: hasCategoryMismatch ? 'STRONG' : 'EVIDENTIARY',
         recommendedEvidence: 'Approved zoning certificate and primary municipal utility account showing residential usage.',

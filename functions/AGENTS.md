@@ -1,8 +1,9 @@
 <!--
 FILE: functions/AGENTS.md
 PURPOSE: Scoped instructions for the separate Cloud Functions package — its own manifest, runtime and build output.
-LAST-VERIFIED: 2026-10-09 (read against functions/package.json and firebase.json)
+LAST-VERIFIED: 2026-10-28
 CHANGE NOTES:
+  - 2026-10-28: Refreshed for current state; confirmed Functions runtime nodejs24 per firebase.json and separate package structure.
   - 2026-10-09: created so the §20.3 registry matches the files on disk; functions/ is a second npm package, not a folder of the app.
 -->
 

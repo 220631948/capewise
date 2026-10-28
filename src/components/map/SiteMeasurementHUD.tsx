@@ -48,6 +48,9 @@
  *   - Empty state shows instructions until a measurement arrives.
  *   - Copy output only includes the coverage line when both values exist.
  *   - 2026-09-05 responsive: card width capped to 100vw-2rem (320px safe).
+ *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
+ *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
+ *   - 2026-10-26: Normalized HUD container and active button text to dark technical tokens (neutral-900 / text-neutral-950) to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Units are display-only; the source measurement is always m / m².
@@ -153,7 +156,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
   return (
     <div className={cn(
       // max-w cap: fixed 320px card must not overflow 320px viewports.
-      "bg-surface-950/95 border border-surface-800 text-surface-100 rounded-2xl shadow-2xl backdrop-blur-md p-4 w-[320px] sm:w-[350px] max-w-[calc(100vw-2rem)] transition-all animate-in fade-in slide-in-from-top-3 duration-250 pointer-events-auto",
+      "bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 rounded-2xl shadow-2xl backdrop-blur-md p-4 w-[320px] sm:w-[350px] max-w-[calc(100vw-2rem)] transition-all animate-in fade-in slide-in-from-top-3 duration-250 pointer-events-auto",
       className
     )}>
       {/* HUD Header */}
@@ -192,7 +195,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
             activeMode === 'line'
-              ? "bg-emerald-500 text-surface-950 shadow-md font-bold"
+              ? "bg-emerald-500 text-surface-400 shadow-md font-bold"
               : "text-surface-400 hover:text-white hover:bg-surface-800/50"
           )}
           title="Draw Line Distance"
@@ -207,7 +210,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
             activeMode === 'polygon'
-              ? "bg-emerald-500 text-surface-950 shadow-md font-bold"
+              ? "bg-emerald-500 text-surface-400 shadow-md font-bold"
               : "text-surface-400 hover:text-white hover:bg-surface-800/50"
           )}
           title="Draw Freeform Site Polygon"
@@ -222,7 +225,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
             activeMode === 'square'
-              ? "bg-emerald-500 text-surface-950 shadow-md font-bold"
+              ? "bg-emerald-500 text-surface-400 shadow-md font-bold"
               : "text-surface-400 hover:text-white hover:bg-surface-800/50"
           )}
           title="Draw Rectangular Site Boundary"

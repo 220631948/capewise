@@ -58,6 +58,8 @@
  *     route navigation delegated to HeroCopy, which owns both hero CTAs
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: Expanded left narrative panel mobile padding from pb-8 to pb-28 sm:pb-8
+ *     to prevent inspect-point waypoint chips from colliding with the fixed bottom InteractionHUD.
  *   - 2026-10-11 (batch 16): the scene-control button read "Load interactive terrain" and its cost note read
  *     "Interactive terrain streams map tiles…", six months after TerrainHeroMap dropped the `raster-dem` source,
  *     its hillshade and the `setTerrain` call (that file's CHANGE NOTES, 2026-10-09 LANDING-P0). The prose at the
@@ -322,7 +324,7 @@ export const HeroSection: React.FC = () => {
       {/* ── Main content layer ─────────────────────────────────────────── */}
       <div className="relative z-[2] flex min-h-screen flex-col">
         {/* ── Left narrative panel (desktop 42%, mobile full) ──── */}
-        <div className="flex flex-1 flex-col justify-center px-6 pt-28 pb-8 sm:px-10 md:px-14 lg:px-20 max-w-2xl xl:max-w-[46rem]">
+        <div className="flex flex-1 flex-col justify-center px-6 pt-28 pb-28 sm:pb-8 sm:px-10 md:px-14 lg:px-20 max-w-2xl xl:max-w-[46rem]">
 
           {/* Data provenance badges — claim only what the hero actually does (AGENTS.md §10/§14) */}
           <motion.div

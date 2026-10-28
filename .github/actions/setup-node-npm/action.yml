@@ -16,29 +16,41 @@
 #   - inputs.node-version (default 22), runs.using composite
 #
 # DEPENDENCIES:
-#   - actions/setup-node@v7 (verified 2026-09-13)
+#   - actions/setup-node@v4 (verified 2026-10-27 against the pin in runs.steps)
 #
 # DATA FLOW:
 #   Input:
-#     node-version input, repo package-lock.json
+#     node-version, npm-version inputs, repo package-lock.json
 #   Output:
 #     Ready node_modules via npm ci
 #
 # CHANGE NOTES:
 #   - Repo uses npm (package-lock.json); never swap in pnpm/yarn here
 #   - Bump setup-node tag only after verifying the tag via API
+#   - 2026-10-27: header claimed actions/setup-node@v7 while runs.steps pinned @v4.
+#   - 2026-10-27: `npm@latest` replaced by the pinned `npm-version` input (11.14.1).
+#     GitHub's ubuntu-latest ships npm 10.9.9 with Node 22, and `npm ci` under that
+#     version fails EUSAGE on this lockfile (Missing: esbuild@0.18.20 from lock file),
+#     verified 2026-10-27 via `npx npm@10.9.9 ci` against master 8187663.
 #
 # AI AGENT NOTES:
 #   - Every run step in a composite action needs shell: bash
+#   - Bump npm-version deliberately; it is the single source of the pin for
+#     workflows that route through here, and the other workflows repeat it
+#     verbatim until they are migrated (deploy path left structurally untouched).
 # ============================================================
 name: Setup Node.js with npm cache
-description: Install Node.js, cache npm, and run npm ci.
+description: Install Node.js, cache npm, and run npm ci with a pinned npm version.
 
 inputs:
   node-version:
     description: Node.js major version.
     required: false
     default: '22'
+  npm-version:
+    description: npm version to install before `npm ci`.
+    required: false
+    default: '11.14.1'
 
 runs:
   using: composite
@@ -52,4 +64,4 @@ runs:
 
     - name: Install dependencies
       shell: bash
-      run: npm install -g npm@latest && npm ci
+      run: npm install -g "npm@${{ inputs.npm-version }}" && npm ci
