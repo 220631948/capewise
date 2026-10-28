@@ -35,6 +35,11 @@
  *   - @/services/reports/ReportSealEngine (canonicalizeObject, computeCanonicalPayloadDigest, deriveShortCode)
  *
  * CHANGE NOTES:
+ *   - 2026-10-27: Zoning fail-closed. An absent code, or one the DMS schedule does not carry
+ *     (`category === 'OTHER'`), is sealed as ZONING_UNAVAILABLE with no rights and no statutory
+ *     envelope; previously both cases fabricated `SR1` and sealed a real entitlement onto a
+ *     cryptographic, paid artifact. The fabricated zone also drove the residential/commercial
+ *     rates branch, so an unvalued zone silently produced residential tariffs.
  *   - 2026-10-24 (PBI-032 / PBI-039 Reconciliation): Unified Dual-Profile engine
  *     (TIER_1_FACTUAL vs TIER_2_FEASIBILITY). Wired ReportSealEngine SHA-256 and
  *     CW- short codes. Added Dual-Model rates calculation with SAPOA judicial notice,
@@ -158,7 +163,7 @@ export class FeasibilityDossierService {
       Number(feature.areaSqm) ||
       Number((feature.properties as Record<string, unknown> | undefined)?.['SHAPE.STArea()']) ||
       540;
-    const zoningCode = String(feature.zoning || 'SR1').toUpperCase().trim();
+    const zoningCode = String(feature.zoning ?? '').toUpperCase().trim();
     const sg26Code =
       (feature as unknown as { sg26Code?: string }).sg26Code ||
       feature.propertyId ||
@@ -244,12 +249,16 @@ export class FeasibilityDossierService {
     // 2. Statutory Zoning Rights Table
     const rules = getDmsZoningRules(zoningCode);
     const baseParams = getDmsZoningParams(zoningCode);
+    // An unresolved zone (absent code, or a code the DMS matrix does not carry) must never be
+    // sealed as if it were a real entitlement: `category === 'OTHER'` is the matrix's own
+    // "unrecognised" marker, so it is treated here as unavailable rather than as rights.
+    const zoningResolved = zoningCode.length > 0 && rules.category !== 'OTHER';
 
     // 3. Canonical Payload Serialization & SHA-256 Sealing (POPIA Separable Identity)
     const canonicalPayload = {
       erf,
       extentM2,
-      zoningCode,
+      zoningCode: zoningResolved ? zoningCode : 'ZONING_UNAVAILABLE',
       sg26Code,
       valuationZar: hasValuation ? rawValuation : 0,
       profile,
@@ -276,12 +285,16 @@ export class FeasibilityDossierService {
       },
       municipalRates,
       zoning: {
-        code: zoningCode,
-        schemeName: rules.name,
-        category: rules.category || baseParams.category,
-        primaryRights: rules.primaryUses.map((u) => u.useName),
-        consentUses: rules.consentUses.map((u) => u.useName),
-        prohibitedUses: rules.prohibitedUses || ['Prohibited uses per DMS 2015 schedule'],
+        code: zoningResolved ? zoningCode : 'UNAVAILABLE',
+        schemeName: zoningResolved
+          ? rules.name
+          : 'Not confirmed against the CoCT DMS 2015 scheme map',
+        category: zoningResolved ? rules.category || baseParams.category : 'UNAVAILABLE',
+        primaryRights: zoningResolved ? rules.primaryUses.map((u) => u.useName) : [],
+        consentUses: zoningResolved ? rules.consentUses.map((u) => u.useName) : [],
+        prohibitedUses: zoningResolved
+          ? rules.prohibitedUses || ['Prohibited uses per DMS 2015 schedule']
+          : ['Not determined — zoning unavailable'],
       },
       legalAndProvenance: {
         cryptographicSealSha256: seal,
@@ -296,7 +309,6 @@ export class FeasibilityDossierService {
 
     // 5. Profile-Specific Field Aggregation
     if (profile === 'TIER_2_FEASIBILITY') {
-      const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
       const score = options?.opportunityScore ?? 75;
       const tier =
         score >= 75
@@ -305,16 +317,21 @@ export class FeasibilityDossierService {
           ? 'Tier 2 (Moderate Feasibility)'
           : 'Tier 3 (Constrained Feasibility)';
 
-      payload.statutoryEnvelope = {
-        permissibleHeightM: bulk.maxPermissibleHeightMeters,
-        permissibleGfaM2: bulk.gfaM2,
-        floorFactor: bulk.floorFactor,
-        maxCoveragePercent: bulk.maxCoveragePercent,
-        maxCoverageFootprintM2: bulk.maxCoverageFootprintM2,
-        streetSetbackM: baseParams.setbacks.streetMeters,
-        commonSetbackM: baseParams.setbacks.commonBoundaryMeters,
-        isFloorSpaceCapped: bulk.isFloorSpaceCapped,
-      };
+      payload.statutoryEnvelope = zoningResolved
+        ? (() => {
+            const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
+            return {
+              permissibleHeightM: bulk.maxPermissibleHeightMeters,
+              permissibleGfaM2: bulk.gfaM2,
+              floorFactor: bulk.floorFactor,
+              maxCoveragePercent: bulk.maxCoveragePercent,
+              maxCoverageFootprintM2: bulk.maxCoverageFootprintM2,
+              streetSetbackM: baseParams.setbacks.streetMeters,
+              commonSetbackM: baseParams.setbacks.commonBoundaryMeters,
+              isFloorSpaceCapped: bulk.isFloorSpaceCapped,
+            };
+          })()
+        : undefined;
 
       payload.departures = {
         hasDepartures: (options?.departuresCount ?? 0) > 0,
