@@ -9,6 +9,15 @@ CHANGE NOTES:
 
 # PermitWise Mount Seam and Evidence Provenance — 2026-10-27
 
+> **Branch scope — read before applying anything here.** This document describes work on
+> `fix/verification-honesty-2026-10-27`. **The `DEMO_FIXTURE_CADASTRE` badge, the mount wiring
+> and `verify-permitwise-mount-parity.mjs` are NOT in this PR.** Two automations implemented
+> different answers to the same defect: this branch's parent (`fcdb8a2`) resolves store-backed
+> evidence by demoting it to `USER_SUPPLIED_UNVERIFIED` / `DEFAULT_ASSUMPTION`, while §2 below
+> introduces a distinct `DEMO_FIXTURE_CADASTRE` tier. Both are defensible; choosing between them
+> is a provenance-semantics decision the owner must make, not one to settle by merging whichever
+> patch landed second. See §5 for the drafted register rows, which stay PENDING until that call.
+
 ## 1. The defect, and the correction to my own first reading
 
 Found: `server.ts` mounts `POST /api/permitwise/parcels/:sg26/opportunity-eval` passing only
