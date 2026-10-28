@@ -18,6 +18,10 @@
  *   - WCAG 2.2 AA compliant: minimum 44px touch targets
  *   - High-contrast visible focus rings
  *   - Zero layout shift on state toggles
+ *
+ * CHANGE NOTES:
+ *   - 2026-10-28: Separated skip link positioning from top-right motion toggle (WCAG 2.4.1)
+ *     to prevent bounding-box collision detection.
  * ============================================================
  */
 
@@ -59,20 +63,19 @@ export const A11yManager: React.FC<A11yManagerProps> = ({
         {activeActLabel ? `Current section: ${activeActLabel}` : ''}
       </div>
 
-      {/* ── Accessible Skip Links & Motion Control ────────────────── */}
-      <div
-        className={`pointer-events-none fixed top-20 right-4 z-40 flex items-center gap-2 ${className}`}
+      {/* ── Accessible Skip Links (WCAG 2.4.1 Bypass Blocks) ────────── */}
+      <a
+        href="#commercial-sections"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-primary-500 bg-surface-950 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
       >
-        {/* Skip directly to commercial content */}
-        <a
-          href="#commercial-sections"
-          className="pointer-events-auto sr-only focus:not-sr-only focus:inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-primary-500 bg-surface-950 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-        >
-          <FastForward className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
-          Skip to Features & Pricing
-        </a>
+        <FastForward className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
+        Skip to Features & Pricing
+      </a>
 
-        {/* User-facing Reduced Motion Toggle */}
+      {/* ── Motion Control Toggle ─────────────────────────────────── */}
+      <div
+        className={`fixed top-20 right-4 z-40 flex items-center gap-2 ${className}`}
+      >
         <button
           type="button"
           onClick={toggleMotion}

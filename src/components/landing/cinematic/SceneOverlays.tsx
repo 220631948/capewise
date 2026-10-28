@@ -20,6 +20,9 @@
  *   - WCAG 2.2 AA contrast on dark-glass backgrounds
  *   - Text layers are pointer-transparent except for interactive buttons
  *   - EPSG:4326 verified coordinates only
+ *
+ * CHANGE NOTES:
+ *   - 2026-10-28: Realigned inspect point card title to h2 (DEFECT-A11Y-001) to eliminate heading hierarchy skip under HeroCopy h1.
  * ============================================================
  */
 
@@ -155,7 +158,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
   }, []);
 
   return (
-    <div className={`relative z-10 flex min-h-screen w-full flex-col justify-center px-6 sm:px-10 md:px-14 lg:px-20 ${activePoint ? 'py-6 sm:py-8' : 'py-12 sm:py-16'}`}>
+    <div className={`relative z-10 flex min-h-screen w-full flex-col justify-center px-6 sm:px-10 md:px-14 lg:px-20 ${activePoint ? 'pt-6 pb-28 sm:py-8' : 'pt-12 pb-28 sm:py-16'}`}>
       <AnimatePresence mode="wait">
         {/* ── ACT I: DISCOVER CAPE TOWN (0.00 – 0.20) ────────────────── */}
         {isAct1 && (
@@ -236,7 +239,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                       <MapPin className="h-3 w-3 text-primary-400" aria-hidden="true" />
                       {activePoint.label}
                     </p>
-                    <h3 className="text-base font-bold text-white">{activePoint.heading}</h3>
+                    <h2 className="text-base font-bold text-white">{activePoint.heading}</h2>
                   </div>
                   <button
                     type="button"

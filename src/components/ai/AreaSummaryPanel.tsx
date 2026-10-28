@@ -199,7 +199,7 @@ export const AreaSummaryPanel: React.FC<AreaSummaryPanelProps> = ({
           type="button"
           onClick={generate}
           disabled={loading}
-          className="mb-3 px-3 py-2 text-xs font-semibold rounded-lg bg-primary-500 text-surface-50 hover:bg-primary-600 disabled:opacity-50 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-primary-500"
+          className="mb-3 px-3 py-2 text-xs font-semibold rounded-lg bg-primary-500 text-surface-50 hover:bg-primary-600 disabled:opacity-50 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-focus-ring"
         >
           {loading ? 'Synthesising…' : result ? 'Regenerate Summary' : 'Generate Area Summary'}
         </button>

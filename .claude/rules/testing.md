@@ -3,7 +3,7 @@ paths:
   - "test*.js"
   - "test*.ts"
   - "scripts/**"
-  - "e2e/**"
+  - "e2e-verification/**"
 ---
 
 ## Source of record (adapter — introduces no facts)
@@ -11,7 +11,7 @@ paths:
 Upstream chain this file compresses, in precedence order:
 
 1. `AGENTS.md §9, §11`
-2. `docs/testing.md`
+2. `docs/TESTING.md`
 3. `docs/engineering/domains/scripts-and-tooling.md`
 
 AGENTS.md §2: adapters may compress, never extend. Any line below that is not traceable to the chain above is a defect — promote the fact upstream, then delete it here. Do not fix drift by editing this file.

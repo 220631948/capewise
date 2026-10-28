@@ -146,7 +146,7 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
             selectedCount > 0
               ? 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 hover:text-surface-900 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700'
               : 'border-transparent bg-transparent text-surface-400 opacity-50',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1'
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1'
           )}
         >
           <X className="h-4 w-4" aria-hidden />
@@ -189,7 +189,7 @@ const ModeButton: React.FC<ModeButtonProps> = ({ active, disabled, icon: Icon, l
         active
           ? 'border-primary-500 bg-primary-600 text-white shadow-md ring-2 ring-primary-500/20'
           : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 hover:text-primary-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:text-primary-300',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1',
         disabled && 'pointer-events-none opacity-50'
       )}
     >

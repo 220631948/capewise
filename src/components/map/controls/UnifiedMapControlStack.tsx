@@ -69,6 +69,8 @@
  *     Zoom commands, style selection, overlay toggles, camera pitch mutations.
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: Removed breaking dark:bg-surface-900 override on quota monitor pill,
+ *     standardizing to bg-surface-100 text-surface-700 to eliminate 1.3:1 contrast failure.
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
  *     Blueprint (Decision 1, Phase 3). Consolidates FloatingMapFAB and
  *     MapController into a unified control stack.
@@ -424,7 +426,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           className={cn(
             'flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-mono border backdrop-blur-md cursor-pointer transition-all',
             isExceeded
-              ? 'border-state-error/40 bg-state-error/10 text-state-error'
+              ? 'border-state-error/40 bg-state-error/10 text-state-error font-semibold'
               : isNearingLimit
                 ? 'border-amber-500/40 bg-amber-500/10 text-amber-400'
                 : 'border-surface-200/60 dark:border-surface-800/60 bg-surface-50/80 dark:bg-surface-900/80 text-surface-700 dark:text-surface-200 font-medium'
@@ -497,7 +499,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           <Layers className="w-4 h-4" />
         </button>
 
-        <div className="h-px w-6 bg-surface-200 dark:bg-surface-800 my-0.5" aria-hidden="true" />
+        <div className="h-px w-6 bg-surface-200 my-0.5" aria-hidden="true" />
 
         {/* 2D / 3D Toggle */}
         <button
@@ -533,7 +535,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           />
         </button>
 
-        <div className="h-px w-6 bg-surface-200 dark:bg-surface-800 my-0.5" aria-hidden="true" />
+        <div className="h-px w-6 bg-surface-200 my-0.5" aria-hidden="true" />
 
         {/* Zoom In */}
         <button

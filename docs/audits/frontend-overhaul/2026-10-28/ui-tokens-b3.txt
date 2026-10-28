@@ -1,0 +1,49 @@
+# npm run ui:tokens — measured 2026-10-28T14:59:48+02:00 (Africa/Johannesburg)
+# branch fix/frontend-overhaul-2026-10-28 @ d773168
+# exit code: 0
+
+
+> capewise@0.0.0 ui:tokens
+> node scripts/qa/verify-ui-ux-static-tokens.mjs
+
+--- CapeWise UI/UX, Responsiveness & Contrast Token Verification ---
+
+1. Contrast of the documented token pairs (WCAG 2.2 AA):
+  ✔ PASS Light Mode: Body text (surface-900 on surface-50): 17.06:1 (min 4.5:1)
+  ✔ PASS Light Mode: Secondary text (surface-700 on surface-50): 9.90:1 (min 4.5:1)
+  ✔ PASS Light Mode: Muted text (surface-600 on surface-50): 7.24:1 (min 4.5:1)
+  ✔ PASS Light Mode: Tertiary meta (surface-500 on surface-50): 4.55:1 (min 4.5:1)
+  ✔ PASS Light Mode: Action link (primary-600 on surface-50): 5.97:1 (min 4.5:1)
+  ✔ PASS Dark Mode: Body text (surface-900 on surface-50): 17.34:1 (min 4.5:1)
+  ✔ PASS Dark Mode: Secondary text (surface-800 on surface-50): 16.17:1 (min 4.5:1)
+  ✔ PASS Dark Mode: Muted text (surface-700 on surface-50): 14.07:1 (min 4.5:1)
+  ✔ PASS Dark Mode: Tertiary meta (surface-600 on surface-50): 11.54:1 (min 4.5:1)
+  ✔ PASS Dark Mode: Dimmed meta (surface-500 on surface-50): 8.82:1 (min 4.5:1)
+  ✔ PASS Dark Mode: Action link (primary-400 on surface-50): 8.75:1 (min 4.5:1)
+
+2. Scanning 648 source files for contract violations:
+  ✔ Forbidden palette (slate/zinc): 0
+  ✔ Off-contract neutral-* palette: 0
+  ✔ Nonexistent surface shade: 0
+  ✔ Raw hex arbitrary value: 0
+  ✔ Unguarded w-screen: 0
+  ✔ Icon-only button without accessible name: 0
+  ⚠ LEDGER surface-950 outside .public-editorial (LPD-005): 65
+      - src/App.tsx
+      - src/components/RequireAuth.tsx
+      - src/components/TenantAuthGuard.tsx
+      … 62 more
+  ⚠ LEDGER white/black surface or border utility: 13
+      - src/components/admin/ImpersonationBanner.tsx: border-white
+      - src/components/admin/TenantInviteManager.tsx: bg-white
+      - src/components/admin/TenantInviteManager.tsx: bg-white
+      … 10 more
+  ℹ Exempted files: 1
+      - src/components/deals/dossier/DealMemoPDFReport.tsx — printable A4 dossier — paper is theme-independent, so slate ink is the intended output colour (LPD-005 does not apply)
+
+--- Summary ---
+Contrast pairs: 11 (11 passing, 0 failing)
+Files scanned: 648 (1 exempted)
+Fail classes with findings: 0 | Ledger: surface-950 65 file(s), white/black 13
+
+✔ All token, contrast and UI-hygiene checks passed.

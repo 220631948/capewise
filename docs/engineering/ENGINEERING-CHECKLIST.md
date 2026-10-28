@@ -3,7 +3,7 @@ FILE: docs/engineering/ENGINEERING-CHECKLIST.md
 PURPOSE: The single canonical home for engineering checklists (performance, databases,
   frontend, CDN, caching, pagination, security, GIS, review red flags, error handling,
   observability, dependencies, UX reliability, and deployment gates) tuned to this stack.
-LAST-VERIFIED: 2026-10-02
+LAST-VERIFIED: 2026-10-27 (§N local gate block corrected: the `test:security` entry named a script that does not exist; replaced with the real suites, and `npm run gates` noted as the aggregate)
 CHANGE NOTES:
   - 2026-10-02: expanded to 14 domain baselines (A–N) with stack-tuned rules, strict NO N+1,
     caching decision matrix, 10 UX reliability states, and anti-cult guardrails on every section
@@ -222,10 +222,14 @@ Local gates must be executed and confirmed before any commit or push:
 ```bash
 npx tsc --noEmit
 npx eslint "src/" --quiet
-npm run test:security
+npm run test:quality      # GATE-11 suite; also test:authz / test:domain / test:unit via test:all
 npm run build
 npm run security:scan
 ```
+
+The `test:security` script does not exist and must never be cited as a gate — see
+`docs/engineering/domains/git-and-ci.md` §Testing reality. `npm run gates` runs the whole
+local set in one command; CI cannot substitute for it while no runner is allocated.
 
 - [ ] **Evidence rule:** Paste command output tails into session notes and PR descriptions; never make unsupported claims.
 - [ ] **Dynamic trunk resolution:** Resolve trunk dynamically using `git rev-parse --abbrev-ref origin/HEAD` (currently `master`).

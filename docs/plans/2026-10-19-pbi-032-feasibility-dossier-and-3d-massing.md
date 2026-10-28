@@ -1,9 +1,10 @@
 <!--
 FILE: docs/plans/2026-10-19-pbi-032-feasibility-dossier-and-3d-massing.md
 PURPOSE: Implementation-ready TDD plan for PBI-032 (PermitWise Feasibility PDF Dossier & 3D Massing Integration) unified with PBI-039 (Dual-Tier Commercial Wedge).
-LAST-VERIFIED: 2026-10-24 (reconciled Dual-Profile Dossier Engine, SAPOA judicial rates notice, POPIA separable identity, zero-mock hazard screening, and pluggable payment architecture)
+LAST-VERIFIED: 2026-10-28 (Phase 2 UI Dual-Profile selector, null-safe safe harbor rendering, and Vector PDF binary download implemented and verified)
 AUTHORITY: High (TDD Implementation Plan)
 CHANGE NOTES:
+  - 2026-10-28 (Phase 2 UI Vector PDF Integration): Implemented Task 5 Dual-Profile selector (Profile A vs Profile B), null-safe rendering guards preventing TypeError on TIER_1_FACTUAL, Bearer token injection in handleRegisterSeal, guest sign-in CTA, and institutional vector PDF binary download via buildDossierPdfFromPayload. Added automated unit suite FeasibilityDossierExportModal.unit.test.ts (6/6 PASS). All 126 quality tests passing.
   - 2026-10-28: Preserved the missing research target as a historical path, not a working link.
   - 2026-10-24: Reconciled PBI-032 and PBI-039 following Socratic grill-me interview and October 2026 secondary research corpus intake (P0 evidence gaps P0-E1..E7). Unified both under a Dual-Profile Dossier Engine (Profile A: Tier 1 Factual Snapshot R199, Profile B: Tier 2 Mathematical Pre-Feasibility R450 / Subscriber). Added Dual-Model rates calculation (coctFY2025 sliding scale + interim uniform 0.654% base rate with SAPOA High Court judicial notice), POPIA separable identity layer (natural-person owner redaction), zero-mock hazard strategy (quarantining synthetic flood fixtures), and pluggable payment gateway with admin concierge override.
   - 2026-10-19 (PBI-032 Initial Draft): Authored formal TDD implementation plan for PBI-032 under FEAT-PERM-004 / FEAT-PLAN-001 (P1, Score 47/60).
@@ -11,7 +12,7 @@ CHANGE NOTES:
 
 # Implementation Plan — `PBI-032`: Unified Feasibility Dossier & 3D Massing Engine (`FEAT-PERM-004` / `FEAT-PLAN-001` / `FEAT-COMM-002`)
 
-> **Status:** Plan Approved for Implementation (Planning Mode Only — Zero Product Code Changes)  
+> **Status:** Implementation Complete & Verified Locally (Local Quality Gates PASS · 126/126 Tests)  
 > **Backlog Item:** `PBI-032` (`FEATURE`, `P1`, Score `47/60`, `WAVE-4` accelerated candidate) & `PBI-039` (Dual-Tier Commercial Wedge)  
 > **Parent Specifications:** [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md), [`FEAT-PLAN-001`](../features/planning-zoning/FEAT-PLAN-001-dms2015-3d-massing-extrusion.md), [`FEAT-COMM-002`](../features/commercial/FEAT-COMM-002-pay-per-export-checkout.md), [`FEAT-REP-001`](../features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md), [`FEAT-REP-002`](../features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md)
 > **Governing Decisions:** [`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md), [`ADR-0021`](../decisions/ADR-0021-commercial-entitlement-report-lifecycle.md), [`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md)  
@@ -172,12 +173,15 @@ flowchart TD
 - **Files Affected:**
   - `src/components/planning/permitwise/Planning3DMassingView.tsx`
   - `src/components/planning/permitwise/FeasibilityDossierExportModal.tsx`
-  - `src/components/commercial/CommercialSnapshotCheckoutModal.tsx`
+  - `src/components/planning/permitwise/__tests__/FeasibilityDossierExportModal.unit.test.ts`
 - **Actions:**
   - Verify `Planning3DMassingView.tsx` uses canonical `statutoryBulk.gfaM2` and `statutoryBulk.maxCoverageFootprintM2`.
-  - Add profile selector to `FeasibilityDossierExportModal.tsx` ("Factual Snapshot" vs "Full Feasibility").
-  - Wire `CommercialSnapshotCheckoutModal.tsx` with pre-payment disambiguation, tier selection, and instant download.
-- **Red-Green Verification:** Run all mandatory quality gates: `npx tsc --noEmit`, `eslint`, `npm run test:quality`, `security:gate`, `docs:links`.
+  - Added Dual-Profile segmented control in `FeasibilityDossierExportModal.tsx` allowing instant switching between Profile A (Tier 1 Factual Snapshot, R199) and Profile B (Tier 2 Mathematical Pre-Feasibility, R450 / Subscriber).
+  - Enforced null-safe rendering guards preventing fatal `TypeError` on Profile A by checking for presence of `statutoryEnvelope` and `departures`, displaying the Section 41 Planning Profession Act 36 of 2002 statutory safe-harbor badge.
+  - Injected Firebase Bearer token (`auth.currentUser?.getIdToken()`) into `handleRegisterSeal` headers (`Authorization: Bearer ${token}`) with guest inline CTA.
+  - Implemented real institutional vector PDF binary generation and browser download via `dossierPdfService.buildDossierPdfFromPayload(dossier)`, auto-registering the seal on `/api/permitwise/parcels/:sg26/dossier` first.
+  - Authored automated unit test suite `FeasibilityDossierExportModal.unit.test.ts` (6/6 PASS).
+- **Red-Green Verification:** `npx tsc --noEmit` (0 errors), `npx eslint src/components/planning/permitwise/` (clean), `npm run test:quality` (126/126 PASS), `security-gate.sh` (PASS), `verify-doc-links.mjs` (0 gating errors). Status: **COMPLETED & VERIFIED LOCALLY**.
 
 ---
 

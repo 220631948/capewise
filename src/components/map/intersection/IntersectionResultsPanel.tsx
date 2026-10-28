@@ -275,7 +275,7 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
                         onRowClick?.(row.feature);
                       }
                     }}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-surface-200 bg-surface-50 px-3 py-2.5 text-left transition-colors hover:border-primary-500/30 hover:bg-primary-500/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:border-surface-800 dark:bg-surface-800/60 dark:hover:border-primary-500/30"
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-surface-200 bg-surface-50 px-3 py-2.5 text-left transition-colors hover:border-primary-500/30 hover:bg-primary-500/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-800 dark:bg-surface-800/60 dark:hover:border-primary-500/30"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
@@ -302,7 +302,7 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
               <button
                 type="button"
                 onClick={onShowInTable}
-                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-2.5 text-sm font-bold text-white shadow-md hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1"
+                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-2.5 text-sm font-bold text-white shadow-md hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1"
               >
                 <TableIcon className="h-4 w-4" aria-hidden />
                 Show in attribute table

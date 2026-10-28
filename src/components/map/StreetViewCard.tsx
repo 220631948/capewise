@@ -48,6 +48,8 @@
  *   - 2026-09-09: Added EPSG:4326 coordinate validation and Null-Island [0,0] guard before dispatching availability checks.
  *   - Palette a11y: Added keyboard interaction (role="button", tabIndex, Enter/Space key handler),
  *     visible focus rings, and explicit ARIA labels on preview and lightbox controls.
+ *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
+ *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized lightbox modal to neutral-900 / border-neutral-800 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
@@ -223,11 +225,11 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             initial={{ scale: 0.95, y: 15 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.95, y: 15 }}
-            className="relative max-w-4xl w-full bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden shadow-2xl p-2"
+            className="relative max-w-4xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl overflow-hidden shadow-2xl p-2"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-center justify-between p-4 border-b border-neutral-800 text-white">
+            <div className="flex items-center justify-between p-4 border-b border-surface-200 dark:border-surface-300 text-white">
               <div className="flex items-center gap-2">
                 <Camera className="w-5 h-5 text-primary-400" />
                 <div>

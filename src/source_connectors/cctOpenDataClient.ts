@@ -41,6 +41,10 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-10-27: added `CADASTRE_PARCELS_STORE_PROVENANCE = 'DEMO_FIXTURE_CADASTRE'` beside
+ *     the store, so the fixture declares its own synthetic status at the point of use. Route
+ *     mounts pass it through; consumers resolve from the store but must badge evidence as a
+ *     demo fixture rather than an authoritative cadastre match.
  *   - 2026-09-06: Integrated getApiBaseUrl from @/utils/apiConfig for cross-origin Azure API routing
  *   - Implemented 3-Tier cadastre architecture per Requirement R3
  *   - Added Lo19/Lo27 coordinate reprojection & zero [0,0] Null Island rejection
@@ -207,6 +211,14 @@ export interface CadastreParcelRecord {
   center: { lng: number; lat: number };
   coordinates: [number, number][][];
 }
+
+/**
+ * P0 TRUST: the store below is a deterministic synthetic fixture, not a municipal cadastre.
+ * Any consumer that resolves parcel facts from it must badge the resulting evidence as
+ * DEMO_FIXTURE_CADASTRE — never as an authoritative cadastre match. Plugging in a real
+ * cadastre feed replaces this constant, not the badge logic.
+ */
+export const CADASTRE_PARCELS_STORE_PROVENANCE = 'DEMO_FIXTURE_CADASTRE' as const;
 
 export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
   // P0 TRUST: deterministic synthetic DEMO fixtures (IDs preserved).

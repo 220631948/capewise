@@ -120,7 +120,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
             <UserPlus className="w-5 h-5 text-emerald-600" />
             <h2 className="text-lg font-bold text-surface-900">Create New Workspace User</h2>
           </div>
-          <button onClick={onClose} className="text-surface-400 hover:text-surface-600">
+          <button onClick={onClose} aria-label="Close dialog" className="text-surface-400 hover:text-surface-600">
             <X className="w-5 h-5" />
           </button>
         </div>

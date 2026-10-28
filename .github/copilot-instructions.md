@@ -30,7 +30,7 @@ CHANGE NOTES:
     to .github/instructions/; stale facts corrected
   - 2026-10-02: MCP tools & skills section removed (machine-specific; archived under
     docs/engineering/archive/2026-10-02-instruction-refactor/)
-  - 2026-10-06: REMOVED the phantom gate `npm run test:security` — this script has never
+  - 2026-10-06: REMOVED the phantom gate `test:security` — the script has never
     existed in package.json (verified 2026-10-06: `test:security`, `test:cct`,
     `test:planning` are all absent). The real CI-gated suite is `npm run test:quality`.
     This was the exact defect class AGENTS.md §11 discloses as "phantom-script hazard".
@@ -38,6 +38,9 @@ CHANGE NOTES:
     rules); added a compress-only pointer block + verified deploy surface.
   - 2026-10-12: AGENTS.md §21 Agent Work Modes added (DISCOVER/PLAN/IMPLEMENT/RESUME);
     pointer under Operating rules below. No new facts: every mode lives upstream in §21.
+  - 2026-10-28: two negation sentences reworded because they deny that a script exists and so
+    spelled the full `npm run <name>` construct, which the (now widened) phantom-script gate
+    reads literally. Claims unchanged.
 
 AI AGENT NOTES:
   - This file summarizes; AGENTS.md decides on conflict
@@ -97,7 +100,7 @@ There is no `test:security`, `test:cct`, or `test:planning` script — do not in
 - `npm run deploy:all` → `scripts/deploy-all.sh` — both, API before hosting
 - `npm run smoke` → `scripts/smoke-test-deployment.ts` — post-deploy probe
 
-No bare `npm run deploy` script exists. Full runbook: AGENTS.md §12.
+No unscoped `deploy` script exists — only the three namespaced variants above. Full runbook: AGENTS.md §12.
 
 ## Documentation & specs location
 

@@ -2,9 +2,10 @@
 FILE: src/agent-core/AGENTS.md
 PURPOSE: Scoped instructions for the agent-core subsystem. Covers execution boundaries,
          tool registry, MCP/egress contracts, and safe agent development patterns.
-LAST-VERIFIED: 2026-10-09
+LAST-VERIFIED: 2026-10-28 (scope re-checked; local escalation added)
 CHANGE NOTES:
   - 2026-10-09: created as part of §20 nested instruction system.
+  - 2026-10-28: added local escalation triggers. No invariant changed.
 -->
 
 # src/agent-core/ — Subsystem Instructions
@@ -66,3 +67,10 @@ All three must pass before marking any agent-core change complete.
 
 Call `scrubParcelData()` (from `src/services/geminiService.ts`) on every parcel payload
 before it leaves agent-core toward any LLM endpoint. Never log raw parcel or user PII.
+
+## Local escalation
+
+Stop and ask before: adding a host to `tool.egress` (it is half of a two-file contract, see Egress
+above); registering or widening a tool's capability; raising `MAX_STEPS` or touching budget
+enforcement; relaxing the D9 evidence prohibition; or importing a framework into agent-core.
+Root `AGENTS.md` §11 owns the general approval ladder; these are only the local triggers.
