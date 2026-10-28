@@ -32,11 +32,20 @@
  *   - ./DepartureDeltaService (isValidSg26, ParcelSpatialContext)
  *
  * CHANGE NOTES:
- *   - 2026-10-25: SPEC-UPDATE-041 (PBI-028 Reconciliation). Wired CADASTRE_PARCELS_STORE
- *     dual-mode resolution, integrated StatutoryHardBlockerService tiered verdicts
+ *   - 2026-10-27: Store-backed evidence is now badged honestly. `DEMO_FIXTURE_CADASTRE` is a
+ *     distinct tier: the injected `CADASTRE_PARCELS_STORE` is a self-declared synthetic fixture,
+ *     so a match yields DEMO provenance and can only be reported AUTHORITATIVE when a caller
+ *     explicitly declares an authoritative store. Scores are numerically unchanged; only the
+ *     provenance labels and the blocker tier changed (`DEMO_FIXTURE_SPATIAL` can no longer
+ *     produce `AUTHORITATIVE_FATAL_BLOCKER`). Also corrected: the 2026-10-25 note below claimed
+ *     the cadastre store was wired into the route, which was false until this change
+ *     (`server.ts` opportunity-eval mount), and described the MCDA weights as "ratified" —
+ *     ADR-0025 remains Proposed (Gate 2 pending) and is applied, not ratified.
+ *   - 2026-10-25: SPEC-UPDATE-041 (PBI-028 Reconciliation). Added dual-mode cadastre
+ *     resolution to this service, integrated StatutoryHardBlockerService tiered verdicts
  *     (STATUTORILY_BLOCKED vs POTENTIAL_BLOCKER_REQUIRES_REVIEW), added DMS Table 13
- *     use-specific parking bay calculations with null fallback, ratified ADR-0025 weights
- *     (30/25/20/15/10), and emitted explicit dimensionProvenance audit map.
+ *     use-specific parking bay calculations with null fallback, applied ADR-0025 weights
+ *     (30/25/20/15/10, Proposed), and emitted explicit dimensionProvenance audit map.
  *   - 2026-10-15: Created for PBI-028 / FEAT-PERM-003. Enforces ADR-0025 MCDA weights
  *     and fail-closed Bearer authentication parity matching PBI-036.
  *   - Unknown zoning and omitted parcel area fail closed; scenario results expose
@@ -80,6 +89,7 @@ export type ProposedLandUseClass =
 
 export type DimensionSource =
   | 'AUTHORITATIVE'
+  | 'DEMO_FIXTURE'
   | 'USER_SUPPLIED'
   | 'DEFAULT_ASSUMPTION';
 
@@ -93,6 +103,7 @@ export interface DimensionProvenance {
 
 export type OpportunityEvidenceStatus =
   | 'AUTHORITATIVE_CADASTRE'
+  | 'DEMO_FIXTURE_CADASTRE'
   | 'USER_SUPPLIED_UNVERIFIED';
 
 export interface OpportunityEvaluationInput {
@@ -634,25 +645,33 @@ export class OpportunityScoringService {
       0.10 * subScores.neighborhoodSynergy;
 
     const isAuthoritative = input.evidenceProvenance === 'AUTHORITATIVE_CADASTRE';
+    const isDemoFixture = input.evidenceProvenance === 'DEMO_FIXTURE_CADASTRE';
+    // Scores are computed identically for both store-backed tiers; only the provenance
+    // LABEL differs. A demo fixture must never be reported as authoritative evidence.
+    const storeSource: DimensionSource = isAuthoritative
+      ? 'AUTHORITATIVE'
+      : isDemoFixture
+        ? 'DEMO_FIXTURE'
+        : 'USER_SUPPLIED';
 
     // Dimension Provenance Mapping per DEC-PERM028-13
     const dimensionProvenance: DimensionProvenance = {
-      zoningHeadroom: isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED',
+      zoningHeadroom: storeSource,
       infrastructureCapacity:
         input.infrastructureTier !== undefined
-          ? (isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED')
+          ? storeSource
           : 'DEFAULT_ASSUMPTION',
       transitAccessibility:
         input.parkingZone !== undefined || input.transitDistanceM !== undefined
-          ? (isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED')
+          ? storeSource
           : 'DEFAULT_ASSUMPTION',
       slopeBuildability:
         input.slopePct !== undefined
-          ? (isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED')
+          ? storeSource
           : 'DEFAULT_ASSUMPTION',
       neighborhoodSynergy:
         input.synergyTier !== undefined
-          ? (isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED')
+          ? storeSource
           : 'DEFAULT_ASSUMPTION',
     };
 
@@ -679,7 +698,11 @@ export class OpportunityScoringService {
             input.spatialContext?.hasSewerMoratorium
         ),
         slopePercentage: input.slopePct,
-        evidenceProvenance: isAuthoritative ? 'SERVER_VERIFIED_SPATIAL' : 'USER_SUPPLIED_UNVERIFIED',
+        evidenceProvenance: isAuthoritative
+          ? 'SERVER_VERIFIED_SPATIAL'
+          : isDemoFixture
+            ? 'DEMO_FIXTURE_SPATIAL'
+            : 'USER_SUPPLIED_UNVERIFIED',
       },
       {
         additionalUnits: input.spatialContext?.additionalUnits ?? 1,
@@ -789,7 +812,7 @@ export class OpportunityScoringService {
       verdict,
       statutoryCitations,
       evaluatedAt: new Date().toISOString(),
-      evidenceStatus: isAuthoritative ? 'AUTHORITATIVE_CADASTRE' : 'USER_SUPPLIED_UNVERIFIED',
+      evidenceStatus: input.evidenceProvenance ?? 'USER_SUPPLIED_UNVERIFIED',
       limitations: [
         'Parcel area, zoning, overlay, infrastructure, slope, and synergy inputs are supplied by the caller and have not been independently verified.',
         'Outputs are indicative scenarios, not a zoning certificate, statutory determination, or planning advice.',
@@ -820,6 +843,10 @@ export async function handleOpportunityEvaluationRequest(
     verifyToken?: (token: string) => Promise<{ uid?: string; [key: string]: any } | null>;
     adminApp?: any;
     parcelsStore?: any[];
+    // A store may only claim AUTHORITATIVE_CADASTRE by declaring it. An undeclared store
+    // is badged DEMO_FIXTURE_CADASTRE, so a synthetic fixture can never mint an
+    // authoritative statutory verdict by omission.
+    parcelsStoreProvenance?: OpportunityEvidenceStatus;
   }
 ): Promise<void> {
   const rawSg26 = req.params?.sg26 || '';
@@ -939,7 +966,10 @@ export async function handleOpportunityEvaluationRequest(
         if (baseZoningCode === undefined) {
           baseZoningCode = props.zoningCode || props.zoning || props.zoningCategory || props.baseZoningCode;
         }
-        evidenceProvenance = 'AUTHORITATIVE_CADASTRE';
+        evidenceProvenance =
+          deps?.parcelsStoreProvenance === 'AUTHORITATIVE_CADASTRE'
+            ? 'AUTHORITATIVE_CADASTRE'
+            : 'DEMO_FIXTURE_CADASTRE';
         const spatial: Record<string, any> = {};
         if (props.isHeritage !== undefined || props.isHeritageGrade1Or2 !== undefined) {
           spatial.isHeritageProtected = Boolean(props.isHeritage ?? props.isHeritageGrade1Or2);
