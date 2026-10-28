@@ -7184,6 +7184,7 @@ Your answers MUST adhere to the following rules:
             generatedAt: record.generatedAt,
             verifiedAt: new Date().toISOString(),
             attestationText: "Cryptographically verified against the CapeWise immutable trust ledger",
+            artifactIntegrity: record.artifactDigest ? "bound" : "payload-only",
           });
         }
       }

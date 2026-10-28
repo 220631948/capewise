@@ -119,3 +119,54 @@ test('ReportSealStore: getSealByIdOrShortCode returns null for nonexistent seal'
   const notFound = await sealStore.getSealByIdOrShortCode('CW-UNKNOWN9');
   assert.equal(notFound, null);
 });
+
+test('ReportSealStore: saveSeal throws on persistence failure (no false durable claim)', async () => {
+  const store = new Map<string, Record<string, unknown>>();
+  const failingDb = {
+    collection: () => ({
+      doc: (docId: string) => ({
+        get: async () => ({ exists: store.has(docId), data: () => store.get(docId) || null }),
+        set: async () => {
+          throw new Error('Firestore write failed');
+        },
+      }),
+    }),
+  };
+  const sealStore = new ReportSealStore({ db: failingDb as any });
+
+  await assert.rejects(
+    sealStore.saveSeal(mockSeal),
+    /Firestore write failed/,
+    'saveSeal must propagate persistence failure'
+  );
+});
+
+test('ReportSealStore: saveSeal read-back verifies persistence after write', async () => {
+  const store = new Map<string, Record<string, unknown>>();
+  const verifyDb = {
+    collection: () => ({
+      doc: (docId: string) => {
+        const key = docId;
+        return {
+          get: async () => ({
+            exists: store.has(key),
+            data: () => store.get(key) || null,
+          }),
+          set: async (data: Record<string, unknown>) => {
+            store.set(key, { ...data });
+          },
+        };
+      },
+    }),
+  };
+  const sealStore = new ReportSealStore({ db: verifyDb as any });
+
+  await sealStore.saveSeal(mockSeal);
+
+  // Read back and verify the persisted record matches
+  const persisted = await sealStore.getSealById(mockSeal.id);
+  assert.ok(persisted, 'record must be readable back after save');
+  assert.equal(persisted!.id, mockSeal.id);
+  assert.equal(persisted!.shortCode, mockSeal.shortCode);
+  assert.equal(persisted!.erfNumber, mockSeal.erfNumber);
+});

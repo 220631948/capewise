@@ -43,7 +43,7 @@ export function createReportSealRecord(
   payload: CanonicalSealPayload,
   options: {
     parcelId: string;
-    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo';
+    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier';
     generatedByUserId?: string;
     expiresAt?: string | null;
   }
@@ -69,4 +69,45 @@ export function createReportSealRecord(
     reportType: options.reportType,
     canonicalJson,
   };
+}
+
+/**
+ * Compute a SHA-256 digest over the final PDF artifact bytes.
+ * Used for artifact-bound sealing: the seal is tied to the exact bytes
+ * delivered, so any post-generation tampering changes the digest.
+ */
+export function computeArtifactDigest(pdfBytes: Buffer): string {
+  return crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
+}
+
+/**
+ * Create a report seal record bound to the final PDF artifact bytes.
+ * The `artifactDigest` field stores SHA-256(pdfBytes); `pdfByteLength`
+ * records the artifact size. When `pdfBytes` is omitted, the record is
+ * created identically to `createReportSealRecord` (backward compatible;
+ * artifactDigest/pdfByteLength are undefined).
+ */
+export function createArtifactBoundSealRecord(
+  payload: CanonicalSealPayload,
+  options: {
+    parcelId: string;
+    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier';
+    generatedByUserId?: string;
+    expiresAt?: string | null;
+    pdfBytes?: Buffer;
+  }
+): ReportSealRecord {
+  const record = createReportSealRecord(payload, {
+    parcelId: options.parcelId,
+    reportType: options.reportType,
+    generatedByUserId: options.generatedByUserId,
+    expiresAt: options.expiresAt,
+  });
+
+  if (options.pdfBytes) {
+    record.artifactDigest = computeArtifactDigest(options.pdfBytes);
+    record.pdfByteLength = options.pdfBytes.length;
+  }
+
+  return record;
 }

@@ -741,4 +741,15 @@ integration review. No release, statutory decision or backlog promotion is impli
 
 **Verification basis:** Isolated git worktree `feat/pbi039-commercial-payment-gateway`; `npm run test:quality` PASS (132/132 tests passing); `npx tsc --noEmit` PASS (0 errors); `npx eslint` PASS (0 errors); `npm run ui:tokens` PASS (0 contract violations, 11/11 contrast pairs pass); `npm run build` PASS (Vite client 3.57s, esbuild server 1286ms); `npm run security:gate` PASS (0 secrets); `npm run compliance:check` PASS.
 
+### SPEC-UPDATE-051 — PBI-042 report seal engine: artifact-bound hashing (2026-10-28)
+
+**Status:** IMPLEMENTED on `feat/pbi042-report-seal-artifact-bytes`. Renumbered from 048 during the 2026-10-29 rebase onto `origin/master`: 048–050 had already been consumed by the PBI-032 Phase 2, portfolio-governance and PBI-039 entries above, which reached master first. No entry was overwritten.
+
+| Approved target | Applied change |
+|---|---|
+| [`docs/plans/2026-10-28-pbi-042-report-seal-engine.md`](../plans/2026-10-28-pbi-042-report-seal-engine.md) | TDD plan for PBI-042: extends `src/services/reports/ReportSealEngine.ts` with `computeArtifactDigest()` and `createArtifactBoundSealRecord()`; extends `ReportSealStore.saveSeal` with read-back persistence verification; extends `src/services/reports/types.ts` with optional `pdfSha256`/`pdfByteLength`/`artifactDigest` fields; adds `artifactIntegrity` to the `GET /api/reports/verify/:sealId` response. |
+| [`15-NEXT-WORK-QUEUE.md`](15-NEXT-WORK-QUEUE.md) | PBI-042 row (§1.B #3) references the plan. |
+
+**Verification basis (at implementation time, pre-rebase base):** `npx tsc --noEmit` exit 0 (excluding stashed PBI-041 `datasetLicenceGate.ts`); `npx eslint --quiet src/services/reports/ server.ts` exit 0; `npx tsx --test scripts/report-seal-{engine,store,verification-routes}.test.ts` → 16 pass / 0 fail; `npm run test:quality` → 131 pass / 0 fail; `npm run docs:links` PASS; `npm run docs:specs` OK; `npm run governance:gate -- --dir .` PASS. Post-rebase re-verification is recorded on the branch tip.
+
 *End of Document 14 — Specification Update Register*

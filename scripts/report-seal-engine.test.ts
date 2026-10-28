@@ -8,9 +8,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeArtifactDigest,
   computeCanonicalPayloadDigest,
-  deriveShortCode,
+  createArtifactBoundSealRecord,
   createReportSealRecord,
+  deriveShortCode,
 } from '../src/services/reports/ReportSealEngine.js';
 import type { CanonicalSealPayload } from '../src/services/reports/types.js';
 
@@ -76,4 +78,80 @@ test('createReportSealRecord: assembles full Record with canonical json', () => 
   assert.equal(record.erfNumber, '5678');
   assert.equal(record.reportType, 'due_diligence_dossier');
   assert.ok(record.canonicalJson);
+});
+
+test('computeArtifactDigest: SHA-256 over PDF artifact bytes, deterministic', () => {
+  const bytesA = Buffer.from('%PDF-1.4 fake pdf content A');
+  const bytesB = Buffer.from('%PDF-1.4 fake pdf content B');
+  const bytesACopy = Buffer.from('%PDF-1.4 fake pdf content A');
+
+  const digestA = computeArtifactDigest(bytesA);
+  const digestB = computeArtifactDigest(bytesB);
+  const digestACopy = computeArtifactDigest(bytesACopy);
+
+  assert.equal(digestA.length, 64);
+  assert.equal(/^[0-9a-f]+$/.test(digestA), true, 'digest is lowercase hex');
+  assert.equal(digestA, digestACopy, 'same bytes produce same digest');
+  assert.notEqual(digestA, digestB, 'different bytes produce different digest');
+});
+
+test('createArtifactBoundSealRecord: binds artifact digest and byte length', () => {
+  const payload: CanonicalSealPayload = {
+    erfNumber: '9999',
+    allotmentArea: 'Sea Point',
+    valuationZar: 8500000,
+    monthlyRatesZar: 5400,
+    zoningCode: 'GR2',
+    coordinates: [18.461, -33.941],
+    generatedAt: '2026-10-28T10:00:00.000Z',
+    tenantId: 'org-bank',
+  };
+  const pdfBytes = Buffer.from('%PDF-1.7 sealed dossier bytes');
+
+  const record = createArtifactBoundSealRecord(payload, {
+    parcelId: 'parcel-sp-9999',
+    reportType: 'feasibility_dossier',
+    pdfBytes,
+  });
+
+  assert.equal(record.id.length, 64);
+  assert.equal(record.shortCode.startsWith('CW-'), true);
+  assert.equal(record.artifactDigest, computeArtifactDigest(pdfBytes));
+  assert.equal(record.pdfByteLength, pdfBytes.length);
+  assert.equal(record.reportType, 'feasibility_dossier');
+});
+
+test('createArtifactBoundSealRecord: backward compatible without pdfBytes', () => {
+  const payload: CanonicalSealPayload = {
+    erfNumber: '1111',
+    allotmentArea: 'Woodstock',
+    valuationZar: 3200000,
+    monthlyRatesZar: 1900,
+    zoningCode: 'GB1',
+    coordinates: [18.449, -33.953],
+    generatedAt: '2026-10-28T11:00:00.000Z',
+    tenantId: 'org-conveyancer',
+  };
+
+  const record = createArtifactBoundSealRecord(payload, {
+    parcelId: 'parcel-ws-1111',
+    reportType: 'valuation_objection_pack',
+  });
+
+  assert.equal(record.artifactDigest, undefined);
+  assert.equal(record.pdfByteLength, undefined);
+  assert.equal(record.reportType, 'valuation_objection_pack');
+  assert.ok(record.canonicalJson.length > 0);
+});
+
+test('computeArtifactDigest: tampered bytes produce a different digest (artifact-bound verification)', () => {
+  const original = Buffer.from('%PDF-1.4 original dossier content with valuation 8500000');
+  const tampered = Buffer.from('%PDF-1.4 original dossier content with valuation 8500001'); // single byte changed
+
+  const originalDigest = computeArtifactDigest(original);
+  const tamperedDigest = computeArtifactDigest(tampered);
+
+  assert.notEqual(originalDigest, tamperedDigest, 'tampered bytes must not match the sealed digest');
+  assert.equal(originalDigest.length, 64);
+  assert.equal(tamperedDigest.length, 64);
 });

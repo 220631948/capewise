@@ -24,6 +24,10 @@ export interface CanonicalSealPayload {
   coordinates: [number, number]; // [lng, lat]
   generatedAt: string;           // ISO 8601
   tenantId: string;
+  /** Optional: SHA-256 of the final PDF artifact bytes. Set for artifact-bound seals. */
+  pdfSha256?: string;
+  /** Optional: byte length of the final PDF artifact. Set for artifact-bound seals. */
+  pdfByteLength?: number;
 }
 
 export interface ReportSealRecord {
@@ -42,6 +46,10 @@ export interface ReportSealRecord {
   expiresAt: string | null;
   reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier';
   canonicalJson: string;
+  /** Optional: SHA-256 of the final PDF artifact bytes. Present only for artifact-bound seals. */
+  artifactDigest?: string;
+  /** Optional: byte length of the final PDF artifact. Present only for artifact-bound seals. */
+  pdfByteLength?: number;
 }
 
 export interface PublicVerificationResult {
@@ -57,4 +65,6 @@ export interface PublicVerificationResult {
   generatedAt?: string;
   verifiedAt: string;
   attestationText: string;
+  /** Whether the seal is bound to specific PDF artifact bytes ('bound') or only to canonical JSON ('payload-only'). */
+  artifactIntegrity?: 'bound' | 'payload-only';
 }

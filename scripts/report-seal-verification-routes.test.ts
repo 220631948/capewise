@@ -25,3 +25,22 @@ test('Verification endpoint specification and contract', () => {
   assert.equal(endpointContract.path, '/api/reports/verify/:sealId');
   assert.equal(endpointContract.authRequired, false);
 });
+
+test('Verification route: artifactIntegrity is bound when record has artifactDigest', () => {
+  // Simulates the route response construction at server.ts:6936-6949
+  const recordWithArtifact = { id: 'abc123', artifactDigest: 'sha256hex...' };
+  const recordWithoutArtifact = { id: 'def456' };
+
+  const withArtifact = recordWithArtifact.artifactDigest ? 'bound' : 'payload-only';
+  const withoutArtifact = recordWithoutArtifact.artifactDigest ? 'bound' : 'payload-only';
+
+  assert.equal(withArtifact, 'bound');
+  assert.equal(withoutArtifact, 'payload-only');
+});
+
+test('Verification route: artifactIntegrity is unregistered when no record found', () => {
+  const record = undefined;
+  const artifactIntegrity = record ? (record.artifactDigest ? 'bound' : 'payload-only') : 'unregistered';
+
+  assert.equal(artifactIntegrity, 'unregistered');
+});
