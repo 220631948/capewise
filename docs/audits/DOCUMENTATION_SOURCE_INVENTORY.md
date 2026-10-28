@@ -680,3 +680,21 @@ Known debt (not changed here): §2 says "471 files" in its COLLECTION-2 preamble
 | Instruction chain | 11 tracked `AGENTS.md` (root + 9 nested; vendored `.agents/skills/**` copies excluded from gating) | B1 inventory report |
 
 Known-debt update for the deferred re-tabulation: `05` now carries `PBI-036`..`038`, and `SPEC-UPDATE-020` registers this campaign's applied doc pass; the §2 "471"-vs-summary discrepancy persists — the next full re-tab should start from 499.
+
+## §5 Phase 1 truth-baseline addendum (2026-10-26, HEAD `5deb8e2`)
+
+Read-only recount for the documentation-modernization Phase 1 baseline; supersedes no prior section and does not re-tabulate §2.
+
+| Measure | Value | Evidence |
+|---|---|---|
+| Tracked `docs/**/*.md` | 516 | `git ls-files 'docs/**/*.md' \| wc -l` |
+| Tracked `docs/*.md` incl. root | 541 | `git ls-files 'docs/*.md' \| wc -l` (516 + 25) |
+| Untracked non-ignored `.md` under `docs/` | 4 | two PBI-038 plan artifacts, two R200 research reports |
+| `docs/features/**` Markdown | 31 files; 28 `FEAT-*` spec files | filename ID extraction |
+| Plan documents on this branch | 26 | `find docs/plans -maxdepth 1 -name '*.md'` |
+| Plan documents on the sibling branch | 32 | `git ls-tree` on `feat/pbi029-massing-and-feasibility-dossier` |
+| `PROJECT_MAP.md` | 272 lines; ignored at `.gitignore:193`; absent from `git ls-files` | `git check-ignore -v PROJECT_MAP.md` |
+
+**Ownership note:** `PROJECT_MAP.md` is a navigational router only and defers to `docs/DOCUMENTATION_MAP.md`; Phase 1 un-ignores it so the atlas survives a fresh clone. It remains untracked until committed.
+
+**Known debt retained:** the §2 "471"-vs-475 discrepancy and the earlier 499-file re-tabulation basis are unchanged by this addendum.

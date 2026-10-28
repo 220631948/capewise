@@ -311,6 +311,14 @@ async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
   app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
+    next();
+  });
   // HTTP compression FIRST among response middleware (before static + API
   // routes) so the ~4.5MB uncompressed /app/map transfer collapses over the
   // wire. Filter SKIPS already-compressed/binary bodies: MVT vector tiles

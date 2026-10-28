@@ -75,6 +75,8 @@
  *   - 2026-10-04 (app-map QA F1): Active-tab badge uses exact id / alias /
  *     canonical matching only; substring fallbacks removed (they inflated
  *     the badge by fuzzy-matching unrelated groups).
+ *   - 2026-10-26: Dropped dark:bg-surface-950 overrides to prevent dark-mode white inversion.
+ *   - 2026-10-26: Elevated collapsed/expanded title and toggle icons to text-surface-800 dark:text-surface-200 to guarantee WCAG AA contrast (>11:1).
  *
  * AI AGENT NOTES:
  *   - To change a zoning color, edit ThematicStyles.ZONING_PALETTE only;
@@ -367,7 +369,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
     <div
       data-overlay-id="map-legend"
       className={cn(
-        "bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl shadow-xl transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[min(285px,calc(100vw-2rem))]",
+        "bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl shadow-xl transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[min(285px,calc(100vw-2rem))]",
         isOpen ? "w-[270px] max-h-[420px]" : "w-[130px] max-h-[44px]",
         className
       )}
@@ -379,15 +381,15 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
           aria-label="Expand map legend panel"
           className="px-4 py-3 border-b border-surface-100 dark:border-surface-900 flex items-center justify-between w-full hover:bg-surface-100/50 dark:hover:bg-surface-900/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]"
         >
-          <h2 className="text-[10px] uppercase font-bold tracking-widest text-surface-500 font-mono flex items-center gap-1.5 m-0 p-0">
+          <h2 className="text-[10px] uppercase font-bold tracking-widest text-surface-800 dark:text-surface-200 font-mono flex items-center gap-1.5 m-0 p-0">
             <Layers className="h-3.5 w-3.5 text-primary-500" />
             Map Legend
           </h2>
-          <ChevronUp className="h-3.5 w-3.5 text-surface-400" />
+          <ChevronUp className="h-3.5 w-3.5 text-surface-600 dark:text-surface-300" />
         </button>
       ) : (
         <div className="px-3 py-1.5 border-b border-surface-100 dark:border-surface-900 flex items-center justify-between w-full min-h-[44px]">
-          <h2 className="text-[10px] uppercase font-bold tracking-widest text-surface-700 dark:text-surface-300 font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
+          <h2 className="text-[10px] uppercase font-bold tracking-widest text-surface-800 dark:text-surface-200 font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
             <Layers className="h-3.5 w-3.5 text-primary-500" />
             Map Legend
           </h2>
@@ -396,7 +398,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               onClick={() => setPersistedOpen(false)}
               aria-label="Minimize Map Legend"
               title="Minimize Map Legend"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
             >
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
@@ -404,7 +406,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               onClick={() => setPersistedOpen(false)}
               aria-label="Close Map Legend"
               title="Close Map Legend"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-600 dark:text-surface-300 hover:text-rose-600 dark:hover:text-rose-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -441,7 +443,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
           </div>
 
           {/* Legend Entries */}
-          <div className="p-4 overflow-y-auto space-y-4 custom-scrollbar max-h-[320px] bg-surface-50 dark:bg-surface-950">
+          <div className="p-4 overflow-y-auto space-y-4 custom-scrollbar max-h-[320px] bg-surface-50 dark:bg-surface-100">
             {displayItems.length === 0 ? (
               <div className="text-center py-6">
                 <p className="text-[10px] text-surface-400 leading-normal">

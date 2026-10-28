@@ -1,13 +1,16 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-LAST-VERIFIED: 2026-10-27 (SPEC-UPDATE-040/041 registered for the merges at `e99a3a2` and `8187663`; SPEC-UPDATE-046 registers FEAT-SOL-001 Solar & Storage; the 2026-10-24/25 entries above are unchanged history)
+LAST-VERIFIED: 2026-10-28 (SPEC-UPDATE-042/043 merged from the PBI-038/R200 evidence work; SPEC-UPDATE-040/041 registered for the merges at `e99a3a2` and `8187663`; SPEC-UPDATE-046 registers FEAT-SOL-001 Solar & Storage; the 2026-10-24/25 entries above are unchanged history)
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
   - 2026-10-28: Registered the debt follow-up; preserved unavailable historical targets as plain-text references.
   - 2026-10-27 (MERGE-SYNC): added `SPEC-UPDATE-040` (npm-only package-manager enforcement: all remaining high advisories cleared by `npm audit fix` without `--force`, `pnpm-lock.yaml` deleted as a policy-contradicting second lockfile — PR #499 / `e99a3a2`) and `SPEC-UPDATE-041` (Firestore rules authorization tightening on `impersonation_logs`, PR #500 / `8187663`, with the static contract test that had been asserting the vulnerable shape). Both rows are post-hoc registration of already-merged source; no specification text was altered by this entry and no earlier ACCEPTED row was rewritten.
   - 2026-10-27: Added SPEC-UPDATE-046 registering `FEAT-SOL-001`, `CW-ENV-005`/`006`, `ADR-0027`, `PBI-041`..`050`, `SRC-064` and `DATA-013`..`018` from the externally supplied solar pack. Level C, no implementation authority. `040`..`045` are deliberately skipped — they are already allocated in the concurrent uncommitted PBI-028 work on `feat/pbi028-opportunity-scoring-engine`; taking `046` avoids a silent collision on rebase.
   - 2026-10-25: Added SPEC-UPDATE-039 registering the verified PBI-032 dossier seal-registration route, pure canonical mapping module, modal ledger action, route contract tests, and the matching API_CONTRACTS section (isolated worktree; all local gates green; PBI-039 payment surface untouched and owner-review gated).
+  - 2026-10-26 (addendum): SPEC-UPDATE-043 gained a sourcing addendum registering `SRC-062`/`SRC-063` and recording the preliminary `R1`/`R2` vocabulary, tier and guest-house-ceiling findings. No gate closed, no implementation approval, no queue promotion.
+  - 2026-10-26: Added SPEC-UPDATE-043 registering the PBI-038 plan, the five Task 0 gates, the `dms_zoning_schedules` deviation and the QDR-066…068 decisions. No feature/ADR acceptance, no implementation approval, no queue promotion. Also restored QDR-064/065 in the decision register (recovered verbatim from `815dae7`) because this branch's copy had dropped rows that SPEC-UPDATE-035 already cited.
+  - 2026-10-25: Added SPEC-UPDATE-042 registering the online verification of the R200 P0 evidence register (~40 primary fetches; Act-number and rates corrections; RISK-019 for the 2026 amendment cascade; SRC-057..SRC-061; register file restored from system Trash after mid-session concurrent deletion, content byte-identical). No feature/ADR acceptance or implementation approval.
   - 2026-10-24: Added SPEC-UPDATE-038 registering the reconciled TDD implementation plan for PBI-032 unified with PBI-039 (Dual-Profile Dossier Engine, Dual-Model rates calculation with SAPOA v City of Cape Town judicial notice, POPIA separable identity layer, zero-mock hazard screening, and pluggable payment gateway with admin concierge override).
   - 2026-10-21: Added SPEC-UPDATE-036 registering the already-applied 2026-10-20 specification-family relocation (commit 815dae7) and the docs-architecture verification pass that adopted it. Registration only; no specification content was altered by this entry.
   - 2026-10-19: Added SPEC-UPDATE-035 under QDR-064/065 for the five-file PBI-029 documentation correction. No feature/ADR acceptance or implementation approval; existing source edits preserved.
@@ -629,5 +632,74 @@ integration review. No release, statutory decision or backlog promotion is impli
   unresolved parking-quota divergence. See the dated recovery plan for actual verification.
 - Two broken historical links are retained as plain-text paths because their targets are absent
   from this checkout; this does not restore or validate the underlying evidence.
+
+### SPEC-UPDATE-042 — R200 P0 Evidence Online Verification Pass (2026-10-25)
+
+**Status:** ACCEPTED/APPLIED for documentation and evidence registers only (owner-approved APPROVED_DOCS phase 2026-10-25; no feature/ADR acceptance, no implementation authorization, no queue promotion).
+
+| Approved target | Applied change |
+|---|---|
+| `docs/research/2026-10-25-r200-evidence-verification-report.md` | New dated verification report: ~40 primary fetches across legal (A), geodata/licence (B), and competitor/commercial (C) clusters, with per-claim verdicts, verbatim quotes, probe table, and honest gap list. |
+| `docs/research/2026-10-21-r200-p0-evidence-gap-register.md` | Restored from system Trash after an unintended mid-session removal from the main checkout (unstaged then deleted by a concurrent process; content verified identical). A dated 2026-10-25 status-delta section was appended; the original 2026-10-21 rows are preserved unmodified. |
+| `docs/planning/01-EVIDENCE-AND-SOURCE-REGISTER.md` | Added `SRC-057`..`SRC-061` (SAPOA judgment PDF reachability + City no-appeal acceptance + rates-relief release; consolidated MPBL §42/2026-amendment/1-Dec-2026 commencement; CD:NGI + WCS SG item + live CoCT Property/Zoning FeatureServers; DEADP Floodlines MapServer + intra-metro gap; MyZoning published price list + LSSA corrected URL + Deeds Office TLS-exception fee page + Open-Meteo/PropDD price-not-published). |
+| `docs/planning/11-RISK-ASSUMPTION-DECISION-REGISTER.md` | Added `RISK-019` (Municipal Planning Amendment By-law, 2026 — partly wef 11 September 2026, further commencement 1 December 2026 per Provincial Gazette 2026/116 — invalidates date-stamped DMS/Schedule-3 assumptions before first paid dossier; re-verification trigger registered). |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Change note only. No item promoted; queue state unchanged. |
+
+**Key corrections registered (full quotes in the report):** the owner corpus's "Planning Profession Act **45** of 2002 / six categories / s41 offence" is contradicted by the SACPLAN-published Act text (Act No. **36** of 2002; candidate/technical/professional registration under s13; offences at **s35**) — the repo's RES-027 and `SRC-052` were already correct; the corpus "0,654% rate in the rand" is contradicted by the official 2026/27 advertised budget (residential **0.007010** / business **0.016910**, matching `RISK-018`); the corpus "SAPOA October 2026 appeal" is contradicted by the City's 22 May 2026 acceptance of the ruling (no appeal); MyZoning pricing **is** published (CT zoning extract R895); the LSSA conveyancing PDF filename in the corpus 404s (correct filename `CONVEYANCING-FEE-GUIDELINES-2025_14.08.2025-final.pdf`); "capetown.govocal.com" is a real budget-comment platform, not a typo-squat.
+
+**Environment notes (verification honesty):** subagent WebFetch hit an account quota (FORBIDDEN code 115) so sibling clusters pivoted to curl; the context7 MCP backend was unreachable from this machine; firecrawl MCP is not connected — curl + WebSearch substituted throughout. The SAPOA judgment PDF was fetched (47 pages) but is a scanned image with no text layer, so no verbatim order quote is claimed. The Deeds Office fee page was reachable only with TLS verification disabled (`-k`) — that access mode is recorded and should not be automated as-is.
+
+### SPEC-UPDATE-043 — PBI-038 Consent Use & Rezoning Prerequisite Engine plan authoring (2026-10-26)
+
+**Status:** ACCEPTED/APPLIED for planning artifacts only ([QDR-066…QDR-068](../engineering/DECISION-RECORDS.md)). `PBI-038` remains `§1.D BLOCKED`; no feature/ADR acceptance, no implementation authorization, no queue promotion.
+
+| Approved target | Applied change |
+|---|---|
+| [`docs/plans/2026-10-26-pbi-038-consent-use-rezoning-prerequisite-engine.md`](../plans/2026-10-26-pbi-038-consent-use-rezoning-prerequisite-engine.md) | New plan-complete TDD specification: verified current-state table, 19 resolved decisions, in/out-of-scope, five Task 0 gates, target contract (`primaryVerdict` + `pathways[]`, discriminated status, dual structured citations), eight TDD tasks, acceptance traceability and the authorization boundary. |
+| [`docs/plans/2026-10-26-pbi-038-task0-gate-worksheets.md`](../plans/2026-10-26-pbi-038-task0-gate-worksheets.md) | Non-certifying fill-in worksheets: G-0.1 amendment-diff questions with 12 zone verdicts, G-0.2 review of all 130 coded rows (machine-generated appendix), scale-condition sub-gate, and a sign-off block. Every verdict starts `UNKNOWN`; the worksheets close no gate. Pre-flight finding: no fetched DMS 2015 scheme artifact is registered (`SRC-001` is bibliographic only, no URL or fetch date), so the diff cannot start from the register. |
+| [`docs/engineering/DECISION-RECORDS.md`](../engineering/DECISION-RECORDS.md) | Restored `QDR-064`/`QDR-065` verbatim from commit `815dae7` (absent from this branch's copy although SPEC-UPDATE-035 and the queue already cited them) and appended `QDR-066`…`QDR-068` for the PBI-038 interview. |
+| [`docs/planning/15-NEXT-WORK-QUEUE.md`](15-NEXT-WORK-QUEUE.md) | `PBI-038` row retained in `§1.D BLOCKED`; plan link and gates G-0.1…G-0.5 attached. `§1.A NOW READY` still contains no PBI-038 row. |
+
+**Resolved decisions (full text in the plan §3):** canonical use + free text + optional scale input; `primaryVerdict` with precedence `REZONING_REQUIRED` > `CONSENT_REQUIRED` > `DEPARTURE_REQUIRED` > `ADDITIONAL_USE` > `PRIMARY_RIGHT`; §42(b) use-level only; versioned in-memory matrix behind a `DmsScheduleRepository` adapter; curated `CURATED_UNVERIFIED` checklist; authenticated-only route behind `PERMITWISE_PREREQUISITE_ENGINE_ENABLED`; fail-closed `INSUFFICIENT_EVIDENCE` outside the 12 covered zones; stateless route with dossier-boundary audit; independent fixture oracle; canonical machine value `CONSENT_REQUIRED` (backlog's `CONSENT_USE_REQUIRED` is a display synonym).
+
+**Documented deviation:** `FEAT-PERM-001` §8.2 names a `dms_zoning_schedules` PostgreSQL table. No such table exists in `src/db` or Drizzle configuration (verified by repository search 2026-10-26); the plan therefore records the in-memory matrix + repository adapter as the implementation path and does **not** create a migration.
+
+**Open gates:** G-0.1 2026-amendment diff (`RISK-019`, re-verify 2026-12-01); G-0.2 per-zone use-table review (12 zones); G-0.3 curated-checklist legal review (`RES-022`); G-0.4 record that Proposed `ADR-0017` and `RES-022` are not relied on; G-0.5 feature-spec reconciliation of the consent enum and the checklist requirement (an edit to `FEAT-PERM-001` requires its own approval and was **not** made here).
+
+**2026-10-26 sourcing addendum (same package, no new target):** G-0.1/G-0.2 pre-read registered `SRC-062` (the `SRC-058` artifact re-read for Schedule 3 — unofficial departmental consolidation, 19 amendment-2026 annotations, none on a use-list item, `R1`/`R2` naming) and `SRC-063` (live CoCT Zoning layer emits `R1`/`R2`, no `SR*`; Property `ZONING` is a description list, not a code). The pre-read found that the matrix's `SR1`/`SR2` keys match neither the statutory nor the live vocabulary, that R1/R2 contain mis-tiered rows (e.g. home occupation and open space coded primary), and that the guest-house `guest_rooms.max = 6` ceiling is not in the fetched text (B&B is 3 rooms / 6 paying guests). The worksheet now carries these as **preliminary observations** (its §1.1) and the plan §5 carries a blocking note against Tasks 1–2. No gate closed, no product code changed, no status promoted.
+
+**Verification basis (2026-10-26):** Source reads of `dms2015RulesMatrix.ts` (`DMS_2015_RULES_MATRIX` 12 zones, `matchLandUseIntent` fail-open rezoning fallback at `:842-910`, SR1 guest-house row at `:175-180`), `PermitFeasibilityService.ts` (guest filter, route handler), `PermitRightsMatrixView.tsx` (client-side intent match at `:95`), `server.ts` (PermitWise routes `:7038`/`:7049`/`:7060`, `planningLimiter` `:6293`, `requireAuth` `:549`), and `AuditLogService.ts` (open `AuditAction` union, `correlationId`). Baseline `npm run test:quality` passed before authoring (92 tests, 0 failed). No product code, test, configuration or environment was changed by this entry.
+
+### SPEC-UPDATE-044 — Phase 1 truth baseline and atlas tracking (2026-10-26)
+
+**Status:** ACCEPTED/APPLIED for documentation truth reconciliation only. No feature, ADR, queue or implementation status is promoted; `PBI-038` remains `§1.D BLOCKED`.
+
+| Approved target | Applied change |
+|---|---|
+| `../../.gitignore` | Replaced the `PROJECT_MAP.md` ignore rule with `!PROJECT_MAP.md`; the root atlas is now eligible for tracking (still untracked until committed). |
+| [`PROJECT_MAP.md`](../../PROJECT_MAP.md) | Corrected capability/spec counts against the working tree; refreshed `LAST-VERIFIED`; added change note. |
+| [`05-PRODUCT-BACKLOG.md`](05-PRODUCT-BACKLOG.md) | Added a dated branch-relative status note for `PBI-029`/`PBI-032`/`PBI-039`; no score/wave/scope change. |
+| [`15-NEXT-WORK-QUEUE.md`](15-NEXT-WORK-QUEUE.md) | Aligned `§1.E` branch cells for `PBI-029`/`PBI-032`/`PBI-039` with the 2026-10-24 Phase A note; no promotion/demotion. |
+| [`13-TRACEABILITY-MATRIX.md`](13-TRACEABILITY-MATRIX.md) | Added §10 counting basis and tree reconciliation; recorded the `FEAT-PROP-003`/`FEAT-VAL-003` spec gap and branch-split plan coverage. |
+| [`../audits/DOCUMENTATION_SOURCE_INVENTORY.md`](../audits/DOCUMENTATION_SOURCE_INVENTORY.md) | Added §5 Phase 1 addendum with current-tree counts. |
+| [`../audits/CURRENT_STATE_AUDIT.md`](../audits/CURRENT_STATE_AUDIT.md) | Replaced machine-local repository/snapshot paths with repo-relative wording. |
+| [`../audits/AUDIT-2026-10-26-READONLY-PREFLIGHT.md`](../audits/AUDIT-2026-10-26-READONLY-PREFLIGHT.md) | New read-only preflight dossier (baseline, discrepancies D1–D10, validation matrix). |
+
+**Verification basis:** read-only Git and filesystem inspection at HEAD `5deb8e2`; `npm run docs:links` PASS (0 gating failures, 3 advisory anchors); `git diff --check` shows only a pre-existing unrelated whitespace line. No application tests run (no code changed).
+
+### SPEC-UPDATE-045 — Phase 2 row-level portfolio accounting (2026-10-26)
+
+**Status:** ACCEPTED/APPLIED for documentation accounting only. No feature, ADR, queue or implementation status is promoted; `PBI-038` remains `§1.D BLOCKED`; §9 of `13` was deliberately not modified.
+
+| Approved target | Applied change |
+|---|---|
+| [`13-TRACEABILITY-MATRIX.md`](13-TRACEABILITY-MATRIX.md) | Added §11 (11.1 join results, 11.2 findings, 11.3 §9 provenance). Corrected §10 `PBI 41`→`40`. §9 left byte-identical because its correction is this register's own `SPEC-UPDATE-037`, applied off-branch at `1a2a764`. |
+| [`../audits/AUDIT-2026-10-26-READONLY-PREFLIGHT.md`](../audits/AUDIT-2026-10-26-READONLY-PREFLIGHT.md) | Corrected §4 `PBI` 41→40; added D11 (off-branch §9 provenance) and D12 (`FEAT-PLAN-003` dangling citation); refreshed D2, §7 and residual 3; appended §8.1. |
+
+**Row-level findings recorded:** all 57 `CW-*` registry IDs have definition files and §9.2 coverage (19 appear only as range shorthand); all 27 `CAP-*` map in §9.1 while §9.2's table carries only `CAP-026`..`027`; `03` declares 30 features against 28 spec files and 28 §9.1 owner rows (`FEAT-PROP-003` and `FEAT-VAL-003` lack both — the latter is legacy scope folded into `FEAT-VAL-001` per the off-branch §9.4); `05` and §9.1 agree on 40 `PBI-*`; `06` and §9.3 agree on 24 `ENAB-*`; `08` declares 12 `DATA-*` while §1 carries 8 (`DATA-008`..`011` are the off-branch §9.4 addition); every `FEAT-*` reference in `05` and `06` resolves. `FEAT-PLAN-003` remains a dangling citation (`CONFLICT-010` item 7).
+
+**Not applied (recorded instead):** the §9 rule-line, §9.2-caption and §9.4 corrections, because `SPEC-UPDATE-037` already approved and applied them on `feat/pbi029-massing-and-feasibility-dossier` (`1a2a764`); duplicating them here would create a merge conflict. This branch and `origin/master` remain pre-fix.
+
+**Verification basis:** row-level ID joins extracted from `docs/product/feature-registry.md`, `docs/product/features/`, `02`, `03`, `05`, `06`, `08`, `docs/features/**` and `13`, plus `git show` and `git log --all -S` against `feat/pbi029-massing-and-feasibility-dossier`; `npm run docs:links` PASS (0 gating failures, 3 advisory anchors). No application tests run (no code changed).
 
 *End of Document 14 — Specification Update Register*

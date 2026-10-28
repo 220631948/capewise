@@ -59,6 +59,7 @@
  *   - 2026-09-11 (Lighthouse Tier 0 / R1): Per-layer slider opacity updates coalesced via requestAnimationFrame into an opacityCallbackRef — at most one flush per frame to the latest callback — eliminating main-thread churn during high-frequency slider drags.
  *   - 2026-09-13: Panel layout refactor: search bar made sticky with backdrop-blur; scroll container upgraded to overscroll-contain; container hardened for react-resizable-panels id="layer-panel".
  *   - 2026-10-03: WCAG 2.2 AA color contrast hardening: geometry badges and legend overflows updated to text-surface-600 dark:text-surface-300; section helpers updated to text-surface-600 dark:text-surface-400.
+ *   - 2026-10-26: Normalized sticky header border and background tokens to surface-200/dark:surface-100 to eliminate dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -826,7 +827,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       )}
 
 
-      <div className="sticky top-0 z-20 px-4 py-2 border-b border-surface-100 dark:border-surface-900 flex items-center gap-2 bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-xs">
+      <div className="sticky top-0 z-20 px-4 py-2 border-b border-surface-200 dark:border-surface-800 flex items-center gap-2 bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-xs">
         <div className="relative flex-1 group">
           <label htmlFor="layer-panel-search" className="sr-only">Search layers</label>
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-surface-400 group-focus-within:text-primary-500 transition-colors" />

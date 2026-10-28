@@ -46,6 +46,7 @@
  *   - Radius hard-capped at 50,000 m (50 km) — inclusive guard rejects >=50000
  *   - Units: meters (1), kilometers (1000), feet (0.3048), miles (1609.344)
  *   - Buffer storage is EPSG:4326 — MapLibre viewport is EPSG:3857
+ *   - 2026-10-26: Dropped dark:bg-surface-950 override on distance input to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Do NOT draw a visual circle — use Turf buffer with steps 64
@@ -232,7 +233,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
               aria-describedby={error ? 'buffer-error' : radiusTooLarge || radiusTooSmall ? 'buffer-range-hint' : undefined}
               aria-invalid={!!error || radiusTooLarge || radiusTooSmall}
               className={cn(
-                'flex-1 rounded-xl border bg-surface-50 px-3 py-2.5 font-mono text-sm text-surface-900 placeholder:text-surface-400 focus:outline-none focus:ring-2 dark:bg-surface-950 dark:text-surface-100',
+                'flex-1 rounded-xl border bg-surface-50 px-3 py-2.5 font-mono text-sm text-surface-900 placeholder:text-surface-400 focus:outline-none focus:ring-2 dark:bg-surface-100',
                 error || radiusTooLarge || radiusTooSmall ? 'border-state-error focus:border-state-error focus:ring-state-error/20' : 'border-surface-200 focus:border-primary-500 focus:ring-primary-500/20 dark:border-surface-700'
               )}
               placeholder="500"
