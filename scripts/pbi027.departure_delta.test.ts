@@ -15,7 +15,12 @@
  * KEY ELEMENTS: Domain, handler and mounted authentication contract tests.
  * DEPENDENCIES: node:test, node:assert/strict, Express, shared auth guard, PermitWise services.
  * DATA FLOW: Synthetic requests and verified-token fakes produce HTTP and JSON assertions.
- * CHANGE NOTES: 2026-10-15: PBI-036 handover adds malformed credentials, invalid principals,
+ * CHANGE NOTES: 2026-10-27: Adds zoning fail-closed controls — an absent or blank zone yields
+ *   400 MISSING_PARCEL_FACTS, and a zone the DMS schedule does not carry (R1, MU3) yields 400
+ *   INVALID_SCENARIO_INPUT rather than scoring against the matrix's synthetic fallback envelope.
+ *   The three authentication cases now send `zoneCode` explicitly; they previously reached 200
+ *   only because the handler defaulted a missing zone to SR1.
+ *   2026-10-15: PBI-036 handover adds malformed credentials, invalid principals,
  *   middleware principal reuse and mounted HTTP rejection controls.
  * AI AGENT NOTES: Test credentials are synthetic; no live Firebase or tenant store is contacted.
  * ============================================================
@@ -79,7 +84,7 @@ test('departure authentication requires a nonempty verified Firebase uid', async
 test('departure authentication reuses middleware decoded principal without another verification', async () => {
   const res = responseCapture();
   await handleDepartureEvaluationRequest({
-    params: { sg26: VALID_SG26 }, body: {},
+    params: { sg26: VALID_SG26 }, body: { zoneCode: 'SR1' },
     auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } },
   } as any, res, { verifyToken: async () => { throw new Error('must reuse middleware verification'); } });
   assert.equal(res.statusCode, 200);
@@ -89,7 +94,7 @@ test('departure authentication reuses middleware decoded principal without anoth
 test('departure authentication accepts case-insensitive Bearer scheme and Admin verifier', async () => {
   const res = responseCapture();
   await handleDepartureEvaluationRequest({
-    params: { sg26: VALID_SG26 }, headers: { authorization: 'bearer opaque' }, body: {},
+    params: { sg26: VALID_SG26 }, headers: { authorization: 'bearer opaque' }, body: { zoneCode: 'SR1' },
   }, res, { adminApp: { auth: () => ({ verifyIdToken: async () => ({ uid: 'admin-verified' }) }) } });
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
@@ -132,7 +137,7 @@ test('mounted departure guard returns structured 401 and passes one verified pri
   }
   const response = await fetch(url, {
     method: 'POST', headers: { authorization: 'bearer opaque-valid', 'content-type': 'application/json' },
-    body: JSON.stringify({ proposal: { proposedHeightM: 8 } }), signal: AbortSignal.timeout(5000),
+    body: JSON.stringify({ zoneCode: 'SR1', proposal: { proposedHeightM: 8 } }), signal: AbortSignal.timeout(5000),
   });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).success, true);
@@ -565,4 +570,34 @@ test('handleDepartureEvaluationRequest - behavioral execution matches route cont
   assert.strictEqual(jsonPayload?.data?.fatalBlockerDetected, false);
   assert.ok(Array.isArray(jsonPayload?.data?.deltas));
   assert.strictEqual(jsonPayload?.data?.deltas.length, 6);
+});
+
+test('departure evaluation rejects an unresolvable zoning code instead of fabricating SR1', async () => {
+  for (const body of [{}, { zoneCode: '' }, { zoneCode: '   ' }]) {
+    await test(JSON.stringify(body), async () => {
+      const res = responseCapture();
+      await handleDepartureEvaluationRequest(
+        { params: { sg26: VALID_SG26 }, body, auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } } } as any,
+        res,
+        { parcelsStore: [] },
+      );
+      assert.equal(res.statusCode, 400);
+      assert.equal(res.body.code, 'MISSING_PARCEL_FACTS');
+      assert.ok(!JSON.stringify(res.body).includes('SR1'), 'a rejection must not leak a fabricated zone');
+    });
+  }
+});
+
+test('departure evaluation refuses to score a zone the DMS schedule does not carry', async () => {
+  for (const zoneCode of ['R1', 'MU3', 'NOTAZONE']) {
+    await test(zoneCode, async () => {
+      const res = responseCapture();
+      await handleDepartureEvaluationRequest(
+        { params: { sg26: VALID_SG26 }, body: { zoneCode, proposal: { proposedHeightM: 8 } }, auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } } } as any,
+        res,
+      );
+      assert.equal(res.statusCode, 400);
+      assert.equal(res.body.code, 'INVALID_SCENARIO_INPUT');
+    });
+  }
 });

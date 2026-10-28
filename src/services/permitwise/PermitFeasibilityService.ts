@@ -32,6 +32,10 @@
  *   Output: Structured statutory feasibility evaluation response
  *
  * CHANGE NOTES:
+ *   - 2026-10-27: Zoning resolves explicit query value, then the injected parcel store, and
+ *     otherwise returns 400 MISSING_PARCEL_FACTS — the former `|| 'SR1'` default fabricated a
+ *     statutory zone for any caller that omitted one. Empty/whitespace query values no longer
+ *     count as supplied, so they cannot bypass the store lookup.
  *   - 2026-10-14: Created for PBI-026 / FEAT-PERM-001.
  *   - 2026-10-15 (PBI-036): Removed mock-/test- token prefix fail-open bypass; unconfigured auth fails closed to guest view.
  *   - Malformed headers stay anonymous; only verified results with a nonempty uid
@@ -216,11 +220,12 @@ export async function handleZoningFeasibilityRequest(
       }
     }
 
-    // Resolve parcel details from store if available
-    let zoningCode =
-      (req.query?.zoning as string) ||
-      (req.query?.zoningCode as string) ||
-      'SR1';
+    // Resolve parcel details from store if available.
+    // An absent zoning code is never defaulted to a real DMS zone: fabricating a
+    // statutory zone would mint rights that the municipal scheme map may not grant.
+    const queryZoning = ((req.query?.zoning as string) || '').trim();
+    const queryZoningCode = ((req.query?.zoningCode as string) || '').trim();
+    let zoningCode: string | undefined = queryZoning || queryZoningCode || undefined;
     let erfNumber: number | undefined;
     let allotmentArea: string | undefined;
     let erfAreaSqm: number | undefined;
@@ -233,13 +238,22 @@ export async function handleZoningFeasibilityRequest(
           cleanSg26.includes(String(p.erfNumber))
       );
       if (match) {
-        if (!req.query?.zoning && !req.query?.zoningCode) {
+        if (!zoningCode) {
           zoningCode = match.zoning || match.zoningCategory || zoningCode;
         }
         erfNumber = match.erfNumber ? Number(match.erfNumber) : undefined;
         allotmentArea = match.suburb || match.allotmentArea;
         erfAreaSqm = match.areaSqm ? Number(match.areaSqm) : undefined;
       }
+    }
+
+    if (!zoningCode || !zoningCode.trim()) {
+      res.status(400).json({
+        success: false,
+        code: 'MISSING_PARCEL_FACTS',
+        error: `Zoning code for parcel "${cleanSg26}" is not available. Supply a zoning code explicitly, or select a parcel indexed with a DMS zoning code.`,
+      });
+      return;
     }
 
     const service = new PermitFeasibilityService();
