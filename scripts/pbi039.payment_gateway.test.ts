@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import {
   PaymentGatewayService,
   MockPaymentProvider,
+  PayFastPaymentProvider,
   type CreateCheckoutParams,
   type WebhookPayload,
 } from '../src/services/commercial/PaymentGatewayService.ts';
@@ -24,6 +25,29 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
   const mockDbState: Record<string, any> = {};
 
   // Lightweight mock Firestore DB for transactional idempotency testing
+  const createQuery = (colName: string, filters: Array<[string, string, any]> = []) => ({
+    where: (field: string, op: string, val: any) => createQuery(colName, [...filters, [field, op, val]]),
+    get: async () => {
+      const docs = Object.keys(mockDbState)
+        .filter((k) => k.startsWith(`${colName}/`))
+        .map((k) => ({
+          id: k.split('/')[1],
+          data: () => mockDbState[k],
+        }))
+        .filter((doc) => {
+          const d = doc.data();
+          return filters.every(([f, op, v]) => {
+            if (op === '==') return d[f] === v;
+            return true;
+          });
+        });
+      return {
+        empty: docs.length === 0,
+        docs,
+      };
+    },
+  });
+
   const mockDb = {
     collection: (colName: string) => ({
       doc: (docId: string) => ({
@@ -35,6 +59,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
           mockDbState[`${colName}/${docId}`] = data;
         },
       }),
+      where: (field: string, op: string, val: any) => createQuery(colName, [[field, op, val]]),
     }),
     runTransaction: async (updateFunction: (transaction: any) => Promise<any>) => {
       const transaction = {
@@ -205,5 +230,69 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
     assert.equal(auditDoc.adminUserId, 'admin_ferdi_1');
     assert.equal(auditDoc.buyerEmail, 'vip_client@estate.co.za');
     assert.equal(auditDoc.reason, 'Manual EFT verification / concierge onboarding');
+  });
+
+  test('9. Entitlement Lookup: checkEntitlement returns active entitlement for paid parcel within 24h', async () => {
+    const sg26 = 'C01600010000102900000';
+    const uid = 'user_buyer_123';
+    const email = 'buyer123@example.com';
+
+    // Before payment: not entitled
+    const beforeResult = await gateway.checkEntitlement({
+      uid,
+      buyerEmail: email,
+      sg26,
+      profile: 'TIER_1_FACTUAL',
+    });
+    assert.equal(beforeResult.entitled, false);
+
+    // Process payment
+    const pspReference = 'pf_pay_ref_entitlement_test';
+    await gateway.processWebhookPayment({
+      pspReference,
+      sessionId: 'sess_entitlement_test',
+      amountZar: 199,
+      status: 'COMPLETE',
+      buyerEmail: email,
+      uid,
+      sg26,
+      erfNumber: '1029',
+      suburb: 'Camps Bay',
+      profile: 'TIER_1_FACTUAL',
+    });
+
+    // After payment: entitled!
+    const afterResult = await gateway.checkEntitlement({
+      uid,
+      buyerEmail: email,
+      sg26,
+      profile: 'TIER_1_FACTUAL',
+    });
+    assert.equal(afterResult.entitled, true);
+    assert.ok(afterResult.token);
+    assert.equal(afterResult.orderId, pspReference);
+  });
+
+  test('10. PayFast Signature: generates valid MD5 signature when passphrase is configured', async () => {
+    const pfProvider = new PayFastPaymentProvider({
+      merchantId: '10000100',
+      merchantKey: '46f0cd694581a',
+      passphrase: 'test_passphrase_secret',
+      isSandbox: true,
+    });
+
+    const session = await pfProvider.createSession({
+      amountZar: 199,
+      reference: 'ord_pf_test_1',
+      buyerEmail: 'buyer@example.com',
+      itemName: 'CapeWise Factual Snapshot',
+      returnUrl: 'https://capewise.co.za/return',
+      cancelUrl: 'https://capewise.co.za/cancel',
+    });
+
+    assert.ok(session.checkoutUrl.includes('signature='));
+    const url = new URL(session.checkoutUrl);
+    const signature = url.searchParams.get('signature');
+    assert.ok(signature && signature.length === 32, 'MD5 signature must be 32 hex chars');
   });
 });

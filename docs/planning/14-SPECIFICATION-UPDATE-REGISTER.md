@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-LAST-VERIFIED: 2026-10-28 (SPEC-UPDATE-048 registers PBI-032 Phase 2 dual-profile selector, vector PDF generation, and ledger integration; SPEC-UPDATE-049 registers the 29-owner portfolio governance audit, PROJECT_MAP.md domain atlas, FEAT-COMM-002 R199 commercial wedge unit economics, and docs:mermaid gate; SPEC-UPDATE-042/043 merged from PBI-038/R200 evidence work; SPEC-UPDATE-040/041 registered for PRs #499 and #500; SPEC-UPDATE-046 registers FEAT-SOL-001 Solar & Storage; mermaid gate row corrected from UNVERIFIABLE CLAIM to IMPLEMENTED.)
+LAST-VERIFIED: 2026-10-28 (SPEC-UPDATE-050 registers PBI-039 Commercial Payment Gateway & Entitlement Service; SPEC-UPDATE-048 registers PBI-032 Phase 2 dual-profile selector, vector PDF generation, and ledger integration; SPEC-UPDATE-049 registers the 29-owner portfolio governance audit, PROJECT_MAP.md domain atlas, FEAT-COMM-002 R199 commercial wedge unit economics, and docs:mermaid gate; SPEC-UPDATE-042/043 merged from PBI-038/R200 evidence work; SPEC-UPDATE-040/041 registered for PRs #499 and #500; SPEC-UPDATE-046 registers FEAT-SOL-001 Solar & Storage; mermaid gate row corrected from UNVERIFIABLE CLAIM to IMPLEMENTED.)
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
+  - 2026-10-28 (PBI-039-COMMERCIAL-WEDGE): Added SPEC-UPDATE-050 (PBI-039 Commercial Payment Gateway & Entitlement Service, PayFast dual-mode integration, 24h parcel entitlement query, and in-modal checkout).
   - 2026-10-28 (PORTFOLIO-ATLAS-AND-COMMERCIAL-WEDGE): Added SPEC-UPDATE-048 (PBI-032 Phase 2 dual-profile selector, vector PDF generation, and ledger integration) and SPEC-UPDATE-049 (Portfolio Governance Audit, PROJECT_MAP.md 29-owner domain atlas, FEAT-COMM-002 R199 unit economics codification, and docs:mermaid gate implementation).
   - 2026-10-28 (MERMAID-GATE-IMPLEMENTATION): Corrected the SPEC-UPDATE-037 "Mermaid GitHub-safety" validation row from UNVERIFIABLE CLAIM to IMPLEMENTED. `scripts/qa/verify-mermaid-blocks.mjs` now exists; `npm run docs:mermaid` is registered in `package.json` and wired into `npm run gates`. Executed against `docs/` at HEAD `d7731689`: 628 files scanned, 78 mermaid blocks, 0 failures, exit code 0. Two pre-existing mermaid parse defects (semicolons inside `sequenceDiagram` message text) were fixed in `docs/features/data-platform/FEAT-DATA-001-offline-cadastre-vector-pipeline.md` and `docs/specifications/02-TECHNICAL-REQUIREMENTS.md`. Documentation and tooling only — no application code, no CI workflow, no gate weakening, no queue promotion.
   - 2026-10-28: Registered the debt follow-up; preserved unavailable historical targets as plain-text references.
@@ -728,5 +729,19 @@ integration review. No release, statutory decision or backlog promotion is impli
 | [`package.json`](../../package.json) | Implemented `docs:mermaid` gate (`scripts/qa/verify-mermaid-blocks.mjs`) replacing the historical phantom gate; wired into `npm run gates`. |
 
 **Verification basis:** `npm run docs:links` PASS (0 gating failures across 971 markdown files); `npm run docs:mermaid` PASS (0 syntax errors across 628 files, 78 mermaid blocks).
+
+### SPEC-UPDATE-050 — PBI-039 Commercial Payment Gateway & Entitlement Service (2026-10-28)
+
+**Status:** IMPLEMENTED & VERIFIED LOCALLY. Backed by `PBI-039` TDD implementation plan `pbi039_commercial_payment_gateway_plan.md` and approved decisions from Socratic interview rounds.
+
+| Approved target | Applied change |
+|---|---|
+| [`src/services/commercial/PaymentGatewayService.ts`](../../src/services/commercial/PaymentGatewayService.ts) | Added `uid`, `sg26`, and `profile` binding to `CreateCheckoutParams`, `WebhookPayload`, and `issueEntitlementToken`; implemented `checkEntitlement` method for 24-hour parcel access verification; added PayFast MD5 URL-encoded signature generation in `PayFastPaymentProvider`. |
+| [`server.ts`](../../server.ts) | Mounted `/api/billing/create-checkout-session` (authenticated, dual-mode PayFast/Mock), `/api/billing/webhook` (idempotent ITN processor), `/api/billing/entitlements/status` (24h parcel entitlement query), and `/api/billing/mock-complete` (offline dev bypass); updated `dossierEntitlementMiddleware` on `/api/planning/dossier/generate` to verify 24h HMAC tokens. |
+| [`src/hooks/useDossierEntitlement.ts`](../../src/hooks/useDossierEntitlement.ts) | Created client hook for commercial entitlement state: queries status on mount/selection change, initiates PayFast popup or mock auto-complete, polls for completion without losing map context, and provides active tokens. |
+| [`src/components/planning/permitwise/FeasibilityDossierExportModal.tsx`](../../src/components/planning/permitwise/FeasibilityDossierExportModal.tsx) | Integrated `useDossierEntitlement`: conditionally renders "Unlock PDF with PayFast (R199 / R450)" vs "Download Official PDF"; displays 24-hour active access badge; injects `@media print` advisory watermark ("ADVISORY PREVIEW - NOT CERTIFIED") for unentitled users. |
+| [`scripts/pbi039.payment_gateway.test.ts`](../../scripts/pbi039.payment_gateway.test.ts) | Added tests 9 & 10 covering `checkEntitlement` 24h lookup and PayFast MD5 signature generation (10/10 tests passing). |
+
+**Verification basis:** Isolated git worktree `feat/pbi039-commercial-payment-gateway`; `npm run test:quality` PASS (132/132 tests passing); `npx tsc --noEmit` PASS (0 errors); `npx eslint` PASS (0 errors); `npm run ui:tokens` PASS (0 contract violations, 11/11 contrast pairs pass); `npm run build` PASS (Vite client 3.57s, esbuild server 1286ms); `npm run security:gate` PASS (0 secrets); `npm run compliance:check` PASS.
 
 *End of Document 14 — Specification Update Register*
