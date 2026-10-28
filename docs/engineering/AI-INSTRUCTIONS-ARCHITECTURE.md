@@ -2,8 +2,11 @@
 FILE: docs/engineering/AI-INSTRUCTIONS-ARCHITECTURE.md
 PURPOSE: Canonical architecture of the repo's instruction system: which file owns which
   class of rule, how precedence resolves conflicts, and how adapters stay compress-only.
-LAST-VERIFIED: 2026-10-02
+LAST-VERIFIED: 2026-10-28 (compatibility matrix added from first-hand + documented evidence)
 CHANGE NOTES:
+  - 2026-10-28: added §9 Compatibility Matrix (per-tool entry points, verified vs unverifiable loading
+    behaviour, and the design consequences); §8 corrected from "locked §1–§18" to §1–§21 and gained a
+    glob-liveness check. No precedence or routing rule changed.
   - 2026-10-02: updated to reflect 5-layer hierarchy, 14 domain baselines in ENGINEERING-CHECKLIST.md,
     prompt-injection defense, and the 10-point instruction audit protocol
 -->
@@ -106,9 +109,30 @@ For any new rule, standard, or fact, route in this exact order:
 ## 8. Validation Checklist
 
 - [ ] New/moved files are git-visible: `git check-ignore -v <path>` returns no match.
-- [ ] Every `§N` reference resolves against AGENTS.md's locked §1–§18 numbering.
+- [ ] Every `§N` reference resolves against AGENTS.md's current §1–§21 numbering.
 - [ ] Stale-fact greps (§6) return empty outside `docs/engineering/archive/`.
 - [ ] No home-directory or machine-specific paths in any tracked governance file.
 - [ ] Adapter budgets hold: rule counts remain within limits.
+- [ ] Every `paths:` (`.claude/rules/*.md`) and `applyTo:` (`.github/instructions/*.md`) glob matches at least one tracked file.
 - [ ] `npm run security:scan` (gitleaks) reports zero secret leaks.
 - [ ] `npx eslint --quiet "src/"` and `npx tsc --noEmit` pass with zero regressions.
+
+## 9. Compatibility Matrix — What Each Tool Actually Loads
+
+One authoritative source (root `AGENTS.md`) plus compress-only adapters. What differs between tools is **which files they read on their own**; nothing here changes precedence (§3).
+
+| Tool | Entry point | Root rules auto-loaded | Nested `AGENTS.md` | Path-scoped rules | Evidence class |
+|---|---|---|---|---|---|
+| **OpenCode** | repo `AGENTS.md` (+ user-global `AGENTS.md`) | yes — injected into the system prompt | **no** — required explicit reads | `.claude/rules/**` **not** loaded | **verified first-hand**, 2026-10-28 |
+| **Claude Code** | `CLAUDE.md` | yes (adapter) | only nested `CLAUDE.md`; none exist, so **no** | `.claude/rules/*.md` via `paths:` (13) | structure verified; loading per tool docs |
+| **Codex CLI** | `AGENTS.md` hierarchy | yes | documented as walked parent→child | n/a | repository-documented only (§20.2) |
+| **Gemini CLI / Antigravity** | `GEMINI.md` | yes (adapter) | unknown | none | **not verifiable** from inside a session |
+| **GitHub Copilot** | `.github/copilot-instructions.md` + `.github/instructions/*.instructions.md` | yes | no — globs instead (`applyTo`, 6 files) | yes | structure verified |
+| **Cursor** | — | not configured (no `.cursor/rules`) | n/a | n/a | verified absence |
+
+**Consequences to design against:**
+
+- A rule that exists **only** in a nested `AGENTS.md` reaches only the tools that walk the hierarchy — and OpenCode, verified here, does not. Every durable rule must exist upstream (root `AGENTS.md` or a canonical `docs/` file); nested files add locality and emphasis, never facts.
+- A rule that exists **only** in `.claude/rules/**` reaches Claude Code alone. Those files are conditional emphasis over upstream rules, never the only copy.
+- Adapting a new tool means adding a row here; a new adapter file or nested `AGENTS.md` is picked up by `scripts/qa/verify-documented-scripts.mjs` automatically, because it discovers tracked instruction surfaces with `git ls-files`. Only a **new class** of surface (a new directory convention) needs that discovery filter extended in the same change.
+- No client can be verified from inside this repository. Treat the "documented", "unknown" and "not verifiable" cells as standing limits, not as gaps to be filled by assertion.
