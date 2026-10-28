@@ -12,7 +12,7 @@
     "clean": "rm -rf dist",
     "lint": "eslint src/ && tsc --noEmit",
     "test:health": "tsx src/contexts/__tests__/ConnectionHealthContext.test.ts",
-    "test:quality": "tsx --test scripts/pbi026.permit_rights_matrix.test.ts scripts/pbi027.departure_delta.test.ts scripts/pbi028.opportunity_scoring.test.ts scripts/pbi032.feasibility_dossier.test.ts scripts/pbi032.pdf_generation.test.ts scripts/pbi039.payment_gateway.test.ts src/services/planning/capewise-quality.regression.test.ts src/utils/__tests__/memoSpatial.test.ts src/pages/app/__tests__/ValuationAppealsPage.unit.test.ts",
+    "test:quality": "tsx --test scripts/pbi026.permit_rights_matrix.test.ts scripts/pbi027.departure_delta.test.ts scripts/pbi028.opportunity_scoring.test.ts scripts/pbi032.feasibility_dossier.test.ts scripts/pbi032.pdf_generation.test.ts scripts/pbi032.routes.test.ts src/components/planning/permitwise/__tests__/FeasibilityDossierExportModal.unit.test.ts scripts/pbi039.payment_gateway.test.ts src/services/planning/capewise-quality.regression.test.ts src/utils/__tests__/memoSpatial.test.ts src/pages/app/__tests__/ValuationAppealsPage.unit.test.ts",
     "test:rules": "node scripts/qa/rules-emulator-harness.mjs",
     "learn:check": "tsx scripts/learning/recall.ts check",
     "learn:submit": "tsx scripts/learning/recall.ts submit",
