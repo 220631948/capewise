@@ -50,6 +50,7 @@
  *   - Added Custom GeoJSON feed validator with EPSG:4326 invariants and Null-Island [0,0] rejection
  *   - Retained 100% backward compatibility for existing map layer injection callbacks
  *   - 2026-09-09: Added keyboard Escape key dismissal listener for WCAG modal compliance.
+ *   - 2026-10-26: Normalized modal backdrop and cards to neutral-900/950 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - All spatial coordinates conform strictly to EPSG:4326 [longitude, latitude]
@@ -392,7 +393,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       role="dialog"
       aria-modal="true"
       aria-labelledby="open-data-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-surface-950/80 backdrop-blur-md overflow-hidden animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-neutral-950/80 backdrop-blur-md overflow-hidden animate-in fade-in duration-200"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.98, y: 10 }}
@@ -401,7 +402,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         className="relative w-full max-w-6xl max-h-[92vh] flex flex-col bg-surface-900 border border-surface-700/70 rounded-2xl shadow-2xl overflow-hidden"
       >
         {/* Modal Header */}
-        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:px-8 border-b border-surface-800 bg-surface-950/60">
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:px-8 border-b border-surface-800 bg-neutral-950/60">
           <div className="flex items-center gap-3">
             <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-primary-500/10 border border-primary-500/20 text-primary-400">
               <Globe className="w-6 h-6" aria-hidden="true" />
@@ -423,7 +424,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
           <div className="flex items-center gap-2 self-end sm:self-auto flex-wrap">
             {/* View Tabs */}
-            <div className="flex items-center p-1 bg-surface-950 rounded-lg border border-surface-800">
+            <div className="flex items-center p-1 bg-neutral-950 rounded-lg border border-surface-800">
               <button
                 type="button"
                 onClick={() => setActiveTab('curated')}
@@ -504,7 +505,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       ? 'Filter by title, Erf, zoning, valuation, trees, water billing...'
                       : 'Search live City of Cape Town ArcGIS Online FeatureServers...'
                   }
-                  className="w-full pl-10 pr-4 py-2 text-sm bg-surface-950 border border-surface-700/60 rounded-xl text-white placeholder:text-surface-500 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[44px]"
+                  className="w-full pl-10 pr-4 py-2 text-sm bg-neutral-950 border border-surface-700/60 rounded-xl text-white placeholder:text-surface-500 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[44px]"
                 />
               </div>
               {activeTab === 'live-search' && (
@@ -567,7 +568,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                             'group p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between relative',
                             inspectingDataset?.id === item.id
                               ? 'bg-surface-800/90 border-primary-500 shadow-md ring-1 ring-primary-500/30'
-                              : 'bg-surface-950/60 border-surface-800 hover:border-surface-700 hover:bg-surface-800/40'
+                              : 'bg-neutral-950/60 border-surface-800 hover:border-surface-700 hover:bg-surface-800/40'
                           )}
                         >
                           <div>
@@ -663,7 +664,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                             'p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between',
                             inspectingDataset?.id === item.id
                               ? 'bg-surface-800/90 border-primary-500 shadow-md'
-                              : 'bg-surface-950/60 border-surface-800 hover:border-surface-700'
+                              : 'bg-neutral-950/60 border-surface-800 hover:border-surface-700'
                           )}
                         >
                           <div>
@@ -703,7 +704,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
               {/* Dataset Inspector / Preview Pane */}
               {inspectingDataset && (
-                <aside aria-label="Dataset attributes and metadata" className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-surface-800 bg-surface-950/70 p-5 flex flex-col justify-between overflow-y-auto max-h-[58vh]">
+                <aside aria-label="Dataset attributes and metadata" className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-surface-800 bg-neutral-950/70 p-5 flex flex-col justify-between overflow-y-auto max-h-[58vh]">
                   <div>
                     <div className="flex items-start justify-between gap-2 mb-3">
                       <div>
@@ -769,7 +770,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                           </div>
                         ) : (
                           <table className="w-full text-left text-[11px] font-mono">
-                            <thead className="bg-surface-950 text-surface-400 sticky top-0 border-b border-surface-800">
+                            <thead className="bg-neutral-950 text-surface-400 sticky top-0 border-b border-surface-800">
                               <tr>
                                 {Object.keys(previewPayload.featureCollection.features[0]?.properties || {})
                                   .slice(0, 4)
@@ -930,7 +931,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                   {eeLayers.map(layer => (
                     <div
                       key={layer.id}
-                      className="p-5 rounded-xl border border-surface-800 bg-surface-950/60 flex flex-col justify-between"
+                      className="p-5 rounded-xl border border-surface-800 bg-neutral-950/60 flex flex-col justify-between"
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2 mb-2">
@@ -1002,7 +1003,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
           {/* TAB 4: Custom GeoJSON & OGC Ingester */}
           {activeTab === 'custom-feed' && (
             <div className="col-span-12 p-6 overflow-y-auto max-h-[65vh] space-y-6">
-              <div className="p-4 rounded-xl border border-surface-800 bg-surface-950/60 max-w-3xl space-y-4">
+              <div className="p-4 rounded-xl border border-surface-800 bg-neutral-950/60 max-w-3xl space-y-4">
                 <div>
                   <h3 className="text-sm font-bold text-white font-display flex items-center gap-2">
                     <FileCode className="w-4 h-4 text-primary-400" />

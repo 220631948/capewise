@@ -53,6 +53,7 @@
  *   - 2026-09-04 Loop prevention: Gated checkServicesHealth strictly behind isOpen and
  *     activeTab === 'services' and properly cleared initialTimer on cleanup to prevent
  *     Maximum update depth exceeded cascades.
+ *   - 2026-10-26: Normalized telemetry trigger button and panel container to neutral-900/95 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Do not put secret checks here; it renders in the client.
@@ -375,7 +376,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           }
         }}
         className={cn(
-          "w-auto max-w-max flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-950/95 border border-surface-800 text-xs font-semibold text-surface-300 hover:text-emerald-400 shadow-lg cursor-pointer transition-all active:scale-95 duration-200 pointer-events-auto",
+          "w-auto max-w-max flex items-center gap-1.5 px-3 py-1 rounded-lg bg-neutral-900/95 border border-neutral-700/80 text-xs font-semibold text-neutral-300 hover:text-emerald-400 shadow-lg cursor-pointer transition-all active:scale-95 duration-200 pointer-events-auto",
           className ? className : "absolute bottom-1 left-4 z-30"
         )}
         title="Telemetry & GIS Performance Logs"
@@ -391,10 +392,10 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
   return (
     <div
       id="spatial-diagnostics-hud-panel"
-      className="absolute bottom-12 left-4 z-50 w-80 max-h-[480px] flex flex-col rounded-xl bg-surface-950/95 border border-surface-800 shadow-2xl p-4 overflow-hidden text-[11px] font-sans text-surface-300 select-none animate-fade-in pointer-events-auto"
+      className="absolute bottom-12 left-4 z-50 w-80 max-h-[480px] flex flex-col rounded-xl bg-neutral-900/95 border border-neutral-700/80 shadow-2xl p-4 overflow-hidden text-[11px] font-sans text-neutral-300 select-none animate-fade-in pointer-events-auto"
     >
       {/* Header */}
-      <div className="flex items-center justify-between pb-2 shrink-0 border-b border-surface-900">
+      <div className="flex items-center justify-between pb-2 shrink-0 border-b border-neutral-800">
         <div className="flex items-center gap-1.5">
           <span className={`w-2 h-2 rounded-full ${getStatusBlfColor()} animate-pulse`} />
           <h4 className="font-bold tracking-tight text-white flex items-center gap-1">

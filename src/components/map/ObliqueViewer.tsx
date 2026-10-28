@@ -21,6 +21,9 @@
  * KEY ELEMENTS:
  *   - ObliqueViewer (main exported component)
  *   - Cardinal angle switcher
+ *
+ * CHANGE NOTES:
+ *   - 2026-10-26: Normalized viewport frame and gradient to neutral-950 / neutral-900 to prevent dark-mode white inversion.
  * ============================================================
  */
 
@@ -116,11 +119,11 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
       </div>
 
       {/* Viewport Frame */}
-      <div className="relative aspect-video w-full rounded-lg overflow-hidden bg-surface-950 flex items-center justify-center border border-surface-700">
+      <div className="relative aspect-video w-full rounded-lg overflow-hidden bg-neutral-950 flex items-center justify-center border border-neutral-800">
         {!hasError ? (
           <div className="relative w-full h-full flex flex-col items-center justify-center p-6 text-center">
             {/* Visual simulation representation with fallback indicator */}
-            <div className="absolute inset-0 bg-gradient-to-t from-surface-950 via-surface-900/60 to-surface-950/20 pointer-events-none" />
+            <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-900/60 to-neutral-950/20 pointer-events-none" />
 
             <div className="relative z-10 space-y-2">
               <Compass className="w-10 h-10 text-primary-400 mx-auto animate-pulse" />

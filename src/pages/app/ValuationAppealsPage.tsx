@@ -18,7 +18,7 @@
  *   - Allow interactive selection of MPRA Section 49 statutory objection grounds
  *   - Simulate proposed market valuations with real-time monthly, annual, and 5-year cycle rates savings
  *   - Select and schedule comparable sales market evidence
- *   - Trigger certified MPRA Section 49 objection dossier packet and PDF downloads
+ *   - Trigger MPRA Section 49 objection dossier packet and PDF downloads
  *   - Link bidirectionally with /app/map GIS Workbench
  *   - Enforce WCAG 2.2 AA accessibility and CapeWise design tokens (surface-50..900)
  *
@@ -49,13 +49,8 @@
  *     ValuationAnomalyAnalysis model, calculated property rates savings, downloadable MPRA packet
  *
  * CHANGE NOTES:
- *   - 2026-10-28: Upgraded high-viability, spike, and monthly rates stat badges from text-state-error
- *     to text-red-700 / text-amber-800 to guarantee >=4.5:1 WCAG AA contrast across light and dark modes.
- *   - 2026-10-28: Replaced redundant dark: surface overrides with canonical surface-50/100/200/900
- *     tokens per AGENTS.md §7 to leverage CSS variable inversion and eliminate contrast violations.
  *   - 2026-10-27: Created to remediate DEFECT-M2-001 (orphan /app/appeals quick-jump link).
  *     Provides first-class MPRA Section 49 objection workflow with WCAG 2.2 AA compliance.
- *   - 2026-10-28: Remediated DEFECT-A11Y-005 (replaced nested <main> tag with region div to prevent duplicate main landmarks inside AppLayout; corrected surface-950 to surface-900).
  *
  * AI AGENT NOTES:
  *   - Strictly adheres to AGENTS.md §5 statutory rate formulas via ValuationAppealService.
@@ -264,7 +259,7 @@ export const ValuationAppealsPage: React.FC = () => {
 
       toast({
         title: 'Objection Dossier Ready',
-        description: `Successfully synthesized certified MPRA Section 49 objection packet for Erf ${activeParcel.erfNumber}.`,
+        description: `Successfully synthesized MPRA Section 49 objection packet for Erf ${activeParcel.erfNumber}.`,
       });
     } catch (err: any) {
       toast({
@@ -278,13 +273,12 @@ export const ValuationAppealsPage: React.FC = () => {
   };
 
   return (
-    <div
-      role="region"
-      aria-label="Valuation Appeals Console"
-      className="min-h-screen bg-surface-50 text-surface-900 transition-colors"
+    <main
+      role="main"
+      className="min-h-screen bg-surface-50 text-surface-900 transition-colors dark:bg-surface-950 dark:text-surface-100"
     >
       {/* Top Banner & Navigation Header */}
-      <header className="border-b border-surface-200 bg-surface-100/80 px-4 py-4 backdrop-blur-md sm:px-6 lg:px-8">
+      <header className="border-b border-surface-200 bg-surface-100/80 px-4 py-4 backdrop-blur-md dark:border-surface-800 dark:bg-surface-900/80 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-500/15 text-primary-600 dark:text-primary-400">
@@ -292,7 +286,7 @@ export const ValuationAppealsPage: React.FC = () => {
             </div>
             <div>
               <nav aria-label="Breadcrumb">
-                <ol className="flex items-center gap-2 text-xs text-surface-600">
+                <ol className="flex items-center gap-2 text-xs text-surface-500">
                   <li>
                     <Link
                       to="/app/dashboard"
@@ -302,12 +296,12 @@ export const ValuationAppealsPage: React.FC = () => {
                     </Link>
                   </li>
                   <li aria-hidden="true">/</li>
-                  <li className="font-medium text-surface-700">
+                  <li className="font-medium text-surface-700 dark:text-surface-300">
                     Valuation Appeals
                   </li>
                 </ol>
               </nav>
-              <h1 className="text-xl font-bold tracking-tight text-surface-900 sm:text-2xl">
+              <h1 className="text-xl font-bold tracking-tight text-surface-900 dark:text-surface-50 sm:text-2xl">
                 MPRA Section 49 Valuation Appeals & Objection Console
               </h1>
             </div>
@@ -343,15 +337,15 @@ export const ValuationAppealsPage: React.FC = () => {
         <div
           role="region"
           aria-label="Statutory Advisory"
-          className="mb-6 flex items-start gap-3 rounded-xl border border-primary-500/25 bg-primary-500/5 p-4 text-sm text-surface-700"
+          className="mb-6 flex items-start gap-3 rounded-xl border border-primary-500/25 bg-primary-500/5 p-4 text-sm text-surface-700 dark:border-primary-500/20 dark:bg-primary-500/10 dark:text-surface-300"
         >
           <Info className="mt-0.5 h-5 w-5 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden="true" />
           <div>
-            <p className="font-semibold text-primary-900 dark:text-primary-300">
+            <p className="font-semibold text-primary-900 dark:text-primary-200">
               Statutory Local Government: Municipal Property Rates Act (MPRA Act 6 of 2004) Notice
             </p>
-            <p className="mt-1 text-xs leading-relaxed text-surface-600">
-              City of Cape Town General Valuation 2025 (GV2025) roll objections under Section 49 must be lodged against certified roll entries. CapeWise provides automated statistical overvaluation detection, verified comparable sales evidence schedules, and standardized Form A (Residential) and Form B (Commercial) documentation synthesis.
+            <p className="mt-1 text-xs leading-relaxed text-surface-600 dark:text-surface-400">
+              City of Cape Town General Valuation 2025 (GV2025) roll objections under Section 49 must be lodged against certified roll entries. CapeWise provides automated statistical overvaluation detection, comparable sales evidence schedules, and standardized Form A (Residential) and Form B (Commercial) documentation synthesis.
             </p>
           </div>
         </div>
@@ -359,9 +353,9 @@ export const ValuationAppealsPage: React.FC = () => {
         {/* Parcel Selector & Quick Jump */}
         <section
           aria-labelledby="parcel-search-heading"
-          className="mb-6 rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm"
+          className="mb-6 rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm dark:border-surface-800 dark:bg-surface-900/60"
         >
-          <h2 id="parcel-search-heading" className="text-sm font-semibold text-surface-900 mb-3">
+          <h2 id="parcel-search-heading" className="text-sm font-semibold text-surface-800 dark:text-surface-200 mb-3">
             Select or Search Cadastre Parcel for Objection Analysis
           </h2>
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -377,7 +371,7 @@ export const ValuationAppealsPage: React.FC = () => {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Enter Erf number (e.g. 1029, 1423)..."
-                  className="w-full rounded-xl border border-surface-300 bg-surface-50 py-2 pl-9 pr-3 text-sm text-surface-900 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full rounded-xl border border-surface-300 bg-surface-50 py-2 pl-9 pr-3 text-sm text-surface-900 placeholder:text-surface-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-700 dark:bg-surface-800 dark:text-surface-100"
                 />
               </div>
               <Button type="submit" size="sm" variant="primary" disabled={isSearching}>
@@ -387,16 +381,16 @@ export const ValuationAppealsPage: React.FC = () => {
 
             {/* Quick selectors */}
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick Select Representative Parcels">
-              <span className="text-xs text-surface-600 mr-1">Quick Select:</span>
+              <span className="text-xs text-surface-500 mr-1">Quick Select:</span>
               {QUICK_PARCELS.map((p) => (
                 <button
                   key={p.erf}
                   type="button"
                   onClick={() => handleSelectErf(p.erf)}
-                  className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[36px] ${
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[36px] ${
                     activeParcel.erfNumber === p.erf
-                      ? 'bg-primary-600 text-white hover:bg-primary-700'
-                      : 'bg-surface-200 text-surface-800 hover:bg-surface-300'
+                      ? 'bg-primary-500 text-white dark:bg-primary-600'
+                      : 'bg-surface-200 text-surface-700 hover:bg-surface-300 dark:bg-surface-800 dark:text-surface-300 dark:hover:bg-surface-700'
                   }`}
                 >
                   {p.label}
@@ -409,60 +403,60 @@ export const ValuationAppealsPage: React.FC = () => {
         {/* Top Metric Cards: Anomaly Score, GV2022 vs GV2025, Savings */}
         <section aria-label="Key Valuation Metrics" className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {/* Anomaly Severity Gauge */}
-          <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm">
-            <div className="flex items-center justify-between text-xs text-surface-600">
+          <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm dark:border-surface-800 dark:bg-surface-900/60">
+            <div className="flex items-center justify-between text-xs text-surface-500">
               <span>Anomaly Severity</span>
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                   analysis.appealViability === 'HIGH'
-                    ? 'bg-red-500/10 text-red-700 dark:text-red-300 border border-red-500/20'
-                    : 'bg-amber-500/10 text-amber-800 dark:text-amber-200 border border-amber-500/20'
+                    ? 'bg-state-error/15 text-state-error'
+                    : 'bg-state-warning/15 text-state-warning'
                 }`}
               >
                 {analysis.appealViability} VIABILITY
               </span>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-3xl font-extrabold tracking-tight text-surface-900">
+              <span className="text-3xl font-extrabold tracking-tight text-surface-900 dark:text-surface-50">
                 {analysis.anomalyScore}
               </span>
-              <span className="text-xs text-surface-600">/ 100 Index</span>
+              <span className="text-xs text-surface-500">/ 100 Index</span>
             </div>
-            <p className="mt-2 text-xs text-surface-600">
+            <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
               +{analysis.relativeAnomalyDelta}% above suburb median trend ({analysis.suburbMedianPercentageChange}% baseline).
             </p>
           </div>
 
           {/* GV2022 Historical Baseline */}
-          <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm">
-            <div className="flex items-center justify-between text-xs text-surface-600">
+          <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm dark:border-surface-800 dark:bg-surface-900/60">
+            <div className="flex items-center justify-between text-xs text-surface-500">
               <span>GV2022 Certified Roll</span>
-              <Calendar className="h-3.5 w-3.5 text-surface-500" aria-hidden="true" />
+              <Calendar className="h-3.5 w-3.5 text-surface-400" aria-hidden="true" />
             </div>
-            <div className="mt-2 text-2xl font-bold tracking-tight text-surface-900">
+            <div className="mt-2 text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-50">
               R {analysis.previousRoll.marketValueZar.toLocaleString('en-ZA')}
             </div>
-            <p className="mt-2 text-xs text-surface-600">
+            <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
               Monthly Rates: R {analysis.previousRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo
             </p>
           </div>
 
           {/* GV2025 Current Roll */}
-          <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm">
-            <div className="flex items-center justify-between text-xs text-surface-600">
+          <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm dark:border-surface-800 dark:bg-surface-900/60">
+            <div className="flex items-center justify-between text-xs text-surface-500">
               <span>GV2025 Current Roll</span>
-              <span className="font-bold text-red-700 dark:text-red-300">+{analysis.percentageChange}% Spike</span>
+              <span className="font-semibold text-state-error">+{analysis.percentageChange}% Spike</span>
             </div>
-            <div className="mt-2 text-2xl font-bold tracking-tight text-surface-900">
+            <div className="mt-2 text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-50">
               R {analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}
             </div>
-            <p className="mt-2 text-xs text-surface-600">
+            <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
               Monthly Rates: R {analysis.currentRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo
             </p>
           </div>
 
           {/* 5-Year Rates Cycle Savings */}
-          <div className="rounded-2xl border border-primary-500/30 bg-primary-500/5 p-4 shadow-sm">
+          <div className="rounded-2xl border border-primary-500/30 bg-primary-500/5 p-4 shadow-sm dark:border-primary-500/20 dark:bg-primary-500/10">
             <div className="flex items-center justify-between text-xs text-primary-700 dark:text-primary-300">
               <span>Potential Cycle Savings</span>
               <DollarSign className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
@@ -470,7 +464,7 @@ export const ValuationAppealsPage: React.FC = () => {
             <div className="mt-2 text-2xl font-extrabold tracking-tight text-primary-700 dark:text-primary-300">
               R {fiveYearCycleSavingsZar.toLocaleString('en-ZA')}
             </div>
-            <p className="mt-2 text-xs text-surface-600">
+            <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
               R {monthlySavingsZar.toLocaleString('en-ZA')} / mo (5-Year Cycle: {fiveYearCycleSavingsZar.toLocaleString('en-ZA')})
             </p>
           </div>
@@ -481,28 +475,28 @@ export const ValuationAppealsPage: React.FC = () => {
           {/* Left Column: Property Facts & Statutory Grounds (7 cols) */}
           <section aria-labelledby="objection-grounds-heading" className="flex flex-col gap-6 lg:col-span-7">
             {/* Subject Property Profile */}
-            <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
-              <h2 className="text-base font-semibold text-surface-900">
+            <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm dark:border-surface-800 dark:bg-surface-900/60">
+              <h2 className="text-base font-semibold text-surface-900 dark:text-surface-50">
                 Subject Property Cadastral Facts
               </h2>
               <div className="mt-4 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
                 <div>
-                  <span className="text-xs text-surface-600">Erf Number</span>
-                  <p className="font-semibold text-surface-900">{activeParcel.erfNumber}</p>
+                  <span className="text-xs text-surface-500">Erf Number</span>
+                  <p className="font-semibold text-surface-900 dark:text-surface-100">{activeParcel.erfNumber}</p>
                 </div>
                 <div>
-                  <span className="text-xs text-surface-600">Suburb / Precinct</span>
-                  <p className="font-semibold text-surface-900">{activeParcel.suburb}</p>
+                  <span className="text-xs text-surface-500">Suburb / Precinct</span>
+                  <p className="font-semibold text-surface-900 dark:text-surface-100">{activeParcel.suburb}</p>
                 </div>
                 <div>
-                  <span className="text-xs text-surface-600">Zoning Designation</span>
-                  <p className="font-semibold text-surface-900">
+                  <span className="text-xs text-surface-500">Zoning Designation</span>
+                  <p className="font-semibold text-surface-900 dark:text-surface-100">
                     {analysis.currentRoll.zoningCode} ({analysis.currentRoll.ratingCategory})
                   </p>
                 </div>
                 <div>
-                  <span className="text-xs text-surface-600">Site Extent</span>
-                  <p className="font-semibold text-surface-900">
+                  <span className="text-xs text-surface-500">Site Extent</span>
+                  <p className="font-semibold text-surface-900 dark:text-surface-100">
                     {analysis.currentRoll.extentM2} m²
                   </p>
                 </div>
@@ -510,14 +504,14 @@ export const ValuationAppealsPage: React.FC = () => {
             </div>
 
             {/* MPRA Section 49 Statutory Grounds Checklist */}
-            <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
+            <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm dark:border-surface-800 dark:bg-surface-900/60">
               <div className="flex items-center justify-between">
-                <h2 id="objection-grounds-heading" className="text-base font-semibold text-surface-900">
+                <h2 id="objection-grounds-heading" className="text-base font-semibold text-surface-900 dark:text-surface-50">
                   Statutory Grounds for Objection (MPRA Section 49)
                 </h2>
-                <span className="text-xs text-surface-600">Select applicable grounds</span>
+                <span className="text-xs text-surface-500">Select applicable grounds</span>
               </div>
-              <p className="mt-1 text-xs text-surface-600">
+              <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
                 Pursuant to Section 49(1)(a) of the Municipal Property Rates Act, objections must be formulated on recognized legal grounds.
               </p>
 
@@ -531,7 +525,7 @@ export const ValuationAppealsPage: React.FC = () => {
                       className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors ${
                         isChecked
                           ? 'border-primary-500/40 bg-primary-500/5 dark:border-primary-500/30 dark:bg-primary-500/10'
-                          : 'border-surface-200 bg-surface-50 hover:bg-surface-200/50'
+                          : 'border-surface-200 bg-surface-50 hover:bg-surface-200/50 dark:border-surface-800 dark:bg-surface-800 dark:hover:bg-surface-800/80'
                       }`}
                     >
                       <input
@@ -543,14 +537,14 @@ export const ValuationAppealsPage: React.FC = () => {
                       />
                       <div className="flex-1">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-semibold text-surface-900">
+                          <span className="text-sm font-semibold text-surface-900 dark:text-surface-100">
                             {ground.label}
                           </span>
-                          <span className="rounded bg-surface-200 px-1.5 py-0.5 text-[10px] font-mono text-surface-700">
+                          <span className="rounded bg-surface-200 px-1.5 py-0.5 text-[10px] font-mono text-surface-600 dark:bg-surface-700 dark:text-surface-300">
                             {ground.statutoryReference}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-surface-600">{ground.description}</p>
+                        <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">{ground.description}</p>
                       </div>
                     </div>
                   );
@@ -559,17 +553,17 @@ export const ValuationAppealsPage: React.FC = () => {
             </div>
 
             {/* Comparable Sales Evidence Schedule */}
-            <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
-              <h2 className="text-base font-semibold text-surface-900">
+            <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm dark:border-surface-800 dark:bg-surface-900/60">
+              <h2 className="text-base font-semibold text-surface-900 dark:text-surface-50">
                 Verified Comparable Market Sales Schedule
               </h2>
-              <p className="mt-1 text-xs text-surface-600">
+              <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
                 Arm&apos;s length deeds registry transfers within 1.2km radius substantiating fair market value.
               </p>
 
               <div className="mt-4 overflow-x-auto">
-                <table className="w-full text-left text-xs text-surface-700">
-                  <thead className="border-b border-surface-200 bg-surface-200/40 text-[11px] uppercase tracking-wider text-surface-600">
+                <table className="w-full text-left text-xs text-surface-700 dark:text-surface-300">
+                  <thead className="border-b border-surface-200 bg-surface-200/40 text-[11px] uppercase tracking-wider text-surface-500 dark:border-surface-800 dark:bg-surface-800/40">
                     <tr>
                       <th scope="col" className="py-2.5 pl-3">Erf & Address</th>
                       <th scope="col" className="py-2.5">Date</th>
@@ -578,20 +572,20 @@ export const ValuationAppealsPage: React.FC = () => {
                       <th scope="col" className="py-2.5 pr-3">Distance</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-surface-200/60">
+                  <tbody className="divide-y divide-surface-200/60 dark:divide-surface-800/60">
                     {analysis.comparableEvidence.map((comp) => (
-                      <tr key={comp.id} className="hover:bg-surface-200/30">
-                        <td className="py-2.5 pl-3 font-medium text-surface-900">
+                      <tr key={comp.id} className="hover:bg-surface-200/30 dark:hover:bg-surface-800/30">
+                        <td className="py-2.5 pl-3 font-medium text-surface-900 dark:text-surface-100">
                           {comp.address} (Erf {comp.erfNumber})
                         </td>
-                        <td className="py-2.5 text-surface-600">{comp.saleDate}</td>
-                        <td className="py-2.5 font-semibold text-surface-900">
+                        <td className="py-2.5 text-surface-500">{comp.saleDate}</td>
+                        <td className="py-2.5 font-semibold text-surface-900 dark:text-surface-100">
                           R {comp.salePriceZar.toLocaleString('en-ZA')}
                         </td>
-                        <td className="py-2.5 font-mono text-surface-700">
+                        <td className="py-2.5 font-mono text-surface-600 dark:text-surface-400">
                           R {comp.ratePerM2Zar.toLocaleString('en-ZA')}/m²
                         </td>
-                        <td className="py-2.5 pr-3 text-surface-600">{comp.distanceMeters}m</td>
+                        <td className="py-2.5 pr-3 text-surface-500">{comp.distanceMeters}m</td>
                       </tr>
                     ))}
                   </tbody>
@@ -603,17 +597,17 @@ export const ValuationAppealsPage: React.FC = () => {
           {/* Right Column: Interactive Proposed Value & Form Synthesis (5 cols) */}
           <section aria-labelledby="rate-simulation-heading" className="flex flex-col gap-6 lg:col-span-5">
             {/* Interactive Proposed Value & Savings Calculator */}
-            <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
-              <h2 id="rate-simulation-heading" className="text-base font-semibold text-surface-900">
+            <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm dark:border-surface-800 dark:bg-surface-900/60">
+              <h2 id="rate-simulation-heading" className="text-base font-semibold text-surface-900 dark:text-surface-50">
                 Proposed Valuation & Rate Impact Simulation
               </h2>
-              <p className="mt-1 text-xs text-surface-600">
-                Adjust proposed market valuation to simulate City of Cape Town statutory rates under MPRA / GV2025 tariffs.
+              <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
+                Adjust proposed market valuation to simulate City of Cape Town FY2025 statutory rates.
               </p>
 
               <div className="mt-4 space-y-4">
                 <div>
-                  <div className="flex items-center justify-between text-xs text-surface-600">
+                  <div className="flex items-center justify-between text-xs text-surface-600 dark:text-surface-400">
                     <label htmlFor={proposedValueInputId} className="font-medium">
                       Proposed Market Valuation (ZAR)
                     </label>
@@ -631,7 +625,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     onChange={(e) => setProposedValuation(Number(e.target.value))}
                     className="mt-2 w-full accent-primary-500"
                   />
-                  <div className="mt-1 flex justify-between text-[10px] text-surface-600 font-mono">
+                  <div className="mt-1 flex justify-between text-[10px] text-surface-400 font-mono">
                     <span>R {(Math.round(analysis.previousRoll.marketValueZar * 0.9)).toLocaleString('en-ZA')}</span>
                     <span>Fair Est: R {analysis.fairMarketEstimateZar.toLocaleString('en-ZA')}</span>
                     <span>Roll: R {analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}</span>
@@ -639,24 +633,24 @@ export const ValuationAppealsPage: React.FC = () => {
                 </div>
 
                 {/* Savings Breakdown Breakdown Box */}
-                <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4">
-                  <div className="text-xs font-semibold text-primary-900 dark:text-primary-300 mb-2">
-                    Simulated Rates Breakdown (City Statutory Tariff Math)
+                <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4 dark:border-primary-500/20 dark:bg-primary-500/10">
+                  <div className="text-xs font-semibold text-primary-900 dark:text-primary-200 mb-2">
+                    Simulated Rates Breakdown (FY2025 statutory math)
                   </div>
-                  <div className="space-y-1.5 text-xs text-surface-700">
+                  <div className="space-y-1.5 text-xs text-surface-700 dark:text-surface-300">
                     <div className="flex justify-between">
-                      <span className="text-surface-600">Certified GV2025 Monthly Rates:</span>
-                      <span className="font-bold text-red-700 dark:text-red-300">
+                      <span className="text-surface-500">Certified GV2025 Monthly Rates:</span>
+                      <span className="font-semibold text-state-error">
                         R {analysis.currentRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-surface-600">Proposed Value Monthly Rates:</span>
-                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                      <span className="text-surface-500">Proposed Value Monthly Rates:</span>
+                      <span className="font-semibold text-state-success">
                         R {proposedRates.monthlyRatesZar.toLocaleString('en-ZA')} / mo
                       </span>
                     </div>
-                    <div className="my-1 border-t border-surface-200/60 pt-1 flex justify-between font-bold text-primary-700 dark:text-primary-300">
+                    <div className="my-1 border-t border-surface-200/60 dark:border-surface-700/60 pt-1 flex justify-between font-bold text-primary-700 dark:text-primary-300">
                       <span>Monthly Relief Savings:</span>
                       <span>R {monthlySavingsZar.toLocaleString('en-ZA')} / mo</span>
                     </div>
@@ -670,17 +664,17 @@ export const ValuationAppealsPage: React.FC = () => {
             </div>
 
             {/* MPRA Form Selection & Generation Drawer */}
-            <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
-              <h2 className="text-base font-semibold text-surface-900">
+            <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm dark:border-surface-800 dark:bg-surface-900/60">
+              <h2 className="text-base font-semibold text-surface-900 dark:text-surface-50">
                 Objection Dossier Synthesis & Export
               </h2>
-              <p className="mt-1 text-xs text-surface-600">
-                Generates certified City of Cape Town MPRA Section 49 objection packet with comparable sales and legal motivations.
+              <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
+                Generates a City of Cape Town MPRA Section 49 objection packet with comparable sales and legal motivations.
               </p>
 
               <div className="mt-4 space-y-3">
                 <div>
-                  <span className="text-xs font-medium text-surface-600 block mb-1.5">
+                  <span className="text-xs font-medium text-surface-600 dark:text-surface-400 block mb-1.5">
                     Select Statutory Form Category
                   </span>
                   <div className="grid grid-cols-2 gap-2">
@@ -690,7 +684,7 @@ export const ValuationAppealsPage: React.FC = () => {
                       className={`rounded-xl border p-2.5 text-left text-xs font-medium transition-colors ${
                         formType === 'FORM_A_RESIDENTIAL'
                           ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300 font-bold'
-                          : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-200/50'
+                          : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-200/50 dark:border-surface-800 dark:bg-surface-800 dark:text-surface-300'
                       }`}
                     >
                       Form A: Residential
@@ -701,7 +695,7 @@ export const ValuationAppealsPage: React.FC = () => {
                       className={`rounded-xl border p-2.5 text-left text-xs font-medium transition-colors ${
                         formType === 'FORM_B_COMMERCIAL'
                           ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300 font-bold'
-                          : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-200/50'
+                          : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-200/50 dark:border-surface-800 dark:bg-surface-800 dark:text-surface-300'
                       }`}
                     >
                       Form B: Commercial
@@ -710,7 +704,7 @@ export const ValuationAppealsPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label htmlFor={motivationTextareaId} className="text-xs font-medium text-surface-600 block mb-1.5">
+                  <label htmlFor={motivationTextareaId} className="text-xs font-medium text-surface-600 dark:text-surface-400 block mb-1.5">
                     Objection Motivation Summary
                   </label>
                   <textarea
@@ -718,7 +712,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     rows={3}
                     value={motivationText}
                     onChange={(e) => setMotivationText(e.target.value)}
-                    className="w-full rounded-xl border border-surface-300 bg-surface-50 p-2.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full rounded-xl border border-surface-300 bg-surface-50 p-2.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-700 dark:bg-surface-800 dark:text-surface-100"
                   />
                 </div>
 
@@ -734,7 +728,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     <Download className="h-4 w-4" aria-hidden="true" />
                     <span>
                       {isGeneratingPdf
-                        ? 'Synthesizing Certified Dossier...'
+                        ? 'Synthesizing Dossier...'
                         : 'Download MPRA Objection Packet (PDF)'}
                     </span>
                   </Button>
@@ -744,6 +738,6 @@ export const ValuationAppealsPage: React.FC = () => {
           </section>
         </div>
       </div>
-    </div>
+    </main>
   );
 };

@@ -41,6 +41,7 @@
  *   - 2026-10-04 (app-map QA F9): wrap content in <APIProvider> — Map3D
  *     outside a provider crashed the 3D toggle into the error boundary;
  *     render a graceful fallback when the platform key is unset.
+ *   - 2026-10-26: Dropped dark:bg-surface-950 override on key-fallback screen to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Use the map context to access the instance rather than re-creating it.
@@ -69,7 +70,7 @@ export interface CoreMapViewerProps {
 export function CoreMapViewer({ mapState, onMapStateChange, geoJsonData }: CoreMapViewerProps) {
   if (!GOOGLE_MAPS_API_KEY) {
     return (
-      <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-950 p-6">
+      <div className="absolute inset-0 flex items-center justify-center bg-surface-50 p-6">
         <p className="text-xs text-surface-500 dark:text-surface-400 text-center leading-relaxed">
           3D map unavailable — the Google Maps platform key is not configured.
         </p>

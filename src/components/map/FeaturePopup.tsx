@@ -267,7 +267,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
       className="z-50 !p-0"
       maxWidth="380px"
     >
-      <div data-overlay-id="feature-popup" className="flex flex-col w-[300px] sm:w-[350px] max-h-[80vh] sm:max-h-[520px] overflow-hidden -m-px rounded-2xl bg-surface-950 text-surface-100 shadow-2xl border border-surface-800 pointer-events-auto">
+      <div data-overlay-id="feature-popup" className="flex flex-col w-[300px] sm:w-[350px] max-h-[80vh] sm:max-h-[520px] overflow-hidden -m-px rounded-2xl bg-surface-900 text-surface-100 shadow-2xl border border-surface-800 pointer-events-auto">
         {/* Header */}
         <div className="bg-surface-900 border-b border-surface-800 p-3.5 flex items-start justify-between shrink-0">
           <div>
@@ -352,21 +352,21 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
 
               {/* 1. Basic Erf Details Grid */}
               <div className="grid grid-cols-2 gap-2">
-                <div className="bg-surface-950/80 p-2 rounded-lg border border-surface-800/80">
+                <div className="bg-surface-800/80 p-2 rounded-lg border border-surface-700/80">
                   <span className="block text-[9px] uppercase font-bold text-surface-400 tracking-wider">Erf Number</span>
                   <span className="block text-xs font-mono font-bold text-white truncate">{erfNo}</span>
                 </div>
-                <div className="bg-surface-950/80 p-2 rounded-lg border border-surface-800/80">
+                <div className="bg-surface-800/80 p-2 rounded-lg border border-surface-700/80">
                   <span className="block text-[9px] uppercase font-bold text-surface-400 tracking-wider">Suburb / Area</span>
                   <span className="block text-xs font-bold text-surface-200 truncate">{suburb}</span>
                 </div>
-                <div className="bg-surface-950/80 p-2 rounded-lg border border-surface-800/80">
+                <div className="bg-surface-800/80 p-2 rounded-lg border border-surface-700/80">
                   <span className="block text-[9px] uppercase font-bold text-surface-400 tracking-wider">Extent Area</span>
                   <span className="block text-xs font-mono font-bold text-primary-300">
                     {areaSqm ? `${Math.round(Number(areaSqm))} m²` : 'N/A'}
                   </span>
                 </div>
-                <div className="bg-surface-950/80 p-2 rounded-lg border border-surface-800/80">
+                <div className="bg-surface-800/80 p-2 rounded-lg border border-surface-700/80">
                   <span className="block text-[9px] uppercase font-bold text-surface-400 tracking-wider">Official Valuation</span>
                   <span className="block text-xs font-mono font-bold text-emerald-300">
                     {officialValue ? formatCurrency(officialValue) : 'N/A'}
@@ -375,7 +375,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
               </div>
 
               {/* 2. Owner Classification */}
-              <div className="bg-surface-950/60 p-2.5 rounded-lg border border-surface-800 space-y-1">
+              <div className="bg-surface-800/60 p-2.5 rounded-lg border border-surface-700/80 space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="text-[9px] uppercase font-bold text-surface-400 tracking-wider flex items-center gap-1">
                     <UserCheck className="w-3 h-3 text-emerald-400" /> Owner Classification
@@ -389,7 +389,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
 
               {/* 3. Land Use & Zoning */}
               {hasZoningInfo && (
-                <div className="bg-surface-950/60 p-2.5 rounded-lg border border-surface-800 space-y-2">
+                <div className="bg-surface-800/60 p-2.5 rounded-lg border border-surface-700/80 space-y-2">
                   <div className="flex items-center justify-between">
                     <div>
                       <span className="text-[9px] uppercase font-bold text-surface-400 tracking-wider block">Land Use Zoning</span>
@@ -450,7 +450,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
               </div>
 
               {/* Carousel Viewport Frame */}
-              <div className="relative h-36 w-full rounded-lg border border-surface-800 overflow-hidden group bg-surface-950">
+              <div className="relative h-36 w-full rounded-lg border border-surface-800 overflow-hidden group bg-surface-900">
                 <img
                   src={propertyPhotos[carouselIndex].url}
                   alt={propertyPhotos[carouselIndex].title}
@@ -472,7 +472,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     e.stopPropagation();
                     setCarouselIndex((prev) => (prev === 0 ? propertyPhotos.length - 1 : prev - 1));
                   }}
-                  className="absolute left-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-surface-950/80 hover:bg-surface-900 text-surface-200 border border-surface-700/80 shadow-md opacity-80 hover:opacity-100 transition-all hover:scale-110 active:scale-95"
+                  className="absolute left-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-surface-900/80 hover:bg-surface-800 text-surface-200 border border-surface-700/80 shadow-md opacity-80 hover:opacity-100 transition-all hover:scale-110 active:scale-95"
                   title="Previous Property Photo"
                   aria-label="Previous image"
                 >
@@ -486,7 +486,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     e.stopPropagation();
                     setCarouselIndex((prev) => (prev === propertyPhotos.length - 1 ? 0 : prev + 1));
                   }}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-surface-950/80 hover:bg-surface-900 text-surface-200 border border-surface-700/80 shadow-md opacity-80 hover:opacity-100 transition-all hover:scale-110 active:scale-95"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-surface-900/80 hover:bg-surface-800 text-surface-200 border border-surface-700/80 shadow-md opacity-80 hover:opacity-100 transition-all hover:scale-110 active:scale-95"
                   title="Next Property Photo"
                   aria-label="Next image"
                 >
@@ -494,7 +494,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 </button>
 
                 {/* Image Overlay Label & Fullscreen Hint */}
-                <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-surface-950 via-surface-950/70 to-transparent p-2 flex items-center justify-between">
+                <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-surface-900 via-surface-900/70 to-transparent p-2 flex items-center justify-between">
                   <span className="text-[10px] font-semibold text-surface-200 truncate">
                     {propertyPhotos[carouselIndex].title}
                   </span>
@@ -629,7 +629,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
             {onOpenDrawer && (
               <button
                 onClick={onOpenDrawer}
-                className="w-full bg-emerald-500 hover:bg-emerald-400 text-surface-950 font-bold text-xs py-2 px-3 rounded-xl shadow-md transition-colors flex items-center justify-center gap-1.5"
+                className="w-full bg-emerald-500 hover:bg-emerald-400 text-surface-900 font-bold text-xs py-2 px-3 rounded-xl shadow-md transition-colors flex items-center justify-center gap-1.5"
               >
                 <Building2 className="w-3.5 h-3.5" />
                 Open Full Property Intelligence Drawer
@@ -686,11 +686,11 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
       {/* Full Interactive Google Street View Window Modal */}
       {showStreetViewModal && (
         <div 
-          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-950/90 backdrop-blur-md p-4 sm:p-6 pointer-events-auto"
+          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-900/90 backdrop-blur-md p-4 sm:p-6 pointer-events-auto"
           onClick={() => setShowStreetViewModal(false)}
         >
           <div 
-            className="relative max-w-4xl w-full bg-surface-950 border border-surface-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col text-surface-100"
+            className="relative max-w-4xl w-full bg-surface-900 border border-surface-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col text-surface-100"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
@@ -730,7 +730,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
               />
 
               {/* Orientation HUD Badge */}
-              <div className="absolute top-3 left-3 bg-surface-950/80 border border-surface-800 backdrop-blur-md px-3 py-1.5 rounded-xl text-[10px] font-mono font-bold text-sky-300 flex items-center gap-1.5 shadow-lg">
+              <div className="absolute top-3 left-3 bg-surface-800/80 border border-surface-700 backdrop-blur-md px-3 py-1.5 rounded-xl text-[10px] font-mono font-bold text-sky-300 flex items-center gap-1.5 shadow-lg">
                 <Compass className="w-3.5 h-3.5 text-sky-400" />
                 POV: {svHeading}° {svHeading === 0 ? 'N' : svHeading === 90 ? 'E' : svHeading === 180 ? 'S' : 'W'} | Pitch: {svPitch}°
               </div>
@@ -741,7 +741,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
               {/* Heading Direction Selectors */}
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider">Compass POV:</span>
-                <div className="flex gap-1 bg-surface-950 p-1 rounded-xl border border-surface-800">
+                <div className="flex gap-1 bg-surface-800 p-1 rounded-xl border border-surface-700">
                   {[
                     { label: 'North (0°)', heading: 0 },
                     { label: 'East (90°)', heading: 90 },
@@ -753,7 +753,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                       onClick={() => setSvHeading(dir.heading)}
                       className={`px-2.5 py-1 text-[10px] font-bold rounded-lg transition-all ${
                         svHeading === dir.heading
-                          ? 'bg-sky-500 text-surface-950 shadow-md'
+                          ? 'bg-sky-500 text-surface-900 shadow-md'
                           : 'text-surface-300 hover:text-white hover:bg-surface-800'
                       }`}
                     >
@@ -766,7 +766,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
               {/* Pitch Angle Controls */}
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider">Pitch:</span>
-                <div className="flex gap-1 bg-surface-950 p-1 rounded-xl border border-surface-800">
+                <div className="flex gap-1 bg-surface-800 p-1 rounded-xl border border-surface-700">
                   {[
                     { label: 'Ground (-10°)', pitch: -10 },
                     { label: 'Horizon (0°)', pitch: 0 },
@@ -777,7 +777,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                       onClick={() => setSvPitch(p.pitch)}
                       className={`px-2.5 py-1 text-[10px] font-bold rounded-lg transition-all ${
                         svPitch === p.pitch
-                          ? 'bg-emerald-500 text-surface-950 shadow-md'
+                          ? 'bg-emerald-500 text-surface-900 shadow-md'
                           : 'text-surface-300 hover:text-white hover:bg-surface-800'
                       }`}
                     >
@@ -793,7 +793,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                   href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${popupInfo.lngLat[1]},${popupInfo.lngLat[0]}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="bg-sky-500 hover:bg-sky-400 text-surface-950 font-bold text-xs px-3.5 py-1.5 rounded-xl transition-all shadow-md flex items-center gap-1.5"
+                  className="bg-sky-500 hover:bg-sky-400 text-surface-900 font-bold text-xs px-3.5 py-1.5 rounded-xl transition-all shadow-md flex items-center gap-1.5"
                 >
                   Google Maps <ExternalLink className="w-3.5 h-3.5" />
                 </a>

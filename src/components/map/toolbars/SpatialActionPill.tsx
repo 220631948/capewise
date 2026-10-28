@@ -169,7 +169,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
       aria-label="Spatial Action Bar"
       className={cn(
         'relative inline-flex items-center gap-1 rounded-2xl border border-surface-200/90 bg-surface-50/95 p-1.5 shadow-elevation-2 backdrop-blur-md transition-all duration-200',
-        'dark:border-surface-800/90 dark:bg-surface-900/95 dark:shadow-surface-950/60',
+        'dark:border-surface-800/90 dark:bg-surface-900/95 dark:shadow-surface-900/60',
         className
       )}
     >
@@ -185,7 +185,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               selectionMode !== 'single'
                 ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-                : 'text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white'
+                : 'text-surface-700 hover:bg-surface-200/60 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white'
             )}
             title={`Active selection: ${getSelectLabel()}`}
           >
@@ -204,8 +204,8 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               'inline-flex min-h-[44px] min-w-[32px] items-center justify-center rounded-r-xl px-1.5 py-2 transition-all cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring border-l border-surface-200 dark:border-surface-800',
               selectMenuOpen
-                ? 'bg-surface-200 text-surface-950 dark:bg-surface-800 dark:text-white'
-                : 'text-surface-500 hover:bg-surface-200/60 hover:text-surface-950 dark:hover:bg-surface-800/60 dark:hover:text-white'
+                ? 'bg-surface-200 text-surface-900 dark:bg-surface-800 dark:text-white'
+                : 'text-surface-500 hover:bg-surface-200/60 hover:text-surface-900 dark:hover:bg-surface-800/60 dark:hover:text-white'
             )}
           >
             <ChevronDown className="w-3.5 h-3.5" />
@@ -350,7 +350,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               isDrawingActive
                 ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-                : 'text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white'
+                : 'text-surface-700 hover:bg-surface-200/60 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white'
             )}
             title="Drawing tools"
           >
@@ -451,7 +451,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             isBufferActive
               ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-              : 'text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white'
+              : 'text-surface-700 hover:bg-surface-200/60 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white'
           )}
         >
           <Layers className="w-4 h-4 shrink-0" />
@@ -471,7 +471,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             isMeasuring
               ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-              : 'text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white'
+              : 'text-surface-700 hover:bg-surface-200/60 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white'
           )}
         >
           <Ruler className="w-4 h-4 shrink-0" />

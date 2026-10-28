@@ -3,15 +3,13 @@
  * FILE: src/components/planning/permitwise/OpportunityScoreCard.tsx
  * PURPOSE:
  *   Frontend component for PermitWise Development Potential & Opportunity
- *   Scoring Engine (PBI-028 / FEAT-PERM-003). Renders statutory building
- *   envelope ceilings, unutilized zoning headroom, PT1/PT2 parking relief,
- *   and explainable 5-factor Multi-Criteria Decision Analysis (MCDA) scores.
+ *   Scoring Engine (PBI-028 / FEAT-PERM-003). Renders unverified scenario
+ *   envelopes, zoning headroom, parking information and five-factor scores.
  *
  * RESPONSIBILITIES:
  *   - Render overall Development Opportunity Score (0-100) with color-coded verdict badges
- *   - Render Tier 1 statutory fatal blocker alerts (capping score at <= 25/100 per ADR-0025)
- *   - Display statutory envelope metrics (Max coverage, FAR, GFA, height, storeys)
- *   - Display DMS 2015 Chapter 15 parking bay relief under PT1 and PT2 overlays
+ *   - Render unverified constraint alerts and the scenario score cap
+ *   - Display scenario envelope metrics, parking availability and estimated storeys
  *   - Display 5-factor weighted MCDA breakdown bars with individual factor points
  *   - Provide interactive scenario controls to simulate what-if adjustments
  *
@@ -32,6 +30,8 @@
  *   - lucide-react, @/components/ui/Button
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: Missing parcel facts are unavailable, and scenario constraints
+ *     are labelled as unverified rather than statutory findings.
  *   - 2026-10-15: Created for PBI-028 / FEAT-PERM-003. Strict adherence to
  *     surface-* (50-900) tokens; no surface-950 in authenticated views.
  *
@@ -50,6 +50,7 @@ import {
   InfrastructureTier,
   SynergyTier,
 } from '@/services/permitwise/OpportunityScoringService';
+import { DMS_2015_RULES_MATRIX } from '@/services/permitwise/dms2015RulesMatrix';
 import {
   Sparkles,
   ShieldAlert,
@@ -75,18 +76,15 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
       ? (parcel as any).extentM2
       : typeof (parcel as any).siteArea === 'number' && (parcel as any).siteArea > 0
       ? (parcel as any).siteArea
-      : 500;
+      : undefined;
 
-  const baseZoningCode = (
-    parcel.zoning ||
-    (parcel as any).zoningCode ||
-    'SR1'
-  ).toUpperCase();
+  const rawZoning = parcel.zoning || (parcel as any).zoningCode;
+  const baseZoningCode = typeof rawZoning === 'string' ? rawZoning.trim().toUpperCase() : '';
 
   const sg26Code =
     parcel.id && parcel.id.length === 26
       ? parcel.id
-      : (parcel as any).sg26 || 'C0160001000004920000100000';
+      : (parcel as any).sg26 || parcel.id || '';
 
   // Scenario Configuration State
   const [existingBuiltGfaSqm, setExistingBuiltGfaSqm] = useState<number>(0);
@@ -106,7 +104,12 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
   const [isScenarioOpen, setIsScenarioOpen] = useState<boolean>(false);
 
   // Dynamic real-time evaluation
-  const evaluation: OpportunityEvaluationResult = useMemo(() => {
+  const evaluation: OpportunityEvaluationResult | null = useMemo(() => {
+    const rules = DMS_2015_RULES_MATRIX[baseZoningCode];
+    if (!siteAreaSqm || !Number.isFinite(siteAreaSqm) || !rules ||
+        rules.maxCoveragePct === undefined || rules.maxFloorFactor === undefined || rules.maxHeightM === undefined) {
+      return null;
+    }
     return OpportunityScoringService.evaluateOpportunity({
       sg26: sg26Code,
       siteAreaSqm,
@@ -140,13 +143,21 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
     hasSewerMoratorium,
   ]);
 
+  if (!evaluation) {
+    return (
+      <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-700 text-sm text-surface-700 dark:text-surface-300">
+        Opportunity analysis is unavailable without a valid parcel area and supported zoning code.
+      </div>
+    );
+  }
+
   // Score Badge Color & Styling
   const getScoreTheme = () => {
     if (evaluation.hasPotentialBlocker) {
       return {
         badgeBg: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30',
         barBg: 'bg-rose-500',
-        label: 'Statutorily Blocked',
+        label: 'Potential constraint — review needed',
       };
     }
     if (evaluation.opportunityScore >= 75) {
@@ -191,7 +202,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               ERF {parcel.erfNumber || parcel.id} • {baseZoningCode}
             </h3>
             <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
-              Site Extent: {siteAreaSqm.toLocaleString()} m² • CoCT DMS 2015 Schedule
+              Site Extent: {evaluation.siteAreaSqm.toLocaleString()} m² • CoCT DMS 2015 Schedule
             </p>
             <p className="text-[10px] text-amber-700/90 dark:text-amber-300/90 mt-1 flex items-center gap-1">
               <Info className="w-3 h-3 shrink-0" />
@@ -230,11 +241,11 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
         <div className="p-3.5 rounded-xl border border-rose-500/40 bg-rose-500/10 dark:bg-rose-950/20 space-y-2">
           <div className="flex items-center gap-2 text-rose-700 dark:text-rose-400 font-bold text-xs">
             <ShieldAlert className="w-4 h-4 shrink-0" />
-            <span>Statutory Fatal Flaw Detected — Score Capped at 25</span>
+            <span>Potential constraint reported — score capped at 25</span>
           </div>
           <p className="text-[11px] text-surface-700 dark:text-surface-300 leading-relaxed">
-            Per CapeWise statutory safety rule ADR-0025, properties subject to fatal regulatory
-            blockers cannot achieve high feasibility scores regardless of bulk or location advantages.
+            This scenario includes a possible constraint. Verify its applicability with the
+            responsible authority before relying on the score.
           </p>
           <ul className="space-y-1 mt-1 text-[11px] text-rose-800 dark:text-rose-300 font-medium">
             {evaluation.reportedPotentialBlockers.map((blocker, idx) => (
@@ -252,7 +263,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
             <Layers className="w-3.5 h-3.5 text-primary-500" />
-            Statutory Building Envelope & Bulk Headroom
+            Scenario Building Envelope & Bulk Headroom
           </span>
           <span className="text-[10px] font-semibold text-surface-500 dark:text-surface-400">
             DMS 2015 Table B
@@ -262,7 +273,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
         <div className="grid grid-cols-2 gap-2.5">
           <div className="p-2.5 bg-surface-100 dark:bg-surface-700/50 rounded-lg">
             <span className="text-[10px] text-surface-500 dark:text-surface-400 block font-medium">
-              Max Ground Coverage
+              Scenario Ground Coverage
             </span>
             <span className="text-sm font-bold text-surface-900 dark:text-surface-100">
               {evaluation.envelope.maxCoverageAreaSqm.toLocaleString()} m²
@@ -274,7 +285,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
 
           <div className="p-2.5 bg-surface-100 dark:bg-surface-700/50 rounded-lg">
             <span className="text-[10px] text-surface-500 dark:text-surface-400 block font-medium">
-              Max Permissible Bulk (GFA)
+              Scenario Bulk (GFA)
             </span>
             <span className="text-sm font-bold text-surface-900 dark:text-surface-100">
               {evaluation.envelope.maxPermissibleGfaSqm.toLocaleString()} m²
@@ -292,7 +303,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               {evaluation.envelope.maxHeightM} m
             </span>
             <span className="text-[10px] text-surface-500 dark:text-surface-400 block mt-0.5">
-              Max {evaluation.envelope.maxStoreys} storeys
+              About {evaluation.envelope.maxStoreys} estimated storeys
             </span>
           </div>
 
@@ -328,7 +339,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               Standard DMS Ratio
             </span>
             <span className="font-semibold text-surface-800 dark:text-surface-200">
-              {evaluation.parking.standardBayRequirement} bays
+              {evaluation.parking.standardBayRequirement === null ? 'Unavailable' : `${evaluation.parking.standardBayRequirement} bays`}
             </span>
           </div>
           <div className="text-right">
@@ -336,7 +347,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               Effective Requirement
             </span>
             <span className="font-bold text-primary-600 dark:text-primary-400 text-sm">
-              {evaluation.parking.effectiveBayRequirement} bays
+              {evaluation.parking.effectiveBayRequirement === null ? 'Unavailable' : `${evaluation.parking.effectiveBayRequirement} bays`}
             </span>
           </div>
         </div>
@@ -351,7 +362,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
             <Activity className="w-3.5 h-3.5 text-primary-500" />
-            5-Factor Multi-Criteria Evaluation (ADR-0025)
+            5-Factor Scenario Evaluation
           </span>
           <span className="text-[10px] font-medium text-surface-500 dark:text-surface-400">
             Total: {evaluation.rawCompositeScore} pts
@@ -554,7 +565,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             {/* Blocker simulation toggles */}
             <div className="pt-2 border-t border-surface-200 dark:border-surface-700 space-y-2">
               <span className="text-[11px] font-bold text-surface-700 dark:text-surface-300 block">
-                Simulate Statutory Fatal Blockers (ADR-0025)
+                Simulate potential constraints
               </span>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <label className="flex items-center gap-2 cursor-pointer text-surface-700 dark:text-surface-300">
@@ -603,9 +614,9 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
       <div className="p-3 bg-surface-100/60 dark:bg-surface-800/40 rounded-xl border border-surface-200 dark:border-surface-700 flex items-start gap-2.5">
         <Info className="w-4 h-4 text-surface-400 mt-0.5 shrink-0" />
         <p className="text-[11px] text-surface-500 dark:text-surface-400 leading-normal">
-          Statutory intelligence computed from City of Cape Town DMS 2015 by-laws. Opportunity
-          scores are indicative spatial estimates for pre-screening and do not constitute formal
-          municipal development approvals or guaranteed planning tribunal decisions.
+          Indicative scenarios use a DMS 2015 rule table and unverified inputs. Unspecified built
+          area is assumed to be zero; other controls are scenario settings. Confirm applicable
+          rules and parcel facts before relying on these estimates.
         </p>
       </div>
     </div>

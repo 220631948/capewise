@@ -38,6 +38,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-04: Extracted from MapPage.tsx monolith per Phase 2 Decomposition.
+ *   - 2026-10-26: Normalized similar parcels floating HUD to neutral-900/95 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Ensure only one contextual tool is expanded at a time (INV-02).
@@ -323,8 +324,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 
       {/* Similar Parcels Floating Intelligence HUD */}
       {similarParcelsState && (
-        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto bg-surface-950/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-surface-100 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
-          <div className="flex items-center justify-between gap-4 border-b border-surface-800 pb-2">
+        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto bg-neutral-900/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-white max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
+          <div className="flex items-center justify-between gap-4 border-b border-neutral-800 pb-2">
             <div className="flex items-center gap-2">
               <div className="p-1.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/40">
                 <Sparkles className="w-4 h-4 animate-pulse" />

@@ -41,6 +41,7 @@
  *     approximations (walk ~80 m/min, drive ~500 m/min), no network graph.
  *   - Uses coarse approximations (walk ~80 m/min, drive ~500 m/min)
  *   - Buffer radius capped by inputs only; no zone constraints applied
+ *   - 2026-10-26: Dropped dark:bg-surface-950 override on inputs to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Do NOT mount this in any menu/drawer; route entry through
@@ -147,7 +148,7 @@ export const BufferAnalysisTool: React.FC<BufferAnalysisToolProps> = ({
                type="number"
                value={customMeters}
                onChange={e => setCustomMeters(Number(e.target.value))}
-               className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-md text-sm px-2 py-1.5 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               className="w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-800 rounded-md text-sm px-2 py-1.5 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
              />
            </div>
         ) : (
@@ -157,7 +158,7 @@ export const BufferAnalysisTool: React.FC<BufferAnalysisToolProps> = ({
                type="number"
                value={minutes}
                onChange={e => setMinutes(Number(e.target.value))}
-               className="w-full bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-md text-sm px-2 py-1.5 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               className="w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-800 rounded-md text-sm px-2 py-1.5 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
              />
            </div>
         )}

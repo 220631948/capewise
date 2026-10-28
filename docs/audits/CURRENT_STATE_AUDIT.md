@@ -11,7 +11,7 @@ CHANGE NOTES: Follow-up pass reconciled findings against commit dea33ca (SEC-001
 
 ## Scope and checkout
 
-Repository /home/mr/Desktop/firebase-project, branch main (and subsequent feature working tree). The working tree was already dirty before this task. Its initial status and HEAD are recorded in the local review snapshot at /tmp/capewise-doc-review-01a11f7e. This audit describes the inspected working tree; it is not a clean-branch or deployed-release audit. Review covered manifests, bootstrap/routes, selected Express guards, Firestore rules, database adapters/schema, GIS/valuation/report paths, CSS/theme, Firebase/deployment config, CI and test inventory. No browser, external API, Firebase/Functions emulator, SQL service, Azure service or deployed route was contacted. This is not an exhaustive line-by-line route or datastore review.
+Repository checkout: the CapeWise working tree (and subsequent feature working tree). The working tree was already dirty before this task. Its initial status and HEAD are recorded in a machine-local review snapshot that is not part of the repository. This audit describes the inspected working tree; it is not a clean-branch or deployed-release audit. Review covered manifests, bootstrap/routes, selected Express guards, Firestore rules, database adapters/schema, GIS/valuation/report paths, CSS/theme, Firebase/deployment config, CI and test inventory. No browser, external API, Firebase/Functions emulator, SQL service, Azure service or deployed route was contacted. This is not an exhaustive line-by-line route or datastore review.
 
 ## Observed architecture
 

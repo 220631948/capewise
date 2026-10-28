@@ -568,7 +568,7 @@ test('handler - an undeclared parcelsStore cannot mint an authoritative verdict'
   const res = responseCapture();
   await handleOpportunityEvaluationRequest(
     {
-      params: { sg26: 'C0160007000010290000000000' },
+      params: { sg26: 'wcgp-1029' },
       headers: { authorization: 'Bearer valid-token' },
       body: {},
     },
@@ -590,7 +590,7 @@ test('handler - a store explicitly declared authoritative still reports authorit
   const res = responseCapture();
   await handleOpportunityEvaluationRequest(
     {
-      params: { sg26: 'C0160007000010290000000000' },
+      params: { sg26: 'wcgp-1029' },
       headers: { authorization: 'Bearer valid-token' },
       body: {},
     },
@@ -610,7 +610,7 @@ test('handler - a store explicitly declared authoritative still reports authorit
 // 12. ORIGINAL TIERED VERDICT CONTROLS (unchanged behaviour)
 // ------------------------------------------------------------
 test('OpportunityScoringService - enforces tiered blocker verdicts and dimension provenance', () => {
-  // Authoritative cadastre parcel with fatal blocker -> STATUTORILY_BLOCKED, capped at <= 25
+  // A provenance label alone cannot verify a caller-reported blocker.
   const authFatalResult = OpportunityScoringService.evaluateOpportunity({
     sg26: 'C0160007000010290000000000',
     siteAreaSqm: 495,
@@ -621,11 +621,12 @@ test('OpportunityScoringService - enforces tiered blocker verdicts and dimension
       heritageGrade: 'Grade 1',
     },
   });
-  assert.equal(authFatalResult.evidenceStatus, 'AUTHORITATIVE_CADASTRE');
+  assert.equal(authFatalResult.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
   assert.equal(authFatalResult.hasPotentialBlocker, true);
-  assert.equal(authFatalResult.verdict, 'STATUTORILY_BLOCKED');
+  assert.equal(authFatalResult.verdict, 'POTENTIAL_BLOCKER_REQUIRES_REVIEW');
   assert.ok(authFatalResult.opportunityScore <= 25);
-  assert.equal(authFatalResult.dimensionProvenance.zoningHeadroom, 'AUTHORITATIVE');
+  assert.equal(authFatalResult.dimensionProvenance.zoningHeadroom, 'DEFAULT_ASSUMPTION');
+  assert.ok(authFatalResult.reportedPotentialBlockers.every((b) => !/strictly prohibited/i.test(b)));
   assert.equal(authFatalResult.dimensionProvenance.infrastructureCapacity, 'DEFAULT_ASSUMPTION');
   assert.equal(authFatalResult.dimensionProvenance.transitAccessibility, 'DEFAULT_ASSUMPTION');
   assert.equal(authFatalResult.dimensionProvenance.slopeBuildability, 'DEFAULT_ASSUMPTION');
@@ -646,7 +647,7 @@ test('OpportunityScoringService - enforces tiered blocker verdicts and dimension
   assert.equal(userFatalResult.hasPotentialBlocker, true);
   assert.equal(userFatalResult.verdict, 'POTENTIAL_BLOCKER_REQUIRES_REVIEW');
   assert.ok(userFatalResult.opportunityScore <= 25);
-  assert.equal(userFatalResult.dimensionProvenance.zoningHeadroom, 'USER_SUPPLIED');
+  assert.equal(userFatalResult.dimensionProvenance.zoningHeadroom, 'DEFAULT_ASSUMPTION');
   assert.equal(userFatalResult.dimensionProvenance.infrastructureCapacity, 'USER_SUPPLIED');
   assert.equal(userFatalResult.dimensionProvenance.transitAccessibility, 'USER_SUPPLIED');
   assert.equal(userFatalResult.dimensionProvenance.slopeBuildability, 'USER_SUPPLIED');
@@ -725,10 +726,82 @@ test('handleOpportunityEvaluationRequest - resolves cadastre facts from the inje
   assert.equal(overrideRes.body.data.siteAreaSqm, 1200);
   assert.equal(overrideRes.body.data.parking.proposedLandUseClass, 'office');
   assert.equal(overrideRes.body.data.parking.effectiveBayRequirement, 36); // (1800 GFA / 100) * 2
-  assert.equal(overrideRes.body.data.dimensionProvenance.zoningHeadroom, 'USER_SUPPLIED');
+  assert.equal(overrideRes.body.data.dimensionProvenance.zoningHeadroom, 'DEFAULT_ASSUMPTION');
+});
+
+test('handleOpportunityEvaluationRequest - mixed inputs cannot erase stored flags or gain authority', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: 'wcgp-1029' },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {
+        siteAreaSqm: 1200,
+        existingBuiltGfaSqm: 100,
+        infrastructureTier: 'OPTIMAL',
+        parkingZone: 'PT1',
+        slopePct: 8,
+        synergyTier: 'HIGH',
+        spatialContext: { isFloodLineHazard: false },
+      },
+    },
+    res,
+    {
+      verifyToken: async () => ({ uid: 'user_12345' }),
+      parcelsStore: [{ id: 'wcgp-1029', zoningCode: 'SR1', isFloodLineHazard: true }],
+    }
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.data.siteAreaSqm, 1200);
+  assert.equal(res.body.data.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+  assert.equal(res.body.data.verdict, 'POTENTIAL_BLOCKER_REQUIRES_REVIEW');
+  assert.ok(res.body.data.opportunityScore <= 25);
+  assert.ok(res.body.data.reportedPotentialBlockers.some((b: string) => b.includes('FLOOD')));
+  assert.deepEqual(Object.values(res.body.data.dimensionProvenance), [
+    'USER_SUPPLIED', 'USER_SUPPLIED', 'USER_SUPPLIED', 'USER_SUPPLIED', 'USER_SUPPLIED',
+  ]);
+});
+
+test('handleOpportunityEvaluationRequest - rejects malformed spatial context and partial identifier matches', async () => {
+  const deps = {
+    verifyToken: async () => ({ uid: 'user_12345' }),
+    parcelsStore: [{ id: 'wcgp-1029', erfNumber: '1029', extentM2: 495, zoningCode: 'SR1' }],
+  };
+  const malformed = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    { params: { sg26: 'wcgp-1029' }, headers: { authorization: 'Bearer token' }, body: { spatialContext: 'bad' } },
+    malformed,
+    deps
+  );
+  assert.equal(malformed.statusCode, 400);
+  assert.equal(malformed.body.code, 'INVALID_SCENARIO_INPUT');
+
+  const collision = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    { params: { sg26: 'C0160007000010290000000000' }, headers: { authorization: 'Bearer token' }, body: {} },
+    collision,
+    deps
+  );
+  assert.equal(collision.statusCode, 400);
+  assert.equal(collision.body.code, 'MISSING_PARCEL_FACTS');
 });
 
 test('OpportunityScoreCard - exports valid React component for planning drawer integration', async () => {
   const { OpportunityScoreCard } = await import('../src/components/planning/permitwise/OpportunityScoreCard');
   assert.strictEqual(typeof OpportunityScoreCard, 'function', 'OpportunityScoreCard must export a valid component function');
+});
+
+test('OpportunityScoreCard - does not fabricate missing parcel area or zoning', async () => {
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { OpportunityScoreCard } = await import('../src/components/planning/permitwise/OpportunityScoreCard');
+  const missing = renderToStaticMarkup(React.createElement(OpportunityScoreCard, { parcel: { id: 'demo' } as any }));
+  assert.match(missing, /unavailable/i);
+  assert.doesNotMatch(missing, /Site Extent: 500|• SR1/);
+  const valid = renderToStaticMarkup(React.createElement(OpportunityScoreCard, {
+    parcel: { id: 'demo', areaSqm: 495, zoning: 'SR1' } as any,
+  }));
+  assert.match(valid, /495/);
+  assert.match(valid, /Unverified Scenario Analysis/);
 });
