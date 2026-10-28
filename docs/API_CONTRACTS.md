@@ -1,9 +1,10 @@
 <!--
 FILE: docs/API_CONTRACTS.md
 PURPOSE: Supplied CapeWise v0.2 documentation; requirements/proposals remain distinct from current evidence.
-LAST-VERIFIED: 2026-10-15 (scoped PermitWise authentication source and local runtime continuation; other contracts remain dated)
+LAST-VERIFIED: 2026-10-27 (PermitWise parcel-fact resolution and evidence-provenance contracts re-verified against source and executed handler tests; the remaining contracts keep their dated status and were not re-checked)
 CHANGE NOTES: 2026-10-14: AUDIT-2026-10 added the "Route access reality" section (registered gates, public endpoints, permitwise exposure, billing stub, proxy allowlist posture) after the first source-backed route inventory pass. 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
   - 2026-10-15: PBI-036 handover adds scoped auth/error contract, local-test boundary and remaining acceptance limits.
+  - 2026-10-27: added "PermitWise parcel-fact resolution and evidence provenance", which supersedes two sentences of the 2026-10-15 opportunity section rather than rewriting them: the route now resolves parcel facts from the injected store, and `evidenceStatus` is tiered. Records the zoning fail-closed change on all three statutory routes and states that a synthetic fixture is badged `DEMO_FIXTURE_CADASTRE`, never authoritative.
 -->
 
 # API and Integration Contracts
@@ -51,6 +52,28 @@ Current source at `9056e5c` plus the PBI-036 handover changes supersedes the his
 ### Opportunity evaluation scenario — 2026-10-15
 
 `POST /api/permitwise/parcels/:sg26/opportunity-eval` requires `requireAuth()` and the planning rate limiter. The route requires caller-supplied finite positive `siteAreaSqm` and a zoning code with a complete exact entry in `DMS_2015_RULES_MATRIX`; it does not infer parcel attributes from SG26. Response data carries `evidenceStatus: USER_SUPPLIED_UNVERIFIED` and limitations. It is an indicative scenario, not a municipal zoning certificate or planning advice. Storeys are estimated from height. Missing existing GFA assumes vacant land; missing slope, infrastructure, synergy, parking zone and transit distance use the plan’s explicit scoring defaults, also listed in the response limitations. Parking bay counts and relief factors stay unavailable because MPBL item 137 / DMS Table 13 uses land-use-specific values and requires a verified PT-area designation; see the [City planning by-law page](https://www.capetown.gov.za/work-and-business/planning-portal/regulations-and-legislations/planning-by-law). A caller-reported blocker yields `POTENTIAL_BLOCKER_REQUIRES_REVIEW`; it is not a verified statutory determination.
+
+### PermitWise parcel-fact resolution and evidence provenance — 2026-10-27
+
+This subsection supersedes two sentences above: "it does not infer parcel attributes from SG26" and the blanket `evidenceStatus: USER_SUPPLIED_UNVERIFIED`. The 2026-10-15 text is retained as the dated record of what the routes did then. Source evidence: `server.ts` mounts, `src/services/permitwise/OpportunityScoringService.ts`, `src/services/permitwise/PermitFeasibilityService.ts`, `src/services/permitwise/DepartureDeltaService.ts`, `src/services/permitwise/FeasibilityDossierService.ts`, `src/source_connectors/cctOpenDataClient.ts`.
+
+**Dual-mode resolution is now actually reachable over HTTP.** The `opportunity-eval` mount passes `parcelsStore` and `parcelsStoreProvenance`, matching its two sibling mounts. Before this change the mount omitted the store, so the store-resolution branch was unreachable in production while remaining green in unit tests that inject the store themselves. Omitted `siteAreaSqm`/`baseZoningCode` are now resolved from the injected store by SG26 or erf match; if nothing resolves, the route returns HTTP 400 with `code: MISSING_PARCEL_FACTS`.
+
+**`evidenceStatus` is now tiered, and an undeclared store cannot claim authority.**
+
+| Tier | Condition | Meaning |
+|---|---|---|
+| `AUTHORITATIVE_CADASTRE` | Only when the mounted store explicitly declares it via `parcelsStoreProvenance` | Reserved for a real municipal cadastre feed. Nothing currently mounted qualifies. |
+| `DEMO_FIXTURE_CADASTRE` | Default for any injected store, including one that declares nothing | `CADASTRE_PARCELS_STORE` is a self-declared synthetic fixture (`cctOpenDataClient.ts`: "deterministic synthetic DEMO fixtures … Never present as municipal production"). Scores are computed; the provenance is badged DEMO. |
+| `USER_SUPPLIED_UNVERIFIED` | Caller supplied the facts | Unverified scenario input. |
+
+`dimensionProvenance` gained the matching `DEMO_FIXTURE` value, so a demo-backed dimension is never labelled `AUTHORITATIVE`. Scores are numerically identical across the two store-backed tiers — only the claim about provenance changed.
+
+**Blocker verdicts follow the same rule.** `AUTHORITATIVE_FATAL_BLOCKER` (surfaced as `STATUTORILY_BLOCKED`) requires `SERVER_VERIFIED_SPATIAL`. A fatal blocker detected from store-backed synthetic facts yields `DEMO_FIXTURE_SPATIAL` → `PROVISIONAL_SCENARIO_CAP` / `POTENTIAL_BLOCKER_REQUIRES_REVIEW`. The `<= 25` score cap is retained in every capped case.
+
+**Absent zoning now fails closed on all three statutory routes.** `GET /api/permitwise/parcels/:sg26/zoning-feasibility` and `POST /api/permitwise/parcels/:sg26/departure-eval` previously defaulted an omitted zoning code to `SR1`; both now return HTTP 400 `MISSING_PARCEL_FACTS`. An empty or whitespace-only value is no longer treated as supplied, so it cannot bypass the store lookup. `departure-eval` additionally returns HTTP 400 `INVALID_SCENARIO_INPUT` for a zone the DMS schedule does not carry, because such a code was previously scored against the matrix's synthetic fallback envelope (25 m height, 75 % coverage). The dossier route records `ZONING_UNAVAILABLE` with no rights list and no statutory envelope rather than sealing an invented zone onto a cryptographically sealed artifact.
+
+**Verification boundary.** These contracts are source- and handler-tested (`npm run test:quality` 114/114, `node scripts/qa/verify-permitwise-mount-parity.mjs`). Mounted HTTP behavior for `opportunity-eval`, deployed behavior, and tenant isolation are NOT proven here. The statutory identity of `R1`/`R2` with `SR1`/`SR2`, and the missing `GB5`/`MU3` entries, are reserved to gates G-0.1…G-0.5 recorded against PBI-038 in [docs/planning/15-NEXT-WORK-QUEUE.md](planning/15-NEXT-WORK-QUEUE.md) (the plan artifact itself, `PLAN-2026-10-26-PBI-038-CONSENT-PREREQUISITE-ENGINE`, is not present on trunk at this revision); such codes currently fail closed rather than being aliased. Weighting and verdict-location decisions remain proposed in [docs/decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md](decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md) and [docs/decisions/ADR-0017-permitwise-modular-architecture.md](decisions/ADR-0017-permitwise-modular-architecture.md), both still `Proposed (Gate 2 Pending)` — applying a proposed ADR's weights is not ratification of it.
 
 GET feasibility preserves anonymous tiering and removes prefix admission: a token without a verifier falls back to guest; failed verification or an invalid verified uid returns 401. Guest top-level `primaryUses` remains capped at three, with empty top-level additional/consent arrays. Its nested `baseZone` still contains the full schedules; this task does not certify commercial data minimization or an entitlement paywall.
 

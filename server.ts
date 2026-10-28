@@ -58,6 +58,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-10-27: the opportunity-eval mount now passes `parcelsStore` plus
+ *     `parcelsStoreProvenance: CADASTRE_PARCELS_STORE_PROVENANCE`, matching its two sibling
+ *     mounts. Until then the store-backed branch was unreachable over HTTP while unit tests
+ *     that inject the store themselves stayed green. Because the mounted store is a
+ *     self-declared synthetic fixture, verdicts from it are badged DEMO_FIXTURE_CADASTRE.
  *   - 2026-10-15 (PBI-028): mounted authenticated, rate-limited opportunity scenario evaluation.
  *   - Configured Express 5 root SPA fallback route array ['/', '/*splat']
  *   - Strict upstream live proxying for CCT Open Data MapServer
@@ -220,7 +225,7 @@ import { CommunityMappingService } from './src/services/planning/CommunityMappin
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
-import { CADASTRE_PARCELS_STORE } from './src/source_connectors/cctOpenDataClient.ts';
+import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import { computeCanonicalPayloadDigest, deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -7056,6 +7061,8 @@ Your answers MUST adhere to the following rules:
   app.post('/api/permitwise/parcels/:sg26/opportunity-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleOpportunityEvaluationRequest(req, res, {
       adminApp,
+      parcelsStore: CADASTRE_PARCELS_STORE,
+      parcelsStoreProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
     });
   });
 

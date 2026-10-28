@@ -32,8 +32,18 @@
  *   - src/services/permitwise/OpportunityScoringService.ts
  *   - src/services/permitwise/DepartureDeltaService.ts (isValidSg26)
  *
+ * CHANGE NOTES:
+ *   - 2026-10-27: Adds evidence-provenance badge controls — an undeclared store resolves facts
+ *     but must report DEMO_FIXTURE_CADASTRE / DEMO_FIXTURE dimensions, an explicitly declared
+ *     store still reports AUTHORITATIVE_CADASTRE, and a demo-backed fatal blocker yields
+ *     POTENTIAL_BLOCKER_REQUIRES_REVIEW rather than a statutory prohibition. Corrected the
+ *     2026-10-25 store-resolution test, which asserted the synthetic fixture was authoritative:
+ *     its numeric resolution assertions (siteAreaSqm 495, SR1 envelope) are retained unchanged.
+ *
  * AI AGENT NOTES:
  *   - No live external services or databases are contacted.
+ *   - Handler tests inject their own parcelsStore; they cannot observe what server.ts mounts.
+ *     That gap is covered by scripts/qa/verify-permitwise-mount-parity.mjs, not by this suite.
  * ============================================================
  */
 
@@ -526,6 +536,79 @@ test('OpportunityScoringService - computes DMS Table 13 parking bay quotas acros
 // ------------------------------------------------------------
 // 11. TIERED BLOCKER VERDICTS & DIMENSION PROVENANCE
 // ------------------------------------------------------------
+test('OpportunityScoringService - badged DEMO_FIXTURE evidence scores identically but is never authoritative', () => {
+  const sharedInput = {
+    sg26: 'C0160007000010290000000000',
+    siteAreaSqm: 495,
+    baseZoningCode: 'SR1',
+    spatialContext: { isHeritageProtected: true, heritageGrade: 'Grade 1' },
+  };
+  const authoritative = OpportunityScoringService.evaluateOpportunity({
+    ...sharedInput,
+    evidenceProvenance: 'AUTHORITATIVE_CADASTRE',
+  });
+  const demoFixture = OpportunityScoringService.evaluateOpportunity({
+    ...sharedInput,
+    evidenceProvenance: 'DEMO_FIXTURE_CADASTRE',
+  });
+
+  // Scores are unchanged by the badge — only the claim about provenance differs.
+  assert.equal(demoFixture.opportunityScore, authoritative.opportunityScore);
+  assert.equal(demoFixture.hasPotentialBlocker, true);
+
+  // The claim must differ: a synthetic fixture may not report an authoritative statutory block.
+  assert.equal(demoFixture.evidenceStatus, 'DEMO_FIXTURE_CADASTRE');
+  assert.equal(demoFixture.verdict, 'POTENTIAL_BLOCKER_REQUIRES_REVIEW');
+  assert.notEqual(demoFixture.verdict, 'STATUTORILY_BLOCKED');
+  assert.equal(demoFixture.dimensionProvenance.zoningHeadroom, 'DEMO_FIXTURE');
+  assert.equal(demoFixture.dimensionProvenance.slopeBuildability, 'DEFAULT_ASSUMPTION');
+});
+
+test('handler - an undeclared parcelsStore cannot mint an authoritative verdict', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: 'C0160007000010290000000000' },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {},
+    },
+    res,
+    { verifyToken: async () => ({ uid: 'user_12345' }), parcelsStore: CADASTRE_PARCELS_STORE }
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.success, true);
+  assert.equal(
+    res.body.data.evidenceStatus,
+    'DEMO_FIXTURE_CADASTRE',
+    'a store that does not declare its provenance is synthetic by default'
+  );
+  assert.equal(res.body.data.dimensionProvenance.zoningHeadroom, 'DEMO_FIXTURE');
+});
+
+test('handler - a store explicitly declared authoritative still reports authoritative', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: 'C0160007000010290000000000' },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {},
+    },
+    res,
+    {
+      verifyToken: async () => ({ uid: 'user_12345' }),
+      parcelsStore: CADASTRE_PARCELS_STORE,
+      parcelsStoreProvenance: 'AUTHORITATIVE_CADASTRE',
+    }
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.data.evidenceStatus, 'AUTHORITATIVE_CADASTRE');
+});
+
+// ------------------------------------------------------------
+// 12. ORIGINAL TIERED VERDICT CONTROLS (unchanged behaviour)
+// ------------------------------------------------------------
 test('OpportunityScoringService - enforces tiered blocker verdicts and dimension provenance', () => {
   // Authoritative cadastre parcel with fatal blocker -> STATUTORILY_BLOCKED, capped at <= 25
   const authFatalResult = OpportunityScoringService.evaluateOpportunity({
@@ -589,7 +672,7 @@ test('OpportunityScoringService - enforces tiered blocker verdicts and dimension
 // ------------------------------------------------------------
 // 12. ROUTE HANDLER DUAL-MODE RESOLUTION
 // ------------------------------------------------------------
-test('handleOpportunityEvaluationRequest - resolves authoritative cadastre facts when omitted by caller', async () => {
+test('handleOpportunityEvaluationRequest - resolves cadastre facts from the injected store, badged DEMO unless provenance is declared', async () => {
   const res = responseCapture();
   // Call with empty body on fixture parcel wcgp-1029
   await handleOpportunityEvaluationRequest(
@@ -607,11 +690,13 @@ test('handleOpportunityEvaluationRequest - resolves authoritative cadastre facts
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
-  assert.equal(res.body.data.evidenceStatus, 'AUTHORITATIVE_CADASTRE');
+  // Resolution behaviour is unchanged; the PROVENANCE claim is what was corrected.
+  // CADASTRE_PARCELS_STORE is a self-declared synthetic fixture, so it must badge DEMO.
+  assert.equal(res.body.data.evidenceStatus, 'DEMO_FIXTURE_CADASTRE');
   assert.equal(res.body.data.baseZoningCode, 'SR1');
   assert.equal(res.body.data.siteAreaSqm, 495);
   assert.equal(res.body.data.envelope.maxPermissibleGfaSqm, 495); // 495 * 1.0 (SR1 floor factor)
-  assert.equal(res.body.data.dimensionProvenance.zoningHeadroom, 'AUTHORITATIVE');
+  assert.equal(res.body.data.dimensionProvenance.zoningHeadroom, 'DEMO_FIXTURE');
 
   // Caller override on same parcel triggers scenario simulation
   const overrideRes = responseCapture();
