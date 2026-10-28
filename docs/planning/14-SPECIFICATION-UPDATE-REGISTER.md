@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-LAST-VERIFIED: 2026-10-28 (SPEC-UPDATE-042/043 merged from the PBI-038/R200 evidence work; SPEC-UPDATE-040/041 registered for the merges at `e99a3a2` and `8187663`; SPEC-UPDATE-046 registers FEAT-SOL-001 Solar & Storage; the 2026-10-24/25 entries above are unchanged history)
+LAST-VERIFIED: 2026-10-28 (SPEC-UPDATE-048 registers PBI-032 Phase 2 dual-profile UI, safe-harbor null safety, authenticated ledger registration, and institutional vector PDF binary download)
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
+  - 2026-10-28 (SPEC-UPDATE-048): Registered PBI-032 Phase 2 UI dual-profile integration, Section 41 safe harbor null-safety guards, Bearer token injection for seal ledger registration, guest CTA, and institutional vector PDF binary generation via pdf-lib. All local gates PASS (127/127 tests, tsc 0, eslint 0).
   - 2026-10-28: Registered the debt follow-up; preserved unavailable historical targets as plain-text references.
   - 2026-10-27 (MERGE-SYNC): added `SPEC-UPDATE-040` (npm-only package-manager enforcement: all remaining high advisories cleared by `npm audit fix` without `--force`, `pnpm-lock.yaml` deleted as a policy-contradicting second lockfile — PR #499 / `e99a3a2`) and `SPEC-UPDATE-041` (Firestore rules authorization tightening on `impersonation_logs`, PR #500 / `8187663`, with the static contract test that had been asserting the vulnerable shape). Both rows are post-hoc registration of already-merged source; no specification text was altered by this entry and no earlier ACCEPTED row was rewritten.
   - 2026-10-27: Added SPEC-UPDATE-046 registering `FEAT-SOL-001`, `CW-ENV-005`/`006`, `ADR-0027`, `PBI-041`..`050`, `SRC-064` and `DATA-013`..`018` from the externally supplied solar pack. Level C, no implementation authority. `040`..`045` are deliberately skipped — they are already allocated in the concurrent uncommitted PBI-028 work on `feat/pbi028-opportunity-scoring-engine`; taking `046` avoids a silent collision on rebase.
@@ -701,5 +702,18 @@ integration review. No release, statutory decision or backlog promotion is impli
 **Not applied (recorded instead):** the §9 rule-line, §9.2-caption and §9.4 corrections, because `SPEC-UPDATE-037` already approved and applied them on `feat/pbi029-massing-and-feasibility-dossier` (`1a2a764`); duplicating them here would create a merge conflict. This branch and `origin/master` remain pre-fix.
 
 **Verification basis:** row-level ID joins extracted from `docs/product/feature-registry.md`, `docs/product/features/`, `02`, `03`, `05`, `06`, `08`, `docs/features/**` and `13`, plus `git show` and `git log --all -S` against `feat/pbi029-massing-and-feasibility-dossier`; `npm run docs:links` PASS (0 gating failures, 3 advisory anchors). No application tests run (no code changed).
+
+### SPEC-UPDATE-048 — PBI-032 Phase 2 Dual-Profile Selector, Vector PDF Generation, and Ledger Integration (2026-10-28)
+
+**Status:** IMPLEMENTED & VERIFIED LOCALLY. Backed by `PLAN-2026-10-28-PBI-032-PHASE-2-VECTOR-PDF-EXPORT` and approved TDD plan [`2026-10-19-pbi-032-feasibility-dossier-and-3d-massing.md`](../plans/2026-10-19-pbi-032-feasibility-dossier-and-3d-massing.md).
+
+| Approved target | Applied change |
+|---|---|
+| [`src/components/planning/permitwise/FeasibilityDossierExportModal.tsx`](../../src/components/planning/permitwise/FeasibilityDossierExportModal.tsx) | Added Dual-Profile selector (Profile A R199 Factual Snapshot vs Profile B R450 Full Feasibility); implemented null-safe guards preventing runtime `TypeError` when statutory envelope or departures are undefined in Profile A; injected Firebase `auth.currentUser?.getIdToken()` in Bearer headers for server ledger registration; added guest sign-in CTA; wired institutional vector PDF binary export via `buildDossierPdfFromPayload` (`pdf-lib`); harmonized surface tokens (`surface-800`/`surface-900`, AGENTS.md §7); added *SAPOA v City of Cape Town* dual-model judicial notice. |
+| [`src/components/planning/permitwise/__tests__/FeasibilityDossierExportModal.unit.test.ts`](../../src/components/planning/permitwise/__tests__/FeasibilityDossierExportModal.unit.test.ts) | Created comprehensive automated unit test suite covering component export, Profile A §41 safe harbor null safety, Profile B full parameters, Profile A & B vector PDF binary generation, and POPIA registered owner separation. |
+| [`package.json`](../../package.json) | Wired `scripts/pbi032.routes.test.ts` and `src/components/planning/permitwise/__tests__/FeasibilityDossierExportModal.unit.test.ts` into `test:quality`. |
+| [`docs/plans/2026-10-19-pbi-032-feasibility-dossier-and-3d-massing.md`](../plans/2026-10-19-pbi-032-feasibility-dossier-and-3d-massing.md) | Updated header, change notes, Task 5 completion evidence, and acceptance criteria verification. |
+
+**Verification basis:** Isolated git worktree `feat/pbi032-pdf-export-and-profile-selector`; automated unit tests PASS (6/6 in new suite); `npm run test:quality` PASS (127/127 tests passing); `npx tsc --noEmit` PASS (0 errors); `npx eslint src/components/planning/permitwise/ --quiet` PASS (0 warnings/errors); `node scripts/qa/verify-user-facing-governance-leaks.mjs` PASS (0 leaks); `bash scripts/quality/security-gate.sh` PASS (staged clean); `node scripts/qa/verify-doc-links.mjs` PASS (0 gating failures); `npm run build` PASS (Vite client 2.84s, esbuild server 1007ms).
 
 *End of Document 14 — Specification Update Register*
