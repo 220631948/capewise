@@ -10,7 +10,12 @@
  * KEY ELEMENTS: Domain and request-handler behavioural tests.
  * DEPENDENCIES: node:test, node:assert/strict, PermitWise services and drawer components.
  * DATA FLOW: Synthetic cadastral requests and injected verifier results produce JSON assertions.
- * CHANGE NOTES: 2026-10-15: PBI-036 handover adds invalid-principal and malformed-header cases.
+ * CHANGE NOTES:
+ *   - 2026-10-27: Adds zoning fail-closed controls (absent / empty / whitespace query values
+ *     must yield 400 MISSING_PARCEL_FACTS with no fabricated zone in the body) and confirms a
+ *     store-supplied zone is honoured. The malformed-header case now supplies `zoning`
+ *     explicitly: it previously reached 200 only because the handler defaulted a missing zone.
+ *   - 2026-10-15: PBI-036 handover adds invalid-principal and malformed-header cases.
  * AI AGENT NOTES: Synthetic credentials only; these checks do not validate gazetted rules or tenancy.
  * ============================================================
  */
@@ -54,6 +59,7 @@ test('GET feasibility handles malformed header arrays as guest without a server 
   let body: any;
   await handleZoningFeasibilityRequest({
     params: { sg26: 'C01600070000102900000' }, headers: { authorization: ['Bearer opaque'] },
+    query: { zoning: 'SR1' },
   }, {
     status(code: number) { statusCode = code; return this; },
     json(payload: any) { body = payload; return this; },
@@ -352,5 +358,39 @@ test('PermitRightsMatrixView - exports valid component and verifies intent match
   assert.ok(rules, 'getDmsZoningRules must return rules for SR1');
   const additionalNames = rules.additionalUses.map((u) => u.useName);
   assert.ok(additionalNames.includes('Second dwelling'), 'SR1 must include Second dwelling as additional permitted use');
+});
+
+test('GET feasibility rejects an unresolvable zoning code instead of fabricating SR1', async () => {
+  const cases: Array<[string, any]> = [
+    ['no zoning at all', {}],
+    ['empty-string zoning must not be treated as supplied', { zoning: '' }],
+    ['whitespace-only zoning', { zoning: '   ' }],
+  ];
+  for (const [label, query] of cases) {
+    await test(label, async () => {
+      let statusCode = 200;
+      let body: any;
+      await handleZoningFeasibilityRequest(
+        { params: { sg26: 'C01600070000102900000' }, headers: {}, query },
+        { status(code: number) { statusCode = code; return this; }, json(payload: any) { body = payload; return this; } },
+        { parcelsStore: [] },
+      );
+      assert.equal(statusCode, 400);
+      assert.equal(body.code, 'MISSING_PARCEL_FACTS');
+      assert.ok(!JSON.stringify(body).includes('SR1'), 'a rejection must not leak a fabricated zone');
+    });
+  }
+});
+
+test('GET feasibility still resolves zoning from the parcel store when the caller omits it', async () => {
+  let statusCode = 200;
+  let body: any;
+  await handleZoningFeasibilityRequest(
+    { params: { sg26: 'C01600070000102900000' }, headers: {}, query: {} },
+    { status(code: number) { statusCode = code; return this; }, json(payload: any) { body = payload; return this; } },
+    { parcelsStore: [{ id: 'C01600070000102900000', erfNumber: '1029', zoning: 'GB1' }] },
+  );
+  assert.equal(statusCode, 200);
+  assert.equal(body.baseZone.code, 'GB1', 'store-supplied zone must be honoured, not defaulted');
 });
 
