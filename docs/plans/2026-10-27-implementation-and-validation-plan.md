@@ -6,6 +6,7 @@ AUTHORITY: Medium (implementation record for this pass)
 CHANGE NOTES:
   - 2026-10-27: Authored with the assessment pass; validation tails are captured from the commands actually run in the isolated worktree.
   - 2026-10-27 (second batch): added the rates remediation, Lo19 PROJ fixture, lasso gate and derived formula text; validation re-run and recorded.
+  - 2026-10-28: Added a separate merge-train recovery checklist; prior validation does not certify this checkout.
 -->
 
 # Implementation & Validation Plan — 2026-10-27
@@ -116,3 +117,21 @@ their prerequisites are stated in the
 from this document without its own plan and, where runtime behaviour is involved, explicit
 authorization. The Postgres rates mirror (D-04 residual) needs a migration decision, not another
 source patch.
+
+## G. Merge-train recovery checklist (2026-10-28)
+
+**Base:** `67bac15` in an isolated detached recovery worktree. No merge, push, deployment,
+changes to other worktrees, or changes to rate tables or authentication are authorized here.
+
+1. Treat caller scenarios and the synthetic cadastre store as unverified; retain store-sourced
+   flags when caller scenarios conflict and require exact parcel identifiers. Regression-test
+   mixed inputs, false authority, invalid context and identifier collisions.
+2. Keep the score card's missing parcel facts unavailable rather than inventing area or zoning;
+   label reported blockers as unverified. Test valid and missing-input rendering.
+3. Route the assessment's FY2025 wrappers through `coctFY2025()` without changing arithmetic;
+   correct export explanations to include the existing band rebate and integer rounding.
+4. Extend the existing technical-debt plan and register the change; retain prior evidence and
+   explicitly record that parking quotas, statutory source verification and link targets remain open.
+5. Run targeted regressions, quality suite, TypeScript, lint, build, security and documentation
+   checks. Record actual results separately; earlier assessment-worktree results do not certify
+   this snapshot.

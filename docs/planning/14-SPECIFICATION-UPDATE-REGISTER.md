@@ -4,6 +4,7 @@ PURPOSE: Formal register of proposed amendments and synchronizations for the cor
 LAST-VERIFIED: 2026-10-27 (SPEC-UPDATE-040/041 registered for the merges at `e99a3a2` and `8187663`; SPEC-UPDATE-046 registers FEAT-SOL-001 Solar & Storage; the 2026-10-24/25 entries above are unchanged history)
 AUTHORITY: High (Specification Change Control)
 CHANGE NOTES:
+  - 2026-10-28: Registered the debt follow-up; preserved unavailable historical targets as plain-text references.
   - 2026-10-27 (MERGE-SYNC): added `SPEC-UPDATE-040` (npm-only package-manager enforcement: all remaining high advisories cleared by `npm audit fix` without `--force`, `pnpm-lock.yaml` deleted as a policy-contradicting second lockfile — PR #499 / `e99a3a2`) and `SPEC-UPDATE-041` (Firestore rules authorization tightening on `impersonation_logs`, PR #500 / `8187663`, with the static contract test that had been asserting the vulnerable shape). Both rows are post-hoc registration of already-merged source; no specification text was altered by this entry and no earlier ACCEPTED row was rewritten.
   - 2026-10-27: Added SPEC-UPDATE-046 registering `FEAT-SOL-001`, `CW-ENV-005`/`006`, `ADR-0027`, `PBI-041`..`050`, `SRC-064` and `DATA-013`..`018` from the externally supplied solar pack. Level C, no implementation authority. `040`..`045` are deliberately skipped — they are already allocated in the concurrent uncommitted PBI-028 work on `feat/pbi028-opportunity-scoring-engine`; taking `046` avoids a silent collision on rebase.
   - 2026-10-25: Added SPEC-UPDATE-039 registering the verified PBI-032 dossier seal-registration route, pure canonical mapping module, modal ledger action, route contract tests, and the matching API_CONTRACTS section (isolated worktree; all local gates green; PBI-039 payment surface untouched and owner-review gated).
@@ -383,7 +384,7 @@ No protected amendment is marked complete. “Ratified” historical research/ar
 
 | Path | Change | Rationale & Governance Basis |
 |---|---|---|
-| [`PROJECT_MAP.md`](../../PROJECT_MAP.md) | Created root visual repository atlas with 5 GitHub-compatible Mermaid diagrams | Visualizes full architectural boundaries, 13 domain topologies, data pipelines, R200 buyer journeys, and documentation navigation without creating competing authoritative state. |
+| `PROJECT_MAP.md` (unavailable in this checkout) | Created root visual repository atlas with 5 GitHub-compatible Mermaid diagrams | Visualizes full architectural boundaries, 13 domain topologies, data pipelines, R200 buyer journeys, and documentation navigation without creating competing authoritative state. |
 | [`13-TRACEABILITY-MATRIX.md`](13-TRACEABILITY-MATRIX.md) | Added §9 Canonical Feature Ownership & Complete Portfolio Traceability (100% Accounting) | Establishes 100% structural mapping of all 62 product capabilities (`CW-*` / `CAP-*`) and 24 technical enablers (`ENAB-*`) to the 27 canonical feature owners (`FEAT-*`) per `docs/DOCUMENTATION_MAP.md §4.1`. |
 | [`docs/plans/2026-10-16-feat-comm-003-whitelabel-reports.md`](../plans/2026-10-16-feat-comm-003-whitelabel-reports.md) | Authored formal TDD implementation plan for White-Label Branded Reports (`FEAT-COMM-003`) | Provides full regression test plan and behavioral contract tests for `PBI-017` / `CAP-010` branding capabilities (`scripts/pbi017.whitelabel_pdf.test.ts`). |
 | [`docs/plans/2026-10-16-feat-rep-002-cryptographic-sealing.md`](../plans/2026-10-16-feat-rep-002-cryptographic-sealing.md) | Authored formal TDD implementation plan for Cryptographic Report Sealing (`FEAT-REP-002`) | Provides full regression test plan, SHA-256 canonical hashing contracts, and PDF-byte verification design for `PBI-006` / `CAP-023` (`scripts/pbi006.report_sealing.test.ts`). |
@@ -449,7 +450,7 @@ No protected amendment is marked complete. “Ratified” historical research/ar
 
 | Path | Change | Rationale & Governance Basis |
 |---|---|---|
-| [`PROJECT_MAP.md`](../../PROJECT_MAP.md) | Synchronized root visual navigation atlas to 28 canonical feature owners and Dual-Tier commercial wedge | Codified approved Dual-Tier R199/R450 packaging, High Court *SAPOA v City of Cape Town* rates notice, two-stage cryptographic seal, POPIA separable identity layer, and de-duplicated `FEAT-COLL-002`. |
+| `PROJECT_MAP.md` (unavailable in this checkout) | Synchronized root visual navigation atlas to 28 canonical feature owners and Dual-Tier commercial wedge | Codified approved Dual-Tier R199/R450 packaging, High Court *SAPOA v City of Cape Town* rates notice, two-stage cryptographic seal, POPIA separable identity layer, and de-duplicated `FEAT-COLL-002`. |
 | [`docs/features/collaboration/FEAT-COLL-002-deals-pipeline-stage-validation.md`](../features/collaboration/FEAT-COLL-002-deals-pipeline-stage-validation.md) | Re-minted duplicate `FEAT-COLL-001` stage-validation brief to `FEAT-COLL-002` | Resolves duplicate specification ID collision with canonical `FEAT-COLL-001-deals-pipeline-crm.md`, preserving historical provenance while preventing ID fragmentation. |
 | [`docs/features/COM-01-billing-entitlements.md`](../features/COM-01-billing-entitlements.md) | Formally marked `SUPERSEDED` by canonical `FEAT-COMM-001` and `FEAT-COMM-002` | Retained historical v0.2 brief for provenance while explicitly redirecting active requirement authority to canonical Level A/B specs. |
 | [`docs/features/REV-01-due-diligence-dossier.md`](../features/REV-01-due-diligence-dossier.md) | Formally marked `SUPERSEDED` by canonical `FEAT-REP-001` and `FEAT-REP-002` | Retained historical v0.2 brief for provenance while explicitly redirecting active requirement authority to canonical Level A specs. |
@@ -616,5 +617,17 @@ statement, and no runtime/CI verification is claimed — see `RISK-019` for why 
 **Verification basis (2026-10-27):** pack read in full (12 files); PVGIS release notes fetched live and two verified breaking changes recorded (2026-07-23 snake_case rename, 2026-10-19 POST parameters moved to `multipart/form-data`); GET TMY endpoint confirmed to exist; five pre-existing solar implementations and the `TariffEstimator` non-canonical rates verified by source inspection at `8187663`; docs-governance insertion points verified against the clean `origin/master` tree. **Not run:** a live PVGIS calculation for a Cape Town coordinate, Google Solar coverage over Cape Town, the City 2026/27 annexure figures, and any simulation runtime measurement.
 
 **Deliberate non-claims:** the pack's per-dataset licence assertions are not adopted; no tariff figure is asserted as current; no structural, grid or compliance conclusion is drawn from remote sensing; no regulatory output beyond `PROPOSED` rules and official links.
+
+### SPEC-UPDATE-047 — Technical-debt recovery sequence (2026-10-28)
+
+**Status:** Local documentation amendment; implementation remains subject to its own checks and
+integration review. No release, statutory decision or backlog promotion is implied.
+
+- `docs/specifications/06-IMPLEMENTATION-PLAN.md` §19.1 sequences existing PBI-028, D-04,
+  D-06/D-07 and D-09 evidence and dependencies rather than creating new debt IDs.
+- `docs/API_CONTRACTS.md` distinguishes the mounted scenario route, synthetic optional store and
+  unresolved parking-quota divergence. See the dated recovery plan for actual verification.
+- Two broken historical links are retained as plain-text paths because their targets are absent
+  from this checkout; this does not restore or validate the underlying evidence.
 
 *End of Document 14 — Specification Update Register*

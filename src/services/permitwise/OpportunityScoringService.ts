@@ -13,14 +13,12 @@
  *   - Compute 5-factor explainable Multi-Criteria Decision Analysis (MCDA) score:
  *       Zoning Bulk Headroom (30%), Infrastructure Capacity (25%),
  *       Transit / PT Relief (20%), Topography / Slope (15%), Synergy (10%)
- *   - Enforce Tier 1 statutory hard blocker pre-flight gate capping composite score
- *     at <= 25/100 and setting verdict to STATUTORILY_BLOCKED
+ *   - Cap the score at <= 25/100 for reported potential blockers, pending review
  *   - Provide Express route handler with fail-closed Bearer authentication
  *
  * ARCHITECTURE ROLE:
- *   Domain service for PBI-028 (FEAT-PERM-003), currently consumed only by the
- *   authenticated Express API POST /api/permitwise/parcels/:sg26/opportunity-eval.
- *   No Planning Drawer client is connected in this change.
+ *   Domain service for PBI-028, consumed by the authenticated Express route and
+ *   the Planning Drawer scenario card. Neither establishes authoritative evidence.
  *
  * KEY ELEMENTS:
  *   - OpportunityScoringService (domain calculator)
@@ -32,6 +30,8 @@
  *   - ./DepartureDeltaService (isValidSg26, ParcelSpatialContext)
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: Caller labels and synthetic store facts cannot assert authority;
+ *     stored scenario flags take precedence over conflicting caller flags.
  *   - 2026-10-25: SPEC-UPDATE-041 (PBI-028 Reconciliation). Wired CADASTRE_PARCELS_STORE
  *     dual-mode resolution, integrated StatutoryHardBlockerService tiered verdicts
  *     (STATUTORILY_BLOCKED vs POTENTIAL_BLOCKER_REQUIRES_REVIEW), added DMS Table 13
@@ -106,7 +106,7 @@ export interface OpportunityEvaluationInput {
   infrastructureTier?: InfrastructureTier;
   slopePct?: number;
   synergyTier?: SynergyTier;
-  evidenceProvenance?: OpportunityEvidenceStatus;
+  evidenceProvenance?: OpportunityEvidenceStatus; // Compatibility only; not evidence of authority.
   spatialContext?: {
     isHeritageProtected?: boolean;
     heritageGrade?: string;
@@ -633,26 +633,24 @@ export class OpportunityScoringService {
       0.15 * subScores.slopeBuildability +
       0.10 * subScores.neighborhoodSynergy;
 
-    const isAuthoritative = input.evidenceProvenance === 'AUTHORITATIVE_CADASTRE';
-
     // Dimension Provenance Mapping per DEC-PERM028-13
     const dimensionProvenance: DimensionProvenance = {
-      zoningHeadroom: isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED',
+      zoningHeadroom: input.existingBuiltGfaSqm === undefined ? 'DEFAULT_ASSUMPTION' : 'USER_SUPPLIED',
       infrastructureCapacity:
         input.infrastructureTier !== undefined
-          ? (isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED')
+          ? 'USER_SUPPLIED'
           : 'DEFAULT_ASSUMPTION',
       transitAccessibility:
         input.parkingZone !== undefined || input.transitDistanceM !== undefined
-          ? (isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED')
+          ? 'USER_SUPPLIED'
           : 'DEFAULT_ASSUMPTION',
       slopeBuildability:
         input.slopePct !== undefined
-          ? (isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED')
+          ? 'USER_SUPPLIED'
           : 'DEFAULT_ASSUMPTION',
       neighborhoodSynergy:
         input.synergyTier !== undefined
-          ? (isAuthoritative ? 'AUTHORITATIVE' : 'USER_SUPPLIED')
+          ? 'USER_SUPPLIED'
           : 'DEFAULT_ASSUMPTION',
     };
 
@@ -679,7 +677,7 @@ export class OpportunityScoringService {
             input.spatialContext?.hasSewerMoratorium
         ),
         slopePercentage: input.slopePct,
-        evidenceProvenance: isAuthoritative ? 'SERVER_VERIFIED_SPATIAL' : 'USER_SUPPLIED_UNVERIFIED',
+        evidenceProvenance: 'USER_SUPPLIED_UNVERIFIED',
       },
       {
         additionalUnits: input.spatialContext?.additionalUnits ?? 1,
@@ -695,15 +693,15 @@ export class OpportunityScoringService {
     // Collect active blocker findings
     for (const finding of blockerAssessment.findings.filter((f) => f.active)) {
       if (finding.severity === 'FATAL_BLOCKER') {
-        reportedPotentialBlockers.push(`${finding.key}: ${finding.reason}`);
+        reportedPotentialBlockers.push(`${finding.key}: Scenario constraint requires independent verification.`);
       }
-      statutoryCitations.push(`${finding.statute}: ${finding.statutoryNotice}`);
+      statutoryCitations.push(`Potential ${finding.name}: confirm whether ${finding.statute} applies.`);
     }
 
     // Preserve caller-reported spatial context notices if not already covered
     if (input.spatialContext?.isHeritageProtected && !reportedPotentialBlockers.some((b) => b.includes('HERITAGE_REQUIRES_REVIEW'))) {
       reportedPotentialBlockers.push(
-        'HERITAGE_REQUIRES_REVIEW: Caller reported possible heritage protection; the parcel status and applicable restrictions are unverified.'
+        'HERITAGE_REQUIRES_REVIEW: The scenario reports possible heritage protection; the parcel status and applicable restrictions are unverified.'
       );
       statutoryCitations.push(
         'Potential heritage concern reported by caller; confirm applicable NHRA and Heritage Western Cape status from authoritative records.'
@@ -712,7 +710,7 @@ export class OpportunityScoringService {
 
     if (input.spatialContext?.isCoastalSetbackZone && !reportedPotentialBlockers.some((b) => b.includes('COASTAL_REQUIRES_REVIEW'))) {
       reportedPotentialBlockers.push(
-        'COASTAL_REQUIRES_REVIEW: Caller reported a possible coastal setback; the parcel status and applicable restrictions are unverified.'
+        'COASTAL_REQUIRES_REVIEW: The scenario reports a possible coastal setback; the parcel status and applicable restrictions are unverified.'
       );
       statutoryCitations.push(
         'Potential coastal concern reported by caller; confirm the applicable NEM:ICMA setback from authoritative records.'
@@ -721,7 +719,7 @@ export class OpportunityScoringService {
 
     if (input.spatialContext?.isFloodLineHazard && !reportedPotentialBlockers.some((b) => b.includes('FLOOD_REQUIRES_REVIEW'))) {
       reportedPotentialBlockers.push(
-        'FLOOD_REQUIRES_REVIEW: Caller reported a possible flood hazard; the parcel status and applicable restrictions are unverified.'
+        'FLOOD_REQUIRES_REVIEW: The scenario reports a possible flood hazard; the parcel status and applicable restrictions are unverified.'
       );
       statutoryCitations.push(
         'Potential flood concern reported by caller; confirm hazard mapping, applicable by-law, and development constraints with the responsible authority.'
@@ -730,7 +728,7 @@ export class OpportunityScoringService {
 
     if (input.spatialContext?.hasRoadReserveRestriction && !reportedPotentialBlockers.some((b) => b.includes('TITLE_OR_RESERVE_REQUIRES_REVIEW'))) {
       reportedPotentialBlockers.push(
-        'TITLE_OR_RESERVE_REQUIRES_REVIEW: Caller reported a possible title or road-reserve restriction; the parcel status and legal effect are unverified.'
+        'TITLE_OR_RESERVE_REQUIRES_REVIEW: The scenario reports a possible title or road-reserve restriction; the parcel status and legal effect are unverified.'
       );
       statutoryCitations.push(
         'Potential title or road-reserve concern reported by caller; inspect registered title and authoritative reserve records.'
@@ -743,7 +741,7 @@ export class OpportunityScoringService {
       !reportedPotentialBlockers.some((b) => b.includes('INFRASTRUCTURE_REQUIRES_REVIEW'))
     ) {
       reportedPotentialBlockers.push(
-        'INFRASTRUCTURE_REQUIRES_REVIEW: Caller reported a possible service moratorium; current provider status and parcel applicability are unverified.'
+        'INFRASTRUCTURE_REQUIRES_REVIEW: The scenario reports a possible service moratorium; current provider status and parcel applicability are unverified.'
       );
       statutoryCitations.push(
         'Potential servicing concern reported by caller; confirm current provider capacity and parcel applicability.'
@@ -757,9 +755,7 @@ export class OpportunityScoringService {
     if (hasPotentialBlocker) {
       // Scenario cap only: the reported constraint has not been independently verified.
       opportunityScore = Math.min(25, Math.round(rawCompositeScore));
-      verdict = isAuthoritative
-        ? 'STATUTORILY_BLOCKED'
-        : 'POTENTIAL_BLOCKER_REQUIRES_REVIEW';
+      verdict = 'POTENTIAL_BLOCKER_REQUIRES_REVIEW';
     } else {
       const deductions = blockerAssessment.totalScoreDeductions || 0;
       const penalizedScore = Math.max(0, Math.round(rawCompositeScore) - deductions);
@@ -789,9 +785,9 @@ export class OpportunityScoringService {
       verdict,
       statutoryCitations,
       evaluatedAt: new Date().toISOString(),
-      evidenceStatus: isAuthoritative ? 'AUTHORITATIVE_CADASTRE' : 'USER_SUPPLIED_UNVERIFIED',
+      evidenceStatus: 'USER_SUPPLIED_UNVERIFIED',
       limitations: [
-        'Parcel area, zoning, overlay, infrastructure, slope, and synergy inputs are supplied by the caller and have not been independently verified.',
+        'Parcel and overlay inputs may be caller-supplied or demonstration data; none have been independently verified.',
         'Outputs are indicative scenarios, not a zoning certificate, statutory determination, or planning advice.',
         'Storey count is estimated from height; zone rules, use-specific parking requirements, overlays, title restrictions, and approvals may change the outcome.',
         'The opportunity score weights and transit rubric are product heuristics, not statutory measures. A reported potential blocker is not a verified legal finding.',
@@ -910,7 +906,6 @@ export async function handleOpportunityEvaluationRequest(
   const body = req.body || {};
   let siteAreaSqm = body.siteAreaSqm;
   let baseZoningCode = body.baseZoningCode;
-  let evidenceProvenance: OpportunityEvidenceStatus = 'USER_SUPPLIED_UNVERIFIED';
   let mergedSpatialContext = body.spatialContext;
 
   // Dual-mode resolution: Check parcelsStore if siteAreaSqm or baseZoningCode is omitted
@@ -921,8 +916,7 @@ export async function handleOpportunityEvaluationRequest(
           p.id?.toUpperCase() === cleanSg26 ||
           p.sg26Code?.toUpperCase() === cleanSg26 ||
           p.sg26?.toUpperCase() === cleanSg26 ||
-          p.properties?.SG26?.toUpperCase() === cleanSg26 ||
-          (p.erfNumber && cleanSg26.includes(String(p.erfNumber)))
+          p.properties?.SG26?.toUpperCase() === cleanSg26
       );
       if (match) {
         const props = match.properties || match;
@@ -939,7 +933,6 @@ export async function handleOpportunityEvaluationRequest(
         if (baseZoningCode === undefined) {
           baseZoningCode = props.zoningCode || props.zoning || props.zoningCategory || props.baseZoningCode;
         }
-        evidenceProvenance = 'AUTHORITATIVE_CADASTRE';
         const spatial: Record<string, any> = {};
         if (props.isHeritage !== undefined || props.isHeritageGrade1Or2 !== undefined) {
           spatial.isHeritageProtected = Boolean(props.isHeritage ?? props.isHeritageGrade1Or2);
@@ -968,10 +961,13 @@ export async function handleOpportunityEvaluationRequest(
         if (props.hasSewerMoratorium !== undefined) {
           spatial.hasSewerMoratorium = Boolean(props.hasSewerMoratorium);
         }
-        mergedSpatialContext =
-          Object.keys(spatial).length > 0 || body.spatialContext
-            ? { ...spatial, ...body.spatialContext }
-            : undefined;
+        const callerContext = body.spatialContext;
+        if (callerContext === undefined || (callerContext && typeof callerContext === 'object' && !Array.isArray(callerContext))) {
+          mergedSpatialContext =
+            Object.keys(spatial).length > 0 || callerContext
+              ? { ...callerContext, ...spatial }
+              : undefined;
+        }
       }
     }
   }
@@ -981,7 +977,7 @@ export async function handleOpportunityEvaluationRequest(
     res.status(400).json({
       success: false,
       code: 'MISSING_PARCEL_FACTS',
-      error: `Parcel "${cleanSg26}" is not indexed in authoritative cadastre. siteAreaSqm and baseZoningCode must be provided by caller.`,
+      error: `Parcel "${cleanSg26}" has no available area and zoning. siteAreaSqm and baseZoningCode must be provided by caller.`,
     });
     return;
   }
@@ -1008,7 +1004,6 @@ export async function handleOpportunityEvaluationRequest(
       infrastructureTier: body.infrastructureTier,
       slopePct: body.slopePct,
       synergyTier: body.synergyTier,
-      evidenceProvenance,
       spatialContext: mergedSpatialContext,
     });
   } catch (err) {
