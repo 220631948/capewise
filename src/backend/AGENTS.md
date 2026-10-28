@@ -2,10 +2,11 @@
 FILE: src/backend/AGENTS.md
 PURPOSE: Scoped instructions for the backend subsystem. Covers Express route ownership,
          auth/authz enforcement, tenant isolation, input validation, and Firestore patterns.
-LAST-VERIFIED: 2026-10-17
+LAST-VERIFIED: 2026-10-28 (line-number pointer retired; re-checked at fcdb8a2)
 CHANGE NOTES:
   - 2026-10-09: created as part of §20 nested instruction system.
   - 2026-10-17: citation-pointer correction: Azure SAS route pointer repointed from the stale `server.ts:5680` to `server.ts:5889`, re-verified against the working tree (HEAD f8aba76); pointer-only, no behavioral rule change.
+  - 2026-10-28: line-number pointer retired — `5889` was wrong again (route sits at 5905 on `fcdb8a2`, 5910 on an unmerged branch). Route is now cited by name with a `grep` lookup. Local escalation section added.
 -->
 
 # src/backend/ — Subsystem Instructions
@@ -58,8 +59,15 @@ hot-loops (AGENTS.md §9 §J).
 
 ## Storage SAS routes — wrong directory, do not add them here
 
-`POST /api/storage/azure/sas` is registered in **`server.ts`** (verified at `server.ts:5889`,
-`azureStorageLimiter, requireAuth()`), and `requireAuth()` comes from
-**`src/server/authGuard.ts`**. Neither lives under `src/backend/`, so this directory is not where
-that route changes. See [`../server/AGENTS.md`](../server/AGENTS.md) for the route, the
+`POST /api/storage/azure/sas` is registered in **`server.ts`** (`azureStorageLimiter`,
+`requireAuth()` — locate with `grep -n "storage/azure/sas" server.ts`), and `requireAuth()` comes
+from **`src/server/authGuard.ts`**. Neither lives under `src/backend/`, so this directory is not
+where that route changes. See [`../server/AGENTS.md`](../server/AGENTS.md) for the route, the
 `users/{uid}/` key confinement rule and the SAS-minting invariants (root `AGENTS.md` §12).
+
+## Local escalation
+
+Stop and ask before: changing `isSelfEscalatingCreate()` or any role denylist in `firestore.rules`;
+adding or removing a `tenantId` filter on a user/tenant-data query; changing the enforcement
+triangle in only one of its three places; or altering a quota/entitlement counter's transactional
+semantics. Root `AGENTS.md` §11 owns the general approval ladder; these are only the local triggers.
