@@ -40,6 +40,8 @@
  *   - TRACK R10: headline stats carry explicit DEMO badges; diagnostics log table is live Firestore
  *   - 2026-09-04 UI/UX: diagnostics table gains sr-only caption, scope=col, tabular-nums;
  *     status pill minimum 11px.
+ *   - 2026-10-28: Remediated DEFECT-A11Y-004 (added explicit aria-label and title to action buttons);
+ *     realigned authenticated surface tokens from surface-950 to surface-900 per AGENTS.md §7.
  *
  * AI AGENT NOTES:
  *   - stats values are partially hardcoded defaults
@@ -114,17 +116,21 @@ export const SuperAdminDashboard: React.FC = () => {
           {isSuperAdmin && (
              <button
               onClick={() => setShowCreateModal(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 border border-emerald-700 text-[11px] font-bold tracking-wide uppercase text-white hover:bg-emerald-500 hover:text-white cursor-pointer transition-colors shadow-sm"
+              title="Create Tenant Account"
+              aria-label="Create Tenant Account"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 border border-emerald-700 text-[11px] font-bold tracking-wide uppercase text-white hover:bg-emerald-500 hover:text-white cursor-pointer transition-colors shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             >
-              <UserPlus className="w-3.5 h-3.5" />
+              <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Create Tenant Account</span>
             </button>
           )}
           <button
             onClick={fetchLogs}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 hover:bg-surface-50 dark:hover:bg-surface-800 cursor-pointer transition-colors shadow-xs"
+            title="Refresh Analytics: reload recent API diagnostics telemetry"
+            aria-label="Refresh Analytics: reload recent API diagnostics telemetry"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 hover:bg-surface-50 dark:hover:bg-surface-800 cursor-pointer transition-colors shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Refresh Analytics</span>
           </button>
         </div>
@@ -143,19 +149,19 @@ export const SuperAdminDashboard: React.FC = () => {
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.05 }}
-            className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-sm flex items-center justify-between gap-4 transition-all duration-200"
+            className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-sm flex items-center justify-between gap-4 transition-all duration-200"
           >
             <div className="space-y-1.5 min-w-0">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-medium">
+              <h2 className="text-[11px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-medium">
                 {item.label}
                 <span className="rounded border border-amber-300 bg-amber-50 px-1 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
-              </span>
-              <span className="text-2xl font-bold text-surface-900 dark:text-white tracking-tight">
+              </h2>
+              <p className="text-2xl font-bold text-surface-900 dark:text-white tracking-tight">
                 {item.value}
-              </span>
-              <span className="text-[10px] text-surface-400 dark:text-surface-500 block truncate">
+              </p>
+              <p className="text-[10px] text-surface-400 dark:text-surface-500 block truncate">
                 {item.desc}
-              </span>
+              </p>
             </div>
             <div className={`p-3 rounded-lg border ${item.color} shrink-0`}>
               <item.icon className="w-5 h-5" />
@@ -176,7 +182,7 @@ export const SuperAdminDashboard: React.FC = () => {
 
         {/* API Health Diagnostic System */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md">
+          <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-md">
             <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
               <div className="flex items-center gap-2">
                 <Radio className="w-4.5 h-4.5 text-emerald-500 animate-pulse" />
@@ -251,7 +257,7 @@ export const SuperAdminDashboard: React.FC = () => {
 
         {/* Global Security Panel */}
         <div className="space-y-4">
-          <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md space-y-4">
+          <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-md space-y-4">
             <div className="flex items-center gap-2 pb-3 border-b border-surface-200 dark:border-surface-900">
               <ShieldAlert className="w-5 h-5 text-amber-500" />
               <h2 className="font-semibold text-sm text-surface-900 dark:text-white">System Security Gatekeeper</h2>

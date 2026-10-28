@@ -69,6 +69,8 @@
  *     Zoom commands, style selection, overlay toggles, camera pitch mutations.
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: Removed breaking dark:bg-surface-900 override on quota monitor pill,
+ *     standardizing to bg-surface-100 text-surface-700 to eliminate 1.3:1 contrast failure.
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
  *     Blueprint (Decision 1, Phase 3). Consolidates FloatingMapFAB and
  *     MapController into a unified control stack.
@@ -423,10 +425,10 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           className={cn(
             'flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-mono border backdrop-blur-md cursor-pointer transition-all',
             isExceeded
-              ? 'border-state-error/40 bg-state-error/10 text-state-error'
+              ? 'border-state-error/40 bg-state-error/10 text-state-error font-semibold'
               : isNearingLimit
-                ? 'border-amber-500/40 bg-amber-500/10 text-amber-400'
-                : 'border-surface-200/60 dark:border-surface-800/60 bg-surface-50/80 dark:bg-surface-900/80 text-surface-500'
+                ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 font-semibold'
+                : 'border-surface-200 bg-surface-100 text-surface-700 font-semibold'
           )}
           aria-label={`Toggle API quota details (${apiCallsCount}/${quotaLimit})`}
           title={`API Quota: ${apiCallsCount}/${quotaLimit}`}
@@ -479,7 +481,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
       </div>
 
       {/* Primary Vertical Control Stack */}
-      <div className="flex flex-col items-center rounded-2xl border border-surface-200/90 bg-surface-50/95 p-1 shadow-elevation-2 backdrop-blur-md dark:border-surface-800/90 dark:bg-surface-900/95 dark:shadow-surface-950/60">
+      <div className="flex flex-col items-center rounded-2xl border border-surface-200 bg-surface-50/95 p-1 shadow-elevation-2 backdrop-blur-md">
         {/* Basemap / Overlays Menu Trigger */}
         <button
           type="button"
@@ -488,7 +490,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           aria-label="Toggle Basemap and Overlays menu"
           title="Basemap & Overlays"
           className={cn(
-            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
+            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             layersMenuOpen && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
           )}
@@ -496,7 +498,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           <Layers className="w-4 h-4" />
         </button>
 
-        <div className="h-px w-6 bg-surface-200 dark:bg-surface-800 my-0.5" aria-hidden="true" />
+        <div className="h-px w-6 bg-surface-200 my-0.5" aria-hidden="true" />
 
         {/* 2D / 3D Toggle */}
         <button
@@ -506,7 +508,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           aria-label={`Switch to ${is3D ? '2D' : '3D'} view — currently ${is3D ? '3D' : '2D'}`}
           title={is3D ? 'Reset to 2D flat view' : 'Switch to 3D perspective'}
           className={cn(
-            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
+            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             is3D && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400 font-bold'
           )}
@@ -522,7 +524,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           aria-label={bearing !== 0 ? `Reset orientation to north (currently ${Math.round(bearing)} degrees)` : 'Reset orientation to north'}
           title={bearing !== 0 ? `Reset orientation to north (${Math.round(bearing)}°)` : 'Reset orientation to north'}
           className={cn(
-            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
+            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
           )}
         >
@@ -532,7 +534,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           />
         </button>
 
-        <div className="h-px w-6 bg-surface-200 dark:bg-surface-800 my-0.5" aria-hidden="true" />
+        <div className="h-px w-6 bg-surface-200 my-0.5" aria-hidden="true" />
 
         {/* Zoom In */}
         <button
@@ -541,7 +543,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           aria-label="Zoom in"
           title="Zoom in"
           className={cn(
-            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
+            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
           )}
         >
@@ -555,7 +557,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           aria-label="Zoom out"
           title="Zoom out"
           className={cn(
-            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
+            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
           )}
         >

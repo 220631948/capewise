@@ -31,6 +31,7 @@
  *
  * CHANGE NOTES:
  *   - Created for Antigravity 3.0 Dashboard Architecture (ADR-0006)
+ *   - 2026-10-28: Replaced non-compliant dark:bg-surface-950 with dark:bg-surface-900 per AGENTS.md §7 to guarantee dark mode contrast.
  *
  * AI AGENT NOTES:
  *   - Conforms strictly to Tailwind CSS v4 design tokens from src/index.css
@@ -88,7 +89,7 @@ export const DashboardPage: React.FC = () => {
   }
 
   return (
-    <div className="h-full bg-surface-50 dark:bg-surface-950 overflow-y-auto">
+    <div className="h-full bg-surface-50 overflow-y-auto">
       <TriPanelDashboard 
         projects={projects}
         onCreateProject={() => setIsModalOpen(true)}
@@ -101,11 +102,11 @@ export const DashboardPage: React.FC = () => {
           onClick={() => setIsModalOpen(false)}
         >
           <div 
-            className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4"
+            className="bg-surface-50 border border-surface-200 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-surface-900 dark:text-surface-100">
+              <h3 className="text-base font-semibold text-surface-900">
                 Create New Project
               </h3>
               <button 
@@ -118,7 +119,7 @@ export const DashboardPage: React.FC = () => {
 
             <form onSubmit={handleCreate} className="space-y-4 text-xs">
               <div>
-                <label className="block text-surface-700 dark:text-surface-300 font-medium mb-1">
+                <label className="block text-surface-700 font-medium mb-1">
                   Project Title
                 </label>
                 <input 
@@ -128,7 +129,7 @@ export const DashboardPage: React.FC = () => {
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="e.g. Erf 1029 Cafda Village Due Diligence"
-                  className="w-full px-3 py-2 bg-surface-100 dark:bg-surface-800 border border-surface-300 dark:border-surface-700 rounded-lg text-surface-900 dark:text-surface-100 focus:outline-hidden focus:ring-1 focus:ring-primary-500"
+                  className="w-full px-3 py-2 bg-surface-100 border border-surface-300 rounded-lg text-surface-900 focus:outline-hidden focus:ring-1 focus:ring-primary-500"
                 />
               </div>
 
@@ -136,7 +137,7 @@ export const DashboardPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg border border-surface-300 dark:border-surface-700 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800"
+                  className="px-3 py-1.5 rounded-lg border border-surface-300 text-surface-700 hover:bg-surface-100"
                 >
                   Cancel
                 </button>

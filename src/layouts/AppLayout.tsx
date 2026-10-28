@@ -37,6 +37,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: Migrated mobile drawer background to neutral-900/800 per AGENTS.md §7 to prevent dark mode surface inversion.
  *   - 2026-10-09 (OPT-060 / A11Y-022): the offline connectivity badge no longer carries `animate-pulse`
  *     on its own container. Pulse animated the button's opacity (measured min 0.51), and axe composites
  *     element opacity into both colours, so a compliant `rose-50/rose-700` pair (5.49:1 at rest) fell to
@@ -193,13 +194,13 @@ export const AppLayout = () => {
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 210 }}
-              className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-surface-950 flex flex-col h-full border-r border-surface-900"
+              className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-neutral-900 flex flex-col h-full border-r border-neutral-800"
             >
-              <div className="flex items-center justify-between h-16 px-4 border-b border-surface-900 shrink-0">
+              <div className="flex items-center justify-between h-16 px-4 border-b border-neutral-800 shrink-0">
                 <span className="font-display font-black text-xs tracking-widest text-emerald-400">CAPEWISE PORTAL</span>
                 <button 
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-1 px-2 text-surface-300 hover:text-surface-100 dark:text-surface-50 dark:hover:text-surface-100 rounded border border-surface-800 bg-surface-900/40"
+                  className="p-1 px-2 text-neutral-300 hover:text-white rounded border border-neutral-700 bg-neutral-800"
                   aria-label="Close mobile sidebar"
                 >
                   <X className="w-4 h-4" />
