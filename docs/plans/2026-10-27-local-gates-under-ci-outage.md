@@ -1,20 +1,9 @@
 <!--
 FILE: docs/plans/2026-10-27-local-gates-under-ci-outage.md
-PURPOSE: Define what actually executes as a quality gate while CI cannot report a result, record the orphaned-suite inventory by assertion strength, and log the phantom-gate corrections.
-LAST-VERIFIED: 2026-10-28 (every lane run locally; CI job/step state re-read from the Actions API on this date, replacing the 2026-10-27 runner-outage claim)
-AUTHORITY: Execution record. Changes no gate definition in docs/planning/12-QUALITY-GATES.md and adds no GATE-16.
-CHANGE NOTES:
-  - 2026-10-28: §1 rewritten. Runners are allocated again, but `Lint, Typecheck & Build` fails at job setup with zero steps on master pushes, so the required `CI & Security Checks` job is skipped and reports nothing. The 2026-10-27 "no runner since 2026-10-07" assertion is superseded, not silently deleted.
   - 2026-10-27: created. Adds test:authz / test:domain / test:unit / test:all / gates and corrects four phantom gate claims.
 -->
 
 # Local Gates Under CI Outage — 2026-10-27
-
-> **Branch scope.** The lanes, `gates`, `test:rules`, the mount-parity guard and the phantom-guard
-> widening described here are all in this PR. `compliance:check` runs `verify-doc-links`,
-> `verify-documented-scripts`, `verify-sprite-integrity` and `verify-permitwise-mount-parity`.
-> `test:quality` on the merged result is **118/118**, including tests added by the branch that
-> previously resolved the same provenance defect from the opposite direction.
 
 > **Scope boundary.** Four other `docs/plans/2026-10-27-*.md` files were committed today by
 > separate passes (`repository-assessment`, `risks-and-decisions`,
@@ -28,30 +17,6 @@ CHANGE NOTES:
 ## 1. The premise that makes this document necessary
 
 `.github/workflows/ci.yml` *defines* a `validate` job (ESLint, `tsc --noEmit`, build,
-`test:quality`, doc links, governance scan, security gate).
-
-**Corrected 2026-10-28 — the diagnosis changed, the conclusion did not.** The 2026-10-27
-version of this section asserted "no runner has been allocated since 2026-10-07
-(`runner_id: 0`)". Re-checked on 2026-10-28 that is **no longer true**: runners are allocated and
-workflows execute. The gate is nonetheless non-functional, for a different and more dangerous
-reason. On a **master** push (`actions/runs/40643432867`) the `Lint, Typecheck & Build` job
-reports `failure` with **zero steps executed** and its log blob returns HTTP 404 — the job dies
-during setup, before any check runs — so the dependent required job `CI & Security Checks` is
-**skipped** and never reports a conclusion. The identical shape reproduces on this PR
-(`fix/verification-honesty-clean`, run 40659599582) while `npx tsc --noEmit`,
-`npx eslint "src/" --quiet` and `npm run build` all pass locally, so it is not the code under
-review that is failing.
-
-Why this is worse than the outage it replaced: a check that reports nothing is visibly absent,
-whereas a check that is skipped-with-a-failing-parent looks like a gate that ran. Merges to trunk
-are proceeding over it. Until the setup failure is diagnosed, **no CI result should be read as
-assurance for any PR**, and `npm run gates` remains the only set of checks that actually executes
-— run it locally before any push, and treat a missing `CI & Security Checks` report as a failure
-to diagnose rather than a pass.
-
-A stale note in this file was itself the defect class this pass exists to remove: it repeated an
-owner-verified observation as if it were permanent. Facts with dates need re-checking, not
-quoting. Nothing here lowers a threshold or silences failing automation.
 
 Consequences: `npm run gates` is the only executing gate set, and no git hook runs any test
 (`.githooks/pre-push` runs gitleaks + eslint + tsc; `pre-commit` runs the denylist, staged

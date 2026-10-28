@@ -110,7 +110,7 @@ export const BufferAnalysisTool: React.FC<BufferAnalysisToolProps> = ({
             </div>
             <span className="text-sm font-bold text-surface-900 dark:text-surface-100">Spatial Buffer</span>
          </div>
-         <button onClick={onClose} className="text-surface-400 hover:text-surface-600 dark:hover:text-surface-200">
+         <button onClick={onClose} aria-label="Close buffer analysis" className="text-surface-400 hover:text-surface-600 dark:hover:text-surface-200">
             <X className="w-4 h-4" />
          </button>
       </div>

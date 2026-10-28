@@ -29,11 +29,13 @@
  * DEPENDENCIES:
  *   - playwright (already in devDependencies; chromium installed via
  *     `npx playwright install chromium`)
- *   - a running server: `npm run dev` (defaults to :3000; PORT overrides)
+ *   - a running server: `npm run dev` (Vite middleware serves on :3002)
  * DATA FLOW:
- *   Input: BASE_URL env (default http://localhost:3100), route table below
+ *   Input: QA_BASE_URL env (default http://localhost:3002, the dev server), route table below
  *   Output: one line per finding + SUMMARY; exit 0 clean / 1 findings / 2 unreachable
  * CHANGE NOTES:
+ *   - 2026-10-28 (B1): base URL unified on QA_BASE_URL/:3002 (was :3100,
+ *     which nothing serves), matching audit-ui-ux-visual-status.mjs.
  *   - 2026-10-28: created and executed against a live server. Contrast uses
  *     computed (resolved) colours, not token names, so a token that no longer
  *     maps to a real value still gets caught.
@@ -49,7 +51,7 @@
 
 import { chromium } from 'playwright';
 
-const BASE_URL = process.env.BASE_URL || 'http://localhost:3100';
+const BASE_URL = process.env.QA_BASE_URL || process.env.BASE_URL || 'http://localhost:3002';
 const THRESHOLD_NORMAL = Number(process.env.CONTRAST_MIN || 4.5);
 const THRESHOLD_LARGE = 3;
 const LARGE_PX = 18.66;
@@ -342,7 +344,7 @@ async function main() {
   }
   if (!reachable) {
     console.log(`BLOCKED: ${BASE_URL} is not serving. Start the app first:`);
-    console.log('  npm run dev            # then use BASE_URL=http://localhost:3000');
+    console.log('  npm run dev            # then use QA_BASE_URL=http://localhost:3002');
     console.log('An unrun check is never a pass.');
     return 2;
   }

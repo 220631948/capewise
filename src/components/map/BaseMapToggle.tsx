@@ -36,6 +36,8 @@
  *   - 2026-09: Now canonical — options derived from BASE_STYLES with
  *     surface/primary tokens only; handles light/dark surfaces correctly.
  *     Only changes the base raster style, never vector overlay layers.
+ *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
+ *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized dark and esri-dark thumbnail styles to neutral-900 to neutral-800 to prevent dark-mode white gradient inversion.
  *
  * AI AGENT NOTES:
@@ -64,11 +66,11 @@ const BASEMAP_META: Record<UnifiedBaseStyle, { label: string; icon: React.Compon
   hybrid: { label: 'Hybrid', icon: Layers, style: 'from-primary-900 to-primary-800 text-white border-primary-700' },
   roadmap: { label: 'Street', icon: Map, style: 'from-surface-100 to-surface-50 text-surface-900 border-surface-200' },
   terrain: { label: 'Terrain', icon: Layers, style: 'from-surface-100 to-surface-50 text-surface-700 border-surface-300' },
-  dark: { label: 'Dark', icon: Layers, style: 'from-neutral-900 to-neutral-800 text-neutral-200 border-neutral-700' },
+  dark: { label: 'Dark', icon: Layers, style: 'from-surface-50 dark:from-surface-100 to-surface-100 dark:to-surface-200 text-surface-900 border-surface-200 dark:border-surface-300' },
   streets: { label: 'Streets', icon: Map, style: 'from-surface-100 to-surface-50 text-surface-900 border-surface-200' },
   light: { label: 'Light', icon: Map, style: 'from-surface-50 to-surface-100 text-surface-900 border-surface-200' },
   topo: { label: 'Topo', icon: Layers, style: 'from-surface-100 to-surface-200 text-surface-800 border-surface-300' },
-  'esri-dark': { label: 'Esri Dark', icon: Layers, style: 'from-neutral-900 to-neutral-800 text-primary-300 border-primary-700/60' },
+  'esri-dark': { label: 'Esri Dark', icon: Layers, style: 'from-surface-50 dark:from-surface-100 to-surface-100 dark:to-surface-200 text-primary-300 border-primary-700/60' },
   'esri-topo': { label: 'Esri Topo', icon: Layers, style: 'from-surface-100 to-surface-200 text-surface-800 border-surface-300' },
   'esri-imagery': { label: 'Esri Imagery', icon: Globe, style: 'from-surface-900 to-surface-800 text-white border-surface-700' },
 };
@@ -84,7 +86,7 @@ export const BaseMapToggle: React.FC<BaseMapToggleProps> = ({
     .map(id => ({ id, ...BASEMAP_META[id] }));
 
   return (
-    <div className={cn("bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl p-1.5 shadow-xl pointer-events-auto flex items-center gap-1.5", className)}>
+    <div className={cn("bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-surface-200 dark:border-surface-300 rounded-2xl p-1.5 shadow-xl pointer-events-auto flex items-center gap-1.5", className)}>
       <span className="text-[9px] uppercase font-bold tracking-widest text-surface-500 px-2 select-none hidden md:inline">
         Basemap:
       </span>
@@ -100,7 +102,7 @@ export const BaseMapToggle: React.FC<BaseMapToggleProps> = ({
                 "px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 border cursor-pointer",
                 isActive
                   ? cn("bg-gradient-to-r shadow-md font-bold scale-105", option.style)
-                  : "bg-transparent text-surface-600 dark:text-surface-300 border-transparent hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-white"
+                  : "bg-transparent text-surface-600 border-transparent hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900"
               )}
               title={`Switch to ${option.label} View`}
               aria-pressed={isActive}

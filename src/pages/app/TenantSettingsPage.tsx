@@ -674,7 +674,7 @@ export const TenantSettingsPage: React.FC = () => {
                       <button 
                         onClick={() => setMapsEvents(MapsDiagnostics.getEvents())}
                         aria-label="Refresh maps diagnostic logs"
-                        className="p-1 hover:bg-surface-100 rounded text-surface-400 hover:text-surface-600 transition cursor-pointer"
+                        className="p-1 hover:bg-surface-100 rounded text-surface-500 hover:text-surface-600 transition cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                       </button>
@@ -992,7 +992,7 @@ export const TenantSettingsPage: React.FC = () => {
               variant="outline"
               onClick={resetChanges}
               disabled={saving}
-              className="text-xs font-bold cursor-pointer hover:bg-neutral-50"
+              className="text-xs font-bold cursor-pointer hover:bg-surface-200"
             >
               Cancel
             </Button>

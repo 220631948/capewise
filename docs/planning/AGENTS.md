@@ -1,8 +1,9 @@
 <!--
 FILE: docs/planning/AGENTS.md
 PURPOSE: Scoped instructions for the CapeWise 16-document master planning suite and task queue.
-LAST-VERIFIED: 2026-10-12
+LAST-VERIFIED: 2026-10-28
 CHANGE NOTES:
+  - 2026-10-28: Refreshed for current state; confirmed alignment with root AGENTS.md §21 and 15-NEXT-WORK-QUEUE.md.
   - 2026-10-12: Reconciled §1 16-document list with `00-PLANNING-INDEX.md` §4 (`CONFLICT-GOV-01`).
   - 2026-10-09: Created per Master Task v3.0 directory-scoped instruction architecture.
 -->
