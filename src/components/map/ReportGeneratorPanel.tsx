@@ -40,6 +40,7 @@
  * CHANGE NOTES:
  *   - Prompt fields are optional; missing values get sensible defaults.
  *   - PDF generation uses the hidden PropertyPDFReport print ref.
+ *   - 2026-10-26: Normalized AI panel to neutral-900 / border-neutral-800 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Sanitize/scrub PoPIA-sensitive data before sending (see utils).
@@ -98,8 +99,8 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
   };
 
   return (
-    <div className={cn("bg-surface-950 rounded-xl overflow-hidden border border-surface-800 shadow-xl", className)}>
-      <div className="p-4 flex items-start justify-between border-b border-surface-800/80">
+    <div className={cn("bg-neutral-900 rounded-xl overflow-hidden border border-neutral-800 shadow-xl text-white", className)}>
+      <div className="p-4 flex items-start justify-between border-b border-neutral-800">
         <div>
           <h3 className="text-sm font-bold text-white flex items-center gap-2 font-mono">
             <Network className="w-4 h-4 text-primary-400" />

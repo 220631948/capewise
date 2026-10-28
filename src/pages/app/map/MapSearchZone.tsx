@@ -34,6 +34,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-04: Initial implementation per Phase 2 Decomposition.
+ *   - 2026-10-26: Normalized search container to dark:bg-surface-100/95 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Must avoid colliding with the north map orientation or top controls.
@@ -79,7 +80,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
       className="absolute top-3 left-1/2 -translate-x-1/2 isolate z-[var(--z-tool-strip,30)] pointer-events-auto flex flex-col items-center gap-2 max-w-2xl w-[92%] sm:w-auto"
     >
       {/* Dynamic Morphing Strip Container */}
-      <div className="flex items-center gap-2 bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 shadow-xl rounded-2xl p-1.5 transition-all duration-300">
+      <div className="flex items-center gap-2 bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 shadow-xl rounded-2xl p-1.5 transition-all duration-300">
         {!isToolActive ? (
           /* Mode A: Idle Global Command Bar */
           <div className="flex items-center gap-2 px-2 py-1">

@@ -118,9 +118,9 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
   }, [selectedParcels]);
 
   return (
-    <div className={cn('flex flex-col h-full w-full bg-surface-50 dark:bg-surface-950 overflow-hidden', className)}>
+    <div className={cn('flex flex-col h-full w-full bg-surface-50 dark:bg-surface-900 overflow-hidden', className)}>
       {/* Header Banner */}
-      <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 flex items-center justify-between shrink-0">
+      <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
           <div className="p-1.5 rounded-lg bg-primary-500/10 text-primary-600 dark:text-primary-400">
             <Layers className="w-5 h-5" />
@@ -277,7 +277,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
       </div>
 
       {/* Sticky Bulk Action Footer */}
-      <div className="p-3 border-t border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 shrink-0 flex items-center gap-2">
+      <div className="p-3 border-t border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 shrink-0 flex items-center gap-2">
         {onBulkAddDeal && (
           <button
             type="button"

@@ -121,6 +121,7 @@
  *   - Memoized valuationResult, stabilized planningRestrictions/transactions with EMPTY_ARRAY, and removed redundant duplicate PriceForecastChart to eliminate Recharts RenderedTicksReporter loop.
  *   - 2026-09-04 Performance: Code-split SiteAssemblyStudio via React.lazy to eliminate initial bundle bloat.
  *   - 2026-09-08 (Decision D-02): Integrated Street View and Nearby Places into dedicated 'Amenities & Street View' tab with on-demand expansion and 44px action buttons in Overview, eliminating drawer canvas obstruction.
+ *   - 2026-10-26: Dropped dark:bg-surface-950 override on portfolio drawer to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Keep feature.geometry in EPSG:4326 [lng, lat] when dispatching
@@ -2296,7 +2297,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
   if (props.selectedParcels && props.selectedParcels.length > 1) {
     return (
       <DrawerErrorBoundary>
-        <div className={cn("h-full w-full bg-surface-50 dark:bg-surface-950 flex flex-col overflow-hidden", props.className)}>
+        <div className={cn("h-full w-full bg-surface-50 flex flex-col overflow-hidden", props.className)}>
           <div className="p-3 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between shrink-0">
             <span className="text-xs font-bold uppercase tracking-wider font-display text-surface-900 dark:text-surface-100">
               Portfolio Selection ({props.selectedParcels.length})

@@ -37,6 +37,7 @@
  *   - Shortcuts registered globally; avoid conflicts with inputs.
  *   - Firestore writes are debounced to limit churn.
  *   - 2026-10-03: WCAG 2.2 AA color contrast hardening: index badge updated to text-surface-300 bg-surface-800.
+ *   - 2026-10-26: Normalized trigger button and dropdown menu to neutral-900/950 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Guard Firestore writes on auth state.
@@ -223,7 +224,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
         variant="outline"
         size="sm"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 bg-surface-950/80 border-surface-800 text-surface-200 hover:text-white"
+        className="flex items-center gap-2 bg-neutral-900/90 border border-neutral-700/80 text-neutral-200 hover:text-white"
         id="preset-selector-trigger"
       >
         <Sliders className="w-3.5 h-3.5 text-teal-400" />
@@ -239,7 +240,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
             className="fixed inset-0 z-40 focus:outline-none"
             onClick={() => setIsOpen(false)}
           />
-          <div className="absolute right-0 bottom-full mb-3 w-80 bg-surface-950 border border-surface-800 rounded-xl shadow-2xl p-4 z-50 text-surface-200 flex flex-col gap-3 font-sans">
+          <div className="absolute right-0 bottom-full mb-3 w-80 bg-neutral-900 border border-neutral-700/80 rounded-xl shadow-2xl p-4 z-50 text-neutral-200 flex flex-col gap-3 font-sans">
             <div className="flex items-center justify-between border-b border-surface-900 pb-2">
               <span className="text-xs font-bold uppercase tracking-wider text-surface-400 flex items-center gap-1.5 font-mono">
                 <Bookmark className="w-4 h-4 text-teal-400" /> Layer Presets Config

@@ -36,6 +36,7 @@
  * CHANGE NOTES:
  *   - 2026-10-04: Extracted from MapPage.tsx monolith per Phase 2 Decomposition.
  *   - 2026-10-04: Dropped dynamicCameraPadding to fix double-offsetting bug.
+ *   - 2026-10-26: Normalized WebGL fallback and reticle tooltip to dark technical tokens (neutral-900/950) to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Never apply camera padding when the parent Panel already handles width resizing.
@@ -175,8 +176,8 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
       ) : (
         <div className="w-full h-full relative">
           {!webglAvailable ? (
-            <div className="absolute inset-0 flex items-center justify-center bg-surface-950 p-6 z-10 text-white">
-              <div className="text-center max-w-md bg-surface-900 border border-surface-800 p-8 rounded-2xl shadow-2xl">
+            <div className="absolute inset-0 flex items-center justify-center bg-neutral-950 p-6 z-10 text-white">
+              <div className="text-center max-w-md bg-neutral-900 border border-neutral-800 p-8 rounded-2xl shadow-2xl">
                 <div className="h-12 w-12 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
                   <AlertTriangle className="h-5 w-5 animate-pulse" />
                 </div>
@@ -304,7 +305,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
 
                     <div
                       className={cn(
-                        "absolute top-6 whitespace-nowrap bg-surface-950/95 border border-surface-800 text-surface-200 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-all duration-300 ease-in-out origin-top",
+                        "absolute top-6 whitespace-nowrap bg-neutral-900/95 border border-neutral-700/80 text-neutral-200 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-all duration-300 ease-in-out origin-top",
                         isMapMoving
                           ? "opacity-20 scale-95 blur-[0.5px]"
                           : "opacity-100 scale-100",
