@@ -61,6 +61,7 @@
  *     buffer FeatureCollections.
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: coctMonthlyRates delegates through the canonical FY2025 entry.
  *   - 2026-10-27: validateGeometry now rejects out-of-range/Null-Island
  *     positions, unclosed or short rings, and unsupported geometry types
  *     before Turf kinks/bbox evaluation.
@@ -79,7 +80,7 @@
  * AI AGENT NOTES:
  *   - All coordinates entering Turf calls must be [longitude, latitude]
  *     (EPSG:4326); never pass [lat, lng].
- *   - The monthly rates formula is (taxableValuation * rateFactor) / 12.
+ *   - The FY2025 matrix applies the band rebate to monthly base rates before rounding.
  *   - Keep new valuation logic inside the temporal band structure; do not
  *     hardcode rate factors in callers.
  *   - Changing scoring weights in computeComparableRanking alters every
@@ -340,10 +341,9 @@ export class SpatialComputationService {
    * rating category (no zoning string required). Never hardcode factors.
    */
   static coctMonthlyRates(valuationZar: number, isCommercial: boolean = false): number {
-    return this.computeValuationMatrix(
+    return this.coctFY2025(
       valuationZar,
-      isCommercial ? 'General Business GB1' : 'Single Residential 1',
-      '2025'
+      isCommercial ? 'General Business GB1' : 'Single Residential 1'
     ).monthlyPropertyRatesZar;
   }
 
@@ -1006,4 +1006,3 @@ export class SpatialComputationService {
 
 export const coctFY2025 = (valuationZar: number, zoning: string = 'Single Residential 1') =>
   SpatialComputationService.coctFY2025(valuationZar, zoning);
-

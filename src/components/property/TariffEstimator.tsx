@@ -9,8 +9,8 @@
  *   sanitation, refuse, electricity).
  *
  * RESPONSIBILITIES:
- *   - Delegate statutory rates/rebates to SpatialComputationService
- *       .computeValuationMatrix (canonical FY2025 bands, R300,000 exclusion).
+ *   - Delegate FY2025 rates/rebates to SpatialComputationService.coctFY2025
+ *       (canonical bands, R300,000 residential exclusion).
  *   - Estimate water & sanitation volumetric steps per CoCT 2024/2025 tariff book.
  *   - Estimate domestic refuse removal (240L standard bin).
  *   - Estimate electricity step 1 / step 2 domestic consumption.
@@ -41,7 +41,7 @@ export interface TariffEstimatorProps {
 
 // CoCT FY2024/2025 utility tariff constants (effective 1 July 2024 - 30 June 2025).
 // Statutory property rates are NOT declared here: computed via the canonical
-// SpatialComputationService.computeValuationMatrix FY2025 bands (AGENTS.md §5).
+// SpatialComputationService.coctFY2025() bands (AGENTS.md §5).
 export const COCT_TARIFF_CONFIG = {
   fiscalYear: '2024/2025',
   effectiveFrom: '2024-07-01',
@@ -89,7 +89,7 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
         : category === 'industrial'
           ? 'General Industrial GI1'
           : 'Single Residential 1';
-    return SpatialComputationService.computeValuationMatrix(val, zoning, '2025').monthlyPropertyRatesZar;
+    return SpatialComputationService.coctFY2025(val, zoning).monthlyPropertyRatesZar;
   }, [val, category]);
 
   // 2. Water Volumetric Calculation

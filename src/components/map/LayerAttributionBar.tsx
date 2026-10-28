@@ -47,6 +47,7 @@
  *   - Fully accessible with ARIA live regions and keyboard navigation
  *   - Opacity slider touch target enlarged to 24px (h-6 py-2.5) for WCAG 2.5.8 compliance.
  *   - 2026-09-09: Integrated DataAttributionModal for statutory open data licensing and provenance review.
+ *   - 2026-10-26: Normalized attribution bar and details drawer to neutral-900/950 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Do not obscure native MapLibre attribution / scale bar controls
@@ -132,7 +133,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
       role="region"
       aria-label="Active Map Layer Provenance and Statutory Attributions"
     >
-      <div className="bg-surface-900/90 dark:bg-surface-950/95 backdrop-blur-md border border-surface-700/60 rounded-lg shadow-xl overflow-hidden max-w-xl text-xs text-surface-200">
+      <div className="bg-neutral-900/95 backdrop-blur-md border border-neutral-700/60 rounded-lg shadow-xl overflow-hidden max-w-xl text-xs text-neutral-200">
         {/* Compact Header Bar */}
         <div className="flex items-center justify-between px-3 py-1.5 gap-2 border-b border-surface-800">
           <div className="flex items-center gap-2 min-w-0">
@@ -226,7 +227,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.15 }}
-              className="border-t border-surface-800 p-3 bg-surface-950/60 space-y-2.5"
+              className="border-t border-neutral-800 p-3 bg-neutral-950/60 space-y-2.5"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>

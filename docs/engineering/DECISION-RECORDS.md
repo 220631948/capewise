@@ -2,8 +2,10 @@
 FILE: docs/engineering/DECISION-RECORDS.md
 PURPOSE: Tracked register of Tier 2 decisions settled through the Interactive Decision Protocol (QDR- family).
 CANONICAL-FOR: Interview-derived decisions and their approval state. Not an ADR substitute.
-LAST-VERIFIED: 2026-10-17 (QDR-061..063 sign-in and project-evidence decisions; earlier records preserved)
+LAST-VERIFIED: 2026-10-26 (QDR-069..076 GIS spatial caching, metric buffers, POPIA, tenancy isolation, and mobile/WebGL recovery)
 CHANGE NOTES:
+  - 2026-10-26: Appended QDR-069..QDR-076 for the /app/map architecture and GIS spatial intelligence grilling interview: eager spatial invalidation & two-tier dirty staging, hybrid Turf.js/PostGIS EPSG:32734 metric buffer execution, buffer complexity caps, POPIA role-gated owner redaction, multi-tenant local state partitioning, Gemini SACPLAN Act 36 safe-harbor seals, and mobile gesture/WebGL context loss recovery.
+  - 2026-10-26: Restored `QDR-064`/`QDR-065` after finding that this branch's register copy did not contain them while `14-SPECIFICATION-UPDATE-REGISTER.md` (SPEC-UPDATE-035) and `15-NEXT-WORK-QUEUE.md` already cited them — the rows were recovered verbatim from commit `815dae7` (not reachable from this branch), so no decision text was invented. Appended `QDR-066`..`QDR-068` for the PBI-038 prerequisite-engine interview: verdict/precedence/fail-closed coverage, statutory source + checklist provenance + audit boundary, and exposure/rollout/ledger disposition. Planning only — no product code, route, test, migration or queue promotion.
   - 2026-10-17: Recorded the approved complete internal sign-in return destination and its scoped browser evidence in QDR-061; recorded project evidence and unavailable-action boundaries in QDR-062..063.
   - 2026-10-16: appended `QDR-054`, which records that a second concurrent interview answered `QDR-051`'s buyer question the opposite way. `CONFLICT-023` is therefore open with three owner positions and no document was moved toward any of them; `CONFLICT-024` is closed because both sessions independently chose the stricter 3-orders + 12-conversations continuation gate. Ratified the `docs/data/gods-eye-view-provider-registry.md` licence correction as a one-off scope exception, not a precedent. Process defect flagged: concurrent sessions interviewing one owner and editing one Markdown set.
   - 2026-10-13: appended QDR-019..025 for PBI-014; policy approval and 16-file documentation approval do not accept Proposed ADR-005 or authorize implementation.
@@ -766,3 +768,122 @@ So the domain is **not** "returning no response" — it resolves, answers, and s
 **Scope and approval:** The browser-QA repair in `src/pages/app/ProjectDetailPage.tsx`; preserve actual uploaded media and existing access rules. No new persistence model or authorization policy is approved.
 **Verification:** The QA-owned project shows no synthetic findings. A persisted emulator media fixture appears as uploaded and unverified after refresh. Unsupported finding/report controls are disabled and no sample parcel preview renders. Browser storage upload remains unverified.
 **Remaining uncertainty:** Complete parcel-bound evidence verification and report publication require a separately designed and validated workflow.
+
+
+## QDR-064 — PBI-029 queue/dependency readiness conflict (2026-10-19)
+
+**Question:** How should discovery treat PBI-029's NOW READY status given its listed PBI-028 dependency and unresolved Proposed ADR-0025?
+**Selected by user:** “Treat as blocked (Recommended).” Honor the explicit prerequisite and feature/ADR evidence; no eligible NOW READY task remains until reconciled.
+**Alternatives offered, not selected:** Treat it as planning-eligible despite implementation prerequisites; or accept the queue promotion and report the contradictions as later risks.
+**Evidence:** [Queue](../planning/15-NEXT-WORK-QUEUE.md), [task protocol §2](../planning/AGENT_TASK_PROTOCOL.md), [FEAT-PERM-002](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md), and Proposed ADR-0025. Source inspection and independent read-only review found no alternative NOW READY candidate; queue status did not establish execution approval.
+**Scope:** This answer settles the blocked interpretation. It did not by itself approve file writes or implementation. P0/52 priority is retained.
+**Remaining uncertainty:** PBI-028 prerequisites, authoritative evidence, legal applicability, scoring acceptance and concrete contracts remain open in conditional-plan Task 0.
+
+## QDR-065 — Five-file PBI-029 documentation reconciliation (2026-10-19)
+
+**Proposal:** Apply the agent-recommended documentation package, including a planning-remediation exception for blocked PBI-029, while retaining its blocked implementation status and P0 priority.
+**User approval:** “proceed with agent recommended.” This followed the exact five-file approval package and authorizes that package only.
+**Approved targets and changes:**
+
+| Target | Authorized change |
+|---|---|
+| PBI-029 plan (`docs/plans/2026-10-19-pbi-029-statutory-hard-blocker-gate.md` — present on `feat/pbi029-massing-and-feasibility-dossier`, not on this branch) | Conditional status, Task 0 owner/evidence gates, source-backed current state, ordered future steps, acceptance/test traceability, slim header and four portable-link repairs. |
+| [Product backlog](../planning/05-PRODUCT-BACKLOG.md) | BLOCKED disposition, retained P0/52, unresolved dependency and proposal boundaries. |
+| [Next-work queue](../planning/15-NEXT-WORK-QUEUE.md) | Withdraw NOW READY promotion; retain the task in BLOCKED and synchronize its later-queue reference. |
+| [Specification update register](../planning/14-SPECIFICATION-UPDATE-REGISTER.md) | SPEC-UPDATE-035 records the approved correction, evidence and remaining gates. |
+| This decision register | Record QDR-064 and this scoped approval; preserve earlier decisions. |
+
+**Excluded:** Product code/tests/configuration/infrastructure, migrations, deployment, Git mutations, feature-specification edits, ADR edits/acceptance, numeric caps, statutory classifications, evidence wire labels and a new API route. The existing traceability matrix remains unchanged because the feature-to-PBI mapping already exists; requirements-to-future-proof mapping lives in the conditional plan.
+**Validation boundary:** Compare the five targets with the approval baseline and preserve unrelated dirty/untracked source. Re-run documentation links and independently review consistency/coverage; actual results belong to SPEC-UPDATE-035. No product runtime, legal or deployed acceptance follows from documentation approval.
+
+
+## QDR-066 — PBI-038 verdict model, precedence and fail-closed coverage (2026-10-26)
+
+**Question:** For the Consent Use & Rezoning Prerequisite Engine, what may the engine assert when classification is contested, scale is unknown, or the zone is outside the schedule it holds?
+**Selected by user:** One `primaryVerdict` (most onerous applicable pathway) plus `pathways[]`; precedence `REZONING_REQUIRED` > `CONSENT_REQUIRED` > `DEPARTURE_REQUIRED` > `ADDITIONAL_USE` > `PRIMARY_RIGHT`; unsupported zones and unresolvable intents return `INSUFFICIENT_EVIDENCE`; a required-but-missing scale returns `AMBIGUOUS` with `CONDITION_ASSESSMENT_REQUIRED`; §42(b) stays use-level only and numeric deltas remain `PBI-027`.
+**Alternatives offered, not selected:** A single flat verdict with no pathway list; falling through to `REZONING_REQUIRED` for unknown zones or uses (the current `matchLandUseIntent` behaviour at `dms2015RulesMatrix.ts:842-910`); computing numeric departures inside this engine.
+**Rationale:** A flat verdict hides a second required approval, and the current rezoning fallthrough turns "unknown" into a false finding. Coverage is 12 zones (`DMS_2015_RULES_MATRIX`), so anything outside them must be visibly unsupported.
+**Scope and approval:** Planning decisions recorded in `PLAN-2026-10-26-PBI-038-CONSENT-PREREQUISITE-ENGINE` only. No product code, route, test, configuration, migration or queue promotion is authorized. Canonical machine value stays `CONSENT_REQUIRED`; `CONSENT_USE_REQUIRED` is a display synonym.
+**Remaining uncertainty:** Whether any covered row survives the 2026 amendment diff (G-0.1) and the per-zone schedule review (G-0.2); the current matrix is unreviewed against the gazetted scheme.
+
+## QDR-067 — PBI-038 statutory source, checklist provenance and audit boundary (2026-10-26)
+
+**Question:** Where should the engine read its statutory rules from, how should the submission checklist be governed, and where should use be audited?
+**Selected by user:** Versioned in-memory `DMS_2015_RULES_MATRIX` behind a `DmsScheduleRepository` adapter (a documented deviation from `FEAT-PERM-001` §8.2's `dms_zoning_schedules`, which exists in no code or migration); a curated citation-backed checklist marked `CURATED_UNVERIFIED` until Task 0 legal review, with no dossier export consuming it before then; dual structured citations (`applicationType` + `schemeReference`) each carrying `statutoryVersion`, `sourceRef`, `retrievedAt`; independent curated fixtures plus a drift check against the matrix; the route stays stateless with a `correlationId`, and audit happens at the dossier/export boundary through the existing `AuditLogService`.
+**Alternatives offered, not selected:** Writing a Drizzle migration for `dms_zoning_schedules` now; returning checklist items without provenance; writing an audit row on every classification read; reusing the client's badge text as the test oracle.
+**Rationale:** No `dms_zoning_schedules` table exists in `src/db` or Drizzle configuration (verified by search, 2026-10-26), so the documented deviation is honest rather than a silent inconsistency. `RISK-019` means the schedule generation must be visible to callers, and `RISK-012` means divergent schedules are already a live hazard.
+**Scope and approval:** Same planning artifact only. `RES-022` remains `RESEARCH_REQUIRED`; `ADR-0017` remains Proposed and is not ratified by this decision. No statutory text, checklist content or schedule row is certified by this answer.
+**Remaining uncertainty:** Legal adequacy of the checklist (G-0.3), and whether the 2026 amendment changes the version tag the citations carry (G-0.1, re-verification trigger 2026-12-01).
+
+## QDR-068 — PBI-038 exposure, rollout and ledger disposition (2026-10-26)
+
+**Question:** Who may call the prerequisite engine, how does the drawer use it, and what happens to the queue row now that a plan exists?
+**Selected by user:** Authenticated-only route (`planningLimiter` + `requireAuth({ structuredErrors: true })`), with the existing guest `GET zoning-feasibility` surface untouched; `PermitRightsMatrixView` calls the route for authenticated users with a ≥300 ms debounce and explicit handling of the ten UI states, while guests keep the local matrix; server flag `PERMITWISE_PREREQUISITE_ENGINE_ENABLED` defaults off and returns `503 FEATURE_DISABLED`; no Drizzle migration, no by-law watcher (`PBI-035`), no numeric departure engine (`PBI-027`), no paid entitlement integration; `PBI-038` stays `BLOCKED` with the plan linked and the Task 0 gates listed.
+**Alternatives offered, not selected:** Exposing the engine on the existing guest route; promoting `PBI-038` to `NOW READY` because a plan now exists; leaving the drawer on the client-side matcher after the route lands.
+**Rationale:** Consent/additional schedules are already behind auth (`FEAT-PERM-001` §9), and a newly authored plan is not an approved implementation (`AGENTS.md` §21.1). The flag keeps an unverified statutory surface out of production while the gates close.
+**Scope and approval:** Plan-only disposition. No implementation authorization, no environment change, no deployment, no queue promotion. Promotion requires closed gates plus an explicit owner instruction naming the Plan ID.
+**Remaining uncertainty:** Whether the flag-off path leaves a dead route in production for long enough to drift from the contract; the plan pins it with a `503` contract test. Client-side and server-side verdicts will diverge for guests by design until the guest surface is separately reviewed.
+
+## QDR-069 — Spatial Data Caching, Reconnect and Invalidation Strategy (2026-10-26)
+
+**Question:** When the GIS map client reconnects after a network drop or CoCT portal outage, how should cached cadastre geometries and statutory valuation data in IndexedDB be reconciled to prevent canvas redraw interruptions while avoiding stale decision-making?
+**Selected by user:** Eager Purge & Re-fetch: Flush expired cadastre/valuation entries from IndexedDB immediately on reconnect and display localized skeleton spinners over the viewport bounding box until official statutory data is verified.
+**Alternatives offered, not selected:** Snapshot-locked state with non-blocking Freshness Pill; Optimistic SWR (Stale-While-Revalidate).
+**Rationale:** In property intelligence and municipal valuation, stale data introduces legal and investment liabilities. Eager invalidation ensures that the moment a live connection is re-established, unverified records are never presented as authoritative.
+**Scope and approval:** Architectural policy for client-side spatial persistence.
+
+## QDR-070 — Upstream CoCT Gateway Outage & Error Recovery (2026-10-26)
+
+**Question:** Under the Eager Purge strategy, how should the application handle a scenario where the network reconnects, IndexedDB entries are purged, but the upstream CoCT/ESRI service immediately returns a 503 Gateway Timeout or 429 Rate Limit?
+**Selected by user:** Dual-phase soft purge (Two-Tier Staging): Mark cached cadastre entries as `EXPIRED_DIRTY` immediately; display localized skeleton spinner while initiating the fresh fetch. If the fresh fetch succeeds, commit the new geometries and drop dirty cache; if the fresh fetch fails with 503/429/timeout, retain dirty geometries with an explicit statutory warning badge ('Offline Fallback Data — Unverified').
+**Alternatives offered, not selected:** Destructive Hard Purge; Ephemeral Session Memory Cache.
+**Rationale:** Prevents dead-end black screens if upstream municipal gateways are rate-limiting or experiencing transient recovery hiccups, while maintaining clear visual disclaimers.
+**Scope and approval:** Spatial layer error boundary and offline recovery standard.
+
+## QDR-071 — Metric Projection Accuracy in Client-Side Spatial Buffers (2026-10-26)
+
+**Question:** Cape Town sits at latitude ~33.9°S where standard WGS84 geodesic calculations introduce up to 18% longitudinal distortion unless projected into South African cadastral grids (EPSG:32734 / Lo29). How should CapeWise architect spatial buffer calculations?
+**Selected by user:** Hybrid Two-Tier Execution: Render an instant approximate geodesic buffer in Turf.js on the client with a 'Preview' label during drag/slider adjustments, then debounced (500ms) or on mouse-up, dispatch the parcel geometry to PostGIS `ST_Transform(geom, 32734)` to calculate the statutory-grade boundary and intersecting erf set.
+**Alternatives offered, not selected:** Pure PostGIS Server-Side Architecture; Client-Side Custom Proj4js Reprojection.
+**Rationale:** Preserves 60fps tactile UI responsiveness during manual slider interaction while guaranteeing surveyor-grade cadastral intersection accuracy via South African UTM Zone 34S on the backend.
+**Scope and approval:** Spatial computation standard across UI tools and Express/PostGIS services.
+
+## QDR-072 — Spatial Complexity Boundaries & Buffer Throttling (2026-10-26)
+
+**Question:** In dense urban areas of Cape Town, expanding a spatial buffer beyond 1,500m can capture tens of thousands of parcels, creating heavy PostGIS load and client-side GeoJSON serialization bottlenecks. How should the spatial engine cap and throttle large buffer queries?
+**Selected by user:** Tiered Guardrails with Hard Cap: Limit instant interactive buffers to maximum 1,500m (returning up to 500 parcels inline). For radii between 1,500m and 5,000m, return an aggregated density/zoning histogram rather than individual parcel geometries; reject radii > 5,000m with an actionable error.
+**Alternatives offered, not selected:** Asynchronous Job Queue with Notification; Bounding Box Spatial Sampling.
+**Rationale:** Prevents DoS on the spatial database and protects browser memory from thousands of GeoJSON geometries while still delivering meaningful spatial density insights at suburb scale.
+**Scope and approval:** API and client spatial constraint matrix.
+
+## QDR-073 — POPIA Privacy & Ownership Identity Redaction (2026-10-26)
+
+**Question:** Under South Africa's POPIA legislation, natural person property ownership records on the municipal valuation roll require strict data privacy safeguards. How should CapeWise govern owner identity disclosure across user roles and shared exports?
+**Selected by user:** Role-Gated Redaction with Purpose Logging: Redact natural person owner names by default for all standard users and public shares (displaying 'Private Individual [POPIA Protected]'). Only reveal full registered owner details to authenticated tenant administrators with an audit-logged reason ('Conveyancing / Legal Due Diligence').
+**Alternatives offered, not selected:** Total Platform Redaction; Tenant Workspace Opt-In.
+**Rationale:** Complies with Section 11/14 of POPIA while providing professional conveyancers and corporate tenants lawful, traceable access when performing formal due diligence.
+**Scope and approval:** Tenancy domain and audit logging contract (`docs/engineering/domains/tenancy-and-authorization.md`).
+
+## QDR-074 — Multi-Tenant State Isolation during SuperAdmin Impersonation (2026-10-26)
+
+**Question:** When a SuperAdmin triggers an impersonation session or switches between tenant accounts on /app/map, how should client-side spatial state (recent searches, drawn polygons, bookmarks) be isolated to prevent cross-tenant data leakage?
+**Selected by user:** Tenant-Scoped Storage Keys + Clean Slate Switch: Prefix all local persistence keys with `${tenantId}_` (e.g. `cw_${tenantId}_bookmarks`, `cw_${tenantId}_drawings`). On every impersonation or tenant switch, trigger an atomic in-memory state reset and teardown of active map vector sources before mounting the new tenant workspace.
+**Alternatives offered, not selected:** Session-Only Volatile State during Impersonation; Server-Side Synchronized Workspaces.
+**Rationale:** Guarantees zero cross-tenant contamination in browser storage (`localStorage`, IndexedDB) while maintaining persistence when re-entering the tenant's context.
+**Scope and approval:** Workspace context and multi-tenant security architecture.
+
+## QDR-075 — Statutory Town Planning & SACPLAN Safe-Harbor in Gemini AI Copilot (2026-10-26)
+
+**Question:** Under the South African Planning Profession Act (Act 36 of 2002), providing certified land-use and town-planning development opinions is restricted to SACPLAN-registered professionals. How should the Gemini Spatial AI Copilot deliver zoning and development rights insights?
+**Selected by user:** Citation-Gated Structured Synthesis with SACPLAN Safe-Harbor: Every AI planning answer must cite the exact DMS 2015 section number (e.g. 'DMS §22 Table B'), display an interactive 'Verify in DMS Rules Matrix' link, and affix a mandatory statutory safe-harbor seal: 'Advisory Preliminary Intelligence — Requires SACPLAN Professional Town Planner Certification prior to submission'.
+**Alternatives offered, not selected:** Restricted Question Scope (Query Filtering); Two-Step Human-in-the-Loop Sign-off.
+**Rationale:** Protects the platform from legal liability under Act 36 of 2002 while maximizing the analyst's productivity by grounding every claim in cited municipal zoning schemes.
+**Scope and approval:** AI copilot architecture and Gemini system prompt schemas (`docs/ai/gemini-integration.md`).
+
+## QDR-076 — Mobile Viewport Gestures, Touch Disambiguation & WebGL Recovery (2026-10-26)
+
+**Question:** On touchscreens and mobile devices, small parcels in dense suburbs suffer from finger targeting ambiguity, drawer scrolling can bleed into map panning gestures, and GPU contexts can be lost during sleep/wake cycles. How should mobile interactions and GPU recovery on /app/map be architected?
+**Selected by user:** Touch Disambiguation Radial Picker + Bottom Sheet Drawer + Automatic Context Re-instantiation: When a tap falls on overlapping boundaries or clustered erven on mobile (<768px), display a radial/sheet disambiguation list ('3 erven nearby: Erf 12, Erf 13, Erf 14 — Tap to select'). On drawer expand, lock canvas gestures via CSS `touch-action: none`. On `webglcontextlost`, intercept event, show a non-destructive restoration badge, and re-mount vector layers on `webglcontextrestored` without resetting user state.
+**Alternatives offered, not selected:** Single-Erf Snapping with Magnifier Lens; Simplified Mobile Viewport Mode; User-Triggered Fast Reload.
+**Rationale:** Eliminates touch gesture conflicts, prevents frustrating page reloads on device sleep, and delivers an intuitive mobile field experience.
+**Scope and approval:** Mobile UX standards and MapLibre canvas lifecycle.

@@ -27,6 +27,7 @@
  *   Output: Data sent to children, state updates, side effects, or API calls
  *
  * CHANGE NOTES:
+ *   - FY2025 property rates delegate to the canonical coctFY2025 entry point.
  *   - Initial implementation
  *   - Refactored for readability and performance
  *   - Added TypeScript types where applicable
@@ -124,10 +125,9 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
     const activeBand = valuationBands.find(b => valuationVal >= b.minVal && valuationVal <= b.maxVal) || valuationBands[2];
 
     // 2. Compute estimated service allocations & rates
-    const ratesMatrix = SpatialComputationService.computeValuationMatrix(
+    const ratesMatrix = SpatialComputationService.coctFY2025(
       valuationVal,
-      parcel.zoning || 'Single Residential 1',
-      '2025'
+      parcel.zoning || 'Single Residential 1'
     );
     const isCommercial = ratesMatrix.isCommercial;
     const rateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;

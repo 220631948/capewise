@@ -86,6 +86,7 @@
  *     visible "2D"/"3D" glyph appeared only in the label for the OPPOSITE state, so the
  *     control failed Label in Name in both modes, at both viewports, because neither
  *     glyph is hidden below the sm breakpoint.
+ *   - 2026-10-26: Replaced dark:bg-surface-950, dark:shadow-surface-950, and hover:text-surface-900 with standard tokens to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Use surface-*, primary-*, state-* tokens; never raw hex
@@ -271,10 +272,10 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.15 }}
             data-overlay-id="basemap-flyout"
-            className="absolute top-0 right-full mr-3 w-72 max-h-[min(520px,calc(100vh-14rem))] overflow-y-auto rounded-2xl border border-surface-200/90 bg-surface-50/95 p-3 shadow-elevation-3 backdrop-blur-md dark:border-surface-800 dark:bg-surface-900/95 dark:shadow-surface-950/70"
+            className="absolute top-0 right-full mr-3 w-72 max-h-[min(520px,calc(100vh-14rem))] overflow-y-auto rounded-2xl border border-surface-200/90 bg-surface-50/95 p-3 shadow-elevation-3 backdrop-blur-md dark:border-surface-800 dark:bg-surface-900/95 dark:shadow-black/70"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-surface-200 dark:border-surface-800">
-              <span className="text-xs font-bold text-surface-950 dark:text-white uppercase tracking-wider font-display">
+              <span className="text-xs font-bold text-surface-900 dark:text-white uppercase tracking-wider font-display">
                 Basemap & Overlays
               </span>
               <button
@@ -427,10 +428,10 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             isExceeded
               ? 'border-state-error/40 bg-state-error/10 text-state-error font-semibold'
               : isNearingLimit
-                ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 font-semibold'
-                : 'border-surface-200 bg-surface-100 text-surface-700 font-semibold'
+                ? 'border-amber-500/40 bg-amber-500/10 text-amber-400'
+                : 'border-surface-200/60 dark:border-surface-800/60 bg-surface-50/80 dark:bg-surface-900/80 text-surface-700 dark:text-surface-200 font-medium'
           )}
-          aria-label={`Toggle API quota details (${apiCallsCount}/${quotaLimit})`}
+          aria-label={`${apiCallsCount}/${quotaLimit} — API Quota: Toggle details`}
           title={`API Quota: ${apiCallsCount}/${quotaLimit}`}
         >
           <span className={cn(
@@ -455,7 +456,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                 </span>
                 <span>{apiCallsCount} / {quotaLimit}</span>
               </div>
-              <div className="w-full bg-surface-200 dark:bg-surface-950 rounded-full h-1.5 overflow-hidden">
+              <div className="w-full bg-surface-200 dark:bg-surface-800 rounded-full h-1.5 overflow-hidden">
                 <div
                   className={cn(
                     'h-full rounded-full transition-all duration-300',
@@ -481,7 +482,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
       </div>
 
       {/* Primary Vertical Control Stack */}
-      <div className="flex flex-col items-center rounded-2xl border border-surface-200 bg-surface-50/95 p-1 shadow-elevation-2 backdrop-blur-md">
+      <div className="flex flex-col items-center rounded-2xl border border-surface-200/90 bg-surface-50/95 p-1 shadow-elevation-2 backdrop-blur-md dark:border-surface-800/90 dark:bg-surface-900/95 dark:shadow-black/60">
         {/* Basemap / Overlays Menu Trigger */}
         <button
           type="button"
@@ -490,7 +491,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           aria-label="Toggle Basemap and Overlays menu"
           title="Basemap & Overlays"
           className={cn(
-            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 cursor-pointer transition-colors',
+            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             layersMenuOpen && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
           )}
@@ -508,7 +509,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           aria-label={`Switch to ${is3D ? '2D' : '3D'} view — currently ${is3D ? '3D' : '2D'}`}
           title={is3D ? 'Reset to 2D flat view' : 'Switch to 3D perspective'}
           className={cn(
-            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 cursor-pointer transition-colors',
+            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             is3D && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400 font-bold'
           )}
@@ -524,7 +525,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           aria-label={bearing !== 0 ? `Reset orientation to north (currently ${Math.round(bearing)} degrees)` : 'Reset orientation to north'}
           title={bearing !== 0 ? `Reset orientation to north (${Math.round(bearing)}°)` : 'Reset orientation to north'}
           className={cn(
-            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 cursor-pointer transition-colors',
+            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
           )}
         >
@@ -543,7 +544,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           aria-label="Zoom in"
           title="Zoom in"
           className={cn(
-            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 cursor-pointer transition-colors',
+            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
           )}
         >
@@ -557,7 +558,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           aria-label="Zoom out"
           title="Zoom out"
           className={cn(
-            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 cursor-pointer transition-colors',
+            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
           )}
         >
@@ -579,7 +580,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                 aria-label="Toggle crosshair"
                 title="Toggle coordinate crosshair"
                 className={cn(
-                  'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
+                  'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   showCrosshair && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
                 )}
@@ -596,7 +597,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                 aria-label={isMapFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
                 title={isMapFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
                 className={cn(
-                  'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-950 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
+                  'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-200/60 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800/60 dark:hover:text-white cursor-pointer transition-colors',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
                 )}
               >

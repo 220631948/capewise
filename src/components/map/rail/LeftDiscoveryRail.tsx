@@ -155,7 +155,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
         return (
           searchContent || (
             <div className="p-4 space-y-2 bg-surface-50">
-              <p className="text-xs font-semibold text-surface-700">
+              <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">
                 Universal search lives in the command palette.
               </p>
               <p className="text-xs text-surface-600">
@@ -173,7 +173,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
         return (
           projectsContent || (
             <div className="p-4 space-y-2 bg-surface-50">
-              <p className="text-xs font-semibold text-surface-700">
+              <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">
                 No project drawings yet.
               </p>
               <p className="text-xs text-surface-600">
@@ -389,10 +389,10 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
 
       {/* Expandable Tool Content Drawer */}
       {isExpanded && (
-        <div className="flex-1 h-full flex flex-col min-w-0 bg-surface-50 border-r border-surface-200 overflow-hidden">
+        <div className="flex-1 h-full flex flex-col min-w-0 bg-surface-50 border-r border-surface-200 dark:border-surface-800 overflow-hidden">
           {/* Header */}
-          <div className="px-3.5 py-2 border-b border-surface-200 flex items-center justify-between bg-surface-50 shrink-0 h-13">
-            <h2 className="text-xs font-bold text-surface-900 uppercase tracking-wide font-display truncate">
+          <div className="px-3.5 py-2 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between bg-surface-50 shrink-0 h-13">
+            <h2 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wide font-display truncate">
               {getToolTitle()}
             </h2>
             <button

@@ -1,14 +1,37 @@
 /**
- * Seeds the Firebase AUTH emulator with the CapeWise demo accounts,
- * preserving exact UIDs from seeded_credentials.json and setting
- * custom claims (role/tenantId) so Firestore rules resolve tenancy.
+ * ============================================================
+ * FILE: scripts/seed-auth-emulator.mjs
+ * PURPOSE:
+ *   Seeds the Firebase AUTH emulator with the CapeWise demo accounts,
+ *   preserving exact UIDs from seeded_credentials.json and setting
+ *   custom claims (role/tenantId) so Firestore rules resolve tenancy.
+ * RESPONSIBILITIES:
+ *   - Create initial demo auth users in Firebase Auth emulator
+ *   - Assign custom user claims (super_admin, tenant_admin, standard_user)
+ *   - Verify seeded accounts count and attributes
+ * ARCHITECTURE ROLE:
+ *   Developer tooling for emulator authentication seeding.
+ * KEY ELEMENTS:
+ *   - accounts: Super Admin, Company A Admin, Standard User
+ * DEPENDENCIES:
+ *   - firebase-admin/app, firebase-admin/auth
+ * DATA FLOW:
+ *   Input: Environment variables (FIREBASE_AUTH_EMULATOR_HOST)
+ *   Output: Seeded Auth emulator accounts with custom claims
+ * CHANGE NOTES:
+ *   - Updated to modular getAuth / getApps for firebase-admin v13+ ESM compatibility
+ * AI AGENT NOTES:
+ *   - Keep UIDs and credentials synchronized with emulator-seed.mjs
+ * ============================================================
  */
-import admin from 'firebase-admin';
+import { initializeApp, getApps } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 
 process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
 process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:18080';
 
-admin.initializeApp({ projectId: 'capewise-fd-dev' });
+const app = getApps().length === 0 ? initializeApp({ projectId: 'capewise-fd-dev' }) : getApps()[0];
+const auth = getAuth(app);
 
 const accounts = [
   { uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1', email: 'fdavids0214@gmail.com', password: 'CapeWise_Admin_2026!', displayName: 'Super Admin', claims: { role: 'super_admin', superadmin: true, tenantId: null } },
@@ -18,23 +41,23 @@ const accounts = [
 
 for (const a of accounts) {
   try {
-    await admin.auth().createUser({
+    await auth.createUser({
       uid: a.uid, email: a.email, password: a.password,
       displayName: a.displayName, emailVerified: true,
     });
     console.log('CREATED:', a.email);
   } catch (e) {
-    if (String(e).includes('already-exists')) {
+    if (String(e).toLowerCase().includes('already exists') || String(e).toLowerCase().includes('already-exists')) {
       console.log('EXISTS:', a.email);
     } else { console.error('FAIL:', a.email, String(e).slice(0, 200)); continue; }
   }
   try {
-    await admin.auth().setCustomUserClaims(a.uid, a.claims);
+    await auth.setCustomUserClaims(a.uid, a.claims);
     console.log('  CLAIMS SET:', JSON.stringify(a.claims));
   } catch (e) { console.error('  CLAIMS FAIL:', String(e).slice(0, 150)); }
 }
 
-const list = await admin.auth().listUsers();
+const list = await auth.listUsers();
 console.log('FINAL_ACCOUNT_COUNT:', list.users.length);
 list.users.forEach(u => console.log('-', u.email, '| uid:', u.uid, '| claims:', JSON.stringify(u.customClaims)));
 process.exit(0);

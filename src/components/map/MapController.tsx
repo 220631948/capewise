@@ -36,6 +36,7 @@
  *   - Enforces min 44x44px touch targets on mobile and aria-describedby tooltips.
  *   - 2026-09-13 basemap buttons carry type, aria-label, aria-pressed,
  *     and title for keyboard/screen-reader operability.
+ *   - 2026-10-26: Normalized HUD container and control button tokens to neutral-900/950 to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Delegate heavy logic to hooks; keep controller thin.
@@ -139,7 +140,7 @@ export const MapController: React.FC<MapControllerProps> = ({
       <div 
         style={style}
         className={cn(
-          "absolute bottom-6 right-20 z-30 bg-surface-950/95 border border-surface-800 rounded-2xl shadow-2xl p-2 flex items-center gap-2 backdrop-blur-md font-sans pointer-events-auto transition-all duration-300",
+          "absolute bottom-6 right-20 z-30 bg-neutral-900/95 border border-neutral-700/80 rounded-2xl shadow-2xl p-2 flex items-center gap-2 backdrop-blur-md font-sans pointer-events-auto transition-all duration-300",
           className
         )}
         aria-label="Map Controller Minimized"
@@ -194,7 +195,7 @@ export const MapController: React.FC<MapControllerProps> = ({
     <div 
       style={style}
       className={cn(
-        "absolute bottom-16 right-4 z-40 bg-surface-950/95 border border-surface-800 rounded-2xl shadow-[0_10px_35px_-5px_rgba(0,0,0,0.85)] p-4 flex flex-col gap-3.5 backdrop-blur-md max-w-sm font-sans pointer-events-auto transition-all duration-300",
+        "absolute bottom-16 right-4 z-40 bg-neutral-900/95 border border-neutral-700/80 rounded-2xl shadow-[0_10px_35px_-5px_rgba(0,0,0,0.85)] p-4 flex flex-col gap-3.5 backdrop-blur-md max-w-sm font-sans pointer-events-auto transition-all duration-300",
         className
       )}
       aria-label="Map Controls Overlay"
@@ -240,7 +241,7 @@ export const MapController: React.FC<MapControllerProps> = ({
             </span>
             <span>{apiCallsCount} / {quotaLimit}</span>
           </div>
-          <div className="w-full bg-surface-950 rounded-full h-2 overflow-hidden border border-surface-900">
+          <div className="w-full bg-neutral-950 rounded-full h-2 overflow-hidden border border-neutral-800">
             <div 
               className={cn(
                 "h-full rounded-full transition-all duration-300",
@@ -338,7 +339,7 @@ export const MapController: React.FC<MapControllerProps> = ({
               "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer transition-all min-h-[44px] sm:min-h-[36px]",
               activeLayers.includes('google-traffic')
                 ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 shadow-[0_0_10px_rgba(16,185,129,0.3)]"
-                : "bg-surface-950 text-surface-300 hover:text-white"
+                : "bg-neutral-950 border-neutral-800 text-neutral-300 hover:text-white"
             )}
             title="Toggle Google Maps Live Traffic Overlay"
           >
@@ -352,7 +353,7 @@ export const MapController: React.FC<MapControllerProps> = ({
             size="sm"
             onClick={() => setIsMapFullscreen(!isMapFullscreen)}
             aria-label={isMapFullscreen ? "Compact Map View" : "Maximize Map View"}
-            className="flex items-center gap-1.5 bg-surface-950 border-surface-800 text-surface-300 hover:text-white shrink-0 font-medium cursor-pointer min-h-[44px] sm:min-h-[36px]"
+            className="flex items-center gap-1.5 bg-neutral-950 border-neutral-800 text-neutral-300 hover:text-white shrink-0 font-medium cursor-pointer min-h-[44px] sm:min-h-[36px]"
           >
             {isMapFullscreen ? (
               <>
@@ -378,7 +379,7 @@ export const MapController: React.FC<MapControllerProps> = ({
                 "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer min-h-[44px] sm:min-h-[36px]",
                 showCrosshair
                   ? "bg-rose-500/10 border-rose-500/30 text-rose-400 hover:bg-rose-500/20"
-                  : "bg-surface-950 text-surface-300 hover:text-white"
+                  : "bg-neutral-950 border-neutral-800 text-neutral-300 hover:text-white"
               )}
               title="Toggle Crosshair Overlay"
             >
@@ -398,7 +399,7 @@ export const MapController: React.FC<MapControllerProps> = ({
                 "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 transition-all cursor-pointer min-h-[44px] sm:min-h-[36px]",
                 (Math.abs(bearing) > 0.5 || pitch > 0.5)
                   ? "bg-rose-500/10 border-rose-500/40 text-rose-400 hover:bg-rose-500/20"
-                  : "bg-surface-950 text-surface-300 hover:text-white"
+                  : "bg-neutral-950 border-neutral-800 text-neutral-300 hover:text-white"
               )}
               title={`Reset Orientation to North (Current: ${Math.round(((bearing % 360) + 360) % 360)}°, Pitch: ${Math.round(pitch)}°)`}
             >
