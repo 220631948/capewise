@@ -3,13 +3,21 @@
  * PURPOSE: Domain evaluator for statutory hard blockers and conditional development gates
  *          under the National Heritage Resources Act (Act 25 of 1999), NEM:ICMA 24 of 2008,
  *          City of Cape Town Stormwater By-Law, Roads Ordinance 19 of 1976, and MPBL Section 42.
- * LAST-VERIFIED: 2026-10-25
+ * LAST-VERIFIED: 2026-10-27
  * ARCHITECTURE ROLE: Single source of truth for statutory feasibility and opportunity caps.
+ * CHANGE NOTES:
+ *   - 2026-10-27: BlockerEvidenceStatus gained DEMO_FIXTURE_SPATIAL. AUTHORITATIVE_FATAL_BLOCKER
+ *     still requires SERVER_VERIFIED_SPATIAL, so a fatal blocker detected from the synthetic
+ *     cadastre fixture now yields PROVISIONAL_SCENARIO_CAP instead of a statutory prohibition.
+ *     The <=25 score cap is unchanged for every capped verdict.
  */
 
 export type BlockerSeverity = 'FATAL_BLOCKER' | 'CONDITIONAL_GATE';
 
-export type BlockerEvidenceStatus = 'USER_SUPPLIED_UNVERIFIED' | 'SERVER_VERIFIED_SPATIAL';
+export type BlockerEvidenceStatus =
+  | 'USER_SUPPLIED_UNVERIFIED'
+  | 'SERVER_VERIFIED_SPATIAL'
+  | 'DEMO_FIXTURE_SPATIAL';
 
 export type AssessmentVerdict =
   | 'PROVISIONAL_SCENARIO_CAP'
