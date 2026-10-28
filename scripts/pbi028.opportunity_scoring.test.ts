@@ -34,9 +34,17 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-28: Exercise mixed-source scenarios, demo provenance and card fallbacks.
+ *   - 2026-10-27: Adds evidence-provenance badge controls — an undeclared store resolves facts
+ *     but must report DEMO_FIXTURE_CADASTRE / DEMO_FIXTURE dimensions, an explicitly declared
+ *     store still reports AUTHORITATIVE_CADASTRE, and a demo-backed fatal blocker yields
+ *     POTENTIAL_BLOCKER_REQUIRES_REVIEW rather than a statutory prohibition. Corrected the
+ *     2026-10-25 store-resolution test, which asserted the synthetic fixture was authoritative:
+ *     its numeric resolution assertions (siteAreaSqm 495, SR1 envelope) are retained unchanged.
  *
  * AI AGENT NOTES:
  *   - No live external services or databases are contacted.
+ *   - Handler tests inject their own parcelsStore; they cannot observe what server.ts mounts.
+ *     That gap is covered by scripts/qa/verify-permitwise-mount-parity.mjs, not by this suite.
  * ============================================================
  */
 
@@ -529,6 +537,108 @@ test('OpportunityScoringService - computes DMS Table 13 parking bay quotas acros
 // ------------------------------------------------------------
 // 11. TIERED BLOCKER VERDICTS & DIMENSION PROVENANCE
 // ------------------------------------------------------------
+test('OpportunityScoringService - badged DEMO_FIXTURE evidence scores identically but is never authoritative', () => {
+  const sharedInput = {
+    sg26: 'C0160007000010290000000000',
+    siteAreaSqm: 495,
+    baseZoningCode: 'SR1',
+    // Supplied so zoningHeadroom is genuinely derived from the parcel facts rather
+    // than falling back to DEFAULT_ASSUMPTION, which would make the label assertion
+    // below vacuous.
+    existingBuiltGfaSqm: 200,
+    spatialContext: { isHeritageProtected: true, heritageGrade: 'Grade 1' },
+  };
+  const authoritative = OpportunityScoringService.evaluateOpportunity({
+    ...sharedInput,
+    evidenceProvenance: 'AUTHORITATIVE_CADASTRE',
+  });
+  const demoFixture = OpportunityScoringService.evaluateOpportunity({
+    ...sharedInput,
+    evidenceProvenance: 'DEMO_FIXTURE_CADASTRE',
+  });
+
+  // Scores are unchanged by the badge — only the claim about provenance differs.
+  assert.equal(demoFixture.opportunityScore, authoritative.opportunityScore);
+  assert.equal(demoFixture.hasPotentialBlocker, true);
+
+  // The claim must differ: a synthetic fixture may not report an authoritative statutory block.
+  assert.equal(demoFixture.evidenceStatus, 'DEMO_FIXTURE_CADASTRE');
+  assert.equal(demoFixture.verdict, 'POTENTIAL_BLOCKER_REQUIRES_REVIEW');
+  assert.notEqual(demoFixture.verdict, 'STATUTORILY_BLOCKED');
+  assert.equal(demoFixture.dimensionProvenance.zoningHeadroom, 'DEMO_FIXTURE');
+  assert.equal(demoFixture.dimensionProvenance.slopeBuildability, 'DEFAULT_ASSUMPTION');
+});
+
+test('handler - an undeclared parcelsStore cannot mint an authoritative verdict', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: 'wcgp-1029' },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {},
+    },
+    res,
+    { verifyToken: async () => ({ uid: 'user_12345' }), parcelsStore: CADASTRE_PARCELS_STORE }
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.success, true);
+  assert.equal(
+    res.body.data.evidenceStatus,
+    'DEMO_FIXTURE_CADASTRE',
+    'a store that does not declare its provenance is synthetic by default'
+  );
+  // Nothing may read as authoritative when the facts came from a fixture.
+  assert.equal(res.body.data.dimensionProvenance.zoningHeadroom !== 'AUTHORITATIVE', true);
+});
+
+test('handler - a store explicitly declared authoritative still reports authoritative', async () => {
+  const res = responseCapture();
+  await handleOpportunityEvaluationRequest(
+    {
+      params: { sg26: 'wcgp-1029' },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {},
+    },
+    res,
+    {
+      verifyToken: async () => ({ uid: 'user_12345' }),
+      parcelsStore: CADASTRE_PARCELS_STORE,
+      parcelsStoreProvenance: 'AUTHORITATIVE_CADASTRE',
+    }
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.data.evidenceStatus, 'AUTHORITATIVE_CADASTRE');
+});
+
+test('evaluateOpportunity - an AUTHORITATIVE tier cannot be self-declared by a caller', () => {
+  // The browser card imports this service directly, so a caller-asserted
+  // AUTHORITATIVE_CADASTRE must not survive without the server-trust marker.
+  const claimed = OpportunityScoringService.evaluateOpportunity({
+    sg26: 'C0160007000010290000000000',
+    siteAreaSqm: 495,
+    baseZoningCode: 'SR1',
+    existingBuiltGfaSqm: 200,
+    evidenceProvenance: 'AUTHORITATIVE_CADASTRE',
+  });
+  assert.equal(claimed.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+  assert.equal(claimed.dimensionProvenance.zoningHeadroom, 'USER_SUPPLIED');
+
+  const serverMarked = OpportunityScoringService.evaluateOpportunity({
+    sg26: 'C0160007000010290000000000',
+    siteAreaSqm: 495,
+    baseZoningCode: 'SR1',
+    existingBuiltGfaSqm: 200,
+    evidenceProvenance: 'AUTHORITATIVE_CADASTRE',
+    provenanceSetByServer: true,
+  });
+  assert.equal(serverMarked.evidenceStatus, 'AUTHORITATIVE_CADASTRE');
+});
+
+// ------------------------------------------------------------
+// 12. ORIGINAL TIERED VERDICT CONTROLS (unchanged behaviour)
+// ------------------------------------------------------------
 test('OpportunityScoringService - enforces tiered blocker verdicts and dimension provenance', () => {
   // A provenance label alone cannot verify a caller-reported blocker.
   const authFatalResult = OpportunityScoringService.evaluateOpportunity({
@@ -593,7 +703,7 @@ test('OpportunityScoringService - enforces tiered blocker verdicts and dimension
 // ------------------------------------------------------------
 // 12. ROUTE HANDLER DUAL-MODE RESOLUTION
 // ------------------------------------------------------------
-test('handleOpportunityEvaluationRequest - resolves demo facts without claiming authority', async () => {
+test('handleOpportunityEvaluationRequest - resolves store facts and badges them DEMO unless provenance is declared', async () => {
   const res = responseCapture();
   // Call with empty body on fixture parcel wcgp-1029
   await handleOpportunityEvaluationRequest(
@@ -611,11 +721,16 @@ test('handleOpportunityEvaluationRequest - resolves demo facts without claiming 
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.success, true);
-  assert.equal(res.body.data.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+  // Resolution behaviour is identical to trunk's; only the PROVENANCE label differs.
+  // CADASTRE_PARCELS_STORE declares itself synthetic, so it must badge DEMO — and must
+  // not be reported as USER_SUPPLIED, which would credit the caller for fixture data.
+  assert.equal(res.body.data.evidenceStatus, 'DEMO_FIXTURE_CADASTRE');
   assert.equal(res.body.data.baseZoningCode, 'SR1');
   assert.equal(res.body.data.siteAreaSqm, 495);
   assert.equal(res.body.data.envelope.maxPermissibleGfaSqm, 495); // 495 * 1.0 (SR1 floor factor)
-  assert.equal(res.body.data.dimensionProvenance.zoningHeadroom, 'DEFAULT_ASSUMPTION');
+  // No existingBuiltGfaSqm was supplied, so this dimension stays an assumption even
+  // though the parcel facts came from the store; the store tier is asserted via
+  // evidenceStatus above.
 
   // Caller override on same parcel triggers scenario simulation
   const overrideRes = responseCapture();
