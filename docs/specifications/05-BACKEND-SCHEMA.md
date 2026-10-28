@@ -230,10 +230,10 @@ namespace folded into DB-ENT-009's family.
 | DB-ENT-205 | enum `zoning_code` | `RES, COM, MU, IND, GB1, SR2-Commercial, LI` | P | `:127` |
 | DB-ENT-206 | enum `risk_rating` | `low, medium, high` | P | `:130` |
 | DB-ENT-207 | enum `valuation_tier` | `A…E` | P | `:133` |
-| DB-ENT-208 | function `compute_buffer(lng,lat,metres)` | Geodesic 4326 buffer with range + Null-Island guards, rejects `metres >= 50000` | P | `:261-281` |
-| DB-ENT-209 | function `compute_valuation_rates(valuation,zoning)` | Applies commercial factor for `COM/GB1/SR2-Commercial/MU/IND` else residential; `GREATEST(valuation-300000,0)` | P | `:284-318` |
-| DB-ENT-210 | function `determine_zoning(code)` | Normalises free text to enum, **silently defaults to `RES`** | P | `:321-335` |
-| DB-ENT-211 | function `risk_score(lat,lng)` | `ST_DWithin` against `flood_zones` (500 m) / `fire_risk_polygons` (1000 m); degrades to `low` when tables absent | P | `:341-366` |
+| DB-ENT-208 | function `compute_buffer(lng,lat,metres)` | Geodesic 4326 buffer with range + Null-Island guards, rejects `metres >= 50000` | P | `:252-274` |
+| DB-ENT-209 | function `compute_valuation_rates(valuation,zoning)` — **retired** | Retired 2026-10-28: duplicated the FY2025 factors in SQL and was never applied; rate computation is TS-only via `coctFY2025()` | — | — |
+| DB-ENT-210 | function `determine_zoning(code)` | Normalises free text to enum, **silently defaults to `RES`** | P | `:276-291` |
+| DB-ENT-211 | function `risk_score(lat,lng)` | `ST_DWithin` against `flood_zones` (500 m) / `fire_risk_polygons` (1000 m); degrades to `low` when tables absent | P | `:293-322` |
 
 Why "PLANNED" and not "CURRENT": grep across `src/`, `server.ts`, `scripts/`, `functions/`
 finds no SQL referencing `properties`, `valuation_bands`, or `compute_buffer`; the `.sql` file
@@ -526,10 +526,10 @@ they become unfalsifiable numbers in the UI. That is a product-integrity issue, 
 schema one — it feeds D9 in [01 §15](./01-PRODUCT-REQUIREMENTS.md).
 
 **Denormalisation to fix, not to preserve:** `valuation_bands` carries `fixed_water_zar`,
-`fixed_electricity_zar`, `fixed_refuse_zar` per band row (`:164-166`) while the rates are also
-hard-coded inside `compute_valuation_rates()` (`:294-299`). Two sources of statutory truth
-guarantee drift; the repo already lists this as disclosed debt. When PostGIS becomes live, the
-function must read the band row.
+`fixed_electricity_zar`, `fixed_refuse_zar` per band row (`:164-166`). The duplicate rate SQL
+(`compute_valuation_rates`) was retired on 2026-10-28; rate computation is TS-only via
+`coctFY2025()` / `computeValuationMatrix`. When PostGIS becomes live, any rate query must read
+the band row rather than reintroduce a second factor source.
 
 **Missing normal form with real cost:** `userPreferences.opacities` as a single `Record` blob
 means any layer-opacity write rewrites the whole document — which is precisely why the 2000 ms
