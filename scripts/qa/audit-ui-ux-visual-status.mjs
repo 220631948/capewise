@@ -16,6 +16,7 @@
  *   - Compute computed text-to-background contrast ratios against WCAG 2.2 AA standards (4.5:1 text, 3:1 large text)
  *   - Capture screenshots into docs/qa/browser-audits/RUN-2026-10-27/screenshots/
  *   - Export comprehensive diagnostics report to docs/qa/browser-audits/RUN-2026-10-27/ui-ux-visual-status.json
+ *   - Exit non-zero when any visit is FLAGGED or ERROR (0 clean / 1 findings / 2 auth or render errors / 3 fatal)
  *
  * ARCHITECTURE ROLE:
  *   Playwright automated browser diagnostics harness.
@@ -25,6 +26,11 @@
  *   - node:fs, node:path
  *
  * CHANGE NOTES:
+ *   - 2026-10-28 (B1): the harness returned void and always exited 0, so a
+ *     28/28 "PASS" claim could not be falsified. It now records every finding
+ *     (the 10-contrast / 5-collision caps are gone), counts near-invisible text
+ *     (ratio <= 1.05 was excluded), returns its results and exits 1 on a
+ *     non-clean visit, 2 when auth/render failed, 3 on a fatal harness error.
  *   - 2026-10-28: Initial authoring for comprehensive browser UI/UX/contrast audit.
  * ============================================================
  */
@@ -173,8 +179,7 @@ async function evaluatePageVisuals(page) {
       const isLargeText = fontSize >= 24 || (fontSize >= 18.66 && isBold);
       const threshold = isLargeText ? 3.0 : 4.5;
 
-      if (ratio < threshold && ratio > 1.05) {
-        // Record violation (cap list at 10 most severe per page)
+      if (ratio < threshold) {
         contrastViolations.push({
           tag: el.tagName.toLowerCase(),
           textSnippet: text.slice(0, 40),
@@ -185,7 +190,6 @@ async function evaluatePageVisuals(page) {
           fgHex: style.color,
           bgRgb: `rgb(${bg.r}, ${bg.g}, ${bg.b})`,
         });
-        if (contrastViolations.length >= 10) break;
       }
     }
 
@@ -241,10 +245,8 @@ async function evaluatePageVisuals(page) {
             elB: `${elB.tagName.toLowerCase()}${elB.id ? '#' + elB.id : ''} ("${(elB.innerText || elB.name || '').slice(0, 20).trim()}")`,
             overlapArea: Math.round(overlapArea),
           });
-          if (collisions.length >= 5) break;
         }
       }
-      if (collisions.length >= 5) break;
     }
 
     return {
@@ -565,9 +567,30 @@ async function runAudit() {
   console.log(`Contrast Violations: ${results.summary.totalContrastViolations}`);
   console.log(`Report written to: ${reportPath}`);
   console.log(`=============================================\n`);
+  return results;
 }
 
-runAudit().catch((err) => {
-  console.error('[AUDIT FATAL ERROR]', err);
-  process.exit(1);
-});
+runAudit()
+  .then((results) => {
+    const failed = results.routesAudited.filter((r) => r.status !== 'PASS');
+    const errored = failed.filter((r) => r.status === 'ERROR');
+    if (failed.length === 0) {
+      console.log('✔ AUDIT PASS — every visit is clean');
+      process.exit(0);
+    }
+    console.log(`✖ AUDIT FAIL — ${failed.length}/${results.routesAudited.length} visit(s) not clean (${errored.length} harness error(s))`);
+    for (const r of failed) {
+      const m = r.metrics ?? {};
+      console.log(
+        `   - ${r.id}: ${r.status}` +
+          (r.status === 'ERROR'
+            ? ` (${r.error})`
+            : ` overflow=${m.hasHorizontalOverflow} collisions=${m.collisions?.length ?? 0} contrast=${m.contrastViolations?.length ?? 0}`)
+      );
+    }
+    process.exit(errored.length > 0 ? 2 : 1);
+  })
+  .catch((err) => {
+    console.error('[AUDIT FATAL ERROR]', err);
+    process.exit(3);
+  });
