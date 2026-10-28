@@ -2,8 +2,9 @@
 FILE: src/agent-core/AGENTS.md
 PURPOSE: Scoped instructions for the agent-core subsystem. Covers execution boundaries,
          tool registry, MCP/egress contracts, and safe agent development patterns.
-LAST-VERIFIED: 2026-10-09
+LAST-VERIFIED: 2026-10-28
 CHANGE NOTES:
+  - 2026-10-28: Refreshed for current state; confirmed egress boundaries and tool registry patterns.
   - 2026-10-09: created as part of §20 nested instruction system.
 -->
 

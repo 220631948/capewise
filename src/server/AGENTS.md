@@ -1,10 +1,11 @@
 <!--
 FILE: src/server/AGENTS.md
 PURPOSE: Scoped engineering instructions for Express 5 server runtime, routing, auth guards, and proxy endpoints.
-LAST-VERIFIED: 2026-10-17
+LAST-VERIFIED: 2026-10-28
 CHANGE NOTES:
   - 2026-10-09: Created per Master Task v3.0 directory-scoped instruction architecture.
   - 2026-10-17: citation-pointer correction: §3 Azure SAS pointer repointed from the stale `server.ts:5680` to `server.ts:5889`, re-verified against the working tree (HEAD f8aba76); pointer-only, no behavioral rule change.
+  - 2026-10-28: Azure SAS pointer updated to `server.ts:5902`.
 -->
 
 # CapeWise Server Instructions (`src/server/AGENTS.md`)
@@ -38,7 +39,7 @@ This file governs the Express 5 HTTP server runtime, middleware, routing, and pr
 
 ## 3. Storage and route-specific invariants (`server.ts`)
 
-- **Azure SAS:** `POST /api/storage/azure/sas` (`server.ts:5889`) is gated by
+- **Azure SAS:** `POST /api/storage/azure/sas` (`server.ts:5902`) is gated by
   `azureStorageLimiter` + `requireAuth()` and must confine generated blob keys to the
   caller's own `users/{uid}/` prefix. Never widen that prefix, never accept a caller-supplied
   container, and never let `AZURE_STORAGE_CONNECTION_STRING` reach the client or a log line

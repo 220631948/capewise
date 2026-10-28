@@ -1,8 +1,10 @@
 <!--
 FILE: src/mcp/AGENTS.md
 PURPOSE: Scoped engineering instructions for the outbound CapeWise MCP server.
-LAST-VERIFIED: 2026-10-09
-CHANGE NOTES: 2026-10-09: Created per Master Task v3.0 directory-scoped instruction architecture.
+LAST-VERIFIED: 2026-10-28
+CHANGE NOTES:
+  - 2026-10-28: Refreshed for current state; confirmed dual transport architecture.
+  - 2026-10-09: Created per Master Task v3.0 directory-scoped instruction architecture.
 -->
 
 # CapeWise MCP Instructions (`src/mcp/AGENTS.md`)

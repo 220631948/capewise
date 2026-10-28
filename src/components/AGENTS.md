@@ -1,8 +1,11 @@
 <!--
 FILE: src/components/AGENTS.md
 PURPOSE: Scoped engineering instructions for React 19 UI components, design tokens, accessibility, and state management.
-LAST-VERIFIED: 2026-10-17
-CHANGE NOTES: 2026-10-17: LPD-005 runtime-pin citation repointed from stale `src/index.css:384` to `src/index.css:457-476` (2026-10-17 dark-editorial contrast fix; +6 line drift). 2026-10-09: Created per Master Task v3.0 directory-scoped instruction architecture.
+LAST-VERIFIED: 2026-10-28
+CHANGE NOTES:
+  - 2026-10-28: Refreshed for current state; confirmed design token contracts.
+  - 2026-10-17: LPD-005 runtime-pin citation repointed from stale `src/index.css:384` to `src/index.css:457-476` (2026-10-17 dark-editorial contrast fix; +6 line drift).
+  - 2026-10-09: Created per Master Task v3.0 directory-scoped instruction architecture.
 -->
 
 # CapeWise UI Component Instructions (`src/components/AGENTS.md`)
