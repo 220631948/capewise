@@ -722,7 +722,7 @@ body-size bound on urlencoded; `dist/` immutable asset caching.
 | CSRF | Not applicable while auth is `Bearer` header-based; becomes applicable the moment any cookie session is introduced — record this so nobody adds cookie auth casually |
 | XSS | React escapes by default; risk concentrates in `dangerouslySetInnerHTML`, AI-rendered markdown, and Street View/tile `src` interpolation — audit needed (TBD) |
 | Injection | Drizzle parameterised queries; ESRI `where` clauses must be server-composed; audit string-concatenated ArcGIS queries (TBD) |
-| SSRF | `/api/proxy` uses an `allowedDomains` allowlist; **dual-write hazard**: agent tool `egress` and the proxy list are one contract in two places and can diverge. Any new host must land in both, with a test asserting parity |
+| SSRF | `/api/proxy` uses an `allowedDomains` allowlist. Browser-gateway hosts must land in both `tool.egress` and the proxy list. Direct server-side hosts (solar/places) are declared in `tool.egress` only and inventoried in `docs/engineering/domains/agent-core.md` § Egress enforcement — adding them to the proxy would widen client-reachable egress |
 | Uploads | MIME + size validation before accepting metadata records; SAS must not be re-usable across users |
 | Secrets | Names documented here, values never; no `VITE_`-prefixed secret (SC-04 review); `FIREBASE_SERVICE_ACCOUNT_KEY` must stay server-only |
 | Dependency | `@google/generative-ai` unused (remove); duplicate router/animation majors reconcile; Dependabot + CodeQL + gitleaks workflows exist (CURRENT) |

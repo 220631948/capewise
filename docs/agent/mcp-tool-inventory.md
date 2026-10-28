@@ -100,7 +100,7 @@ api.opencagedata.com          ← OpenCage geocoder
 
 `earthengine.googleapis.com` is documented as a future GEE host but is **NOT** in the allowlist.
 
-Agent-core tools MUST respect this allowlist: every host a tool touches via `tool.egress` must appear here (enforcement boundary for browser-gateway traffic). Adding a new external host requires adding it to BOTH `tool.egress` and `server.ts` `allowedDomains` (OSINT constraint #4).
+Agent-core tools MUST respect this allowlist: every host a tool reaches through the browser gateway via `tool.egress` must appear here. Adding a browser-gateway host requires adding it to BOTH `tool.egress` and `server.ts` `allowedDomains` (OSINT constraint #4). Direct server-side hosts (for example `solar.googleapis.com` and `places.googleapis.com`) are declared in `tool.egress` only and recorded in the direct-egress inventory in `docs/engineering/domains/agent-core.md` § Egress enforcement; they are deliberately absent from the proxy allowlist.
 
 ## 5. Priority for Phase 1 Scaffold
 

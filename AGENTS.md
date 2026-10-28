@@ -238,7 +238,7 @@ Shell scripts additionally: `bash -n` + `shellcheck`. CI reality (`.github/workf
 - Loop: `MAX_STEPS = 8`; deterministic planner emits `$step` refs — a missing referenced step fails fast (never fabricate input). Tool registry is the source for the tool list (`src/agent-core/tools/registry.ts`; **15 tools as of 2026-10-06**, verified by constructing the registry at runtime — cite the pointer, not the count, and never line-count `widen(...)` because `createCctFeatureTools()` is spread in. A prior "18" figure was stale. Probe + names: `docs/engineering/domains/agent-core.md`).
 - Evidence tiers: `0` computed locally, `1` open data (CoCT/OSM, with attribution), `2` ana-intelligence; label answers evidence-or-`[general knowledge]`. D9: an agent is forbidden from asserting numeric valuations, zoning codes, areas, or coordinates without verifiable evidence (`docs/architecture/provenance-model.md`).
 - Dual-Mode Hybrid Planner: sub-5ms deterministic slot/regex parser with `gemini-3-flash-preview` JSON-DAG fallback (Decision D17). Streaming via SSE to `UnifiedIntelligenceRail.tsx` (D16).
-- **Egress allowlist dual-write:** a new external host MUST be added to BOTH `tool.egress` in `src/agent-core` AND `allowedDomains` in `server.ts` `/api/proxy` (~line 610). They are one contract, two locations.
+- **Egress boundaries:** a host the browser reaches through `/api/proxy` MUST be added to BOTH `tool.egress` in `src/agent-core` AND `allowedDomains` in `server.ts`. Direct server-side hosts are declared in `tool.egress` only and recorded in the direct-egress inventory (`docs/engineering/domains/agent-core.md` § Egress enforcement); do not add them to the browser proxy allowlist.
 - Build gate for agent-core changes: `npx eslint --quiet src/agent-core server.ts scripts/poc6-demo.ts` + `npx tsc --noEmit` (0 errors). Demo smoke: `npx tsx scripts/poc6-demo.ts`.
 - CoCT ArcGIS field lists, OSM tool wire contracts, result JSON shape: `docs/engineering/domains/agent-core.md` + `docs/engineering/domains/spatial-and-projections.md`.
 - Expansion decisions (D2 native Azure runtime, D11 STAC-first Sentinel-2 COGs, D18 PMTiles + `geojson-vt` hybrid tiling, D19 outbound `capewise-mcp` dual-transport SSE `/api/mcp/sse` + stdio `bin/capewise-mcp.ts`): specifications under `docs/architecture/`.
@@ -528,7 +528,7 @@ Nested-file auto-loading is **not** uniform across tools: Codex walks `AGENTS.md
 | Path | Governs (subsystem-local only) |
 |---|---|
 | `src/AGENTS.md` | *not created* — `src/` has no conventions beyond root §7/§8/§9 |
-| `src/agent-core/AGENTS.md` | Framework-free engine boundary, `$step` fail-fast, evidence tiers, tool registry, egress dual-write |
+| `src/agent-core/AGENTS.md` | Framework-free engine boundary, `$step` fail-fast, evidence tiers, tool registry, egress boundaries |
 | `src/backend/AGENTS.md` | Route handlers under the Express surface, request validation, tenant scoping, error contracts |
 | `src/server/AGENTS.md` | `server.ts` host process, Vite dev middleware, proxy allowlist, health and smoke probes |
 | `src/components/AGENTS.md` | Component conventions, token use, the 10 UI states, focus and labelling |
