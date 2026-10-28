@@ -343,18 +343,18 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       aria-label="Unified Intelligence Rail"
       className={cn(
         'fixed top-16 right-0 z-40 w-full sm:w-[460px] md:w-[500px] h-[calc(100vh-4rem)]',
-        'bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-l border-surface-200 dark:border-surface-800',
+        'bg-surface-50/95 backdrop-blur-md border-l border-surface-200',
         'shadow-2xl flex flex-col transition-all duration-300 pointer-events-auto select-text animate-in slide-in-from-right'
       )}
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-surface-200 dark:border-surface-800 shrink-0 bg-surface-100/70 dark:bg-surface-800/70">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-surface-200 shrink-0 bg-surface-100/70">
         <div className="flex items-center gap-2.5">
           <div className="p-1.5 rounded-lg bg-primary-500/10 text-primary-600 dark:text-primary-400">
             <Bot className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100 leading-tight">
+            <h2 className="text-sm font-bold text-surface-900 leading-tight">
               Unified Intelligence Rail
             </h2>
             <p className="text-[11px] text-surface-500 dark:text-surface-400">
@@ -365,7 +365,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         <div className="flex items-center gap-1">
           <button
             onClick={onClose}
-            className="p-1.5 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 rounded-lg hover:bg-surface-200/60 dark:hover:bg-surface-700/60 transition-colors"
+            className="p-1.5 text-surface-400 hover:text-surface-700 rounded-lg hover:bg-surface-200/60 transition-colors"
             title="Close Intelligence Rail"
             aria-label="Close Intelligence Rail"
           >
@@ -375,7 +375,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       </div>
 
       {/* Query Bar */}
-      <div className="p-3 border-b border-surface-200 dark:border-surface-800 shrink-0 space-y-2.5">
+      <div className="p-3 border-b border-surface-200 shrink-0 space-y-2.5">
         <div className="relative flex items-center">
           <input
             type="text"
@@ -388,7 +388,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             }}
             placeholder="Ask a spatial query in Cape Town..."
             disabled={isRunning}
-            className="w-full h-10 pl-3 pr-20 text-xs rounded-xl bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 text-surface-900 dark:text-surface-100 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500/30 transition-all"
+            className="w-full h-10 pl-3 pr-20 text-xs rounded-xl bg-surface-100 border border-surface-200 text-surface-900 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500/30 transition-all"
           />
           <div className="absolute right-1.5 flex items-center gap-1">
             {isRunning ? (
@@ -428,7 +428,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 executeQuery(preset);
               }}
               disabled={isRunning}
-              className="text-[11px] whitespace-nowrap px-2.5 py-1 rounded-full bg-surface-200/60 dark:bg-surface-800 hover:bg-primary-50 dark:hover:bg-primary-950/40 text-surface-700 dark:text-surface-300 hover:text-primary-600 dark:hover:text-primary-400 border border-surface-300/40 dark:border-surface-700 transition-colors"
+              className="text-[11px] whitespace-nowrap px-2.5 py-1 rounded-full bg-surface-200/60 hover:bg-primary-50 dark:hover:bg-primary-950/40 text-surface-700 hover:text-primary-600 dark:hover:text-primary-400 border border-surface-300/40 transition-colors"
             >
               {preset.split(' ').slice(0, 4).join(' ')}...
             </button>
@@ -440,10 +440,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
         {/* Execution Plan & Live Steps */}
         {steps.length > 0 && (
-          <div className="border border-surface-200 dark:border-surface-800 rounded-xl overflow-hidden bg-surface-100/40 dark:bg-surface-800/40">
+          <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
             <button
               onClick={() => toggleSection('steps')}
-              className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 dark:bg-surface-800/80 text-surface-900 dark:text-surface-100 font-semibold"
+              className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
                 <Compass className="w-4 h-4 text-primary-500" />
@@ -454,7 +454,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </button>
 
             {expandedSections.steps && (
-              <div className="divide-y divide-surface-200/60 dark:divide-surface-800/60">
+              <div className="divide-y divide-surface-200/60">
                 {steps.map((step) => (
                   <div key={step.stepId} className="p-3 flex items-start gap-2.5">
                     <div className="mt-0.5 shrink-0">
@@ -465,7 +465,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-surface-900 dark:text-surface-100 font-mono text-[11px]">
+                        <span className="font-semibold text-surface-900 font-mono text-[11px]">
                           {step.toolName}
                         </span>
                         {step.durationMs !== undefined && (
@@ -492,10 +492,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
         {/* Evidence & Provenance Block */}
         {evidenceList.length > 0 && (
-          <div className="border border-surface-200 dark:border-surface-800 rounded-xl overflow-hidden bg-surface-100/40 dark:bg-surface-800/40">
+          <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
             <button
               onClick={() => toggleSection('evidence')}
-              className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 dark:bg-surface-800/80 text-surface-900 dark:text-surface-100 font-semibold"
+              className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-cyan-500" />
@@ -505,7 +505,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </button>
 
             {expandedSections.evidence && (
-              <div className="divide-y divide-surface-200/60 dark:divide-surface-800/60">
+              <div className="divide-y divide-surface-200/60">
                 {evidenceList.map((item) => {
                   const isHighlighted = activeEvidenceId === item.id;
                   return (
@@ -518,7 +518,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                         'p-3 transition-colors cursor-pointer',
                         isHighlighted
                           ? 'bg-primary-500/10 dark:bg-primary-500/20 ring-1 ring-primary-500/40'
-                          : 'hover:bg-surface-200/40 dark:hover:bg-surface-800/60'
+                          : 'hover:bg-surface-200/40'
                       )}
                     >
                       <div className="flex items-center justify-between gap-1.5 mb-1">
@@ -527,14 +527,14 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                             variant="outline"
                             className={cn(
                               'text-[9px] px-1.5 py-0 uppercase tracking-wider font-semibold',
-                              item.tier === 0 && 'border-surface-400 text-surface-600 dark:text-surface-300',
+                              item.tier === 0 && 'border-surface-400 text-surface-600',
                               item.tier === 1 && 'border-primary-500 text-primary-600 dark:text-primary-400',
                               item.tier === 2 && 'border-emerald-500 text-emerald-600 dark:text-emerald-400'
                             )}
                           >
                             Tier {item.tier}
                           </Badge>
-                          <span className="font-semibold text-surface-800 dark:text-surface-200 text-[11px] truncate">
+                          <span className="font-semibold text-surface-800 text-[11px] truncate">
                             {item.toolName}
                           </span>
                         </div>
@@ -545,13 +545,13 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
                       <div className="space-y-1">
                         {item.assertions.map((assertion, idx) => (
-                          <p key={idx} className="text-[11px] text-surface-600 dark:text-surface-300">
+                          <p key={idx} className="text-[11px] text-surface-600">
                             • {assertion}
                           </p>
                         ))}
                       </div>
 
-                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-surface-200/40 dark:border-surface-800/40 text-[10px] text-surface-400">
+                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-surface-200/40 text-[10px] text-surface-400">
                         <span className="truncate max-w-[200px]">Source: {item.source}</span>
                         {item.sourceUrl && (
                           <a
@@ -576,10 +576,10 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
         {/* Final Synthesized Answer */}
         {finalAnswer && (
-          <div className="border border-surface-200 dark:border-surface-800 rounded-xl overflow-hidden bg-surface-100/40 dark:bg-surface-800/40">
+          <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
             <button
               onClick={() => toggleSection('answer')}
-              className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 dark:bg-surface-800/80 text-surface-900 dark:text-surface-100 font-semibold"
+              className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
                 <FileCheck className="w-4 h-4 text-emerald-500" />
@@ -589,7 +589,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </button>
 
             {expandedSections.answer && (
-              <div className="p-3.5 text-surface-800 dark:text-surface-200 leading-relaxed whitespace-pre-line text-xs font-sans">
+              <div className="p-3.5 text-surface-800 leading-relaxed whitespace-pre-line text-xs font-sans">
                 {finalAnswer}
               </div>
             )}
@@ -599,11 +599,11 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         {/* Empty State */}
         {!isRunning && steps.length === 0 && (
           <div className="text-center py-12 px-4 space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-surface-200/60 dark:bg-surface-800 flex items-center justify-center mx-auto text-surface-400">
+            <div className="w-12 h-12 rounded-2xl bg-surface-200/60 flex items-center justify-center mx-auto text-surface-400">
               <Sparkles className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+              <h3 className="text-sm font-semibold text-surface-900">
                 Ready for Spatial Inquiry
               </h3>
               <p className="text-xs text-surface-500 dark:text-surface-400 max-w-xs mx-auto mt-1">
@@ -615,14 +615,14 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       </div>
 
       {/* Footer / Scratchpad Controls */}
-      <div className="p-3 border-t border-surface-200 dark:border-surface-800 shrink-0 bg-surface-100/50 dark:bg-surface-800/50 flex items-center justify-between gap-2">
+      <div className="p-3 border-t border-surface-200 shrink-0 bg-surface-100/50 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Button
             size="sm"
             variant="ghost"
             onClick={toggleScratchpadVisibility}
             disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-600 dark:text-surface-300"
+            className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-600"
             title={isScratchpadVisible ? 'Hide map overlay' : 'Show map overlay'}
           >
             {isScratchpadVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
