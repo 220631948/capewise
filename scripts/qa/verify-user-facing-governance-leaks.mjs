@@ -46,6 +46,9 @@
  *     intersected with diff-added line numbers, because a diff hunk is not a
  *     parseable unit.
  *   - Multi-line JSX text reports the line of the MATCH, not the node start.
+ *   - The TypeScript import is deferred until a scannable product path exists,
+ *     so a docs-only staged commit exits NOT_APPLICABLE instead of BLOCKED.
+ *     A real source commit with an unresolvable `typescript` still exits BLOCKED.
  *
  * AI AGENT NOTES:
  *   - Never widen STATUTORY_ALLOWLIST or EXCLUDE to get a green run; add the
@@ -153,13 +156,6 @@ const STATUTORY_ALLOWLIST = [
 ];
 
 let ts;
-try {
-  ts = (await import('typescript')).default;
-} catch {
-  console.log('BLOCKED - the `typescript` module is not resolvable; AST classification is mandatory.');
-  console.log('Run `npm ci`. This scanner refuses to degrade to line regexes (AGENTS.md §18.6).');
-  process.exit(EXIT.BLOCKED);
-}
 
 // ---------------------------------------------------------------- CLI
 
@@ -396,6 +392,29 @@ const paths = opts.mode === 'dir' ? rawPaths : rawPaths.filter(inScanRoots);
 
 if (opts.mode === 'range' && !opts.target.includes('..')) {
   console.log('BLOCKED - --range expects REVS like `base..head`.');
+  process.exit(EXIT.BLOCKED);
+}
+
+// Defer the TypeScript import until we know a scannable product path exists.
+// A docs-only commit has nothing to certify; requiring `typescript` first made
+// the pre-commit hook report BLOCKED for a scope it never needed to parse.
+const hasScannable = paths.some((rel) => {
+  if (isExcludedPath(rel)) return false;
+  return Boolean(SCANNABLE[rel.slice(rel.lastIndexOf('.'))]);
+});
+
+if (!hasScannable) {
+  console.log(`Governance-leak gate — mode=${opts.mode}`);
+  console.log(`  candidate paths: ${paths.length}   source files scanned: 0`);
+  console.log('\nSKIPPED - no scannable product source in scope for this mode.');
+  process.exit(opts.mode === 'staged' && paths.length === 0 ? EXIT.NOT_APPLICABLE : EXIT.SKIPPED);
+}
+
+try {
+  ts = (await import('typescript')).default;
+} catch {
+  console.log('BLOCKED - the `typescript` module is not resolvable; AST classification is mandatory.');
+  console.log('Run `npm ci`. This scanner refuses to degrade to line regexes (AGENTS.md §18.6).');
   process.exit(EXIT.BLOCKED);
 }
 
