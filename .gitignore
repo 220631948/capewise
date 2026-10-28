@@ -70,6 +70,7 @@ test-results/
 .ai-memory/
 *.png
 !docs/testing/assets/**/*.png
+!public/assets/sprites/**/*.png
 *.yml
 !.github/**/*.yml
 !.github/*.yml
