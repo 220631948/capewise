@@ -39,6 +39,10 @@
  *     light-mode page colour, which inverts with the theme) — it was an implicit white
  *     offset plus `dark:...ring-offset-surface-900`, which under .dark resolves to
  *     #f8f6f0, i.e. a white halo around every focused button.
+ *   - 2026-10-28: Outline and secondary variants harmonized with CapeWise CSS variable
+ *     inversion architecture. Dropped breaking dark:text-surface-100 overrides (which
+ *     forced black text #1c1c1b in dark mode) in favor of canonical text-surface-700 /
+ *     text-surface-900, yielding 13.5:1+ contrast across both light and dark themes.
  *   - 2026-10-13 (S4): ghost/outline dropped `dark:text-surface-300/200` and
  *     `dark:hover:text-white`. Under the inverted dark ramp those resolve to
  *     #57554e/#282826 (dark text on a dark page, 1.1-2.3:1) and #ffffff on a
@@ -71,9 +75,9 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     
     const variants = {
       primary: "bg-primary-600 text-white hover:bg-primary-700 shadow-md transition-colors",
-      secondary: "bg-surface-100 dark:bg-surface-800 text-surface-800 dark:text-surface-100 hover:bg-surface-200 dark:hover:bg-surface-700 border border-surface-200 dark:border-surface-700/50",
-      ghost: "text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-50 transition-colors",
-      outline: "border border-surface-200 dark:border-surface-700 bg-transparent hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-700 hover:text-surface-900 dark:hover:text-surface-50",
+      secondary: "bg-surface-100 text-surface-900 hover:bg-surface-200 border border-surface-200 transition-colors",
+      ghost: "text-surface-700 hover:bg-surface-100 hover:text-surface-900 transition-colors",
+      outline: "border border-surface-200 bg-transparent hover:bg-surface-100 text-surface-700 hover:text-surface-900 transition-colors",
       default: "bg-primary-600 text-white hover:bg-primary-700 shadow-md",
       destructive: "bg-red-600 dark:bg-red-700 text-white hover:bg-red-500 dark:hover:bg-red-600 shadow-sm",
       link: "text-primary-600 dark:text-primary-400 underline-offset-4 hover:underline",

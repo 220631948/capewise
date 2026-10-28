@@ -45,6 +45,7 @@
  *
  * CHANGE NOTES:
  *   - Initialized 2026-09-04 for CapeWise Suitability Studio & Cryptographic Dossier wave.
+ *   - Replaced invalid dark:bg-surface-850 shades with canonical dark:bg-surface-800 tokens.
  *   - Strictly adheres to index.css design tokens (surface-*, primary-*, state-*).
  *   - Incorporates zero raw alert() calls; all notifications dispatched via useToast.
  *
@@ -287,7 +288,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
         aria-label="Spatial Suitability Studio & Cryptographic Dossier Center"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-surface-200 dark:border-surface-800 bg-surface-100/60 dark:bg-surface-850/60">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-surface-200 dark:border-surface-800 bg-surface-100/60 dark:bg-surface-800/60">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-primary-500/15 border border-primary-500/30 flex items-center justify-center text-primary-500">
               <Sliders className="w-5 h-5" />
@@ -377,7 +378,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
           {activeTab === 'mcda' && (
             <>
               {/* Scorecard Hero Banner */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-850/50">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/50">
                 {/* Composite Score */}
                 <div className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-50 dark:bg-surface-800 border border-surface-200/60 dark:border-surface-700/60 text-center">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400">
@@ -459,7 +460,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {/* Transit Proximity */}
-                  <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-850">
+                  <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-800">
                     <div className="flex items-center justify-between text-xs font-medium mb-1.5">
                       <span className="text-surface-700 dark:text-surface-300 flex items-center gap-1.5">
                         <Bus className="w-3.5 h-3.5 text-primary-500" />
@@ -480,7 +481,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </div>
 
                   {/* Zoning Compatibility */}
-                  <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-850">
+                  <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-800">
                     <div className="flex items-center justify-between text-xs font-medium mb-1.5">
                       <span className="text-surface-700 dark:text-surface-300 flex items-center gap-1.5">
                         <Building2 className="w-3.5 h-3.5 text-primary-500" />
@@ -501,7 +502,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </div>
 
                   {/* Environmental & Slope */}
-                  <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-850">
+                  <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-800">
                     <div className="flex items-center justify-between text-xs font-medium mb-1.5">
                       <span className="text-surface-700 dark:text-surface-300 flex items-center gap-1.5">
                         <TreePine className="w-3.5 h-3.5 text-primary-500" />
@@ -522,7 +523,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </div>
 
                   {/* Climate Hazard Risk */}
-                  <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-850">
+                  <div className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-800">
                     <div className="flex items-center justify-between text-xs font-medium mb-1.5">
                       <span className="text-surface-700 dark:text-surface-300 flex items-center gap-1.5">
                         <ShieldCheck className="w-3.5 h-3.5 text-primary-500" />
@@ -554,7 +555,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     {scoreData.breakdown.map((item, i) => (
                       <div
                         key={i}
-                        className="flex items-center justify-between p-2.5 rounded-lg border border-surface-200/70 dark:border-surface-800/70 bg-surface-100/40 dark:bg-surface-850/40 text-xs"
+                        className="flex items-center justify-between p-2.5 rounded-lg border border-surface-200/70 dark:border-surface-800/70 bg-surface-100/40 dark:bg-surface-800/40 text-xs"
                       >
                         <div className="flex-1 pr-3">
                           <div className="flex items-center gap-2">
@@ -636,7 +637,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </p>
 
                     {/* SHA-256 Hash Box */}
-                    <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-850 border border-surface-200 dark:border-surface-800">
+                    <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-800">
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
                           SHA-256 Digest
@@ -671,7 +672,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   </div>
 
                   {/* PDF Download Trigger */}
-                  <div className="flex items-center justify-between p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-850/50">
+                  <div className="flex items-center justify-between p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/50">
                     <div className="flex items-center gap-3">
                       <div className="w-9 h-9 rounded-lg bg-primary-500/15 text-primary-500 flex items-center justify-center">
                         <FileText className="w-5 h-5" />

@@ -40,6 +40,8 @@
  *     Visual attribution tags and layer management events
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: Replaced bg-surface-900/60 with bg-surface-100/60 and updated text tokens
+ *     to text-surface-900 / text-surface-600, fixing 3.07:1 contrast failure on EPSG:4326 badge.
  *   - Built to satisfy CapeWise Layer Lifecycle & Provenance Audit requirements
  *   - Follows Tailwind 4 design system (surface-* and primary-* tokens only)
  *   - Fully accessible with ARIA live regions and keyboard navigation
@@ -248,16 +250,16 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-[10px] bg-surface-900/60 p-2 rounded border border-surface-800">
+              <div className="grid grid-cols-2 gap-2 text-[10px] bg-surface-100/60 p-2 rounded border border-surface-200">
                 <div>
-                  <span className="text-surface-400 block">Licensing Policy:</span>
-                  <span className="text-surface-200 font-medium truncate block">
+                  <span className="text-surface-600 block">Licensing Policy:</span>
+                  <span className="text-surface-900 font-medium truncate block">
                     {selectedLayer.license || 'City of Cape Town Open Data Policy'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-surface-400 block">Coordinate Reference System:</span>
-                  <span className="text-surface-200 font-mono">EPSG:4326 (WGS84)</span>
+                  <span className="text-surface-600 block">Coordinate Reference System:</span>
+                  <span className="text-surface-900 font-mono">EPSG:4326 (WGS84)</span>
                 </div>
               </div>
 

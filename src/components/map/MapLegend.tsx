@@ -51,6 +51,8 @@
  *     legend swatch UI that mirrors ActiveVectorLayer match expressions.
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: Removed dark:bg-surface-950 override (which turned legend white in dark mode)
+ *     and standardized text to text-surface-900 / text-surface-700, fixing 1.91:1 contrast failure.
  *   - 2026-09: Zoning swatches now sourced from ThematicStyles so legend
  *     and vector fills share one palette (no visually confusing mismatches);
  *     land-use tier and erf boundary entries added per spec §3F; light/dark
@@ -367,7 +369,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
     <div
       data-overlay-id="map-legend"
       className={cn(
-        "bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl shadow-xl transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[min(285px,calc(100vw-2rem))]",
+        "bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[min(285px,calc(100vw-2rem))]",
         isOpen ? "w-[270px] max-h-[420px]" : "w-[130px] max-h-[44px]",
         className
       )}
@@ -377,17 +379,17 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
         <button 
           onClick={() => setPersistedOpen(true)}
           aria-label="Expand map legend panel"
-          className="px-4 py-3 border-b border-surface-100 dark:border-surface-900 flex items-center justify-between w-full hover:bg-surface-100/50 dark:hover:bg-surface-900/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]"
+          className="px-4 py-3 border-b border-surface-200 flex items-center justify-between w-full hover:bg-surface-100/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]"
         >
-          <h2 className="text-[10px] uppercase font-bold tracking-widest text-surface-500 font-mono flex items-center gap-1.5 m-0 p-0">
+          <h2 className="text-[10px] uppercase font-bold tracking-widest text-surface-700 font-mono flex items-center gap-1.5 m-0 p-0">
             <Layers className="h-3.5 w-3.5 text-primary-500" />
             Map Legend
           </h2>
           <ChevronUp className="h-3.5 w-3.5 text-surface-400" />
         </button>
       ) : (
-        <div className="px-3 py-1.5 border-b border-surface-100 dark:border-surface-900 flex items-center justify-between w-full min-h-[44px]">
-          <h2 className="text-[10px] uppercase font-bold tracking-widest text-surface-700 dark:text-surface-300 font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
+        <div className="px-3 py-1.5 border-b border-surface-200 flex items-center justify-between w-full min-h-[44px]">
+          <h2 className="text-[10px] uppercase font-bold tracking-widest text-surface-900 font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
             <Layers className="h-3.5 w-3.5 text-primary-500" />
             Map Legend
           </h2>
@@ -396,7 +398,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               onClick={() => setPersistedOpen(false)}
               aria-label="Minimize Map Legend"
               title="Minimize Map Legend"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-400 hover:text-surface-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
             >
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
@@ -404,7 +406,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               onClick={() => setPersistedOpen(false)}
               aria-label="Close Map Legend"
               title="Close Map Legend"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-400 hover:text-rose-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -415,14 +417,14 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
       {isOpen && (
         <>
           {/* Tabs */}
-          <div className="flex p-1 bg-surface-100/50 dark:bg-surface-900/50 border-b border-surface-100 dark:border-surface-900 shrink-0">
+          <div className="flex p-1 bg-surface-100/50 border-b border-surface-200 shrink-0">
             <button
               onClick={() => setLegendTab('active')}
               className={cn(
                 "flex-1 text-[11px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[44px]",
                 legendTab === 'active'
-                  ? "bg-surface-50 dark:bg-surface-800 text-primary-600 dark:text-primary-400 shadow-xs"
-                  : "text-surface-500 hover:text-surface-800 dark:hover:text-surface-200"
+                  ? "bg-surface-50 text-primary-600 dark:text-primary-400 font-bold shadow-xs"
+                  : "text-surface-600 hover:text-surface-900"
               )}
             >
               Active ({activeLegendItems.length})

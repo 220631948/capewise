@@ -381,14 +381,14 @@ export const SignInPage = () => {
             <Button 
               type="button" 
               variant="outline" 
-              className="w-full border-surface-700/50 bg-surface-800/40 hover:bg-surface-700/50 text-surface-50 min-h-[50px] rounded-xl transition-all mt-4" 
+              className="w-full border-surface-700/50 bg-surface-800/40 hover:bg-surface-700/50 text-white dark:text-white min-h-[50px] rounded-xl transition-all mt-4" 
               onClick={handleGoogleSignIn}
               disabled={isLoading || isGoogleLoading}
             >
               {isGoogleLoading ? (
                 'Connecting...'
               ) : (
-                <div className="flex items-center justify-center gap-3 font-semibold text-sm">
+                <div className="flex items-center justify-center gap-3 font-semibold text-sm text-white dark:text-white">
                   <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24">
                     <path
                       d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"

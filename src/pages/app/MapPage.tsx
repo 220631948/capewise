@@ -64,6 +64,9 @@
  *     spatial query results; navigation; EPSG:4326 GeoJSON storage
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
+ *   - 2026-10-28: Removed dark:bg-surface-900/50 from universal search bar container (fixing
+ *     contrast for Universal GIS Lookup, Open Data, and Table View). Hidden floating telemetry
+ *     HUD and time-series trigger on mobile (<640px) to prevent button collisions per user choice A2.
  *   - 2026-10-13 (LPD-019): /app/map?dataset=<catalogId> deep link — on first mount the
  *     named verified CoCT open-data layer is fetched (limit 120) and injected through
  *     handleAddDatasetToMap, so landing story panels hand visitors the working layer.
@@ -3700,15 +3703,15 @@ export const MapPage = () => {
             isExpanded={isPanelExpanded}
             onToggleExpanded={() => setIsPanelExpanded(!isPanelExpanded)}
             filterContent={
-              <div className="p-3 bg-surface-50 dark:bg-surface-950">
+              <div className="p-3 bg-surface-50">
                 <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
                   <FilterPanel onClose={() => setIsPanelExpanded(false)} onZoomToFit={handleZoomToFitFilters} />
                 </Suspense>
               </div>
             }
             bookmarksContent={
-              <div className="p-4 bg-surface-50 dark:bg-surface-950 space-y-3">
-                <p className="text-xs text-surface-600 dark:text-surface-400">
+              <div className="p-4 bg-surface-50 space-y-3">
+                <p className="text-xs text-surface-600">
                   Save current parcel views, extents, and spatial analysis snapshots to your project bookmarks.
                 </p>
                 <Button
@@ -3786,7 +3789,7 @@ export const MapPage = () => {
             ) : (
               <>
                 {/* Universal Search & Cadastre Data Workbench */}
-                <div className="p-4 border-b border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900/50 shrink-0 z-30 relative space-y-2.5">
+                <div className="p-4 border-b border-surface-200 bg-surface-50 shrink-0 z-30 relative space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] font-extrabold tracking-wider uppercase text-primary-600 dark:text-primary-400">
                       Universal GIS Lookup
@@ -3816,7 +3819,7 @@ export const MapPage = () => {
                   </div>
                   <div 
                     onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-xl text-surface-400 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer"
+                    className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-surface-600 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer"
                   >
                     <button
                       type="button"
@@ -3824,16 +3827,16 @@ export const MapPage = () => {
                       className="flex items-center gap-3 flex-1 min-w-0 text-left bg-transparent border-none p-0 focus:outline-none"
                     >
                       <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" />
-                      <span className="flex-1 text-left text-surface-600 dark:text-surface-300 font-medium">Search addresses, erven, layers...</span>
+                      <span className="flex-1 text-left text-surface-600 font-medium">Search addresses, erven, layers...</span>
                     </button>
-                    <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700 bg-surface-200/50 dark:bg-surface-800 text-[10px] font-mono font-medium text-surface-500 shadow-2xs pointer-events-none shrink-0">
+                    <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface-200 bg-surface-200/50 text-[10px] font-mono font-medium text-surface-600 shadow-2xs pointer-events-none shrink-0">
                       <span className="text-xs leading-none">⌘</span>K
                     </kbd>
                   </div>
                 </div>
 
                 {/* Collapsible Accordion Components */}
-                <div className="flex-1 overflow-y-auto divide-y divide-surface-200 dark:divide-surface-800 bg-surface-50 dark:bg-surface-950 text-sm [&_*]:text-sm">
+                <div className="flex-1 overflow-y-auto divide-y divide-surface-200 bg-surface-50 text-sm [&_*]:text-sm">
                   {/* Accordion 1: Layers Content */}
                   <div className="border-b border-surface-100">
                     <button
@@ -5967,7 +5970,7 @@ export const MapPage = () => {
                   />
                 </Suspense>
               )}
-              <MapCanvasControls showNavigation={false} showFullscreen={false} showScale={!showGeoprocessing} />
+              <MapCanvasControls showNavigation={false} showGeolocate={false} showFullscreen={false} showScale={!showGeoprocessing} />
               <AttributionControl position="bottom-right" compact={false} style={{ marginRight: '8px', marginBottom: '8px' }} />
             </Map>
           )}
@@ -6181,12 +6184,12 @@ export const MapPage = () => {
             {/* Top-Left Orientation Telemetry & Traffic Container (Slice 1: MapCompass retired;
                 reset-north lives in UnifiedMapControlStack — this is read-only telemetry) */}
             <div className={cn(
-              "absolute top-4 z-30 flex flex-col gap-2.5 pointer-events-auto max-w-xs transition-all duration-300",
+              "hidden sm:flex absolute top-4 z-30 flex-col gap-2.5 pointer-events-auto max-w-xs transition-all duration-300",
               (!isPanelExpanded || isMapFullscreen) ? "left-16" : "left-4"
             )}>
               <div
                 data-overlay-id="map-orientation-telemetry"
-                className="flex items-center gap-2.5 rounded-2xl border border-surface-800/80 bg-surface-950/90 px-3 py-2 text-white shadow-2xl backdrop-blur-md"
+                className="flex items-center gap-2.5 rounded-2xl border border-neutral-700/80 bg-neutral-900/90 px-3 py-2 text-white shadow-2xl backdrop-blur-md"
                 aria-label="Spatial orientation telemetry"
               >
                 <Compass
@@ -6198,7 +6201,7 @@ export const MapPage = () => {
                   <span className="font-mono text-xs font-bold tracking-tight text-white">
                     {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
                   </span>
-                  <span className="text-[11px] text-surface-400">
+                  <span className="text-[11px] text-neutral-300">
                     {(() => {
                       const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
                       if (deg >= 337.5 || deg < 22.5) return 'North';
@@ -6595,7 +6598,7 @@ export const MapPage = () => {
                 lost its GIS toggles; same trigger mirrored in MapStatusZone for when
                 the Phase 2 zone mount lands). Sits directly under the control stack. */}
             <div
-              className="absolute bottom-6 right-16 z-30 pointer-events-auto"
+              className="hidden sm:block absolute bottom-6 right-16 z-30 pointer-events-auto"
             >
               <button
                 type="button"

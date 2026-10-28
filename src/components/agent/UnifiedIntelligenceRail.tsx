@@ -527,7 +527,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                             variant="outline"
                             className={cn(
                               'text-[9px] px-1.5 py-0 uppercase tracking-wider font-semibold',
-                              item.tier === 0 && 'border-slate-400 text-slate-600 dark:text-slate-300',
+                              item.tier === 0 && 'border-surface-400 text-surface-600 dark:text-surface-300',
                               item.tier === 1 && 'border-primary-500 text-primary-600 dark:text-primary-400',
                               item.tier === 2 && 'border-emerald-500 text-emerald-600 dark:text-emerald-400'
                             )}

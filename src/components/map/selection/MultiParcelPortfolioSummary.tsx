@@ -42,6 +42,7 @@
  *     Blueprint (Phase 5, Dual-State Context).
  *   - 2026-10-10: Refactored currency and extent formatting to use centralized
  *     `@/utils/formatters` (formatZar, formatExtent).
+ *   - 2026-10-28: Remediated DEFECT-A11Y-002 (elevated muted metric subtitle contrast from surface-400 to surface-600/dark:surface-300 for WCAG AA >= 4.5:1 ratio) and DEFECT-A11Y-004 (added explicit aria-label to remove button).
  *
  * AI AGENT NOTES:
  *   - All ZAR formatting uses the centralized South African currency formatter (`formatZar`).
@@ -157,7 +158,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             <span className="text-lg font-bold font-mono text-primary-600 dark:text-primary-400 block truncate">
               {formatZar(stats.totalValuation)}
             </span>
-            <span className="text-[10px] text-surface-400">City GV2025 roll aggregate</span>
+            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">City GV2025 roll aggregate</span>
           </div>
 
           <div className="p-3 rounded-xl border border-surface-200/80 bg-surface-100/50 dark:border-surface-800 dark:bg-surface-900/50">
@@ -167,7 +168,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             <span className="text-lg font-bold font-mono text-surface-900 dark:text-white block truncate">
               {formatExtent(stats.totalExtent)}
             </span>
-            <span className="text-[10px] text-surface-400">Sum of cadastral polygons</span>
+            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">Sum of cadastral polygons</span>
           </div>
 
           <div className="p-3 rounded-xl border border-surface-200/80 bg-surface-100/50 dark:border-surface-800 dark:bg-surface-900/50">
@@ -177,7 +178,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             <span className="text-sm font-bold font-mono text-surface-800 dark:text-surface-200 block truncate">
               {stats.blendedRatePerSqm > 0 ? `${formatZar(stats.blendedRatePerSqm)}/m²` : '—'}
             </span>
-            <span className="text-[10px] text-surface-400">Weighted average value</span>
+            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">Weighted average value</span>
           </div>
 
           <div className="p-3 rounded-xl border border-surface-200/80 bg-surface-100/50 dark:border-surface-800 dark:bg-surface-900/50">
@@ -187,7 +188,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             <span className="text-sm font-bold font-mono text-surface-800 dark:text-surface-200 block truncate">
               {Object.keys(stats.zoningCounts).length} Categories
             </span>
-            <span className="text-[10px] text-surface-400">DMS 2015 zoning codes</span>
+            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">DMS 2015 zoning codes</span>
           </div>
         </div>
 
@@ -219,7 +220,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             <span className="text-xs font-bold text-surface-900 dark:text-white uppercase tracking-wider font-display">
               Selected Parcels ({stats.count})
             </span>
-            <span className="text-[10px] text-surface-400">Click parcel to focus on map</span>
+            <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">Click parcel to focus on map</span>
           </div>
 
           <div className="space-y-1.5 max-h-64 overflow-y-auto">
@@ -251,7 +252,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
                     <span className="text-xs font-mono font-bold text-surface-900 dark:text-surface-100 block">
                       {parcel.valuationZar ? formatZar(parcel.valuationZar) : '—'}
                     </span>
-                    <span className="text-[10px] font-mono text-surface-400 block">
+                    <span className="text-[10px] font-mono text-surface-600 dark:text-surface-300 font-medium block">
                       {parcel.extentSqm ? `${Math.round(parcel.extentSqm)} m²` : '—'}
                     </span>
                   </div>
@@ -263,8 +264,9 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
                         e.stopPropagation();
                         onRemoveParcel(parcel.erfNumber);
                       }}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-surface-400 hover:text-state-error hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all"
+                      className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-surface-500 hover:text-state-error hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all focus:opacity-100"
                       title="Remove from selection"
+                      aria-label={`Remove Erf ${parcel.erfNumber} from selection`}
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>

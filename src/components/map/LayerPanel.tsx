@@ -35,7 +35,11 @@
  *     Layer ordering/visibility updates applied to the map.
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: Standardized group helper text to text-surface-700 to ensure automatic dark mode contrast flip (>=4.5:1).
  *   - Reordering updates z-order; capabilities gate per-layer tooling.
+ *   - 2026-10-28: Removed breaking dark:bg-surface-900/800 and dark:bg-surface-950 overrides
+ *     that caused white-on-white 2.65:1 contrast failures on category count badges (0/3, 0/4, 0/7).
+ *     Restored natural CSS variable inversion for text-surface-700 / bg-surface-100.
  *   - Added ARIA accessible labels to drag handles, toggle buttons, and inputs.
  *   - Fixed layer label truncation with flex-1 min-w-0 layout and full-name hover title (R3).
  *   - 2026-10-04: R3 extended to GROUP headers, and the row restructured. The R3 fix had been
@@ -145,7 +149,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       style={style}
       className={cn(
         "flex items-center gap-3 p-1.5 rounded-md transition-colors",
-        "bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100",
+        "bg-surface-50 text-surface-900",
         isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
       )}
     >
@@ -176,7 +180,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         <div className="flex items-center gap-1.5 w-full min-w-0">
           <span className="truncate flex-1 min-w-0 font-medium" title={name}>{name}</span>
           {layerStatus[id]?.loaded !== undefined && (
-              <span className="text-[10px] text-surface-500 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded-full shrink-0 font-mono ml-1">
+              <span className="text-[10px] text-surface-700 bg-surface-100 px-1.5 py-0.5 rounded-full shrink-0 font-mono ml-1">
                 {layerStatus[id].loaded}{layerStatus[id].total ? ` / ${layerStatus[id].total}` : ''}
               </span>
           )}
@@ -614,7 +618,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             <span className="flex-1 min-w-0 line-clamp-3 leading-tight">{groupName}</span>
             <span className={cn(
               "text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono shrink-0",
-              activeInGroupCount > 0 ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold" : "text-surface-600 dark:text-surface-400 bg-surface-100 dark:bg-surface-800"
+              activeInGroupCount > 0 ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold" : "text-surface-700 bg-surface-100"
             )}>
               {activeInGroupCount}/{layersToRender.length}
             </span>
@@ -625,13 +629,13 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             onClick={handleBatchToggleGroup}
             title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
             aria-label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
-            className="p-1 rounded border border-surface-200 dark:border-surface-800 hover:border-primary-300 dark:hover:border-primary-700 text-surface-600 dark:text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 bg-surface-50 dark:bg-surface-900 shadow-2xs transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="p-1 rounded border border-surface-200 hover:border-primary-300 text-surface-600 hover:text-primary-600 bg-surface-50 shadow-2xs transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             {isAllActive ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
           </button>
         </div>
         {!searchTerm && (
-          <p className="text-[10px] text-surface-700 dark:text-surface-300 mb-2 leading-tight px-1 ml-5 font-medium">
+          <p className="text-[10px] text-surface-700 mb-2 leading-tight px-1 ml-5 font-medium">
             {helperText}
           </p>
         )}
@@ -647,8 +651,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                 className={cn(
                   "flex items-center gap-3 p-1.5 rounded-md transition-all duration-300 ease-in-out border border-transparent cursor-pointer hover:translate-x-0.5",
                   isActive
-                    ? "bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 border-surface-200/50 dark:border-surface-800/50"
-                    : "hover:bg-surface-50 dark:hover:bg-surface-900 text-surface-600 dark:text-surface-400",
+                    ? "bg-surface-50 text-surface-900 border-surface-200/50"
+                    : "hover:bg-surface-50 text-surface-700",
                   isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
                 )}
                 onClick={() => onSelectLayer(layer.id)}
@@ -681,7 +685,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                       {layer.name}
                     </span>
                     {isActive && layerStatus[layer.id]?.loaded !== undefined && (
-                       <span className="text-[10px] text-surface-500 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded-full shrink-0 font-mono ml-1">
+                       <span className="text-[10px] text-surface-700 bg-surface-100 px-1.5 py-0.5 rounded-full shrink-0 font-mono ml-1">
                          {layerStatus[layer.id].loaded}{layerStatus[layer.id].total ? ` / ${layerStatus[layer.id].total}` : ''}
                        </span>
                     )}
@@ -696,7 +700,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                     <div className="flex items-center gap-1 mt-0.5">
                       {caps.supportsOffline && <span title="Supports Offline Cache"><WifiOff className="h-2.5 w-2.5 text-surface-400" /></span>}
                       {caps.supportsFiltering && <span title="Supports Municipality Filtering"><Filter className="h-2.5 w-2.5 text-surface-400" /></span>}
-                      {caps.geometryType && <span className="text-[11px] text-surface-600 dark:text-surface-300 px-1 border border-surface-300 dark:border-surface-700 rounded font-medium">{caps.geometryType}</span>}
+                      {caps.geometryType && <span className="text-[11px] text-surface-700 px-1 border border-surface-300 rounded font-medium">{caps.geometryType}</span>}
                     </div>
                   )}
                   {isSelected && (() => {
@@ -706,7 +710,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                     return (
                       <div className="flex flex-wrap gap-1 mt-1.5">
                         {lg.items.slice(0, 4).map((it: any, idx: number) => (
-                          <span key={idx} className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-surface-600 dark:text-surface-300">
+                          <span key={idx} className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border border-surface-200 bg-surface-50 text-surface-700">
                             {it.color && <span className="w-2 h-2 rounded-sm shrink-0 border border-black/10" style={{ backgroundColor: it.color }} />}
                             {it.label}
                           </span>
@@ -826,7 +830,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       )}
 
 
-      <div className="sticky top-0 z-20 px-4 py-2 border-b border-surface-100 dark:border-surface-900 flex items-center gap-2 bg-surface-50/95 dark:bg-surface-950/95 backdrop-blur-xs">
+      <div className="sticky top-0 z-20 px-4 py-2 border-b border-surface-200 flex items-center gap-2 bg-surface-50/95 backdrop-blur-xs">
         <div className="relative flex-1 group">
           <label htmlFor="layer-panel-search" className="sr-only">Search layers</label>
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-surface-400 group-focus-within:text-primary-500 transition-colors" />
@@ -837,7 +841,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             placeholder="Search layers..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-8 py-1.5 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-all font-medium placeholder:text-surface-400 text-surface-900 dark:text-surface-100"
+            className="w-full pl-8 pr-8 py-1.5 bg-surface-50 border border-surface-200 rounded-lg text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-all font-medium placeholder:text-surface-400 text-surface-900"
             aria-label="Search layers"
           />
           {searchTerm && (
@@ -1165,7 +1169,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                  <Button 
                    variant="outline" 
                    size="sm" 
-                   className="w-full text-[10px] h-8 border-primary-500/30 bg-surface-50 dark:bg-surface-900 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
+                   className="w-full text-[10px] h-8 border-primary-500/30 bg-surface-50 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
                    onClick={() => document.getElementById('geojson-import-input')?.click()}
                  >
                    <Plus className="w-3 h-3 mr-1" /> File
@@ -1173,7 +1177,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                  <Button 
                    variant="outline" 
                    size="sm" 
-                   className="w-full text-[10px] h-8 border-primary-500/30 bg-surface-50 dark:bg-surface-900 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
+                   className="w-full text-[10px] h-8 border-primary-500/30 bg-surface-50 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
                    onClick={() => {
                       setCustomGeoJsonUrl('');
                       setShowUrlImportModal(true);

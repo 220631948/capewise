@@ -47,6 +47,10 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-10-28: Removed breaking dark:bg-surface-900 / dark:text-surface-700 overrides
+ *     that caused white-on-white 1.22:1 contrast failures on the global search trigger
+ *     and modal. Standardized active filter chips to bg-primary-600 (4.68:1 AA compliant).
+ *   - 2026-10-28: Enhanced button accessibility and name matching (DEFECT-A11Y-003) on natural language query execution button.
  *   - 2026-10-07 (OPT-016): "Low-Lying" chip dark mode tokenised from raw `dark:text-cyan-300`
  *     to `dark:text-state-info`; light branch (`text-cyan-700`) untouched.
  *   - 2026-09-22 (Boost P0): Implemented multi-attribute relevance ranking (exact Erf, SG26, address, suburb, proximity),
@@ -905,7 +909,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       <div
         onClick={() => setIsOpen(true)}
         className={cn(
-          "relative flex items-center w-full max-w-md bg-surface-100/90 dark:bg-surface-900/90 hover:bg-surface-200/80 dark:hover:bg-surface-800/80 border border-surface-200 dark:border-surface-800 rounded-xl px-3 py-1.5 cursor-pointer transition-all duration-200 shadow-xs group",
+          "relative flex items-center w-full max-w-md bg-surface-100/90 hover:bg-surface-200/80 border border-surface-200 rounded-xl px-3 py-1.5 cursor-pointer transition-all duration-200 shadow-xs group",
           className
         )}
       >
@@ -916,12 +920,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           className="flex items-center flex-1 min-w-0 text-left bg-transparent border-none p-0 focus:outline-none"
         >
           <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 mr-2.5" />
-          <span className="text-xs text-surface-600 dark:text-surface-300 select-none truncate flex-1 font-medium">
+          <span className="text-xs text-surface-700 select-none truncate flex-1 font-medium">
             Search address, erf, AI spatial query, layers...
           </span>
         </button>
         <div className="flex items-center gap-1.5 shrink-0 ml-2 pointer-events-none">
-          <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold text-surface-600 dark:text-surface-300 bg-surface-200/60 dark:bg-surface-800/60 border border-surface-300/60 dark:border-surface-700/60 rounded shadow-2xs">
+          <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold text-surface-700 bg-surface-200/60 border border-surface-300/60 rounded shadow-2xs">
             <span>⌘</span>
             <span>K</span>
           </kbd>
@@ -939,10 +943,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
             ref={paletteRef}
             data-overlay-id="omni-search"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
+            className="w-full max-w-2xl bg-surface-50 border border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
           >
             {/* Header Search Bar */}
-            <div className="p-3 sm:p-4 border-b border-surface-200 dark:border-surface-800 flex items-center gap-3 bg-surface-50/50 dark:bg-surface-900/50">
+            <div className="p-3 sm:p-4 border-b border-surface-200 flex items-center gap-3 bg-surface-100/50">
               <Search className="w-5 h-5 text-primary-500 shrink-0" />
               <input
                 ref={inputRef}
@@ -979,14 +983,14 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     ? "Filter map layers & stylers by name..."
                     : "Search addresses, Erf plots, Places, AI queries, or layers..."
                 }
-                className="flex-1 bg-transparent border-none outline-none text-sm sm:text-base text-surface-900 dark:text-surface-100 placeholder-surface-400 focus:ring-0 font-medium"
+                className="flex-1 bg-transparent border-none outline-none text-sm sm:text-base text-surface-900 placeholder-surface-400 focus:ring-0 font-medium"
               />
               {totalSearching || isAiProcessing ? (
                 <Loader2 className="w-4 h-4 text-primary-500 animate-spin shrink-0" />
               ) : query ? (
                 <button
                   onClick={() => setQuery('')}
-                  className="p-1 text-surface-400 hover:text-surface-600 dark:hover:text-surface-200 rounded-md transition-colors"
+                  className="p-1 text-surface-400 hover:text-surface-600 rounded-md transition-colors"
                   aria-label="Clear query"
                 >
                   <X className="w-4 h-4" />
@@ -999,7 +1003,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     "p-1.5 rounded-lg border transition-all cursor-pointer",
                     isListening
                       ? "bg-rose-50 border-rose-300 text-rose-600 animate-pulse dark:bg-rose-950 dark:border-rose-800"
-                      : "border-surface-200 dark:border-surface-800 text-surface-400 hover:text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800"
+                      : "border-surface-200 text-surface-400 hover:text-surface-600 hover:bg-surface-100"
                   )}
                   title={isListening ? "Stop voice search" : "Voice search (en-ZA)"}
                   aria-label="Voice search"
@@ -1009,14 +1013,14 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               )}
               <button
                 onClick={() => setIsOpen(false)}
-                className="px-2 py-1 text-xs font-semibold text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
+                className="px-2 py-1 text-xs font-semibold text-surface-400 hover:text-surface-700 rounded-lg hover:bg-surface-100 transition-colors"
               >
                 Esc
               </button>
             </div>
 
             {/* Quick Filter Chips — single Cmd+K listener, places mode integrated */}
-            <div className="px-3 sm:px-4 py-2 border-b border-surface-100 dark:border-surface-800/60 bg-surface-100/40 dark:bg-surface-900/40 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+            <div className="px-3 sm:px-4 py-2 border-b border-surface-200 bg-surface-100/40 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
               <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest mr-1 shrink-0">
                 Mode:
               </span>
@@ -1025,8 +1029,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 className={cn(
                   "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
                   filterMode === 'all'
-                    ? "bg-primary-500 text-white shadow-xs"
-                    : "bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700"
+                    ? "bg-primary-600 text-white shadow-xs"
+                    : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
                 <Compass className="w-3 h-3" />
@@ -1037,8 +1041,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 className={cn(
                   "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
                   filterMode === 'address'
-                    ? "bg-primary-500 text-white shadow-xs"
-                    : "bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700"
+                    ? "bg-primary-600 text-white shadow-xs"
+                    : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
                 <MapPin className="w-3 h-3 text-rose-400" />
@@ -1049,8 +1053,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 className={cn(
                   "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
                   filterMode === 'places'
-                    ? "bg-primary-500 text-white shadow-xs"
-                    : "bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700"
+                    ? "bg-primary-600 text-white shadow-xs"
+                    : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
                 <Search className="w-3 h-3 text-sky-400" />
@@ -1061,8 +1065,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 className={cn(
                   "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
                   filterMode === 'ai'
-                    ? "bg-primary-500 text-white shadow-xs"
-                    : "bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700"
+                    ? "bg-primary-600 text-white shadow-xs"
+                    : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
                 <Sparkles className="w-3 h-3 text-amber-400" />
@@ -1073,8 +1077,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 className={cn(
                   "px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer",
                   filterMode === 'layers'
-                    ? "bg-primary-500 text-white shadow-xs"
-                    : "bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700"
+                    ? "bg-primary-600 text-white shadow-xs"
+                    : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
                 <Layers className="w-3 h-3 text-emerald-400" />
@@ -1096,9 +1100,11 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                       <button
                         onClick={() => handleExecuteAiQuery()}
                         disabled={isAiProcessing}
-                        className="px-3 py-1 bg-primary-500 hover:bg-primary-600 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        className="px-3 py-1 bg-primary-500 hover:bg-primary-600 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        title="Execute Query: Natural Language Spatial Synthesis"
+                        aria-label="Execute Query: Natural Language Spatial Synthesis"
                       >
-                        {isAiProcessing ? <Loader2 className="w-3 h-3 animate-spin" /> : <CornerDownLeft className="w-3 h-3" />}
+                        {isAiProcessing ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <CornerDownLeft className="w-3 h-3" aria-hidden="true" />}
                         <span>Execute Query</span>
                       </button>
                     )}
@@ -1119,9 +1125,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           setQuery(prompt);
                           handleExecuteAiQuery(prompt);
                         }}
-                        className="w-full text-left px-3 py-2.5 rounded-xl bg-surface-100/60 dark:bg-surface-900/60 hover:bg-primary-50 dark:hover:bg-primary-950/40 hover:border-primary-300 dark:hover:border-primary-800 border border-surface-200/50 dark:border-surface-800/50 transition-all flex items-center justify-between group cursor-pointer"
+                        className="w-full text-left px-3 py-2.5 rounded-xl bg-surface-100/60 hover:bg-primary-50 hover:border-primary-300 border border-surface-200/50 transition-all flex items-center justify-between group cursor-pointer"
                       >
-                        <span className="text-xs font-medium text-surface-700 dark:text-surface-200 group-hover:text-primary-700 dark:group-hover:text-primary-300">
+                        <span className="text-xs font-medium text-surface-800 group-hover:text-primary-700">
                           "{prompt}"
                         </span>
                         <ArrowRight className="w-3.5 h-3.5 text-surface-400 group-hover:text-primary-500 transition-transform group-hover:translate-x-0.5" />
@@ -1150,8 +1156,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           className={cn(
                             "flex items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer",
                             isActive
-                              ? "bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800"
-                              : "bg-surface-100/50 dark:bg-surface-900/50 border-surface-200 dark:border-surface-800 hover:bg-surface-100 dark:hover:bg-surface-800"
+                              ? "bg-emerald-500/15 border-emerald-500/30"
+                              : "bg-surface-100/50 border-surface-200 hover:bg-surface-200/60"
                           )}
                         >
                           <div className="flex items-center gap-2 min-w-0">
@@ -1160,7 +1166,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               style={{ backgroundColor: layer.color && layer.color !== 'transparent' ? layer.color : '#0ea5e9' }}
                             />
                             <div className="flex flex-col min-w-0">
-                              <span className="text-xs font-semibold text-surface-900 dark:text-surface-100 truncate" title={layer.name}>
+                              <span className="text-xs font-semibold text-surface-900 truncate" title={layer.name}>
                                 {layer.name}
                               </span>
                               <span className="text-[9px] font-mono text-surface-400 truncate">
@@ -1367,16 +1373,16 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
             </div>
 
             {/* Footer Status & Navigation Help */}
-            <div className="px-4 py-2.5 bg-surface-100/60 dark:bg-surface-900/60 border-t border-surface-200 dark:border-surface-800 text-[10px] text-surface-500 dark:text-surface-400 flex items-center justify-between">
+            <div className="px-4 py-2.5 bg-surface-100/60 border-t border-surface-200 text-[10px] text-surface-600 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1">
-                  <kbd className="px-1 py-0.5 bg-surface-200 dark:bg-surface-800 rounded text-[9px] font-mono">↑↓</kbd> Navigate
+                  <kbd className="px-1 py-0.5 bg-surface-200 rounded text-[9px] font-mono">↑↓</kbd> Navigate
                 </span>
                 <span className="flex items-center gap-1">
-                  <kbd className="px-1 py-0.5 bg-surface-200 dark:bg-surface-800 rounded text-[9px] font-mono">↵</kbd> Select
+                  <kbd className="px-1 py-0.5 bg-surface-200 rounded text-[9px] font-mono">↵</kbd> Select
                 </span>
                 <span className="flex items-center gap-1">
-                  <kbd className="px-1 py-0.5 bg-surface-200 dark:bg-surface-800 rounded text-[9px] font-mono">Esc</kbd> Close
+                  <kbd className="px-1 py-0.5 bg-surface-200 rounded text-[9px] font-mono">Esc</kbd> Close
                 </span>
               </div>
               <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">

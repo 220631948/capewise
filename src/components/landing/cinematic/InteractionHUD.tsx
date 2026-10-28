@@ -18,6 +18,10 @@
  *   - Interactive buttons meet WCAG 2.5.8 >=44px touch targets
  *   - Design system tokens only (surface-*, primary-*, state-*)
  *   - Coordinate displays labeled as camera target, not fabricated measurement
+ *
+ * CHANGE NOTES:
+ *   - 2026-10-28: Hidden "Take Flight" button on mobile viewports (<640px) via hidden sm:inline-flex
+ *     to prevent layout collision with hero inspect-point buttons on small touch screens.
  * ============================================================
  */
 
@@ -124,7 +128,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
             <button
               type="button"
               onClick={onTakeFlight}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-primary-500/35 bg-primary-500/10 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-primary-200 backdrop-blur-sm transition-all hover:bg-primary-500/20 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="hidden sm:inline-flex min-h-[44px] items-center gap-2 rounded-full border border-primary-500/35 bg-primary-500/10 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-primary-200 backdrop-blur-sm transition-all hover:bg-primary-500/20 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Globe className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Take Flight</span>
