@@ -2,10 +2,11 @@
 FILE: src/backend/AGENTS.md
 PURPOSE: Scoped instructions for the backend subsystem. Covers Express route ownership,
          auth/authz enforcement, tenant isolation, input validation, and Firestore patterns.
-LAST-VERIFIED: 2026-10-17
+LAST-VERIFIED: 2026-10-28
 CHANGE NOTES:
   - 2026-10-09: created as part of §20 nested instruction system.
   - 2026-10-17: citation-pointer correction: Azure SAS route pointer repointed from the stale `server.ts:5680` to `server.ts:5889`, re-verified against the working tree (HEAD f8aba76); pointer-only, no behavioral rule change.
+  - 2026-10-28: Azure SAS pointer updated to `server.ts:5902`.
 -->
 
 # src/backend/ — Subsystem Instructions
@@ -58,7 +59,7 @@ hot-loops (AGENTS.md §9 §J).
 
 ## Storage SAS routes — wrong directory, do not add them here
 
-`POST /api/storage/azure/sas` is registered in **`server.ts`** (verified at `server.ts:5889`,
+`POST /api/storage/azure/sas` is registered in **`server.ts`** (verified at `server.ts:5902`,
 `azureStorageLimiter, requireAuth()`), and `requireAuth()` comes from
 **`src/server/authGuard.ts`**. Neither lives under `src/backend/`, so this directory is not where
 that route changes. See [`../server/AGENTS.md`](../server/AGENTS.md) for the route, the
