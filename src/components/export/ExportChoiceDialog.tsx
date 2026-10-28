@@ -465,7 +465,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-4 py-2 text-xs font-semibold text-surface-800 hover:bg-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              className="min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-4 py-2 text-xs font-semibold text-surface-800 hover:bg-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Cancel
             </button>

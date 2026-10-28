@@ -908,17 +908,16 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     <>
       {/* 1. Primary Search Trigger Input (Docked in Header / Toolbar) */}
       <div
-        onClick={() => setIsOpen(true)}
         className={cn(
-          "relative flex items-center w-full max-w-md bg-surface-100/90 hover:bg-surface-200/80 border border-surface-200 rounded-xl px-3 py-1.5 cursor-pointer transition-all duration-200 shadow-xs group",
+          "relative flex items-center w-full max-w-md bg-surface-100/90 hover:bg-surface-200/80 border border-surface-200 rounded-xl px-3 py-1.5 transition-all duration-200 shadow-xs group",
           className
         )}
       >
         <button
           type="button"
+          onClick={() => setIsOpen(true)}
           aria-label="Search address, erf, AI spatial query, layers..."
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setIsOpen(true); } }}
-          className="flex items-center flex-1 min-w-0 text-left bg-transparent border-none p-0 focus:outline-none"
+          className="flex items-center flex-1 min-w-0 text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 mr-2.5" />
           <span className="text-xs text-surface-700 select-none truncate flex-1 font-medium">

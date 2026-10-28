@@ -3757,7 +3757,7 @@ export const MapPage = () => {
                     setIsPanelExpanded(true);
                     setAccordionOpen(prev => ({ ...prev, layers: true }));
                   }}
-                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title="Active Layers & Stylers"
                   aria-label="Expand and show layers"
                 >
@@ -3768,7 +3768,7 @@ export const MapPage = () => {
                     setIsPanelExpanded(true);
                     setAccordionOpen(prev => ({ ...prev, algoliaSearch: true }));
                   }}
-                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title="Algolia Parcel Search"
                   aria-label="Expand and search parcels"
                 >
@@ -3779,7 +3779,7 @@ export const MapPage = () => {
                     setIsPanelExpanded(true);
                     setAccordionOpen(prev => ({ ...prev, municipality: true }));
                   }}
-                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title="Municipal Valuation Filters"
                   aria-label="Expand municipal filters"
                 >
@@ -3817,22 +3817,20 @@ export const MapPage = () => {
                       </button>
                     </div>
                   </div>
-                  <div 
+                  <button
+                    type="button"
                     onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-surface-600 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer"
+                    aria-label="Search addresses, erven, layers... (⌘K)"
+                    className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-surface-600 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
-                    <button
-                      type="button"
-                      aria-label="Search addresses, erven, layers... (⌘K)"
-                      className="flex items-center gap-3 flex-1 min-w-0 text-left bg-transparent border-none p-0 focus:outline-none"
-                    >
+                    <span className="flex items-center gap-3 flex-1 min-w-0 text-left">
                       <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" />
                       <span className="flex-1 text-left text-surface-600 font-medium">Search addresses, erven, layers...</span>
-                    </button>
+                    </span>
                     <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface-200 bg-surface-200/50 text-[10px] font-mono font-medium text-surface-600 shadow-2xs pointer-events-none shrink-0">
                       <span className="text-xs leading-none">⌘</span>K
                     </kbd>
-                  </div>
+                  </button>
                 </div>
 
                 {/* Collapsible Accordion Components */}
@@ -4109,7 +4107,7 @@ export const MapPage = () => {
                               setIsToolsOpen(true);
                             }}
                             className={cn(
-                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
+                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                               drawMode === 'line'
                                 ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
                                 : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
@@ -4125,7 +4123,7 @@ export const MapPage = () => {
                               setIsToolsOpen(true);
                             }}
                             className={cn(
-                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
+                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                               drawMode === 'polygon'
                                 ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
                                 : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
@@ -4140,7 +4138,7 @@ export const MapPage = () => {
                               setIsToolsOpen(true);
                             }}
                             className={cn(
-                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
+                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                               drawMode === 'radius'
                                 ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
                                 : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
@@ -4155,7 +4153,7 @@ export const MapPage = () => {
                               setIsToolsOpen(true);
                             }}
                             className={cn(
-                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
+                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                               drawMode === 'point'
                                 ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
                                 : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
@@ -6005,7 +6003,7 @@ export const MapPage = () => {
                   onClick={() => setIsBufferPanelOpen((v) => !v)}
                   aria-pressed={isBufferPanelOpen}
                   aria-label={isBufferPanelOpen ? 'Hide parametric buffer tools' : 'Show parametric buffer tools'}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-300 dark:bg-surface-100/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-300 dark:bg-surface-100/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <Ruler className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden />
                   {isBufferPanelOpen ? 'Hide Buffer' : 'Buffer Tools'}
@@ -6112,7 +6110,7 @@ export const MapPage = () => {
                     type="button"
                     onClick={() => setSimilarParcelsState(null)}
                     aria-label="Clear similar parcel highlights"
-                    className="text-surface-500 hover:text-surface-900 min-h-[44px] min-w-[44px] flex items-center justify-center p-1 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-200 transition-colors text-xs shrink-0 gap-1 border border-surface-200 dark:border-surface-300 hover:border-surface-200 dark:hover:border-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                    className="text-surface-500 hover:text-surface-900 min-h-[44px] min-w-[44px] flex items-center justify-center p-1 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-200 transition-colors text-xs shrink-0 gap-1 border border-surface-200 dark:border-surface-300 hover:border-surface-200 dark:hover:border-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     title="Clear highlights"
                   >
                     <X className="w-4 h-4" />
@@ -6660,14 +6658,14 @@ export const MapPage = () => {
                      <div className="flex gap-2 mt-3">
                        <button 
                          onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
-                         className="px-2.5 py-1 min-h-[44px] bg-red-100 hover:bg-red-200 dark:bg-red-900 dark:hover:bg-red-800 text-[10px] font-bold text-red-800 dark:text-red-200 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                         className="px-2.5 py-1 min-h-[44px] bg-red-100 hover:bg-red-200 dark:bg-red-900 dark:hover:bg-red-800 text-[10px] font-bold text-red-800 dark:text-red-200 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                        >
                          Manage Credentials Referrer
                        </button>
                        <button 
                          onClick={() => setMapsAuthError(false)}
                          aria-label="Dismiss Google Maps authorization warning"
-                         className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-red-600 hover:text-red-800 dark:text-red-300 dark:hover:text-red-100 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                         className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-red-600 hover:text-red-800 dark:text-red-300 dark:hover:text-red-100 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                        >
                          Dismiss
                        </button>
@@ -6820,7 +6818,7 @@ export const MapPage = () => {
           {oamErrorMsg && (
             <div className="bg-rose-50/95 backdrop-blur border border-rose-200 shadow-md rounded-md px-3 py-2 text-xs font-medium text-rose-700 shadow-surface-900/5 max-w-[300px] text-center pointer-events-auto flex items-center justify-between gap-3">
               <span>{oamErrorMsg}</span>
-              <button onClick={() => setOamErrorMsg(null)} aria-label="Dismiss aerial imagery warning" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-rose-500 hover:text-rose-800 text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">&times;</button>
+              <button onClick={() => setOamErrorMsg(null)} aria-label="Dismiss aerial imagery warning" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-rose-500 hover:text-rose-800 text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">&times;</button>
             </div>
           )}
 

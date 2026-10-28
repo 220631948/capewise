@@ -70,7 +70,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         role="button"
         tabIndex={0}
         aria-label="Activate interactive street view"
-        className="relative aspect-[3/2] w-full bg-surface-200 cursor-pointer overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+        className="relative aspect-[3/2] w-full bg-surface-200 cursor-pointer overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         onClick={() => setIsInteractive(true)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {

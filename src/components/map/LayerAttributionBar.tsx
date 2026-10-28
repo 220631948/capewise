@@ -163,7 +163,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
             </button>
             <button
               onClick={() => setIsExpanded(!isExpanded)}
-              className="p-1 rounded hover:bg-surface-800 text-surface-300 hover:text-surface-100 transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-primary-500"
+              className="p-1 rounded hover:bg-surface-800 text-surface-300 hover:text-surface-100 transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring"
               title={isExpanded ? 'Collapse attribution details' : 'Expand attribution details'}
               aria-expanded={isExpanded}
             >

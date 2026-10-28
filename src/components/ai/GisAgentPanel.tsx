@@ -227,7 +227,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
                 key={p}
                 onClick={() => setPhase(p)}
                 className={cn(
-                  "min-h-[44px] min-w-[44px] rounded flex items-center justify-center text-xs font-bold border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
+                  "min-h-[44px] min-w-[44px] rounded flex items-center justify-center text-xs font-bold border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                   phase === p ? "bg-primary-600 border-primary-700 text-white" : "bg-surface-50 border-surface-200 text-surface-500 hover:border-surface-300"
                 )}
               >

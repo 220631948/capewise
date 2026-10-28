@@ -272,7 +272,7 @@ class DrawerErrorBoundary extends React.Component<DrawerErrorBoundaryProps, Draw
           <button 
             type="button"
             onClick={() => this.setState({ hasError: false, error: null })}
-            className="px-3 py-1 bg-surface-800 hover:bg-surface-700 text-white rounded text-xs cursor-pointer"
+            className="px-3 py-1 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white rounded text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             Retry Analytics
           </button>
@@ -663,7 +663,12 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   return (
     <div className={cn("fixed inset-y-0 right-0 w-full md:relative md:w-full bg-surface-50 flex flex-col h-full z-20 outline-none shadow-xl md:shadow-none overflow-hidden", className)}>
       <div className="md:hidden w-full h-5 flex items-center justify-center shrink-0 pt-2">
-        <div className="w-10 h-1.5 bg-surface-200 rounded-full cursor-pointer hover:bg-surface-300" onClick={() => setIsOpen(false)} />
+        <button
+          type="button"
+          aria-label="Close feature details"
+          onClick={() => setIsOpen(false)}
+          className="w-10 h-1.5 bg-surface-200 rounded-full cursor-pointer hover:bg-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        />
       </div>
       <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 shrink-0 bg-surface-50">
         <h2 className="font-semibold text-surface-900 text-sm flex items-center gap-2">
