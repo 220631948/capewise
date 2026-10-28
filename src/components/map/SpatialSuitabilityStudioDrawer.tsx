@@ -48,6 +48,7 @@
  *   - Replaced invalid dark:bg-surface-850 shades with canonical dark:bg-surface-800 tokens.
  *   - Strictly adheres to index.css design tokens (surface-*, primary-*, state-*).
  *   - Incorporates zero raw alert() calls; all notifications dispatched via useToast.
+ *   - 2026-10-28: Enhanced accessibility with ARIA tablist/tab/tabpanel keyboard navigation (ArrowLeft/ArrowRight) and focus-visible rings.
  *
  * AI AGENT NOTES:
  *   - Coordinates must remain [longitude, latitude] in EPSG:4326 standard
@@ -333,47 +334,54 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex border-b border-surface-200 px-5 pt-2 bg-surface-50">
-          <button
-            onClick={() => setActiveTab('mcda')}
-            className={`flex items-center gap-2 px-3 py-2 text-xs font-semibold border-b-2 transition-all ${
-              activeTab === 'mcda'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                : 'border-transparent text-surface-500 hover:text-surface-700'
-            }`}
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            <span>MCDA Studio</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('dossier')}
-            className={`flex items-center gap-2 px-3 py-2 text-xs font-semibold border-b-2 transition-all ${
-              activeTab === 'dossier'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                : 'border-transparent text-surface-500 hover:text-surface-700'
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Cryptographic Dossier</span>
-            {dossierResponse && (
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            )}
-          </button>
-          <button
-            onClick={() => setActiveTab('verify')}
-            className={`flex items-center gap-2 px-3 py-2 text-xs font-semibold border-b-2 transition-all ${
-              activeTab === 'verify'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                : 'border-transparent text-surface-500 hover:text-surface-700'
-            }`}
-          >
-            <Search className="w-3.5 h-3.5" />
-            <span>Verify Digest</span>
-          </button>
+        <div role="tablist" aria-label="Suitability studio sections" className="flex border-b border-surface-200 px-5 pt-2 bg-surface-50">
+          {([
+            { id: 'mcda', label: 'MCDA Studio' },
+            { id: 'dossier', label: 'Cryptographic Dossier' },
+            { id: 'verify', label: 'Verify Digest' },
+          ] as const).map((tab) => (
+            <button
+              key={tab.id}
+              role="tab"
+              id={`suit-tab-${tab.id}`}
+              aria-controls="suit-tabpanel"
+              aria-selected={activeTab === tab.id}
+              tabIndex={activeTab === tab.id ? 0 : -1}
+              onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+                event.preventDefault();
+                const order = ['mcda', 'dossier', 'verify'] as const;
+                const step = event.key === 'ArrowRight' ? 1 : -1;
+                const next = order[(order.indexOf(activeTab) + step + order.length) % order.length];
+                setActiveTab(next);
+                document.getElementById(`suit-tab-${next}`)?.focus();
+              }}
+              className={`flex items-center gap-2 px-3 py-2 text-xs font-semibold border-b-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                activeTab === tab.id
+                  ? 'border-primary-500 text-primary-600 dark:text-primary-400'
+                  : 'border-transparent text-surface-500 hover:text-surface-700'
+              }`}
+            >
+              {tab.id === 'mcda' && <Sliders className="w-3.5 h-3.5" />}
+              {tab.id === 'dossier' && <ShieldCheck className="w-3.5 h-3.5" />}
+              {tab.id === 'verify' && <Search className="w-3.5 h-3.5" />}
+              <span>{tab.label}</span>
+              {tab.id === 'dossier' && dossierResponse && (
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              )}
+            </button>
+          ))}
         </div>
 
         {/* Scrollable Content Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div
+          role="tabpanel"
+          id="suit-tabpanel"
+          aria-labelledby={`suit-tab-${activeTab}`}
+          tabIndex={0}
+          className="flex-1 overflow-y-auto p-5 space-y-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+        >
           {/* TAB 1: MCDA STUDIO */}
           {activeTab === 'mcda' && (
             <>
