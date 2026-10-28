@@ -4,6 +4,7 @@ PURPOSE: Expanded feature brief with source/legal/readiness gates for Developmen
 LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
 AUTHORITY: High (Product Feature Specification)
 CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
+  - 2026-10-28: Added the local implementation/evidence qualification; no statutory requirement or ADR approval changed.
 -->
 
 # FEAT-PERM-003 — Development Opportunity Matrix & Assembly Feasibility Engine
@@ -21,6 +22,11 @@ CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, seq
 
 ## Portfolio disposition — 2026-10-15
 
+- **Recovery qualification (2026-10-28):** The local scenario path does not establish
+  authoritative cadastre or blocker evidence. The `proposedLandUseClass` branch can return
+  parking quotas without verified PT-area evidence, contrary to acceptance criterion 2.
+  The later §5.3 claim of ratification and full authority is disputed; the cited ADR remains
+  Proposed. PBI-028 remains **PARTIAL/BLOCKED**, not approved for statutory use.
 - **Evidence classification:** `partially-implemented-verified`. Source inspection and historical test records do not constitute a new runtime acceptance run.
 - **Sequence / buyer outcome:** PBI-028 scenario-only PARTIAL/BLOCKED; no full acceptance.
 - **Required boundary:** Use-specific DMS Table 13 and verified PT-area/use evidence are required for parking numbers; generic PT1 half/PT2 zero claims are withdrawn. Missing infrastructure/slope/synergy inputs remain unknown.

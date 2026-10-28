@@ -3,6 +3,7 @@ FILE: docs/API_CONTRACTS.md
 PURPOSE: Supplied CapeWise v0.2 documentation; requirements/proposals remain distinct from current evidence.
 LAST-VERIFIED: 2026-10-15 (scoped PermitWise authentication source and local runtime continuation; other contracts remain dated)
 CHANGE NOTES: 2026-10-14: AUDIT-2026-10 added the "Route access reality" section (registered gates, public endpoints, permitwise exposure, billing stub, proxy allowlist posture) after the first source-backed route inventory pass. 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
+  - 2026-10-28: Documented the local PBI-028 provenance correction and remaining parking-contract divergence.
   - 2026-10-15: PBI-036 handover adds scoped auth/error contract, local-test boundary and remaining acceptance limits.
 -->
 
@@ -51,6 +52,14 @@ Current source at `9056e5c` plus the PBI-036 handover changes supersedes the his
 ### Opportunity evaluation scenario — 2026-10-15
 
 `POST /api/permitwise/parcels/:sg26/opportunity-eval` requires `requireAuth()` and the planning rate limiter. The route requires caller-supplied finite positive `siteAreaSqm` and a zoning code with a complete exact entry in `DMS_2015_RULES_MATRIX`; it does not infer parcel attributes from SG26. Response data carries `evidenceStatus: USER_SUPPLIED_UNVERIFIED` and limitations. It is an indicative scenario, not a municipal zoning certificate or planning advice. Storeys are estimated from height. Missing existing GFA assumes vacant land; missing slope, infrastructure, synergy, parking zone and transit distance use the plan’s explicit scoring defaults, also listed in the response limitations. Parking bay counts and relief factors stay unavailable because MPBL item 137 / DMS Table 13 uses land-use-specific values and requires a verified PT-area designation; see the [City planning by-law page](https://www.capetown.gov.za/work-and-business/planning-portal/regulations-and-legislations/planning-by-law). A caller-reported blocker yields `POTENTIAL_BLOCKER_REQUIRES_REVIEW`; it is not a verified statutory determination.
+
+**Local recovery qualification (2026-10-28):** The mounted route does not inject a parcel store;
+the optional handler dependency can resolve demonstration records, but those and caller labels do
+not establish authoritative evidence. When present, stored scenario flags take precedence over
+conflicting caller flags, and matching requires an exact identifier. **Open divergence:** when a
+caller supplies `proposedLandUseClass`, the current service can return parking quotas without
+verified PT-area evidence; the null-only sentence above describes the intended boundary, not that
+branch of the implementation. Do not treat its quotas as verified or this feature as accepted.
 
 GET feasibility preserves anonymous tiering and removes prefix admission: a token without a verifier falls back to guest; failed verification or an invalid verified uid returns 401. Guest top-level `primaryUses` remains capped at three, with empty top-level additional/consent arrays. Its nested `baseZone` still contains the full schedules; this task does not certify commercial data minimization or an entitlement paywall.
 

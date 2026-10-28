@@ -36,6 +36,7 @@
  *     onConfirm(mode, format) on explicit button click; onClose on cancel/ESC
  *
  * CHANGE NOTES:
+ *   - FY2025 export preview discloses the applicable band rebate.
  *   - 2026-10-22: Theme-flipping surface/foreground pairs keep scope and format
  *     text readable; one bounded scroll region keeps short-view actions reachable.
  *   - Selected radio auto-disables when selectedCount === 0 with helper copy
@@ -370,7 +371,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             </details>
             <ul className="mt-2.5 grid gap-1 text-[11px] leading-snug text-surface-600 list-disc pl-4">
               <li>
-                <span className="font-semibold text-surface-700">CSV</span>: BOM UTF-8, RFC4180 quoted strings, ZAR as integers, lng/lat EPSG:4326, rate = (taxable×{COCT_FY2025_STANDARD_FACTORS.residential}|{COCT_FY2025_STANDARD_FACTORS.commercial})/12.
+                <span className="font-semibold text-surface-700">CSV</span>: BOM UTF-8, RFC4180 quoted strings, ZAR as integers, lng/lat EPSG:4326; FY2025 band rates include the applicable rebate. Standard factors: {COCT_FY2025_STANDARD_FACTORS.residential} residential / {COCT_FY2025_STANDARD_FACTORS.commercial} commercial.
               </li>
               <li>
                 <span className="font-semibold text-surface-700">GeoJSON</span>: FeatureCollection, WGS84, properties include erf/address/zoning/extent/valuation + isSelected.

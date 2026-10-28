@@ -38,6 +38,7 @@
  *     Triggers browser download of Blob; returns filename for toast; throws on empty set
  *
  * CHANGE NOTES:
+ *   - FY2025 export explanations include the band rebate and integer rounding.
  *   - BOM \uFEFF prepended for Excel UTF-8 correctness
  *   - CSV cells RFC4180: wrap when containing comma/quote/newline, escape "" doubling
  *   - GeoJSON geometry falls back Point [lng,lat] when polygon coordinates absent
@@ -389,7 +390,7 @@ export function exportCadastreJson(
     recordCount: records.length,
     spatialReference: 'EPSG:4326 (WGS84)',
     provenance: 'City of Cape Town General Valuation (GV2025) & WCG Surveyor-General',
-    rateFormula: `(taxableValuation * rateFactor) / 12 — taxable = max(0, valuation - 300000) for SR/GR residential; commercial uses ${COCT_FY2025_STANDARD_FACTORS.commercial}, residential ${COCT_FY2025_STANDARD_FACTORS.residential} per the CoCT GV2025 band table`,
+    rateFormula: `Monthly estimate = round((taxable value * applicable band factor / 12) * (1 - band rebate / 100)). Residential taxable value excludes R300,000; commercial taxable value does not. FY2025 standard factors: residential ${COCT_FY2025_STANDARD_FACTORS.residential}, commercial ${COCT_FY2025_STANDARD_FACTORS.commercial}. Tariff applicability remains unverified.`,
     datum: 'WGS84 / EPSG:4326',
     tenantId: opts?.tenantId ?? null,
     selection: opts?.selectedIds ? `${opts.selectedIds.size} selected` : undefined,
@@ -643,10 +644,10 @@ export async function generateCadastreGisPdf(
     cursorY -= 42;
 
     // ── CoCT rates explainer
-    drawText('COCT STATUTORY RATE FORMULA  —  GV2025 BANDS', margin, cursorY, 7, slate, fontBold);
+    drawText('FY2025 MODEL RATE ESTIMATE', margin, cursorY, 7, slate, fontBold);
     cursorY -= 10;
     drawText(
-      `Residential: taxable = max(0, valuation − R300 000) · Commercial (GB/MU/GI): taxable = valuation · monthly = (taxable × ${COCT_FY2025_STANDARD_FACTORS.residential}|${COCT_FY2025_STANDARD_FACTORS.commercial}) / 12 · Utilities add water+electricity+refuse per valuation band (± GV2025). Figures below use per-parcel CoCT math.`,
+      `Residential taxable = max(0, value - R300 000); commercial taxable = value. Monthly base = taxable * band factor / 12; apply band rebate and round. Standard factors: ${COCT_FY2025_STANDARD_FACTORS.residential} residential / ${COCT_FY2025_STANDARD_FACTORS.commercial} commercial. Estimates require tariff verification.`,
       margin,
       cursorY,
       5.5,
