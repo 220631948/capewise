@@ -75,6 +75,8 @@
  *   - 2026-10-22 (edge affordance): Expand controls notify the parent toggle only when
  *     the controlled prop says the panel is closed. A drag-collapse leaves that prop
  *     open, so the previous unconditional toggle collapsed the panel again after expand.
+ *   - 2026-10-28 (L1 stability): Track and clear map-resize dispatch timers on unmount
+ *     and coalesce consecutive drag resize dispatches to prevent memory leaks and post-unmount dispatches.
  *
  * AI AGENT NOTES:
  *   - Supports both 3-panel workbench (when leftPanelContent is passed) and legacy 4-panel
@@ -106,13 +108,15 @@ const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffec
  * Trigger MapLibre GL WebGL canvas resize via custom event and window resize dispatch.
  * Flushes on next animation frame and after CSS transitions complete.
  */
-const triggerMapResize = (): void => {
-  if (typeof window === 'undefined') return;
+const triggerMapResize = (): ReturnType<typeof setTimeout> | null => {
+  if (typeof window === 'undefined') return null;
   requestAnimationFrame(() => {
     window.dispatchEvent(new CustomEvent('capewise:map:resize'));
     window.dispatchEvent(new Event('resize'));
   });
-  setTimeout(() => {
+  // Trailing dispatch after the CSS transition settles. The caller owns this id so it
+  // can cancel it on unmount instead of firing into a torn-down map.
+  return setTimeout(() => {
     window.dispatchEvent(new CustomEvent('capewise:map:resize'));
   }, 120);
 };
@@ -427,27 +431,40 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
     storage: workspaceLayoutStorage,
   });
 
+  const mapResizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** Coalesce resize dispatches during a drag and keep the trailing timer cancellable. */
+  const scheduleMapResize = useCallback(() => {
+    if (mapResizeTimerRef.current !== null) clearTimeout(mapResizeTimerRef.current);
+    mapResizeTimerRef.current = triggerMapResize();
+  }, []);
+
+  useEffect(() => () => {
+    if (mapResizeTimerRef.current !== null) clearTimeout(mapResizeTimerRef.current);
+    mapResizeTimerRef.current = null;
+  }, []);
+
   const handleLeftResize = useCallback((size: PanelSize) => {
     setLeftCollapsed(size.asPercentage <= 0.01);
-    triggerMapResize();
-  }, []);
+    scheduleMapResize();
+  }, [scheduleMapResize]);
 
   const handleSidebarResize = useCallback((size: PanelSize) => {
     setSidebarCollapsed(size.asPercentage <= 0.01);
-    triggerMapResize();
-  }, []);
+    scheduleMapResize();
+  }, [scheduleMapResize]);
 
   const handleLayerResize = useCallback((size: PanelSize) => {
     setLayerCollapsed(size.asPercentage <= 0.01);
-    triggerMapResize();
-  }, []);
+    scheduleMapResize();
+  }, [scheduleMapResize]);
 
   const handleDetailResize = useCallback(
     (size: PanelSize) => {
       updateDetailCollapsed(size.asPercentage <= 0.01);
-      triggerMapResize();
+      scheduleMapResize();
     },
-    [updateDetailCollapsed]
+    [updateDetailCollapsed, scheduleMapResize]
   );
 
   useEffect(() => {

@@ -6,6 +6,7 @@
  * ARCHITECTURE ROLE:  QA verification tool.
  * KEY ELEMENTS:       - runAudit()
  * DEPENDENCIES:       - chrome-launcher, puppeteer-core, lighthouse
+ * CHANGE NOTES:       - 2026-10-28 (B5): port + Chrome binary are env-overridable (QA_PORT / CHROME_PATH).
  * ============================================================
  */
 
@@ -15,13 +16,13 @@ import lighthouse from "lighthouse";
 import * as fs from "fs";
 import * as path from "path";
 
-const TARGET_PORT = 3000;
+const TARGET_PORT = Number(process.env.QA_PORT || 3000);
 const TARGET_URL = `http://localhost:${TARGET_PORT}/app/map`;
 
 async function runAudit() {
   console.log("1. Launching Chrome with software GL (SwiftShader)...");
   const chrome = await chromeLauncher.launch({
-    chromePath: "/opt/google/chrome/chrome",
+    chromePath: process.env.CHROME_PATH || "/opt/google/chrome/chrome",
     chromeFlags: [
       "--headless",
       "--no-sandbox",

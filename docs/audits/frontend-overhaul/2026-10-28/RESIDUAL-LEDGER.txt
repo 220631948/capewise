@@ -1,0 +1,84 @@
+# Residual ledger — measured 2026-10-28T15:40:00+02:00 (Africa/Johannesburg)
+# branch fix/frontend-overhaul-2026-10-28
+# Purpose: what the B3/B4 sweeps did NOT convert, so the next campaign starts from
+#          numbers instead of a guess. Every count below was produced by the command
+#          shown next to it, on this working tree.
+
+## 1. Dark-mode token inversions still in the tree
+
+    grep -rEo "dark:bg-surface-(700|800|900|950)" src/ --include="*.tsx" --include="*.ts" | wc -l
+    -> 601
+
+    grep -rEo "dark:text-surface-(50|100|200|300)" src/ --include="*.tsx" --include="*.ts" | wc -l
+    -> 612
+
+    grep -rlE "dark:(bg|text|border)-surface-(50|100|200|300|700|800|900|950)" src/ --include="*.tsx" --include="*.ts" | wc -l
+    -> 135 files
+
+Why they were left: the dark ramp is INVERTED by design (dark `surface-50` = #121211 …
+`surface-900` = #f8f6f0), so `dark:bg-surface-900` renders near-WHITE on a near-white
+dark page. Removing one is only safe when a non-`dark:` base utility on the same element
+already flips correctly — that is exactly what `/tmp/opencode/inversion-cleanup.mjs`
+encodes, and it was applied to the components the campaign touched (UnifiedIntelligenceRail
+-40 tokens, MapRightRail, RadiusResultsPanel, TenantSwitcher, RightDetailDrawer,
+UserAuthSqlMismatchPanel root). The remaining 1,213 occurrences sit in components this
+campaign did not open; deleting them blind would change rendered colour, not fix it.
+
+Owner action for the next pass: run the same "only drop when a base counterpart exists"
+rule per file, verify in both themes with `/tmp/opencode/rail-shot.mjs`-style captures,
+and keep the `ui:visual` 28-visit matrix as the regression gate.
+
+## 2. `surface-950` outside `.public-editorial` (LPD-005 ledger)
+
+    npm run ui:tokens  (b3 run, exit 0)
+    -> LEDGER surface-950 outside .public-editorial: 64 files (reduced from 65 in B5)
+
+These are LEDGER rows, not failures: the gate records them so the count can only go down.
+The public landing / sign-in / sources pin (src/index.css:457-476) is the sanctioned use.
+Authenticated app surfaces must keep using the auto-flipping `surface-50…900` ramp.
+
+## 3. `white` / `black` surface and border utilities
+
+    npm run ui:tokens (b3 run)
+    -> LEDGER white/black surface or border utility: 13
+
+Broader scan including legitimate text-on-colour (`text-white` on primary/emerald buttons):
+
+    grep -rEo "(bg|border|text)-(white|black)\b" src/ --include="*.tsx" | wc -l
+    -> 760
+
+The 760 figure is NOT a defect count — `text-white` on a saturated brand button is the
+intended pairing. Only the 13 surface/border rows are contract violations.
+
+## 4. Route chunk weight (built at 14:42, `dist/assets/`)
+
+    MapPage-DwC4Nvxb.js          399,924 B  (390 kB — the route chunk the audit flags)
+    RightDetailDrawer-DKoWHW9z.js 430,877 B
+    vendor-gis-CzBPEozD.js      1,095,947 B
+    vendor-turf-Ct3B4cCM.js       371,468 B
+    vendor-ui-B7JFJBRr.js         359,154 B
+    index-B-qk5PED.css            335,685 B
+
+Deferral rationale (filed, not actioned): TBT on this host is measured through SwiftShader
+software WebGL (2.2–3.6 s authed /app/map), so the number is a floor imposed by the
+renderer, not by JavaScript alone. Splitting MapPage further (the 390 kB chunk) without a
+hardware-GL runner would produce an unverifiable "improvement". Preconditions before any
+chunk-splitting work:
+  1. a CI runner or a hardware-GL host that can produce a stable TBT baseline,
+  2. `dist/assets` budget enforced in CI (currently no budget gate exists),
+  3. the `vendor-gis` 1.1 MB bundle split first — it is the larger single win.
+
+No chunk-splitting change was made in this campaign.
+
+## 5. Known non-blocking defects (unchanged, status carried forward)
+
+- DEFECT-M2-002 (React 19 unmounted setState): CLOSED in `ParcelDetailPage` (cancellation
+  guard + stale-data reset). The `ArcGisSpatialGeoprocessingHUD` half of the report was a
+  mis-attribution — that component performs only synchronous Turf computation in its
+  effects and never awaits a promise, so it cannot resolve after unmount. Guards were added
+  there by a concurrent agent anyway; they are inert but harmless.
+- DEFECT-M2-003 (MapLibre WebGL worker struct deserialisation under SwiftShader): still
+  open, renderer-specific, no product impact observed.
+- `scripts/jules-pr-auto-merge-cron.sh` was swept into commit a43fb39 (B4) by a concurrent
+  agent's staged index. It is unreferenced by any script or workflow and contains no
+  secrets, but an unreviewed PR-auto-merge script must not reach trunk unnoticed.
