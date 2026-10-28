@@ -40,6 +40,11 @@
  *
  * CHANGE NOTES:
  *   - Created 2026-10-14 for PBI-027 (FEAT-PERM-002).
+ *   - 2026-10-27: Zoning no longer defaults to 'SR1'. An absent zone returns 400
+ *     MISSING_PARCEL_FACTS, and a zone the DMS schedule does not carry returns 400
+ *     INVALID_SCENARIO_INPUT — previously the latter silently scored against the matrix's
+ *     synthetic fallback envelope (25 m height, 75 % coverage), reporting variances against
+ *     limits that do not exist.
  *   - Enforces deterministic blocker score capping at <=25 per statutory safety rules.
  *   - Updated 2026-10-15 for PBI-036: Enforces fail-closed Bearer authentication guard on route handler.
  *   - Reuses middleware decoded uid; rejects malformed credentials and verifier
@@ -605,7 +610,11 @@ export async function handleDepartureEvaluationRequest(
     const body = req.body || {};
 
     const rawProposal = body.proposal || body;
-    let zoningCode = body.zoneCode || body.zoning || rawProposal.zoneCode || 'SR1';
+    // An absent zoning code is never defaulted to a real DMS zone: a departure delta
+    // computed against a fabricated zone would report variances the scheme does not require.
+    const asZone = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+    let zoningCode: string | undefined =
+      asZone(body.zoneCode) || asZone(body.zoning) || asZone(rawProposal.zoneCode) || undefined;
     let spatialContext: ParcelSpatialContext = body.spatialContext || {};
 
     if (deps?.parcelsStore && Array.isArray(deps.parcelsStore)) {
@@ -616,8 +625,8 @@ export async function handleDepartureEvaluationRequest(
           cleanSg26.includes(String(p.erfNumber))
       );
       if (match) {
-        if (!body.zoneCode && !body.zoning) {
-          zoningCode = match.zoning || match.zoningCategory || zoningCode;
+        if (!zoningCode) {
+          zoningCode = asZone(match.zoning) || asZone(match.zoningCategory);
         }
         spatialContext = {
           areaSqm: match.areaSqm ? Number(match.areaSqm) : spatialContext.areaSqm,
@@ -628,6 +637,27 @@ export async function handleDepartureEvaluationRequest(
           hasRoadReservation: match.hasRoadReservation !== undefined ? match.hasRoadReservation : spatialContext.hasRoadReservation,
         };
       }
+    }
+
+    if (!zoningCode) {
+      res.status(400).json({
+        success: false,
+        code: 'MISSING_PARCEL_FACTS',
+        error: `Zoning code for parcel "${cleanSg26}" is not available. Supply a zoning code explicitly, or select a parcel indexed with a DMS zoning code.`,
+      });
+      return;
+    }
+
+    // A zone the DMS matrix does not carry would otherwise be scored against the
+    // matrix's synthetic fallback envelope (25 m height, 75 % coverage), reporting
+    // variances against limits that do not exist. Refuse rather than invent them.
+    if (getDmsZoningRules(zoningCode).category === 'OTHER') {
+      res.status(400).json({
+        success: false,
+        code: 'INVALID_SCENARIO_INPUT',
+        error: `Zoning code "${zoningCode}" is not recognised in the CoCT DMS 2015 scheme schedule and cannot be evaluated. Confirm the zone on the municipal scheme map.`,
+      });
+      return;
     }
 
     const proposal: ProposedBuildingEnvelope = {
