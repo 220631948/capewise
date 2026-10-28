@@ -2,183 +2,262 @@
  * ============================================================
  * FILE: scripts/qa/verify-ui-ux-static-tokens.mjs
  * PURPOSE:
- *   Autonomous static code and design-token verification for CapeWise UI/UX:
- *   Analyzes components and pages for design token violations, raw hex/color usage,
- *   contrast risks, responsive overflow hazards, and aria-accessibility compliance.
+ *   Static design-token and UI-hygiene gate for CapeWise. Reads the canonical
+ *   token values out of src/index.css (never a duplicated table), computes the
+ *   WCAG contrast of the documented text/surface pairs, and scans source text
+ *   for off-contract colour utilities, invalid surface shades, raw hex values,
+ *   unguarded viewport widths and unlabelled icon buttons.
  *
  * RESPONSIBILITIES:
- *   - Check all component files for forbidden color tokens (zinc, slate, white, black)
- *   - Check that surface tokens use valid shades (50-900; 950 only in .public-editorial)
- *   - Check that primary colors use canonical primary-500 scale (#0e98d9)
- *   - Check for horizontal overflow anti-patterns (w-screen, fixed large px widths without responsive guards)
- *   - Check interactive elements for accessible names (aria-label, title, or text children)
- *   - Verify contrast adherence of common text-surface combinations in both light and dark modes
+ *   - Parse --surface-*, --color-primary-* from :root and .dark in src/index.css
+ *   - FAIL on forbidden palettes (slate/zinc), off-contract neutral-*,
+ *     nonexistent surface shades, raw hex arbitrary values, unguarded
+ *     w-screen, and icon-only buttons without an accessible name
+ *   - LEDGER (warn, promoted to FAIL by --strict) the mass-migration classes:
+ *     surface-950 outside .public-editorial and white/black surface utilities
+ *   - Honour `token-exempt-file: <reason>` in a file's first 60 lines (FILE: headers run 35-60 lines per §8)
  *
  * ARCHITECTURE ROLE:
- *   Fast, deterministic static QA verification harness running under Node.js.
+ *   Deterministic headless gate; pinned to the runtime token source so the
+ *   numbers in this script can never drift from what the app renders.
  *
  * DEPENDENCIES:
  *   - node:fs, node:path
  *
  * DATA FLOW:
- *   Input: Source files under src/
- *   Output: Diagnostic report with violation counts and exit codes
+ *   Input: src/index.css (tokens), every .ts/.tsx/.jsx source file, CLI flags
+ *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
- *   - 2026-10-28: Initial authoring to provide guaranteed headless UI/UX verification.
+ *   - 2026-10-28 (B1): token table replaced with a src/index.css parser; the
+ *     exit predicate previously ignored overflow and a11y findings, so the gate
+ *     reported 112 violations and still passed. neutral-*, raw hex and the
+ *     surface-950 ledger added; `token-exempt-file:` marker added for the
+ *     printable A4 dossier (decision 6).
+ *   - 2026-10-28: Initial authoring.
+ * AI AGENT NOTES:
+ *   - Never widen an exemption to get a green run; exemptions carry a reason.
+ *   - `--strict` is the post-migration mode: ledger classes become failures.
  * ============================================================
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 
-console.log('--- CapeWise UI/UX, Responsiveness & Contrast Token Verification ---\n');
-
+const STRICT = process.argv.includes('--strict');
 const SRC_DIR = path.resolve('src');
+const CSS_PATH = path.resolve('src/index.css');
 
-// 1. Color Luminance & Contrast Math (WCAG 2.2 AA)
-function getLuminance(r, g, b) {
-  const sRGB = [r / 255, g / 255, b / 255].map((v) =>
+console.log('--- CapeWise UI/UX, Responsiveness & Contrast Token Verification ---');
+if (STRICT) console.log('Mode: --strict (ledger classes are failures)\n');
+
+// ---------------------------------------------------------------- tokens ---
+function hexToRgb(hex) {
+  const h = hex.replace('#', '');
+  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+  return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
+}
+
+function luminance([r, g, b]) {
+  const s = [r / 255, g / 255, b / 255].map((v) =>
     v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
   );
-  return 0.2126 * sRGB[0] + 0.7152 * sRGB[1] + 0.0722 * sRGB[2];
+  return 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2];
 }
 
-function getContrast(hex1, hex2) {
-  const c1 = hex1.replace('#', '').match(/.{2}/g).map((x) => parseInt(x, 16));
-  const c2 = hex2.replace('#', '').match(/.{2}/g).map((x) => parseInt(x, 16));
-  const l1 = getLuminance(...c1);
-  const l2 = getLuminance(...c2);
-  const lighter = Math.max(l1, l2);
-  const darker = Math.min(l1, l2);
-  return (lighter + 0.05) / (darker + 0.05);
+function contrast(hex1, hex2) {
+  const l1 = luminance(hexToRgb(hex1));
+  const l2 = luminance(hexToRgb(hex2));
+  const [hi, lo] = l1 > l2 ? [l1, l2] : [l2, l1];
+  return (hi + 0.05) / (lo + 0.05);
 }
 
-// Canonical CapeWise Theme Surfaces (from src/index.css)
-const lightSurfaces = {
-  '50': '#F8FAFC',
-  '100': '#F1F5F9',
-  '200': '#E2E8F0',
-  '300': '#CBD5E1',
-  '400': '#94A3B8',
-  '500': '#64748B',
-  '600': '#475569',
-  '700': '#334155',
-  '800': '#1E293B',
-  '900': '#0F172A',
-  'primary500': '#0e98d9',
-  'primary600': '#006699',
-};
+// Top-level blocks in index.css hold only declarations, so a brace-depth scan
+// is unnecessary: the block ends at the first line that is just "}".
+function readBlock(css, selector) {
+  const start = css.search(new RegExp(`(^|\\n)${selector}\\s*\\{`));
+  if (start === -1) throw new Error(`src/index.css: missing ${selector} block`);
+  const open = css.indexOf('{', start);
+  const close = css.indexOf('\n}', open);
+  return css.slice(open + 1, close);
+}
 
-const darkSurfaces = {
-  '50': '#121211',
-  '100': '#1c1c1b',
-  '200': '#282826',
-  '300': '#57554e',
-  '400': '#969389',
-  '500': '#b5b2a6',
-  '600': '#cecbc0',
-  '700': '#e2dfd6',
-  '800': '#f1eee6',
-  '900': '#f8f6f0',
-  'primary500': '#0e98d9',
-  'primary400': '#38bdf8',
-};
+function declarations(block) {
+  const out = {};
+  for (const m of block.matchAll(/--([a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{3,8})\s*;/g)) out[m[1]] = m[2];
+  return out;
+}
 
-console.log('1. Evaluating Contrast Ratios (WCAG 2.2 AA Standard):');
-const ratios = [
-  { label: 'Light Mode: Primary Body Text (surface-900 on surface-50)', ratio: getContrast(lightSurfaces['900'], lightSurfaces['50']), min: 4.5 },
-  { label: 'Light Mode: Secondary Text (surface-700 on surface-50)', ratio: getContrast(lightSurfaces['700'], lightSurfaces['50']), min: 4.5 },
-  { label: 'Light Mode: Muted Text (surface-600 on surface-50)', ratio: getContrast(lightSurfaces['600'], lightSurfaces['50']), min: 4.5 },
-  { label: 'Light Mode: Tertiary Meta (surface-500 on surface-50)', ratio: getContrast(lightSurfaces['500'], lightSurfaces['50']), min: 4.5 },
-  { label: 'Light Mode: Action Link (primary-600 on surface-50)', ratio: getContrast(lightSurfaces['primary600'], lightSurfaces['50']), min: 4.5 },
-  { label: 'Dark Mode: Primary Body Text (surface-900 on surface-50)', ratio: getContrast(darkSurfaces['900'], darkSurfaces['50']), min: 4.5 },
-  { label: 'Dark Mode: Secondary Text (surface-800 on surface-50)', ratio: getContrast(darkSurfaces['800'], darkSurfaces['50']), min: 4.5 },
-  { label: 'Dark Mode: Muted Text (surface-700 on surface-50)', ratio: getContrast(darkSurfaces['700'], darkSurfaces['50']), min: 4.5 },
-  { label: 'Dark Mode: Tertiary Meta (surface-600 on surface-50)', ratio: getContrast(darkSurfaces['600'], darkSurfaces['50']), min: 4.5 },
-  { label: 'Dark Mode: Dimmed Meta (surface-500 on surface-50)', ratio: getContrast(darkSurfaces['500'], darkSurfaces['50']), min: 4.5 },
-  { label: 'Dark Mode: Action Link (primary-400 on surface-50)', ratio: getContrast(darkSurfaces['primary400'], darkSurfaces['50']), min: 4.5 },
+const css = fs.readFileSync(CSS_PATH, 'utf8');
+const rootTokens = declarations(readBlock(css, ':root'));
+const darkTokens = declarations(readBlock(css, '\\.dark'));
+// Palette primaries live in the Tailwind @theme block, not in :root.
+const themeTokens = declarations(readBlock(css, '@theme'));
+
+function surfaces(tokens, theme) {
+  const out = {};
+  for (const [name, value] of Object.entries(tokens)) {
+    const m = name.match(/^surface-(\d{2,3})$/);
+    if (m) out[m[1]] = value;
+  }
+  if (Object.keys(out).length === 0) throw new Error(`src/index.css: no --surface-* in ${theme}`);
+  return out;
+}
+
+const light = surfaces(rootTokens, ':root');
+const dark = surfaces(darkTokens, '.dark');
+const primaryLight = themeTokens['color-primary-600'];
+const primaryDark = themeTokens['color-primary-400'];
+
+const pairs = [
+  ['Light Mode: Body text (surface-900 on surface-50)', light['900'], light['50'], 4.5],
+  ['Light Mode: Secondary text (surface-700 on surface-50)', light['700'], light['50'], 4.5],
+  ['Light Mode: Muted text (surface-600 on surface-50)', light['600'], light['50'], 4.5],
+  ['Light Mode: Tertiary meta (surface-500 on surface-50)', light['500'], light['50'], 4.5],
+  ['Light Mode: Action link (primary-600 on surface-50)', primaryLight, light['50'], 4.5],
+  ['Dark Mode: Body text (surface-900 on surface-50)', dark['900'], dark['50'], 4.5],
+  ['Dark Mode: Secondary text (surface-800 on surface-50)', dark['800'], dark['50'], 4.5],
+  ['Dark Mode: Muted text (surface-700 on surface-50)', dark['700'], dark['50'], 4.5],
+  ['Dark Mode: Tertiary meta (surface-600 on surface-50)', dark['600'], dark['50'], 4.5],
+  ['Dark Mode: Dimmed meta (surface-500 on surface-50)', dark['500'], dark['50'], 4.5],
+  ['Dark Mode: Action link (primary-400 on surface-50)', primaryDark, dark['50'], 4.5],
 ];
 
+console.log('\n1. Contrast of the documented token pairs (WCAG 2.2 AA):');
 let contrastFails = 0;
-for (const r of ratios) {
-  const pass = r.ratio >= r.min;
+for (const [label, fg, bg, min] of pairs) {
+  if (!fg || !bg) {
+    console.log(`  ✖ UNRESOLVED ${label}: token missing from src/index.css`);
+    contrastFails++;
+    continue;
+  }
+  const ratio = contrast(fg, bg);
+  const pass = ratio >= min;
   if (!pass) contrastFails++;
-  console.log(`  ${pass ? '✔ PASS' : '✖ FAIL'} ${r.label}: ${r.ratio.toFixed(2)}:1 (minimum: ${r.min}:1)`);
+  console.log(`  ${pass ? '✔ PASS' : '✖ FAIL'} ${label}: ${ratio.toFixed(2)}:1 (min ${min}:1)`);
 }
 
-// 2. Scan Component Codebase for Token & Responsive Violations
-function walkDir(dir, fileList = []) {
-  const files = fs.readdirSync(dir);
-  for (const file of files) {
-    const fullPath = path.join(dir, file);
-    const stat = fs.statSync(fullPath);
-    if (stat.isDirectory()) {
-      if (file !== 'node_modules' && file !== 'dist' && file !== '.git') {
-        walkDir(fullPath, fileList);
-      }
-    } else if (/\.(tsx|jsx)$/.test(file)) {
-      fileList.push(fullPath);
+// ------------------------------------------------------------------ scan ---
+// Whole-line comments and block comments only. `//` inside a URL string once
+// swallowed the rest of the line and hid real violations.
+// shortcut: trailing `// note` on a code line is not stripped, revisit if it
+// produces a false positive.
+function stripComments(src) {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+}
+
+function walk(dir, list = []) {
+  for (const entry of fs.readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    if (fs.statSync(full).isDirectory()) {
+      if (!['node_modules', 'dist', '.git'].includes(entry)) walk(full, list);
+    } else if (/\.(tsx?|jsx)$/.test(entry)) {
+      list.push(full);
     }
   }
-  return fileList;
+  return list;
 }
 
-const componentFiles = walkDir(SRC_DIR);
-console.log(`\n2. Scanning ${componentFiles.length} source components for Token & A11y Violations:`);
+const EXEMPT = /token-exempt-file:\s*(.+)/;
+const UTILITY = '(?:bg|text|border|ring|divide|from|to|via|fill|stroke)';
+const findings = {
+  forbiddenPalette: [],
+  neutralPalette: [],
+  invalidShade: [],
+  rawHex: [],
+  overflowRisk: [],
+  iconA11y: [],
+  surface950: [],
+  whiteBlack: [],
+};
+const exemptions = [];
 
-let tokenViolations = 0;
-let a11yWarnings = 0;
-let overflowRisks = 0;
+const files = walk(SRC_DIR);
+console.log(`\n2. Scanning ${files.length} source files for contract violations:`);
 
-for (const filePath of componentFiles) {
-  const relPath = path.relative(process.cwd(), filePath);
-  const rawContent = fs.readFileSync(filePath, 'utf8');
-  // Strip comments so change notes/documentation don't trigger false positives
-  const content = rawContent.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
-
-  // Check for forbidden slate / zinc utility classes
-  const forbiddenColors = content.match(/\b(bg|text|border)-(slate|zinc)-[0-9]{2,3}\b/g);
-  if (forbiddenColors) {
-    console.log(`  ✖ [TOKEN VIOLATION] ${relPath}: uses forbidden palette classes: ${forbiddenColors.slice(0, 3).join(', ')}`);
-    tokenViolations += forbiddenColors.length;
+for (const filePath of files) {
+  const rel = path.relative(process.cwd(), filePath);
+  const raw = fs.readFileSync(filePath, 'utf8');
+  const header = raw.split('\n').slice(0, 60).join('\n');
+  const exemption = header.match(EXEMPT);
+  if (exemption) {
+    exemptions.push(`${rel} — ${exemption[1].trim()}`);
+    continue;
   }
 
-  // Check for invalid surface shades
-  const invalidSurfaces = content.match(/\b(bg|text|border)-surface-(150|250|350|450|550|650|750|850)\b/g);
-  if (invalidSurfaces) {
-    console.log(`  ✖ [INVALID SHADE] ${relPath}: uses nonexistent surface shades: ${invalidSurfaces.join(', ')}`);
-    tokenViolations += invalidSurfaces.length;
-  }
+  const content = stripComments(raw);
 
-  // Check for unconstrained viewport width that can cause horizontal scrollbar
-  const overflowPattern = content.match(/\bw-screen\b/g);
-  if (overflowPattern && !content.includes('overflow-hidden') && !content.includes('overflow-x-hidden')) {
-    overflowRisks++;
+  for (const m of content.matchAll(new RegExp(`\\b${UTILITY}-(slate|zinc)-\\d{2,3}\\b`, 'g'))) {
+    findings.forbiddenPalette.push(`${rel}: ${m[0]}`);
   }
+  for (const m of content.matchAll(new RegExp(`\\b${UTILITY}-neutral-\\d{2,3}\\b`, 'g'))) {
+    findings.neutralPalette.push(`${rel}: ${m[0]}`);
+  }
+  for (const m of content.matchAll(/\b(?:bg|text|border)-surface-(150|250|350|450|550|650|750|850)\b/g)) {
+    findings.invalidShade.push(`${rel}: ${m[0]}`);
+  }
+  for (const m of content.matchAll(new RegExp(`\\b${UTILITY}-\\[#[0-9a-fA-F]{3,8}\\]`, 'g'))) {
+    findings.rawHex.push(`${rel}: ${m[0]}`);
+  }
+  for (const m of content.matchAll(/\b(bg|border)-(white|black)\b(?!\/)/g)) {
+    findings.whiteBlack.push(`${rel}: ${m[0]}`);
+  }
+  if (/\bsurface-950\b/.test(content)) findings.surface950.push(rel);
 
-  // Check for icon-only buttons missing aria-label or title
-  const iconButtonMatches = content.match(/<button[^>]*>[^<]*<[A-Z][a-zA-Z0-9]*Icon[^>]*\/>[^<]*<\/button>/g);
-  if (iconButtonMatches) {
-    for (const btn of iconButtonMatches) {
-      if (!btn.includes('aria-label') && !btn.includes('title')) {
-        a11yWarnings++;
-      }
+  for (const m of content.matchAll(/\bw-screen\b/g)) {
+    if (!content.includes('overflow-hidden') && !content.includes('overflow-x-hidden')) {
+      findings.overflowRisk.push(rel);
+      break;
     }
   }
+
+  for (const m of content.matchAll(/<button[^>]*>[^<]*<[A-Z][a-zA-Z0-9]*Icon[^>]*\/>[^<]*<\/button>/g)) {
+    if (!m[0].includes('aria-label') && !m[0].includes('title')) findings.iconA11y.push(rel);
+  }
 }
 
-console.log(`\n--- Summary of Verification ---`);
-console.log(`Contrast Ratios Tested: ${ratios.length} (${ratios.length - contrastFails} passing, ${contrastFails} failing)`);
-console.log(`Source Files Audited: ${componentFiles.length}`);
-console.log(`Forbidden Token Violations: ${tokenViolations}`);
-console.log(`Overflow Risks: ${overflowRisks}`);
-console.log(`Icon-only Button A11y Warnings: ${a11yWarnings}`);
+let failClassCount = 0;
+function report(title, list, { fail, show = 5 } = {}) {
+  const isFail = fail ?? true;
+  if (list.length === 0) {
+    console.log(`  ✔ ${title}: 0`);
+    return 0;
+  }
+  if (isFail) failClassCount++;
+  else if (STRICT) failClassCount++;
+  const status = isFail ? '✖ FAIL' : STRICT ? '✖ FAIL (--strict)' : '⚠ LEDGER';
+  console.log(`  ${status} ${title}: ${list.length}`);
+  for (const item of list.slice(0, show)) console.log(`      - ${item}`);
+  if (list.length > show) console.log(`      … ${list.length - show} more`);
+  return isFail || STRICT ? 1 : 0;
+}
 
-if (tokenViolations === 0 && contrastFails === 0) {
-  console.log('\n✔ All UI, UX, Token and Contrast checks passed cleanly!');
+let gatesFailed = 0;
+gatesFailed += report('Forbidden palette (slate/zinc)', findings.forbiddenPalette);
+gatesFailed += report('Off-contract neutral-* palette', findings.neutralPalette);
+gatesFailed += report('Nonexistent surface shade', findings.invalidShade);
+gatesFailed += report('Raw hex arbitrary value', findings.rawHex);
+gatesFailed += report('Unguarded w-screen', findings.overflowRisk);
+gatesFailed += report('Icon-only button without accessible name', findings.iconA11y);
+gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: false, show: 3 });
+gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: false, show: 3 });
+
+if (exemptions.length > 0) {
+  console.log(`  ℹ Exempted files: ${exemptions.length}`);
+  for (const e of exemptions) console.log(`      - ${e}`);
+}
+
+console.log('\n--- Summary ---');
+console.log(`Contrast pairs: ${pairs.length} (${pairs.length - contrastFails} passing, ${contrastFails} failing)`);
+console.log(`Files scanned: ${files.length} (${exemptions.length} exempted)`);
+console.log(
+  `Fail classes with findings: ${failClassCount}` +
+    ` | Ledger: surface-950 ${findings.surface950.length} file(s), white/black ${findings.whiteBlack.length}`
+);
+
+if (contrastFails === 0 && gatesFailed === 0) {
+  console.log('\n✔ All token, contrast and UI-hygiene checks passed.');
   process.exit(0);
-} else {
-  console.log(`\n⚠ Completed with ${tokenViolations} token violations and ${contrastFails} contrast failures.`);
-  process.exit(1);
 }
+console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${gatesFailed} contract class(es).`);
+process.exit(1);
