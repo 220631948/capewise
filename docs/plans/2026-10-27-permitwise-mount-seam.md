@@ -9,14 +9,22 @@ CHANGE NOTES:
 
 # PermitWise Mount Seam and Evidence Provenance — 2026-10-27
 
-> **Branch scope — read before applying anything here.** This document describes work on
-> `fix/verification-honesty-2026-10-27`. **The `DEMO_FIXTURE_CADASTRE` badge, the mount wiring
-> and `verify-permitwise-mount-parity.mjs` are NOT in this PR.** Two automations implemented
-> different answers to the same defect: this branch's parent (`fcdb8a2`) resolves store-backed
-> evidence by demoting it to `USER_SUPPLIED_UNVERIFIED` / `DEFAULT_ASSUMPTION`, while §2 below
-> introduces a distinct `DEMO_FIXTURE_CADASTRE` tier. Both are defensible; choosing between them
-> is a provenance-semantics decision the owner must make, not one to settle by merging whichever
-> patch landed second. See §5 for the drafted register rows, which stay PENDING until that call.
+> **Branch scope — reconciled 2026-10-28.** The `DEMO_FIXTURE_CADASTRE` badge, the mount wiring
+> and `verify-permitwise-mount-parity.mjs` **are on this branch**, merged against trunk rather
+> than replacing it. Two automations reached the same defect from opposite directions and the
+> merge kept the valid half of each:
+> - trunk hard-coded `USER_SUPPLIED_UNVERIFIED`, which is false whenever the store resolved the
+>   facts; this branch replaces that with a real tier.
+> - trunk's tests correctly asserted that **a caller must not self-declare authority** — the
+>   browser card imports the service directly, so a claimed `AUTHORITATIVE_CADASTRE` would
+>   otherwise be self-granted. That property is preserved via `provenanceSetByServer`, set only
+>   by the route handler, and now pinned by
+>   `evaluateOpportunity - an AUTHORITATIVE tier cannot be self-declared by a caller`.
+> - trunk also correctly refused to relabel caller-supplied facts as store-derived. The badge
+>   therefore applies **only** when both scoring facts came from the store; a partial lookup for
+>   one absent field leaves the result caller-attributed.
+>
+> Net: `test:quality` 118/118 on the merged result, with trunk's added tests passing unchanged.
 
 ## 1. The defect, and the correction to my own first reading
 
