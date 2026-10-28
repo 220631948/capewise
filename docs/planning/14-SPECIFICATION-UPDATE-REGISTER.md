@@ -741,4 +741,33 @@ integration review. No release, statutory decision or backlog promotion is impli
 
 **Verification basis:** Isolated git worktree `feat/pbi039-commercial-payment-gateway`; `npm run test:quality` PASS (132/132 tests passing); `npx tsc --noEmit` PASS (0 errors); `npx eslint` PASS (0 errors); `npm run ui:tokens` PASS (0 contract violations, 11/11 contrast pairs pass); `npm run build` PASS (Vite client 3.57s, esbuild server 1286ms); `npm run security:gate` PASS (0 secrets); `npm run compliance:check` PASS.
 
+### SPEC-UPDATE-052 — PBI-041 Dataset Licence Gate TDD Plan Authoring (2026-10-28)
+
+**Status:** PLAN_DRAFT (documentation only; no application code implemented). Backed by new TDD implementation plan `docs/plans/2026-10-28-pbi-041-dataset-licence-gate.md`.
+
+| Approved target | Applied change |
+|---|---|
+| `docs/planning/15-NEXT-WORK-QUEUE.md` §B row #2 (`PBI-041`) | Prerequisite blocker updated from "No TDD plan" to reference the authored plan (`docs/plans/2026-10-28-pbi-041-dataset-licence-gate.md`, `PLAN_DRAFT`). |
+| `docs/plans/2026-10-28-pbi-041-dataset-licence-gate.md` | New TDD implementation plan for PBI-041: five acceptance criteria (AC-041-01..05), test execution DAG, verification commands, dependencies, risk & rollback, release readiness. No `src/` changes. |
+
+### SPEC-UPDATE-053 — PBI-042 Report Seal Engine Artifact Hash TDD Plan Authoring (2026-10-28)
+
+**Status:** PLAN_DRAFT (documentation only; no application code implemented). Backed by new TDD implementation plan `docs/plans/2026-10-28-pbi-042-report-seal-engine-hash-bytes.md`.
+
+| Approved target | Applied change |
+|---|---|
+| `docs/planning/15-NEXT-WORK-QUEUE.md` §B row #3 (`PBI-042`) | Prerequisite blocker updated from "No TDD plan" to reference the authored plan (`docs/plans/2026-10-28-pbi-042-report-seal-engine-hash-bytes.md`, `PLAN_DRAFT`). |
+| `docs/plans/2026-10-28-pbi-042-report-seal-engine-hash-bytes.md` | New TDD implementation plan for PBI-042: six acceptance criteria (AC-042-01..06), test execution DAG, verification commands, dependencies, risk & rollback, release readiness. No `src/` changes. |
+
+### SPEC-UPDATE-054 — PBI-043 Isolated Energy Schema TDD Plan Authoring (2026-10-28)
+
+**Status:** PLAN_DRAFT (documentation only; no application code implemented). Backed by new TDD implementation plan `docs/plans/2026-10-28-pbi-043-isolated-energy-schema.md`.
+
+| Approved target | Applied change |
+|---|---|
+| `docs/planning/15-NEXT-WORK-QUEUE.md` §B row #4 (`PBI-043`) | Prerequisite blocker updated from "No TDD plan" to reference the authored plan (`docs/plans/2026-10-28-pbi-043-isolated-energy-schema.md`, `PLAN_DRAFT`). |
+| `docs/plans/2026-10-28-pbi-043-isolated-energy-schema.md` | New TDD implementation plan for PBI-043: five acceptance criteria (AC-043-01..05), test execution DAG, verification commands, dependencies, risk & rollback, release readiness. No `src/` changes. |
+
+**Verification basis:** Plans authored against `05-PRODUCT-BACKLOG.md` §PBI-041/042/043, parent feature specs (`FEAT-SOL-001`, `FEAT-REP-002`), governing ADRs (`ADR-0027` A4/A7/A8), and source inspection of `src/db/`, `src/services/reports/`, `scripts/quality/compliance-check.sh`. No application code executed; `tsc`, `eslint`, `test:quality` not run against implementation (none written). Plans are `PLAN_DRAFT` pending explicit implementation authorization.
+
 *End of Document 14 — Specification Update Register*
