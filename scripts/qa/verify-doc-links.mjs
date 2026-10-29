@@ -18,6 +18,9 @@
  * DATA FLOW: Input: tracked *.md. Output: grouped report on stdout, exit 1 on any
  *   broken non-historical link (exit 2 with --strict if historical links break too).
  * CHANGE NOTES:
+ *   - 2026-10-29: anchorsOf() now collects explicit <a name/id> targets, and slug() stops
+ *     trimming — GitHub keeps the leading hyphen an emoji-prefixed heading produces, so the
+ *     old trim + headings-only collection false-failed real links (docs/specifications 02/05).
  *   - Archive trees are reported but do not fail the gate by default: they are
  *     historical evidence (AGENTS.md §17 archive-not-delete) and their internal links
  *     are allowed to rot without making the current tree wrong. --strict opts in.
@@ -92,12 +95,14 @@ const ABS_LOCAL = /^(file:\/\/|\/)/i;
  * Success" becomes "1-system-vision--success", with the double hyphen left by the
  * removed "&". Collapsing here would invent anchors GitHub never generates and turn
  * a working table of contents into a wall of false positives.
+ * NOT trimmed either: GitHub keeps the leading hyphen an emoji-prefixed heading
+ * produces ("📖 Foo" → "#-foo"); trimming would erase exactly the artifact the
+ * real anchor contains and break genuine links.
  */
 const slug = (heading) => heading
   .toLowerCase()
   .replace(/`/g, '')
   .replace(/[^\w\s-]/g, '')
-  .trim()
   .replace(/ /g, '-');
 
 function anchorsOf(mdPath) {
@@ -106,6 +111,10 @@ function anchorsOf(mdPath) {
   for (const line of readFileSync(mdPath, 'utf8').split('\n')) {
     if (/^\s{0,3}(`{3,}|~{3,})/.test(line)) { fence = !fence; continue; }
     if (fence) continue;
+    // Explicit HTML anchors (<a name="x"> / <a id="x">) are valid GitHub fragment
+    // targets used across docs/specifications; without them the gate false-fails
+    // every `#142-deal-lifecycle`-style in-page link.
+    for (const a of line.matchAll(/<a\s+(?:name|id)="([^"]+)"[^>]*>/gi)) set.add(a[1]);
     const h = line.match(/^#{1,6}\s+(.*)$/);
     if (h) set.add(slug(h[1].replace(/\s+#+\s*$/, '')));
     const bold = line.match(/^\*\*(.{1,60})\*\*\s*:?\s*$/);
