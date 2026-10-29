@@ -109,6 +109,8 @@
  *     buffer stack, measurement HUD and mini-map (the control stack's redundant inline override was
  *     dropped — its own root already pins `right-4`); MapStatusHUD now gets `className="bottom-12"`
  *     so fullscreen stacks it above the diagnostics pill instead of sharing the bottom-left box.
+ *     Left-pane search trigger aria-label now equals the visible text (axe 2.5.3 label-content-name
+ *     mismatch; the ⌘K kbd is already aria-hidden).
  *   - 2026-10-28: Removed dark:bg-surface-900/50 from universal search bar container (fixing
  *     contrast for Universal GIS Lookup, Open Data, and Table View). Hidden floating telemetry
  *     HUD and time-series trigger on mobile (<640px) to prevent button collisions per user choice A2.
