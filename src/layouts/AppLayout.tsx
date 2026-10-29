@@ -37,6 +37,8 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-10-28 (B6 contrast): elevated user avatar initial to text-emerald-800 dark:text-emerald-300
+ *     and pipe separator to text-surface-600 with aria-hidden="true" to pass WCAG 2.2 AA (4.5:1).
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-28: Migrated mobile drawer background to neutral-900/800 per AGENTS.md §7 to prevent dark mode surface inversion.
@@ -293,7 +295,7 @@ export const AppLayout = () => {
             >
               <span className={cn("h-1.5 w-1.5 rounded-full", statusColorDot)} />
               <span>{connectionStatusLabel}</span>
-              <span className="text-surface-400">|</span>
+              <span className="text-surface-600" aria-hidden="true">|</span>
               <span>EPSG:4326</span>
             </button>
 
@@ -356,7 +358,7 @@ export const AppLayout = () => {
                   className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors" 
                 />
               ) : (
-                <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-emerald-600 dark:text-emerald-400 font-mono flex items-center justify-center text-xs font-semibold shadow-sm hover:border-surface-300 transition-colors uppercase">
+                <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-emerald-800 dark:text-emerald-300 font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
                   {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
                 </span>
               )}

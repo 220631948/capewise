@@ -31,6 +31,10 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-10-28 (PBI-039 Commercial Wedge): Added uid and sg26 parameters to
+ *     CreateCheckoutParams, WebhookPayload, and issueEntitlementToken. Added checkEntitlement
+ *     method for 24h parcel access verification. Added PayFast MD5 signature generation
+ *     in PayFastPaymentProvider.
  *   - 2026-10-24 (PBI-032 / PBI-039): Initial pluggable commercial gateway implementation.
  *
  * AI AGENT NOTES:
@@ -50,6 +54,8 @@ export interface CreateCheckoutParams {
   buyerEmail: string;
   returnUrl: string;
   cancelUrl: string;
+  uid?: string;
+  sg26?: string;
   upgradeFromOrderId?: string;
   priorPaidAmountZar?: number;
   metadata?: Record<string, any>;
@@ -62,6 +68,7 @@ export interface CheckoutSessionResult {
   currency: 'ZAR';
   profile: DossierProfile;
   isUpgrade: boolean;
+  isMock?: boolean;
 }
 
 export interface WebhookPayload {
@@ -73,6 +80,8 @@ export interface WebhookPayload {
   erfNumber: string;
   suburb: string;
   profile: DossierProfile;
+  uid?: string;
+  sg26?: string;
   sealId?: string;
   metadata?: Record<string, any>;
 }
@@ -92,6 +101,8 @@ export interface FulfillConciergeParams {
   suburb: string;
   profile: DossierProfile;
   reason: string;
+  uid?: string;
+  sg26?: string;
   sealId?: string;
 }
 
@@ -107,6 +118,9 @@ export interface TokenVerificationResult {
   reason?: 'TOKEN_EXPIRED' | 'INVALID_SIGNATURE' | 'MALFORMED';
   sealId?: string;
   buyerEmail?: string;
+  uid?: string;
+  sg26?: string;
+  profile?: DossierProfile;
   expiresAt?: number;
 }
 
@@ -180,6 +194,12 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       item_name: params.itemName,
     });
 
+    if (this.config.passphrase) {
+      const pfParamString = searchParams.toString() + `&passphrase=${encodeURIComponent(this.config.passphrase.trim())}`;
+      const signature = crypto.createHash('md5').update(pfParamString).digest('hex');
+      searchParams.append('signature', signature);
+    }
+
     return {
       sessionId,
       checkoutUrl: `${baseUrl}?${searchParams.toString()}`,
@@ -188,8 +208,16 @@ export class PayFastPaymentProvider implements IPaymentProvider {
 
   async verifyWebhook(_headers: Record<string, any>, rawBody: any): Promise<boolean> {
     if (!rawBody || typeof rawBody !== 'object') return false;
-    // In production PayFast: validates MD5 signature hash across sorted keys + passphrase
-    return true;
+    if (!this.config.passphrase) return true;
+    const { signature, ...rest } = rawBody;
+    if (!signature) return false;
+    const pfParamString =
+      Object.keys(rest)
+        .sort()
+        .map((k) => `${k}=${encodeURIComponent(String(rest[k]).trim()).replace(/%20/g, '+')}`)
+        .join('&') + `&passphrase=${encodeURIComponent(this.config.passphrase.trim())}`;
+    const calculatedSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
+    return calculatedSignature === signature;
   }
 }
 
@@ -235,6 +263,9 @@ export class PaymentGatewayService {
     sealId: string;
     buyerEmail: string;
     durationHours?: number;
+    uid?: string;
+    sg26?: string;
+    profile?: DossierProfile;
   }): string {
     const durationHours = params.durationHours ?? 24;
     const expiresAt = Date.now() + durationHours * 3600 * 1000;
@@ -242,6 +273,9 @@ export class PaymentGatewayService {
       sealId: params.sealId,
       buyerEmail: params.buyerEmail.toLowerCase().trim(),
       expiresAt,
+      uid: params.uid,
+      sg26: params.sg26,
+      profile: params.profile,
     });
 
     const encodedPayload = Buffer.from(payload).toString('base64url');
@@ -256,8 +290,7 @@ export class PaymentGatewayService {
   /**
    * Verify an HMAC-SHA256 entitlement token and check expiry.
    */
-  public verifyEntitlementToken(token: string): TokenVerificationResult {
-    if (!token || typeof token !== 'string') {
+  public verifyEntitlementToken(token: string): TokenVerificationResult {    if (!token || typeof token !== 'string') {
       return { valid: false, reason: 'MALFORMED' };
     }
 
@@ -291,6 +324,9 @@ export class PaymentGatewayService {
           reason: 'TOKEN_EXPIRED',
           sealId: data.sealId,
           buyerEmail: data.buyerEmail,
+          uid: data.uid,
+          sg26: data.sg26,
+          profile: data.profile,
           expiresAt: data.expiresAt,
         };
       }
@@ -299,6 +335,9 @@ export class PaymentGatewayService {
         valid: true,
         sealId: data.sealId,
         buyerEmail: data.buyerEmail,
+        uid: data.uid,
+        sg26: data.sg26,
+        profile: data.profile,
         expiresAt: data.expiresAt,
       };
     } catch {
@@ -307,7 +346,7 @@ export class PaymentGatewayService {
   }
 
   /**
-   * Create an unauthenticated commercial checkout session.
+   * Create an unauthenticated or authenticated commercial checkout session.
    */
   async createCheckoutSession(params: CreateCheckoutParams): Promise<CheckoutSessionResult> {
     const { amountZar, isUpgrade } = this.calculatePriceZar(params.profile, params.priorPaidAmountZar);
@@ -333,6 +372,7 @@ export class PaymentGatewayService {
       currency: 'ZAR',
       profile: params.profile,
       isUpgrade,
+      isMock: this.provider.name === 'mock',
     };
   }
 
@@ -352,7 +392,7 @@ export class PaymentGatewayService {
             alreadyProcessed: true,
             message: 'Transaction already processed',
             entitlementToken: data.entitlementToken,
-            orderId: data.orderId,
+            orderId: data.orderId || data.pspReference,
           };
         }
       }
@@ -361,6 +401,9 @@ export class PaymentGatewayService {
       const entitlementToken = this.issueEntitlementToken({
         sealId: dummySealId,
         buyerEmail: payload.buyerEmail,
+        uid: payload.uid,
+        sg26: payload.sg26,
+        profile: payload.profile,
         durationHours: 24,
       });
 
@@ -369,6 +412,8 @@ export class PaymentGatewayService {
         sessionId: payload.sessionId,
         amountZar: payload.amountZar,
         buyerEmail: payload.buyerEmail,
+        uid: payload.uid || null,
+        sg26: payload.sg26 || null,
         erfNumber: payload.erfNumber,
         suburb: payload.suburb,
         profile: payload.profile,
@@ -376,6 +421,7 @@ export class PaymentGatewayService {
         entitlementToken,
         sealId: dummySealId,
         paidAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       };
 
       await transaction.set(txRef, orderData);
@@ -387,6 +433,53 @@ export class PaymentGatewayService {
         orderId: payload.pspReference,
       };
     });
+  }
+
+  /**
+   * Check if user has an active 24-hour entitlement for a given parcel & profile.
+   */
+  async checkEntitlement(params: {
+    uid?: string;
+    buyerEmail?: string;
+    sg26: string;
+    profile: DossierProfile;
+  }): Promise<{ entitled: boolean; token?: string; expiresAt?: string; orderId?: string }> {
+    if (!this.db) return { entitled: false };
+
+    try {
+      const col = this.db.collection('commercial_transactions');
+      if (typeof (col as any).where === 'function') {
+        const queryField = params.uid ? 'uid' : 'buyerEmail';
+        const queryVal = params.uid || (params.buyerEmail ? params.buyerEmail.toLowerCase().trim() : '');
+        if (!queryVal) return { entitled: false };
+
+        const snapshot = await (col as any)
+          .where(queryField, '==', queryVal)
+          .where('sg26', '==', params.sg26)
+          .where('profile', '==', params.profile)
+          .where('status', '==', 'PAID')
+          .get();
+
+        if (snapshot && !snapshot.empty) {
+          const nowIso = new Date().toISOString();
+          for (const doc of snapshot.docs) {
+            const data = doc.data();
+            if (data.expiresAt && data.expiresAt > nowIso && data.entitlementToken) {
+              return {
+                entitled: true,
+                token: data.entitlementToken,
+                expiresAt: data.expiresAt,
+                orderId: data.pspReference || doc.id,
+              };
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[PaymentGatewayService] checkEntitlement query error:', err);
+    }
+
+    return { entitled: false };
   }
 
   /**

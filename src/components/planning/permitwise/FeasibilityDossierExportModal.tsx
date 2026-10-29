@@ -33,6 +33,9 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-10-28 (PBI-039 Commercial Wedge): Integrated useDossierEntitlement hook
+ *     for R199 (Profile A) and R450 (Profile B) PayFast checkout with 24h parcel access,
+ *     instant modal payment polling, advisory print preview watermarking, and entitlement badges.
  *   - 2026-10-28 (PBI-032 Phase 2): Added Dual-Profile selector (Profile A vs Profile B),
  *     null-safe rendering guards preventing TypeError on TIER_1_FACTUAL, Bearer token
  *     injection in handleRegisterSeal, guest sign-in CTA, and institutional vector PDF
@@ -50,6 +53,7 @@ import {
   DossierProfile,
 } from '@/services/permitwise/FeasibilityDossierService';
 import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
+import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
@@ -66,6 +70,9 @@ import {
   Scale,
   Building2,
   Info,
+  CreditCard,
+  Lock,
+  CheckCircle2,
 } from 'lucide-react';
 
 export interface FeasibilityDossierExportModalProps {
@@ -96,6 +103,25 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [sealState, setSealState] = useState<'idle' | 'registering' | 'registered' | 'error'>('idle');
   const [sealInfo, setSealInfo] = useState<{ shortCode: string; verificationPath: string } | null>(null);
   const [sealError, setSealError] = useState<string | null>(null);
+
+  const sg26Code = feature.propertyId || dossier?.property?.sg26Code || '';
+  const erfLabel = dossier?.property?.erfNumber || feature.erfNumber || 'Parcel';
+  const suburbLabel = dossier?.property?.suburb || feature.suburb || 'Cape Town';
+
+  const {
+    isEntitled,
+    entitlementToken,
+    expiresAt: entitlementExpiresAt,
+    isLoading: isEntitlementLoading,
+    isCheckingOut,
+    checkoutError,
+    startCheckout,
+  } = useDossierEntitlement({
+    sg26: sg26Code,
+    profile: selectedProfile,
+    erfNumber: erfLabel,
+    suburb: suburbLabel,
+  });
 
   // Generate / refresh dossier when parcel or profile changes
   useEffect(() => {
@@ -201,6 +227,11 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       return;
     }
 
+    if (!isEntitled) {
+      const unlocked = await startCheckout();
+      if (!unlocked) return;
+    }
+
     setIsDownloadingPdf(true);
     setPdfError(null);
 
@@ -218,9 +249,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       const downloadUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = downloadUrl;
-      const erfLabel = dossier.property.erfNumber || 'Parcel';
-      const suburbLabel = dossier.property.suburb.replace(/\s+/g, '-') || 'CapeTown';
-      link.download = `CapeWise-Dossier-${suburbLabel}-Erf${erfLabel}-${dossier.dossierProfile}.pdf`;
+      const erf = dossier.property.erfNumber || 'Parcel';
+      const suburb = dossier.property.suburb.replace(/\s+/g, '-') || 'CapeTown';
+      link.download = `CapeWise-Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -308,6 +339,81 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             </div>
           ) : (
             <>
+              {/* Print Watermark Style (ADVISORY PREVIEW when unentitled) */}
+              <style>{`
+                @media print {
+                  ${!isEntitled ? `
+                    body::before {
+                      content: "ADVISORY PREVIEW - NOT CERTIFIED";
+                      position: fixed;
+                      top: 50%;
+                      left: 50%;
+                      transform: translate(-50%, -50%) rotate(-45deg);
+                      font-size: 42px;
+                      font-weight: 900;
+                      color: rgba(0, 0, 0, 0.08);
+                      pointer-events: none;
+                      z-index: 9999;
+                      white-space: nowrap;
+                    }
+                  ` : ''}
+                }
+              `}</style>
+
+              {/* Commercial Entitlement Status Banner */}
+              {isAuthenticated && (
+                isEntitled ? (
+                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <div>
+                        <span className="font-bold">24-Hour Parcel Access Active</span>
+                        <span className="text-[10px] block text-emerald-700/80 dark:text-emerald-400/80">
+                          Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({selectedProfile === 'TIER_1_FACTUAL' ? 'Profile A' : 'Profile B'})
+                        </span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white shadow-xs">
+                      UNLOCKED
+                    </span>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-xl bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 space-y-2">
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-primary-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                          <Lock className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                            {selectedProfile === 'TIER_1_FACTUAL'
+                              ? 'Profile A: Single-Erf Factual Snapshot'
+                              : 'Profile B: Feasibility Dossier & 3D Massing'}
+                          </span>
+                          <p className="text-[10px] text-surface-500">
+                            {selectedProfile === 'TIER_1_FACTUAL'
+                              ? 'Statutory cadastre, municipal rates & Act 36 of 2002 safe harbor. Includes 24h access.'
+                              : 'Full 3D massing envelope, departure variance deltas & opportunity score. Includes 24h access.'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-sm font-black text-primary-600 dark:text-primary-400">
+                          {selectedProfile === 'TIER_1_FACTUAL' ? 'R199' : 'R450'}
+                        </span>
+                        <span className="text-[9px] text-surface-400 block font-mono">one-time</span>
+                      </div>
+                    </div>
+                    {checkoutError && (
+                      <div className="p-2 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 text-[10px] flex items-center gap-1.5" role="alert">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{checkoutError}</span>
+                      </div>
+                    )}
+                  </div>
+                )
+              )}
+
               {/* Dossier Header Card */}
               <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800/50 space-y-2">
                 <div className="flex justify-between items-start">
@@ -627,28 +733,57 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               <span>Print Dossier</span>
             </Button>
 
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleDownloadVectorPdf}
-              disabled={isGenerating || !dossier || isDownloadingPdf}
-              className="min-h-[40px] text-xs flex items-center gap-1.5 bg-primary-600 hover:bg-primary-500 text-white"
-            >
-              {isDownloadingPdf ? (
-                <>
-                  <span
-                    className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"
-                    aria-hidden="true"
-                  />
-                  <span>Generating PDF…</span>
-                </>
-              ) : (
-                <>
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download Official PDF</span>
-                </>
-              )}
-            </Button>
+            {isAuthenticated && !isEntitled ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={startCheckout}
+                disabled={isGenerating || !dossier || isCheckingOut}
+                className="min-h-[40px] text-xs flex items-center gap-1.5 bg-primary-600 hover:bg-primary-500 text-white font-bold cursor-pointer"
+              >
+                {isCheckingOut ? (
+                  <>
+                    <span
+                      className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"
+                      aria-hidden="true"
+                    />
+                    <span>Processing Payment…</span>
+                  </>
+                ) : (
+                  <>
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>
+                      {selectedProfile === 'TIER_1_FACTUAL'
+                        ? 'Unlock PDF with PayFast (R199)'
+                        : 'Unlock PDF with PayFast (R450)'}
+                    </span>
+                  </>
+                )}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleDownloadVectorPdf}
+                disabled={isGenerating || !dossier || isDownloadingPdf}
+                className="min-h-[40px] text-xs flex items-center gap-1.5 bg-primary-600 hover:bg-primary-500 text-white font-bold cursor-pointer"
+              >
+                {isDownloadingPdf ? (
+                  <>
+                    <span
+                      className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"
+                      aria-hidden="true"
+                    />
+                    <span>Generating PDF…</span>
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Official PDF</span>
+                  </>
+                )}
+              </Button>
+            )}
           </div>
         </div>
       </div>
