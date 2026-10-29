@@ -752,22 +752,39 @@ integration review. No release, statutory decision or backlog promotion is impli
 
 **Verification basis (at implementation time, pre-rebase base):** `npx tsc --noEmit` exit 0 (excluding stashed PBI-041 `datasetLicenceGate.ts`); `npx eslint --quiet src/services/reports/ server.ts` exit 0; `npx tsx --test scripts/report-seal-{engine,store,verification-routes}.test.ts` → 16 pass / 0 fail; `npm run test:quality` → 131 pass / 0 fail; `npm run docs:links` PASS; `npm run docs:specs` OK; `npm run governance:gate -- --dir .` PASS. Post-rebase re-verification is recorded on the branch tip.
 
-### SPEC-UPDATE-049 — PBI-043 energy schema and migrations plan (2026-10-28)
+### SPEC-UPDATE-052 — PBI-043 energy schema and migrations (2026-10-28)
 
-**Status:** APPLIED — plan authored and implemented on `feat/pbi043-energy-schema-migrations`. PBI-043 stays unreleased until the branch merges; no feature or ADR status is promoted.
+**Status:** APPLIED — plan authored and implemented on `feat/pbi043-energy-schema-migrations`. Renumbered from 049 during the 2026-10-29 rebase onto `origin/master`, where 049 had already been consumed; no entry was overwritten. PBI-043 stays unreleased until the branch merges; no feature or ADR status is promoted.
 
 | Approved target | Applied change |
 |---|---|
 | [`docs/plans/2026-10-28-pbi-043-energy-schema-migrations.md`](../plans/2026-10-28-pbi-043-energy-schema-migrations.md) | TDD plan for PBI-043: `energy_readings` added to `src/db/schema.ts` via `pgTable()` (kWh as `double precision`); first Drizzle migration `drizzle/0000_add_energy_readings.sql` (hand-trimmed to the additive delta) plus `0000_add_energy_readings.down.sql`; energy CRUD helpers in `src/db/operations.ts` behind `isSqlActive()`; establishes the additive-only + reversible-migration standard (first migration sets precedent). |
 | [`15-NEXT-WORK-QUEUE.md`](15-NEXT-WORK-QUEUE.md) | PBI-043 row (§1.B #4) now records IMPLEMENTED + the guards. |
 
-### SPEC-UPDATE-050 — PBI-044 TariffEstimator canonical-rate correction plan (2026-10-28)
+### SPEC-UPDATE-053 — PBI-044 TariffEstimator canonical-rate correction (2026-10-28)
 
-**Status:** APPLIED — plan authored and implemented on `feat/pbi044-tariff-estimator-guard` with reduced scope (existing guard tightened; no new test file). PBI-044 stays unreleased until the branch merges.
+**Status:** APPLIED — plan authored and implemented on `feat/pbi044-tariff-estimator-guard` with reduced scope (existing guard tightened; no new test file). Renumbered from 050 during the 2026-10-29 rebase onto `origin/master`, where 050 had already been consumed; no entry was overwritten. PBI-044 stays unreleased until the branch merges.
 
 | Approved target | Applied change |
 |---|---|
 | [`docs/plans/2026-10-28-pbi-044-tariff-estimator-rates.md`](../plans/2026-10-28-pbi-044-tariff-estimator-rates.md) | Verifies property rates already delegate to `SpatialComputationService.coctFY2025()` (completed 2026-10-27 T-03/T-12); tightens check 38 `valuation/tariff-estimator-canonical-rates` in `capewise-quality.regression.test.ts` to require `return ...coctFY2025(...).monthlyPropertyRatesZar;`, closing the gap where a discarded call passed the old `includes()` assertion. No component edit; no new test file. |
 | [`15-NEXT-WORK-QUEUE.md`](15-NEXT-WORK-QUEUE.md) | PBI-044 row (§1.B #5) now records IMPLEMENTED with the reduced scope. |
+
+### Chain re-verification after rebase onto `origin/master` (2026-10-29)
+
+The PBI-041 → PBI-044 stack was rebased onto `origin/master` at `dc606e9` (was 66 commits behind). Rebase conflicts were limited to `package.json` (`test:quality` test list) and this register's ID space; both were resolved as additive unions, and no commit content was dropped.
+
+Measured on the `feat/pbi044-tariff-estimator-guard` tip after the rebase:
+
+| Gate | Result |
+|---|---|
+| `npm run test:quality` | 160 pass / 0 fail (was 131 pre-rebase on the old base) |
+| `npx tsc --noEmit` | 0 errors |
+| `npx eslint "src/" --quiet` | 0 errors |
+| `npm run docs:links` | PASS (0 gating failures) |
+| `npm run docs:specs` | OK (345 ids defined, 345 referenced) |
+| `npm run governance:gate -- --dir .` | PASS |
+
+**Why the stack sits on `fix/pbi032-webhook-signature-restore`.** `origin/master` at `dc606e9` does not typecheck: `server.ts` calls `gateway.verifyWebhookSignature(...)` while `src/services/commercial/PaymentGatewayService.ts` defines only the provider-level `verifyWebhook` (`server.ts(7469,44): error TS2339`). That was reproduced in a clean worktree at `dc606e9`, so it predates this chain, and it blocked the repository pre-push `tsc` gate for every branch. The stack is therefore based on `10ed1fd`, which restores the missing method as a 11-line delegation to `this.provider.verifyWebhook` — ported verbatim from the unpushed `090b56a` on the local `main` worktree, with no new verification logic invented. Plain `origin/master` is still broken until that commit lands; that is a PBI-032/PBI-039 ownership item, not a PBI-042/043/044 one.
 
 *End of Document 14 — Specification Update Register*

@@ -102,7 +102,7 @@ PBI-043 introduces an isolated `energy` schema and migrations for PostgreSQL/Clo
 | T4 — operations CRUD | Add energy CRUD helpers to `operations.ts` with `isSqlActive()` guard | Fake-DB tests pass for insert/select/delete |
 | T5 — schema tests | Test schema loads, relations valid, column types correct | `tsc --noEmit` exit 0; tests pass |
 | T6 — CI wiring | New test files appended to `test:quality` | `npm run test:quality` passes with new suites |
-| T7 — docs sync | SPEC-UPDATE + queue row reference this plan | `docs:links` PASS; `docs:specs` OK |
+| T7 — docs sync | SPEC-UPDATE-052 + queue row reference this plan | `docs:links` PASS; `docs:specs` OK |
 
 **Order:** T1 → T2 → T3 → T4 → T5 → T6 → T7
 

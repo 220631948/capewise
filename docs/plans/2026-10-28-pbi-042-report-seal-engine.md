@@ -93,7 +93,7 @@ Current implementation (PBI-006) hashes only the canonical JSON payload (`comput
 | T4 — store persistence verification | `saveSeal` read-back after write; throw on persistence failure | Fake store that fails `.set` → error thrown; no false "durably registered" claim |
 | T5 — verification route | Route returns `artifactIntegrity: 'verified' | 'tampered' | 'unregistered'` | Route test asserts correct status for matched/mismatched bytes |
 | T6 — CI wiring | New test files appended to `test:quality` | `npm run test:quality` passes with new suites included |
-| T7 — docs sync | SPEC-UPDATE-049 row; queue row references this plan | `docs:links` PASS; `docs:specs` OK |
+| T7 — docs sync | SPEC-UPDATE-051 row; queue row references this plan | `docs:links` PASS; `docs:specs` OK |
 
 **Order:** T1 → T2 → T3 → T4 → T5 → T6 → T7
 

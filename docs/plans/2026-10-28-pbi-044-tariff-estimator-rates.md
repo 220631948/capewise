@@ -88,7 +88,7 @@ PBI-044 corrects the `TariffEstimator` component so statutory property rates del
 | T2 — write regression test | Test that property rates come from coctFY2025(), not local constants | Test passes; no `0.006843`/`0.013686`/hardcoded residential rate in component logic |
 | T3 — write FY labeling test | Test that utility tariffs are FY2024/25 estimates, not statutory rates | Test passes; header states FY2024/2025 |
 | T4 — CI wiring | New test file appended to `test:quality` | `npm run test:quality` passes with new suite |
-| T5 — docs sync | SPEC-UPDATE + queue row reference this plan | `docs:links` PASS; `docs:specs` OK |
+| T5 — docs sync | SPEC-UPDATE-053 + queue row reference this plan | `docs:links` PASS; `docs:specs` OK |
 
 **Order:** T1 → T2 → T3 → T4 → T5
 
