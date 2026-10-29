@@ -754,12 +754,12 @@ integration review. No release, statutory decision or backlog promotion is impli
 
 ### SPEC-UPDATE-049 — PBI-043 energy schema and migrations plan (2026-10-28)
 
-**Status:** PROPOSED — plan authored, implementation not yet authorized. No feature, ADR, queue or implementation status is promoted.
+**Status:** APPLIED — plan authored and implemented on `feat/pbi043-energy-schema-migrations`. PBI-043 stays unreleased until the branch merges; no feature or ADR status is promoted.
 
 | Approved target | Applied change |
 |---|---|
-| [`docs/plans/2026-10-28-pbi-043-energy-schema-migrations.md`](../plans/2026-10-28-pbi-043-energy-schema-migrations.md) | New TDD plan for PBI-043: adds `energy` schema table(s) to `src/db/schema.ts` via `pgTable()`; generates first Drizzle migration via `drizzle-kit` to `./drizzle/`; adds `energy` CRUD helpers to `src/db/operations.ts` with `isSqlActive()` guard; establishes additive-only + reversible-migration standard (first migration sets precedent). |
-| [`15-NEXT-WORK-QUEUE.md`](15-NEXT-WORK-QUEUE.md) | Updated PBI-043 row (§1.B #4) to reference this plan. |
+| [`docs/plans/2026-10-28-pbi-043-energy-schema-migrations.md`](../plans/2026-10-28-pbi-043-energy-schema-migrations.md) | TDD plan for PBI-043: `energy_readings` added to `src/db/schema.ts` via `pgTable()` (kWh as `double precision`); first Drizzle migration `drizzle/0000_add_energy_readings.sql` (hand-trimmed to the additive delta) plus `0000_add_energy_readings.down.sql`; energy CRUD helpers in `src/db/operations.ts` behind `isSqlActive()`; establishes the additive-only + reversible-migration standard (first migration sets precedent). |
+| [`15-NEXT-WORK-QUEUE.md`](15-NEXT-WORK-QUEUE.md) | PBI-043 row (§1.B #4) now records IMPLEMENTED + the guards. |
 
 ### SPEC-UPDATE-050 — PBI-044 TariffEstimator canonical-rate correction plan (2026-10-28)
 

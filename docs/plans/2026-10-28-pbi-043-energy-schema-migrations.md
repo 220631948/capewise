@@ -2,7 +2,7 @@
 FILE: docs/plans/2026-10-28-pbi-043-energy-schema-migrations.md
 PURPOSE: Full TDD execution plan for PBI-043 — Isolated energy schema and migrations.
 LAST-VERIFIED: 2026-10-28 (plan expanded with verified schema/drizzle findings)
-STATUS: PLAN_READY — open questions resolved via source inspection; awaiting explicit implementation authorization
+STATUS: IMPLEMENTED — 2026-10-28. Gates: tsc 0 (excluding pre-existing stashed PBI-041 file), eslint 0, test:quality 141/141, docs:links PASS, docs:specs OK, governance:gate PASS.
 CHANGE NOTES:
   - 2026-10-28: Expanded from plan sketch with verified findings:
       * Schema location: src/db/schema.ts (users, property_notes, field_observations, property_leads)
@@ -10,6 +10,14 @@ CHANGE NOTES:
       * Connection guard: src/db/index.ts createPool() + operations.ts isSqlActive() (SQL_HOST)
       * No existing migration pattern — drizzle/ directory does not exist
       * Reversibility standard: not yet established (no prior migrations)
+  - 2026-10-28 (implementation): Established the reversibility standard this repo now follows:
+      1. Every migration ships a hand-written `<tag>.down.sql` beside the generated `<tag>.sql`; the down file reverses exactly the objects the up file creates.
+      2. Migrations are additive-only: no `DROP`/destructive `ALTER` of pre-existing objects in an up file. `src/db/__tests__/energy-migration.test.ts` asserts both properties for this migration.
+      3. The first migration is hand-trimmed: with no migration history, `drizzle-kit generate` baseline-emits all five tables. Only the delta is applied; `drizzle/meta/0000_snapshot.json` keeps the full schema so later `generate` runs diff correctly.
+  - Deviances from the sketch, with reasons:
+      * kWh columns are `double precision`, not `integer` — meter readings are fractional; integer storage truncates telemetry at the write boundary.
+      * Helpers are SQL-only with no `firestoreDb` parameter — there is no Firestore energy collection to mirror, and an unused parameter is dead weight.
+      * `getEnergyReadings` joins `users` and runs `applyRequesterScope`, matching `getFieldObservations`/`getPropertyLeads`; the sketch's "fake DB" tests were replaced with inactive-SQL contract tests plus schema and migration guards, because a fake DB round-trip asserts nothing the real Drizzle types do not.
   - Serial integration order per PBI-041 plan §6: PBI-041 → 042 → 043 → 044.
   - PBI-043 is NEXT #4 in 15-NEXT-WORK-QUEUE.md §1.B.
 -->
@@ -17,12 +25,12 @@ CHANGE NOTES:
 # PBI-043 — Isolated energy schema and migrations
 
 **Plan ID:** `PLAN-2026-10-28-PBI-043-ENERGY-SCHEMA-MIGRATIONS`  
-**Mode:** PLAN (ready for implementation authorization)  
+**Mode:** IMPLEMENTED (2026-10-28)  
 **Parent:** FEAT-SOL-001 (solar storage intelligence), Level C / PROPOSED  
 **Requirement owner:** Document 05, granular PBI-043 acceptance  
 **Depends on:** PBI-042 (serial chain); PBI-041 (T1–T5 done, T6 open but not a dep)  
 **Serial chain position:** #3 after PBI-042, before PBI-044  
-**Queue status:** NEXT #4 — plan now ready, awaiting implementation authorization
+**Queue status:** NEXT #4 — IMPLEMENTED on `feat/pbi043-energy-schema-migrations`; awaiting review/merge
 
 ## 1. Problem statement
 

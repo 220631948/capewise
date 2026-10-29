@@ -3,14 +3,16 @@
  * FILE: src/db/operations.ts
  * PURPOSE:
  *   SQL-backed data operations that mirror or supplement Firestore
- *   records: user synchronization, property notes, field observations
- *   and CRM property-lead intake. Guards all queries behind an
- *   isSqlActive() flag so the app works without Postgres configured.
+ *   records: user synchronization, property notes, field observations,
+ *   CRM property-lead intake and energy telemetry. Guards all queries
+ *   behind an isSqlActive() flag so the app works without Postgres
+ *   configured.
  *
  * RESPONSIBILITIES:
  *   - Sync a Firebase user into the users table
  *   - CRUD for property notes and field observations (SQL + Firestore)
  *   - CRM/property-lead record creation and queries
+ *   - Energy reading persist/read/delete (SQL-only telemetry)
  *   - Graceful no-op fallback when SQL is not active
  *   - Read-side ownership scoping via RequesterScope/applyRequesterScope
  *     (Phase C): getters take a verified scope and filter rows by owner
@@ -22,6 +24,7 @@
  * KEY ELEMENTS:
  *   - isSqlActive(), syncUser, getPropertyNotes
  *   - Field observation + property-lead helpers (Firestore mirror)
+ *   - saveEnergyReading/getEnergyReadings/deleteEnergyReading (PBI-043)
  *   - RequesterScope, applyRequesterScope (ownership filter)
  *
  * DEPENDENCIES:
@@ -39,6 +42,8 @@
  *   - Phase C (Task 1): getPropertyNotes/getFieldObservations/getPropertyLeads
  *     take a required RequesterScope third arg and filter SQL + Firestore
  *     return paths by owner uid (super_admin bypass); catch->[] unchanged.
+ *   - PBI-043: energy helpers are SQL-only by design (no Firestore mirror);
+ *     getEnergyReadings joins users so the same scope filter applies.
  *
  * AI AGENT NOTES:
  *   - Keep fallback paths in sync with SQL behavior.
@@ -542,4 +547,108 @@ export async function savePropertyLead(
   }
 
   return { id: docId, firestoreId: docId };
+}
+
+// 9. Save Energy Reading (PBI-043)
+// Solar/storage telemetry. SQL-only: readings are high-frequency telemetry,
+// not durable documents, so there is no Firestore mirror to fall back to.
+export async function saveEnergyReading(
+  propertyId: string,
+  item: {
+    userUid: string;
+    userEmail: string;
+    readingAt: Date;
+    source: string;
+    consumptionKwh: number;
+    productionKwh?: number;
+    storedKwh?: number;
+  }
+) {
+  if (!isSqlActive()) {
+    return null;
+  }
+
+  try {
+    // Resolve (or create) the SQL user row, matching saveFieldObservation.
+    const userList = await sqlDb.select()
+      .from(sqlSchema.users)
+      .where(eq(sqlSchema.users.uid, item.userUid))
+      .limit(1);
+
+    let sqlUserId: number;
+    if (userList.length === 0) {
+      const newUser = await sqlDb.insert(sqlSchema.users)
+        .values({ uid: item.userUid, email: item.userEmail })
+        .returning();
+      sqlUserId = newUser[0].id;
+    } else {
+      sqlUserId = userList[0].id;
+    }
+
+    const result = await sqlDb.insert(sqlSchema.energyReadings)
+      .values({
+        propertyId,
+        userId: sqlUserId,
+        readingAt: item.readingAt,
+        source: item.source,
+        consumptionKwh: item.consumptionKwh,
+        productionKwh: item.productionKwh ?? null,
+        storedKwh: item.storedKwh ?? null
+      })
+      .returning();
+
+    return result[0] ?? null;
+  } catch (sqlErr) {
+    console.error('[DB-SQL-ERROR] Failed to save energy reading to SQL:', sqlErr);
+    return null;
+  }
+}
+
+// 10. Fetch Energy Readings (PBI-043)
+// Joins users so applyRequesterScope can filter on userUid.
+export async function getEnergyReadings(propertyId: string, scope: RequesterScope) {
+  if (!isSqlActive()) {
+    return [];
+  }
+
+  try {
+    const results = await sqlDb.select({
+      id: sqlSchema.energyReadings.id,
+      propertyId: sqlSchema.energyReadings.propertyId,
+      readingAt: sqlSchema.energyReadings.readingAt,
+      source: sqlSchema.energyReadings.source,
+      consumptionKwh: sqlSchema.energyReadings.consumptionKwh,
+      productionKwh: sqlSchema.energyReadings.productionKwh,
+      storedKwh: sqlSchema.energyReadings.storedKwh,
+      createdAt: sqlSchema.energyReadings.createdAt,
+      userEmail: sqlSchema.users.email,
+      userUid: sqlSchema.users.uid
+    })
+    .from(sqlSchema.energyReadings)
+    .innerJoin(sqlSchema.users, eq(sqlSchema.energyReadings.userId, sqlSchema.users.id))
+    .where(eq(sqlSchema.energyReadings.propertyId, propertyId))
+    .orderBy(desc(sqlSchema.energyReadings.readingAt));
+
+    return applyRequesterScope(results, scope);
+  } catch (sqlErr) {
+    console.error('[DB-SQL-ERROR] Failed to load energy readings from SQL:', sqlErr);
+    return [];
+  }
+}
+
+// 11. Delete Energy Reading (PBI-043)
+// Telemetry retention: a reading removed by its owner is gone (no Firestore copy).
+export async function deleteEnergyReading(readingId: number) {
+  if (!isSqlActive()) {
+    return { success: false, reason: 'sql_not_active' };
+  }
+
+  try {
+    await sqlDb.delete(sqlSchema.energyReadings)
+      .where(eq(sqlSchema.energyReadings.id, readingId));
+    return { success: true };
+  } catch (sqlErr) {
+    console.error('[DB-SQL-ERROR] Failed to delete energy reading from SQL:', sqlErr);
+    return { success: false, reason: 'sql_error' };
+  }
 }
