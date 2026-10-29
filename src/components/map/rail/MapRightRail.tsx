@@ -31,7 +31,8 @@
  *   - 2026-09-21: Initial creation (Task 3).
  *   - 2026-10-26: Dropped dark:bg-surface-950 override so panel flips cleanly with theme.
  *   - 2026-10-29: Honours capewise:hud:exclusive-expand from the Suitability Studio (closes the
- *     rail) so the bottom-right corner no longer stacks two open overlays.
+ *     rail) so the bottom-right corner no longer stacks two open overlays; root carries
+ *     data-overlay-id="map-right-rail" for deterministic QA selection (MapStatusHUD convention).
  *
  * AI AGENT NOTES:
  *   - Design tokens only (primary-*, surface-*).
