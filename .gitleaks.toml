@@ -29,6 +29,8 @@ regexes = [
     '''cw_test_4810dbce190d3d02cbfa817290f1''',
     # src/utils/mapsDiagnostics.ts STORAGE_KEY — diagnostic flag tag string.
     '''capewise_maps_diagnostics_v1''',
+    # docs/planning/15-NEXT-WORK-QUEUE.md line 7 — test filename reference, not a secret.
+    '''pbi045.solarHygiene''',
 ]
 
 paths = [
