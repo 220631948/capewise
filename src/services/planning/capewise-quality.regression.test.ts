@@ -1041,10 +1041,15 @@ async function main(): Promise<void> {
     );
   });
 
-  // 38. TariffEstimator must delegate statutory rates, never hardcode them.
+  // 38. TariffEstimator must delegate statutory rates, never hardcode them,
+  //     and must return the delegated value (a discarded call would pass a
+  //     mere includes() check while still shipping an invented number).
   await check('valuation/tariff-estimator-canonical-rates', () => {
     const src = readRepo('src/components/property/TariffEstimator.tsx');
-    assert.ok(src.includes('SpatialComputationService.coctFY2025('));
+    assert.ok(
+      /return\s+SpatialComputationService\.coctFY2025\([^)]*\)\.monthlyPropertyRatesZar\s*;/.test(src),
+      'property rates must be returned from SpatialComputationService.coctFY2025(...).monthlyPropertyRatesZar'
+    );
     assert.ok(!src.includes('0.006843'));
     assert.ok(!src.includes('0.013686'));
     assert.ok(!src.includes('residentialRebateZar'));

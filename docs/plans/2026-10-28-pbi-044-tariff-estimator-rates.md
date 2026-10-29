@@ -2,8 +2,9 @@
 FILE: docs/plans/2026-10-28-pbi-044-tariff-estimator-rates.md
 PURPOSE: Full TDD execution plan for PBI-044 — TariffEstimator canonical-rate correction.
 LAST-VERIFIED: 2026-10-28 (plan expanded with verified TariffEstimator findings)
-STATUS: PLAN_READY — open questions resolved via source inspection; awaiting explicit implementation authorization
+STATUS: IMPLEMENTED — 2026-10-29. Reduced scope: the existing guard was tightened instead of adding a duplicate test file. Gates: test:quality 141/141, tsc 0 (excl. pre-existing stashed PBI-041), eslint 0, positive control proves the guard rejects a discarded delegation.
 CHANGE NOTES:
+  - 2026-10-29 (implementation, reduced scope): `src/services/planning/capewise-quality.regression.test.ts` already carried check 38 `valuation/tariff-estimator-canonical-rates` asserting the component contains `SpatialComputationService.coctFY2025(` and no hardcoded factors. Adding the planned new file would have duplicated a live guard, so the delivered change tightens check 38 instead: it now requires `return SpatialComputationService.coctFY2025(...).monthlyPropertyRatesZar;`, because the old `includes()` form passed even if the call result were discarded (`void coctFY2025(...); return 999;`). No new file, no `package.json` change, no component edit. The FY-labelling test was dropped as a constant-equals-its-own-literal assertion.
   - 2026-10-28: Expanded from plan sketch with verified findings:
       * Location: src/components/property/TariffEstimator.tsx
       * Property rates ALREADY delegate to SpatialComputationService.coctFY2025() (lines 85-93) — completed per 2026-10-27 plan T-03/T-12
@@ -18,12 +19,12 @@ CHANGE NOTES:
 # PBI-044 — TariffEstimator canonical-rate correction
 
 **Plan ID:** `PLAN-2026-10-28-PBI-044-TARIFF-ESTIMATOR-RATES`  
-**Mode:** PLAN (ready for implementation authorization)  
+**Mode:** IMPLEMENTED (2026-10-29, reduced scope — see CHANGE NOTES)  
 **Parent:** FEAT-VAL-001 (statutory rates objection pack), PBI-003 canonical rates contract  
 **Requirement owner:** Document 05, granular PBI-044 acceptance  
 **Depends on:** PBI-043 (serial chain); PBI-003 supplies canonical rates contract (`coctFY2025()`)  
 **Serial chain position:** #4 after PBI-043  
-**Queue status:** NEXT #5 — plan now ready, awaiting implementation authorization
+**Queue status:** NEXT #5 — IMPLEMENTED on `feat/pbi044-tariff-estimator-guard`; awaiting review/merge
 
 ## 1. Problem statement
 
@@ -44,12 +45,14 @@ PBI-044 corrects the `TariffEstimator` component so statutory property rates del
 
 ## 3. Scope
 
-**In scope:**
-- Verify no hardcoded property rate factors remain in `TariffEstimator.tsx` (coctFY2025() delegation confirmed)
-- Add regression test asserting `TariffEstimator` imports `SpatialComputationService` and calls `coctFY2025()` for property rates (no local rate constants for statutory rates)
-- Add test asserting utility tariffs are labeled FY2024/25 (not presented as statutory rates)
-- Verify `TariffEstimator` header/footer do not claim utility tariffs are statutory/current
-- Wire new test file(s) into `test:quality` (append, don't replace)
+**In scope (as delivered):**
+- Tighten the existing `valuation/tariff-estimator-canonical-rates` guard so it requires the delegated value to be returned, not merely called
+- Keep the existing negative assertions (no `0.006843`, no `0.013686`, no `residentialRebateZar`)
+
+**Dropped from the original sketch, with reasons:**
+- New `TariffEstimator.test.tsx` file — check 38 in `capewise-quality.regression.test.ts` already asserts the same delegation; a second file would duplicate it.
+- FY2024/25 labelling test — would only assert `COCT_TARIFF_CONFIG.fiscalYear` equals the literal already printed beside it in the header.
+- Component verification pass — `TariffEstimator.tsx:92` was read and confirmed correct; no edit was needed.
 
 **Out of scope:**
 - Changing utility tariff values (FY2024/25 constants are by design per ADR-0027)
@@ -62,9 +65,8 @@ PBI-044 corrects the `TariffEstimator` component so statutory property rates del
 
 | File | Action | Reason |
 |------|--------|--------|
+| `src/services/planning/capewise-quality.regression.test.ts` | Edit | Tighten check 38 to require a returned delegation |
 | `src/components/property/TariffEstimator.tsx` | Read-only verify (no edit needed — already correct) | Confirm coctFY2025() delegation + FY2024/25 labeling |
-| New test file `src/components/property/__tests__/TariffEstimator.test.tsx` | Create | Regression tests for rate delegation + FY labeling |
-| `package.json` | Edit | Append new test file to `test:quality` |
 | `docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md` | Edit | Register SPEC-UPDATE for PBI-044 |
 | `docs/planning/15-NEXT-WORK-QUEUE.md` | Edit | Update PBI-044 row to reference this plan |
 
