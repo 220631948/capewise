@@ -1,7 +1,7 @@
 {
- "url": "http://localhost:3005/sign-in",
- "at": "2026-10-13T16:08:08.765Z",
- "settleMs": 6000,
+ "url": "http://localhost:3002/sign-in",
+ "at": "2026-10-29T15:23:06.787Z",
+ "settleMs": 4000,
  "tags": [
   "wcag2a",
   "wcag2aa",
@@ -13,34 +13,34 @@
  "theme": "dark",
  "viewports": {
   "mobile": {
-   "landed": "http://localhost:3005/sign-in",
-   "axeVersion": "4.13.0",
+   "landed": "http://localhost:3002/sign-in",
+   "axeVersion": "4.14.0",
    "violationRules": 0,
    "violationNodes": 0,
    "byRule": [],
    "renderSanity": {
     "buttons": 20,
-    "nodes": 122,
+    "nodes": 123,
     "title": "Sign in — CapeWise GIS"
    },
    "appliedTheme": "dark",
-   "eligibleRuleCount": 90,
+   "eligibleRuleCount": 91,
    "forbiddenHits": 0,
    "forbiddenRules": []
   },
   "desktop": {
-   "landed": "http://localhost:3005/sign-in",
-   "axeVersion": "4.13.0",
+   "landed": "http://localhost:3002/sign-in",
+   "axeVersion": "4.14.0",
    "violationRules": 0,
    "violationNodes": 0,
    "byRule": [],
    "renderSanity": {
     "buttons": 20,
-    "nodes": 125,
+    "nodes": 126,
     "title": "Sign in — CapeWise GIS"
    },
    "appliedTheme": "dark",
-   "eligibleRuleCount": 90,
+   "eligibleRuleCount": 91,
    "forbiddenHits": 0,
    "forbiddenRules": []
   }

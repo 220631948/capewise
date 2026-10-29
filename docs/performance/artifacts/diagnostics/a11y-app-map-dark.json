@@ -1,7 +1,7 @@
 {
- "url": "http://localhost:3005/app/map",
- "at": "2026-10-13T16:23:10.761Z",
- "settleMs": 9000,
+ "url": "http://localhost:3002/app/map",
+ "at": "2026-10-29T15:32:53.036Z",
+ "settleMs": 5000,
  "tags": [
   "wcag2a",
   "wcag2aa",
@@ -12,83 +12,37 @@
  ],
  "theme": "dark",
  "viewports": {
-  "desktop": {
-   "landed": "http://localhost:3005/app/map",
-   "axeVersion": "4.13.0",
-   "violationRules": 1,
-   "violationNodes": 19,
-   "byRule": [
-    {
-     "id": "color-contrast",
-     "impact": "serious",
-     "nodeCount": 19,
-     "wcag": [
-      "wcag143",
-      "wcag2aa"
-     ],
-     "nodes": [
-      {
-       "target": ".font-extrabold",
-       "html": "<span class=\"text-[10px] font-extrabold tracking-wider uppercase text-primary-600 dark:text-primary-400\">Universal GIS Lookup</span>"
-      },
-      {
-       "target": ".dark\\:text-emerald-300 > span",
-       "html": "<span>Open Data</span>"
-      },
-      {
-       "target": ".text-primary-700 > span",
-       "html": "<span>Table View</span>"
-      },
-      {
-       "target": ".border-b.border-surface-100:nth-child(1) > .hover\\:bg-surface-50.p-4.justify-between > .gap-2",
-       "html": "<span class=\"flex items-center gap-2\">"
-      },
-      {
-       "target": ".overscroll-contain.space-y-6.overflow-y-auto > .group > .mb-1.tracking-wider.uppercase > .dark\\:hover\\:text-surface-300.hover\\:text-surface-700.text-left > .px-1\\.5.bg-surface-100.dark\\:bg-surface-800",
-       "html": "<span class=\"text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono shrink-0 text-surface-600 dark:text-surface-400 bg-surface-100 dark:bg-surface-800\">0/3</span>"
-      },
-      {
-       "target": ".overscroll-contain.space-y-6.overflow-y-auto > .group > .px-1.ml-5.mb-2",
-       "html": "<p class=\"text-[10px] text-surface-700 dark:text-surface-300 mb-2 leading-tight px-1 ml-5 font-medium\">15-minute accessibility isochrones, statutory catchment floodlines, and munic"
-      },
-      {
-       "target": "div:nth-child(4) > .group > .mb-1.tracking-wider.uppercase > .dark\\:hover\\:text-surface-300.hover\\:text-surface-700.text-left > .px-1\\.5.bg-surface-100.dark\\:bg-surface-800",
-       "html": "<span class=\"text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono shrink-0 text-surface-600 dark:text-surface-400 bg-surface-100 dark:bg-surface-800\">0/4</span>"
-      },
-      {
-       "target": "div:nth-child(4) > .group > .px-1.ml-5.mb-2",
-       "html": "<p class=\"text-[10px] text-surface-700 dark:text-surface-300 mb-2 leading-tight px-1 ml-5 font-medium\">Primary erf / land parcel and statutory general plan datasets (EPSG:4326). In"
-      },
-      {
-       "target": ".text-cyan-400.text-sm.font-medium",
-       "html": "<div class=\"text-sm font-medium text-cyan-400\">Cape Town Urban Property Intelligence Platform</div>"
-      },
-      {
-       "target": ".justify-between.text-surface-400.text-xs > .gap-1\\.5",
-       "html": "<span class=\"flex items-center gap-1.5\">"
-      },
-      {
-       "target": ".text-emerald-400.text-\\[11px\\].font-mono",
-       "html": "<span class=\"text-emerald-400 font-mono text-[11px]\">CoCT GIS Active</span>"
-      },
-      {
-       "target": ".text-lg.text-white.font-bold",
-       "html": "<div class=\"text-lg font-bold text-white\">850K+</div>"
-      }
-     ]
-    }
-   ],
+  "mobile": {
+   "landed": "http://localhost:3002/app/map",
+   "axeVersion": "4.14.0",
+   "violationRules": 0,
+   "violationNodes": 0,
+   "byRule": [],
    "renderSanity": {
-    "buttons": 79,
-    "nodes": 694,
+    "buttons": 28,
+    "nodes": 280,
     "title": "CapeWise GIS — Urban Property Intelligence"
    },
    "appliedTheme": "dark",
-   "eligibleRuleCount": 90,
-   "forbiddenHits": 19,
-   "forbiddenRules": [
-    "color-contrast"
-   ]
+   "eligibleRuleCount": 91,
+   "forbiddenHits": 0,
+   "forbiddenRules": []
+  },
+  "desktop": {
+   "landed": "http://localhost:3002/app/map",
+   "axeVersion": "4.14.0",
+   "violationRules": 0,
+   "violationNodes": 0,
+   "byRule": [],
+   "renderSanity": {
+    "buttons": 67,
+    "nodes": 609,
+    "title": "CapeWise GIS — Urban Property Intelligence"
+   },
+   "appliedTheme": "dark",
+   "eligibleRuleCount": 91,
+   "forbiddenHits": 0,
+   "forbiddenRules": []
   }
  }
 }
