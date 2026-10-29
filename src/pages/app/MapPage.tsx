@@ -68,6 +68,8 @@
  *     buffer stack, measurement HUD and mini-map (the control stack's redundant inline override was
  *     dropped — its own root already pins `right-4`); MapStatusHUD now gets `className="bottom-12"`
  *     so fullscreen stacks it above the diagnostics pill instead of sharing the bottom-left box.
+ *     Left-pane search trigger aria-label now equals the visible text (axe 2.5.3 label-content-name
+ *     mismatch; the ⌘K kbd is already aria-hidden).
  *   - 2026-10-28: Removed dark:bg-surface-900/50 from universal search bar container (fixing
  *     contrast for Universal GIS Lookup, Open Data, and Table View). Hidden floating telemetry
  *     HUD and time-series trigger on mobile (<640px) to prevent button collisions per user choice A2.
@@ -3824,16 +3826,14 @@ export const MapPage = () => {
                   <button
                     type="button"
                     onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}
-                    aria-label="Search addresses, erven, layers... (⌘K)"
+                    aria-label="Search addresses, erven, layers... ⌘K"
                     className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-surface-600 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <span className="flex items-center gap-3 flex-1 min-w-0 text-left">
                       <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" />
                       <span className="flex-1 text-left text-surface-600 font-medium">Search addresses, erven, layers...</span>
                     </span>
-                    <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface-200 bg-surface-200/50 text-[10px] font-mono font-medium text-surface-600 shadow-2xs pointer-events-none shrink-0">
-                      <span className="text-xs leading-none">⌘</span>K
-                    </kbd>
+                    <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded border border-surface-200 bg-surface-200/50 text-[10px] font-mono font-medium text-surface-600 shadow-2xs pointer-events-none shrink-0">⌘K</kbd>
                   </button>
                 </div>
 
