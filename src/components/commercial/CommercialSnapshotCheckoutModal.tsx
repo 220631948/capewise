@@ -43,6 +43,8 @@
  *   - 2026-10-28: Created as part of PBI-032 Tasks 4-5 implementation.
  *     Implements commercial checkout modal with profile selection,
  *     erf disambiguation, session creation, and download integration.
+ *   - 2026-10-29: Backdrop raised from arbitrary z-[60] to the z-modal token so it sits at the
+ *     same tier as every other dialog in the app (AGENTS.md §7 z-ladder).
  *   - AI AGENT NOTES:
  *     - Never hardcode pricing; prices come from PaymentGatewayService
  *       (Profile A: R199, Profile B: R450, upgrade: R251 delta).
@@ -321,7 +323,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       role="dialog"
       aria-modal="true"
       aria-label="Commercial Checkout"
-      className="fixed inset-0 z-[60] flex items-center justify-center"
+      className="fixed inset-0 z-modal flex items-center justify-center"
     >
       {/* Backdrop */}
       <div

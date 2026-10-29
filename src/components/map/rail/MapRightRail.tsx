@@ -30,13 +30,15 @@
  * CHANGE NOTES:
  *   - 2026-09-21: Initial creation (Task 3).
  *   - 2026-10-26: Dropped dark:bg-surface-950 override so panel flips cleanly with theme.
+ *   - 2026-10-29: Honours capewise:hud:exclusive-expand from the Suitability Studio (closes the
+ *     rail) so the bottom-right corner no longer stacks two open overlays.
  *
  * AI AGENT NOTES:
  *   - Design tokens only (primary-*, surface-*).
  * ============================================================
  */
 
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { Bot, MessageSquare, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -90,6 +92,20 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
   getVisibleFeatures,
   viewportStats,
 }) => {
+  // Bottom-right corner exclusivity: the SpatialSuitability Studio drawer (fixed bottom-6 right-6,
+  // z-40) and this rail (z-50, w-80) physically overlap. When the studio requests exclusive expand,
+  // close the rail via the same capewise:hud:exclusive-expand contract MapController already honours.
+  useEffect(() => {
+    const handleExclusive = (event: Event) => {
+      const source = (event as CustomEvent<{ source?: string }>).detail?.source;
+      if (source === 'suitability-studio' && (showGisAgent || showMarketChat)) {
+        onClose();
+      }
+    };
+    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive);
+    return () => window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive);
+  }, [showGisAgent, showMarketChat, onClose]);
+
   const isVisible = showGisAgent || showMarketChat;
   if (!isVisible) return null;
 
