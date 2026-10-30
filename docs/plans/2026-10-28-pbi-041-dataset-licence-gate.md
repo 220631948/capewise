@@ -1,17 +1,19 @@
 <!--
 FILE: docs/plans/2026-10-28-pbi-041-dataset-licence-gate.md
 PURPOSE: Implementation-ready TDD plan for PBI-041 (Machine-enforced dataset licence gate, P0 ENABLER, Complexity L).
-LAST-VERIFIED: 2026-10-29 (implemented 2026-10-28; TDD test re-executed 2026-10-29 — 6/6 PASS)
+LAST-VERIFIED: 2026-10-30 (re-checked by the verification-honesty audit; see §Verification basis below. Prior: 2026-10-29 implemented 2026-10-28; TDD test re-executed 2026-10-29 — 6/6 PASS)
 AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED)
 CHANGE NOTES:
   - 2026-10-29: Plan status reconciled from `PLAN_DRAFT` to `IMPLEMENTED` after re-running `scripts/pbi041.licenceGate.test.ts` (6/6 PASS). The queue §B row already recorded implementation; the plan file had not been updated, which is the defect this reconciliation fixes.
+  - 2026-10-30: added the "Verification basis (honesty block)" and a dated status line below. Facts confirmed: `scripts/pbi041.licenceGate.test.ts` runs 6/6 PASS when invoked directly. Facts corrected: no wired command runs it (`package.json:15,17,18,19` and `ci.yml:99` all exclude it); the gate is enforced by nothing; §D step 2 names a nonexistent `licence-gate.sh`; AC-041-02/-03 are proven by a substring search of the gate's source, never by executing it. No existing prose in §A–§G was altered.
   - 2026-10-28: authored.
 -->
 
 # Implementation Plan — `PBI-041`: Machine-Enforced Dataset Licence Gate
 
 > **Backlog Work Item:** `PBI-041` (Machine-enforced dataset licence gate)
-> **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 6/6 PASS)
+> **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 6/6 PASS) — *as authored 2026-10-29; superseded by the verification-honesty audit 2026-10-30 → see [`docs/plans/2026-10-30-verification-honesty-pbi041-045-residue.md`](2026-10-30-verification-honesty-pbi041-045-residue.md). The `IMPLEMENTED` claim below is retained verbatim for history; §E "Preconditions before implementation" item 1, the §G "Human approval required" row, and the closing "Next Step" paragraph still read `PLAN_DRAFT` and were NOT rewritten.*
+> **Plan Status (2026-10-30, additive):** `ARTIFACTS EXIST · TEST PASSES UNWIRED · ENFORCEMENT NOT WIRED`. Artifacts verified present in the tree on 2026-10-30: `scripts/quality/licence-gate.mjs`, `docs/planning/08-licence-registry.json`, `scripts/quality/fixtures/unlicensed-dataset.json`, `scripts/pbi041.licenceGate.test.ts`. "Machine-enforced" is not supported — see the Verification basis block at the foot of this file.
 > **Parent Specification:** [`docs/features/solar/FEAT-SOL-001-solar-storage-intelligence.md`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md)
 > **Backlog Entry:** [`docs/planning/05-PRODUCT-BACKLOG.md` §PBI-041](../planning/05-PRODUCT-BACKLOG.md#pbi-041-machine-enforced-dataset-licence-gate)
 > **Governing Decision:** [`docs/decisions/ADR-0027-solar-storage-architecture.md`](../decisions/ADR-0027-solar-storage-architecture.md) (Proposed — decision A8: licence gate precedes feature)
@@ -161,3 +163,18 @@ flowchart TD
 
 ### Next Step
 This plan is `PLAN_DRAFT`. It requires explicit user authorization before any implementation (per `AGENTS.md` §21.1 / queue protocol). Implementation is bounded to `scripts/quality/` and a new registry/metadata file — no `src/**` application code, no CI workflow changes, no commits.
+
+---
+
+## Verification basis (honesty block) — added 2026-10-30
+
+Re-checked against the working tree at `7ce0d0f` on 2026-10-30. Full evidence: [`2026-10-30-verification-honesty-pbi041-045-residue.md`](2026-10-30-verification-honesty-pbi041-045-residue.md) §A–§D, §G.
+
+- **CONFIRMED by command:** `npx tsx --test scripts/pbi041.licenceGate.test.ts` → `ℹ tests 6 / pass 6 / fail 0`. The four artifacts this plan shipped all exist: `scripts/quality/licence-gate.mjs` (5.2 KB), `docs/planning/08-licence-registry.json`, `scripts/quality/fixtures/unlicensed-dataset.json`, the test file.
+- **AUTHORED BUT UNWIRED:** no wired command runs this test. `package.json:15` (`test:quality`), `:17` (`test:authz`), `:18` (`test:domain`), `:19` (`test:unit`) and `ci.yml:99` all exclude it; `grep` over `.github/workflows/` and `.githooks/` returns zero references. `npm run gates` can stay green forever while these six assertions rot. The 6/6 figure is true only for a human who already knows the command.
+- **"Machine-enforced" is not supported.** `licence-gate.mjs` is invoked by nothing. Measured without pipes: plain `node scripts/quality/licence-gate.mjs` → **EXIT=0** ("WARN — 6 warning(s)"); exit 1 requires the `--fixture` flag, which no plan, queue row, or doc records. The gate's own positive control is deliberately neutralised at `licence-gate.mjs:133-134`, so a real-registry run can never fail from the fixture.
+- **AC-041-02 and AC-041-03 are NOT demonstrated.** The test never executes the gate: `grep -n "execSync\|spawn\|child_process\|fork" scripts/pbi041.licenceGate.test.ts` → no matches. Its "fails on restricted data" assertion is a substring search of the gate's *source text* (`includes('exit 1') || includes('process.exit(1)') || includes('FAIL')`). The gate could exit 0 on every input and the suite would still report 6/6. `AGENTS.md` §18.10 states plainly that a scanner never seen to fail proves nothing.
+- **Case-mismatch hazard (new finding):** `FAIL_STATUSES` uses uppercase `'RESTRICTED'` (`licence-gate.mjs:28`), but all six registry rows carry lowercase `"licence": "restricted"` / `"status": "REVIEW"` — including `DATA-016` and `DATA-018`. A genuinely restricted dataset therefore **warns, not fails**. Fix this before wiring the gate into `gates`, or the added check cannot fail.
+- **Broken command in this plan:** §D step 2 is `node scripts/quality/licence-gate.sh`. No `.sh` variant exists; the real file is `licence-gate.mjs`. As written, the documented verification step fails on execution.
+- **Status reconciliation left incomplete:** the 2026-10-29 pass flipped this file's header to `IMPLEMENTED` but did not reach §E item 1, the §G "Human approval required" row, or the "Next Step" paragraph, which all still say `PLAN_DRAFT`. Those lines are preserved above unchanged; this block is the correction, per the archive-and-annotate rule rather than silent rewrite.
+- **What remains unverified:** whether the gate is wired anywhere in a deployed pipeline (`NOT RUN` — no CI runner allocated to this repo since 2026-10-07, per `docs/engineering/domains/git-and-ci.md:77-79`), and whether any `DATA-*` row's licence terms have actually been reviewed (all still `REVIEW`).

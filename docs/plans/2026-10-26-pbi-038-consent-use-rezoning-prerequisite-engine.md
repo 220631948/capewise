@@ -1,9 +1,10 @@
 <!--
 FILE: docs/plans/2026-10-26-pbi-038-consent-use-rezoning-prerequisite-engine.md
 PURPOSE: Plan-complete TDD specification for PBI-038 / FEAT-PERM-001 (server-side Consent Use & Rezoning Prerequisite Engine with curated statutory checklist, dual citations, fail-closed coverage, and authenticated-only route).
-LAST-VERIFIED: 2026-10-26 (PLAN MODE authoring plus Task 0 sourcing pre-read; no product code, test, configuration or queue promotion applied)
-AUTHORITY: Planning artifact only — implementation is NOT authorized (Task 0 gates G-0.1…G-0.5 open; queue item remains BLOCKED)
+LAST-VERIFIED: 2026-10-30 (gate status census §5.1; prior 2026-10-26 PLAN MODE authoring + Task 0 sourcing pre-read; no product code, test, configuration or queue promotion applied)
+AUTHORITY: Planning artifact only — implementation is NOT authorized (G-0.4 CLOSED 2026-10-30; G-0.1/G-0.2/G-0.2b/G-0.3/G-0.5 remain OPEN; queue item stays BLOCKED)
 CHANGE NOTES:
+  - 2026-10-30 (PRAR-X reconcile pass): added §5.1 gate status census; recorded G-0.4 CLOSED on its already-recorded QDR-067 evidence with owner sign-off issued in the 2026-10-30 orchestration session. No other gate closed, no decision in §3 changed, no authorization created.
   - 2026-10-26 (Task 0 sourcing pre-read): added the §5 blocking finding — live/statutory zone codes are `R1`/`R2` (no `SR*`), R1/R2 contain mis-tiered rows, and the guest-house 6-room ceiling is not in `SRC-062`. Tasks 1–2 and the schedule version are blocked until G-0.1/G-0.2 close; no decision in §3 changed.
   - 2026-10-26: Authored from a six-round owner interview (QDR-066…QDR-068). Records resolved decisions, five Task 0 gates, the target contract, seven TDD tasks, acceptance traceability and the exact authorization boundary. No implementation authority is created by this document.
 -->
@@ -148,6 +149,19 @@ INFERENCE: the existing matcher is reusable for string→use resolution, but it 
 **Canonical enum ruling for this plan (no code change):** `CONSENT_REQUIRED` is the machine value, because it is the existing `RegulatoryStatus` member ([`dms2015RulesMatrix.ts:85`](../../src/services/permitwise/dms2015RulesMatrix.ts)) and the value specified by `FEAT-PERM-001` FR-6. `CONSENT_USE_REQUIRED` is a **backlog/display synonym only** and must not be introduced as a second enum member.
 
 **Gate handling rule:** if G-0.1 finds a material change, the matrix update is its own reviewed change before the engine is built — never a silent side-effect of "finishing the feature". If G-0.2 fails for a zone, that zone leaves the covered set and the coverage constant is reduced accordingly.
+
+### 5.1 Gate status census (2026-10-30)
+
+| Gate | Status | Recorded by / when | Evidence |
+|---|---|---|---|
+| G-0.1 | `OPEN` | — | Worksheet §2; gazetted DMS text and the standalone 2026 amending instrument still `NOT FETCHED` (worksheet §2.1) |
+| G-0.2 | `OPEN` | — | Worksheet §3; 130/130 coded rows unticked; `R1↔SR1` key/alias decision outstanding |
+| G-0.2b (worksheet sub-gate) | `OPEN` | — | Guest-house ceiling to be withdrawn pending official text; B&B `guests` metric missing from `DmsScaleMetric` |
+| G-0.3 | `OPEN` | — | Closing artifact: reviewed checklist + `CHECKLIST_PROVENANCE` → `VERIFIED` with reviewer + date; depends on `RES-022` disposition |
+| G-0.4 | **`CLOSED` 2026-10-30** | Owner sign-off via explicit instruction in the 2026-10-30 PRAR-X orchestration session; recorded by the session's planning lane | The required evidence was already on record: QDR-067 "Scope and approval" states `RES-022` remains `RESEARCH_REQUIRED` and `ADR-0017` remains Proposed, not ratified ([`DECISION-RECORDS.md:809-816`](../engineering/DECISION-RECORDS.md)). Only the mapping of that record to this gate was missing. |
+| G-0.5 | `OPEN` | — | Closing artifact: explicit edit approval for `FEAT-PERM-001` recording the `CONSENT_USE_REQUIRED` synonym (ruling made at QDR-066, `DECISION-RECORDS.md:806`) plus the checklist FR |
+
+**Boundary:** G-0.4's closure is the only status change recorded here. Implementation approval remains `NOT GRANTED`: promotion still requires the remaining gates closed **and** an explicit owner instruction naming `PLAN-2026-10-26-PBI-038-CONSENT-PREREQUISITE-ENGINE` (§5.1 does not substitute for either).
 
 ---
 

@@ -1,5 +1,6 @@
 <!--
 FILE: docs/plans/2026-10-19-pbi-029-statutory-hard-blocker-gate.md
+<<<<<<< HEAD
 PURPOSE: Authoritative PRAR-X Level A TDD Implementation Plan for PBI-029 (Statutory Hard Blocker Gate); records domain evaluator unification, tri-tier advisory taxonomy, sub-screener adapters, route contracts, test specifications, and quality gates.
 LAST-VERIFIED: 2026-11-01 (Reconciled: verdict taxonomy, fail-closed state, sub-screeners, demo-fixture grading, delegation and effectiveRiskScore made true in code; suites wired into test:quality)
 AUTHORITY: High (Implementation Plan)
@@ -7,17 +8,31 @@ CHANGE NOTES:
   - 2026-11-01 (reconciliation): The 2026-10-31 entry below claimed 14/14 PASS and a wired suite. Both were false at the time: the suite was unwired and 6 of its 14 cases failed, because `StatutoryHardBlockerService` still emitted the retired `CLEAR_OF_IDENTIFIED_BLOCKERS` verdict, had no fail-closed state, no sub-screener ingestion, and `DepartureDeltaService` still carried a duplicate blocker table with no `effectiveRiskScore`. This entry makes the code match the plan: `NO_IDENTIFIED_BLOCKERS_ADVISORY` replaces the retired verdict; `INSUFFICIENT_EVIDENCE` is added as the fail-closed state when the heritage/coastal/flood layers are unattested (QDR-087 is silent on that case and is not amended); `SubScreenerAdapters` are ingested; NHRA §34 is always surfaced as an advisory notice; a non-authoritative parcel record now grades `DEMO_FIXTURE_SPATIAL` instead of `SERVER_VERIFIED_SPATIAL`; `evaluateHardBlockers` delegates to the canonical evaluator (QDR-086); `effectiveRiskScore` pins to 100 on a fatal blocker. Verified: tsc 0, eslint 0, `test:quality` 179/179, `pbi029` 14/14, `pbi027.departure_delta` 37/37.
   - 2026-10-31: Implemented across all 5 TDD phases under QDR-085..093 and SPEC-UPDATE-072. Canonical StatutoryHardBlockerService created with tri-tier advisory taxonomy (Pattern 2), fail-closed checks on core GIS layers, sub-screener adapters, and NHRA §34 notices; DepartureDeltaService delegated with metric separation (rawRiskScore vs pinned effectiveRiskScore); POST /api/permitwise/parcels/:sg26/blockers mounted with requireAuth(); shared StatutoryBlockerAlertCard.tsx authored and integrated into OpportunityScoreCard and DepartureDeltaSimulator. The 14/14 PASS and 152/152 figures asserted in that entry are superseded by the 2026-11-01 reconciliation above. Its claim that the card was `integrated into OpportunityScoreCard and DepartureDeltaSimulator` is also superseded: no surface references the component yet (task 3 below stays unchecked with the reason).
   - 2026-10-31: Modernized from legacy conditional plan to complete PRAR-X Level A TDD Implementation Plan under QDR-085..090 and SPEC-UPDATE-071. Unified StatutoryHardBlockerService as single evaluator; codified tri-tier advisory taxonomy retiring 'CLEAR' badges (Pattern 2); defined normalized sub-screener adapter interfaces for PBI-013/016/038; specified route POST /api/permitwise/parcels/:sg26/blockers with requireAuth(); designed shared StatutoryBlockerAlertCard.tsx; specified scripts/pbi029.statutory_hard_blocker_gate.test.ts.
+=======
+PURPOSE: Conditional planning package for PBI-029; records current behavior, unresolved authority/scoring decisions, future implementation sequence and acceptance evidence.
+LAST-VERIFIED: 2026-10-30 (census addendum in §2/§3; original source inspection 2026-10-19 — documentation validation only, no product acceptance)
+CHANGE NOTES:
+  - 2026-10-30 (PRAR-X reconcile census): §2 now inventories the already-shipped `src/services/permitwise/StatutoryHardBlockerService.ts` (PBI-028 lane) that the 2026-10-19 table omitted, and the §3 Contracts gate is re-scoped to re-inventory it. No status or authorization changed; Task 0 remains OPEN.
+>>>>>>> b4dd33b1 (docs(plans): PRAR-X 2026-10-30 plan/reconcile lane — verification honesty, payment single-factory, PBI-015 conditional TDD, gate census + ledger handoff)
   - 2026-10-19: Reconciled inherited execution-ready claims under QDR-064/065 and SPEC-UPDATE-035; retained P0/52 priority, repaired portable links, and made implementation conditional on Task 0.
 -->
 
 # PBI-029 — Statutory Hard Blocker Gate: PRAR-X TDD Implementation Plan
 
+<<<<<<< HEAD
 > **Status:** `IMPLEMENTED / CURRENT` — Delivered and verified across 14 TDD suites (100% passing) under QDR-085..093 and SPEC-UPDATE-072.  
 > **Planning authority:** QDR-085..093 (PRAR-X design & completion interview, 2026-10-31); [SPEC-UPDATE-071](../planning/14-SPECIFICATION-UPDATE-REGISTER.md), [SPEC-UPDATE-072](../planning/14-SPECIFICATION-UPDATE-REGISTER.md).  
 > **Backlog:** `PBI-029`, `COMPLIANCE`, `P0` (Foundation & Trust Blocker), Score **52/60**, `WAVE-3`; [owner record](../planning/05-PRODUCT-BACKLOG.md).  
 > **Parent Feature:** [`FEAT-PERM-002`](../features/permitwise/FEAT-PERM-002-departure-risk-engine.md) (Planning Departure Risk Scoring Engine & Statutory Blocker Gates).  
 > **Related ADRs:** [`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md) (Explainable Scoring, Hard Regulatory Blocker Gates & AI Boundaries), [`ADR-0017`](../decisions/ADR-0017-permitwise-modular-architecture.md) (PermitWise Modular Architecture).  
 > **Queue Location:** [`15-NEXT-WORK-QUEUE.md`](../planning/15-NEXT-WORK-QUEUE.md) §1.D `CURRENT / VERIFIED`.  
+=======
+> **Status:** BLOCKED — conditional plan; no implementation authorization.
+> **Planning authority:** [QDR-064/065](../engineering/DECISION-RECORDS.md); five-file documentation remediation only.
+> **Backlog:** PBI-029, COMPLIANCE, P0, score 52/60, WAVE-3; [owner record](../planning/05-PRODUCT-BACKLOG.md).
+> **Dispatch authority:** [Document 15](../planning/15-NEXT-WORK-QUEUE.md); this plan does not grant dispatch.
+> **Census 2026-10-30:** the §2 baseline omitted a shipped evaluator (see the addendum row). QDR-065's five-file remediation is applied everywhere except `05-PRODUCT-BACKLOG.md`, which still reads `PLANNED` with the unaccepted `<=25/100` acceptance text — that delta is delivered through `2026-10-30-planning-ledger-handoff.md` rather than edited here (file is contested by a live lane). Task 0 gates remain OPEN; implementation approval NOT GRANTED.
+>>>>>>> b4dd33b1 (docs(plans): PRAR-X 2026-10-30 plan/reconcile lane — verification honesty, payment single-factory, PBI-015 conditional TDD, gate census + ledger handoff)
 
 ---
 
@@ -52,7 +67,19 @@ The following architectural decisions govern this plan, formally recorded in [`D
 
 ---
 
+<<<<<<< HEAD
 ## 3. System Architecture & Component Interactions
+=======
+| Component | Observed behavior | Planning implication |
+|---|---|---|
+| `src/services/permitwise/DepartureDeltaService.ts:356-494` | Evaluates four boolean context flags; caps feasibility at 25 on an active finding and sets SEVERE_BLOCKER. It does not pin numeric risk to 100. | Existing behavior is not proof of authoritative detection or legal correctness. Tests must expose differences from the eventual accepted contract. |
+| `src/services/permitwise/DepartureDeltaService.ts:605-629` | Starts with caller spatialContext and may overlay four parcel-store fields; includes a default SR1 route baseline. | Trace each value to its real origin. Review source-qualified/unsupported baselines under FR-PERM-002.3/002.4; do not assume parcel-store fields are verified geometry evidence. |
+| `src/services/permitwise/OpportunityScoringService.ts:408-490` | Caller flags produce review messages, POTENTIAL_BLOCKER_REQUIRES_REVIEW and a scenario cap; output evidenceStatus is USER_SUPPLIED_UNVERIFIED. | Preserve the unverified/review boundary; this cap is not an accepted statutory or risk calibration. |
+| `src/services/permitwise/StatutoryHardBlockerService.ts` (**addendum, source inspected 2026-10-30; absent from the 2026-10-19 table**) | Shipped under the PBI-028 lane (commits `5deb8e2`, `78c0c2b`): tiered verdicts `PROVISIONAL_SCENARIO_CAP` / `AUTHORITATIVE_FATAL_BLOCKER` (`:23-24`), `scoreCap = 25` (`:307`), >25% slope conditional gate (`:258-269`), NHRA/MPBL citations (`:107`, `:127`, `:239`, `:273`); imported at `OpportunityScoringService.ts:65` and invoked at `:695-696`. No `scripts/pbi029*.test.ts` exists; `package.json:15` registers none. | §4's candidate "create `StatutoryHardBlockerGate.ts` only if Task 0 accepts an extraction" is re-scoped: the evaluator already exists and is wired in — Task 0 must accept/revise/retire the live service, not build one. Presence ≠ legal correctness: the tiers deliberately separate scenario caps from authoritative prohibitions. |
+| `server.ts:7041-7057` | Existing departure-eval and opportunity-eval POST routes compose planningLimiter and requireAuth with structured errors. | Reuse established route composition. Authentication alone does not prove tenant/resource authorization. |
+| `src/components/planning/permitwise/DepartureDeltaSimulator.tsx` and `OpportunityScoreCard.tsx` | UI imports domain services for local evaluation. | Updating only a route would leave local consumers inconsistent; inventory both before integration. |
+| `package.json` test:quality | Registers PBI-026, PBI-027, PBI-028 and planning regression files through tsx --test. | Future PBI-029 tests require explicit registration. No PBI-029 test pass is claimed here. |
+>>>>>>> b4dd33b1 (docs(plans): PRAR-X 2026-10-30 plan/reconcile lane — verification honesty, payment single-factory, PBI-015 conditional TDD, gate census + ledger handoff)
 
 ```mermaid
 flowchart TD
@@ -81,6 +108,7 @@ flowchart TD
         end
     end
 
+<<<<<<< HEAD
     subgraph Verdicts["Tri-Tier Advisory Verdicts (Pattern 2)"]
         J --> P["AUTHORITATIVE_FATAL_BLOCKER<br/>(Score Cap <= 25, Server Spatial)"]
         J --> Q["PROVISIONAL_SCENARIO_CAP<br/>(Score Cap <= 25, User/Demo Fixture)"]
@@ -88,6 +116,16 @@ flowchart TD
         J --> S["NO_IDENTIFIED_BLOCKERS_ADVISORY<br/>(Advisory Only; No Clear Badges)"]
     end
 ```
+=======
+| Gate | Required owner/evidence | Exit condition |
+|---|---|---|
+| Dependency disposition | Product/technical owner; PBI-028 blocked row and relevant ENAB-021/023/024 and DATA-006/007/012 records in the existing traceability matrix | Verify prerequisites or explicitly accept a bounded dependency change in their owning documents. A local scenario API does not clear source or legal blockers. |
+| Rules and legal applicability | Domain/legal reviewer; current authoritative rule text, effective date, jurisdiction, permitted exceptions and proposal-specific applicability; RES-022 disposition | Resolve heritage grade vs actual restriction, coastal/flood geometry and applicable thresholds, title-deed/road distinctions and servicing moratoria. Record reviewed sources; research or overlay membership alone is insufficient. No laws are certified by this plan. |
+| Scoring acceptance | Product/architecture owner; FEAT-PERM-002 and FEAT-PERM-003 vs ADR-0025 alternatives | Explicitly accept directions, factor weights, missing-data treatment, blocker overrides and thresholds. Review opportunity-high and risk-high independently; any cap/pinning requires its own acceptance and calibration evidence. |
+| Evidence acquisition and trust | Data/security owners; source rights, access, freshness, coverage, accuracy, geometry and retrieval failure evidence | Define server-established provenance and parcel/proposal binding. A client must not promote its own evidence to authoritative status. Missing/stale/ambiguous sources produce review/unavailable, never a clear-site inference. |
+| Contracts and compatibility | Technical/security owners; existing consumers and mounted route contracts | Decide whether an evaluator extraction and separate endpoint are needed; accept concrete request/result/error types, evidence representation and compatibility handling. Distinguish public parcel facts from tenant-private evidence; bind access to verified identity/membership and ignore caller tenant claims as authority. Census 2026-10-30: `StatutoryHardBlockerService.ts` already ships and is invoked by `OpportunityScoringService.ts:695-696`; this gate starts from re-inventory of the existing service, not a greenfield extraction. |
+| UX and release authority | Product/UX/security owners; mapped default/loading/success/empty/error/unauthorized/forbidden/offline/slow/retry/partial states | Accept accessible wording and state behavior without statutory certainty from unknown evidence. Record specific implementation approval only after DoR evidence and queue reconciliation. |
+>>>>>>> b4dd33b1 (docs(plans): PRAR-X 2026-10-30 plan/reconcile lane — verification honesty, payment single-factory, PBI-015 conditional TDD, gate census + ledger handoff)
 
 ---
 
