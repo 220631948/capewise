@@ -1,9 +1,10 @@
 <!--
 FILE: docs/plans/2026-10-26-pbi-038-task0-gate-worksheets.md
 PURPOSE: Fill-in worksheets for PBI-038 Task 0 gates G-0.1 (2026 amendment diff) and G-0.2 (12-zone use-table review); enumerates every coded row and records the first source-backed discrepancies so a planning/legal reviewer can confirm or refute them instead of starting from a blank sheet.
-LAST-VERIFIED: 2026-10-26 (Appendix A generated from `DMS_2015_RULES_MATRIX`; §1.1 sourced from `SRC-062`/`SRC-063`; no gate closed, no legal certification)
+LAST-VERIFIED: 2026-10-30 (pointer to parent-plan §5.1 census; nothing on this worksheet changed state — G-0.1/G-0.2/G-0.2b rows remain OPEN and unsigned)
 AUTHORITY: Working paper — NOT evidence of statutory correctness and NOT implementation authorization
 CHANGE NOTES:
+  - 2026-10-30 (PRAR-X reconcile pass): added §4 pointer to the parent plan's §5.1 five-gate status census (G-0.4 CLOSED there; this worksheet covers none of G-0.3/G-0.4/G-0.5 and still closes nothing).
   - 2026-10-26 (sourcing pass): registered `SRC-062` (Schedule 3 DMS read) and `SRC-063` (live zone vocabulary) and added §1.1 with six preliminary observations. Materially: the live/statutory codes are `R1`/`R2` (no `SR*`), R1/R2 have mis-tiered rows, and the guest-house `guest_rooms.max = 6` ceiling is not in the fetched text. These are **preliminary**, not verdicts; no gate closed.
   - 2026-10-26: Created as a non-certifying worksheet. Appendix A is machine-generated from source so it cannot drift from the code it asks a reviewer to verify; all verdict cells start `UNKNOWN`/blank by design.
 -->
@@ -155,6 +156,8 @@ The plan's `DMS_SCHEDULE_VERSION` starts as `DMS-2015+2026-amendment@2026-10-26`
 | G-0.2b scale conditions | `OPEN` | | | |
 
 **Not covered here:** G-0.3 (checklist legal adequacy), G-0.4 (ADR/`RES-022` non-reliance record) and G-0.5 (feature-spec reconciliation) remain defined in the plan §5 and require their own owners. This worksheet must not be cited as progress on them.
+
+**Status pointer (2026-10-30):** the parent plan now carries §5.1, a five-gate census. It records G-0.4 `CLOSED` (QDR-067 evidence mapped, owner sign-off 2026-10-30) and leaves G-0.1/G-0.2/G-0.2b/G-0.3/G-0.5 `OPEN`. This worksheet's own rows (its §2/§3/§4 tables) are untouched: 130/130 still unticked, all verdict cells `UNKNOWN`. The pointer is a reading aid, not a sign-off.
 
 ---
 
