@@ -21,6 +21,7 @@ test("keeps the latest absolute target and replays camera modifiers in order", (
   const mapRef = {
     getMap: () => ({ ready: true }),
     flyTo: (...args: unknown[]) => calls.push(["flyTo", args]),
+    jumpTo: (...args: unknown[]) => calls.push(["jumpTo", args]),
     easeTo: (...args: unknown[]) => calls.push(["easeTo", args]),
     fitBounds: (...args: unknown[]) => calls.push(["fitBounds", args]),
     resize: (...args: unknown[]) => calls.push(["resize", args]),
@@ -40,11 +41,53 @@ test("keeps the latest absolute target and replays camera modifiers in order", (
   bridge.markReady();
 
   assert.deepEqual(calls, [
-    ["flyTo", [{ center: [18.6, -33.95], zoom: 17, duration: 700 }]],
+    ["jumpTo", [{ center: [18.6, -33.95], zoom: 17, duration: 700 }]],
     ["easeTo", [{ pitch: 45, duration: 200 }]],
     ["easeTo", [{ bearing: 25, duration: 100 }]],
   ]);
   assert.deepEqual(bridge.getMap(), { ready: true });
+});
+
+test("settles a queued recenter before replaying a later 3D camera modifier", () => {
+  const calls: Array<[string, unknown[]]> = [];
+  const mapRef = {
+    flyTo: (...args: unknown[]) => calls.push(["flyTo", args]),
+    jumpTo: (...args: unknown[]) => calls.push(["jumpTo", args]),
+  };
+  const bridge = createMapRefBridge();
+  const orientation = { pitch: 55, bearing: 30, duration: 1500, essential: true };
+  const recenter = { center: [18.6294, -33.8943], zoom: 15, duration: 1600, essential: true };
+
+  bridge.flyTo(orientation);
+  bridge.flyTo(recenter);
+  bridge.attach(mapRef);
+  bridge.markReady();
+
+  assert.deepEqual(calls, [
+    ["jumpTo", [recenter]],
+    ["flyTo", [orientation]],
+  ]);
+});
+
+test("settles queued fitBounds targets before replaying camera modifiers", () => {
+  const calls: Array<[string, unknown[]]> = [];
+  const mapRef = {
+    fitBounds: (...args: unknown[]) => calls.push(["fitBounds", args]),
+    flyTo: (...args: unknown[]) => calls.push(["flyTo", args]),
+  };
+  const bounds = [[18.3, -34], [18.5, -33.8]];
+  const orientation = { pitch: 55, bearing: 30, duration: 1500, essential: true };
+
+  const bridge = createMapRefBridge();
+  bridge.fitBounds(bounds, { padding: 40, duration: 700 });
+  bridge.flyTo(orientation);
+  bridge.attach(mapRef);
+  bridge.markReady();
+
+  assert.deepEqual(calls, [
+    ["fitBounds", [bounds, { padding: 40, duration: 0 }]],
+    ["flyTo", [orientation]],
+  ]);
 });
 
 test("coalesces pre-load resize and passes later commands through immediately", () => {
