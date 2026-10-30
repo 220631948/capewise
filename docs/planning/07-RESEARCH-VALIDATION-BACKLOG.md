@@ -33,7 +33,7 @@ CHANGE NOTES:
 | `RES-001` | **Municipal Open Data Commercial Redistribution Rights** | `LEGAL` | `FEAT-COMM-001`, `FEAT-VAL-001` | `P0` | `PLANNED` | `WAVE-0` | Legal Counsel |
 | `RES-002` | **POPIA Compliance on Deeds Transfers & PII Scrubbing** | `STATUTORY` | `FEAT-PROP-002`, `FEAT-VAL-002` | `P0` | `CURRENT` | `WAVE-0` | Compliance Officer |
 | `RES-003` | **Conveyancer & Broker Willingness-to-Pay Price Elasticity** | `CUSTOMER` | `FEAT-COMM-001`, `FEAT-REP-001` | `P1` | `PLANNED` | `WAVE-1` | Product Manager |
-| `RES-004` | **Sectional Title Schemes Data Licensing & Feed Pricing** | `DATA` | `FEAT-PROP-001` | `P1` | `PLANNED` | `WAVE-2` | Data Acquisition Lead |
+| `RES-004` | **Sectional Title Schemes Data Licensing & Feed Pricing** | `DATA` | `FEAT-PROP-001` | `P1` | `IN_PROGRESS` | `WAVE-2` | Data Acquisition Lead |
 | `RES-005` | **PayFast vs Stripe vs Peach Payments SA Merchant Evaluation** | `COMMERCIAL`| `FEAT-COMM-001`, `FEAT-COMM-002` | `P1` | `PLANNED` | `WAVE-1` | FinOps Engineer |
 | `RES-006` | **DMS 2015 3D Topographic Slope & Elevation Adjustment** | `GIS` | `FEAT-PLAN-001` | `P2` | `PLANNED` | `WAVE-2` | Senior GIS Architect |
 | `RES-007` | **Heritage Western Cape (HWC) HPOZ & 60-Year Layer Access** | `STATUTORY` | `FEAT-PLAN-002` | `P2` | `PLANNED` | `WAVE-3` | Town Planning Lead |

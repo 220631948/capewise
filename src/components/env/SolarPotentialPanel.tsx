@@ -30,8 +30,10 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-27: removed the heuristic 5.6 kW / 8.4 MWh fallback and the
- *     false "Tier-0 · CoCT Solar Model" badge; missing provider data now
- *     renders an explicit no-coverage card.
+ *     false internal-tier badge; missing provider data now renders an
+ *     explicit no-coverage card.
+ *   - 2026-10-29 (PBI-045): all three badges name the Solar API through one
+ *     helper; internal evidence-tier vocabulary removed from user text.
  *   - Estimates use 400W per panel and 1500 kWh/m²·yr assumptions.
  *   - 503 unavailable renders an explicit card (no invented numbers).
  *
@@ -45,6 +47,20 @@ import { Sun, Battery, Zap } from 'lucide-react';
 
 interface SolarPotentialPanelProps {
   center: { lat: number; lng: number };
+}
+
+export type SolarBadgeState = 'available' | 'unavailable' | 'no-coverage';
+
+/** One source label for every state: the data is Google Solar API, not the Maps API. */
+export function solarBadgeLabel(state: SolarBadgeState): string {
+  switch (state) {
+    case 'available':
+      return 'Solar API · modelled estimate';
+    case 'unavailable':
+      return 'Solar API · unavailable';
+    case 'no-coverage':
+      return 'Solar API · no coverage';
+  }
 }
 
 export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center }) => {
@@ -113,7 +129,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
           <div className="flex items-center gap-2 text-surface-500 mb-2">
             <Sun className="h-4 w-4" />
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Solar Potential</h4>
-            <span className="text-[9px] uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">Tier-1 · unavailable</span>
+            <span className="text-[9px] uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">{solarBadgeLabel('unavailable')}</span>
           </div>
           <p className="text-xs text-surface-600 dark:text-surface-400">{unavailable}</p>
           <p className="mt-1 text-[10px] text-surface-500">Source: Google Solar API via server proxy. No heuristic values shown.</p>
@@ -137,7 +153,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
         <div className="flex items-center gap-2 text-surface-500 mb-2">
           <Sun className="h-4 w-4" />
           <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Solar Potential</h4>
-          <span className="text-[9px] uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">Tier-1 · no coverage</span>
+          <span className="text-[9px] uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">{solarBadgeLabel('no-coverage')}</span>
         </div>
         <p className="text-xs text-surface-600 dark:text-surface-400">
           No modelled solar potential is available for this location. CapeWise does not estimate panel counts or annual
@@ -161,7 +177,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
            <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Solar Potential</h4>
          </div>
           <span className="text-[9px] uppercase font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
-            Tier-1 · Google Maps API
+            {solarBadgeLabel('available')}
           </span>
       </div>
 

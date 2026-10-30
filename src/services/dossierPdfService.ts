@@ -44,6 +44,7 @@
 
 import { PDFDocument, rgb, StandardFonts, PDFPage, PDFFont } from 'pdf-lib';
 import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
+import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
 
 export interface DossierPdfReportOptions {
   erfNumber: string;
@@ -841,8 +842,6 @@ export async function buildDossierPdfDocument(
     extentM2 = 540,
     municipalValuationZar = 0,
   } = options;
-
-  const { FeasibilityDossierService } = await import('@/services/permitwise/FeasibilityDossierService');
 
   const payload = await FeasibilityDossierService.generateDossier(
     {

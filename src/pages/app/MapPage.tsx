@@ -64,6 +64,12 @@
  *     spatial query results; navigation; EPSG:4326 GeoJSON storage
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
+ *   - 2026-10-29: Right-dock inline `style={{right:'16px'}}` replaced by the `right-4` class on the
+ *     buffer stack, measurement HUD and mini-map (the control stack's redundant inline override was
+ *     dropped — its own root already pins `right-4`); MapStatusHUD now gets `className="bottom-12"`
+ *     so fullscreen stacks it above the diagnostics pill instead of sharing the bottom-left box.
+ *     Left-pane search trigger aria-label now equals the visible text (axe 2.5.3 label-content-name
+ *     mismatch; the ⌘K kbd is already aria-hidden).
  *   - 2026-10-28: Removed dark:bg-surface-900/50 from universal search bar container (fixing
  *     contrast for Universal GIS Lookup, Open Data, and Table View). Hidden floating telemetry
  *     HUD and time-series trigger on mobile (<640px) to prevent button collisions per user choice A2.
@@ -3820,16 +3826,14 @@ export const MapPage = () => {
                   <button
                     type="button"
                     onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}
-                    aria-label="Search addresses, erven, layers... (⌘K)"
+                    aria-label="Search addresses, erven, layers... ⌘K"
                     className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-surface-600 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <span className="flex items-center gap-3 flex-1 min-w-0 text-left">
                       <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" />
                       <span className="flex-1 text-left text-surface-600 font-medium">Search addresses, erven, layers...</span>
                     </span>
-                    <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface-200 bg-surface-200/50 text-[10px] font-mono font-medium text-surface-600 shadow-2xs pointer-events-none shrink-0">
-                      <span className="text-xs leading-none">⌘</span>K
-                    </kbd>
+                    <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded border border-surface-200 bg-surface-200/50 text-[10px] font-mono font-medium text-surface-600 shadow-2xs pointer-events-none shrink-0">⌘K</kbd>
                   </button>
                 </div>
 
@@ -5994,8 +5998,7 @@ export const MapPage = () => {
             {/* === Parametric Buffer + Intersection Stack (right dock, avoids RightDetailDrawer) === */}
             {!isToolsOpen && (
               <div
-                style={{ right: '16px' }}
-                className="absolute top-28 z-30 flex max-h-[calc(100vh-8rem)] flex-col gap-6 overflow-y-auto pointer-events-auto transition-all duration-300"
+                className="absolute top-28 right-4 z-30 flex max-h-[calc(100vh-8rem)] flex-col gap-6 overflow-y-auto pointer-events-auto transition-all duration-300"
               >
                 <div className="flex items-center gap-2">
                 <button
@@ -6248,8 +6251,7 @@ export const MapPage = () => {
             {/* Site Dimension & Measurement HUD Overlay */}
             {(isMeasuringMode || liveMeasurement) && (
               <div 
-                style={{ right: '16px' }}
-                className="absolute top-16 z-30 transition-all duration-300 pointer-events-auto"
+                className="absolute top-16 right-4 z-30 transition-all duration-300 pointer-events-auto"
               >
                 <Suspense fallback={null}>
                   <SiteMeasurementHUD
@@ -6264,10 +6266,12 @@ export const MapPage = () => {
               </div>
             )}
 
-            {/* Phase 3 Bottom-Left Map Status HUD (CRS EPSG:4326, live telemetry, mini legend; visible in fullscreen map mode) */}
+            {/* Phase 3 Bottom-Left Map Status HUD (CRS EPSG:4326, live telemetry, mini legend; visible in fullscreen map mode).
+                bottom-12 stacks it above the diagnostics pill (bottom-1.5 left-4) so the two z-20 widgets never share a box. */}
             {isMapFullscreen && (
               <Suspense fallback={null}>
                 <MapStatusHUD
+                  className="bottom-12"
                   latitude={viewState.latitude}
                   longitude={viewState.longitude}
                   zoom={viewState.zoom}
@@ -6297,8 +6301,7 @@ export const MapPage = () => {
 
             {/* Resizable overview mini-map overlay (positioned cleanly above MapController on right rail) */}
             <div 
-              style={{ right: '16px' }}
-              className="absolute bottom-32 z-20 transition-all duration-300 pointer-events-auto hidden md:block"
+              className="absolute bottom-32 right-4 z-20 transition-all duration-300 pointer-events-auto hidden md:block"
             >
               {isMapReady && !isLighthouseAudit && (
                 <Suspense fallback={null}>
@@ -6558,7 +6561,6 @@ export const MapPage = () => {
             {/* Unified Map Control Stack — Slice 1: camera/nav/layers only (measure via Pill, hover always-on, time-series via status zone) */}
             <Suspense fallback={null}>
               <UnifiedMapControlStack
-                style={{ right: '16px' }}
                 mapRef={mapRef}
                 onZoomIn={handleZoomIn}
                 onZoomOut={handleZoomOut}
