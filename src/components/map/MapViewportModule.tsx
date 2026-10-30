@@ -1,0 +1,138 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/MapViewportModule.tsx
+ * PURPOSE:
+ *   Owns the asynchronously loaded react-map-gl/MapLibre canvas and its CSS.
+ *   Keeping these imports in this module lets MapPage render an immediate
+ *   lightweight fallback while Vite fetches the map chunk and stylesheet.
+ * RESPONSIBILITIES:
+ *   - Mount the React Map, sources/layers supplied by MapPage, and attribution
+ *   - Configure MapLibre and its worker URL from the shared runtime config
+ *   - Attach the real MapRef to the eager, lightweight camera-intent bridge
+ *   - Mark the bridge ready only after MapLibre fires onLoad
+ * ARCHITECTURE ROLE:
+ *   Async map boundary below MapPage; imported only after deferred map mount.
+ * KEY ELEMENTS:
+ *   - MapViewportModule
+ *   - MapViewportModuleProps
+ * DEPENDENCIES:
+ *   - react-map-gl/maplibre (React components)
+ *   - maplibre-gl/dist/maplibre-gl.css (async CSS chunk)
+ *   - @/utils/maplibreConfig and ./mapRefBridge
+ * DATA FLOW:
+ *   Input: map options, child layers, callbacks, and MapRefBridge.
+ *   Output: mounted MapLibre canvas; onLoad releases queued camera intents.
+ * CHANGE NOTES:
+ *   - 2026-10-30: MapLibre/CSS stay inside the dynamic chunk; named React
+ *     wrappers are used instead of raw MapLibre constructors.
+ * AI AGENT NOTES:
+ *   - Do not statically import this module from MapPage or its eager helpers.
+ *   - Keep the bridge attached through map load; do not flush intents on ref attach.
+ * ============================================================
+ */
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import React, { useCallback } from "react";
+import Map, { AttributionControl } from "react-map-gl/maplibre";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { maplibregl, maplibreWorkerUrl } from "@/utils/maplibreConfig";
+import { cn } from "@/lib/utils";
+import type { MapRefBridge } from "./mapRefBridge";
+
+type MapViewportModuleProps = {
+  bridge: MapRefBridge;
+  className?: string;
+  id?: string;
+  attributionControl?: boolean;
+  padding?: unknown;
+  preserveDrawingBuffer?: boolean;
+  initialViewState?: unknown;
+  onMove?: (event: any) => void;
+  onMoveEnd?: (event: any) => void;
+  onMouseMove?: (event: any) => void;
+  onMouseLeave?: (event: any) => void;
+  onMouseOut?: (event: any) => void;
+  onClick?: (event: any) => void;
+  onContextMenu?: (event: any) => void;
+  onLoad?: (event: any) => void;
+  onIdle?: (event: any) => void;
+  onError?: (event: any) => void;
+  mapStyle?: unknown;
+  interactiveLayerIds?: string[];
+  terrain?: unknown;
+  style?: React.CSSProperties;
+  children?: React.ReactNode;
+};
+
+function MapViewportModule({
+  bridge,
+  className,
+  id,
+  attributionControl = false,
+  padding,
+  preserveDrawingBuffer = true,
+  initialViewState,
+  onMove,
+  onMoveEnd,
+  onMouseMove,
+  onMouseLeave,
+  onMouseOut,
+  onClick,
+  onContextMenu,
+  onLoad,
+  onIdle,
+  onError,
+  mapStyle,
+  interactiveLayerIds,
+  terrain,
+  style,
+  children,
+}: MapViewportModuleProps) {
+  const handleMapRef = useCallback((mapRef: unknown | null) => {
+    bridge.attach(mapRef);
+  }, [bridge]);
+
+  return (
+    <div className={cn("w-full h-full relative", className)}>
+      <Map
+          ref={handleMapRef}
+          id={id}
+          mapLib={maplibregl}
+          workerUrl={maplibreWorkerUrl}
+          attributionControl={false}
+          padding={padding as never}
+          {...(preserveDrawingBuffer ? { preserveDrawingBuffer: true } : {})}
+          initialViewState={initialViewState as never}
+          onMove={onMove}
+          onMoveEnd={onMoveEnd}
+          onMouseMove={onMouseMove}
+          onMouseLeave={onMouseLeave}
+          onMouseOut={onMouseOut}
+          onClick={onClick}
+          onContextMenu={onContextMenu}
+          onLoad={(event) => {
+            bridge.markReady();
+            onLoad?.(event);
+          }}
+          onIdle={onIdle}
+          onError={onError}
+          mapStyle={mapStyle as never}
+          interactiveLayerIds={interactiveLayerIds}
+          terrain={terrain as never}
+          style={style ?? { width: "100%", height: "100%" }}
+        >
+          {children}
+          {attributionControl && (
+            <AttributionControl
+              position="bottom-right"
+              compact={false}
+              style={{ marginRight: "8px", marginBottom: "8px" }}
+            />
+          )}
+      </Map>
+    </div>
+  );
+}
+
+export type { MapViewportModuleProps };
+export default MapViewportModule;
