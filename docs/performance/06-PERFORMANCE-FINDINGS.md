@@ -3,11 +3,14 @@ FILE: docs/performance/06-PERFORMANCE-FINDINGS.md
 PURPOSE: Consolidated cross-site root causes. Shared architecture problems are stated once with their
   affected-page range, instead of being re-reported per route. This is the input to
   09-PERFORMANCE-IMPLEMENTATION-PLAN.md; no finding here may become a task without evidence.
-LAST-VERIFIED: 2026-10-08. Measurement evidence: artifacts/diagnostics/{metrics.tsv,by-file.tsv,diagnostics.json}
+LAST-VERIFIED: 2026-10-30 (Task 1 addendum only; historical baseline verified 2026-10-08).
+  Historical measurement evidence: artifacts/diagnostics/{metrics.tsv,by-file.tsv,diagnostics.json}
   (reduced from 22 Lighthouse 13.5.0 reports). Code evidence: static import/behaviour trace of
   src/main.tsx, src/App.tsx, src/contexts/*, src/hooks/*, src/components/landing/*, src/registry/*,
   src/pages/app/MapPage.tsx, vite.config.ts, index.html, dist/index.html, public/sw.js.
 CHANGE NOTES:
+  - 2026-10-30: Added a scoped PERF-005 startup addendum for the redundant WebGL
+    probe removal and unavailable-WebGL2 fallback regression; historical metrics remain unchanged.
   - 2026-10-08 (PERF-029 **Step 2 IMPLEMENTED + VALIDATED**, and the first Step-2 attempt falsified): the hero's
     `map.on('load')` gate in `TerrainHeroMap.tsx:478-540` is now an idempotent `runReadySideEffects()` on `load` +
     `styledata` + `sourcedata`, opened only by a content-specific predicate (`getLayer('hero-labels')` plus
@@ -239,6 +242,26 @@ correct), defer layer data until a layer is visible, and stop computing at impor
 **Benefit** the single largest user-facing win in this audit. **Complexity** L-XL. **Risk**: the map is
 the product; deferring layer load changes what a user sees at t+2 s — must be verified visually, not just
 by TBT. **Depends on** PERF-000, PERF-00A.
+
+### 2026-10-30 Task 1 startup addendum
+
+The separately authorized final Task 1 attempt removes MapPage's disposable WebGL1
+capability probe. The actual asynchronous MapLibre WebGL2 initialization now determines
+availability; `GPUInitializationError` clears readiness/loading and reveals the existing
+graphics-unavailable panel (`src/pages/app/MapPage.tsx`, `onError` on `Viewport`). Ordinary
+tile failures keep the existing handling. No layer/listener deferral or audit-only behavior
+was added. `e2e-verification/map-webgl-startup.spec.ts` verifies both successful WebGL2
+startup without a WebGL1 probe and failure-to-fallback behavior (2/2 local browser tests).
+These checks establish the removed allocation and failure behavior, not a Performance
+score improvement or live provider availability. The final three-run desktop result was
+48 / 46 / 45 (median **46**, threshold **89**, FAIL); Accessibility / Best Practices / SEO
+medians were **100 / 96 / 100**. All three reports use the same isolated build, identified by
+`index.html` SHA-256 `8e4cf19407e2bf64d5d918f982abeb9e8fa6d192c8cebf5703bed6cfe4b5ebc0`.
+The earlier attempt's median was 45, but its harness retained a mobile user agent and its
+build used a different Firebase endpoint, so this is not a controlled before/after speed claim.
+Canvas/control checks passed before and after each audit; the audited tabs closed before
+their DOM probes completed. Live map/data content and during-audit usability remain unverified.
+The approved attempt limit is reached; deployment acceptance remains unmet.
 
 ## PERF-007 — layers download whole GeoJSON instead of tiles, then validate every feature
 **Evidence (proven)** `ActiveVectorLayer.tsx:88` defaults `useVectorTiles = false` → `:91`
