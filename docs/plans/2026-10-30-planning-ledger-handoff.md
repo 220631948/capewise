@@ -9,8 +9,11 @@ CHANGE NOTES:
 # Planning-Ledger Handoff — 2026-10-30 PRAR-X reconcile session
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 **Execution update (2026-10-30, same session — read before applying):** the owner named **A-T1** and **B-T1(+T2)** as implementation approvals mid-session; branch `verification-honesty` now carries `b4dd33b` (this docs lane), `fa912cf` (A-T1: the six orphan tests wired into `test:domain`, domain 153/153 green), and `01820c3` (B-T1+T2: single env-aware factory, `503 PSP_NOT_CONFIGURED` on unconfigured money routes, `?? true` removed, service-level non-COMPLETE refusal, credential defaults eliminated). Consequences for these deltas: Group 1 annotations should read **"was authored-not-wired; runs under `test:domain` since `fa912cf`; still absent from `ci.yml` (which runs `test:quality` only)"**; the H-2.1/H-2.2 503 replacements are **obsolete as written** — 503 is now the real unconfigured behavior — replace them with a pointer to the single-factory artifact instead of restating behavior (five affected docs already carry dated execution notes). Residuals still unapproved: T4 remainder (PayFast passphrase-skip at `PaymentGatewayService.ts` ~`:211`), T5 (`/api/billing/mock-complete` open to any authenticated user whenever a provider is configured), T6 (this handoff).
 
+=======
+>>>>>>> b4dd33b1 (docs(plans): PRAR-X 2026-10-30 plan/reconcile lane — verification honesty, payment single-factory, PBI-015 conditional TDD, gate census + ledger handoff)
 =======
 >>>>>>> b4dd33b1 (docs(plans): PRAR-X 2026-10-30 plan/reconcile lane — verification honesty, payment single-factory, PBI-015 conditional TDD, gate census + ledger handoff)
 **To:** owner of the `chore/planning-ledger-reconcile-20261030` lane (writer of the uncommitted `05/13/14/15` edits).
