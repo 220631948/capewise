@@ -24,6 +24,8 @@
  * CHANGE NOTES:
  *   - Pending absolute targets supersede earlier targets; modifier intents are
  *     replayed after the latest target so navigation cannot erase them.
+ *   - Settle queued targets before modifiers so a second camera animation does
+ *     not cancel the recenter animation before it reaches its destination.
  * AI AGENT NOTES:
  *   - Keep this file free of MapLibre imports so MapPage can use it eagerly.
  *   - Do not silently drop pre-load camera calls or reorder modifiers.
@@ -88,10 +90,30 @@ export function createMapRefBridge(): MapRefBridge {
       const resize = mapRef.resize;
       if (typeof resize === "function") resize.call(mapRef);
     }
-    if (pendingTarget) invoke(pendingTarget);
+    const target = pendingTarget;
     pendingTarget = null;
     const modifiers = pendingModifiers;
     pendingModifiers = [];
+
+    if (target && modifiers.length > 0) {
+      if (target.method === "fitBounds") {
+        const [bounds, options] = target.args;
+        const fitOptions = typeof options === "object" && options !== null
+          ? options as CameraOptions
+          : {};
+        invoke({
+          ...target,
+          args: [bounds, { ...fitOptions, duration: 0 }],
+        });
+      } else if (target.method === "jumpTo") {
+        invoke(target);
+      } else {
+        invoke({ method: "jumpTo", args: target.args });
+      }
+    } else if (target) {
+      invoke(target);
+    }
+
     modifiers.forEach(invoke);
   };
 
