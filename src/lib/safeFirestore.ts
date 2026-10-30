@@ -181,7 +181,6 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 
 // Emulator/local-dev gate mirroring src/lib/firebase.ts's emulator-connect condition.
 const IS_DEV_EMULATOR_MODE =
-  typeof import.meta !== 'undefined' &&
   Boolean(import.meta.env) &&
   import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true';
 

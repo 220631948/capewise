@@ -391,7 +391,6 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     // Email allow-list admin is a local-emulator convenience only (S2-001, AGENTS.md §6:
     // email addresses are not role authority against live backends).
     const devEmailAdmin =
-      typeof import.meta !== 'undefined' &&
       Boolean(import.meta.env) &&
       import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true' &&
       isAdminEmail(user.email);
