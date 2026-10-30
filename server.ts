@@ -291,6 +291,7 @@ import {
 } from './src/services/neighborhood/fixtures.ts';
 import type { PlaceRecord, NeighborhoodErrorResponse } from './src/types/neighborhood.ts';
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
+import { renderMapShell } from './src/entry-server.tsx';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -9246,7 +9247,26 @@ Your answers MUST adhere to the following rules:
       fallthrough: false // If it's in assets and not found, it's a 404, not an SPA route
     }));
 
-    // Middleware 2: Other static files (icons, manifest, etc)
+    // Middleware 2: SSR route for /app/map — server-renders shell HTML for
+    // immediate paint before client JS bundle parses, improving FCP and LCP
+    // on mobile where main-thread JS execution blocks rendering. Placed before
+    // express.static so /app/map requests are handled by SSR first.
+    app.get('/app/map', (req, res) => {
+      try {
+        const html = renderMapShell();
+        res.status(200).set('Content-Type', 'text/html; charset=utf-8').send(html);
+      } catch (err) {
+        console.error('[SSR_ERROR] Failed to render map shell:', err);
+        const indexPath = path.join(distPath, 'index.html');
+        if (fs.existsSync(indexPath)) {
+          res.sendFile(indexPath);
+        } else {
+          res.status(404).send('Not Found');
+        }
+      }
+    });
+
+    // Middleware 3: Other static files (icons, manifest, etc)
     app.use(express.static(distPath, { 
       index: false, // Don't automatically serve index.html via middleware
       fallthrough: true 
@@ -9258,7 +9278,7 @@ Your answers MUST adhere to the following rules:
       res.status(403).send('Forbidden: Dev-mode assets are not available in production.');
     });
 
-    // Middleware 3: SPA Fallback - Serve the built index.html for ALL other non-api routes
+    // Middleware 4: SPA Fallback - Serve the built index.html for ALL other non-api routes
     app.get(['/', '/*splat'], (req, res) => {
       // If the request looks like a missing file (has an extension), don't serve index.html
       if (req.path.includes('.') && !req.path.endsWith('.html')) {
