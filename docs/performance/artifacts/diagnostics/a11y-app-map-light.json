@@ -1,7 +1,7 @@
 {
- "url": "http://localhost:4191/app/map",
- "at": "2026-10-07T16:01:39.164Z",
- "settleMs": 2500,
+ "url": "http://localhost:3002/app/map",
+ "at": "2026-10-29T15:49:59.574Z",
+ "settleMs": 5000,
  "tags": [
   "wcag2a",
   "wcag2aa",
@@ -13,42 +13,36 @@
  "theme": "light",
  "viewports": {
   "mobile": {
-   "landed": "http://localhost:4191/app/map",
-   "axeVersion": "4.13.0",
+   "landed": "http://localhost:3002/app/map",
+   "axeVersion": "4.14.0",
    "violationRules": 0,
    "violationNodes": 0,
    "byRule": [],
+   "renderSanity": {
+    "buttons": 28,
+    "nodes": 272,
+    "title": "CapeWise GIS — Urban Property Intelligence"
+   },
    "appliedTheme": "light",
+   "eligibleRuleCount": 91,
    "forbiddenHits": 0,
    "forbiddenRules": []
   },
   "desktop": {
-   "landed": "http://localhost:4191/app/map",
-   "axeVersion": "4.13.0",
-   "violationRules": 1,
-   "violationNodes": 1,
-   "byRule": [
-    {
-     "id": "color-contrast",
-     "impact": "serious",
-     "nodeCount": 1,
-     "wcag": [
-      "wcag143",
-      "wcag2aa"
-     ],
-     "nodes": [
-      {
-       "target": ".bg-rose-50 > .sm\\:inline.hidden",
-       "html": "<span class=\"hidden sm:inline\">Cached Geospatial Mode (Offline)</span>"
-      }
-     ]
-    }
-   ],
+   "landed": "http://localhost:3002/app/map",
+   "axeVersion": "4.14.0",
+   "violationRules": 0,
+   "violationNodes": 0,
+   "byRule": [],
+   "renderSanity": {
+    "buttons": 67,
+    "nodes": 601,
+    "title": "CapeWise GIS — Urban Property Intelligence"
+   },
    "appliedTheme": "light",
-   "forbiddenHits": 1,
-   "forbiddenRules": [
-    "color-contrast"
-   ]
+   "eligibleRuleCount": 91,
+   "forbiddenHits": 0,
+   "forbiddenRules": []
   }
  }
 }

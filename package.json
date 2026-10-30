@@ -22,6 +22,7 @@
     "ui:tokens": "node scripts/qa/verify-ui-ux-static-tokens.mjs",
     "ui:live": "node scripts/qa/verify-live-ui.mjs",
     "ui:visual": "node scripts/qa/audit-ui-ux-visual-status.mjs",
+    "ui:hud": "node scripts/qa/verify-hud-exclusivity.mjs",
     "learn:check": "tsx scripts/learning/recall.ts check",
     "learn:submit": "tsx scripts/learning/recall.ts submit",
     "learn:status": "tsx scripts/learning/recall.ts status",
