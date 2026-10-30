@@ -42,10 +42,11 @@ export interface ReportSealRecord {
   expiresAt: string | null;
   reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier';
   canonicalJson: string;
+  pdfBinarySha256?: string;      // SHA-256 of final PDF artefact bytes (PBI-042)
 }
 
 export interface PublicVerificationResult {
-  status: 'verified' | 'unregistered';
+  status: 'verified' | 'tampered' | 'unregistered';
   sealId: string;
   shortCode?: string;
   erfNumber?: string;
@@ -57,4 +58,11 @@ export interface PublicVerificationResult {
   generatedAt?: string;
   verifiedAt: string;
   attestationText: string;
+  // Separate claim fields (PBI-042 AC-042-06) — each reported independently
+  // so that integrity, authenticity, source truth, and professional approval
+  // are never conflated into a single "verified" boolean.
+  integrityClaim?: string;              // SHA-256 artefact digest matches sealed record
+  issuerAuthenticityClaim?: string;     // Seal issued by CapeWise ReportSealEngine
+  sourceTruthClaim?: string;            // Underlying data provenance and reliability
+  professionalApprovalClaim?: string;   // Not a substitute for registered professional advice
 }

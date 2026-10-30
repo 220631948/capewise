@@ -42,8 +42,8 @@ import type {
   CinematicCameraPose,
   CinematicCanvasBridge,
   InteractionMode,
-  ScrollDirector,
 } from "@/components/landing/cinematic";
+import type { ScrollDirector } from "@/components/landing/cinematic/ScrollDirector";
 import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
 
 // ── Commercial & Below-the-Fold Sections (Lazy Loaded) ──────────────────────
