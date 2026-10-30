@@ -3,6 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Preload self-hosted web fonts so text (incl. LCP element) renders without waiting for CSS-discovered font loads -->
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/fonts/inter-latin-wght.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/fonts/space-grotesk-latin-wght.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/fonts/jetbrains-mono-latin-wght.woff2" />
     <title>CapeWise GIS — Urban Property Intelligence</title>
     <meta name="description" content="CapeWise maps Cape Town cadastral, zoning and infrastructure layers, computes geodesic buffers and models municipal rates — advisory spatial intelligence for property due diligence." />
     <meta name="author" content="CapeWise Geospatial Technologies" />
@@ -36,10 +40,7 @@
          src/components/workspace/PropertyWorkspacePanel.tsx. server.arcgisonline.com is contacted
          by the landing hero only (156 requests on / desktop, 0 on mobile — the map does not mount
          there), and was missing from this list until 2026-10-09. -->
-    <link rel="preconnect" href="https://services.arcgisonline.com" crossorigin />
-    <link rel="preconnect" href="https://server.arcgisonline.com" crossorigin />
     <link rel="preconnect" href="https://services6.arcgis.com" crossorigin />
-    <link rel="preconnect" href="https://demotiles.maplibre.org" crossorigin />
 
     
     <!-- Icons & Manifest -->
