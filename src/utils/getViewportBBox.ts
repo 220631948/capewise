@@ -27,18 +27,19 @@
  *
  * CHANGE NOTES:
  *   - Wrapped in try/catch; returns null on any bounds failure.
+ *   - Returns null while the async map ref is attached but not yet ready.
  *
  * AI AGENT NOTES:
  *   - Ordering is [minLng, minLat, maxLng, maxLat].
  * ============================================================
  */
-import { MapRef } from 'react-map-gl/maplibre';
+import type { MapRef } from 'react-map-gl/maplibre';
 
 export function getViewportBBox(map: MapRef | null): [number, number, number, number] | null {
   if (!map) return null;
-  const maplibreMap = map.getMap();
-  
   try {
+    const maplibreMap = map.getMap();
+    if (!maplibreMap) return null;
     const bounds = maplibreMap.getBounds();
     return [
       bounds.getWest(),
