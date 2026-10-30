@@ -155,7 +155,7 @@ export interface AirQualityResult {
 export interface SolarCoverageBoundary {
   extentPolygon: GeoJSON.Polygon;     // GeoJSON polygon of baked coverage
   bakedAt: string;                    // ISO 8601 timestamp
-  validUntil: string;                 // ISO 8601 (typically bakedAt + 25 days per ToS)
+  validUntil: string;                 // ISO 8601 (bakedAt + 30 days; Service Specific Terms §20.2 requires deletion after 30 consecutive calendar days)
   tileScheme: 'PMTiles' | 'XYZ';
   sourceProvider: 'google-solar-dataLayers';
   attribution: string;

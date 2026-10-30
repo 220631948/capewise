@@ -71,7 +71,7 @@ import { isAdminEmail } from './adminEmails';
 import firebaseAppletConfig from '../../firebase-applet-config.json';
 
 const getEnv = (key: string): string | undefined => {
-  return typeof import.meta !== 'undefined' && import.meta.env ? (import.meta.env[key] as string) : undefined;
+  return import.meta.env ? (import.meta.env[key] as string) : undefined;
 };
 
 const firebaseConfig = {
