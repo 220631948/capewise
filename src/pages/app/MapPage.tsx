@@ -27,7 +27,7 @@
  *
  * KEY ELEMENTS:
  *   - MapPage component (named export at line 151)
- *   - Map/Source/Layer primitives from react-map-gl/maplibre
+ *   - MapViewportModule and mapRefBridge for asynchronous canvas loading and camera intents
  *   - LayerPanel, DrawControl, FilterPanel, RightDetailDrawer, SearchBar
  *   - Selection: SelectionToolbar, SelectionHighlightLayers, useSpatialSelection
  *   - Buffer: ParametricBufferPanel, ParametricBufferLayers, useParametricBuffer
@@ -39,7 +39,7 @@
  *     useLayerPreferences, useWorkspace, useOSINTVerification, useImpersonation, etc.
  *
  * DEPENDENCIES:
- *   - react-map-gl/maplibre, maplibre-gl, @turf/turf, d3
+ *   - Async react-map-gl/maplibre via MapViewportModule, @turf/turf, d3
  *   - motion/react (AnimatePresence/motion)
  *   - @/contexts: WorkspaceContext, ThemeContext, CompareContext, useProfile,
  *     EnvironmentalContext, useLayerPreferences, ImpersonationContext
@@ -48,7 +48,7 @@
  *   - @/hooks/useSpatialSelection, @/hooks/useParametricBuffer
  *   - @/services/spatialAnalysisBus (Turf buffer/distance/booleanIntersects/bbox/kinks)
  *   - @/services/SpatialComputationService (topology validation)
- *   - @/sources (ALL_SOURCES), @/hooks/useVectorLayer (VECTOR_LAYERS)
+ *   - @/sources (ALL_SOURCES), @/registry/mapLayerRegistry (VECTOR_LAYERS)
  *   - @/source_connectors/cctOpenDataClient (getLiveErfRecord)
  *   - @/fixtures/mockParcelFixtures (isolated seam, dev-only)
  *   - @/utils: webgl, getViewportBBox, spatialFilter, capeTownMunicipalSearch
@@ -64,6 +64,8 @@
  *     spatial query results; navigation; EPSG:4326 GeoJSON storage
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
+ *   - 2026-10-30 Task 1: MapLibre/CSS and viewport primitives load behind the async viewport bundle;
+ *     the eager camera bridge coalesces pending targets and retries failed chunk imports accessibly.
  *   - 2026-10-29: Right-dock inline `style={{right:'16px'}}` replaced by the `right-4` class on the
  *     buffer stack, measurement HUD and mini-map (the control stack's redundant inline override was
  *     dropped — its own root already pins `right-4`); MapStatusHUD now gets `className="bottom-12"`
@@ -238,24 +240,31 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
-import Map, {
-  MapRef,
-  Source,
-  Layer,
-  Marker,
-  AttributionControl
-} from "react-map-gl/maplibre";
-import "maplibre-gl/dist/maplibre-gl.css";
-import { maplibregl, maplibreWorkerUrl } from "@/utils/maplibreConfig";
 
 import { WorkspacePanelLayout } from "@/components/layout/WorkspacePanelLayout";
-import { DockedHUDToolbar } from "@/components/map/DockedHUDToolbar";
-import { LayerPanel } from "@/components/map/LayerPanel";
-import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
+const DockedHUDToolbar = lazy(() =>
+  import("@/components/map/DockedHUDToolbar").then((m) => ({ default: m.DockedHUDToolbar }))
+);
+const LayerPanel = lazy(() =>
+  import("@/components/map/LayerPanel").then((m) => ({ default: m.LayerPanel }))
+);
+const ViewportStatusBar = lazy(() =>
+  import("@/components/map/ViewportStatusBar").then((m) => ({ default: m.ViewportStatusBar }))
+);
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
+import { createMapRefBridge } from "@/components/map/mapRefBridge";
+type MapViewportBundle = {
+  Viewport: React.ComponentType<any>;
+  Source: React.ComponentType<any>;
+  Layer: React.ComponentType<any>;
+  Marker: React.ComponentType<any>;
+};
+const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
-import { MapCanvasControls, MapCanvasStatusOverlay, useStableDrawOrder } from "@/components/map/MapCanvas";
+const MapCanvasControls = lazy(() => import("@/components/map/MapCanvas").then(m => ({ default: m.MapCanvasControls })));
+const MapCanvasStatusOverlay = lazy(() => import("@/components/map/MapCanvas").then(m => ({ default: m.MapCanvasStatusOverlay })));
+import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
 import { ErfRecord, useErfSearch } from "@/hooks/useErfSearch";
@@ -286,8 +295,8 @@ import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOv
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityPanel";
 
-import { AgentScratchpadLayers } from "@/components/map/AgentScratchpadLayers";
-import { NeighborhoodMapLayers } from "@/components/neighborhood/NeighborhoodMapLayers";
+const AgentScratchpadLayers = lazy(() => import("@/components/map/AgentScratchpadLayers").then(m => ({ default: m.AgentScratchpadLayers })));
+const NeighborhoodMapLayers = lazy(() => import("@/components/neighborhood/NeighborhoodMapLayers").then(m => ({ default: m.NeighborhoodMapLayers })));
 import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
 import {
   createZoningEnvelopeFeature,
@@ -297,11 +306,6 @@ import {
 import { MapRightRail, type RightRailTab } from '@/components/map/rail/MapRightRail';
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
-// Slice 2 note: src/pages/app/map/{MapCanvasZone,MapToolsZone,MapSearchZone,MapStatusZone}
-// exist as Phase 2 extraction scaffolding but are not yet mounted; imports removed to
-// keep the unused-imports gate green. Wiring them is a tracked Slice 2 task.
-
-// Lazy-loaded heavy drawers and modals to prevent initial bundle bloat and main thread lockup
 const RightDetailDrawer = lazy(() => import("@/components/map/RightDetailDrawer").then(m => ({ default: m.RightDetailDrawer })));
 const AddBookmarkDialog = lazy(() => import("@/components/map/AddBookmarkDialog").then(m => ({ default: m.AddBookmarkDialog })));
 const SaveMapDialog = lazy(() => import("@/components/map/SaveMapDialog").then(m => ({ default: m.SaveMapDialog })));
@@ -391,8 +395,8 @@ const turf = {
 };
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
-import { ActiveVectorLayer } from "@/components/map/ActiveVectorLayer";
-import { VECTOR_LAYERS } from "@/hooks/useVectorLayer";
+const ActiveVectorLayer = lazy(() => import("@/components/map/ActiveVectorLayer").then(m => ({ default: m.ActiveVectorLayer })));
+import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
 import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat } from "@/types/domain";
 import { MapLegend } from "@/components/map/MapLegend";
@@ -408,7 +412,10 @@ import { UnifiedMapContainer } from "@/components/map/UnifiedMapContainer";
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 import type { HeatmapMode } from "@/types/spatial";
-import { LeftDiscoveryRail, type LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
+import type { LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
+const LeftDiscoveryRail = lazy(() =>
+  import("@/components/map/rail/LeftDiscoveryRail").then((m) => ({ default: m.LeftDiscoveryRail }))
+);
 import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -487,7 +494,8 @@ const CRITICAL_UTILITY_POIS = [
 
 export const MapPage = () => {
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
-  const mapRef = useRef<MapRef>(null);
+  const mapRef = useRef<any>(null);
+  if (!mapRef.current) mapRef.current = createMapRefBridge();
   const drawRef = useRef<MapboxDraw>(null);
   // Task-2 perf: draw mode requested while DrawControl is still loading its
   // deferred chunk — flushed to the control in handleDrawReady (see below).
@@ -593,9 +601,21 @@ export const MapPage = () => {
 
   // Defer MapLibre WebGL canvas mount until first idle frame to protect FCP and initial layout paint
   const [canMountMap, setCanMountMap] = useState(false);
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+  const [mapViewportBundle, setMapViewportBundle] = useState<MapViewportBundle | null>(null);
+  const [mapViewportLoadError, setMapViewportLoadError] = useState(false);
+  const [mapViewportRetryCount, setMapViewportRetryCount] = useState(0);
 
+  const Viewport = mapViewportBundle?.Viewport;
+  const Source = mapViewportBundle?.Source ?? UnavailableMapPrimitive;
+  const Layer = mapViewportBundle?.Layer ?? UnavailableMapPrimitive;
+  const Marker = mapViewportBundle?.Marker ?? UnavailableMapPrimitive;
+
+  // Desktop: auto-mount after first idle. Mobile: wait for user tap (maplibre WebGL
+  // is ~1.1 MB and dominates mobile LCP; deferring until interaction keeps mobile LCP low).
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (isMobile) return; // mobile waits for explicit user tap via requestMapMount
     if ('requestIdleCallback' in window) {
       const handle = (window as any).requestIdleCallback(() => {
         setCanMountMap(true);
@@ -609,6 +629,37 @@ export const MapPage = () => {
       const timer = setTimeout(() => setCanMountMap(true), 50);
       return () => clearTimeout(timer);
     }
+  }, [isMobile]);
+
+  // Explicit user request to mount the map (mobile tap-to-activate).
+  const requestMapMount = useCallback(() => {
+    setCanMountMap(true);
+  }, []);
+
+  useEffect(() => {
+    if (!canMountMap || mapViewportBundle || mapViewportLoadError) return;
+    let cancelled = false;
+    void Promise.all([
+      import("@/components/map/MapViewportModule"),
+      import("react-map-gl/maplibre"),
+    ]).then(([viewportModule, mapModule]) => {
+      if (cancelled) return;
+      setMapViewportBundle(() => ({
+        Viewport: viewportModule.default,
+        Source: mapModule.Source,
+        Layer: mapModule.Layer,
+        Marker: mapModule.Marker,
+      }));
+    }).catch((error: unknown) => {
+      console.error("[MapPage] Failed to load the interactive map module:", error);
+      if (!cancelled) setMapViewportLoadError(true);
+    });
+    return () => { cancelled = true; };
+  }, [canMountMap, mapViewportBundle, mapViewportLoadError, mapViewportRetryCount]);
+
+  const retryMapViewportLoad = useCallback(() => {
+    setMapViewportLoadError(false);
+    setMapViewportRetryCount((count) => count + 1);
   }, []);
 
   useEffect(() => {
@@ -769,7 +820,7 @@ export const MapPage = () => {
   }, []);
 
   const [accordionOpen, setAccordionOpen] = useState({
-    layers: true,
+    layers: false,
     algoliaSearch: false,
     filters: false,
     crime: false,
@@ -1929,7 +1980,7 @@ export const MapPage = () => {
     const t = setTimeout(() => setIsBasemapSwitching(false), 650);
     return () => clearTimeout(t);
   }, [baseMap]);
-  useStableDrawOrder(mapRef as any, [baseMap, activeLayers, layerOpacities, historicalYear], isBasemapSwitching);
+  useStableDrawOrder(mapRef as any, [baseMap, activeLayers, layerOpacities, historicalYear, isMapReady], isBasemapSwitching);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const [similarParcelsState, setSimilarParcelsState] = useState<{
     anchor: {
@@ -3551,8 +3602,8 @@ export const MapPage = () => {
   };
 
   const handleCaptureView = () => {
-    if (mapRef.current) {
-      const map = mapRef.current.getMap();
+    const map = mapRef.current?.getMap();
+    if (map) {
       const canvas = map.getCanvas();
       const dataUrl = canvas.toDataURL('image/png');
       
@@ -3703,11 +3754,12 @@ export const MapPage = () => {
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
         leftPanelContent={
-          <LeftDiscoveryRail
-            activeTool={leftDiscoveryTool}
-            onToolChange={setLeftDiscoveryTool}
-            isExpanded={isPanelExpanded}
-            onToggleExpanded={() => setIsPanelExpanded(!isPanelExpanded)}
+          <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading rail…</div>}>
+            <LeftDiscoveryRail
+              activeTool={leftDiscoveryTool}
+              onToolChange={setLeftDiscoveryTool}
+              isExpanded={isPanelExpanded}
+              onToggleExpanded={() => setIsPanelExpanded(!isPanelExpanded)}
             filterContent={
               <div className="p-3 bg-surface-50 dark:bg-surface-100">
                 <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
@@ -3853,27 +3905,29 @@ export const MapPage = () => {
                     </button>
                     {accordionOpen.layers && (
                       <div className="p-3 bg-surface-50 border-t border-surface-100">
-                        <LayerPanel
-                          activeLayers={activeLayers}
-                          selectedLayerId={selectedLayerId}
-                          onSelectLayer={handleSelectLayer}
-                          onToggleLayer={handleToggleLayer}
-                          onReorderActiveLayers={setActiveLayers}
-                          baseMap={baseMap}
-                          setBaseMap={setBaseMap}
-                          is3DMap={is3DMap}
-                          setIs3DMap={setIs3DMap}
-                          mapTheme={mapTheme}
-                          setMapTheme={setMapTheme}
-                          showHillshade={showHillshade}
-                          setShowHillshade={setShowHillshade}
-                          showProjectPulse={showProjectPulse}
-                          setShowProjectPulse={setShowProjectPulse}
-                          historicalYear={historicalYear}
-                          setHistoricalYear={setHistoricalYear}
-                          layerOpacities={layerOpacities}
-                          onOpacityChange={handleOpacityChange}
-                        />
+                        <Suspense fallback={null}>
+                          <LayerPanel
+                            activeLayers={activeLayers}
+                            selectedLayerId={selectedLayerId}
+                            onSelectLayer={handleSelectLayer}
+                            onToggleLayer={handleToggleLayer}
+                            onReorderActiveLayers={setActiveLayers}
+                            baseMap={baseMap}
+                            setBaseMap={setBaseMap}
+                            is3DMap={is3DMap}
+                            setIs3DMap={setIs3DMap}
+                            mapTheme={mapTheme}
+                            setMapTheme={setMapTheme}
+                            showHillshade={showHillshade}
+                            setShowHillshade={setShowHillshade}
+                            showProjectPulse={showProjectPulse}
+                            setShowProjectPulse={setShowProjectPulse}
+                            historicalYear={historicalYear}
+                            setHistoricalYear={setHistoricalYear}
+                            layerOpacities={layerOpacities}
+                            onOpacityChange={handleOpacityChange}
+                          />
+                        </Suspense>
                       </div>
                     )}
                   </div>
@@ -4298,6 +4352,7 @@ export const MapPage = () => {
           </div>
             }
           />
+        </Suspense>
         }
         mapViewportContent={
           <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden h-full w-full">
@@ -4305,7 +4360,8 @@ export const MapPage = () => {
             {(() => null)()}
             <div className="flex-1 relative w-full h-full">
               {/* Top-Center Docked Primary GIS HUD Toolbar (INV-01 Canonical Overlay Architecture) */}
-              <DockedHUDToolbar
+              <Suspense fallback={<div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto shadow-md max-w-[calc(100vw-1rem)] h-10 w-48 bg-surface-100 dark:bg-surface-200 rounded-full animate-pulse flex items-center justify-center" />}>
+                <DockedHUDToolbar
                 className="flex absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto shadow-md max-w-[calc(100vw-1rem)]"
                 is3dActive={is3DMap}
                 onToggle3d={() => {
@@ -4331,7 +4387,8 @@ export const MapPage = () => {
                 onToggleBuffer={() => setShowBuffer(prev => !prev)}
                 isMeasuring={isMeasuringMode}
                 onToggleMeasure={() => setIsMeasuringMode(prev => !prev)}
-              />
+                />
+              </Suspense>
 
               {/* Redundant #floating-gis-controls retired in favor of DockedHUDToolbar to eliminate overlay collisions */}
 
@@ -4381,25 +4438,56 @@ export const MapPage = () => {
                   }}
                 >
                   {!canMountMap ? (
-                    <div className="w-full h-full relative bg-surface-100 dark:bg-surface-200 flex items-center justify-center">
-                      <div className="flex flex-col items-center gap-3">
-                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                        <span className="text-xs font-mono text-surface-500">Initializing GIS Map Canvas...</span>
+                    isMobile ? (
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
+                        <p className="text-sm text-surface-700 dark:text-surface-800">Load the interactive map when you’re ready.</p>
+                        <button
+                          type="button"
+                          onClick={requestMapMount}
+                          className="min-h-[44px] rounded-xl border border-primary-500 bg-primary-500 px-6 py-3 text-sm font-medium text-white shadow-lg transition-colors hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          Load interactive map
+                        </button>
                       </div>
+                    ) : (
+                      <div role="status" aria-live="polite" className="flex h-full w-full items-center justify-center bg-surface-100 dark:bg-surface-200">
+                        <span className="sr-only">Loading interactive map</span>
+                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                      </div>
+                    )
+                  ) : mapViewportLoadError ? (
+                    <div role="alert" className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
+                      <p className="text-sm text-surface-700 dark:text-surface-800">The interactive map could not load. Check your connection and try again.</p>
+                      <button
+                        type="button"
+                        onClick={retryMapViewportLoad}
+                        className="min-h-[44px] rounded-xl border border-primary-500 bg-primary-500 px-5 py-2 text-sm font-semibold text-white hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        Retry loading map
+                      </button>
+                    </div>
+                  ) : !mapViewportBundle || !Viewport ? (
+                    <div role="status" aria-live="polite" className="absolute inset-0 flex items-center justify-center bg-surface-100 dark:bg-surface-200">
+                      <span className="sr-only">Loading interactive map</span>
+                      <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
                     </div>
                   ) : (
-                    <Map
-                      ref={mapRef}
-                    id="map-canvas"
-                    mapLib={maplibregl}
-                    workerUrl={maplibreWorkerUrl}
-                    attributionControl={false}
-                    padding={dynamicCameraPadding}
-                    {...({ preserveDrawingBuffer: true } as any)}
-                    initialViewState={initialViewStateRef.current}
-                    onMove={onMove}
-                    onMoveEnd={onMoveEnd}
-                    onMouseMove={handleMapMouseMove}
+                    <Suspense fallback={
+                      <div role="status" aria-live="polite" className="absolute inset-0 flex items-center justify-center bg-surface-100 dark:bg-surface-200">
+                        <span className="sr-only">Loading interactive map</span>
+                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                      </div>
+                    }>
+                      <Viewport
+                        bridge={mapRef.current}
+                        id="map-canvas"
+                        attributionControl={true}
+                        padding={dynamicCameraPadding}
+                        preserveDrawingBuffer={true}
+                        initialViewState={initialViewStateRef.current}
+                      onMove={onMove}
+                      onMoveEnd={onMoveEnd}
+                      onMouseMove={handleMapMouseMove}
                     onMouseLeave={() => setHoveredParcel(null)}
                     onLoad={() => {
                       setIsMapLoading(false);
@@ -5498,12 +5586,13 @@ export const MapPage = () => {
 
               {VECTOR_LAYERS.map(layer => (
                 activeLayers.includes(layer.id) ? (
-                  <ActiveVectorLayer 
-                    key={layer.id} 
-                    layerId={layer.id} 
-                    opacity={layerOpacities[layer.id] ?? 1} 
-                    themeConfig={themeConfig}
-                  />
+                  <Suspense key={layer.id} fallback={null}>
+                    <ActiveVectorLayer
+                      layerId={layer.id}
+                      opacity={layerOpacities[layer.id] ?? 1}
+                      themeConfig={themeConfig}
+                    />
+                  </Suspense>
                 ) : null
               ))}
 
@@ -5515,7 +5604,9 @@ export const MapPage = () => {
               )}
 
               {/* === Agent Scratchpad (Live Streaming Intelligence Vector Overlay) === */}
-              <AgentScratchpadLayers />
+              <Suspense fallback={null}>
+                <AgentScratchpadLayers />
+              </Suspense>
 
               {/* === Spatial Selection Highlight (primary-500 #0e98d9) — above buffer, below draw === */}
               {spatialSelection.selectedCount > 0 && (
@@ -5735,7 +5826,9 @@ export const MapPage = () => {
               )}
 
               {/* Neighborhood Profile & Accessibility Intelligence: Amenity Points & Buffer */}
-              <NeighborhoodMapLayers selectedParcelId={selectedErf ? String(selectedErf.id) : null} />
+              <Suspense fallback={null}>
+                <NeighborhoodMapLayers selectedParcelId={selectedErf ? String(selectedErf.id) : null} />
+              </Suspense>
 
               {activeLayers.includes("imported_geojson") && importedLayers.map(layer => {
                 const data = layer.geojson || (layer.features ? { type: "FeatureCollection", features: layer.features } : null);
@@ -5973,11 +6066,15 @@ export const MapPage = () => {
                   />
                 </Suspense>
               )}
-              <MapCanvasControls showNavigation={false} showGeolocate={false} showFullscreen={false} showScale={!showGeoprocessing} />
-              <AttributionControl position="bottom-right" compact={false} style={{ marginRight: '8px', marginBottom: '8px' }} />
-            </Map>
+              <Suspense fallback={null}>
+                <MapCanvasControls showNavigation={false} showGeolocate={false} showFullscreen={false} showScale={!showGeoprocessing} />
+              </Suspense>
+            </Viewport>
+                    </Suspense>
           )}
-          <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
+          <Suspense fallback={null}>
+            <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
+          </Suspense>
 
             {/* === Top HUD Feedback Badges (Lasso & Buffer Picking) === */}
             {(lassoFeedback || isBufferPicking) && (
@@ -7098,11 +7195,13 @@ export const MapPage = () => {
       )}
 
       {/* Bottom Status Bar */}
-      <ViewportStatusBar
-        zoom={viewState.zoom}
-        lat={viewState.latitude}
-        lng={viewState.longitude}
-      />
+      <Suspense fallback={<div className="h-8 bg-surface-100 dark:bg-surface-200 w-full animate-pulse" />}>
+        <ViewportStatusBar
+          zoom={viewState.zoom}
+          lat={viewState.latitude}
+          lng={viewState.longitude}
+        />
+      </Suspense>
       <ConfirmDialog
         open={confirmDialog.open}
         onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
