@@ -31,6 +31,13 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-10-30 (B-T1/B-T2 payment fail-closed): added `resolvePaymentProvider` (PayFast only
+ *     with BOTH env creds, no defaults; Mock only under explicit MOCK_PAYFAST=true; else null),
+ *     `resolvePaymentSecretKey` (one HMAC secret chain across all routes) and
+ *     `buildPaymentGatewayService(db, env, {requireProvider})`. `provider` is now optional:
+ *     without one, `verifyWebhookSignature` returns false (fail closed), `createCheckoutSession`
+ *     throws `PSP_NOT_CONFIGURED`, and `processWebhookPayment` refuses any non-COMPLETE status
+ *     before writing. Concierge fulfillment and token verification remain provider-independent.
  *   - 2026-10-28 (PBI-039 Commercial Wedge): Added uid and sg26 parameters to
  *     CreateCheckoutParams, WebhookPayload, and issueEntitlementToken. Added checkEntitlement
  *     method for 24h parcel access verification. Added PayFast MD5 signature generation
@@ -40,6 +47,10 @@
  * AI AGENT NOTES:
  *   - Never log raw credit card numbers or secret keys.
  *   - Ensure HMAC comparison uses timingSafeEqual to avoid timing attack vectors.
+ *   - Provider resolution lives ONLY in `resolvePaymentProvider` — never re-add hardcoded
+ *     credential defaults or a mock fallback for unconfigured environments.
+ *   - The `status !== 'COMPLETE'` guard in `processWebhookPayment` is a security control
+ *     (unauthenticated webhooks previously minted entitlement tokens); do not soften it.
  * ============================================================
  */
 
@@ -221,8 +232,60 @@ export class PayFastPaymentProvider implements IPaymentProvider {
   }
 }
 
+/**
+ * B-T1/B-T2 (2026-10-30): single env-aware payment provider resolution shared by every
+ * gateway factory in server.ts. PayFast is used only when BOTH merchant id and key are set
+ * (no credential defaults); the mock provider exists only under an explicit
+ * MOCK_PAYFAST=true; otherwise resolution returns null and money-moving routes must 503.
+ */
+export function resolvePaymentProvider(
+  env: Record<string, string | undefined> = process.env
+): IPaymentProvider | null {
+  const merchantId = env.PAYFAST_MERCHANT_ID;
+  const merchantKey = env.PAYFAST_MERCHANT_KEY;
+  if (merchantId && merchantKey) {
+    return new PayFastPaymentProvider({
+      merchantId,
+      merchantKey,
+      passphrase: env.PAYFAST_PASSPHRASE,
+      isSandbox: env.PAYFAST_SANDBOX !== 'false',
+    });
+  }
+  if (env.MOCK_PAYFAST === 'true') {
+    return new MockPaymentProvider();
+  }
+  return null;
+}
+
+/** Single HMAC secret source so tokens minted on any route verify on every other route. */
+export function resolvePaymentSecretKey(
+  env: Record<string, string | undefined> = process.env
+): string {
+  return env.PAYMENT_HMAC_SECRET || env.COMMERCIAL_SECRET_KEY || 'dev-secret-change-me';
+}
+
+export interface PaymentGatewayServiceBuildOptions {
+  requireProvider?: boolean;
+}
+
+export function buildPaymentGatewayService(
+  db: PaymentGatewayServiceDeps['db'],
+  env: Record<string, string | undefined> = process.env,
+  opts: PaymentGatewayServiceBuildOptions = {}
+): PaymentGatewayService | null {
+  const provider = resolvePaymentProvider(env);
+  if (!provider && opts.requireProvider) {
+    return null;
+  }
+  return new PaymentGatewayService({
+    provider,
+    db,
+    secretKey: resolvePaymentSecretKey(env),
+  });
+}
+
 export interface PaymentGatewayServiceDeps {
-  provider: IPaymentProvider;
+  provider?: IPaymentProvider;
   db: {
     collection: (name: string) => {
       doc: (id: string) => any;
@@ -234,7 +297,7 @@ export interface PaymentGatewayServiceDeps {
 }
 
 export class PaymentGatewayService {
-  private provider: IPaymentProvider;
+  private provider?: IPaymentProvider;
   private db: PaymentGatewayServiceDeps['db'];
   private secretKey: string;
 
@@ -353,6 +416,7 @@ export class PaymentGatewayService {
     headers: Record<string, any>,
     rawBody: any
   ): Promise<boolean> {
+    if (!this.provider) return false;
     return this.provider.verifyWebhook(headers, rawBody);
   }
 
@@ -360,6 +424,9 @@ export class PaymentGatewayService {
    * Create an unauthenticated or authenticated commercial checkout session.
    */
   async createCheckoutSession(params: CreateCheckoutParams): Promise<CheckoutSessionResult> {
+    if (!this.provider) {
+      throw new Error('PSP_NOT_CONFIGURED');
+    }
     const { amountZar, isUpgrade } = this.calculatePriceZar(params.profile, params.priorPaidAmountZar);
     const reference = `ord_${crypto.randomBytes(8).toString('hex')}`;
     const itemName =
@@ -391,6 +458,13 @@ export class PaymentGatewayService {
    * Atomically process incoming PSP webhook with Firestore idempotency guarantee.
    */
   async processWebhookPayment(payload: WebhookPayload): Promise<WebhookProcessResult> {
+    if (payload.status !== 'COMPLETE') {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'PAYMENT_NOT_COMPLETE',
+      };
+    }
     const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);
 
     return this.db.runTransaction(async (transaction: any) => {
