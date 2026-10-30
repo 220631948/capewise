@@ -1,0 +1,163 @@
+<!--
+FILE: docs/plans/2026-10-28-pbi-042-report-seal-engine-hash-bytes.md
+PURPOSE: Implementation-ready TDD plan for PBI-042 (Report seal engine: hash the bytes, not the payload, P0 SECURITY, Complexity M).
+LAST-VERIFIED: 2026-10-29 (implemented 2026-10-28; TDD test re-executed 2026-10-29 — 13/13 PASS)
+AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED)
+CHANGE NOTES:
+  - 2026-10-29: Plan status reconciled from `PLAN_DRAFT` to `IMPLEMENTED` after re-running `scripts/pbi042.sealEngineArtifactHash.test.ts` (13/13 PASS). Queue §B row already recorded implementation.
+  - 2026-10-28: authored.
+-->
+
+# Implementation Plan — `PBI-042`: Report Seal Engine — Hash the Bytes, Not the Payload
+
+> **Backlog Work Item:** `PBI-042` (Report seal engine: hash the bytes, not the payload)
+> **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 13/13 PASS)
+> **Parent Specification:** [`docs/features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md`](../features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md)
+> **Backlog Entry:** [`docs/planning/05-PRODUCT-BACKLOG.md` §PBI-042](../planning/05-PRODUCT-BACKLOG.md#pbi-042-report-seal-engine-hash-the-bytes-not-the-payload)
+> **Governing Decision:** [`docs/decisions/ADR-0027-solar-storage-architecture.md`](../decisions/ADR-0027-solar-storage-architecture.md) (Proposed — decision A7: sealed evidence)
+> **Test Harness:** `npx tsx scripts/pbi042.sealEngineArtifactHash.test.ts` (new) + existing `scripts/pbi006.report_sealing.test.ts`
+> **Related Plan:** [`docs/plans/2026-10-16-feat-rep-002-cryptographic-sealing.md`](2026-10-16-feat-rep-002-cryptographic-sealing.md) (PBI-006, proposes two-stage dual-digest)
+
+---
+
+## A. Identity & Authority
+
+- **Feature Title:** Report Seal Engine — Hash the Bytes, Not the Payload
+- **Backlog ID:** `PBI-042`
+- **Type:** `SECURITY`
+- **Priority:** `P0` (remediation, not a feature)
+- **Complexity:** `M`
+- **Parent Feature:** `FEAT-REP-002` (Cryptographic Report Sealing), for `FEAT-SOL-001`
+- **Owner Plan:** this document (`docs/plans/2026-10-28-pbi-042-report-seal-engine-hash-bytes.md`)
+- **Governing ADR:** `ADR-0027` decision A7 (sealed evidence, unsealed economics)
+- **Dependencies:** `PBI-006` (seal engine foundation), `PBI-033` (cryptographic feasibility seal), `ADR-0027` A7
+
+---
+
+## B. Current Implementation State
+
+### What exists
+| Artefact | Location | Role | Gap for PBI-042 |
+|---|---|---|---|
+| `ReportSealEngine` | `src/services/reports/ReportSealEngine.ts:17-52` | `canonicalizeObject()`, `computeCanonicalPayloadDigest()`, `deriveShortCode()`, `createReportSealRecord()` | Hashes canonical JSON only; no PDF byte digest |
+| `ReportSealStore` | `src/services/reports/ReportSealStore.ts:30-62` | Firestore `/report_seals` persistence via `.set()`; dual-ID lookup (64-char hex + `CW-XXXXXXXX`) | Immutable by convention only; no conditional create |
+| `CanonicalSealPayload` / `ReportSealRecord` types | `src/services/reports/types.ts:18-50` | `canonicalJson` field stored; **no** `pdfBinarySha256` artifact digest field | Missing artifact digest field |
+| `PublicVerificationResult` | `src/services/reports/types.ts:47-50` | `status: 'verified' \| 'unregistered'` lookup-only | Not byte-bound verification |
+| FEAT-REP-001 dossier flow | `docs/features/reports-evidence/FEAT-REP-001-due-diligence-dossier.md:150-151` | Seal generated **before** PDF compilation | Seal cannot cover final PDF bytes |
+
+### What is missing
+1. **PDF artifact digest** — no `pdfBinarySha256` field on `ReportSealRecord`; no binary hashing of final PDF bytes
+2. **Artifact-bound verification** — `PublicVerificationResult` is lookup-only; cannot detect tampered PDF bytes
+3. **Seal-after-PDF ordering** — FEAT-REP-001 flow seals before compiling PDF; must reverse to seal-after-PDF
+4. **Positive control** — gate never observed failing on tampered PDF bytes (required by AGENTS.md §18.10)
+
+---
+
+## C. Falsifiable Acceptance Criteria (TDD Test Matrix)
+
+| ID | Specification | Passing Test Assertion |
+|---|---|---|
+| `AC-042-01` | PDF byte digest on record | `ReportSealRecord` includes `pdfBinarySha256` populated with SHA-256 of final PDF bytes |
+| `AC-042-02` | Artifact-bound verification fails on tampered bytes | `PublicVerificationResult` status is `unregistered`/`tampered` when PDF bytes differ from sealed digest |
+| `AC-042-03` | Canonical JSON mismatch reported | Altering canonical JSON produces expected digest mismatch, not silent replacement |
+| `AC-042-04` | Failed persistence handled | Unknown/revoked seal identifier returns explicit unavailable outcome, no durable success label |
+| `AC-042-05` | No PII leaked to unauthorized | Unauthorized recipient sees no tenant/buyer/source material; only verification status |
+| `AC-042-06` | Separate integrity/issuer/source claims | Integrity, issuer authenticity, source truth, and professional approval reported as separate fields |
+
+---
+
+## D. Test Execution DAG & Verification Commands
+
+```bash
+# 1. New PBI-042 TDD test (write FIRST, confirm RED)
+npx tsx scripts/pbi042.sealEngineArtifactHash.test.ts
+
+# 2. Existing PBI-006 seal tests (must still pass)
+npx tsx scripts/pbi006.report_sealing.test.ts
+
+# 3. Type check + lint
+npx tsc --noEmit
+npx eslint "src/services/reports/" "scripts/pbi042.sealEngineArtifactHash.test.ts" --quiet
+
+# 4. Full quality suite
+npm run test:quality
+
+# 5. Documentation links (if new docs references added)
+node scripts/qa/verify-doc-links.mjs
+```
+
+### Test DAG (execution order)
+```mermaid
+flowchart TD
+    T1["Write RED test: pbi042.sealEngineArtifactHash.test.ts (AC-042-01..06)"] --> T2["Run test — confirm RED"]
+    T2 --> T3["Implement: pdfBinarySha256 field + binary hash stage + seal-after-PDF ordering"]
+    T3 --> T4["Run test — confirm GREEN (positive control: tampered PDF detected)"]
+    T4 --> T5["Run pbi006.report_sealing.test.ts — still PASS (10/10)"]
+    T5 --> T6["Run tsc + eslint — clean"]
+    T6 --> T7["Run npm run test:quality — green"]
+    T7 --> T8["Plan marked PLAN_VERIFIED / IMPLEMENTATION_READY"]
+```
+
+---
+
+## E. Dependencies & Preconditions
+
+| Dependency | Status | Notes |
+|---|---|---|
+| `ReportSealEngine.computeCanonicalPayloadDigest()` | EXISTS | `src/services/reports/ReportSealEngine.ts:31`; base for binary digest stage |
+| `ReportSealStore.saveSeal()` / `getSealById()` | EXISTS | `src/services/reports/ReportSealStore.ts:30,35`; dual-ID lookup |
+| `FEAT-REP-001 dossier flow` | EXISTS | Seal generated before PDF; ordering must change for PBI-042 |
+| `pbi006.report_sealing.test.ts` | EXISTS | 10/10 tests passing; must not regress |
+| PDF generation service | EXISTS | `dossierPdfService.ts` (PBI-007/PBI-032 consumer) — needed for byte-level testing |
+
+### Preconditions before implementation
+1. Explicit user authorization (this plan is `PLAN_DRAFT`)
+2. Queue status: PBI-042 is in `§B NEXT` #3 with blocker "No TDD plan" — this plan removes that blocker
+3. Merge order per FEAT-SOL-001 plan D-38: PBI-041 → PBI-042 → PBI-043 → PBI-044 (serial merge)
+
+---
+
+## F. Risk & Rollback
+
+| Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|
+| Binary digest breaks existing seal consumers | Low | High | New `pdfBinarySha256` field is additive; existing `canonicalJson` path preserved |
+| Seal-after-PDF ordering changes dossier flow | Medium | Medium | FEAT-REP-001 flow must be updated to compile PDF before sealing |
+| Tampered-PDF false positives | Low | Low | Byte comparison is deterministic; no false positives expected |
+| pbi006 regression | Low | High | New test must be compatible with existing 10-test assertion set |
+
+### Rollback
+- Remove `pdfBinarySha256` field from `ReportSealRecord` type
+- Revert seal-after-PDF ordering in FEAT-REP-001 flow (restore seal-before-PDF)
+- Delete new test file
+- No database schema changes — Firestore `.set` on existing collection; zero data rollback
+
+---
+
+## G. Release Readiness
+
+| Criterion | Status |
+|---|---|
+| Requirements traceability | Traces to `05-PRODUCT-BACKLOG.md` §PBI-042; `FEAT-REP-002` spec; ADR-0027 A7; FEAT-REP-001 dossier flow |
+| Dependencies resolved | `ReportSealEngine`, `ReportSealStore`, types exist; PDF generation service available |
+| Test readiness | New test file + existing pbi006 suite (10/10) |
+| Security evidence | No PII in digest; SHA-256 of bytes only; unauthorized access returns status-only |
+| Licensing evidence | N/A (cryptographic remediation, no third-party data) |
+| Documentation evidence | This plan + backlog entry + FEAT-REP-002 acceptance criteria |
+| Independent QA | Not yet performed |
+| Deployment prerequisites | None (Firestore collection unchanged; no new collections) |
+| Human approval required | Yes — plan is `PLAN_DRAFT`; implementation requires explicit authorization |
+
+### Definition of Done
+- `pbi042.sealEngineArtifactHash.test.ts` passes 100% of AC-042-01..06
+- `pbi006.report_sealing.test.ts` still passes 10/10
+- `tsc --noEmit` and `eslint` clean
+- `npm run test:quality` green
+- `ReportSealRecord` includes `pdfBinarySha256` populated from final PDF bytes
+- Tampered PDF bytes detected by artifact-bound verification (positive control)
+- Seal-after-PDF ordering in FEAT-REP-001 flow
+
+---
+
+### Next Step
+This plan is `PLAN_DRAFT`. It requires explicit user authorization before any implementation (per `AGENTS.md` §21.1 / queue protocol). Implementation is bounded to `src/services/reports/` and `src/components/planning/permitwise/` (dossier flow ordering) — no CI workflow changes, no commits.

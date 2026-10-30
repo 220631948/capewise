@@ -225,6 +225,11 @@ import { ClimateResilienceService } from './src/services/planning/ClimateResilie
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
 import { UrbanChangeDetectionService } from './src/services/planning/UrbanChangeDetectionService.ts';
 import { InfrastructureDemandService } from './src/services/planning/InfrastructureDemandService.ts';
+import {
+  resolveSolarProviderKey,
+  buildSolarInsightsUrl,
+  isSolarCacheFresh,
+} from './src/services/solar/solarProviderKey.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
@@ -1731,10 +1736,14 @@ async function startServer() {
         let solarData: any = null;
         let aqData: any = null;
         try {
-          // Solar: call Google Solar API directly (mirrors /api/maps/solar route logic)
-          const solarKey = process.env.GOOGLE_SOLAR_API_KEY;
+          // Solar: resolved through the shared provider key (PBI-045)
+          const solarKeyResolution = resolveSolarProviderKey(process.env);
+          const solarKey = solarKeyResolution.key;
           if (solarKey) {
-            const solarApiUrl = `https://solar.googleapis.com/v1/buildingInsights:findClosest?location.latitude=${lat.toFixed(6)}&location.longitude=${lon.toFixed(6)}&requiredQuality=LOW&key=${solarKey}`;
+            if (solarKeyResolution.deprecated) {
+              console.warn('[solar] GOOGLE_SOLAR_API_KEY is deprecated; set GOOGLE_MAPS_PLATFORM_KEY instead.');
+            }
+            const solarApiUrl = buildSolarInsightsUrl({ lat, lng: lon, key: solarKey, quality: 'HIGH' });
             const solarRes = await fetch(solarApiUrl);
             if (solarRes.ok) {
               const solarJson = await solarRes.json();
@@ -1754,7 +1763,7 @@ async function startServer() {
               solarData = { status: 'unavailable', reason: `solar-api-${solarRes.status}`, tier: 1, retrievedAt: new Date().toISOString() };
             }
           } else {
-            solarData = { status: 'unavailable', reason: 'GOOGLE_SOLAR_API_KEY not configured', provider: 'google-solar', tier: 1, retrievedAt: new Date().toISOString() };
+            solarData = { status: 'unavailable', reason: 'solar-provider-key-not-configured', provider: 'google-solar', tier: 1, retrievedAt: new Date().toISOString() };
           }
         } catch {
           solarData = { status: 'unavailable', reason: 'proxy-error', tier: 1 };
@@ -4438,7 +4447,7 @@ Your answers MUST adhere to the following rules:
                    process.env.GOOGLE_MAPS_API_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
       return res.status(503).json({
-        error: 'Google Maps API key not configured on server (GOOGLE_MAPS_API_KEY).',
+        error: 'Google Maps API key not configured on server (GOOGLE_MAPS_PLATFORM_KEY || GOOGLE_MAPS_API_KEY).',
         code: 'MAPS_API_KEY_MISSING',
         fallback: true,
       });
@@ -4558,7 +4567,11 @@ Your answers MUST adhere to the following rules:
 
   app.post('/api/maps/solar', mapsLimiter, async (req, res) => {
      const { lat, lng } = req.body;
-     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+     const solarKeyResolution = resolveSolarProviderKey(process.env);
+     const apiKey = solarKeyResolution.key;
+     if (solarKeyResolution.deprecated) {
+       console.warn('[solar] GOOGLE_SOLAR_API_KEY is deprecated; set GOOGLE_MAPS_PLATFORM_KEY instead.');
+     }
      if (lat === undefined || lng === undefined) return res.status(400).json({ error: "Coordinates required" });
      const numLat = Number(lat);
      const numLng = Number(lng);
@@ -4569,12 +4582,12 @@ Your answers MUST adhere to the following rules:
        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island [0,0] rejected for solar lookup." });
      }
 
-     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
+     if (!apiKey) {
        return res.status(503).json({
          status: 'unavailable',
          reason: 'missing-api-key',
          provider: 'google-solar',
-         message: 'Solar provider not configured. No heuristic values invented; client should render Tier-0 local model with explicit badge.',
+         message: 'Solar provider not configured. No values are shown without provider data.',
          tier: 1,
          center: [numLng, numLat],
          retrievedAt: new Date().toISOString(),
@@ -4583,30 +4596,32 @@ Your answers MUST adhere to the following rules:
      
      try {
        const cacheKey = `solar_${numLat.toFixed(5)}_${numLng.toFixed(5)}`;
-       let cachedDoc = null;
       try {
         const db = getDb();
         if (db) {
             const snap = await db.collection('_api_cache').doc(cacheKey).get();
             if (snap.exists) {
                const data = snap.data();
-               if (data && data.timestamp > Date.now() - 30 * 24 * 60 * 60 * 1000) {
+               if (data && isSolarCacheFresh(Number(data.timestamp), Date.now())) {
                    return res.json(data.payload);
                }
+               // Google Maps Platform Service Specific Terms §20.2 requires cached
+               // Solar Data to be deleted after 30 consecutive calendar days.
+               await snap.ref.delete();
             }
         }
      } catch (e) {
         console.warn("Firestore cache read skipped", e);
      }
 
-       const url = `https://solar.googleapis.com/v1/buildingInsights:findClosest?location.latitude=${numLat}&location.longitude=${numLng}&requiredQuality=HIGH&key=${apiKey}`;
+       const url = buildSolarInsightsUrl({ lat: numLat, lng: numLng, key: apiKey, quality: 'HIGH' });
        const response = await fetch(url);
        if (!response.ok) {
          return res.status(503).json({
            status: 'unavailable',
            reason: response.status === 404 ? 'provider-404' : 'low-quality',
            provider: 'google-solar',
-           message: `Google Solar returned HTTP ${response.status}. No values invented; client may show Tier-0 heuristic with badge or explicit unavailable.`,
+           message: `Google Solar returned HTTP ${response.status}. No values are invented when provider data is unavailable.`,
            tier: 1,
            center: [numLng, numLat],
            retrievedAt: new Date().toISOString(),
