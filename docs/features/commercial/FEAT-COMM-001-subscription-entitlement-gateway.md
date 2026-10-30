@@ -1,9 +1,12 @@
 <!--
 FILE: docs/features/commercial/FEAT-COMM-001-subscription-entitlement-gateway.md
 PURPOSE: Feature requirements and evidence limits for Commercial Subscriptions, Payments & Server-Side Entitlements.
-LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
+LAST-VERIFIED: 2026-10-30 (payment-factory and webhook claims re-read against `server.ts` + `src/services/commercial/PaymentGatewayService.ts` at HEAD; source inspection only, no runtime or deployment evidence)
 AUTHORITY: High (Product Feature Specification)
-CHANGE NOTES: 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
+CHANGE NOTES:
+  - 2026-10-30 (B-T1/B-T2 follow-up, commit 01820c3 on verification-honesty): the payment-behavior corrections logged in the note below are themselves now partly superseded — unconfigured checkout/webhook/mock-complete routes DO return 503 {code:PSP_NOT_CONFIGURED}, webhooks fail closed, and non-COMPLETE webhook payloads can no longer mint entitlement tokens. Read current payment state from docs/plans/2026-10-30-pbi-039-040-payment-provider-single-factory.md, not from in-line prose (AGENTS.md section 15: prefer pointers to restatement).
+  - 2026-10-30 (PAYMENT-PROVIDER-CONFLICT): corrected §7 and §18 — checkout does not return `503 PSP_NOT_CONFIGURED` (no 503 exists in code; the two-factory split and mock fallback are now stated with `file:line`), and the billing webhook is not a side-effect-free acknowledgement (fail-open check + status-unchecked fulfilment issues entitlement tokens). Claim was accurate `c6bb32d` 2026-10-11 → `19bba44` 2026-10-28. Evidence + remediation plan: `docs/plans/2026-10-30-pbi-039-040-payment-provider-single-factory.md`. Requirements, gates and authorization wording unchanged; no implementation authorization.
+  - 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
 -->
 
 # FEAT-COMM-001 — Commercial Subscription, Payment & Entitlement Gateway
@@ -71,7 +74,7 @@ CapeWise currently hosts high-value GIS analysis, parcel cadastre data, and valu
 ---
 
 ## 7. Current CapeWise State
-`server.ts` checkout session route returns `503 PSP_NOT_CONFIGURED`; the webhook route acknowledges a nonempty body without verified provider fulfillment. Ports, transaction/subscription stores and `requireEntitlement` exist. Historical tests cover isolated contracts and do not establish a functioning production payment lifecycle.
+`server.ts` carries **two** payment-gateway factories. The PBI-032/PBI-039 commercial snapshot routes build theirs from a mock-only factory (`server.ts:605-617`, mock constructed at `:607`), and the older `/api/billing/*` factory is env-aware but falls back to the mock provider whenever `PAYFAST_MERCHANT_ID`/`PAYFAST_MERCHANT_KEY` are unset (`server.ts:3796-3811`), so checkout answers 200 with `isMock:true` (`server.ts:3852`). **No `503 PSP_NOT_CONFIGURED` is implemented in code** (corrected 2026-10-30; that response existed only between `c6bb32d` 2026-10-11 and `19bba44` 2026-10-28 — evidence and remediation plan: [`docs/plans/2026-10-30-pbi-039-040-payment-provider-single-factory.md`](../../plans/2026-10-30-pbi-039-040-payment-provider-single-factory.md)). The webhook routes do more than acknowledge a body: the mock validator returns `true` unconditionally (`src/services/commercial/PaymentGatewayService.ts:156-158`) and the legacy route fails open (`server.ts:3874`), so an unauthenticated `COMPLETE` webhook issues an entitlement token. Ports, transaction/subscription stores and `requireEntitlement` exist. Historical tests cover isolated contracts and do not establish a functioning production payment lifecycle.
 
 ---
 
@@ -217,7 +220,7 @@ export interface PaymentTransactionRecord {
 
 ## 18. API Requirements
 
-Observed `POST /api/billing/create-checkout-session` is authenticated and returns 503 PSP_NOT_CONFIGURED. Observed `POST /api/billing/webhook` acknowledges nonempty body without financial side effects; the comment describing a signature-verified port is not implementation proof. Subscription query and provider/entitlement services exist. Provider-specific routes/customer portal/session schemas below were historical proposals; define exact contracts only after RES-005 choice and separately approved implementation scope. A manual concierge payment method does not complete this API lifecycle.
+Observed `POST /api/billing/create-checkout-session` is authenticated (`server.ts:3814`) and answers **200 with `isMock:true`** when PayFast is unconfigured (`server.ts:3798`, `:3852`) — no `503 PSP_NOT_CONFIGURED` is implemented (corrected 2026-10-30; superseded by `19bba44`, evidence in [`docs/plans/2026-10-30-pbi-039-040-payment-provider-single-factory.md`](../../plans/2026-10-30-pbi-039-040-payment-provider-single-factory.md)). Observed `POST /api/billing/webhook` is unauthenticated (`server.ts:3861`) and does **not** acknowledge a body "without financial side effects": its signature check fails open (`server.ts:3874`) and `processWebhookPayment` never reads the payload status (`src/services/commercial/PaymentGatewayService.ts:393-447`, writes `status:'PAID'` at `:431`), so a posted body writes a paid transaction and returns an entitlement token. The comment describing a signature-verified port is not implementation proof. Subscription query and provider/entitlement services exist. Provider-specific routes/customer portal/session schemas below were historical proposals; define exact contracts only after RES-005 choice and separately approved implementation scope. A manual concierge payment method does not complete this API lifecycle.
 
 ---
 
