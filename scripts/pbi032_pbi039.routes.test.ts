@@ -198,10 +198,14 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
       profile: 'TIER_1_FACTUAL',
     };
 
-    // processWebhookPayment always marks PAID on COMPLETE; FAILED still proceeds
-    // but the route handler checks status before calling. Test service directly:
+    // B-T2 (2026-10-30): the service itself is fail-closed — a FAILED webhook never marks
+    // PAID and never mints a token, regardless of what the route layer passes through.
     const result = await gateway.processWebhookPayment(payload);
-    assert.equal(result.success, true);
+    assert.equal(result.success, false);
+    assert.equal(result.alreadyProcessed, false);
+    assert.equal(result.message, 'PAYMENT_NOT_COMPLETE');
+    assert.equal(result.entitlementToken, undefined);
+    assert.equal(mockDbState['commercial_transactions/pf_commercial_reject_test'], undefined);
   });
 
   // ---- Concierge (maps to POST /api/commercial/admin/fulfill-concierge) ----
