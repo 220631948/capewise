@@ -2866,7 +2866,20 @@ export const MapPage = () => {
     }
     mapMoveTimerRef.current = setTimeout(() => {
       setIsMapMoving(false);
-      setViewState(viewStateRef.current);
+      // Only update viewState if the camera moved meaningfully. MapLibre fires
+      // move events with sub-pixel coordinate drift that would otherwise trigger
+      // continuous re-renders of the entire map layer tree.
+      const next = viewStateRef.current;
+      const cur = viewState;
+      if (
+        Math.abs(next.latitude - cur.latitude) > 0.0001 ||
+        Math.abs(next.longitude - cur.longitude) > 0.0001 ||
+        Math.abs(next.zoom - cur.zoom) > 0.001 ||
+        Math.abs(next.pitch - cur.pitch) > 0.1 ||
+        Math.abs(next.bearing - cur.bearing) > 0.1
+      ) {
+        setViewState(next);
+      }
     }, 200);
   }, []);
 
@@ -2876,7 +2889,17 @@ export const MapPage = () => {
     }
     setIsMapMoving(false);
     viewStateRef.current = evt.viewState;
-    setViewState(evt.viewState);
+    const next = evt.viewState;
+    const cur = viewState;
+    if (
+      Math.abs(next.latitude - cur.latitude) > 0.0001 ||
+      Math.abs(next.longitude - cur.longitude) > 0.0001 ||
+      Math.abs(next.zoom - cur.zoom) > 0.001 ||
+      Math.abs(next.pitch - cur.pitch) > 0.1 ||
+      Math.abs(next.bearing - cur.bearing) > 0.1
+    ) {
+      setViewState(next);
+    }
   }, []);
 
   const handleMiniMapClick = useCallback((lng: number, lat: number) => {
@@ -4699,7 +4722,7 @@ export const MapPage = () => {
               tileSize={256} 
               maxzoom={14}
             >
-              <Layer id={`ee-historical-layer-${historicalYear}`} type="raster" paint={{ "raster-opacity": 0.7 }} />
+              <Layer id={`ee-historical-layer-${historicalYear}`} type="raster" paint={useMemo(() => ({"raster-opacity": 0.7}), [])} />
             </Source>
           </React.Fragment>
         )}
@@ -4873,19 +4896,19 @@ export const MapPage = () => {
               id={`${source.id}-fill`} 
               type="fill" 
               filter={["==", "$type", "Polygon"]}
-              paint={{ "fill-color": "#4f46e5", "fill-opacity": 0.3 * (layerOpacities[source.id] ?? 1) }} 
+              paint={useMemo(() => ({"fill-color": "#4f46e5", "fill-opacity": 0.3 * (layerOpacities[source.id] ?? 1)}), [layerOpacities])} 
             />
             <Layer 
               id={`${source.id}-line`} 
               type="line" 
               filter={["any", ["==", "$type", "Polygon"], ["==", "$type", "LineString"]]}
-              paint={{ "line-color": "#4f46e5", "line-width": 2, "line-opacity": (layerOpacities[source.id] ?? 1) }} 
+              paint={useMemo(() => ({"line-color": "#4f46e5", "line-width": 2, "line-opacity": (layerOpacities[source.id] ?? 1)}), [layerOpacities])} 
             />
             <Layer 
               id={`${source.id}-circle`} 
               type="circle" 
               filter={["==", "$type", "Point"]}
-              paint={{ "circle-radius": 5, "circle-color": "#4f46e5", "circle-opacity": (layerOpacities[source.id] ?? 1) }} 
+              paint={useMemo(() => ({"circle-radius": 5, "circle-color": "#4f46e5", "circle-opacity": (layerOpacities[source.id] ?? 1)}), [layerOpacities])} 
             />
           </Source>
         ))}

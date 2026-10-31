@@ -97,7 +97,6 @@ export interface MapStatusZoneProps {
   getMapStyle: () => any;
   handleMiniMapClick: (center: [number, number]) => void;
   isMapReady: boolean;
-  isLighthouseAudit?: boolean;
   isPanelExpanded: boolean;
   showGeoprocessing?: boolean;
 }
@@ -129,7 +128,6 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   getMapStyle,
   handleMiniMapClick,
   isMapReady,
-  isLighthouseAudit = false,
   isPanelExpanded,
   showGeoprocessing = false,
 }) => {
@@ -249,7 +247,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
       {/* Overview Mini-Map (Bottom-Right, above control stack) */}
       <div className="absolute bottom-32 right-4 pointer-events-auto hidden md:block">
-        {isMapReady && !isLighthouseAudit && (
+        {isMapReady && (
           <Suspense fallback={null}>
             <OverviewMiniMap
               mainViewState={viewState}
