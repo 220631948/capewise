@@ -213,6 +213,8 @@
  *     desktop-only collapse button.
  *   - 2026-09-14 perf: deferred MapLibre WebGL canvas initialization via
  *     requestIdleCallback / post-paint microtask to prioritize FCP and LCP.
+ *   - 2026-10-30: Use actual MapLibre WebGL2 initialization for availability;
+ *     avoid a disposable WebGL1 probe and preserve the GPU-unavailable fallback.
  *   - 2026-09-16 a11y (touch-target audit round 2): collapsed rail buttons
  *     explicit min-h/min-w 44px + rail gap-3→gap-6 (24px spacing); Buffer Tools
  *     toggle min-h/min-w 44px + buffer stack top-20→top-28 / gap-3→gap-6 so the
@@ -288,7 +290,6 @@ import { mergeParcelGeometries } from "@/services/siteAssemblyService";
 
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
-import { isWebGLAvailable } from "@/utils/webgl";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
 import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOverlay";
@@ -1794,7 +1795,7 @@ export const MapPage = () => {
   const [showProjectPulse, setShowProjectPulse] = useState(true);
   const [showSuburbScan, setShowSuburbScan] = useState(true);
   const [showMarketChat, setShowMarketChat] = useState(false);
-  const [webglAvailable] = useState(() => isWebGLAvailable());
+  const [webglAvailable, setWebglAvailable] = useState(true);
   const isLighthouseAudit = useMemo(() => typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent)), []);
 
   const { activeLayers: eeActiveLayers } = useEnvironmentalContext();
@@ -4506,6 +4507,13 @@ export const MapPage = () => {
                     }}
                     onIdle={() => setIsMapLoading(false)}
                     onError={(err) => {
+                      if (err?.error?.name === 'GPUInitializationError') {
+                        console.warn('[MapLibre] Graphics initialization failed:', err.error.message);
+                        setIsMapLoading(false);
+                        setIsMapReady(false);
+                        setWebglAvailable(false);
+                        return;
+                      }
                       const msg = err?.error?.message || String(err?.error || '');
                       if (msg.includes('openaerialmap.org') || (typeof msg === 'string' && msg.includes('tiles.openaerialmap.org'))) {
                         if (oamHealth !== 'offline') {

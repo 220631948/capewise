@@ -24,8 +24,8 @@ set -euo pipefail
 
 RESOURCE_GROUP="capewise-storage-rg"
 APP_NAME="capewise-fd-dev-api"
-ZIP_PATH="dist/azure-app.zip"
-STAGE_DIR="dist/azure-stage"
+ZIP_PATH=".deploy/azure/azure-app.zip"
+STAGE_DIR=".deploy/azure/azure-stage"
 NO_BUILD=false
 SKIP_SMOKE=false
 
