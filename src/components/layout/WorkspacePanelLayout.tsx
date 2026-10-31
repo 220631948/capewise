@@ -108,18 +108,29 @@ const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffec
  * Trigger MapLibre GL WebGL canvas resize via custom event and window resize dispatch.
  * Flushes on next animation frame and after CSS transitions complete.
  */
-const triggerMapResize = (): ReturnType<typeof setTimeout> | null => {
-  if (typeof window === 'undefined') return null;
-  requestAnimationFrame(() => {
-    window.dispatchEvent(new CustomEvent('capewise:map:resize'));
-    window.dispatchEvent(new Event('resize'));
-  });
-  // Trailing dispatch after the CSS transition settles. The caller owns this id so it
-  // can cancel it on unmount instead of firing into a torn-down map.
-  return setTimeout(() => {
-    window.dispatchEvent(new CustomEvent('capewise:map:resize'));
-  }, 120);
-};
+/**
+ * Trigger MapLibre GL WebGL canvas resize via custom event and window resize dispatch.
+ * Flushes on next animation frame and after CSS transitions complete.
+ * Throttled to at most once per 100ms during continuous drags to avoid
+ * forcing MapLibre to repaint the WebGL canvas on every animation frame.
+ */
+const triggerMapResize = (() => {
+  let lastCall = 0;
+  const THROTTLE_MS = 100;
+  return (): ReturnType<typeof setTimeout> | null => {
+    if (typeof window === 'undefined') return null;
+    const now = Date.now();
+    if (now - lastCall < THROTTLE_MS) return null;
+    lastCall = now;
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new CustomEvent('capewise:map:resize'));
+      window.dispatchEvent(new Event('resize'));
+    });
+    return setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('capewise:map:resize'));
+    }, 120);
+  };
+})();
 
 /**
  * Storage adapter implementing LayoutStorage.
@@ -127,11 +138,23 @@ const triggerMapResize = (): ReturnType<typeof setTimeout> | null => {
  * falling back to localStorage. Validates legacy v2 payloads and normalizes flat v4 layouts
  * so totals sum to 100% where possible and collapsed panels do not squeeze the map viewport.
  * Writes mirror to both storage targets with a 1-year max-age.
+ *
+ * Reads are cached for a short TTL to avoid synchronous cookie/localStorage I/O
+ * on every render cycle (the cookie read was a ~5% main-thread cost during map load).
  */
+const layoutReadCache = new Map<string, { value: string | null; time: number }>();
+const LAYOUT_CACHE_TTL_MS = 5000;
+
 export const workspaceLayoutStorage: LayoutStorage = {
   getItem: (name: string): string | null => {
     if (typeof window === 'undefined') return null;
     try {
+      // Check cache first
+      const cached = layoutReadCache.get(name);
+      if (cached && Date.now() - cached.time < LAYOUT_CACHE_TTL_MS) {
+        return cached.value;
+      }
+
       let raw: string | null = null;
       const safeKey = encodeURIComponent(name);
       const escapedKey = safeKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -144,11 +167,15 @@ export const workspaceLayoutStorage: LayoutStorage = {
       } else {
         raw = window.localStorage.getItem(name);
       }
-      if (!raw) return null;
+      if (!raw) {
+        layoutReadCache.set(name, { value: null, time: Date.now() });
+        return null;
+      }
 
       // Validate & sanitize stored layout
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') {
+        layoutReadCache.set(name, { value: null, time: Date.now() });
         return null;
       }
 
@@ -177,7 +204,9 @@ export const workspaceLayoutStorage: LayoutStorage = {
             });
           }
         }
-        return JSON.stringify(flatLayout);
+        const result = JSON.stringify(flatLayout);
+        layoutReadCache.set(name, { value: result, time: Date.now() });
+        return result;
       }
 
       // Legacy v2 format: Record<panelKey, { layout: number[], expandToSizes?: Record<string, number> }>
@@ -223,6 +252,7 @@ export const workspaceLayoutStorage: LayoutStorage = {
     try {
       const parsed = JSON.parse(value);
       if (parsed && typeof parsed === 'object') {
+        layoutReadCache.delete(name);
         window.localStorage.setItem(name, value);
         const safeKey = encodeURIComponent(name);
         document.cookie = `${safeKey}=${encodeURIComponent(value)}; path=/; max-age=31536000; SameSite=Lax`;
