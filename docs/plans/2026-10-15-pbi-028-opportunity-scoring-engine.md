@@ -333,13 +333,12 @@ Not present anywhere in the repository: a latency, P50/P95, response-size, or ti
 ## 11. Authorization boundary & ledger disposition
 
 - **Authorized:** this reconciliation only — documentation under QDR-078/QDR-080. **Not authorized:** Task 6, Task 7, or any product-code change. `PBI-028` stays §1.D `BLOCKED`, `PLAN_DRAFT`, `PARTIAL`.
-- **Ledger:** amendments registered as **`SPEC-UPDATE-073`** (the `SPEC-UPDATE-041` reference in §3 was a collision with the Firestore `impersonation_logs` row, not this plan's entry). Traceability rows: [`13-TRACEABILITY-MATRIX.md`](../planning/13-TRACEABILITY-MATRIX.md) §1 "Master Traceability Table" rows **Land Use Permitting Feasibility**, **Departure Risk & Precedent** and **Development Opportunity Matrix** (cited by row name, not line number — this pass appended a header bullet to `13`, which shifts every line anchor below it), plus its §15 for this pass. Queue §6 readiness cell updated; **no row promoted, demoted, relocated, or unblocked.**
-- **Commits:** landed locally on `chore/prar-x-queue-integrity-20261031` as `f665d9b` (the unit) + `b516868` (its own diffstat correction). Working tree clean. **Unpushed** — publication, merge and trunk rebase remain owner acts.
+- **Ledger:** amendments registered as **`SPEC-UPDATE-073`** (the `SPEC-UPDATE-041` reference in §3 was a collision with the Firestore `impersonation_logs` row, not this plan's entry). Traceability rows: [`13-TRACEABILITY-MATRIX.md`](../planning/13-TRACEABILITY-MATRIX.md) `:62`/`:65` goal-and-status rows plus its §15 for this pass. Queue §6 readiness cell updated; **no row promoted, demoted, relocated, or unblocked.**
 - **Definition of done** additionally requires: `G-0.28-A` closed by the owner · `13` and `14` both updated · the AC 2 divergence resolved · gate tails pasted · a `.ai-memory/planning/` session note naming what was actually run.
 
 ## 12. Residual risks
 
-1. **Reputational/statutory:** `RISK-010` (CRITICAL, `11-…REGISTER.md` §1 row `RISK-010`) — advisory scoring presented as development potential on **unratified** weights, with `RES-022` disclaimer work still `RESEARCH_REQUIRED`.
+1. **Reputational/statutory:** `RISK-010` (CRITICAL, `11-…REGISTER.md:50`) — advisory scoring presented as development potential on **unratified** weights, with `RES-022` disclaimer work still `RESEARCH_REQUIRED`.
 2. **Direction of error:** until Task 6 lands, absent data **raises** the score. A user is most over-served exactly where evidence is weakest.
 3. **Dead verdict:** `STATUTORILY_BLOCKED` cannot occur (`:719` needs `SERVER_VERIFIED_SPATIAL`; the store is `DEMO_FIXTURE_CADASTRE`), so the fatal-blocker path is untestable in the current build.
 4. **Display drift:** five hardcoded weight mirrors in the card will silently disagree with any re-normalized composite if Task 6 forgets them.
