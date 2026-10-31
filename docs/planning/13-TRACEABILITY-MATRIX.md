@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/13-TRACEABILITY-MATRIX.md
 PURPOSE: Comprehensive end-to-end traceability matrix linking strategic goals, PRD requirements, technical requirements, application flows, features, PBIs, enablers, and delivery waves, plus the commercial-import crosswalk (Task #27).
-LAST-VERIFIED: 2026-10-27 (FEAT-SOL-001 registration: 29 owners / 15 domains; §9 counts re-derived from the tables)
+LAST-VERIFIED: 2026-10-31 (planning-only continuity section; historical portfolio counts and delivery rows not reverified)
 AUTHORITY: High (Requirements Traceability & Governance)
 CHANGE NOTES:
+  - 2026-10-31: Linked the selected PBI-015/028/013 planning batch, existing owner-plan recovery references and scenario-only acceptance gaps. No capability status or queue membership changed.
   - 2026-10-28: Qualified PBI-028 scenario-only trace and unresolved parking/source acceptance.
   - 2026-10-27 (FEAT-SOL-001): registered `FEAT-SOL-001` (Solar & Storage) as the 29th canonical owner and 15th domain, mapped `CW-ENV-005` to `FEAT-SPAT-002`, and corrected the §9 rule line, which still read "27 canonical feature owners" and "62 product capabilities" after the 2026-10-19 pass updated only the heading. Capability counts re-derived from `docs/product/feature-registry.md`: 59 `CW-*`, plus 27 `CAP-*` from Document 02.
   - 2026-10-19 (Wave 1 Reconciliation): Updated Section 9 to 28 canonical owners, recording de-duplicated FEAT-COLL-002, and synchronized Dual-Tier R199/R450 commercial wedge acceptance criteria.
@@ -546,5 +547,23 @@ UNKNOWN).
 | Dependabot PRs #492 `a3d526f`, #493 `4805a50`, #494 `8326c15`, #497 `22991d2` (squash-merged after local gating); #491 closed by Dependabot as superseded by #497 | `ENAB-008` / supply-chain posture (`12-QUALITY-GATES.md`) | commit shas above | `PARTIAL` — local gating only; the hosted `CI & Security Checks` context never recorded on these heads (`RISK-019`). |
 
 ---
+
+## 11. Planning-only continuity — 2026-10-31
+
+The owner selected **PBI-015 / PBI-028 / PBI-013** for a bounded planning batch
+([QDR-077/078](../engineering/DECISION-RECORDS.md#qdr-077--bounded-planning-batch-2026-10-31)).
+This is not an implementation claim, task lock or queue promotion. PBI-016 remains in the
+historical scope outside this batch; its `DATA-007` gate is unchanged.
+
+| Owner | Existing artifact and verified planning discrepancy | Remaining transition |
+|---|---|---|
+| FEAT-PROP-001 / PBI-015 | `19cd853:docs/plans/2026-10-21-feat-prop-001-sectional-title-disambiguation-tdd-plan.md` already exists on the planning branch; absence in this baseline is checkout divergence, not a missing plan. | Recover/reconcile that owner and the recorded scheme–erf/PQ/EUA/refresh intent in a subsequent planning unit. RES-004/licensing and implementation approval remain open. |
+| FEAT-PERM-003 / PBI-028 | [Existing plan, current qualification](../plans/2026-10-15-pbi-028-opportunity-scoring-engine.md#recovered-interview-intent-and-acceptance-delta--2026-10-31) now acknowledges demo-store wiring and records the parking-evidence, per-use and confidence gaps. | Remains PARTIAL/BLOCKED; no Proposed ADR ratified, source gate cleared or product task claimed. |
+| FEAT-PLAN-002 / PBI-013 | `19cd853:docs/plans/2026-10-30-feat-plan-002-heritage-overlay-screener-tdd-plan.md` already exists; a new competing screener plan is unnecessary. | Recover/reconcile the owner and age-warning, zone/site inheritance and refresh intent. DATA-006, RES-007 and legal wording/evidence remain open. |
+
+The separate [map criterion continuation](../performance/06-PERFORMANCE-FINDINGS.md#2026-10-31-acceptance-criterion-continuation)
+records desktop median ≥89, **not** a fourth batch feature or a measured pass.
+`SPEC-UPDATE-064` records this documentation unit; `SPEC-UPDATE-063` remains on `19cd853`
+with the original plan-restoration evidence and is not silently duplicated here.
 
 *End of Document 13 — End-to-End Traceability Matrix*
