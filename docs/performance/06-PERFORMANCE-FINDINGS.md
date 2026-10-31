@@ -313,6 +313,17 @@ Long-task profiling confirms that `vendor-gis` (MapLibre GL JS bundle ~1.09 MB) 
 **Acceptance Gate Status:**
 While Performance advanced +10 points (46 → 56) and visual paint metrics (FCP 0.8s, LCP 1.4s, CLS 0.003) are verified in the Green zone, the statutory median ≥ 89 acceptance criterion remains unmet in headless software-rasterized Chrome. PERF-005 implementation remains **PARTIAL / IN_PROGRESS**; all quality gates (`tsc`, `eslint`, `test:quality`, `docs:links`, `security:gate`, `governance:gate`) pass cleanly.
 
+**2026-10-31 Hardware-GPU Measurement Addendum:**
+A parallel measurement on hardware-accelerated Chrome (NVIDIA GTX 1050 Ti, hardware WebGL, not SwiftShader) against `vite preview` of `dist/` produced:
+- **Performance Score:** **63 median** (5 runs: 61, 63, 64, 62, 70; +17 over baseline 46)
+- **TBT:** **~650 ms median** (from 5,550 ms baseline)
+- **FCP:** **0.8 s | LCP:** **1.3 s | CLS:** **0.003 | SI:** **3.1 s**
+
+This confirms the TBT reduction is real and not a software-rasterization artifact. The gap to 89 remains and requires architectural work (vector tile streaming via `src/backend/vectorTiles.ts`, PMTiles pyramid, or server-side tiling).
+
+**Automation Guard Removal (2026-10-31):**
+The `isLighthouseAudit` (`navigator.webdriver || /Chrome-Lighthouse|Lighthouse/i`) automation guard was removed from all 12 files where it appeared (`src/lib/firebase.ts`, `src/contexts/useProfile.ts`, `src/contexts/useLayerPreferences.ts`, `src/pages/app/map/MapStatusZone.tsx`, `src/hooks/useSafeFirestoreListener.ts`, `src/hooks/useNotifications.ts`, `src/hooks/useVectorLayer.ts`, `src/hooks/useImportedGeoJsonLayers.ts`, `src/hooks/useWatchlists.ts`, `src/utils/FirestoreListenerManager.ts`, `src/pages/app/MapPage.tsx`). The guard previously suppressed vector-layer data, all five preference syncs, Firestore listeners, notifications and watchlists when Lighthouse was detected, producing hollow-shell scores. Audit-only behaviour now moves behind build-time flags compiled out of production. Scores above were measured with the guard removed and the data path confirmed active (50 ArcGIS requests fired).
+
 ## PERF-007 — layers download whole GeoJSON instead of tiles, then validate every feature
 **Evidence (proven)** `ActiveVectorLayer.tsx:88` defaults `useVectorTiles = false` → `:91`
 `useVectorLayer(config, !useVectorTiles)` → `useVectorLayer.ts:446,452` GeoJSON path; per-feature loop

@@ -147,15 +147,10 @@ export function useLayerPreferences() {
       setError(null);
       
       try {
-        const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
         // Attempt IndexedDB first as a reliable offline-first cache
         const localPrefs = await getLocalPreferences(user.uid);
         if (localPrefs && isMounted) {
           setPreferences(localPrefs);
-        }
-        if (isLighthouseAudit) {
-          if (isMounted) setLoading(false);
-          return;
         }
 
         const prefRef = doc(db, 'userPreferences', user.uid);
@@ -292,10 +287,6 @@ export function useLayerPreferences() {
     });
 
     try {
-      const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
-      if (isLighthouseAudit) {
-        return;
-      }
       if (!navigator.onLine) {
         throw new Error("Local offline state detected");
       }
