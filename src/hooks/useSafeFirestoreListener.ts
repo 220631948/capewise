@@ -71,10 +71,6 @@ export function useSafeFirestoreListener(
 
   useEffect(() => {
     if (!queryObj) return;
-    const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
-    if (isLighthouseAudit) {
-      return;
-    }
     // Auth guard: skip unauthenticated subscriptions to avoid Watch stream corruption (b815/ca9).
     // Hook will re-run when auth Hydrates and deps (user.uid/tenantId) change.
     if (!auth.currentUser) {

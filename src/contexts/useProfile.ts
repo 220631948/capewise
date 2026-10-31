@@ -126,14 +126,7 @@ function useProfileInternal(): ProfileContextValue {
       theme: 'dark-intelligence',
     };
 
-    const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
-    if (isLighthouseAudit) {
-      setProfile(fallbackProfile);
-      setLoading(false);
-      return;
-    }
 
-    const profileRef = doc(db, 'user_profiles', user.uid);
     let resolved = false;
 
     const timeoutId = setTimeout(() => {
@@ -143,6 +136,7 @@ function useProfileInternal(): ProfileContextValue {
       }
     }, 2500);
     
+    const profileRef = doc(db, 'user_profiles', user.uid);
     const unsubscribe = onSnapshot(profileRef, (snap) => {
       resolved = true;
       clearTimeout(timeoutId);

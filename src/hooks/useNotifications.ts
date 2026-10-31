@@ -47,8 +47,7 @@ export function useNotifications() {
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
-    const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
-    if (!user || isLighthouseAudit) {
+    if (!user) {
       setUnreadCount(0);
       return;
     }

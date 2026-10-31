@@ -80,8 +80,7 @@ export function useWatchlists() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
-    if (!user || isLighthouseAudit) {
+    if (!user) {
       setWatchlists([]);
       setMatchLogs([]);
       setIsLoading(false);
