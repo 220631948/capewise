@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/07-RESEARCH-VALIDATION-BACKLOG.md
 PURPOSE: Inventory of critical legal, statutory, data licensing, customer demand, and technical research spikes required before committing engineering resources.
-LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
+LAST-VERIFIED: 2026-10-31 (`RES-007` research record opened and linked; statuses otherwise unchanged)
 AUTHORITY: High (Research & Discovery Spikes)
 CHANGE NOTES:
+  - 2026-10-31 (PRAR-X queue-integrity reconciliation): `RES-007` now links a real research record. Until today the row carried a status but no file existed anywhere in `docs/research/`, so the spike had no owner-facing artifact; the only HWC RFI and safe-harbor material sat in an uncommitted draft belonging to another automation agent. Status stays `PLANNED` — opening the record is not executing the research, and the transcribed HWC/CoCT data claims remain unverified. No spike status was promoted; no `PBI-013` implementation was authorized. `RES-004` remains unlinked in this table (pre-existing, out of this change's scope).
   - 2026-10-16 (QDR-060 legal/data scope correction): RES-027 records unresolved reserved-work classification, not a finding that factual compilation is prohibited; RES-028 records exact source/item/map rights still to be checked. City policy supports business reuse of released portal data, but not blanket clearance. No legal opinion or exact dataset clearance is asserted. RES-026 keeps the Open-Meteo free hosted API non-commercial-only.
   - 2026-10-15 (PORTFOLIO-2026-10): Synchronized owner-approved R200 intent, evidence limits, portfolio ownership and conditional sequencing; no application dispatch approval.
   - 2026-10-14 (PERMITWISE-DOC-AUDIT): added `RES-025` (gazette authority and licensing verification for the two divergent CoCT DMS 2015 schedules — `CONFLICT-019`). **Clarification, not a downgrade:** the `RATIFIED` status on `RES-021`..`024` records that a Gate-3 grilling session ratified the *decision to run those spikes*; it is not evidence that the statutory, legal or market research was **performed** — no permitwise module carries a licence, gazette version, or retrieval date (`PW-10`, `DATA-012`). The rows are left untouched so the decision record survives; readers must not treat `RATIFIED` as `VERIFIED`.
@@ -36,7 +37,7 @@ CHANGE NOTES:
 | `RES-004` | **Sectional Title Schemes Data Licensing & Feed Pricing** | `DATA` | `FEAT-PROP-001` | `P1` | `IN_PROGRESS` | `WAVE-2` | Data Acquisition Lead |
 | `RES-005` | **PayFast vs Stripe vs Peach Payments SA Merchant Evaluation** | `COMMERCIAL`| `FEAT-COMM-001`, `FEAT-COMM-002` | `P1` | `PLANNED` | `WAVE-1` | FinOps Engineer |
 | `RES-006` | **DMS 2015 3D Topographic Slope & Elevation Adjustment** | `GIS` | `FEAT-PLAN-001` | `P2` | `PLANNED` | `WAVE-2` | Senior GIS Architect |
-| `RES-007` | **Heritage Western Cape (HWC) HPOZ & 60-Year Layer Access** | `STATUTORY` | `FEAT-PLAN-002` | `P2` | `PLANNED` | `WAVE-3` | Town Planning Lead |
+| [`RES-007`](../research/RES-007-hwc-structure-age-access-research.md) | **Heritage Western Cape (HWC) HPOZ & 60-Year Layer Access** | `STATUTORY` | `FEAT-PLAN-002` | `P2` | `PLANNED` — record opened 2026-10-31, **no research executed** | `WAVE-3` | Town Planning Lead |
 | `RES-008` | **Mobile WebGL 3D Massing Battery & Memory Benchmark** | `PERFORMANCE`| `FEAT-PLAN-001` | `P2` | `PLANNED` | `WAVE-2` | Web Performance Eng |
 | `RES-009` | **Commercial Sub-Meter Satellite Imagery Pricing & Feeds** | `LICENSING` | `FEAT-RES-001` | `P4` | `PROPOSED` | `WAVE-6` | GIS Strategist |
 | `RES-010` | **Municipal Planning Tribunal (MPT) Decisions Scrape Feasibility**| `DATA` | `FEAT-PLAN-003` | `P3` | `PROPOSED` | `WAVE-4` | Data Engineer |
