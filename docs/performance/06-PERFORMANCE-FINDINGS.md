@@ -263,6 +263,18 @@ Canvas/control checks passed before and after each audit; the audited tabs close
 their DOM probes completed. Live map/data content and during-audit usability remain unverified.
 The approved attempt limit is reached; deployment acceptance remains unmet.
 
+**2026-10-31 — attempt budget reset by explicit owner authorization.** The owner authorized a further
+`/app/map` attempt and fixed the acceptance criterion at desktop Lighthouse Performance **median ≥ 89**.
+Dispatch record: [`15-NEXT-WORK-QUEUE.md`](../planning/15-NEXT-WORK-QUEUE.md) §1.A `PERF-005`. The baseline
+is unchanged at `48 / 46 / 45` (median 46) and that build is the one currently deployed; the criterion is met
+only when a controlled desktop median is ≥ 89. Note for whoever measures next: the production bundle contains
+an automation guard (`navigator.webdriver || /Chrome-Lighthouse|Lighthouse/i`) that suppresses vector-layer
+data, all five preference syncs, Firestore listeners, notifications and watchlists at 35 sites across 12 files
+(e.g. `src/hooks/useVectorLayer.ts:394`, `src/pages/app/MapPage.tsx:1799`). The recorded 2026-10-07 artifacts
+used a `HeadlessChrome` user agent and fired 50 ArcGIS requests, so the UA branch did not trip and those scores
+measured the real page — but any harness that sets `navigator.webdriver` (Puppeteer, Playwright, Cypress) will
+score a hollow shell. Confirm the data path ran before publishing any future number.
+
 ## PERF-007 — layers download whole GeoJSON instead of tiles, then validate every feature
 **Evidence (proven)** `ActiveVectorLayer.tsx:88` defaults `useVectorTiles = false` → `:91`
 `useVectorLayer(config, !useVectorTiles)` → `useVectorLayer.ts:446,452` GeoJSON path; per-feature loop
