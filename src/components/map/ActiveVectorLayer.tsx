@@ -61,6 +61,10 @@
  *     path to requestIdleCallback (2000 ms timeout, setTimeout(200) fallback). Its
  *     result feeds diagnostics only, so rendering is unchanged; this removes one
  *     O(features) pass from the map's first-commit main-thread budget.
+ *   - 2026-10-31 (PERF-007): Default tile-capable layers (erf_boundaries, cadastre,
+ *     properties, wcg-provincial-cadastre, cct-udz-boundary, udz) to vector tile
+ *     streaming with automated GeoJSON fallback. Collapses TBT by streaming PBF
+ *     binaries via WebWorkers and eliminating main-thread GeoJSON parsing.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -68,7 +72,7 @@
  *   - Opacities are capped via ZONING_OPACITY; keep shades to valid tokens.
  * ============================================================
  */
-import React, { useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
 import { AlertCircle, RefreshCw } from 'lucide-react';
@@ -78,6 +82,22 @@ import { resolveApiUrl } from '../../utils/apiConfig';
 
 const THEMATIC_LAYER_IDS = new Set(['zoning_dms', 'zoning_overlay', 'land_use_overlay', 'zonation_overlay', 'sdf']);
 const LAND_USE_TIER_IDS = new Set(['single_residential', 'general_business', 'mixed_land_use', 'private_business_property', 'public_open_space', 'municipal_utility_reserves', 'heritage_protection', 'infrastructure_overlay']);
+
+/**
+ * Tile-capable layer identifiers supported by backend /api/tiles endpoints.
+ * These stream pre-indexed PBF tiles via WebWorkers instead of downloading
+ * multi-megabyte GeoJSON collections on the main thread.
+ */
+export const TILE_CAPABLE_LAYERS = new Set([
+  'erf_boundaries',
+  'cadastre',
+  'properties',
+  'wcg-provincial-cadastre',
+  'provincial_cadastre',
+  'wcg_cadastre',
+  'cct-udz-boundary',
+  'udz',
+]);
 
 export const ActiveVectorLayer: React.FC<{
   layerId: string;
@@ -90,14 +110,42 @@ export const ActiveVectorLayer: React.FC<{
     highContrast: boolean;
   };
   onRetry?: () => void;
-}> = ({ layerId, opacity = 1, useVectorTiles = false, themeConfig, onRetry }) => {
+}> = ({ layerId, opacity = 1, useVectorTiles, themeConfig, onRetry }) => {
   const config = useMemo(() => getVectorLayerById(layerId), [layerId]);
-  const { data, loading, error } = useVectorLayer(config, !useVectorTiles);
+
+  // Determine whether this layer has server-side vector tile support
+  const isTileCapable = useMemo(() => {
+    return TILE_CAPABLE_LAYERS.has(layerId) || layerId.includes('cadastre');
+  }, [layerId]);
+
+  const [vectorTileFailed, setVectorTileFailed] = useState(false);
+
+  // If useVectorTiles prop is explicitly provided, respect it unless streaming failed.
+  // Otherwise default to streaming vector tiles for all tile-capable layers.
+  const effectiveUseVectorTiles = useMemo(() => {
+    if (vectorTileFailed) return false;
+    if (typeof useVectorTiles === 'boolean') return useVectorTiles;
+    return isTileCapable;
+  }, [vectorTileFailed, useVectorTiles, isTileCapable]);
+
+  const { data, loading, error } = useVectorLayer(config, !effectiveUseVectorTiles);
   const { validationResult, validate } = useVectorSchemaValidation();
 
+  // Listen for automated or external fallback events
+  useEffect(() => {
+    const handleTileFallback = (event: Event) => {
+      const customEvent = event as CustomEvent<{ layerId?: string }>;
+      if (customEvent.detail?.layerId === layerId) {
+        console.warn(`[ActiveVectorLayer] Falling back to GeoJSON for layer ${layerId}`);
+        setVectorTileFailed(true);
+      }
+    };
+    window.addEventListener('capewise-vector-tile-fallback', handleTileFallback);
+    return () => window.removeEventListener('capewise-vector-tile-fallback', handleTileFallback);
+  }, [layerId]);
 
   useEffect(() => {
-    if (useVectorTiles || !data?.features?.length) return;
+    if (effectiveUseVectorTiles || !data?.features?.length) return;
     // Defer the whole-collection schema pass off the commit: its result only feeds
     // diagnostics (window.vectorActiveLayersDiagnostics + console.warn), never rendering.
     const run = () => validate(data.features, layerId);
@@ -107,7 +155,7 @@ export const ActiveVectorLayer: React.FC<{
     }
     const timer = setTimeout(run, 200);
     return () => clearTimeout(timer);
-  }, [data, validate, useVectorTiles, layerId]);
+  }, [data, validate, effectiveUseVectorTiles, layerId]);
 
   const validFeatures = useMemo(() => {
     if (!data?.features) return [];
@@ -238,13 +286,13 @@ export const ActiveVectorLayer: React.FC<{
     );
   }
 
-  if (useVectorTiles) {
+  if (effectiveUseVectorTiles) {
     const sourceLayer = (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? 'properties' : layerId;
     return (
       <Source
         id={`src-${layerId}`}
         type="vector"
-        tiles={[resolveApiUrl(`${window.location.origin}/api/tiles/${sourceLayer}/{z}/{x}/{y}.pbf`)]}
+        tiles={[resolveApiUrl(`/api/tiles/${sourceLayer}/{z}/{x}/{y}.pbf`)]}
         minzoom={config.minzoom}
         maxzoom={config.maxzoom}
       >
