@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/15-NEXT-WORK-QUEUE.md
 PURPOSE: The active operational execution queue categorizing immediate engineering priorities into NOW READY, NEXT, RESEARCH FIRST, BLOCKED, LATER, and DEFERRED, plus program alignment against the PROPOSED 13-week overlay in Document 10.
-LAST-VERIFIED: 2026-10-29 (PBI-045 implemented and gate-verified; §1.B #6 now records completion)
+LAST-VERIFIED: 2026-10-31 (§1.A #2 `PERF-005` dispatch record added after explicit owner authorization of a further `/app/map` attempt at acceptance median ≥ 89)
 AUTHORITY: High (Active Work Dispatch)
 CHANGE NOTES:
+  - 2026-10-31 (`PERF-005` re-attempt authorization): §1.A gained row #2 recording the owner-authorized `/app/map` Lighthouse attempt with acceptance **median ≥ 89**, the verified production baseline (median 46, build SHA `8e4cf194…`), and the distinction that the prior `OPT-` task is shipped but not accepted. No other row moved; `PBI-032` remains non-dispatchable.
   - 2026-10-29 (PBI-045 implementation, SPEC-UPDATE-061): §1.B #6 records the delivered fix — one credential resolver, one URL builder at `requiredQuality=HIGH`, delete-on-read of expired `_api_cache` records citing Service Specific Terms §20.2, `envSolar` no longer emitting tier-1 evidence for a lookup it does not perform, and all three panel badges naming the Solar API. Tests: `pbi045.solarHygiene` 30/30, `test-phase3` 25/25, `test:quality` 134/134, all other gates green. No queue membership change and no promotion; the item waits on deployment approval like `PBI-041`..`044`.
   - 2026-10-29 (PBI-045 plan authored, SPEC-UPDATE-060): §1.B #6 row restored to a full 7-column row (`Complexity` `S`, `Owner Plan` link) — it had been collapsed to 6 cells, which is why the item read as planless. The row now records that three of the four inherited defect claims were falsified during authoring (egress was never a dual-write breach; the provider bound is 30 days, not 25; the `Tier-0 · CoCT Solar Model` badge was removed 2026-10-27) and that the plan is `PLAN_DRAFT`, awaiting IMPLEMENT authorization. No queue membership change and no promotion. Superseded by the implementation entry above.
   - 2026-10-29 (docs reconciliation, SPEC-UPDATE-059): set PBI-041/042/043 plan statuses to `IMPLEMENTED` (each contradicted its own §B row; TDD tests re-run 6/6, 13/13, 10/10 PASS); corrected the PBI-041..045 execution-status cells in `05-PRODUCT-BACKLOG.md` and the stale `PBI-032` cell; merged the two fused header blocks in this file into one §8-compliant header; annotated §1.B completed rows as awaiting deployment approval rather than next-dispatchable. No queue membership change, no promotion, no product code.
@@ -72,6 +73,19 @@ CHANGE NOTES:
 | Queue Pos | Work Item ID | Title | Domain | Priority | Complexity | Owner Plan |
 |---|---|---|---|---|---|---|
 | **#1** | `PBI-032` | **Archival Feasibility PDF Dossier Generation & 3D Massing Integration** | Permitting / Spatial | `P1` (47/60) | `M` | [2026-10-19-pbi-032-feasibility-dossier-and-3d-massing.md](../plans/2026-10-19-pbi-032-feasibility-dossier-and-3d-massing.md) |
+| **#2** | `PERF-005` | **`/app/map` Lighthouse Performance → median ≥ 89** | Performance / Map | `P0` | `L` | [09-PERFORMANCE-IMPLEMENTATION-PLAN.md](../performance/09-PERFORMANCE-IMPLEMENTATION-PLAN.md) |
+
+> **PERF-005 re-attempt authorization (2026-10-31 — dispatch record).**
+> The owner explicitly authorized a further `/app/map` performance attempt on 2026-10-31 and set the
+> acceptance criterion at **desktop Lighthouse Performance median ≥ 89**. This resets the attempt budget
+> recorded as exhausted at [`06-PERFORMANCE-FINDINGS.md`](../performance/06-PERFORMANCE-FINDINGS.md) §"2026-10-30 Task 1
+> startup addendum". Verified baseline for the criterion: `48 / 46 / 45` (median **46**) on the isolated build whose
+> `index.html` SHA-256 is `8e4cf194…`, which is byte-identical to the production build served from
+> `https://capewise-fd-dev.web.app` (asset `index-BMQvXVud.js`). The prior `OPT-` task in `09` is marked shipped;
+> **shipped ≠ accepted** — the acceptance criterion was never met, which is why this row exists separately.
+> Note that the criterion is currently recorded **only** in `docs/performance/`; it does not appear in
+> `docs/specifications/`, `docs/features/`, or `docs/product/`, and no script asserts it. Do not treat a green
+> gate run as evidence the criterion is met.
 
 **PBI-032 promotion:** Promoted to §1.A NOW READY backed by approved TDD implementation plan `docs/plans/2026-10-19-pbi-032-feasibility-dossier-and-3d-massing.md` following user approval; reconciled on 2026-10-24 (SPEC-UPDATE-038) to unify PBI-032 and PBI-039 under a Dual-Profile Dossier Engine with Dual-Model rates, POPIA separable identity, zero-mock hazard screening, and pluggable payment gateway. PBI-029 is retained in §1.D BLOCKED under QDR-064/065.
 
