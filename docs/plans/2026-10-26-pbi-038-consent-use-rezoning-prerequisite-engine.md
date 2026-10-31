@@ -21,6 +21,7 @@ CHANGE NOTES:
 | **Plan ID** | `PLAN-2026-10-26-PBI-038-CONSENT-PREREQUISITE-ENGINE` |
 | **Queue Item** | `PBI-038` — `P1`, score `44/60`, `WAVE-3`, `FEAT-PERM-001` (queue `§1.D BLOCKED`) |
 | **Parent Specification** | [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) (Level B; `PARTIAL`) |
+| **Prerequisite Spec** | [`2026-10-31-pbi-038-consent-engine-spec.md`](../planning/2026-10-31-pbi-038-consent-engine-spec.md) (Resolves G-0.1..G-0.5, QDR-087) |
 | **Backlog Owner Row** | [`05-PRODUCT-BACKLOG.md`](../planning/05-PRODUCT-BACKLOG.md) `PBI-038` (re-minted identity per `DEC-016`) |
 | **Related ADRs** | [`ADR-0017`](../decisions/ADR-0017-permitwise-modular-architecture.md) — **Proposed, not approved**; [`ADR-0024`](../decisions/ADR-0024-gis-data-provenance-and-spatial-compute.md) |
 | **Governing Risks** | `RISK-019` (2026 Amendment By-law), `RISK-012` (divergent DMS schedules), `RES-022` (`RESEARCH_REQUIRED`) |

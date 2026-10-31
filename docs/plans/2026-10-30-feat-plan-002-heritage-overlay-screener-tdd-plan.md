@@ -20,6 +20,7 @@ CHANGE NOTES:
 ## A. Identity & Authority
 
 - **Canonical Specification:** [`docs/features/planning-zoning/FEAT-PLAN-002-heritage-overlay-screener.md`](../features/planning-zoning/FEAT-PLAN-002-heritage-overlay-screener.md) — Status `PROPOSED`, Spec Level **B** (Feature Brief), P2. Owner: Town Planning Architect / Legal Regulatory Analyst.
+- **Prerequisite Clearance Specification:** [`docs/planning/2026-10-31-pbi-013-heritage-prerequisite-spec.md`](../planning/2026-10-31-pbi-013-heritage-prerequisite-spec.md) (Codified QDR-083 tri-state verdict model, Section 34 NHRA 60-year structure protection notice, DATA-006 CoCT Open Data ETL pipeline + PostGIS schema, RES-007 HWC RFI & legal safe-harbor disclaimers).
 - **Requirements family:** `CW-PLN-004` (Heritage Conservation Management). Related: `PBI-013`, `DATA-006` (CoCT HPOZ layer & provincial heritage register), `RES-007` (HWC structure-age access), `FEAT-REP-001` (dossier consumer, spec §2).
 - **Wave:** `WAVE-3`. Queue position: §1.C `RESEARCH FIRST` (`15-NEXT-WORK-QUEUE.md`).
 - **ADRs:** [`ADR-002`](../decisions/ADR-002-spatial-coordinate-contract.md) (EPSG:4326 interchange boundary, Null-Island rejection).

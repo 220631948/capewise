@@ -21,6 +21,7 @@ CHANGE NOTES:
 ## A. Identity & Authority
 
 - **Canonical Specification:** [`docs/features/property-intelligence/FEAT-PROP-001-sectional-title-disambiguation.md`](../features/property-intelligence/FEAT-PROP-001-sectional-title-disambiguation.md) — Status `PROPOSED`, Spec Level A, P2.
+- **Architectural & DDL Specification:** [`docs/planning/2026-10-31-pbi-015-sectional-title-ddl-spec.md`](../planning/2026-10-31-pbi-015-sectional-title-ddl-spec.md) (Codified QDR-081 isolated schema 'sectional_title', Sectional Titles Act 95/1986 §32 deferred trigger, zero-PII POPIA sanitization, JobType.SectionalTitleIngest).
 - **Requirements family:** `CW-PAR-001..003` — cadastral search, parcel identity card, statutory badge bar (owner row: [traceability §9](../planning/13-TRACEABILITY-MATRIX.md)).
 - **Related IDs:** `CAP-002`, `CAP-003`, `CAP-025` (parent-erf cadastral identity; zero sectional collections per spec §7); `ENAB-012` (Scheduled Cadastre-to-Algolia Sync, Wave 2); `PBI-015`; `DATA-004` (deeds feed), `DATA-005` (SG sectional plans); `RES-004` (vendor pricing spike — **hard blocker**, spec §31); `DB-ENT-212` (relational schema — reassigned 2026-10-30; see §A drift note); `CFR-010` ([traceability §1](../planning/13-TRACEABILITY-MATRIX.md)).
 - **Wave:** `WAVE-3`.
