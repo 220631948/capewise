@@ -1,9 +1,10 @@
 <!--
 FILE: docs/plans/2026-10-15-pbi-028-opportunity-scoring-engine.md
-PURPOSE: Implementation-ready TDD plan for PBI-028 / FEAT-PERM-003 (Development Potential & Opportunity Scoring Engine under DMS 2015, PT1/PT2 parking relief, CADASTRE_PARCELS_STORE dual-mode integration, and ADR-0025 explainable MCDA scoring).
-LAST-VERIFIED: 2026-10-25 (SPEC-UPDATE-041 plan reconciliation: CADASTRE_PARCELS_STORE wiring, StatutoryHardBlockerService tiered verdicts, DMS Table 13 parking bay math, ADR-0025 weight ratification, and dimensionProvenance)
+PURPOSE: Historical TDD plan and current acceptance-gap record for PBI-028 / FEAT-PERM-003. Distinguishes implemented scenario calculations from verified parcel evidence, statutory acceptance and architectural approval.
+LAST-VERIFIED: 2026-10-31 (current qualification and recovered interview intent only; historical execution ledger preserved)
 AUTHORITY: Historical implementation plan; current readiness and evidence gates are owned by the queue and feature brief.
 CHANGE NOTES:
+  - 2026-10-31: Corrected the synthetic-store wiring qualification at 1894b18; recorded recovered interview intent and remaining acceptance deltas. No implementation or ADR approval.
   - 2026-10-28: Qualified the historical readiness claim; retained the earlier plan as evidence.
 -->
 
@@ -18,17 +19,44 @@ CHANGE NOTES:
 | Field | Value |
 |---|---|
 | **Plan ID** | `PLAN-2026-10-25-PBI-028-OPPORTUNITY-SCORING-RECONCILIATION` |
-| **Queue Item** | `15-NEXT-WORK-QUEUE.md` `#1 PBI-028` (`P1`, score `45/60`, `WAVE-3`) |
+| **Queue Item** | `15-NEXT-WORK-QUEUE.md` §1.D `BLOCKED` — `PBI-028` (`P1`, score `45/60`, `WAVE-3`) |
 | **Parent Specification** | [`docs/features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md) |
 | **Governing ADRs** | [`docs/decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md), [`docs/decisions/ADR-0017-permitwise-modular-architecture.md`](../decisions/ADR-0017-permitwise-modular-architecture.md) |
 | **Test Runner Mandate** | `npx tsx --test <test-file>` (`node:test` + `node:assert/strict`) |
 | **Route Architecture Mandate** | Centralized Express routes in `server.ts` (`AGENTS.md` §12) |
 | **Service Layer Mandate** | Modular domain service in `src/services/permitwise/OpportunityScoringService.ts` |
 
-**Current qualification (2026-10-28): PARTIAL/BLOCKED.** The mounted route does not inject the
-synthetic parcel store; legal applicability and verified PT-area/parking evidence remain open;
-ADR-0025 remains Proposed. The 2026-10-25 readiness and full-acceptance claims below are historical,
+**Current qualification (2026-10-31): PARTIAL/BLOCKED.** FACT at `1894b18`: the mounted
+route injects `CADASTRE_PARCELS_STORE` and its provenance (`server.ts:7318–7323`). The store
+is explicitly synthetic (`src/source_connectors/cctOpenDataClient.ts:215–225`), not verified
+municipal evidence. Legal applicability and verified PT-area/parking evidence remain open;
+[`ADR-0025`](../decisions/ADR-0025-explainable-scoring-and-ai-boundaries.md) remains Proposed.
+The 2026-10-25 readiness, ratification and full-acceptance claims below are historical,
 not current authorization. See the [recovery checklist](2026-10-27-implementation-and-validation-plan.md#G-merge-train-recovery-checklist-2026-10-28).
+
+### Recovered interview intent and acceptance delta — 2026-10-31
+
+The interrupted 2026-10-30 interview selected the following desired behavior. These choices
+do not validate sources, approve the Proposed ADR, or authorize product edits. The current
+planning-only batch and edit boundary are recorded in [QDR-077/078](../engineering/DECISION-RECORDS.md#qdr-077--bounded-planning-batch-2026-10-31).
+
+| Intended behavior | Source-inspected gap at `1894b18`; proof still required |
+|---|---|
+| Document 05 priority **45/60** governs | This is portfolio priority, not the 0–100 property score or approval of MCDA weights. Retain the unresolved architectural/source gates. |
+| Caller-supplied inputs with provenance only | Keep scenario inputs labeled as caller-reported; demo-store resolution must not become authoritative evidence. Verify mixed-input provenance and limitations rather than infer source validation from route wiring. |
+| Score per proposed land-use class | The use class affects parking quantities (`OpportunityScoringService.ts:422–437`), while the weighted score uses the five shared dimensions (`:622–652`). Define the per-use rubric and acceptance cases before implementation; do not invent one in this reconciliation. |
+| Missing inputs produce low-confidence scores | Missing GFA/slope currently default their dimensions to 100 (`:478–484`, `:509–512`); provenance disclosures are not an explicit confidence result. Define confidence semantics and tests without inventing numeric thresholds. |
+
+**Remaining acceptance work:** the proposed-use parking branch still returns numeric quotas
+without verified PT-area evidence (`src/services/permitwise/OpportunityScoringService.ts:422–437`),
+contrary to the [feature brief's evidence gate](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md#51-scenario-envelope-and-parking).
+Its existing tests expect numeric quotas, so a green arithmetic suite is not feature acceptance.
+No statutory verdict, source licence, deployed behavior or full-feature completion is established.
+
+**Bounded documentation checklist (PLAN mode, QDR-078):** correct this qualification; record
+the selected batch and map criterion in their existing owners; repair related RES-004 links;
+validate links, scope and secrets; checkpoint remaining work. PBI-015/PBI-013 owner-plan
+recovery from `19cd853` remains a subsequent planning unit, not a reason to create new plans.
 
 **Historical disposition (2026-10-25, SPEC-UPDATE-041): NOW READY was claimed.** Socratic interview resolved all outstanding readiness gaps: dual-mode cadastre resolution (`CADASTRE_PARCELS_STORE` vs caller scenario simulation), integration with `StatutoryHardBlockerService`'s two-tier blocker taxonomy (`STATUTORILY_BLOCKED` vs `POTENTIAL_BLOCKER_REQUIRES_REVIEW`), DMS Table 13 land use parking bay math with strict null fallback, ratification of ADR-0025 MCDA weights (30/25/20/15/10), reconciliation of 45/60 backlog score, and explicit `dimensionProvenance` audit mapping. Ready for execution.
 
@@ -71,6 +99,7 @@ Currently, this process requires tedious manual cross-referencing of zoning para
 | **DEC-PERM028-11** | DMS 2015 Table 13 Land Use Parking Quotas | Accept optional `proposedLandUseClass` (`dwelling_house`, `second_dwelling`, `flats`, `office`, `retail`, `restaurant`, `industry`). When provided, calculate exact Table 13 baseline and PT1/PT2 relief bays. When omitted, retain `standardBayRequirement: null` with statutory citation while scoring transit accessibility via the approved rubric. |
 | **DEC-PERM028-12** | Ratification of ADR-0025 Weights & Backlog Score | Formally ratify ADR-0025 weights (30/25/20/15/10) across `FEAT-PERM-003 §5.3` and reconcile backlog priority score to the verified 12-factor sum of 45/60. |
 | **DEC-PERM028-13** | Explicit Dimension Provenance Audit Map | Add `dimensionProvenance` map to `OpportunityEvaluationResult` tagging each of the 5 MCDA factors as `'AUTHORITATIVE'`, `'USER_SUPPLIED'`, or `'DEFAULT_ASSUMPTION'` per FEAT-PERM-003 §5.3. |
+| **DEC-PERM028-14** | Dynamic Re-normalization & Confidence (QDR-082) | When MCDA dimensions lack verified data, rescale weights across verified dimensions only, emit an overall numeric `confidenceScore` (e.g., 0.60 when 2 factors missing), tag missing dimensions as `DATA_UNAVAILABLE`, and output an advisory preliminary score banner per Pattern 2. |
 
 ---
 

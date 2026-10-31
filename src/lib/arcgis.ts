@@ -388,6 +388,7 @@ export async function fetchArcGISLayerAsGeoJSON(
 
   return {
     type: 'FeatureCollection',
-    features: cleanedFeatures
+    features: cleanedFeatures,
+    totalCount
   };
 }

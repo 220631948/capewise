@@ -46,23 +46,30 @@ export function useStableDrawOrder(
     const map = current?.getMap ? current.getMap() : current;
     if (!map || isBasemapSwitching) return;
 
+    let enforcing = false; // re-entrancy guard: moveLayer fires styledata
+
     const enforce = () => {
       try {
+        if (enforcing) return;
         if (typeof map.isStyleLoaded === "function" && !map.isStyleLoaded()) return;
         const style = map.getStyle?.();
         if (!style?.layers) return;
         const drawLayers = style.layers.filter(
           (l: any) => l.id.startsWith("gl-draw-") || l.id === "guide"
         );
+        if (drawLayers.length === 0) return;
         const lastIds = style.layers.slice(-drawLayers.length).map((l: any) => l.id);
         const drawIds = drawLayers.map((l: any) => l.id);
         const alreadyOnTop = drawIds.every((id: string) => lastIds.includes(id));
         if (alreadyOnTop) return;
+        enforcing = true;
         drawLayers.forEach((layer: any) => {
           if (map.getLayer?.(layer.id)) map.moveLayer(layer.id);
         });
+        enforcing = false;
       } catch {
         // map may be torn down mid-transition
+        enforcing = false;
       }
     };
 
@@ -72,14 +79,12 @@ export function useStableDrawOrder(
     };
 
     map.on?.("styledata", debounced);
-    map.on?.("idle", debounced);
     const tid = window.setTimeout(enforce, 600) as unknown as number;
 
     return () => {
       window.clearTimeout(tid);
       if (timerRef.current) window.clearTimeout(timerRef.current);
       map.off?.("styledata", debounced);
-      map.off?.("idle", debounced);
     };
   }, [...deps, isBasemapSwitching]);
 }
