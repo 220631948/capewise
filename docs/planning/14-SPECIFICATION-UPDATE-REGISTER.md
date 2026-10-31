@@ -1,7 +1,9 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-LAST-VERIFIED: 2026-10-29 (SPEC-UPDATE-059 reconciled the `PBI-041`..`045` execution status; SPEC-UPDATE-060 recorded the `PBI-045` TDD plan after three of its four inherited defect claims were falsified; SPEC-UPDATE-061 records the `PBI-045` implementation and its gate output. Prior verification 2026-10-28 registered `SPEC-UPDATE-048`/`049` (PBI-032 Phase 2 UI, safe-harbor null safety, authenticated ledger registration, vector PDF download; 29-owner portfolio audit, `PROJECT_MAP.md` atlas, FEAT-COMM-002 unit economics) and `SPEC-UPDATE-040`..`043`/`046`; the Mermaid gate row remains IMPLEMENTED. The 2026-10-24/25 entries above are unchanged history.)
+LAST-VERIFIED: 2026-10-31 (SPEC-UPDATE-065 shared corrections registry; SPEC-UPDATE-064 documentation reconciliation preserved)
+CHANGE NOTES:
+  - 2026-10-31: Registered SPEC-UPDATE-065 (shared corrections registry for PRAR-X planning batch: role gating, advisory/no-clear-badge, EPSG:4326+Null-Island, synthetic provenance badge, coctFY2025 delegation, entitlement hook skeleton). Preserved SPEC-UPDATE-064 entries and all earlier dated entries. External blockers RES-004/RES-007/DATA-006/ADR-0025 remain open.
   - 2026-10-28: Registered the debt follow-up; preserved unavailable historical targets as plain-text references.
   - 2026-10-27 (MERGE-SYNC): added `SPEC-UPDATE-040` (npm-only package-manager enforcement: all remaining high advisories cleared by `npm audit fix` without `--force`, `pnpm-lock.yaml` deleted as a policy-contradicting second lockfile — PR #499 / `e99a3a2`) and `SPEC-UPDATE-041` (Firestore rules authorization tightening on `impersonation_logs`, PR #500 / `8187663`, with the static contract test that had been asserting the vulnerable shape). Both rows are post-hoc registration of already-merged source; no specification text was altered by this entry and no earlier ACCEPTED row was rewritten.
   - 2026-10-27: Added SPEC-UPDATE-046 registering `FEAT-SOL-001`, `CW-ENV-005`/`006`, `ADR-0027`, `PBI-041`..`050`, `SRC-064` and `DATA-013`..`018` from the externally supplied solar pack. Level C, no implementation authority. `040`..`045` are deliberately skipped — they are already allocated in the concurrent uncommitted PBI-028 work on `feat/pbi028-opportunity-scoring-engine`; taking `046` avoids a silent collision on rebase.
@@ -888,5 +890,67 @@ integration review. No release, statutory decision or backlog promotion is impli
 **Also corrected, same defect class:** the two `/api/maps/solar` response `message` strings that instructed the client to render a `Tier-0` badge. `SolarPotentialPanel` renders `json.message` verbatim, so those were the last user-reachable internal-vocabulary strings after the badge fix.
 
 **Still open (unchanged):** `GOOGLE_SOLAR_API_KEY` is tolerated as a deprecated fallback, not removed — the Azure App Service configuration was not inspected and cannot be read from the repo. Solar API permitted use (§20.1) and attribution (§A.2) remain unverified; this change asserts nothing about either. Guaranteed day-30 deletion still needs a scheduled sweeper, because `_api_cache.timestamp` is a numeric epoch with no Firestore TTL policy. Structured `tier: 1` fields inside the two JSON payloads were left in place: no consumer renders them, and removing API fields exceeds this batch.
+
+### SPEC-UPDATE-064 — Bounded planning and acceptance-evidence reconciliation (2026-10-31)
+
+**Status:** DOCUMENTATION ONLY. Owner approval is [QDR-077/078](../engineering/DECISION-RECORDS.md#qdr-077--bounded-planning-batch-2026-10-31);
+the map criterion reconfirmation is QDR-079. No product code, implementation approval,
+queue promotion, ADR ratification, commit, merge or deployment is included.
+
+| Target | Scoped amendment |
+|---|---|
+| Existing PBI-028 plan | Corrected the store-not-wired claim at `1894b18`: the route injects a synthetic store and provenance, not verified municipal facts. Recorded the recovered four interview choices and unresolved per-use, parking-evidence and low-confidence acceptance work. Earlier completion/ratification prose remains explicitly historical. |
+| `docs/engineering/DECISION-RECORDS.md` | QDR-077 selects PBI-015/028/013 for planning; QDR-078 authorizes isolated documentation only; QDR-079 records desktop three-run median Performance ≥89 without accepting the failed map result. No new agent behavior or permission rule. |
+| `docs/performance/06-PERFORMANCE-FINDINGS.md` | Added a criterion-only continuation beside the retained Task 1 median-46 failure; disclosed missing raw final reports, no fresh benchmark and unchanged functional/release gates. |
+| `docs/research/RES-004-section-title-licensing-research.md` | Repaired nine distinct relative link targets and the sectional-title heading fragment. Research stays IN_PROGRESS; vendor claims, prices, rights and samples were not validated. |
+| `docs/planning/13-TRACEABILITY-MATRIX.md` | Linked planning-only batch continuity and existing owner plans on `19cd853`. Plan recovery remains pending; PBI-016 remains preserved outside this batch. |
+
+**ID allocation:** `SPEC-UPDATE-063` is already allocated on `19cd853` for restored plans and
+the schema-ID reservation. It is not reused or imported by this unit. QDR-077..079 and
+SPEC-UPDATE-064 were absent from this baseline and the inspected planning ref before editing;
+recheck collisions before any later integration.
+
+**Verification (executed on the `1894b18`-based documentation worktree, 2026-10-31):**
+
+| Check | Actual result |
+|---|---|
+| `npm run docs:links` | PASS, exit 0: 988 Markdown files, 2333 relative links, 0 active broken links, 0 absolute local links; 7 vendored failures remain non-gating. |
+| `npm run test:quality` | PASS, exit 0: 134 tests passed, 0 failed/skipped/cancelled. This is a fresh run here, separate from the earlier `75b7509` run. |
+| `npx --no-install tsc --noEmit` / `npx --no-install eslint src/ --quiet` | Both exit 0, no output. |
+| `npm run security:gate -- --worktree` | PASS, exit 0: uncommitted worktree scanned clean. |
+| `npm run governance:gate -- --dir .` | PASS, exit 0: 654 source files scanned, no user-reachable governance marker. |
+| `git diff --check` and explicit scope/HEAD assertions | PASS: six approved Markdown paths only; product/config files and baseline HEAD unchanged. |
+| Independent read-only docs-writer checklist review | No blocking findings; no files edited by the reviewer. |
+
+**NOT RUN:** production build, full-history security scan, browser/Lighthouse, provider
+validation and deployed acceptance. This is a documentation-only unit with no application,
+dependency, configuration, API-contract or permission change; scoped secret scanning and
+unchanged-code checks cover the edited surface. No legal/source or runtime gate is closed.
+
+### SPEC-UPDATE-065 — PRAR-X shared corrections registry (2026-10-31)
+
+**Status:** DOCUMENTATION ONLY. Owner approval via QDR-078 (isolated documentation scope); QDR-077 selects PBI-015/028/013 for planning; QDR-079 reconfirms desktop median-89 criterion only.
+
+| Target | Scoped amendment |
+|---|---|
+| New file `docs/planning/2026-10-31-prar-x-shared-corrections-registry.md` | Records six cross-cutting correction patterns for recovered owner plans: role gating (`standard_user` or above), advisory/no-clear-badge labeling, EPSG:4326 interchange + Null-Island rejection, synthetic-data provenance badge, `coctFY2025()` rate delegation, entitlement hook skeleton. Application matrix maps patterns to PBI-015/PBI-028/PBI-013. External blockers preserved; no product code, queue promotion, or ADR ratification. |
+
+**Verification:** `npm run docs:links` PASS 0/2333 broken (989 files). `npm run security:gate -- --worktree` PASS. `npm run governance:gate -- --dir .` PASS. Six approved docs paths only; product/config files and HEAD unchanged.
+
+**ID allocation note:** `SPEC-UPDATE-063` remains allocated on `chore/docs-planning-sync-20261030` (`19cd853`) for restored plans; it is not imported or reused here.
+
+### SPEC-UPDATE-066 — PRAR-X Unified Planning Batch Consolidation & Architectural Resolutions (2026-10-31)
+
+**Status:** DOCUMENTATION ONLY. Governed by owner approvals QDR-080..084. Strictly zero product code modifications. External blockers RES-004, DATA-006, RES-007, and ADR-0025 remain actively enforced.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-21-feat-prop-001-*.md` (`PBI-015`) | Recovered owner plan unified into working tree. Recorded settled persistence architecture (QDR-081): dedicated PostgreSQL schema `sectional_title` with Drizzle migrations (PBI-043 precedent), numeric decimal Participation Quota sum constraint ($\sum \text{PQ} = 1.0000$), parent erf foreign keys, and server-side entitlement hook (`requireAuth()` min `standard_user`). Plan remains PLAN_DRAFT behind RES-004. |
+| `docs/plans/2026-10-15-pbi-028-*.md` (`PBI-028`) | Integrated DEC-PERM028-14 (QDR-082): dynamic re-normalization with explicit confidence rating across verified dimensions, listing unverified factors as `DATA_UNAVAILABLE` without imputed data, and preserving `ADR-0025` Proposed / unverified input blockers. |
+| `docs/plans/2026-10-30-feat-plan-002-*.md` (`PBI-013`) | Recovered owner plan unified into working tree. Recorded tri-state statutory verdict model (QDR-083): TRIGGERED inside HPOZ, BUFFER_PROXIMITY within 50m, and OUTSIDE_MAPPED_HPOZ with mandatory Section 34 NHRA caveat; zero "Clear" badges. Map layer canonical id mapping reconciled to `heritage_protection`. Blocker gates DATA-006 & RES-007 preserved. |
+| `docs/research/RES-004-*.md` | Repaired nine broken relative links, restoring `npm run docs:links` to 100% green PASS. |
+| `docs/engineering/DECISION-RECORDS.md` | Recorded QDR-077..084 capturing formal interview resolutions for batch selection, persistence, scoring uncertainty, heritage safe harbors, and unified Git integration. |
+
+**Verification:** All quality gates passing: `npm run docs:links` (0 broken across 991 files), `npm run test:quality` (134/134 PASS), `npx tsc --noEmit` (0 diagnostics), `npx eslint "src/" --quiet` (clean), `npm run security:gate -- --worktree` (PASS), `npm run governance:gate -- --dir .` (PASS). No product code modified.
 
 *End of Document 14 — Specification Update Register*

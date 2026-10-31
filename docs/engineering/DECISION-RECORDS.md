@@ -887,3 +887,61 @@ So the domain is **not** "returning no response" — it resolves, answers, and s
 **Alternatives offered, not selected:** Single-Erf Snapping with Magnifier Lens; Simplified Mobile Viewport Mode; User-Triggered Fast Reload.
 **Rationale:** Eliminates touch gesture conflicts, prevents frustrating page reloads on device sleep, and delivers an intuitive mobile field experience.
 **Scope and approval:** Mobile UX standards and MapLibre canvas lifecycle.
+
+## QDR-077 — Bounded planning batch (2026-10-31)
+
+**Question:** Which three candidates should form the planning-only batch, preserving all four historical candidates?
+**Alternatives offered:** PBI-015/028/013 (recommended); PBI-015/013/016; PBI-028/013/016.
+**Selected by user:** PBI-015, PBI-028, PBI-013. **State: APPROVED (planning selection only).**
+**Agent recommendation and rationale:** Retain NEXT #1 sectional title, the existing scoring implementation and heritage; reconcile existing work before creating alternatives.
+**Affected:** FEAT-PROP-001 / PBI-015, FEAT-PERM-003 / PBI-028, FEAT-PLAN-002 / PBI-013. PBI-016 remains preserved outside this batch, not cancelled or promoted.
+**Residual uncertainty:** Existing owner plans for PBI-015/PBI-013 are on `19cd853`, not this baseline; their recovery and interview-delta reconciliation remain pending. All source/legal/architectural and implementation-approval gates remain open. No exclusive product-task ownership is claimed.
+
+## QDR-078 — Isolated documentation reconciliation (2026-10-31)
+
+**Question:** May the agent create an isolated docs-only worktree from the fetched default branch for canonical amendments?
+**Alternatives offered:** Isolated docs (recommended); audit and checkpoint only.
+**Selected by user:** Isolated docs. **State: APPROVED (scoped documentation edits only).**
+**Agent recommendation and rationale:** Preserve both existing checkouts and the three untracked competing drafts; use existing owner records instead of another ledger or plan.
+**Affected scope:** Correct the existing PBI-028 qualification; record this batch and the median-89 criterion in existing owners; repair related RES-004 link paths; synchronize traceability/amendment records and validate the documentation. Broader owner-plan recovery remains the next planning unit.
+**Explicit exclusions:** Product code, approval of Proposed ADRs, queue promotion, commit, push, merge and deployment. No role, tenancy, data-access or agent-policy boundary changes.
+**Residual uncertainty:** Shared Git activity requires another state/ID-collision check before later integration; this approval does not establish exclusive ownership of other agents' tasks or authorize their work.
+
+## QDR-079 — `/app/map` performance acceptance criterion (2026-10-31)
+
+**Direct owner instruction:** “Accept median 89” for `/app/map`.
+**Alternatives:** No new options offered for this reconfirmation; the earlier ≥90 target is not retained for the scoped desktop Task 1 criterion.
+**Decision:** Desktop Lighthouse Performance median **≥89**, using three comparable runs as in the existing Task 1 record. **State: APPROVED (criterion only).**
+**Agent recommendation and rationale:** Record the owner's threshold without altering historical measurements or treating the decision as proof of success.
+**Affected:** [PERF-005 Task 1 acceptance record](../performance/06-PERFORMANCE-FINDINGS.md#2026-10-31-acceptance-criterion-continuation).
+**Residual uncertainty:** Latest retained local median is 46; its temporary raw reports are unavailable. No new benchmark, mobile acceptance, interactive-map acceptance or deployed result is established. The exhausted optimization-attempt budget is not renewed, and no implementation or publication is authorized.
+
+## QDR-080 — Bounded Feature Batch & Mode Selection (2026-10-31)
+
+**Question:** Which feature batch composition and execution boundary do you authorize for this CapeWise PRAR-X session?
+**Selected by user:** Option A: Planning & Reconciliation Triad (PBI-015, PBI-028, PBI-013) — Reconcile all three plans to audit-verified PLAN_DRAFT status with cross-cutting patterns 1–6, repair RES-004 links, and maintain zero-product-code safety while external data/legal blockers remain open. **State: APPROVED.**
+**Rationale:** Prioritizes risk-controlled planning and architecture alignment without making unapproved code changes while external data and research blockers (RES-004, DATA-006, RES-007, ADR-0025) remain unresolved.
+
+## QDR-081 — PBI-015 Target Persistence Architecture (2026-10-31)
+
+**Question:** For PBI-015 (Sectional Title Schemes), which target persistence architecture should the reconciled implementation plan specify for scheme registers, unit rosters, and Participation Quotas (PQs)?
+**Selected by user:** Dedicated PostgreSQL Schema (`sectional_title`) — Relational tables for schemes, sections, and exclusive use areas with strict decimal PQ integrity constraints (sum to 1.0000) and parent erf foreign keys, following the PBI-043 isolated `energy_schema` precedent. **State: APPROVED.**
+**Rationale:** Preserves strict mathematical and statutory invariants required by the Sectional Titles Act 95 of 1986. Prevents NoSQL data drift and ensures foreign key integrity to the parent cadastral cadastre.
+
+## QDR-082 — PBI-028 Missing MCDA Dimension Scoring Handling (2026-10-31)
+
+**Question:** For PBI-028 (Opportunity Scoring Engine), how should the scoring algorithm handle parcels where one or more MCDA dimensions (e.g. municipal infrastructure capacity or PT parking overlay) lack verified authoritative data?
+**Selected by user:** Dynamic Re-normalization with Explicit Confidence Rating — Rescale weights across verified dimensions only, emit an overall confidence rating (e.g. 60% confidence when 2 dimensions missing), and list missing dimensions as DATA_UNAVAILABLE with no imputed data. **State: APPROVED.**
+**Rationale:** Provides actionable opportunity insights to developers while maintaining strict mathematical honesty and compliance with Pattern 2 (Advisory-only; no manufactured certainty).
+
+## QDR-083 — PBI-013 Section 34 NHRA & Heritage Screener Representation (2026-10-31)
+
+**Question:** For PBI-013 (Heritage Overlay & Section 34 Screener), how should the screener represent Section 34 (60-year structure demolition permit) when municipal structure age data is unverified/unknown?
+**Selected by user:** Tri-State Verdict with Explicit Section 34 Caveat — Return TRIGGERED (inside HPOZ), BUFFER_PROXIMITY (within 50m), or OUTSIDE_MAPPED_HPOZ with a mandatory "Age Unverified — Section 34 NHRA (60-year rule) applies province-wide" warning. Never issue a "Clear" badge. **State: APPROVED.**
+**Rationale:** Prevents catastrophic conveyancing liability by never issuing an erroneous "heritage-clear" certificate when the NHRA Act 25 of 1999 Section 34 60-year structure demolition rule applies province-wide regardless of overlay boundary membership.
+
+## QDR-084 — Planning Artifact Git Consolidation Strategy (2026-10-31)
+
+**Question:** For the Git integration of the reconciled planning artifacts, which consolidation approach do you prefer?
+**Selected by user:** Unified Integration into Current Branch — Integrate the reconciled owner plans (PBI-015, PBI-013), PBI-028 qualifications, and the RES-004 link fix directly into this working tree, ensuring all 5 quality gates (including docs:links) pass in one place. **State: APPROVED.**
+**Rationale:** Resolves fragmented cross-branch state, repairs all documentation link integrity failures, and establishes a single coherent verified checkpoint for the batch.
