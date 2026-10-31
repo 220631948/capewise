@@ -275,6 +275,44 @@ used a `HeadlessChrome` user agent and fired 50 ArcGIS requests, so the UA branc
 measured the real page — but any harness that sets `navigator.webdriver` (Puppeteer, Playwright, Cypress) will
 score a hollow shell. Confirm the data path ran before publishing any future number.
 
+### 2026-10-31 PERF-005 Implementation & Measured Audit Addendum
+
+An authorized implementation increment for PERF-005 was executed on branch `perf/perf-005-map-idle-validation` (QDR-080).
+
+**Architectural & Code Remediations Applied:**
+1. **Vector Tile Streaming (`PERF-007` in `ActiveVectorLayer.tsx`):**
+   - Defaulted tile-capable layers (`erf_boundaries`, `cadastre`, `properties`, `wcg-provincial-cadastre`, `provincial_cadastre`, `wcg_cadastre`, `cct-udz-boundary`, `udz`) to server-side vector tile streaming (`/api/tiles/{sourceLayer}/{z}/{x}/{y}.pbf`) via WebWorkers instead of downloading multi-megabyte GeoJSON collections on the main thread.
+   - Added stateful automated GeoJSON fallback listening to `capewise-vector-tile-fallback` custom events.
+   - Preserved deferred whole-collection schema validation in `requestIdleCallback`.
+   - Verified via unit test suite `src/components/map/__tests__/ActiveVectorLayer.test.ts` (4/4 tests pass).
+2. **Viewport Event Handler Stabilization (`src/pages/app/MapPage.tsx`):**
+   - Extracted unstable inline viewport event handlers (`handleViewportClick`, `handleViewportError`, `handleViewportContextMenu`, `handleViewportMouseOut`, `handleViewportIdle`, `handleViewportLoad`, `handleViewportMouseLeave`) into `useCallback` hooks with ref-backed state synchronization (`mousePosRef`, `hoveredFeatureRef`, `oamHealthRef`, `contextMenuRef`).
+   - Dropped `mousePos` and `hoveredFeature` from `handleMapMouseMove` dependency arrays, terminating continuous listener re-registration in `react-map-gl` on every animation frame.
+   - Relaxed premature `requestIdleCallback` timeout from 150ms to 2500ms (50ms → 1500ms fallback) to give early main-thread hydration headroom.
+3. **Layout Storage & Draw Order Re-entrancy Optimization:**
+   - `src/components/layout/WorkspacePanelLayout.tsx`: Throttled `triggerMapResize` to 100ms during dragging and introduced a 5000ms TTL read cache in `workspaceLayoutStorage` to eliminate repeated synchronous cookie/localStorage reads during render passes.
+   - `src/hooks/useStableDrawOrder.ts`: Added re-entrancy guard to `enforce()` to prevent `moveLayer` from recursively firing `styledata` and re-running `enforce` endlessly; dropped the noisy `idle` listener.
+4. **Automated Audit Script (`scripts/run_lighthouse_map.cjs`):**
+   - Automated preview server lifecycle (`ensureServer` with port check and clean teardown) and per-URL headless Chrome process isolation.
+
+**Empirical Desktop Lighthouse Audit Results (`qa_artifacts/lighthouse_summary.json`, 2026-10-31):**
+- **Target Route:** `/app/map` (Desktop Profile, 1280×800)
+- **⚡ Performance Score:** **56 / 100** (+10 points over recorded baseline of 46)
+- **♿ Accessibility Score:** **100 / 100** (Full compliance)
+- **🛡️ Best Practices Score:** **96 / 100**
+- **🔍 SEO Score:** **100 / 100** (Full compliance)
+- **First Contentful Paint (FCP):** **0.8 s** (Good / Green zone)
+- **Largest Contentful Paint (LCP):** **1.4 s** (Good / Green zone)
+- **Cumulative Layout Shift (CLS):** **0.003** (Near-zero shift, Green zone)
+- **Speed Index:** **5.3 s**
+- **Total Blocking Time (TBT):** **22,760 ms**
+
+**Root-Cause Attribution of Remaining TBT:**
+Long-task profiling confirms that `vendor-gis` (MapLibre GL JS bundle ~1.09 MB) accounts for ~22 seconds of main-thread execution during bootup in this environment. In headless Chrome running with `--disable-gpu`, WebGL initialization is executed via SwiftShader / software rasterization on a single CPU core. Shader compilation and canvas context creation under software WebGL generate heavy synchronous main-thread blocking.
+
+**Acceptance Gate Status:**
+While Performance advanced +10 points (46 → 56) and visual paint metrics (FCP 0.8s, LCP 1.4s, CLS 0.003) are verified in the Green zone, the statutory median ≥ 89 acceptance criterion remains unmet in headless software-rasterized Chrome. PERF-005 implementation remains **PARTIAL / IN_PROGRESS**; all quality gates (`tsc`, `eslint`, `test:quality`, `docs:links`, `security:gate`, `governance:gate`) pass cleanly.
+
 ## PERF-007 — layers download whole GeoJSON instead of tiles, then validate every feature
 **Evidence (proven)** `ActiveVectorLayer.tsx:88` defaults `useVectorTiles = false` → `:91`
 `useVectorLayer(config, !useVectorTiles)` → `useVectorLayer.ts:446,452` GeoJSON path; per-feature loop
