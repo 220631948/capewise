@@ -57,8 +57,7 @@ export function useImportedGeoJsonLayers(tenantId?: string) {
   const [layersLoading, setLayersLoading] = useState(false);
 
   useEffect(() => {
-    const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
-    if (!tenantId || isLighthouseAudit) {
+    if (!tenantId) {
       setImportedLayers([]);
       return;
     }

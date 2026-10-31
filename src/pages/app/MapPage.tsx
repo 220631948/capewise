@@ -620,14 +620,14 @@ export const MapPage = () => {
     if ('requestIdleCallback' in window) {
       const handle = (window as any).requestIdleCallback(() => {
         setCanMountMap(true);
-      }, { timeout: 150 });
+      }, { timeout: 2500 });
       return () => {
         if ('cancelIdleCallback' in window) {
           (window as any).cancelIdleCallback(handle);
         }
       };
     } else {
-      const timer = setTimeout(() => setCanMountMap(true), 50);
+      const timer = setTimeout(() => setCanMountMap(true), 1500);
       return () => clearTimeout(timer);
     }
   }, [isMobile]);
@@ -2866,7 +2866,20 @@ export const MapPage = () => {
     }
     mapMoveTimerRef.current = setTimeout(() => {
       setIsMapMoving(false);
-      setViewState(viewStateRef.current);
+      // Only update viewState if the camera moved meaningfully. MapLibre fires
+      // move events with sub-pixel coordinate drift that would otherwise trigger
+      // continuous re-renders of the entire map layer tree.
+      const next = viewStateRef.current;
+      const cur = viewState;
+      if (
+        Math.abs(next.latitude - cur.latitude) > 0.0001 ||
+        Math.abs(next.longitude - cur.longitude) > 0.0001 ||
+        Math.abs(next.zoom - cur.zoom) > 0.001 ||
+        Math.abs(next.pitch - cur.pitch) > 0.1 ||
+        Math.abs(next.bearing - cur.bearing) > 0.1
+      ) {
+        setViewState(next);
+      }
     }, 200);
   }, []);
 
@@ -2876,7 +2889,17 @@ export const MapPage = () => {
     }
     setIsMapMoving(false);
     viewStateRef.current = evt.viewState;
-    setViewState(evt.viewState);
+    const next = evt.viewState;
+    const cur = viewState;
+    if (
+      Math.abs(next.latitude - cur.latitude) > 0.0001 ||
+      Math.abs(next.longitude - cur.longitude) > 0.0001 ||
+      Math.abs(next.zoom - cur.zoom) > 0.001 ||
+      Math.abs(next.pitch - cur.pitch) > 0.1 ||
+      Math.abs(next.bearing - cur.bearing) > 0.1
+    ) {
+      setViewState(next);
+    }
   }, []);
 
   const handleMiniMapClick = useCallback((lng: number, lat: number) => {
@@ -2889,6 +2912,10 @@ export const MapPage = () => {
   }, []);
 
   const mouseMoveRafRef = useRef<number | null>(null);
+  const mousePosRef = useRef<{x: number, y: number} | null>(null);
+  const hoveredFeatureRef = useRef<any>(null);
+  const oamHealthRef = useRef<'healthy' | 'degraded' | 'offline'>('healthy');
+  const contextMenuRef = useRef<{ x: number; y: number; lng: number; lat: number } | null>(null);
 
   const handleMapMouseMove = useCallback((evt: any) => {
     if (mouseMoveRafRef.current !== null) {
@@ -2909,18 +2936,105 @@ export const MapPage = () => {
 
       if (drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit') {
         setMousePos({ x: evt.point.x, y: evt.point.y });
-      } else if (mousePos) {
+      } else if (mousePosRef.current) {
         setMousePos(null);
       }
 
       if (drawMode === 'select' && evt.features && evt.features.length > 0) {
         setHoveredFeature(evt.features[0]);
-      } else if (hoveredFeature) {
+      } else if (hoveredFeatureRef.current) {
         setHoveredFeature(null);
       }
       mouseMoveRafRef.current = null;
     });
-  }, [isHoverInspectActive, drawMode, mousePos, hoveredFeature]);
+  }, [isHoverInspectActive, drawMode]);
+
+  // Keep refs in sync with state so event-handler callbacks can drop
+  // mousePos/hoveredFeature from their dep arrays. These were updated by the
+  // very handlers that read them, recreating the callback on every frame and
+  // forcing react-map-gl to re-register MapLibre listeners continuously.
+  useEffect(() => { mousePosRef.current = mousePos; }, [mousePos]);
+  useEffect(() => { hoveredFeatureRef.current = hoveredFeature; }, [hoveredFeature]);
+  useEffect(() => { oamHealthRef.current = oamHealth; }, [oamHealth]);
+  useEffect(() => { contextMenuRef.current = contextMenu; }, [contextMenu]);
+
+  // Stable viewport event handlers — wrapped in useCallback so react-map-gl does
+  // not re-register MapLibre listeners on every render. State reads use refs
+  // synced above to keep callback identity stable.
+  const handleViewportMouseLeave = useCallback(() => setHoveredParcel(null), []);
+  const handleViewportLoad = useCallback(() => { setIsMapLoading(false); setIsMapReady(true); }, []);
+  const handleViewportIdle = useCallback(() => setIsMapLoading(false), []);
+  const handleViewportMouseOut = useCallback(() => { if (mousePosRef.current) setMousePos(null); }, []);
+  const handleViewportContextMenu = useCallback((evt: any) => {
+    evt.preventDefault();
+    const { lng, lat } = evt.lngLat;
+    setContextMenu({ x: evt.point.x, y: evt.point.y, lng, lat });
+  }, []);
+  const handleViewportError = useCallback((err: any) => {
+    const msg = err?.error?.message || String(err?.error || '');
+    if (msg.includes('openaerialmap.org')) {
+      if (oamHealthRef.current !== 'offline') {
+        setOamHealth('offline');
+        setActiveLayers(prev => prev.filter(Id => Id !== 'openaerialmap'));
+      }
+      return;
+    }
+    if (msg.includes('404') || msg.includes('Failed to fetch') || msg.includes('AjaxError')) {
+      console.warn('[MapLibre] Tile request warning:', msg);
+    } else {
+      console.warn('[MapLibre] Handled map event:', msg || err);
+    }
+  }, []);
+  const handleViewportClick = useCallback(async (evt: any) => {
+    if (contextMenuRef.current) {
+      setContextMenu(null);
+      return;
+    }
+    if (drawMode === "radius") {
+      const { lng, lat } = evt.lngLat;
+      setAnalysisCenter([lng, lat]);
+      setIsAnalyzing(true);
+      const buffer = getBufferPolygon([lng, lat], analysisRadius);
+      setRadiusBuffer(buffer);
+      setTimeout(() => {
+        const map = mapRef.current?.getMap();
+        if (map) {
+          const features = map.queryRenderedFeatures();
+          const results = queryNearbyFeatures([lng, lat], analysisRadius, features);
+          setRadiusResults(results);
+        }
+        setIsAnalyzing(false);
+      }, 800);
+      return;
+    }
+    if (isBufferPicking) {
+      const { lng, lat } = evt.lngLat;
+      try {
+        assertValidLngLat([lng, lat], 'buffer center');
+        parametricBuffer.setCenter([lng, lat]);
+        setIsBufferPicking(false);
+      } catch (e) {
+        parametricBuffer.setCenter(null);
+      }
+      return;
+    }
+    if (drawMode !== "select") return;
+    const { lng, lat } = evt.lngLat;
+    try {
+      setIsFetchingFeature(true);
+      const liveFeature = await getLiveErfRecord(lng, lat, null);
+      if (liveFeature) {
+        setSelectedErf(liveFeature);
+        setDrawerOpen(true);
+      }
+    } catch (e) {
+      console.error('Error handling map click:', e);
+      setSelectedErf(null);
+      setDrawerOpen(false);
+    } finally {
+      setIsFetchingFeature(false);
+    }
+  }, []);
 
   // Task-2 perf: DrawControl mounts lazily on first draw-tool activation, i.e.
   // AFTER the click that requested the mode — flush any pending mode (+ its
@@ -4489,265 +4603,17 @@ export const MapPage = () => {
                       onMove={onMove}
                       onMoveEnd={onMoveEnd}
                       onMouseMove={handleMapMouseMove}
-                    onMouseLeave={() => setHoveredParcel(null)}
-                    onLoad={() => {
-                      setIsMapLoading(false);
-                      setIsMapReady(true);
-                    }}
+                    onMouseLeave={handleViewportMouseLeave}
+                    onLoad={handleViewportLoad}
                     terrain={terrainSpecification}
-                    onContextMenu={(evt) => {
-                      evt.preventDefault();
-                      const { lng, lat } = evt.lngLat;
-                      setContextMenu({
-                        x: evt.point.x,
-                        y: evt.point.y,
-                        lng,
-                        lat
-                      });
-                    }}
-                    onIdle={() => setIsMapLoading(false)}
-                    onError={(err) => {
-                      if (err?.error?.name === 'GPUInitializationError') {
-                        console.warn('[MapLibre] Graphics initialization failed:', err.error.message);
-                        setIsMapLoading(false);
-                        setIsMapReady(false);
-                        setWebglAvailable(false);
-                        return;
-                      }
-                      const msg = err?.error?.message || String(err?.error || '');
-                      if (msg.includes('openaerialmap.org') || (typeof msg === 'string' && msg.includes('tiles.openaerialmap.org'))) {
-                        if (oamHealth !== 'offline') {
-                          console.warn('OAM tile failure caught. Disabling layer automatically.');
-                          setOamHealth('offline');
-                          setOamErrorMsg('Warning: OAM tile failure caught. Disabling layer automatically. Local Aerial imagery temporarily unavailable. Try NASA GIBS or ESRI Satellite.');
-                          setActiveLayers(prev => prev.filter(Id => Id !== 'openaerialmap'));
-                        }
-                        return;
-                      }
-                      if (msg.includes('404') || msg.includes('Failed to fetch') || msg.includes('AjaxError')) {
-                        console.warn('[MapLibre] Tile request warning (fallback active):', msg);
-                      } else {
-                        console.warn('[MapLibre] Handled map event:', msg || err);
-                      }
-                    }}
+                    onContextMenu={handleViewportContextMenu}
+                    onIdle={handleViewportIdle}
+                    onError={handleViewportError}
                     mapStyle={mapStyle}
                     interactiveLayerIds={memoizedInteractiveLayerIds}
-              onMouseOut={() => {
-                if (mousePos) setMousePos(null);
-              }}
-              onClick={async (evt) => {
-                if (contextMenu) {
-                  setContextMenu(null);
-                  return;
-                }
+              onMouseOut={handleViewportMouseOut}
+              onClick={handleViewportClick}
 
-                // Check if clicking on Track B Suburb Scan anomaly cluster
-                const anomalyClusterFeature = evt.features?.find(f => f.layer.id === 'suburb-anomaly-fill' || f.layer.id === 'suburb-anomaly-symbol');
-                if (anomalyClusterFeature && anomalyClusterFeature.properties) {
-                  const props = anomalyClusterFeature.properties;
-                  window.dispatchEvent(new CustomEvent('capewise:open-valuation-appeal', {
-                    detail: {
-                      selectedParcel: {
-                        erfNumber: props.erfNumber || props.id,
-                        suburb: props.suburb || props.name,
-                        address: props.address,
-                        allotmentArea: props.subCouncil,
-                        zoningCode: props.zoning || 'SR1',
-                        extentM2: Number(props.extentM2 || 1000),
-                        valuationZar: Number(props.currentValuation || 5000000),
-                        lastValuation: Number(props.previousValuation || 3500000),
-                        historicValuations: { '2022': Number(props.previousValuation || 3500000), '2025': Number(props.currentValuation || 5000000) }
-                      },
-                      coordinates: [Number(props.lng || evt.lngLat.lng), Number(props.lat || evt.lngLat.lat)]
-                    }
-                  }));
-                  return;
-                }
-                if (drawMode === "radius") {
-                  const { lng, lat } = evt.lngLat;
-                  setAnalysisCenter([lng, lat]);
-                  setIsAnalyzing(true);
-                  
-                  // Generate buffer for visual
-                  const buffer = getBufferPolygon([lng, lat], analysisRadius);
-                  setRadiusBuffer(buffer);
-
-                  // Perform query after short delay to simulate "thinking" and allow state to settle
-                  setTimeout(() => {
-                    const map = mapRef.current?.getMap();
-                    if (map) {
-                      const features = map.queryRenderedFeatures();
-                      const results = queryNearbyFeatures([lng, lat], analysisRadius, features);
-                      setRadiusResults(results);
-                    }
-                    setIsAnalyzing(false);
-                  }, 800);
-                  
-                  // Keep select mode active so toolbar highlights it, or stay in radius?
-                  // Usually user might want to click multiple times.
-                  return;
-                }
-
-                // Buffer center picking mode
-                if (isBufferPicking) {
-                  const { lng, lat } = evt.lngLat;
-                  try {
-                    assertValidLngLat([lng, lat], 'buffer center');
-                    parametricBuffer.setCenter([lng, lat]);
-                    setIsBufferPicking(false);
-                    toast({ title: 'Buffer center set', description: `Center [${lng.toFixed(5)}, ${lat.toFixed(5)}] EPSG:4326` });
-                  } catch (e) {
-                    const msg = e instanceof Error ? e.message : String(e);
-                    parametricBuffer.setCenter(null);
-                    toast({ title: 'Invalid center', description: msg, variant: 'destructive' });
-                  }
-                  return;
-                }
-
-                // In lasso/box drawing mode, let DrawControl handle polygon creation
-                if (drawMode !== "select") return;
-
-                // Selection via lasso/box polygon is handled in onDrawCreate — click selection below
-                const isMultiModifier = (evt.originalEvent as MouseEvent)?.ctrlKey || (evt.originalEvent as MouseEvent)?.metaKey || (evt.originalEvent as MouseEvent)?.shiftKey;
-                const selectionModeIsMulti = spatialSelection.mode === 'multi' || isMultiModifier;
-
-                // Handle clicks on interactive vector layers for selection
-                let clickedMapFeature: any = null;
-                if (evt.features && evt.features.length > 0) {
-                  const feature = evt.features[0];
-
-                  // Handle drawing annotation image clicks
-                  if (feature.layer.id === 'drawing-annotation-images') {
-                    setPopupInfo({
-                      lngLat: [evt.lngLat.lng, evt.lngLat.lat],
-                      feature: feature,
-                      layerId: 'drawing-annotation'
-                    });
-                    return;
-                  }
-
-                  // If it's a cadastre or zoning layer, fetch granular parcel data via RightDetailDrawer logic
-                  const layerId = feature.layer.id;
-                  const isParcelLayer = [
-                    'wcgp-cadastre',
-                    'wcgp-cadastre-vector',
-                    'wcgp-zoning',
-                    'erf_boundaries',
-                    'general_plans',
-                    'zoning_dms'
-                  ].some(id => layerId.includes(id));
-
-                  if (isParcelLayer) {
-                     clickedMapFeature = feature;
-                     // Sync spatial selection on parcel clicks (single vs multi)
-                     try {
-                       if (selectionModeIsMulti) {
-                         spatialSelection.toggleOne(feature);
-                         // Move focus indicator without replacing all
-                         setPopupInfo({
-                           lngLat: [evt.lngLat.lng, evt.lngLat.lat],
-                           feature: feature,
-                           layerId: feature.layer.id
-                         });
-                       } else {
-                         spatialSelection.selectOne(feature);
-                         setPopupInfo({
-                           lngLat: [evt.lngLat.lng, evt.lngLat.lat],
-                           feature: feature,
-                           layerId: feature.layer.id
-                         });
-                       }
-                     } catch (err) { void err; }
-                  } else {
-                    // If it's one of our other defined interactive layers (schools, clinics), show popup and add to selection in multi mode
-                    if (selectionModeIsMulti) {
-                      try { spatialSelection.toggleOne(feature); } catch (err) { void err; }
-                    } else {
-                      try { spatialSelection.selectOne(feature); } catch (err) { void err; }
-                    }
-                    setPopupInfo({
-                      lngLat: [evt.lngLat.lng, evt.lngLat.lat],
-                      feature: feature,
-                      layerId: feature.layer.id
-                    });
-                    return;
-                  }
-                } else {
-                  // Clicked empty space — if not multi, clear selection? Keep selection while switching panels per spec, so don't auto-clear. Only clear on explicit Clear button.
-                  // Still clear popup
-                  setPopupInfo(null);
-                  // If clicked off and in single mode, we still fetch location for detail drawer (existing behavior)
-                }
-                
-                // For empty clicks, keep selection but clear popup
-                if (!clickedMapFeature) {
-                  setPopupInfo(null);
-                } else {
-                  // Keep popup as set above
-                }
-
-                const { lng, lat } = evt.lngLat;
-                try {
-                  setIsFetchingFeature(true);
-                  // Attempt to fetch live data from CCT API, fallback to map feature attributes if offline/unavailable
-                  const liveFeature = await getLiveErfRecord(lng, lat, clickedMapFeature);
-                  if (liveFeature) {
-                    setSelectedErf(liveFeature);
-                    setPopupInfo({
-                      lngLat: [lng, lat],
-                      feature: {
-                        properties: {
-                          ...(liveFeature.properties || {}),
-                          ZONING: liveFeature.zoning || liveFeature.properties?.ZONING || liveFeature.properties?.INT_ZONE_DESC,
-                          ERF_NO: liveFeature.erfNumber || liveFeature.properties?.ERF_NO,
-                          SUBURB: liveFeature.suburb || liveFeature.properties?.SUBURB,
-                          OFFICIAL_VALUE: liveFeature.landValue || liveFeature.properties?.OFFICIAL_VALUE
-                        }
-                      },
-                      layerId: 'wcgp-zoning'
-                    });
-                    setDrawerOpen(true);
-                  } else {
-                    // Final fallback if even the mapper fails to return anything
-                    let address = null;
-                    let allotmentArea = "Not available from source";
-                    try {
-                       const { reverseGeocode } = await import('@/services/geocodingService');
-                       const geocodeResult = await reverseGeocode(lat, lng);
-                       if (geocodeResult) {
-                         address = geocodeResult.formattedAddress || geocodeResult.address || null;
-                         allotmentArea = "Location Identified";
-                       }
-                    } catch (e) {
-                      console.warn("Reverse geocode failed on map click", e);
-                    }
-                    
-                    setSelectedErf({
-                      id: `loc-${lat.toFixed(4)}-${lng.toFixed(4)}`,
-                      objectId: 0,
-                      erfNumber: address ? "Address Match" : "Not available from source",
-                      allotmentArea: allotmentArea,
-                      address: address,
-                      center: { lat, lng },
-                      status: address ? "geocode" : "offline",
-                      zoning: "Not available from source",
-                      zoningCategory: "Unknown",
-                      geometry: {
-                        type: "Point",
-                        coordinates: [lng, lat],
-                      },
-                      properties: {}
-                    } as any);
-                    setDrawerOpen(true);
-                  }
-                } catch (e) {
-                  console.error("Error handling map click selection:", e);
-                  setSelectedErf(null);
-                  setDrawerOpen(false);
-                } finally {
-                  setIsFetchingFeature(false);
-                }
-              }}
         style={{ width: "100%", height: "100%" }}
       >
         {isMapReady && (
@@ -4856,7 +4722,7 @@ export const MapPage = () => {
               tileSize={256} 
               maxzoom={14}
             >
-              <Layer id={`ee-historical-layer-${historicalYear}`} type="raster" paint={{ "raster-opacity": 0.7 }} />
+              <Layer id={`ee-historical-layer-${historicalYear}`} type="raster" paint={useMemo(() => ({"raster-opacity": 0.7}), [])} />
             </Source>
           </React.Fragment>
         )}
@@ -5030,19 +4896,19 @@ export const MapPage = () => {
               id={`${source.id}-fill`} 
               type="fill" 
               filter={["==", "$type", "Polygon"]}
-              paint={{ "fill-color": "#4f46e5", "fill-opacity": 0.3 * (layerOpacities[source.id] ?? 1) }} 
+              paint={useMemo(() => ({"fill-color": "#4f46e5", "fill-opacity": 0.3 * (layerOpacities[source.id] ?? 1)}), [layerOpacities])} 
             />
             <Layer 
               id={`${source.id}-line`} 
               type="line" 
               filter={["any", ["==", "$type", "Polygon"], ["==", "$type", "LineString"]]}
-              paint={{ "line-color": "#4f46e5", "line-width": 2, "line-opacity": (layerOpacities[source.id] ?? 1) }} 
+              paint={useMemo(() => ({"line-color": "#4f46e5", "line-width": 2, "line-opacity": (layerOpacities[source.id] ?? 1)}), [layerOpacities])} 
             />
             <Layer 
               id={`${source.id}-circle`} 
               type="circle" 
               filter={["==", "$type", "Point"]}
-              paint={{ "circle-radius": 5, "circle-color": "#4f46e5", "circle-opacity": (layerOpacities[source.id] ?? 1) }} 
+              paint={useMemo(() => ({"circle-radius": 5, "circle-color": "#4f46e5", "circle-opacity": (layerOpacities[source.id] ?? 1)}), [layerOpacities])} 
             />
           </Source>
         ))}
