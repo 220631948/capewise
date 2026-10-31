@@ -57,6 +57,10 @@
  *   - 2026-09-20 (Task 2): Removed intrusive floating center schema error banner;
  *     schema diagnostics are now dispatched via window events and stored in
  *     window.vectorActiveLayersDiagnostics so the map canvas remains clear.
+ *   - 2026-10-31 (PERF-005): the whole-collection schema pass moved from the commit
+ *     path to requestIdleCallback (2000 ms timeout, setTimeout(200) fallback). Its
+ *     result feeds diagnostics only, so rendering is unchanged; this removes one
+ *     O(features) pass from the map's first-commit main-thread budget.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -93,9 +97,16 @@ export const ActiveVectorLayer: React.FC<{
 
 
   useEffect(() => {
-    if (!useVectorTiles && data && data.features && data.features.length > 0) {
-      validate(data.features, layerId);
+    if (useVectorTiles || !data?.features?.length) return;
+    // Defer the whole-collection schema pass off the commit: its result only feeds
+    // diagnostics (window.vectorActiveLayersDiagnostics + console.warn), never rendering.
+    const run = () => validate(data.features, layerId);
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(run, { timeout: 2000 });
+      return () => window.cancelIdleCallback(handle);
     }
+    const timer = setTimeout(run, 200);
+    return () => clearTimeout(timer);
   }, [data, validate, useVectorTiles, layerId]);
 
   const validFeatures = useMemo(() => {
