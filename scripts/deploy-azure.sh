@@ -84,7 +84,8 @@ if [ -f "firebase-applet-config.json" ]; then
 fi
 
 echo "    Zipping deployment artifact to ${ZIP_PATH}..."
-(cd "${STAGE_DIR}" && zip -q -r "../../${ZIP_PATH}" .)
+ZIP_ABS="$(pwd)/${ZIP_PATH}"
+(cd "${STAGE_DIR}" && zip -q -r "${ZIP_ABS}" .)
 if [ -d "${STAGE_DIR}" ]; then rm -rf "${STAGE_DIR}"; fi
 
 ZIP_SIZE_MB=$(du -m "${ZIP_PATH}" | cut -f1)
