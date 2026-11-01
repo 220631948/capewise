@@ -611,19 +611,34 @@ export const MapPage = () => {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (isMobile) return; // mobile waits for explicit user tap via requestMapMount
-    // PERF-005: Reduce timeout to mount earlier but still after paint
+    // PERF-005: Defer MapLibre further to let controls/UI shell paint first
     if ('requestIdleCallback' in window) {
       const handle = (window as any).requestIdleCallback(() => {
-        setCanMountMap(true);
-      }, { timeout: 1000 });
+        // Second idle callback to ensure controls have painted
+        const handle2 = (window as any).requestIdleCallback(() => {
+          setCanMountMap(true);
+        }, { timeout: 2500 });
+        (window as any).__mapMountHandle2 = handle2;
+      }, { timeout: 1500 });
       return () => {
         if ('cancelIdleCallback' in window) {
           (window as any).cancelIdleCallback(handle);
+          if ((window as any).__mapMountHandle2) {
+            (window as any).cancelIdleCallback((window as any).__mapMountHandle2);
+          }
         }
       };
     } else {
-      const timer = setTimeout(() => setCanMountMap(true), 800);
-      return () => clearTimeout(timer);
+      const timer1 = setTimeout(() => {
+        const timer2 = setTimeout(() => setCanMountMap(true), 1500);
+        (window as any).__mapMountTimer2 = timer2;
+      }, 1000);
+      return () => {
+        clearTimeout(timer1);
+        if ((window as any).__mapMountTimer2) {
+          clearTimeout((window as any).__mapMountTimer2);
+        }
+      };
     }
   }, [isMobile]);
 
@@ -6537,7 +6552,14 @@ export const MapPage = () => {
             )}
 
             {/* Unified Map Control Stack — Slice 1: camera/nav/layers only (measure via Pill, hover always-on, time-series via status zone) */}
-            <Suspense fallback={null}>
+            {/* PERF-005: Defer non-essential controls until map idle with skeleton fallback */}
+            <Suspense fallback={
+              <div className="absolute right-4 top-20 z-20 flex flex-col gap-2">
+                <div className="h-10 w-10 rounded-xl bg-surface-200/60 dark:bg-surface-300/60 animate-pulse" />
+                <div className="h-10 w-10 rounded-xl bg-surface-200/60 dark:bg-surface-300/60 animate-pulse" />
+                <div className="h-10 w-10 rounded-xl bg-surface-200/60 dark:bg-surface-300/60 animate-pulse" />
+              </div>
+            }>
               <UnifiedMapControlStack
                 mapRef={mapRef}
                 onZoomIn={handleZoomIn}

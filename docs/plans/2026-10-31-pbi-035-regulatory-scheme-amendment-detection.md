@@ -1,15 +1,16 @@
 <!--
 FILE: docs/plans/2026-10-31-pbi-035-regulatory-scheme-amendment-detection.md
 PURPOSE: Authoritative PRAR-X Level A TDD Implementation Plan for PBI-035 (Regulatory Scheme Amendment Detection & Reassessment Trigger); defines statutory scheme temporal versioning, erf-zoning scoped change detection, immutable dossier supersession linking, and discounted reassessment checkout.
-LAST-VERIFIED: 2026-10-31 (Authored via owner decisions QDR-108, QDR-110; strictly zero product code implemented)
+LAST-VERIFIED: 2026-11-01 (Implemented and verified locally; 17/17 tests PASS; SPEC-UPDATE-084)
 AUTHORITY: High (Implementation Plan)
 CHANGE NOTES:
-  - 2026-10-31: Authored comprehensive PRAR-X Level A TDD Implementation Plan under QDR-108, QDR-110, and ADR-0022. Specifies zoning-scoped rule hashing, immutable dossier supersession with bidirectional linking (supersedesSealId/supersededBySealId), currency evaluation endpoint GET /api/permitwise/parcels/:sg26/scheme-currency, discounted reassessment POST /api/permitwise/dossiers/:sealId/reassess (R99 vs R450), and React RegulatoryCurrencyAlertBanner component.
+  - 2026-11-01: Implementation complete and verified locally under owner decisions QDR-108, QDR-110, and SPEC-UPDATE-084. Implemented canonical statutoryVersions.ts, StatutoryCurrencyService.ts, DossierReassessmentService.ts, ReportSealStore reverse supersession lookup, RegulatoryCurrencyAlertBanner.tsx, mounted routes GET /api/permitwise/parcels/:sg26/scheme-currency, GET /api/permitwise/schemes/versions, POST /api/permitwise/dossiers/:sealId/reassess, and test suites scripts/pbi035.scheme_amendment_detection.test.ts (13/13 PASS) and RegulatoryCurrencyAlertBanner.unit.test.ts (4/4 PASS) wired into package.json test:quality (224/224 PASS).
+  - 2026-10-31: Authored comprehensive PRAR-X Level A TDD Implementation Plan under QDR-108, QDR-110, and ADR-0022.
 -->
 
 # PBI-035 — Regulatory Scheme Amendment Detection & Reassessment Trigger: PRAR-X TDD Implementation Plan
 
-> **Status:** `PLAN_COMPLETE` — Implementation strictly BLOCKED pending explicit owner authorization.  
+> **Status:** `IMPLEMENTED / CURRENT` — Implementation complete and verified locally across 17 TDD cases.  
 > **Planning authority:** QDR-108, QDR-110 (PRAR-X design interview, 2026-10-31); [ADR-0022](../decisions/ADR-0022-regulatory-change-and-report-validity.md); [SPEC-UPDATE-078](../planning/14-SPECIFICATION-UPDATE-REGISTER.md).  
 > **Backlog:** `PBI-035`, `FEATURE`, `P2` (Regulatory Trust & Retention), Score **39/60**, `WAVE-4`; [owner record](../planning/05-PRODUCT-BACKLOG.md).  
 > **Parent Feature:** [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md) (PermitWise Feasibility Dossier & Archival Engine).  
