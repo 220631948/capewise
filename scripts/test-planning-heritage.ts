@@ -78,7 +78,7 @@
  * ============================================================
  */
 
-import { HeritageService } from '../src/services/planning/HeritageService.ts';
+import { HeritageService, handleHeritageRequest } from '../src/services/planning/HeritageService.ts';
 import { DevelopmentRightsService } from '../src/services/planning/DevelopmentRightsService.ts';
 import { ZoningEnvelopeMassingService } from '../src/services/ZoningEnvelopeMassingService.ts';
 import { getLayer } from '../src/registry/mapLayerRegistry.ts';
@@ -110,6 +110,7 @@ console.log('--- SECTION 1: HPOZ Spatial Engine & Buffer Assertions ---');
 const bokaapCoord: [number, number] = [18.4135, -33.9210];
 const bokaapRes = HeritageService.checkHeritageStatus(bokaapCoord);
 assert(bokaapRes.status === 'inside', 'Bo-Kaap coordinate resolves to inside HPOZ');
+assert(bokaapRes.verdict === 'INSIDE_MAPPED_HPOZ', 'Bo-Kaap coordinate resolves to canonical verdict INSIDE_MAPPED_HPOZ');
 assert(bokaapRes.grade === 'Grade 1', 'Bo-Kaap carries Grade 1 heritage grading');
 assert(bokaapRes.protectionTier === 'National', 'Bo-Kaap carries National protection tier');
 assert(bokaapRes.permitRequired === true, 'Bo-Kaap inside requires NHRA Section 34 permit');
@@ -125,6 +126,7 @@ assert(
 const wynbergCoord: [number, number] = [18.4640, -34.0010];
 const wynbergRes = HeritageService.checkHeritageStatus(wynbergCoord);
 assert(wynbergRes.status === 'inside', 'Wynberg Village coordinate resolves to inside HPOZ');
+assert(wynbergRes.verdict === 'INSIDE_MAPPED_HPOZ', 'Wynberg Village coordinate resolves to canonical verdict INSIDE_MAPPED_HPOZ');
 assert(wynbergRes.grade === 'Grade 3A', 'Wynberg Village carries Grade 3A grading');
 assert(wynbergRes.protectionTier === 'Local', 'Wynberg Village carries Local protection tier');
 assert(wynbergRes.permitRequired === true, 'Wynberg Village inside requires permit');
@@ -134,6 +136,7 @@ assert(wynbergRes.zoneId === 'hpoz-cct-wynberg-village', 'Wynberg zoneId matches
 const retreatCoord: [number, number] = [18.4720, -34.0540];
 const retreatRes = HeritageService.checkHeritageStatus(retreatCoord);
 assert(retreatRes.status === 'inside', 'Retreat Station coordinate resolves to inside HPOZ');
+assert(retreatRes.verdict === 'INSIDE_MAPPED_HPOZ', 'Retreat Station coordinate resolves to canonical verdict INSIDE_MAPPED_HPOZ');
 assert(retreatRes.grade === 'Grade 3A', 'Retreat Station carries Grade 3A grading');
 assert(retreatRes.protectionTier === 'Local', 'Retreat Station carries Local protection tier');
 assert(retreatRes.permitRequired === true, 'Retreat Station inside requires permit');
@@ -143,6 +146,7 @@ assert(retreatRes.zoneId === 'hpoz-cct-retreat-station', 'Retreat Station zoneId
 const bufferCoord: [number, number] = [18.4172, -33.9210];
 const bufferRes = HeritageService.checkHeritageStatus(bufferCoord);
 assert(bufferRes.status === 'buffer_50m', 'Coordinate 18m from Bo-Kaap resolves to buffer_50m');
+assert(bufferRes.verdict === 'WITHIN_50M_BUFFER', 'Coordinate 18m from Bo-Kaap resolves to canonical verdict WITHIN_50M_BUFFER');
 assert(bufferRes.advisoryReview === true, 'Within 50m buffer triggers advisory review');
 assert(bufferRes.permitRequired === false, 'Within 50m buffer does NOT require Section 34 permit');
 assert(bufferRes.distanceMeters > 0 && bufferRes.distanceMeters <= 50, `Distance is within 50m (got ${bufferRes.distanceMeters}m)`);
@@ -152,27 +156,144 @@ assert(bufferRes.zoneId === 'hpoz-cct-bokaap', 'Nearest zone identified as Bo-Ka
 const durbanvilleCoord: [number, number] = [18.6480, -33.8340];
 const durbanvilleRes = HeritageService.checkHeritageStatus(durbanvilleCoord);
 assert(durbanvilleRes.status === 'clear', 'Durbanville coordinate is clear of HPOZ zones');
+assert(durbanvilleRes.verdict === 'OUTSIDE_MAPPED_EXTENT', 'Durbanville coordinate resolves to canonical verdict OUTSIDE_MAPPED_EXTENT');
 assert(durbanvilleRes.permitRequired === false, 'Clear coordinate requires no permit');
 assert(durbanvilleRes.advisoryReview === false, 'Clear coordinate requires no advisory review');
 assert(durbanvilleRes.distanceMeters > 10000, `Clear coordinate distance is >10km (got ${durbanvilleRes.distanceMeters}m)`);
+assert(durbanvilleRes.provenanceNote.includes('Outside mapped HPOZ does not mean heritage-clear'), 'Outside HPOZ note warns about Section 34');
 
 // 1.6 Null Island [0,0] & Invalid Coordinate Guardrails
 const nullIslandRes = HeritageService.checkHeritageStatus([0, 0]);
 assert(nullIslandRes.status === 'unknown', 'Null Island [0, 0] evaluates to unknown without throwing');
+assert(nullIslandRes.verdict === 'UNKNOWN_COVERAGE', 'Null Island [0, 0] evaluates to canonical verdict UNKNOWN_COVERAGE');
 assert(nullIslandRes.permitRequired === false, 'Null Island requires no permit');
 assert(nullIslandRes.distanceMeters === -1, 'Null Island returns -1 distance');
 
 const nullInputRes = HeritageService.checkHeritageStatus(null);
 assert(nullInputRes.status === 'unknown', 'Null input evaluates to unknown without throwing');
+assert(nullInputRes.verdict === 'UNKNOWN_COVERAGE', 'Null input evaluates to canonical verdict UNKNOWN_COVERAGE');
 
 const objCoordRes = HeritageService.checkHeritageStatus({ lng: 18.4135, lat: -33.9210 });
 assert(objCoordRes.status === 'inside', 'Object coordinates {lng, lat} evaluate correctly');
+assert(objCoordRes.verdict === 'INSIDE_MAPPED_HPOZ', 'Object coordinates resolve to canonical verdict INSIDE_MAPPED_HPOZ');
 
 // 1.7 Boundary GeoJSON Integrity
 const hpozGeoJson = HeritageService.getHeritageBoundariesGeoJson();
 assert(hpozGeoJson.type === 'FeatureCollection', 'Exports valid GeoJSON FeatureCollection');
 assert(hpozGeoJson.features.length >= 5, `Contains at least 5 promulgated HPOZ features (got ${hpozGeoJson.features.length})`);
 assert(HeritageService.getAllHeritageZones().length === hpozGeoJson.features.length, 'getAllHeritageZones matches feature count');
+
+// 1.8 Section 34 NHRA Structure Age & Construction Year Evaluation (source: 'user-entered')
+console.log('--- Sub-suite 1.8: Section 34 NHRA Structure Age Evaluation ---');
+// Case A: User-entered construction year >= 60 years ago (e.g. 1952)
+const ageOldRes = HeritageService.checkHeritageStatus(durbanvilleCoord, { yearBuilt: 1952 });
+assert(ageOldRes.section34.yearBuilt === 1952, 'Section 34 records yearBuilt 1952');
+assert(ageOldRes.section34.isStructureAge60Plus === true, 'Structure built 1952 evaluates to isStructureAge60Plus: true');
+assert(ageOldRes.section34.source === 'user-entered', 'Structure age source is explicitly user-entered');
+assert(ageOldRes.section34.section34Triggered === true, 'Section 34 demolition permit is triggered');
+assert(ageOldRes.section34.advisoryNotice.includes('Heritage Western Cape (HWC)'), 'Section 34 notice references HWC permit requirement');
+assert(ageOldRes.isStructureAge60Plus === true, 'Top-level convenience property isStructureAge60Plus is true');
+
+// Case B: User-entered construction year < 60 years ago (e.g. 1995)
+const ageYoungRes = HeritageService.checkHeritageStatus(durbanvilleCoord, { yearBuilt: 1995 });
+assert(ageYoungRes.section34.yearBuilt === 1995, 'Section 34 records yearBuilt 1995');
+assert(ageYoungRes.section34.isStructureAge60Plus === false, 'Structure built 1995 evaluates to isStructureAge60Plus: false');
+assert(ageYoungRes.section34.source === 'user-entered', 'Structure age source is user-entered');
+assert(ageYoungRes.section34.section34Triggered === false, 'Section 34 demolition permit not triggered');
+
+// Case C: Explicit structureAgeYears input (e.g. 75 years)
+const ageYearsRes = HeritageService.checkHeritageStatus(durbanvilleCoord, { structureAgeYears: 75 });
+assert(ageYearsRes.section34.ageYears === 75, 'Section 34 records ageYears 75');
+assert(ageYearsRes.section34.isStructureAge60Plus === true, 'Age 75 evaluates to isStructureAge60Plus: true');
+assert(ageYearsRes.section34.source === 'user-entered', 'Structure age source is user-entered');
+assert(ageYearsRes.section34.section34Triggered === true, 'Section 34 permit triggered for 75 year structure');
+
+// Case D: Unverified structure age (omitted construction year)
+const unverifiedAgeRes = HeritageService.checkHeritageStatus(durbanvilleCoord);
+assert(unverifiedAgeRes.section34.yearBuilt === null, 'Omitted yearBuilt evaluates to null');
+assert(unverifiedAgeRes.section34.ageYears === null, 'Omitted ageYears evaluates to null');
+assert(unverifiedAgeRes.section34.isStructureAge60Plus === null, 'Unverified structure age evaluates to null');
+assert(unverifiedAgeRes.section34.source === 'unverified', 'Omitted construction year has source: unverified');
+assert(unverifiedAgeRes.section34.section34Triggered === false, 'Unverified age does not trigger false-positive permit');
+assert(
+  unverifiedAgeRes.section34.advisoryNotice.includes('Cadastral registration date must not be substituted'),
+  'Unverified age notice instructs that cadastre date must not be substituted for construction year'
+);
+
+// 1.9 HTTP API Route Handler Contract (handleHeritageRequest)
+console.log('--- Sub-suite 1.9: HTTP Route Handler Contract (handleHeritageRequest) ---');
+const testParcelsStore = [
+  { id: 'erf-bokaap-1', erfNumber: '1029', center: { lng: 18.4135, lat: -33.9210 } },
+  { id: 'erf-durbanville-1', erfNumber: '5001', center: { lng: 18.6480, lat: -33.8340 } },
+];
+let testRouteStatus = 200;
+let testRoutePayload: any = null;
+const mockRouteRes = {
+  status: (code: number) => {
+    testRouteStatus = code;
+    return mockRouteRes;
+  },
+  json: (data: any) => {
+    testRoutePayload = data;
+    return mockRouteRes;
+  },
+};
+
+// Case 1.9.A: Missing token with auth verifier -> 401 UNAUTHENTICATED
+await handleHeritageRequest(
+  { params: { parcelId: 'erf-bokaap-1' }, headers: {} },
+  mockRouteRes,
+  {
+    verifyToken: async () => { throw new Error('Unauthenticated'); },
+  }
+);
+assert(testRouteStatus === 401, 'Unauthenticated request returns HTTP 401');
+assert(testRoutePayload?.code === 'UNAUTHENTICATED', 'Error code is UNAUTHENTICATED');
+
+// Case 1.9.B: Invalid parcel ID format -> 400 INVALID_ID
+await handleHeritageRequest(
+  { params: { parcelId: 'INVALID!@#$' }, headers: { authorization: 'Bearer test-token' } },
+  mockRouteRes,
+  {
+    verifyToken: async () => ({ uid: 'user_1' }),
+  }
+);
+assert(testRouteStatus === 400, 'Invalid parcelId format returns HTTP 400');
+assert(testRoutePayload?.code === 'INVALID_ID', 'Error code is INVALID_ID');
+
+// Case 1.9.C: Authenticated request with parcel lookup -> 200 OK + INSIDE_MAPPED_HPOZ
+await handleHeritageRequest(
+  {
+    params: { parcelId: 'erf-bokaap-1' },
+    headers: { authorization: 'Bearer test-token' },
+    query: { yearBuilt: '1948' },
+  },
+  mockRouteRes,
+  {
+    verifyToken: async () => ({ uid: 'user_1' }),
+    parcelsStore: testParcelsStore,
+  }
+);
+assert(testRouteStatus === 200, 'Authenticated request with parcel lookup returns HTTP 200');
+assert(testRoutePayload?.success === true, 'Response indicates success: true');
+assert(testRoutePayload?.data?.verdict === 'INSIDE_MAPPED_HPOZ', 'Resolved parcel returns canonical verdict INSIDE_MAPPED_HPOZ');
+assert(testRoutePayload?.data?.section34?.source === 'user-entered', 'Section 34 source is user-entered');
+assert(testRoutePayload?.data?.section34?.section34Triggered === true, 'Section 34 triggered for year 1948');
+
+// Case 1.9.D: Authenticated request with explicit coordinates and young structure -> 200 OK + OUTSIDE_MAPPED_EXTENT
+await handleHeritageRequest(
+  {
+    query: { lng: '18.6480', lat: '-33.8340', yearBuilt: '2010' },
+    headers: { authorization: 'Bearer test-token' },
+  },
+  mockRouteRes,
+  {
+    verifyToken: async () => ({ uid: 'user_1' }),
+  }
+);
+assert(testRouteStatus === 200, 'Explicit coordinates return HTTP 200');
+assert(testRoutePayload?.data?.verdict === 'OUTSIDE_MAPPED_EXTENT', 'Durbanville coords return canonical verdict OUTSIDE_MAPPED_EXTENT');
+assert(testRoutePayload?.data?.section34?.isStructureAge60Plus === false, 'Structure built 2010 evaluates to isStructureAge60Plus: false');
 
 // ============================================================================
 // SECTION 2: DMS 2015 DEVELOPMENT RIGHTS SERVICE (DevelopmentRightsService)
