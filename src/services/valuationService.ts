@@ -30,7 +30,7 @@
  *     municipalValuationZar?, allSales?, options?): FilteredComparableAnalysis.
  *
  * DEPENDENCIES:
- *   - @turf/turf (geodesic distance calculation)
+ *   - @turf/helpers (point), @turf/distance (geodesic distance calculation)
  *   - ../types/valuation (ComparableSale, ComparableFilterOptions, FilteredComparableAnalysis,
  *     ValuationResult, ConfidenceCategory)
  *
@@ -43,6 +43,9 @@
  *     confidenceScore/category, and valuationTimestamp.
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): Turf imports moved off the `@turf/turf` barrel to
+ *     `@turf/helpers` + `@turf/distance`. `distance` is bound as `turfDistance`
+ *     because a loop-local `let distance` already shadows that name.
  *   - Only sales with price > 0 and areaSqm > 0 count as valid comparables.
  *   - recency/distance/similarity sub-scores are simplified constants, not
  *     computed from real dates/distances.
@@ -62,7 +65,10 @@
  * ============================================================
  */
 
-import * as turf from '@turf/turf';
+import { point } from '@turf/helpers';
+// Aliased: `distance` is already a mutable loop-local accumulator in
+// filterComparableSales, so an unaliased binding would self-reference.
+import turfDistance from '@turf/distance';
 import {
   ComparableSale,
   ComparableFilterOptions,
@@ -172,7 +178,7 @@ export function filterAndRankComparables(
     parcelCoordinates &&
     parcelCoordinates[0] !== 0 &&
     parcelCoordinates[1] !== 0;
-  const subjectPoint = hasSubjectCoords ? turf.point(parcelCoordinates!) : null;
+  const subjectPoint = hasSubjectCoords ? point(parcelCoordinates!) : null;
 
   // Pre-calculate latitude-exact bounding box delta limits for fast spatial filtering
   // Uses conservative 110,000 m/deg floor to ensure zero false negatives near radius boundary
@@ -224,8 +230,8 @@ export function filterAndRankComparables(
         continue;
       }
 
-      const salePoint = turf.point(s.coordinates);
-      distance = Math.round(turf.distance(subjectPoint, salePoint, { units: 'meters' }));
+      const salePoint = point(s.coordinates);
+      distance = Math.round(turfDistance(subjectPoint, salePoint, { units: 'meters' }));
     }
 
     if (distance > radiusMeters) continue;

@@ -26,7 +26,8 @@
  *
  * DEPENDENCIES:
  *   - React (useState, useMemo, useEffect, useCallback)
- *   - @turf/turf (point, buffer, booleanPointInPolygon, distance, centroid)
+ *   - @turf/boolean-intersects, @turf/boolean-point-in-polygon, @turf/distance,
+ *     @turf/helpers (point, polygon), @turf/buffer
  *   - lucide-react icons
  *   - @/components/ui (Button, useToast)
  *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE, CadastreParcelRecord)
@@ -40,6 +41,11 @@
  *     Generated geodesic buffer GeoJSON, selected parcels array, amenity score matrix, exported datasets
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): Turf calls moved off the `@turf/turf` barrel onto
+ *     their own subpackages (tree-shaking). Only `buffer` is aliased (`turfBuffer`)
+ *     because the call site binds a local `const buffer`. The DEPENDENCIES line
+ *     previously listed an unused `centroid` and omitted `polygon`/`booleanIntersects`;
+ *     it now names what the file actually calls.
  *   - Conforms strictly to EPSG:4326 spatial invariants and Null-Island rejection
  *   - Uses surface-* and primary-* Tailwind CSS 4 tokens strictly
  *   - WCAG 2.2 AA accessible with full aria-labels and keyboard navigation
@@ -79,7 +85,12 @@ import {
   Sliders,
   Check
 } from 'lucide-react';
-import * as turf from '@turf/turf';
+import booleanIntersects from '@turf/boolean-intersects';
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import distance from '@turf/distance';
+import { point, polygon } from '@turf/helpers';
+// Aliased: the call site binds a local `const buffer`, which would shadow the import.
+import turfBuffer from '@turf/buffer';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { CADASTRE_PARCELS_STORE, CadastreParcelRecord } from '@/source_connectors/cctOpenDataClient';
@@ -188,8 +199,8 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       return null;
     }
     try {
-      const originPt = turf.point([center[0], center[1]]);
-      const buffer = turf.buffer(originPt, bufferRadiusMeters / 1000, { units: 'kilometers', steps: 64 });
+      const originPt = point([center[0], center[1]]);
+      const buffer = turfBuffer(originPt, bufferRadiusMeters / 1000, { units: 'kilometers', steps: 64 });
       return buffer;
     } catch (err) {
       console.warn('Geodesic buffer computation error:', err);
@@ -221,14 +232,14 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
 
     return CADASTRE_PARCELS_STORE.filter(parcel => {
       try {
-        const parcelPt = turf.point([parcel.center.lng, parcel.center.lat]);
-        const isInside = turf.booleanPointInPolygon(parcelPt, effectiveQueryPolygon);
+        const parcelPt = point([parcel.center.lng, parcel.center.lat]);
+        const isInside = booleanPointInPolygon(parcelPt, effectiveQueryPolygon);
         if (isInside) return true;
 
         // If parcel has polygon coordinates, check polygon-polygon intersection
         if (parcel.coordinates && parcel.coordinates.length > 0) {
-          const parcelPoly = turf.polygon(parcel.coordinates);
-          return turf.booleanIntersects(parcelPoly, effectiveQueryPolygon);
+          const parcelPoly = polygon(parcel.coordinates);
+          return booleanIntersects(parcelPoly, effectiveQueryPolygon);
         }
         return false;
       } catch {
@@ -264,7 +275,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
         categories: []
       };
     }
-    const originPoint = turf.point([center[0], center[1]]);
+    const originPoint = point([center[0], center[1]]);
 
     const categoriesConfig: { category: string; name: string; iconName: AmenityScoreResult['iconName']; maxOptimalDist: number }[] = [
       { category: 'school', name: 'Schools & Education', iconName: 'school', maxOptimalDist: 800 },
@@ -281,8 +292,8 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       let countWithinBuffer = 0;
 
       matchingPois.forEach(poi => {
-        const poiPt = turf.point(poi.coordinates);
-        const distKm = turf.distance(originPoint, poiPt, { units: 'kilometers' });
+        const poiPt = point(poi.coordinates);
+        const distKm = distance(originPoint, poiPt, { units: 'kilometers' });
         const distM = Math.round(distKm * 1000);
         
         if (distM < nearestDistM) {
