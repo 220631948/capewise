@@ -237,12 +237,20 @@ import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/servic
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
+import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { computeCanonicalPayloadDigest, deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
 import { TenantBrandingStore } from "./src/services/branding/TenantBrandingStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
+import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
+import {
+  handleReportVerification,
+  handleArtifactVerification,
+  type ReportVerificationDeps,
+} from './src/services/reports/ReportVerificationService.ts';
 import { handleOpportunityEvaluationRequest } from './src/services/permitwise/OpportunityScoringService.ts';
+import { PermitwiseJobService } from './src/services/permitwise/PermitwiseJobService.ts';
 import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/permitwise/dossierSealMapping.ts';
 import {
   PaymentGatewayService,
@@ -5230,11 +5238,13 @@ Your answers MUST adhere to the following rules:
     }
   })();
 
-  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', async (req, res) => {
-    const { layerId, z, x, y } = req.params;
+  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
+    // requireAuth() in the chain widens Express's route-param inference to string | string[];
+    // this route has no wildcard segment, so every param is always a plain string.
+    const { layerId, z, x, y } = req.params as Record<string, string>;
     
     // Set cache headers
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('Content-Type', 'application/x-protobuf');
     
     try {
@@ -7170,45 +7180,26 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  // 13. Public Cryptographic Report Seal Verification API (PBI-006 / FEAT-REP-002)
-  app.get("/api/reports/verify/:sealId", planningLimiter, async (req, res) => {
-    try {
-      const sealId = String(req.params.sealId || "").trim();
-      if (!sealId || sealId.length < 6) {
-        return res.status(400).json({
-          status: "unregistered",
-          error: "A valid SHA-256 digest or CW-xxxxxxxx short-code is required",
-          code: "INVALID_SEAL_IDENTIFIER",
-        });
-      }
-
+  // 13. Public Cryptographic Report Seal Verification API (PBI-006 / PBI-033 / FEAT-REP-002 / FEAT-PERM-004)
+  const reportSealVerificationDeps: ReportVerificationDeps = {
+    getSeal: async (sealIdOrShortCode: string) => {
       const db = getDb();
       if (db) {
-        const sealStore = new ReportSealStore({ db });
-        const record = await sealStore.getSealByIdOrShortCode(sealId);
-        if (record) {
-          return res.json({
-            status: "verified",
-            sealId: record.id,
-            shortCode: record.shortCode,
-            erfNumber: record.erfNumber,
-            allotmentArea: record.allotmentArea,
-            valuationZar: record.valuationZar,
-            monthlyRatesZar: record.monthlyRatesZar,
-            zoningCode: record.zoningCode,
-            coordinates: record.coordinates,
-            generatedAt: record.generatedAt,
-            verifiedAt: new Date().toISOString(),
-            attestationText: "Cryptographically verified against the CapeWise immutable trust ledger",
-          });
+        try {
+          const sealStore = new ReportSealStore({ db });
+          const record = await sealStore.getSealByIdOrShortCode(sealIdOrShortCode);
+          if (record) return record;
+        } catch {
+          // Fall through to memory ledger on db error
         }
       }
 
       // Memory ledger fallback (for backward-compatibility with in-memory sessions)
-      let memMatch = DOSSIER_VERIFICATION_LEDGER.get(sealId.toLowerCase());
+      const clean = sealIdOrShortCode.toLowerCase();
+      let memMatch = DOSSIER_VERIFICATION_LEDGER.get(clean);
       if (!memMatch) {
         for (const [k, v] of DOSSIER_VERIFICATION_LEDGER.entries()) {
-          if (k.startsWith(sealId.toLowerCase()) || (v.metadata?.shortCode && v.metadata.shortCode.toLowerCase() === sealId.toLowerCase())) {
+          if (k.startsWith(clean) || (v.metadata?.shortCode && v.metadata.shortCode.toLowerCase() === clean)) {
             memMatch = v;
             break;
           }
@@ -7216,31 +7207,36 @@ Your answers MUST adhere to the following rules:
       }
 
       if (memMatch) {
-        return res.json({
-          status: "verified",
-          sealId: memMatch.sha256Digest,
+        return {
+          id: memMatch.sha256Digest,
           shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
-          erfNumber: memMatch.metadata?.erfNumber,
-          allotmentArea: memMatch.metadata?.suburb || "Cape Town Metro",
-          valuationZar: memMatch.metadata?.valuationZar,
-          monthlyRatesZar: memMatch.metadata?.monthlyRatesZar,
-          zoningCode: memMatch.metadata?.zoningCode,
-          coordinates: memMatch.metadata?.coordinates,
+          parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
+          erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
+          allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
+          valuationZar: memMatch.metadata?.valuationZar || 0,
+          monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
+          zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
+          coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
+          tenantId: memMatch.tenantId,
           generatedAt: memMatch.createdAt,
-          verifiedAt: new Date().toISOString(),
-          attestationText: "Cryptographically verified against immutable ledger",
-        });
+          expiresAt: null,
+          reportType: 'due_diligence_dossier',
+          canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
+          pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
+        } as ReportSealRecord;
       }
 
-      return res.status(404).json({
-        status: "unregistered",
-        sealId,
-        verifiedAt: new Date().toISOString(),
-        attestationText: "Digest not registered in CapeWise cryptographic registry.",
-      });
-    } catch (err: any) {
-      planningError(res, err);
-    }
+      return null;
+    },
+  };
+
+  app.get("/api/reports/verify/:sealId", planningLimiter, async (req, res) => {
+    await handleReportVerification(req, res, reportSealVerificationDeps);
+  });
+
+  // 13B. Public Cryptographic Artifact Byte Verification API (PBI-033 / FEAT-PERM-004)
+  app.post("/api/reports/verify/:sealId/artifact", planningLimiter, async (req, res) => {
+    await handleArtifactVerification(req, res, reportSealVerificationDeps);
   });
 
   // 13. Public Cryptographic Dossier Verification API
@@ -7312,6 +7308,17 @@ Your answers MUST adhere to the following rules:
   });
 
   // ---------------------------------------------------------------------------
+  // PermitWise Statutory Hard Blocker Gate (PBI-029 / FEAT-PERM-002)
+  // Deterministic evaluation of statutory fatal blockers and conditional gates
+  // ---------------------------------------------------------------------------
+  app.post('/api/permitwise/parcels/:sg26/blockers', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleStatutoryBlockerRequest(req, res, {
+      adminApp,
+      parcelsStore: CADASTRE_PARCELS_STORE,
+    });
+  });
+
+  // ---------------------------------------------------------------------------
   // PermitWise Development Opportunity & Bulk Headroom Scoring Engine (PBI-028 / FEAT-PERM-003)
   // Computes statutory envelopes, PT1/PT2 parking relief, and ADR-0025 MCDA scores
   // ---------------------------------------------------------------------------
@@ -7321,6 +7328,18 @@ Your answers MUST adhere to the following rules:
       parcelsStore: CADASTRE_PARCELS_STORE,
       parcelsStoreProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Feasibility Assessment Job Queue & Status Polling (PBI-034 / FEAT-PERM-001)
+  // Asynchronous execution queue for multi-second GIS spatial analyses
+  // ---------------------------------------------------------------------------
+  app.post('/api/permitwise/feasibility/assess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await PermitwiseJobService.handleEnqueueAssessmentJob(req, res);
+  });
+
+  app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
   // PBI-032: authenticated registration of the client-computed feasibility
