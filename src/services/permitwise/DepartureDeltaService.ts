@@ -59,6 +59,7 @@
 
 import { getDmsZoningRules, DmsZoneRules } from './dms2015RulesMatrix';
 import { isValidSg26 } from './PermitFeasibilityService';
+import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
 export { isValidSg26 };
 
 export interface ProposedBuildingEnvelope {
@@ -110,7 +111,9 @@ export type HardBlockerKey =
   | 'HERITAGE_GRADE_1_OR_2'
   | 'COASTAL_HAZARD_BUFFER'
   | 'STORMWATER_100YR_FLOODLINE'
-  | 'STATUTORY_ROAD_RESERVATION';
+  | 'STATUTORY_ROAD_RESERVATION'
+  | 'INFRASTRUCTURE_SEWER_MORATORIUM_FATAL'
+  | 'PROTECTED_NATURE_RESERVE';
 
 export interface HardBlockerFinding {
   key: HardBlockerKey;
@@ -137,6 +140,7 @@ export interface DepartureEvaluationResult {
   hardBlockers: HardBlockerFinding[];
   fatalBlockerDetected: boolean;
   rawRiskScore: number;
+  effectiveRiskScore: number;
   feasibilityScore: number;
   riskCategory: DepartureRiskCategory;
   approvalPathway: string;
@@ -408,6 +412,10 @@ export class DepartureDeltaService {
         'Conforms to Permissible Rights — Administrative Clearance';
     }
 
+    // Metric separation (QDR-086): rawRiskScore stays the envelope-variance score; a detected
+    // fatal blocker pins effectiveRiskScore to 100 so a conforming envelope cannot mask it.
+    const effectiveRiskScore = fatalBlockerDetected ? 100 : rawRiskScore;
+
     return {
       sg26,
       zoneCode: rules.code,
@@ -418,6 +426,7 @@ export class DepartureDeltaService {
       hardBlockers,
       fatalBlockerDetected,
       rawRiskScore,
+      effectiveRiskScore,
       feasibilityScore,
       riskCategory,
       approvalPathway,
@@ -427,76 +436,36 @@ export class DepartureDeltaService {
 
   /**
    * Deterministic evaluation of statutory fatal blocker gates.
+   *
+   * Single source of truth (QDR-086): delegates to StatutoryHardBlockerService so the
+   * departure simulator and the statutory gate can never disagree about what blocks a site.
+   * Only FATAL_BLOCKER findings are returned; conditional gates are reported through
+   * StatutoryHardBlockerService.evaluate() directly.
    */
   public static evaluateHardBlockers(
     context?: ParcelSpatialContext
   ): HardBlockerFinding[] {
-    const blockers: HardBlockerFinding[] = [];
-
-    // Blocker 1: Heritage Grade 1 or 2 Prohibitions
-    const isHeritageFatal = Boolean(
-      (context?.isHeritage &&
-        (context?.heritageGrade === 'Grade 1' ||
-          context?.heritageGrade === 'Grade 2' ||
-          context?.heritageGrade === '1' ||
-          context?.heritageGrade === '2')) ||
-        context?.isHeritageGrade1Or2
-    );
-    blockers.push({
-      key: 'HERITAGE_GRADE_1_OR_2',
-      name: 'Provincial / National Heritage Site (Grade 1/2)',
-      statute: 'National Heritage Resources Act (Act 25 of 1999)',
-      severity: 'FATAL_BLOCKER',
-      reason:
-        'Erf intersects a declared National or Provincial Heritage Site. Demolition, alteration, or vertical massing is strictly prohibited without ministerial heritage consent.',
-      active: isHeritageFatal,
+    const assessment = StatutoryHardBlockerService.evaluate('', {
+      isHeritageProtected: context?.isHeritage,
+      isHeritageGrade1Or2: context?.isHeritageGrade1Or2,
+      heritageGrade: context?.heritageGrade,
+      isCoastalHazardZone: context?.isCoastalSetback || context?.isCoastalSetbackZone,
+      isCoastalSetbackZone: context?.isCoastalSetbackZone,
+      isFloodLineHazard: context?.isFloodline100Yr || context?.is100YrFloodline,
+      hasRoadReservation: context?.hasRoadReservation || context?.isRoadWideningReserve,
     });
 
-    // Blocker 2: Coastal Setback High Risk Buffer
-    const isCoastalFatal = Boolean(
-      context?.isCoastalSetback || context?.isCoastalSetbackZone
-    );
-    blockers.push({
-      key: 'COASTAL_HAZARD_BUFFER',
-      name: 'High Risk Coastal Hazard Setback Line',
-      statute:
-        'National Environmental Management: Integrated Coastal Management Act 24 of 2008',
-      severity: 'FATAL_BLOCKER',
-      reason:
-        'Erf lies seaward of the Coastal Protection Setback Line. Permanent building footprint expansion is prohibited due to storm surge and coastal erosion vulnerability.',
-      active: isCoastalFatal,
-    });
-
-    // Blocker 3: 1:100 Year Stormwater Flood Hazard Corridor
-    const isFloodFatal = Boolean(
-      context?.isFloodline100Yr || context?.is100YrFloodline
-    );
-    blockers.push({
-      key: 'STORMWATER_100YR_FLOODLINE',
-      name: '1:100 Year Stormwater Hazard Corridor',
-      statute:
-        'City of Cape Town Stormwater Management By-Law (2020 Amendment)',
-      severity: 'FATAL_BLOCKER',
-      reason:
-        'Cadastral boundary intersects the official 1:100 year flood hazard line. Habitable floor space and basement excavations are statutorily prohibited below design flood level.',
-      active: isFloodFatal,
-    });
-
-    // Blocker 4: Gazetted Transport Road Widening Reservation
-    const isRoadFatal = Boolean(
-      context?.hasRoadReservation || context?.isRoadWideningReserve
-    );
-    blockers.push({
-      key: 'STATUTORY_ROAD_RESERVATION',
-      name: 'Statutory Transport Road Reserve Widening',
-      statute: 'Roads Ordinance 19 of 1976 and CoCT Transport By-Law',
-      severity: 'FATAL_BLOCKER',
-      reason:
-        'A gazetted public road reservation traverses the site boundary, requiring uncompensated land surrender prior to building plan approval.',
-      active: isRoadFatal,
-    });
-
-    return blockers;
+    return assessment.findings
+      .filter((finding) => finding.severity === 'FATAL_BLOCKER')
+      .map((finding) => ({
+        // The canonical evaluator emits a fixed key set; HardBlockerKey narrows it.
+        key: finding.key as HardBlockerKey,
+        name: finding.name,
+        statute: finding.statute,
+        severity: 'FATAL_BLOCKER' as const,
+        reason: finding.reason,
+        active: finding.active,
+      }));
   }
 }
 
