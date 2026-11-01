@@ -231,6 +231,7 @@ import { users as sqlUsersTable } from './src/db/schema.ts';
 import { eq } from 'drizzle-orm';
 import { ParcelPotentialService } from './src/services/planning/ParcelPotentialService.ts';
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
+import { HeritageService, handleHeritageRequest } from './src/services/planning/HeritageService.ts';
 import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteCityService.ts';
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
@@ -6686,6 +6687,15 @@ Your answers MUST adhere to the following rules:
     } catch (err: any) {
       planningError(res, err);
     }
+  });
+
+  // Heritage Protection Overlay (HPOZ) & Section 34 Screener API (PBI-013)
+  app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth(), async (req, res) => {
+    await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+  });
+
+  app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
+    await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
   // 3. 15-Minute-City Accessibility API (Feature 3)
