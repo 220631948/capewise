@@ -1,15 +1,16 @@
 <!--
 FILE: docs/plans/2026-10-31-pbi-031-consolidation-yield-delta-engine.md
 PURPOSE: Authoritative PRAR-X Level A TDD Implementation Plan for PBI-031 (Consolidation Yield & Unutilized Bulk Delta Engine); defines mathematical GFA bulk lift, DMS 2015 erf-extent statutory caps, buildable footprint expansion, unutilized zoning headroom, 1,000m² rezoning threshold ladder (GR2/GR4/GB1), Development Charges (DC) statutory advisory, and REST endpoint POST /api/permitwise/assembly/consolidation-yield.
-LAST-VERIFIED: 2026-10-31 (Authored via owner decisions QDR-120..125; strictly zero product code implemented)
+LAST-VERIFIED: 2026-11-01 (Implemented and verified locally; 15/15 tests PASS; SPEC-UPDATE-083)
 AUTHORITY: High (Implementation Plan)
 CHANGE NOTES:
-  - 2026-10-31: Authored authoritative PRAR-X Level A TDD Implementation Plan under QDR-120..125 and SPEC-UPDATE-080. Specifies multi-dimensional consolidation yield engine computing GFA bulk lift (+sqm, +%), buildable footprint expansion through internal setback dissolution, and dwelling unit yield under MPBL §35; dual-source built bulk headroom calculation (GIS footprint × storeys vs user override with PROVENANCE_ESTIMATED badge); context-aware rezoning ladder (GR2, GR4, MU1, GB1) unlocked at 1,000m² threshold; qualitative Development Charges advisory with unit basis; hybrid REST endpoint POST /api/permitwise/assembly/consolidation-yield; and comparative telemetry UI ConsolidationYieldCard.tsx. Implementation strictly BLOCKED pending intake authorization.
+  - 2026-11-01: Implementation complete and verified locally under owner decisions QDR-120..125 and SPEC-UPDATE-083. Implemented canonical ConsolidationYieldService.ts, ConsolidationYieldCard.tsx, route POST /api/permitwise/assembly/consolidation-yield, and test suites scripts/pbi031.consolidation_yield.test.ts (12/12 PASS) and ConsolidationYieldCard.unit.test.ts (3/3 PASS) wired into package.json test:quality (224/224 PASS).
+  - 2026-10-31: Authored authoritative PRAR-X Level A TDD Implementation Plan under QDR-120..125 and SPEC-UPDATE-080.
 -->
 
 # PBI-031 — Consolidation Yield & Unutilized Bulk Delta Engine: PRAR-X TDD Implementation Plan
 
-> **Status:** `PLAN_COMPLETE` — Implementation strictly **BLOCKED** pending explicit owner implementation intake authorization.  
+> **Status:** `IMPLEMENTED / CURRENT` — Implementation complete and verified locally across 15 TDD cases.  
 > **Planning authority:** QDR-120..125 (PRAR-X Socratic design interview, 2026-10-31); [`SPEC-UPDATE-080`](../planning/14-SPECIFICATION-UPDATE-REGISTER.md).  
 > **Backlog:** `PBI-031`, `FEATURE`, `P2` (Development Opportunity Matrix), Score **40/60**, `WAVE-3`; [owner record](../planning/05-PRODUCT-BACKLOG.md).  
 > **Parent Feature:** [`FEAT-PERM-003`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md) (Development Opportunity Matrix & Assembly Feasibility Engine).  

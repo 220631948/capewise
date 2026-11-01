@@ -47,6 +47,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     (validated, never re-derived; fail-closed 503 when the seal ledger is down)
  *   - /api/permitwise/assembly/evaluate: authenticated PBI-030 stateless
  *     Rook-contiguity evaluation of a multi-parcel site assemblage (20-parcel cap)
+ *   - /api/permitwise/assembly/consolidation-yield: authenticated PBI-031 consolidation yield & bulk delta
+ *   - /api/permitwise/parcels/:sg26/scheme-currency: public PBI-035 regulatory scheme currency check
+ *   - /api/permitwise/schemes/versions: public PBI-035 promulgated scheme versions list
+ *   - /api/permitwise/dossiers/:sealId/reassess: authenticated PBI-035 discounted dossier reassessment
  *
  * DEPENDENCIES:
  *   - express, @google/genai, firebase-admin, @google-cloud/bigquery
@@ -247,6 +251,12 @@ import { handleZoningFeasibilityRequest } from './src/services/permitwise/Permit
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
+import { handleConsolidationYieldRequest } from './src/services/permitwise/ConsolidationYieldService.ts';
+import {
+  handleSchemeCurrencyRequest,
+  handleListSchemeVersionsRequest,
+} from './src/services/permitwise/StatutoryCurrencyService.ts';
+import { handleDossierReassessmentRequest } from './src/services/permitwise/DossierReassessmentService.ts';
 import {
   handleReportVerification,
   handleArtifactVerification,
@@ -7327,6 +7337,34 @@ Your answers MUST adhere to the following rules:
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/assembly/evaluate', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleAssemblyEvaluationRequest(req, res);
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Multi-Parcel Consolidation Yield Uplift (PBI-031 / FEAT-PERM-003)
+  // Computes statutory consolidation lift, DMS Item 21/22 caps, and DC advisory
+  // ---------------------------------------------------------------------------
+  app.post('/api/permitwise/assembly/consolidation-yield', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleConsolidationYieldRequest(req, res);
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Scheme Amendment Detection & Reassessment Trigger (PBI-035 / FEAT-PERM-004)
+  // Evaluates regulatory scheme currency and triggers discounted superseding reassessments
+  // ---------------------------------------------------------------------------
+  app.get('/api/permitwise/parcels/:sg26/scheme-currency', planningLimiter, async (req, res) => {
+    const db = getDb();
+    const sealStore = db ? new ReportSealStore({ db }) : undefined;
+    await handleSchemeCurrencyRequest(req as any, res, sealStore);
+  });
+
+  app.get('/api/permitwise/schemes/versions', planningLimiter, (req, res) => {
+    handleListSchemeVersionsRequest(req, res);
+  });
+
+  app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    const db = getDb();
+    const sealStore = db ? new ReportSealStore({ db }) : undefined;
+    await handleDossierReassessmentRequest(req as any, res, sealStore);
   });
 
   // ---------------------------------------------------------------------------
