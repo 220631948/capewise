@@ -214,46 +214,6 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual(assessment.fatalBlockersCount >= 2, true);
   });
 
-  await t.test('11b. Sub-Screener Adapter: Canonical Tri-State Verdict (INSIDE_MAPPED_HPOZ) & Section 34 User-Entered Age', () => {
-    // Case A: Inside HPOZ with canonical INSIDE_MAPPED_HPOZ verdict -> Fatal Blocker
-    const canonicalFatalContext: SpatialBlockerContext = {
-      subScreeners: {
-        heritageScreener: {
-          verdict: 'INSIDE_MAPPED_HPOZ',
-          grade: 'Grade 1',
-        },
-      },
-      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
-    };
-    const assessmentA = StatutoryHardBlockerService.evaluate('C01600070000102900000', canonicalFatalContext);
-    assert.strictEqual(assessmentA.hasFatalBlocker, true);
-    assert.strictEqual(assessmentA.scoreCap, 25);
-    assert.strictEqual(assessmentA.verdict, 'AUTHORITATIVE_FATAL_BLOCKER');
-
-    // Case B: Outside HPOZ (OUTSIDE_MAPPED_EXTENT) with Section 34 user-entered structure age >= 60 -> Conditional gate
-    const canonicalConditionalContext: SpatialBlockerContext = {
-      isHeritageProtected: false,
-      isFloodLineHazard: false,
-      isCoastalHazardZone: false,
-      subScreeners: {
-        heritageScreener: {
-          verdict: 'OUTSIDE_MAPPED_EXTENT',
-          isStructureAge60Plus: true,
-          structureAgeYears: 72,
-          source: 'user-entered',
-        },
-      },
-      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
-    };
-    const assessmentB = StatutoryHardBlockerService.evaluate('C01600070000102900000', canonicalConditionalContext);
-    assert.strictEqual(assessmentB.hasFatalBlocker, false);
-    assert.strictEqual(assessmentB.scoreCap, null);
-    assert.strictEqual(assessmentB.totalScoreDeductions, 10);
-    assert.strictEqual(assessmentB.verdict, 'CONDITIONAL_CLEARANCE_REQUIRED');
-    const finding = assessmentB.findings.find((f) => f.key === 'HERITAGE_STRUCTURE_60YR');
-    assert.strictEqual(finding?.active, true);
-  });
-
   await t.test('12. Express Route Handler Security Guards (handleStatutoryBlockerRequest)', async () => {
     let statusCode = 200;
     let jsonPayload: any = null;

@@ -269,13 +269,6 @@ import { handleZoningFeasibilityRequest } from './src/services/permitwise/Permit
 import { handleConsentPrerequisiteRequest } from './src/services/permitwise/ConsentPrerequisiteService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
-import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
-import { handleConsolidationYieldRequest } from './src/services/permitwise/ConsolidationYieldService.ts';
-import {
-  handleSchemeCurrencyRequest,
-  handleListSchemeVersionsRequest,
-} from './src/services/permitwise/StatutoryCurrencyService.ts';
-import { handleDossierReassessmentRequest } from './src/services/permitwise/DossierReassessmentService.ts';
 import {
   handleReportVerification,
   handleArtifactVerification,
@@ -7435,42 +7428,6 @@ Your answers MUST adhere to the following rules:
       adminApp,
       parcelsStore: CADASTRE_PARCELS_STORE,
     });
-  });
-
-  // ---------------------------------------------------------------------------
-  // PermitWise Multi-Parcel Cadastral Union & Contiguity (PBI-030 / FEAT-PERM-003)
-  // Stateless Rook-contiguity evaluation of a site assemblage (QDR-111..119)
-  // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/assembly/evaluate', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleAssemblyEvaluationRequest(req, res, {});
-  });
-
-  // ---------------------------------------------------------------------------
-  // PermitWise Multi-Parcel Consolidation Yield Uplift (PBI-031 / FEAT-PERM-003)
-  // Computes statutory consolidation lift, DMS Item 21/22 caps, and DC advisory
-  // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/assembly/consolidation-yield', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleConsolidationYieldRequest(req, res, {});
-  });
-
-  // ---------------------------------------------------------------------------
-  // PermitWise Scheme Amendment Detection & Reassessment Trigger (PBI-035 / FEAT-PERM-004)
-  // Evaluates regulatory scheme currency and triggers discounted superseding reassessments
-  // ---------------------------------------------------------------------------
-  app.get('/api/permitwise/parcels/:sg26/scheme-currency', planningLimiter, async (req, res) => {
-    const db = getDb();
-    const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleSchemeCurrencyRequest(req as any, res, { sealStore });
-  });
-
-  app.get('/api/permitwise/schemes/versions', planningLimiter, (req, res) => {
-    handleListSchemeVersionsRequest(req, res, {});
-  });
-
-  app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    const db = getDb();
-    const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleDossierReassessmentRequest(req as any, res, { sealStore });
   });
 
   // ---------------------------------------------------------------------------

@@ -28,24 +28,10 @@ export type AssessmentVerdict =
 
 export interface SubScreenerAdapters {
   heritageScreener?: {
-    verdict?:
-      | 'TRIGGERED'
-      | 'BUFFER_PROXIMITY'
-      | 'OUTSIDE_MAPPED_HPOZ'
-      | 'INSIDE_MAPPED_HPOZ'
-      | 'WITHIN_50M_BUFFER'
-      | 'OUTSIDE_MAPPED_EXTENT'
-      | 'UNKNOWN_COVERAGE';
+    verdict?: 'TRIGGERED' | 'BUFFER_PROXIMITY' | 'OUTSIDE_MAPPED_HPOZ';
     grade?: string;
-    isStructureAge60Plus?: boolean | null;
-    structureAgeYears?: number | null;
-    source?: 'user-entered' | 'unverified' | 'official';
-    section34?: {
-      yearBuilt?: number | null;
-      ageYears?: number | null;
-      isStructureAge60Plus?: boolean | null;
-      source?: string;
-    };
+    isStructureAge60Plus?: boolean;
+    structureAgeYears?: number;
   };
   environmentalScreener?: {
     verdict?: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION';
@@ -134,9 +120,7 @@ export class StatutoryHardBlockerService {
       grade === 'Grade 1' || grade === 'Grade 2' || grade === '1' || grade === '2';
     const screenerHazardTypes = environmentalScreener?.hazardTypes ?? [];
     const screenerHazardIntersects = environmentalScreener?.verdict === 'HAZARD_INTERSECTS';
-    const screenerHeritageTriggered =
-      heritageScreener?.verdict === 'TRIGGERED' ||
-      heritageScreener?.verdict === 'INSIDE_MAPPED_HPOZ';
+    const screenerHeritageTriggered = heritageScreener?.verdict === 'TRIGGERED';
 
     // 1. Heritage: Grade 1 or 2 Declared Site / HPOZ Demolition Ban (FATAL_BLOCKER)
     const isHeritageFatal = Boolean(
@@ -159,16 +143,12 @@ export class StatutoryHardBlockerService {
     });
 
     // 2. Heritage: Structure Age >= 60 Years (CONDITIONAL_GATE)
-    const screenerStructureAge =
-      heritageScreener?.structureAgeYears ?? heritageScreener?.section34?.ageYears;
-    const screenerAge60 =
-      heritageScreener?.isStructureAge60Plus ??
-      heritageScreener?.section34?.isStructureAge60Plus;
+    const screenerStructureAge = heritageScreener?.structureAgeYears;
     const isHeritageSec34 = Boolean(
       !isHeritageFatal &&
         (context?.isStructureAge60Plus ||
           (context?.structureAgeYears !== undefined && context.structureAgeYears >= 60) ||
-          screenerAge60 === true ||
+          heritageScreener?.isStructureAge60Plus ||
           (screenerStructureAge !== undefined && screenerStructureAge >= 60))
     );
 
