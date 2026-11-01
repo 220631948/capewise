@@ -49,10 +49,26 @@ export type DmsZoneCategory =
   | 'AGRICULTURAL'
   | 'OTHER';
 
+export type DmsScaleMetric =
+  | 'guest_rooms'
+  | 'bedrooms'
+  | 'floor_area_sqm'
+  | 'children'
+  | 'occupants';
+
+export interface DmsScaleCondition {
+  metric: DmsScaleMetric;
+  max?: number;
+  min?: number;
+  policyNote?: string;
+  citation?: string;
+}
+
 export interface DmsUseEntry {
   useName: string;
   category?: string;
   conditions?: string[];
+  scaleConditions?: DmsScaleCondition[];
   applicationType?: string;
   sectionReference?: string;
   description?: string;
@@ -98,6 +114,8 @@ export interface LandUseIntentMatch {
 const STATUTORY_DISCLAIMER =
   'indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.';
 
+export const DMS_SCHEDULE_VERSION = 'DMS-2015+2026-amendment@2026-10-26-provisional';
+
 /**
  * Standard DMS 2015 Rules Matrix covering major Cape Town zoning categories.
  */
@@ -137,18 +155,42 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
           'Maximum floor space ceiling 120m²',
           'Architectural harmony with main dwelling house',
         ],
+        scaleConditions: [
+          {
+            metric: 'floor_area_sqm',
+            max: 120,
+            policyNote: 'Maximum floor space ceiling 120m²',
+            citation: 'CoCT MPBL Item 21(b) / MPBL §35',
+          },
+        ],
         description: 'Secondary self-contained residential unit ("granny flat").',
       },
       {
         useName: 'Bed and breakfast establishment',
         sectionReference: 'CoCT MPBL Item 21(b)',
         conditions: ['Maximum 3 guest bedrooms', 'Operator must reside on property'],
+        scaleConditions: [
+          {
+            metric: 'guest_rooms',
+            max: 3,
+            policyNote: 'Maximum 3 guest bedrooms and maximum 6 paying guests',
+            citation: 'CoCT MPBL Item 21(b)',
+          },
+        ],
         description: 'Transient overnight lodging with breakfast for paying guests.',
       },
       {
         useName: 'Home child care',
         sectionReference: 'CoCT MPBL Item 21(b)',
         conditions: ['Maximum 6 children', 'Must not cause public nuisance'],
+        scaleConditions: [
+          {
+            metric: 'children',
+            max: 6,
+            policyNote: 'Maximum 6 children',
+            citation: 'CoCT MPBL Item 21(b)',
+          },
+        ],
         description: 'Daytime child care within main dwelling.',
       },
     ],
@@ -175,6 +217,14 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
         useName: 'Guest house',
         applicationType: 'Section 42(i) Consent Use',
         sectionReference: 'CoCT MPBL Item 21(c)',
+        scaleConditions: [
+          {
+            metric: 'guest_rooms',
+            max: 6,
+            policyNote: 'Maximum 6 guest rooms under municipal guest house practice; operations exceeding 6 rooms require rezoning or departure.',
+            citation: 'CoCT MPBL Item 21(c)',
+          },
+        ],
         description: 'Commercial guest accommodation exceeding 3 guest rooms (up to 6).',
       },
       {
@@ -837,6 +887,39 @@ const INTENT_MAPPINGS: Array<{
 ];
 
 /**
+ * Resolves a natural language query or statutory use name to its canonical statutory use name.
+ */
+export function resolveStatutoryUseName(query: string): string | null {
+  if (!query || typeof query !== 'string') {
+    return null;
+  }
+  const queryLower = query.trim().toLowerCase();
+  if (!queryLower) {
+    return null;
+  }
+
+  // 1. Direct canonical use name match across matrix
+  for (const zoneRules of Object.values(DMS_2015_RULES_MATRIX)) {
+    for (const use of [
+      ...zoneRules.primaryUses,
+      ...zoneRules.additionalUses,
+      ...zoneRules.consentUses,
+    ]) {
+      if (use.useName.toLowerCase() === queryLower) {
+        return use.useName;
+      }
+    }
+  }
+
+  // 2. Keyword alias match from INTENT_MAPPINGS
+  const matchedMapping = INTENT_MAPPINGS.find((m) =>
+    m.keywords.some((kw) => queryLower.includes(kw) || kw.includes(queryLower))
+  );
+
+  return matchedMapping ? matchedMapping.statutoryUseName : null;
+}
+
+/**
  * Matches a user intent search string to statutory DMS 2015 rights for a given zone.
  */
 export function matchLandUseIntent(
@@ -847,16 +930,11 @@ export function matchLandUseIntent(
     return null;
   }
 
-  const queryLower = intentQuery.trim().toLowerCase();
-  const matchedMapping = INTENT_MAPPINGS.find((m) =>
-    m.keywords.some((kw) => queryLower.includes(kw) || kw.includes(queryLower))
-  );
-
-  if (!matchedMapping) {
+  const statutoryName = resolveStatutoryUseName(intentQuery);
+  if (!statutoryName) {
     return null;
   }
 
-  const statutoryName = matchedMapping.statutoryUseName;
   const rules = getDmsZoningRules(zoneCode);
 
   // Check 1: Primary Permitted Right
