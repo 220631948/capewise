@@ -1116,5 +1116,19 @@ unchanged-code checks cover the edited surface. No legal/source or runtime gate 
 | `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §1.B and §1.D rows for `PBI-015` linking the new authoritative PRAR-X Level A implementation plan, noting resolution into 4 sequential TDD execution phases, and keeping implementation BLOCKED. |
 | `docs/planning/05-PRODUCT-BACKLOG.md` | Updated row and detail specification for `PBI-015` linking the new authoritative plan. |
 
+### `SPEC-UPDATE-082` — PBI-030 Multi-Parcel Cadastral Union & Contiguity Evaluation Implementation (2026-11-01)
+
+**Status:** IMPLEMENTED LOCALLY. Implementation intake authorized for this plan ID; implementation complete and verified locally (13/13 TDD cases; `test:quality` 192/192; `tsc --noEmit` 0; `eslint "src/" --quiet` 0) on branch `feat/pbi-029-033-034-permitwise-wave3`, **uncommitted and unpushed**. Push/PR/merge await explicit authorization; RISK-019 GitHub Actions runner outage (`total_count: 0`) would leave required checks ungated. Two measured deviations from the plan's stated mechanics are recorded in the plan change notes (D1: buffered-perimeter Rook adjacency replaces the unimplementable `@turf/intersect` LineString test on turf 7.4; D2: tolerance buffering replaces the 50 mm metric snap grid). QDR-111 not amended; owner confirmation on D1/D2 requested.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-31-pbi-030-multi-parcel-cadastral-union.md` | Status → `IMPLEMENTED_LOCALLY`; LAST-VERIFIED → 2026-11-01; change notes record implementation completion, verification results, deviations D1/D2, and the deliberate deferral of Phase 3 MapLibre UI (`CadastralAssemblyCard.tsx`). |
+| `src/services/permitwise/CadastralAssemblyService.ts` | New pure, server-side cadastral union & contiguity engine (PBI-030 / FEAT-PERM-003 / QDR-111..119): Rook contiguity via buffered perimeter identity, tolerance-based sliver healing (default 50 mm), union-find connected-component partitioning, split-zoning breakdown, internal common boundary metric, advisories; `MAX_ASSEMBLY_PARCELS = 20`, `DEFAULT_SNAP_TOLERANCE_MM = 50`; free of Firestore/Express/browser imports for `tsx --test` compatibility. |
+| `src/types/siteAssembly.ts` | Appended `CadastralParcelInput`, `AssemblyEvaluationRequest/Result`, `AssemblyCluster`, `AssemblyAdvisoryNotice`, `AssemblyZoningSlice` contracts (single assembly type owner — no new `services/permitwise/types/` directory). |
+| `server.ts` | Mounted `POST /api/permitwise/assembly/evaluate` guarded by `planningLimiter` + `requireAuth({ structuredErrors: true })`; header route list updated. |
+| `scripts/pbi030.cadastral_assembly.test.ts` | New 13-case TDD suite (shared edge vs corner touch; 27 mm healed / 60 mm rejected sliver; linear chain cluster; partial contiguity + corridor distance; split zoning WARNING vs BLOCKER; single parcel; payload validation incl. 20-parcel cap; 401/400/200 route guards); wired into `package.json:test:quality`. |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §4 `PBI-030` row status `BLOCKED` → `CURRENT` with implementation summary and uncommitted/unpushed note. |
+| `docs/planning/05-PRODUCT-BACKLOG.md` | Updated `PBI-030` row status `BLOCKED` → `CURRENT` (verified locally; `SPEC-UPDATE-082`) and detail-spec plan pointer. |
+
 *End of Document 14 — Specification Update Register*
 
