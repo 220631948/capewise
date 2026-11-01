@@ -1130,5 +1130,37 @@ unchanged-code checks cover the edited surface. No legal/source or runtime gate 
 | `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §4 `PBI-030` row status `BLOCKED` → `CURRENT` with implementation summary and uncommitted/unpushed note. |
 | `docs/planning/05-PRODUCT-BACKLOG.md` | Updated `PBI-030` row status `BLOCKED` → `CURRENT` (verified locally; `SPEC-UPDATE-082`) and detail-spec plan pointer. |
 
+### `SPEC-UPDATE-083` — PBI-031 Consolidation Yield & Unutilized Bulk Delta Engine Implementation (2026-11-01)
+
+**Status:** IMPLEMENTED & VERIFIED LOCALLY. Governed by owner approvals QDR-120..125, ADR-0019, and ADR-0020. Implementation completed across all phases and verified locally (12 service/route TDD tests + 3 component unit tests; `test:quality` 224/224; `tsc --noEmit` 0; `eslint` clean) on branch `feat/pbi-029-033-034-permitwise-wave3`.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-31-pbi-031-consolidation-yield-delta-engine.md` | Status → `IMPLEMENTED / CURRENT`; LAST-VERIFIED → 2026-11-01; change notes record implementation completion, verification results across 15 tests, and route mounting. |
+| `src/services/permitwise/ConsolidationYieldService.ts` | Authored pure consolidation yield engine: DMS 2015 Item 21 tiered area caps (SR1 and multi-zone), internal common boundary setback dissolution (DMS Item 22), footprint expansion, fail-closed unutilized headroom calculation (`maxPermissibleGfa - currentBuiltGfa` with missing footprint `PROVENANCE_ASSUMED_VACANT` and existing over-bulk clamping), context-aware 1,000m² rezoning opportunity ladder (`GR2`, `GR4`, `MU1`, `GB1`), and qualitative Development Charges advisory citing MPBL Item 139. |
+| `src/types/consolidationYield.ts` | Authored single authoritative type contract for parcel assembly consolidation uplift, statutory envelopes, and DC advisories. |
+| `src/components/planning/permitwise/ConsolidationYieldCard.tsx` | Authored comparative telemetry card rendering side-by-side baseline vs consolidated metrics, percentage lift badges, unutilized headroom progress gauge, expandable 1,000m² rezoning ladder, and MPBL Item 139 DC notice using `surface-50..900` tokens and WCAG AA contrast. |
+| `server.ts` | Mounted `POST /api/permitwise/assembly/consolidation-yield` guarded by `planningLimiter` + `requireAuth({ structuredErrors: true })`; updated header route index. |
+| `scripts/pbi031.consolidation_yield.test.ts` & `ConsolidationYieldCard.unit.test.ts` | Authored 12-case service/route TDD suite and 3-case component unit test suite; wired into `package.json:test:quality` (224/224 PASS). |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §4 LATER and §1.D BLOCKED rows for `PBI-031` status `BLOCKED` → `CURRENT / VERIFIED`. |
+| `docs/planning/05-PRODUCT-BACKLOG.md` | Updated `PBI-031` row status `BLOCKED` → `CURRENT` (verified locally; `SPEC-UPDATE-083`). |
+
+### `SPEC-UPDATE-084` — PBI-035 Regulatory Scheme Amendment Detection & Reassessment Trigger Implementation (2026-11-01)
+
+**Status:** IMPLEMENTED & VERIFIED LOCALLY. Governed by owner approvals QDR-108, QDR-110, and ADR-0022. Implementation completed across all phases and verified locally (13 service/route TDD tests + 4 component unit tests; `test:quality` 224/224; `tsc --noEmit` 0; `eslint` clean) on branch `feat/pbi-029-033-034-permitwise-wave3`.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-31-pbi-035-regulatory-scheme-amendment-detection.md` | Status → `IMPLEMENTED / CURRENT`; LAST-VERIFIED → 2026-11-01; change notes record implementation completion, verification results across 17 tests, and route mounting. |
+| `src/services/permitwise/statutoryVersions.ts` | Authored canonical temporal statutory scheme version registry (`DMS-2015-v1.0`, `DMS-2015-v2.0`, `DMS-2015-v2.4`) and deterministic normative rule hashing engine (`computeNormativeRuleHash`) using canonical JSON stringify + SHA-256 over normative statutory constraints, ensuring zero runtime DB dependencies and immunity to non-normative text edits. |
+| `src/services/permitwise/StatutoryCurrencyService.ts` | Authored statutory scheme currency evaluation service: compares assessed rule hash vs current promulgated rule hash per zoning classification; detects municipal amendments without falsely flagging unaffected zones; generates `RegulatoryCurrencyReport` with affected fields and discounted reassessment offer (R99 vs R450). |
+| `src/services/permitwise/DossierReassessmentService.ts` | Authored dossier reassessment orchestration service: validates historical seal existence, enqueues assessment jobs via `PermitwiseJobService` with immutable `supersedesSealId` forward linking, handles already-superseded states, and supports dual-path entitlements. |
+| `src/services/reports/ReportSealStore.ts` & `src/services/reports/types.ts` | Extended `ReportSealRecord` with `supersedesSealId`, `supersededBySealId`, `statutorySchemeVersion`, and `zoningRuleHash`; added append-only reverse lookup `getSupersedingSeal()` on `ReportSealStore` ensuring historical records remain 100% write-once and tamper-evident. |
+| `src/components/planning/permitwise/RegulatoryCurrencyAlertBanner.tsx` | Authored visual alert banner rendering statutorily current trust badges, municipal amendment alert notices, summary of changes, and R99 discounted reassessment CTA button using `surface-50..900` tokens and WCAG AA contrast. |
+| `server.ts` | Mounted `GET /api/permitwise/parcels/:sg26/scheme-currency`, `GET /api/permitwise/schemes/versions`, and `POST /api/permitwise/dossiers/:sealId/reassess` under `planningLimiter` and `requireAuth()`; updated header route index. |
+| `scripts/pbi035.scheme_amendment_detection.test.ts` & `RegulatoryCurrencyAlertBanner.unit.test.ts` | Authored 13-case service/route TDD suite and 4-case component unit test suite; wired into `package.json:test:quality` (224/224 PASS). |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §1.B and §1.D rows for `PBI-035` status `BLOCKED` → `CURRENT / VERIFIED`. |
+| `docs/planning/05-PRODUCT-BACKLOG.md` | Updated `PBI-035` row status `BLOCKED` → `CURRENT` (verified locally; `SPEC-UPDATE-084`). |
+
 *End of Document 14 — Specification Update Register*
 
