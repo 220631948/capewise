@@ -1084,6 +1084,38 @@ async function startServer() {
     return valid;
   };
 
+  /**
+   * Parse an optional JSON array env var. Returns [] on any malformed or absent
+   * input so a misconfigured value never widens access — fail closed.
+   */
+  const parseJsonArrayEnv = <T>(key: string): T[] => {
+    const raw = process.env[key];
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as T[]) : [];
+    } catch {
+      return [];
+    }
+  };
+
+  /**
+   * Parse an optional JSON object env var. Returns {} on any malformed or absent
+   * input so a misconfigured value never widens access — fail closed.
+   */
+  const parseJsonObjectEnv = <T>(key: string): Record<string, T> => {
+    const raw = process.env[key];
+    if (!raw) return {};
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, T>)
+        : {};
+    } catch {
+      return {};
+    }
+  };
+
   const devIdentities = DEV_LOGIN_ENABLED ? resolveDevAuthIdentities() : [];
 
   if (DEV_LOGIN_ENABLED && devIdentities.length === 0) {
@@ -3238,11 +3270,11 @@ Your answers MUST adhere to the following rules:
     // Rejection contract: Unauthorized: Missing authorization header.
     // RBAC: Only administrators can view auth diagnostics.
     try {
-      const expectedUsers = [
-        { email: 'fdavids0214@gmail.com', uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1' },
-        { email: 'admin@companya.com', uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' },
-        { email: 'user@companya.com', uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2' }
-      ];
+      // Dev/test expected users configured out of band via DIAGNOSTIC_EXPECTED_USERS
+      // JSON array. Defaults to none — no hardcoded credentials in source.
+      const expectedUsers = parseJsonArrayEnv<{ email: string; uid: string }>(
+        'DIAGNOSTIC_EXPECTED_USERS'
+      );
 
       const diagnostics = await Promise.all(expectedUsers.map(async (u) => {
         try {
@@ -3294,12 +3326,11 @@ Your answers MUST adhere to the following rules:
       }
     }
 
-    // Predefined stub accounts for essential system aliases
-    const knownStubs: Record<string, { email: string; role: string; displayName: string; tenantId: string | null; defaultUid?: string }> = {
-      'usr-3': { email: 'admin@companya.com', role: 'tenant_admin', displayName: 'Organization Admin (usr-3)', tenantId: 'tenant_companya', defaultUid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' },
-      'usr-1': { email: 'fdavids0214@gmail.com', role: 'super_admin', displayName: 'System SuperAdmin', tenantId: null, defaultUid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1' },
-      'usr-2': { email: 'user@companya.com', role: 'standard_user', displayName: 'Standard User', tenantId: 'tenant_companya', defaultUid: 'JknQAR4KwQat2hHELdVoMrUs6rk2' }
-    };
+    // Dev/test stub accounts for essential system aliases, configured out of band
+    // via DEV_STUB_ACCOUNTS JSON object. Defaults to none — no hardcoded
+    // credentials in source. Stub accounts are only ever reached via server-minted
+    // custom tokens (impersonation), never via password sign-in.
+    const knownStubs: Record<string, { email: string; role: string; displayName: string; tenantId: string | null; defaultUid?: string }> = parseJsonObjectEnv('DEV_STUB_ACCOUNTS');
 
     if (!authUser && knownStubs[targetUid]) {
       const stub = knownStubs[targetUid];
