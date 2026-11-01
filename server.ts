@@ -45,6 +45,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - /api/permitwise/parcels/:sg26/dossier: authenticated PBI-032 seal
  *     registration of the client-computed feasibility dossier payload
  *     (validated, never re-derived; fail-closed 503 when the seal ledger is down)
+ *   - /api/permitwise/assembly/evaluate: authenticated PBI-030 stateless
+ *     Rook-contiguity evaluation of a multi-parcel site assemblage (20-parcel cap)
  *
  * DEPENDENCIES:
  *   - express, @google/genai, firebase-admin, @google-cloud/bigquery
@@ -244,6 +246,7 @@ import { TenantBrandingStore } from "./src/services/branding/TenantBrandingStore
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
+import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
 import {
   handleReportVerification,
   handleArtifactVerification,
@@ -7316,6 +7319,14 @@ Your answers MUST adhere to the following rules:
       adminApp,
       parcelsStore: CADASTRE_PARCELS_STORE,
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Multi-Parcel Cadastral Union & Contiguity (PBI-030 / FEAT-PERM-003)
+  // Stateless Rook-contiguity evaluation of a site assemblage (QDR-111..119)
+  // ---------------------------------------------------------------------------
+  app.post('/api/permitwise/assembly/evaluate', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleAssemblyEvaluationRequest(req, res);
   });
 
   // ---------------------------------------------------------------------------
