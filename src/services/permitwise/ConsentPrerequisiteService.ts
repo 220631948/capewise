@@ -31,7 +31,6 @@ import {
   type DmsZoneCategory,
   type RegulatoryStatus,
   type DmsZoneRules,
-  type DmsScaleCondition,
   resolveStatutoryUseName,
   DMS_SCHEDULE_VERSION,
 } from './dms2015RulesMatrix';
@@ -177,53 +176,6 @@ function formatSchemeReference(
   };
 }
 
-/**
- * Extracts numeric scale metrics from natural language intent search queries.
- */
-export function extractScaleFromQuery(query?: string): Record<string, number> | undefined {
-  if (!query || typeof query !== 'string') return undefined;
-  const q = query.trim().toLowerCase();
-  const scale: Record<string, number> = {};
-
-  // 1. Guest rooms / rooms / bedrooms
-  const roomMatch = q.match(/(\d+)\s*(?:guest\s*rooms?|rooms?|guest\s*bedrooms?|bedrooms?)/i);
-  if (roomMatch) {
-    const val = parseInt(roomMatch[1], 10);
-    if (Number.isFinite(val) && val >= 0) {
-      scale.guest_rooms = val;
-    }
-  }
-
-  // 2. Floor area (sqm, m2, m², square meters)
-  const areaMatch = q.match(/(\d+(?:\.\d+)?)\s*(?:m²|sqm|sq\s*m|m2|square\s*meters?|square\s*metres?)/i);
-  if (areaMatch) {
-    const val = parseFloat(areaMatch[1]);
-    if (Number.isFinite(val) && val >= 0) {
-      scale.floor_area_sqm = val;
-    }
-  }
-
-  // 3. Children / kids
-  const childMatch = q.match(/(\d+)\s*(?:children|child|kids?)/i);
-  if (childMatch) {
-    const val = parseInt(childMatch[1], 10);
-    if (Number.isFinite(val) && val >= 0) {
-      scale.children = val;
-    }
-  }
-
-  // 4. Occupants / paying guests
-  const occMatch = q.match(/(\d+)\s*(?:occupants?|paying\s*guests?|guests?|persons?|people)/i);
-  if (occMatch && !roomMatch) {
-    const val = parseInt(occMatch[1], 10);
-    if (Number.isFinite(val) && val >= 0) {
-      scale.occupants = val;
-    }
-  }
-
-  return Object.keys(scale).length > 0 ? scale : undefined;
-}
-
 export class ConsentPrerequisiteService {
   private readonly defaultRepo: DmsScheduleRepository;
 
@@ -243,12 +195,11 @@ export class ConsentPrerequisiteService {
     // 1. Resolve Zoning Code
     let rawZone = options.zoningCode;
     if (!rawZone && options.parcelsStore && Array.isArray(options.parcelsStore)) {
-      const targetSg = options.sg26?.trim()?.toUpperCase();
       const match = options.parcelsStore.find(
         (p) =>
-          (p.sg26Code && String(p.sg26Code).trim().toUpperCase() === targetSg) ||
-          (p.id && String(p.id).trim().toUpperCase() === targetSg) ||
-          (p.sg26 && String(p.sg26).trim().toUpperCase() === targetSg)
+          p.sg26Code === options.sg26 ||
+          p.id === options.sg26 ||
+          p.sg26 === options.sg26
       );
       if (match) {
         rawZone = match.zoning || match.zoningCode;
@@ -337,13 +288,6 @@ export class ConsentPrerequisiteService {
       };
     }
 
-    // Merge explicit scale with natural language scale parsed from intentQuery
-    const extractedScale = extractScaleFromQuery(options.intentQuery);
-    const effectiveScale: Record<string, number> | undefined =
-      options.scale || extractedScale
-        ? { ...(extractedScale || {}), ...(options.scale || {}) }
-        : undefined;
-
     // 3. Match Entitlement Tier
     const targetUseLower = resolvedStatutoryUse.toLowerCase();
     const primaryEntry = zoneRules.primaryUses.find(
@@ -399,7 +343,7 @@ export class ConsentPrerequisiteService {
 
     // Additional Statutory Use Right
     if (additionalEntry) {
-      const additionalPathway: PrerequisitePathway = {
+      const pathway: PrerequisitePathway = {
         verdict: 'ADDITIONAL_USE',
         basis: 'USE_CLASSIFICATION',
         schemeReference: formatSchemeReference(
@@ -412,107 +356,6 @@ export class ConsentPrerequisiteService {
         conditions: additionalEntry.conditions?.map(sanitizeCopy) || [],
         notes: additionalEntry.description ? sanitizeCopy(additionalEntry.description) : undefined,
       };
-
-      // Scale conditions evaluation on additional uses (e.g. second dwelling, B&B, home child care)
-      if (additionalEntry.scaleConditions && additionalEntry.scaleConditions.length > 0) {
-        let hasExceededCondition = false;
-        let hasSatisfiedCondition = false;
-        const exceededNotes: string[] = [];
-
-        for (const cond of additionalEntry.scaleConditions) {
-          const val = effectiveScale?.[cond.metric];
-          if (val !== undefined && cond.max !== undefined) {
-            if (val > cond.max) {
-              hasExceededCondition = true;
-              exceededNotes.push(
-                `${cond.metric.replace(/_/g, ' ')} (${val}) exceeds statutory maximum of ${cond.max}`
-              );
-            } else {
-              hasSatisfiedCondition = true;
-            }
-          }
-        }
-
-        if (hasExceededCondition) {
-          const departurePathway: PrerequisitePathway = {
-            verdict: 'DEPARTURE_REQUIRED',
-            basis: 'USE_SCALE_CEILING',
-            applicationType: {
-              citation: 'Section 42(b) Permanent Departure Application',
-              sourceRef: 'City of Cape Town MPBL s42(b)',
-              statutoryVersion: repo.version,
-              retrievedAt: evaluatedAt,
-            },
-            schemeReference: formatSchemeReference(
-              additionalEntry.sectionReference,
-              zoneRules.code,
-              '(b)',
-              repo.version,
-              evaluatedAt
-            ),
-            notes: `Scale parameter exceeds statutory ceiling for this use category (${exceededNotes.join('; ')}). Requires regulation departure under MPBL s42(b). Numeric variance calculations deferred to PBI-027.`,
-          };
-
-          const combinedPathways = [additionalPathway, departurePathway];
-          const primaryVerdict = selectPrimaryVerdict(combinedPathways);
-
-          return {
-            status: 'CLASSIFIED',
-            correlationId,
-            sg26: options.sg26,
-            zoning: {
-              code: zoneRules.code,
-              name: zoneRules.name,
-              category: zoneRules.category,
-            },
-            concept: {
-              inputQuery: options.intentQuery,
-              resolvedStatutoryUse: additionalEntry.useName,
-              matchedVia,
-            },
-            primaryVerdict,
-            conditionAssessment: 'EXCEEDED',
-            pathways: combinedPathways,
-            checklist: getChecklistForVerdict(primaryVerdict),
-            checklistProvenance: CHECKLIST_PROVENANCE,
-            coverage: {
-              zoneCovered: true,
-              matrixZones: repo.zoneCodes.length,
-              matrixVersion: repo.version,
-            },
-            statutoryNotice: sanitizeCopy(zoneRules.statutoryNotice),
-            evaluatedAt,
-          };
-        }
-
-        if (hasSatisfiedCondition) {
-          return {
-            status: 'CLASSIFIED',
-            correlationId,
-            sg26: options.sg26,
-            zoning: {
-              code: zoneRules.code,
-              name: zoneRules.name,
-              category: zoneRules.category,
-            },
-            concept: {
-              inputQuery: options.intentQuery,
-              resolvedStatutoryUse: additionalEntry.useName,
-              matchedVia,
-            },
-            primaryVerdict: 'ADDITIONAL_USE',
-            conditionAssessment: 'SATISFIED',
-            pathways: [additionalPathway],
-            coverage: {
-              zoneCovered: true,
-              matrixZones: repo.zoneCodes.length,
-              matrixVersion: repo.version,
-            },
-            statutoryNotice: sanitizeCopy(zoneRules.statutoryNotice),
-            evaluatedAt,
-          };
-        }
-      }
 
       return {
         status: 'CLASSIFIED',
@@ -529,7 +372,7 @@ export class ConsentPrerequisiteService {
           matchedVia,
         },
         primaryVerdict: 'ADDITIONAL_USE',
-        pathways: [additionalPathway],
+        pathways: [pathway],
         coverage: {
           zoneCovered: true,
           matrixZones: repo.zoneCodes.length,
@@ -564,83 +407,11 @@ export class ConsentPrerequisiteService {
 
       // Check for scale conditions
       if (consentEntry.scaleConditions && consentEntry.scaleConditions.length > 0) {
-        let hasExceededCondition = false;
-        let hasSatisfiedCondition = false;
-        let hasMissingCondition = false;
-        const exceededNotes: string[] = [];
-        const missingConditions: DmsScaleCondition[] = [];
-
-        for (const cond of consentEntry.scaleConditions) {
-          const suppliedScale = effectiveScale?.[cond.metric];
-          if (suppliedScale === undefined || suppliedScale === null) {
-            hasMissingCondition = true;
-            missingConditions.push(cond);
-          } else if (cond.max !== undefined && suppliedScale > cond.max) {
-            hasExceededCondition = true;
-            exceededNotes.push(
-              `${cond.metric.replace(/_/g, ' ')} (${suppliedScale}) exceeds ceiling of ${cond.max}`
-            );
-          } else {
-            hasSatisfiedCondition = true;
-          }
-        }
-
-        // Case C: Any condition exceeded -> Exceeded, adds Departure pathway
-        if (hasExceededCondition) {
-          const departurePathway: PrerequisitePathway = {
-            verdict: 'DEPARTURE_REQUIRED',
-            basis: 'USE_SCALE_CEILING',
-            applicationType: {
-              citation: 'Section 42(b) Permanent Departure Application',
-              sourceRef: 'City of Cape Town MPBL s42(b)',
-              statutoryVersion: repo.version,
-              retrievedAt: evaluatedAt,
-            },
-            schemeReference: formatSchemeReference(
-              consentEntry.sectionReference,
-              zoneRules.code,
-              '(c)',
-              repo.version,
-              evaluatedAt
-            ),
-            notes: `Scale parameter exceeds statutory ceiling for this use category (${exceededNotes.join('; ')}). Requires regulation departure under MPBL s42(b). Numeric variance calculations deferred to PBI-027.`,
-          };
-
-          const combinedPathways = [consentPathway, departurePathway];
-          const primaryVerdict = selectPrimaryVerdict(combinedPathways);
-
-          return {
-            status: 'CLASSIFIED',
-            correlationId,
-            sg26: options.sg26,
-            zoning: {
-              code: zoneRules.code,
-              name: zoneRules.name,
-              category: zoneRules.category,
-            },
-            concept: {
-              inputQuery: options.intentQuery,
-              resolvedStatutoryUse: consentEntry.useName,
-              matchedVia,
-            },
-            primaryVerdict,
-            conditionAssessment: 'EXCEEDED',
-            pathways: combinedPathways,
-            checklist: getChecklistForVerdict(primaryVerdict),
-            checklistProvenance: CHECKLIST_PROVENANCE,
-            coverage: {
-              zoneCovered: true,
-              matrixZones: repo.zoneCodes.length,
-              matrixVersion: repo.version,
-            },
-            statutoryNotice: sanitizeCopy(zoneRules.statutoryNotice),
-            evaluatedAt,
-          };
-        }
+        const cond = consentEntry.scaleConditions[0];
+        const suppliedScale = options.scale?.[cond.metric];
 
         // Case A: Scale omitted -> Branching Verdict with Ambiguity
-        if (hasMissingCondition && !hasSatisfiedCondition) {
-          const cond = missingConditions[0];
+        if (suppliedScale === undefined || suppliedScale === null) {
           const maxVal = cond.max ?? 6;
           const metricLabel = cond.metric.replace(/_/g, ' ');
 
@@ -688,7 +459,7 @@ export class ConsentPrerequisiteService {
         }
 
         // Case B: Scale within limit -> Satisfied
-        if (hasSatisfiedCondition) {
+        if (cond.max !== undefined && suppliedScale <= cond.max) {
           return {
             status: 'CLASSIFIED',
             correlationId,
@@ -707,6 +478,60 @@ export class ConsentPrerequisiteService {
             conditionAssessment: 'SATISFIED',
             pathways: [consentPathway],
             checklist: getChecklistForVerdict('CONSENT_REQUIRED'),
+            checklistProvenance: CHECKLIST_PROVENANCE,
+            coverage: {
+              zoneCovered: true,
+              matrixZones: repo.zoneCodes.length,
+              matrixVersion: repo.version,
+            },
+            statutoryNotice: sanitizeCopy(zoneRules.statutoryNotice),
+            evaluatedAt,
+          };
+        }
+
+        // Case C: Scale exceeded -> Exceeded, adds Departure pathway
+        if (cond.max !== undefined && suppliedScale > cond.max) {
+          const departurePathway: PrerequisitePathway = {
+            verdict: 'DEPARTURE_REQUIRED',
+            basis: 'USE_SCALE_CEILING',
+            applicationType: {
+              citation: 'Section 42(b) Permanent Departure Application',
+              sourceRef: 'City of Cape Town MPBL s42(b)',
+              statutoryVersion: repo.version,
+              retrievedAt: evaluatedAt,
+            },
+            schemeReference: formatSchemeReference(
+              consentEntry.sectionReference,
+              zoneRules.code,
+              '(c)',
+              repo.version,
+              evaluatedAt
+            ),
+            notes:
+              'Scale parameter exceeds statutory ceiling for this use category. Requires regulation departure under MPBL s42(b). Numeric variance calculations deferred to PBI-027.',
+          };
+
+          const combinedPathways = [consentPathway, departurePathway];
+          const primaryVerdict = selectPrimaryVerdict(combinedPathways);
+
+          return {
+            status: 'CLASSIFIED',
+            correlationId,
+            sg26: options.sg26,
+            zoning: {
+              code: zoneRules.code,
+              name: zoneRules.name,
+              category: zoneRules.category,
+            },
+            concept: {
+              inputQuery: options.intentQuery,
+              resolvedStatutoryUse: consentEntry.useName,
+              matchedVia,
+            },
+            primaryVerdict,
+            conditionAssessment: 'EXCEEDED',
+            pathways: combinedPathways,
+            checklist: getChecklistForVerdict(primaryVerdict),
             checklistProvenance: CHECKLIST_PROVENANCE,
             coverage: {
               zoneCovered: true,

@@ -53,10 +53,7 @@ import {
   matchLandUseIntent,
   type DmsUseEntry,
 } from '@/services/permitwise/dms2015RulesMatrix';
-import {
-  type ConsentPrerequisiteResult,
-  extractScaleFromQuery,
-} from '@/services/permitwise/ConsentPrerequisiteService';
+import type { ConsentPrerequisiteResult } from '@/services/permitwise/ConsentPrerequisiteService';
 import { Button } from '@/components/ui/Button';
 import {
   Search,
@@ -70,8 +67,6 @@ import {
   ChevronDown,
   ChevronUp,
   Loader2,
-  RotateCcw,
-  WifiOff,
 } from 'lucide-react';
 
 export interface PermitRightsMatrixViewProps {
@@ -91,15 +86,6 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
   // PBI-038 Server-side prerequisite evaluation state
   const [evalResult, setEvalResult] = useState<ConsentPrerequisiteResult | null>(null);
   const [isEvaluating, setIsEvaluating] = useState(false);
-  const [isSlowHint, setIsSlowHint] = useState(false);
-  const [evalError, setEvalError] = useState<{
-    code?: string;
-    message: string;
-    isOffline?: boolean;
-    isUnauthorized?: boolean;
-    isForbidden?: boolean;
-  } | null>(null);
-  const [retryTrigger, setRetryTrigger] = useState(0);
   const [showChecklist, setShowChecklist] = useState(false);
 
   // Resolve base zoning rules
@@ -123,121 +109,43 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
   useEffect(() => {
     if (!isAuthenticated || !searchQuery.trim() || !sg26) {
       setEvalResult(null);
-      setEvalError(null);
       setIsEvaluating(false);
-      setIsSlowHint(false);
       return;
     }
 
-    let isSubscribed = true;
-    let slowTimer: NodeJS.Timeout | null = null;
-
     const timer = setTimeout(async () => {
       setIsEvaluating(true);
-      setEvalError(null);
-      setIsSlowHint(false);
-
-      slowTimer = setTimeout(() => {
-        if (isSubscribed) {
-          setIsSlowHint(true);
-        }
-      }, 3000);
-
       try {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          if (isSubscribed) {
-            setEvalError({
-              code: 'OFFLINE',
-              message: 'Offline mode: displaying local statutory rights matrix',
-              isOffline: true,
-            });
-            setEvalResult(null);
-          }
-          return;
-        }
-
         const token = user?.getIdToken ? await user.getIdToken() : '';
-        const parsedScale = extractScaleFromQuery(searchQuery);
-
-        const res = await fetch(
-          `/api/permitwise/parcels/${encodeURIComponent(sg26)}/prerequisite-eval`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            },
-            body: JSON.stringify({
-              intentQuery: searchQuery.trim(),
-              zoning: zoneRules.code,
-              scale: parsedScale,
-            }),
-          }
-        );
-
-        if (!isSubscribed) return;
+        const res = await fetch(`/api/permitwise/parcels/${encodeURIComponent(sg26)}/prerequisite-eval`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            intentQuery: searchQuery.trim(),
+            zoning: zoneRules.code,
+          }),
+        });
 
         if (res.ok) {
           const data: ConsentPrerequisiteResult = await res.json();
           setEvalResult(data);
-          setEvalError(null);
-        } else if (res.status === 401) {
-          setEvalError({
-            code: 'UNAUTHENTICATED',
-            message: 'Authentication required: Sign in to unlock full statutory prerequisite evaluation',
-            isUnauthorized: true,
-          });
-          setEvalResult(null);
-        } else if (res.status === 403) {
-          setEvalError({
-            code: 'FORBIDDEN',
-            message: 'Access forbidden: insufficient role permissions to evaluate prerequisite pathways',
-            isForbidden: true,
-          });
-          setEvalResult(null);
-        } else if (res.status === 503) {
-          setEvalError({
-            code: 'FEATURE_DISABLED',
-            message: 'Prerequisite engine is currently disabled in this environment',
-          });
-          setEvalResult(null);
         } else {
-          setEvalError({
-            code: 'SERVER_ERROR',
-            message: 'Prerequisite evaluation service temporarily unavailable',
-          });
+          // Graceful fallback to client-side intent matching on non-200
           setEvalResult(null);
         }
       } catch (_err) {
-        if (isSubscribed) {
-          if (typeof navigator !== 'undefined' && !navigator.onLine) {
-            setEvalError({
-              code: 'OFFLINE',
-              message: 'Offline mode: displaying local statutory rights matrix',
-              isOffline: true,
-            });
-          } else {
-            setEvalError({
-              code: 'NETWORK_ERROR',
-              message: 'Unable to connect to prerequisite service. Displaying local advisory rights.',
-            });
-          }
-          setEvalResult(null);
-        }
+        // Graceful fallback on network error or offline
+        setEvalResult(null);
       } finally {
-        if (isSubscribed) {
-          setIsEvaluating(false);
-          if (slowTimer) clearTimeout(slowTimer);
-        }
+        setIsEvaluating(false);
       }
     }, 350);
 
-    return () => {
-      isSubscribed = false;
-      clearTimeout(timer);
-      if (slowTimer) clearTimeout(slowTimer);
-    };
-  }, [searchQuery, isAuthenticated, sg26, zoneRules.code, user, retryTrigger]);
+    return () => clearTimeout(timer);
+  }, [searchQuery, isAuthenticated, sg26, zoneRules.code, user]);
 
   // Intent match for the current search query (offline / guest fallback)
   const intentMatch = useMemo(() => {
@@ -418,56 +326,151 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
         </div>
       </div>
 
-      {/* 3. Server-Side Prerequisite Evaluation (10 UI State Transitions) & Local Fallback */}
-      {isEvaluating && (
-        <div className="p-3 rounded-xl border border-primary-500/20 bg-primary-500/5 dark:bg-primary-500/10 flex items-center justify-between gap-3 text-xs text-primary-600 dark:text-primary-400">
-          <div className="flex items-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-            <span className="font-medium">
-              {isSlowHint
-                ? 'Still analyzing statutory pathways... verifying Scheme clauses'
-                : 'Analyzing municipal planning regulations...'}
-            </span>
-          </div>
-          {isSlowHint && (
-            <span className="text-[10px] font-mono text-surface-500 shrink-0">Slow response hint</span>
-          )}
-        </div>
-      )}
-
-      {evalError && (
-        <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-300 space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 font-medium">
-              {evalError.isOffline ? (
-                <WifiOff className="w-4 h-4 text-amber-500 shrink-0" />
-              ) : evalError.isUnauthorized ? (
-                <Lock className="w-4 h-4 text-amber-500 shrink-0" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
-              )}
-              <span>{evalError.message}</span>
+      {/* 3. Server-Side Prerequisite Result Card or Local Intent Match */}
+      {evalResult ? (
+        <div className="p-3.5 rounded-xl border border-primary-500/30 bg-primary-500/5 dark:bg-primary-500/10 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-primary-500 shrink-0" />
+              <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                Statutory Match: &quot;{evalResult.concept.resolvedStatutoryUse || evalResult.concept.inputQuery}&quot;
+              </span>
             </div>
-            {evalError.isUnauthorized ? (
-              <Button
-                size="sm"
-                variant="default"
-                onClick={() => navigate('/signin')}
-                className="text-[11px] h-7 px-3 bg-primary-500 hover:bg-primary-600 text-white shrink-0 cursor-pointer"
-              >
-                Sign In
-              </Button>
-            ) : (
+            {getStatusBadge(evalResult.primaryVerdict)}
+          </div>
+
+          {/* Ambiguity or Scale Details */}
+          {evalResult.status === 'AMBIGUOUS' && evalResult.ambiguity && (
+            <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-700 dark:text-amber-300 space-y-1.5">
+              <p className="font-medium">{evalResult.ambiguity.details}</p>
+              {evalResult.ambiguity.conditionalBreakdown && evalResult.ambiguity.conditionalBreakdown.length > 0 && (
+                <div className="space-y-1 pt-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                    Scale Condition Breakdown
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {evalResult.ambiguity.conditionalBreakdown.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="p-1.5 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-[10px]"
+                      >
+                        <span className="font-bold text-surface-900 dark:text-surface-100 block">{item.condition}</span>
+                        <span className="text-amber-600 dark:text-amber-400 font-semibold">{item.verdict.replace(/_/g, ' ')}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Dual-Citation Pathways */}
+          {evalResult.pathways && evalResult.pathways.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              {evalResult.pathways.map((pathway, pIdx) => (
+                <div
+                  key={pIdx}
+                  className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-xs space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-surface-800 dark:text-surface-200">
+                      {pathway.basis === 'USE_SCALE_CEILING' ? 'Scale Ceiling Departure' : 'Statutory Entitlement Pathway'}
+                    </span>
+                    {getStatusBadge(pathway.verdict)}
+                  </div>
+                  {pathway.notes && (
+                    <p className="text-[11px] text-surface-600 dark:text-surface-300">{pathway.notes}</p>
+                  )}
+
+                  {/* Dual Citations Display */}
+                  <div className="pt-1.5 border-t border-surface-200 dark:border-surface-800 space-y-1 text-[11px]">
+                    {pathway.applicationType && (
+                      <div className="flex items-start gap-1.5">
+                        <span className="text-[10px] font-mono font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded shrink-0">
+                          MPBL Application
+                        </span>
+                        <span className="text-surface-700 dark:text-surface-300 font-medium">
+                          {pathway.applicationType.citation}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-start gap-1.5">
+                      <span className="text-[10px] font-mono font-bold text-cyan-600 dark:text-cyan-400 bg-cyan-500/10 px-1.5 py-0.5 rounded shrink-0">
+                        Scheme Right
+                      </span>
+                      <span className="text-surface-700 dark:text-surface-300 font-medium">
+                        {pathway.schemeReference.citation}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Curated Submission Checklist Accordion */}
+          {evalResult.checklist && evalResult.checklist.length > 0 && (
+            <div className="pt-2 border-t border-surface-200 dark:border-surface-800">
               <button
                 type="button"
-                onClick={() => setRetryTrigger((prev) => prev + 1)}
-                className="flex items-center gap-1 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
+                onClick={() => setShowChecklist(!showChecklist)}
+                className="flex items-center justify-between w-full text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
               >
-                <RotateCcw className="w-3 h-3" /> Retry
+                <span className="flex items-center gap-1.5">
+                  <FileCheck className="w-3.5 h-3.5" />
+                  Submission Checklist ({evalResult.checklist.length} items)
+                </span>
+                {showChecklist ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </button>
-            )}
-          </div>
+              {showChecklist && (
+                <div className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
+                  {evalResult.checklist.map((item) => (
+                    <div
+                      key={item.id}
+                      className="text-[11px] py-1 border-b border-surface-100 dark:border-surface-800 last:border-b-0 space-y-0.5"
+                    >
+                      <div className="font-semibold text-surface-800 dark:text-surface-200 flex items-center justify-between gap-2">
+                        <span>{item.label}</span>
+                        {item.required && (
+                          <span className="text-[9px] font-mono text-rose-500 uppercase font-bold">Required</span>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-surface-500">{item.description}</p>
+                      {item.citation && (
+                        <span className="text-[9px] font-mono text-surface-400 block">
+                          Citation: {item.citation.citation}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
+      ) : (
+        intentMatch && (
+          <div className="p-3.5 rounded-xl border border-primary-500/30 bg-primary-500/5 dark:bg-primary-500/10 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-primary-500" />
+                <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                  Statutory Match: &quot;{intentMatch.statutoryUseName}&quot;
+                </span>
+              </div>
+              {getStatusBadge(intentMatch.regulatoryStatus)}
+            </div>
+            <p className="text-[11px] text-surface-600 dark:text-surface-300">
+              {intentMatch.explanation}
+            </p>
+            <div className="text-[10px] font-mono text-surface-400 flex items-center gap-2">
+              <span>By-law: {intentMatch.policyReference}</span>
+              {intentMatch.applicationType && (
+                <span>• Application: {intentMatch.applicationType}</span>
+              )}
+            </div>
+          </div>
+        )
       )}
 
       {evalResult ? (
