@@ -14,11 +14,9 @@
 
 import {
   getCurrentSchemeVersion,
-  getStatutorySchemeVersion,
   listSchemeVersions,
   computeNormativeRuleHash,
   STATUTORY_SCHEME_VERSIONS,
-  type StatutorySchemeVersion,
 } from './statutoryVersions';
 import { ReportSealStore } from '../reports/ReportSealStore';
 import { db } from '../../lib/firebase';
@@ -156,10 +154,10 @@ export class StatutoryCurrencyService {
   }
 }
 
-/**
- * Express handler for GET /api/permitwise/parcels/:sg26/scheme-currency.
- * Public unauthenticated read allowed; optional Bearer token passes caller context.
- */
+export interface SchemeCurrencyRouteDeps {
+  sealStore?: ReportSealStore;
+}
+
 export async function handleSchemeCurrencyRequest(
   req: {
     params: { sg26?: string };
@@ -169,8 +167,9 @@ export async function handleSchemeCurrencyRequest(
     status: (code: number) => { json: (body: unknown) => unknown };
     json: (body: unknown) => unknown;
   },
-  sealStore?: ReportSealStore,
+  deps?: SchemeCurrencyRouteDeps | ReportSealStore,
 ): Promise<void> {
+  const sealStore = deps && 'sealStore' in deps ? deps.sealStore : (deps as ReportSealStore | undefined);
   const sg26 = req.params.sg26?.trim().toUpperCase();
   if (!sg26 || !isValidSg26(sg26)) {
     res.status(400).json({
@@ -203,6 +202,9 @@ export async function handleSchemeCurrencyRequest(
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface SchemeVersionsRouteDeps {}
+
 /**
  * Express handler for GET /api/permitwise/schemes/versions.
  */
@@ -212,6 +214,7 @@ export function handleListSchemeVersionsRequest(
     status: (code: number) => { json: (body: unknown) => unknown };
     json: (body: unknown) => unknown;
   },
+  _deps?: SchemeVersionsRouteDeps,
 ): void {
   const versions = listSchemeVersions();
   res.status(200).json({ success: true, data: versions });
