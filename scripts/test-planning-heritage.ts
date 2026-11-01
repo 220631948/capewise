@@ -81,6 +81,7 @@
 import { HeritageService, handleHeritageRequest } from '../src/services/planning/HeritageService.ts';
 import { DevelopmentRightsService } from '../src/services/planning/DevelopmentRightsService.ts';
 import { ZoningEnvelopeMassingService } from '../src/services/ZoningEnvelopeMassingService.ts';
+import { PlanningScreeningService } from '../src/services/planning/PlanningScreeningService.ts';
 import { getLayer } from '../src/registry/mapLayerRegistry.ts';
 import { buildPlanningSection } from '../src/services/dossierModel.ts';
 
@@ -220,6 +221,38 @@ assert(
   'Unverified age notice instructs that cadastre date must not be substituted for construction year'
 );
 
+// Case E: Invalid or uninitialized yearBuilt (0, negative, or future) evaluates to unverified
+const zeroYearRes = HeritageService.checkHeritageStatus(durbanvilleCoord, { yearBuilt: 0 });
+assert(zeroYearRes.section34.yearBuilt === null, 'Year built 0 is treated as unverified null, never 0 AD');
+assert(zeroYearRes.section34.ageYears === null, 'Year built 0 evaluates to ageYears null');
+assert(zeroYearRes.section34.section34Triggered === false, 'Year built 0 does not trigger false positive 2000-year structure');
+
+const negYearRes = HeritageService.checkHeritageStatus(durbanvilleCoord, { yearBuilt: -100 });
+assert(negYearRes.section34.yearBuilt === null, 'Negative year built evaluates to unverified null');
+
+// Case F: Exact 60-year statutory threshold boundary
+const curYear = new Date().getFullYear();
+const exact60Res = HeritageService.checkHeritageStatus(durbanvilleCoord, { yearBuilt: curYear - 60 });
+assert(exact60Res.section34.ageYears === 60, `Year ${curYear - 60} is exactly 60 years old`);
+assert(exact60Res.section34.isStructureAge60Plus === true, 'Structure exactly 60 years triggers isStructureAge60Plus: true');
+assert(exact60Res.section34.section34Triggered === true, 'Structure exactly 60 years triggers section34Triggered: true');
+
+const exact59Res = HeritageService.checkHeritageStatus(durbanvilleCoord, { yearBuilt: curYear - 59 });
+assert(exact59Res.section34.ageYears === 59, `Year ${curYear - 59} is exactly 59 years old`);
+assert(exact59Res.section34.isStructureAge60Plus === false, 'Structure 59 years evaluates to isStructureAge60Plus: false');
+assert(exact59Res.section34.section34Triggered === false, 'Structure 59 years does not trigger section34Triggered');
+
+// Case G: Plan Legal Wording Gate — outputs must remain review prompts, never determinations
+assert(
+  !ageOldRes.section34.advisoryNotice.includes('requires a formal demolition or alteration permit'),
+  'Section 34 notice adheres to legal wording gate: no definitive permit determination language'
+);
+assert(
+  ageOldRes.section34.advisoryNotice.includes('Review Prompt') ||
+    ageOldRes.section34.advisoryNotice.includes('flags potential permit requirement'),
+  'Section 34 notice identifies as a statutory review prompt'
+);
+
 // 1.9 HTTP API Route Handler Contract (handleHeritageRequest)
 console.log('--- Sub-suite 1.9: HTTP Route Handler Contract (handleHeritageRequest) ---');
 const testParcelsStore = [
@@ -294,6 +327,103 @@ await handleHeritageRequest(
 assert(testRouteStatus === 200, 'Explicit coordinates return HTTP 200');
 assert(testRoutePayload?.data?.verdict === 'OUTSIDE_MAPPED_EXTENT', 'Durbanville coords return canonical verdict OUTSIDE_MAPPED_EXTENT');
 assert(testRoutePayload?.data?.section34?.isStructureAge60Plus === false, 'Structure built 2010 evaluates to isStructureAge60Plus: false');
+
+// Case 1.9.E: Request with missing token and NO verifyToken (fail-closed) -> 401 UNAUTHENTICATED
+await handleHeritageRequest(
+  { query: { lng: '18.6480', lat: '-33.8340' }, headers: {} },
+  mockRouteRes
+);
+assert(testRouteStatus === 401, 'Request without token or verifier fails closed with HTTP 401');
+assert(testRoutePayload?.code === 'UNAUTHENTICATED', 'Fail-closed returns code UNAUTHENTICATED');
+
+// Case 1.9.F: Request with fake bearer token and NO verifyToken (fail-closed) -> 401 UNAUTHENTICATED
+await handleHeritageRequest(
+  {
+    query: { lng: '18.6480', lat: '-33.8340' },
+    headers: { authorization: 'Bearer malicious-unverified-token' },
+  },
+  mockRouteRes
+);
+assert(testRouteStatus === 401, 'Request with unverified bearer token fails closed with HTTP 401');
+assert(testRoutePayload?.code === 'UNAUTHENTICATED', 'Unverified token returns code UNAUTHENTICATED');
+
+// Case 1.9.G: Request with pre-authenticated middleware identity -> 200 OK
+await handleHeritageRequest(
+  {
+    query: { lng: '18.6480', lat: '-33.8340' },
+    headers: { authorization: 'Bearer valid-session' },
+    auth: { decodedToken: { uid: 'verified_middleware_user' } },
+  },
+  mockRouteRes
+);
+assert(testRouteStatus === 200, 'Pre-authenticated middleware user returns HTTP 200');
+assert(testRoutePayload?.success === true, 'Middleware auth yields success: true');
+
+// Case 1.9.H: Valid parcelId not found in cadastre store -> 404 PARCEL_NOT_FOUND
+await handleHeritageRequest(
+  {
+    params: { parcelId: 'wcgp-unknown-parcel-99999' },
+    headers: { authorization: 'Bearer valid-session' },
+    auth: { decodedToken: { uid: 'verified_middleware_user' } },
+  },
+  mockRouteRes,
+  { parcelsStore: testParcelsStore }
+);
+assert(testRouteStatus === 404, 'Unknown parcelId returns HTTP 404');
+assert(testRoutePayload?.code === 'PARCEL_NOT_FOUND', 'Returns PARCEL_NOT_FOUND code');
+
+// 1.10 PlanningScreeningService Consolidation & MapLayer Reachability
+console.log('--- Sub-suite 1.10: PlanningScreeningService Consolidation & MapLayer Reachability ---');
+// Case 1.10.A: PlanningScreeningService delegates to HeritageService for Bo-Kaap parcel
+const boKaapScreening = PlanningScreeningService.evaluateProposal(
+  {
+    id: 'wcgp-bokaap',
+    erfNumber: '1029',
+    center: { lng: 18.4135, lat: -33.9210 },
+    zoning: 'SR1',
+    areaSqm: 500,
+  } as any,
+  {
+    proposedLandUse: 'Residential Multi-Unit',
+    estimatedFloorAreaM2: 250,
+    estimatedUnits: 2,
+  }
+);
+const boKaapHeritageRule = boKaapScreening.ruleEvaluations.find((r) => r.ruleId === 'NHRA-HERITAGE-04');
+assert(boKaapHeritageRule?.status === 'review_required', 'Bo-Kaap parcel flags review_required on NHRA-HERITAGE-04');
+assert(
+  boKaapHeritageRule?.proposedValue?.includes('Bo-Kaap') === true,
+  'Bo-Kaap parcel names Bo-Kaap overlay in rule evaluation'
+);
+
+// Case 1.10.B: PlanningScreeningService for clear parcel does not make false "heritage-clear" negative claim
+const clearScreening = PlanningScreeningService.evaluateProposal(
+  {
+    id: 'wcgp-durbanville',
+    erfNumber: '5001',
+    center: { lng: 18.6480, lat: -33.8340 },
+    zoning: 'SR1',
+    areaSqm: 800,
+  } as any,
+  {
+    proposedLandUse: 'Residential Multi-Unit',
+    estimatedFloorAreaM2: 300,
+    estimatedUnits: 2,
+  }
+);
+const clearHeritageRule = clearScreening.ruleEvaluations.find((r) => r.ruleId === 'NHRA-HERITAGE-04');
+assert(clearHeritageRule?.status === 'clear', 'Durbanville parcel has status clear for overlay');
+assert(
+  clearHeritageRule?.message.includes('Outside mapped overlay does not imply heritage-clear'),
+  'Clear parcel message explicitly preserves Section 34 non-clear notice'
+);
+
+// Case 1.10.C: MapLayer canonical ID reachability (Defect C.1)
+const canonicalHeritageLayer = getLayer('heritage_protection');
+assert(canonicalHeritageLayer !== undefined, 'Canonical layer heritage_protection resolves in MapLayerRegistry');
+assert(canonicalHeritageLayer?.id === 'heritage_protection', 'Resolved layer has canonical id heritage_protection');
+const aliasHeritageLayer = getLayer('heritage_protection_overlay');
+assert(aliasHeritageLayer?.id === 'heritage_protection', 'Alias heritage_protection_overlay resolves to canonical layer');
 
 // ============================================================================
 // SECTION 2: DMS 2015 DEVELOPMENT RIGHTS SERVICE (DevelopmentRightsService)
