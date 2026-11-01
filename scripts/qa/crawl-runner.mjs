@@ -46,7 +46,14 @@ const VIEWPORTS = {
   '375x812': { width: 375, height: 812, label: 'Mobile' },
 };
 
-// Roles & Credentials
+// Roles & Credentials — sourced from DEV_TEST_* env vars (see .env.example).
+const devTestCreds = (role) => {
+  const key = { standard_user: 'USER', tenant_admin: 'TENANT_ADMIN', super_admin: 'SUPERADMIN' }[role];
+  return {
+    email: process.env[`DEV_TEST_${key}_EMAIL`] || `dev-${role}@example.local`,
+    password: process.env[`DEV_TEST_${key}_PASSWORD`] || 'CHANGE_ME',
+  };
+};
 const ROLES = {
   guest: {
     name: 'Guest',
@@ -57,22 +64,19 @@ const ROLES = {
   standard_user: {
     name: 'Standard User',
     auth: true,
-    email: 'user@companya.com',
-    password: 'StandardUser_2026!',
+    ...devTestCreds('standard_user'),
     tenantId: 'tenant_companya',
   },
   tenant_admin: {
     name: 'Tenant Admin',
     auth: true,
-    email: 'admin@companya.com',
-    password: 'TenantAdmin_2026!',
+    ...devTestCreds('tenant_admin'),
     tenantId: 'tenant_companya',
   },
   super_admin: {
     name: 'Super Admin',
     auth: true,
-    email: 'fdavids0214@gmail.com',
-    password: 'CapeWise_Admin_2026!',
+    ...devTestCreds('super_admin'),
     tenantId: null,
   },
 };
