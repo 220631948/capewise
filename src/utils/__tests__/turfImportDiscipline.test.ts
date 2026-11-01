@@ -181,7 +181,9 @@ check('distance honours the kilometers unit option', () => {
 // 5. length: perimeter of the same ring is 2 * (111.19 + 92.26) = ~406.9 m.
 // ---------------------------------------------------------------------------
 check('length measures a line ring in metres', () => {
-  const line: GeoJSON.LineString = { type: 'LineString', coordinates: erfRing };
+  // @turf/length accepts a bare geometry at runtime, but its .d.ts narrows the parameter
+  // to Feature | GeometryCollection | FeatureCollection, so wrap it rather than cast.
+  const line = turfHelpersFeature<GeoJSON.LineString>({ type: 'LineString', coordinates: erfRing });
   const l = turfLength(line, { units: 'meters' });
   assert.ok(l > 399 && l < 415, `expected ~406.9 m perimeter, got ${l}`);
 });
@@ -253,7 +255,10 @@ check('polygonToLine yields a line whose length is the erf perimeter', () => {
   const asLine = turfPolygonToLine(erfFeature);
   const converted = asLine as never;
   const lineLen = turfLength(converted, { units: 'meters' });
-  const directLen = turfLength({ type: 'LineString', coordinates: erfRing }, { units: 'meters' });
+  const directLen = turfLength(
+    turfHelpersFeature<GeoJSON.LineString>({ type: 'LineString', coordinates: erfRing }),
+    { units: 'meters' },
+  );
   assert.ok(
     Math.abs(lineLen - directLen) < 0.5,
     `polygonToLine length ${lineLen} != ring length ${directLen}`,
@@ -306,7 +311,9 @@ check('helpers build Point, Feature and FeatureCollection shells', () => {
   const poly = turfHelpersPolygon([erfRing]);
   assert.equal(poly.geometry.type, 'Polygon');
 
-  const fc = turfHelpersFeatureCollection([p, poly]);
+  // Mixed-geometry collection: widen the element type explicitly, otherwise TS infers
+  // Feature<Point> from the first entry and then rejects the polygon.
+  const fc = turfHelpersFeatureCollection<GeoJSON.Geometry>([p, poly]);
   assert.equal(fc.type, 'FeatureCollection');
   assert.equal(fc.features.length, 2);
 
@@ -319,7 +326,7 @@ check('helpers build Point, Feature and FeatureCollection shells', () => {
 //     direct proof that the conversion did not change which function runs.
 // ---------------------------------------------------------------------------
 check('every converted subpackage deep-equals the @turf/turf barrel result', () => {
-  const lineInput = { type: 'LineString', coordinates: erfRing } as GeoJSON.LineString;
+  const lineInput = turfHelpersFeature<GeoJSON.LineString>({ type: 'LineString', coordinates: erfRing });
   const insidePoint = turfHelpersPoint([18.4245, -33.9245]);
   const cornerPoint = turfHelpersPoint([LNG_MIN, LAT_MIN]);
   const overlapFc = turfHelpersFeatureCollection([erfFeature, overlapFeature]);
