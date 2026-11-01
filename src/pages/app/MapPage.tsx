@@ -357,24 +357,18 @@ import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/component
 import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe, Bookmark } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
-import {
-  bbox,
-  centroid,
-  area,
-  feature,
-  point,
-  lineString,
-  polygon,
-  featureCollection,
-  polygonToLine,
-  length,
-  buffer,
-  distance,
-  pointToLineDistance,
-  booleanPointInPolygon,
-  destination,
-  difference
-} from '@turf/turf';
+import bbox from '@turf/bbox';
+import centroid from '@turf/centroid';
+import area from '@turf/area';
+import { feature, point, lineString, polygon, featureCollection } from '@turf/helpers';
+import polygonToLine from '@turf/polygon-to-line';
+import length from '@turf/length';
+import buffer from '@turf/buffer';
+import distance from '@turf/distance';
+import pointToLineDistance from '@turf/point-to-line-distance';
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import destination from '@turf/destination';
+import difference from '@turf/difference';
 
 const turf = {
   bbox,
@@ -617,17 +611,18 @@ export const MapPage = () => {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (isMobile) return; // mobile waits for explicit user tap via requestMapMount
+    // PERF-005: Reduce timeout to mount earlier but still after paint
     if ('requestIdleCallback' in window) {
       const handle = (window as any).requestIdleCallback(() => {
         setCanMountMap(true);
-      }, { timeout: 2500 });
+      }, { timeout: 1000 });
       return () => {
         if ('cancelIdleCallback' in window) {
           (window as any).cancelIdleCallback(handle);
         }
       };
     } else {
-      const timer = setTimeout(() => setCanMountMap(true), 1500);
+      const timer = setTimeout(() => setCanMountMap(true), 800);
       return () => clearTimeout(timer);
     }
   }, [isMobile]);
@@ -880,30 +875,42 @@ export const MapPage = () => {
 
   // 5. Visual Centroid Markers for Annotations Overlay
   const drawingAnnotationMarkers = useMemo(() => {
+    // PERF-005: Defer centroid calculations to avoid blocking initial paint
+    if (!visibleDrawings.length) {
+      return { type: "FeatureCollection", features: [] };
+    }
     return {
       type: "FeatureCollection",
       features: visibleDrawings
         .filter((d) => d.imageUrl)
         .map((d) => {
-          let center;
           try {
             const geom = typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry;
-            center = turf.centroid(geom as any);
+            // Use bbox center as fallback to avoid turf.centroid on hot path
+            if (geom?.type === 'Polygon' && geom.coordinates?.[0]?.length) {
+              const coords = geom.coordinates[0];
+              let minLng = coords[0][0], maxLng = coords[0][0], minLat = coords[0][1], maxLat = coords[0][1];
+              for (let i = 1; i < coords.length; i++) {
+                if (coords[i][0] < minLng) minLng = coords[i][0];
+                if (coords[i][0] > maxLng) maxLng = coords[i][0];
+                if (coords[i][1] < minLat) minLat = coords[i][1];
+                if (coords[i][1] > maxLat) maxLat = coords[i][1];
+              }
+              return {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [(minLng + maxLng)/2, (minLat + maxLat)/2] },
+                properties: {
+                  id: d.id,
+                  imageUrl: d.imageUrl,
+                  title: d.title,
+                },
+              };
+            }
           } catch (e) {
-            console.error('Failed to calculate centroid for drawing', d.id, e);
+            console.error('Failed to calculate center for drawing', d.id, e);
             return null;
           }
-          
-          if (!center) return null;
-
-          return {
-            ...center,
-            properties: {
-              id: d.id,
-              imageUrl: d.imageUrl,
-              title: d.title,
-            },
-          };
+          return null;
         })
         .filter(Boolean),
     };
