@@ -70,18 +70,19 @@
  * ============================================================
  */
 import React from 'react';
-import { ShieldAlert, CheckCircle, Info, Landmark } from 'lucide-react';
+import { ShieldAlert, CheckCircle, Info, Landmark, ShieldCheck } from 'lucide-react';
 import { buildDossierModel, buildTaxSection, buildPlanningSection } from '@/services/dossierModel';
 
 interface PropertyPDFReportProps {
   properties: any;
   lngLat: [number, number];
   layerId: string;
+  constructionYear?: number | null;
 }
 
 const UNKNOWN_LABEL = 'Unknown — insufficient data';
 
-export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFReportProps>(({ properties, lngLat, layerId }, ref) => {
+export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFReportProps>(({ properties, lngLat, layerId, constructionYear }, ref) => {
   void layerId;
   const model = React.useMemo(
     () => buildDossierModel(properties, lngLat),
@@ -92,8 +93,11 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
     [properties, lngLat],
   );
   const planningSection = React.useMemo(
-    () => buildPlanningSection(properties, lngLat),
-    [properties, lngLat],
+    () =>
+      buildPlanningSection(properties, lngLat, {
+        yearBuilt: constructionYear ?? properties?.yearBuilt ?? properties?.constructionYear,
+      }),
+    [properties, lngLat, constructionYear],
   );
   const {
     erfNumber,
@@ -390,19 +394,28 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
           STATUTORY SCHEME — City of Cape Town Development Management Scheme (DMS 2015)
         </p>
 
-        {/* 5.1 Heritage Protection Overlay Zone (HPOZ) */}
-        <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
-          <p className="text-xs font-bold text-surface-800 uppercase mb-1 flex items-center gap-1.5">
-            <Landmark className="w-3.5 h-3.5 text-primary-600" />
-            Heritage Protection Overlay Clearance (NHRA Act 25 of 1999)
-          </p>
+        {/* 5.1 Heritage Protection Overlay Zone (HPOZ) & Section 34 NHRA Screener */}
+        <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-bold text-surface-800 uppercase flex items-center gap-1.5">
+              <Landmark className="w-3.5 h-3.5 text-primary-600" />
+              Heritage Protection Overlay Clearance (NHRA Act 25 of 1999)
+            </p>
+            {planningSection.heritage && (
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded font-semibold uppercase border border-surface-300 bg-surface-100 text-surface-700">
+                {planningSection.heritage.verdict}
+              </span>
+            )}
+          </div>
+
           {!planningSection.coordValid || !planningSection.heritage ? (
             <p className="text-xs text-surface-600 mt-1">{UNKNOWN_LABEL}: no valid parcel coordinates for heritage assessment.</p>
-          ) : planningSection.heritage.status === 'inside' ? (
-            <div className="text-xs text-surface-700 mt-1 space-y-1">
-              <p>
-                Inside Promulgated HPOZ: <strong>{planningSection.heritage.zoneName}</strong> ({planningSection.heritage.grade}, {planningSection.heritage.protectionTier} Heritage Protection).
-              </p>
+          ) : planningSection.heritage.verdict === 'INSIDE_MAPPED_HPOZ' || planningSection.heritage.status === 'inside' ? (
+            <div className="text-xs text-surface-700 space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
+                <Landmark className="w-4 h-4 text-amber-600" />
+                <span>Inside Promulgated HPOZ: <strong>{planningSection.heritage.zoneName}</strong> ({planningSection.heritage.grade}, {planningSection.heritage.protectionTier} Heritage Protection)</span>
+              </div>
               <p className="text-amber-700 dark:text-amber-400 font-semibold">
                 Statutory Trigger: Section 34 NHRA permit required for any alteration, addition, or demolition of structures older than 60 years.
               </p>
@@ -412,20 +425,45 @@ export const PropertyPDFReport = React.forwardRef<HTMLDivElement, PropertyPDFRep
                 </p>
               )}
             </div>
-          ) : planningSection.heritage.status === 'buffer_50m' ? (
-            <div className="text-xs text-surface-700 mt-1 space-y-1">
-              <p>
-                Adjacent to Promulgated HPOZ: Within 50m of <strong>{planningSection.heritage.zoneName}</strong> ({planningSection.heritage.grade}).
-              </p>
+          ) : planningSection.heritage.verdict === 'WITHIN_50M_BUFFER' || planningSection.heritage.status === 'buffer_50m' ? (
+            <div className="text-xs text-surface-700 space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold text-blue-800 dark:text-blue-300">
+                <Landmark className="w-4 h-4 text-blue-600" />
+                <span>Adjacent to Promulgated HPOZ: Within 50m of <strong>{planningSection.heritage.zoneName}</strong> ({planningSection.heritage.grade})</span>
+              </div>
               <p className="text-blue-700 dark:text-blue-400">
-                Advisory review: Contextual streetscape and height assessment recommended.
+                Advisory review: Contextual streetscape and height assessment recommended under MPBL §162.
               </p>
             </div>
           ) : (
-            <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1 font-semibold flex items-center gap-1">
-              <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-              Clear of Promulgated HPOZ overlays — no heritage overlay zone restrictions on record.
-            </p>
+            <div className="text-xs text-surface-700 space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold text-surface-800 dark:text-surface-200">
+                <ShieldCheck className="w-4 h-4 text-surface-600" />
+                <span>Outside Mapped HPOZ Extent — No mapped heritage overlay restrictions on record.</span>
+              </div>
+              <p className="text-[11px] text-surface-500 italic">
+                Statutory Notice: Section 34 NHRA 60-year structure demolition protection applies province-wide regardless of overlay boundary.
+              </p>
+            </div>
+          )}
+
+          {/* Section 34 NHRA Structure Age & Demolition Screener */}
+          {planningSection.heritage?.section34 && (
+            <div className="mt-2 pt-2 border-t border-surface-200 text-xs">
+              <div className="flex items-center justify-between mb-1">
+                <span className="font-bold text-surface-800 uppercase text-[10px] flex items-center gap-1">
+                  <Info className="w-3 h-3 text-primary-500" />
+                  Section 34 NHRA 60-Year Structure Screener
+                </span>
+                <span className="text-[10px] font-mono text-surface-500">
+                  Source: {planningSection.heritage.section34.source}
+                  {planningSection.heritage.section34.yearBuilt ? ` (Year: ${planningSection.heritage.section34.yearBuilt})` : ''}
+                </span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-surface-600">
+                {planningSection.heritage.section34.advisoryNotice}
+              </p>
+            </div>
           )}
         </div>
 

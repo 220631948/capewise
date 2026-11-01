@@ -882,6 +882,43 @@ const emptyPropsSection = buildPlanningSection(
 assert(emptyPropsSection.coordValid === true, 'Null properties bag handles safely without throwing');
 assert(emptyPropsSection.developmentRights !== null, 'Null properties bag defaults cleanly to SR1 500m²');
 
+// 4.6 Section 34 NHRA Construction Year Integration via Dossier Model
+const boKaap1952 = buildPlanningSection(
+  { zoning: 'SR1', area: 500, yearBuilt: 1952 },
+  [18.4135, -33.9215]
+);
+assert(boKaap1952.heritage?.verdict === 'INSIDE_MAPPED_HPOZ', 'Bo-Kaap carries canonical verdict INSIDE_MAPPED_HPOZ in dossier');
+assert(boKaap1952.heritage?.section34.isStructureAge60Plus === true, 'Dossier 1952 structure evaluates isStructureAge60Plus: true');
+assert(boKaap1952.heritage?.section34.source === 'user-entered', 'Dossier structure age source is user-entered');
+assert(boKaap1952.heritage?.section34.section34Triggered === true, 'Dossier 1952 structure triggers section 34 review prompt');
+
+const durbanville1952 = buildPlanningSection(
+  { zoning: 'SR1', area: 800 },
+  [18.6480, -33.8340],
+  { yearBuilt: 1952 }
+);
+assert(durbanville1952.heritage?.verdict === 'OUTSIDE_MAPPED_EXTENT', 'Durbanville carries canonical verdict OUTSIDE_MAPPED_EXTENT in dossier');
+assert(durbanville1952.heritage?.section34.section34Triggered === true, 'Outside HPOZ 1952 structure triggers Section 34 review prompt');
+
+const durbanville2018 = buildPlanningSection(
+  { zoning: 'SR1', area: 800, yearBuilt: 2018 },
+  [18.6480, -33.8340]
+);
+assert(durbanville2018.heritage?.section34.isStructureAge60Plus === false, 'Structure built 2018 isStructureAge60Plus: false');
+assert(durbanville2018.heritage?.section34.section34Triggered === false, 'Structure built 2018 section34Triggered: false');
+
+const durbanvilleUnverified = buildPlanningSection(
+  { zoning: 'SR1', area: 800 },
+  [18.6480, -33.8340]
+);
+assert(durbanvilleUnverified.heritage?.section34.source === 'unverified', 'Omitted yearBuilt evaluates to source: unverified');
+assert(durbanvilleUnverified.heritage?.section34.section34Triggered === false, 'Unverified age does not trigger false positive permit');
+assert(durbanvilleUnverified.heritage?.section34.advisoryNotice.includes('Cadastral registration date must not be substituted'), 'Unverified notice contains mandatory legal wording');
+
+// 4.7 PropertyPlanningTab Alias Verification
+const { PropertyPlanningTab } = await import('../src/components/planning/PropertyPlanningTab.tsx');
+assert(typeof PropertyPlanningTab === 'function', 'PropertyPlanningTab is exported as a React FC');
+
 // ============================================================================
 // SUMMARY REPORT
 // ============================================================================
