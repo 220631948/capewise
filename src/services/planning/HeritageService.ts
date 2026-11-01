@@ -93,6 +93,28 @@ export interface HeritageCheckOptions {
   source?: 'user-entered' | 'unverified' | 'official';
 }
 
+export type HeritageVerdict =
+  | 'INSIDE_MAPPED_HPOZ'
+  | 'WITHIN_50M_BUFFER'
+  | 'OUTSIDE_MAPPED_EXTENT'
+  | 'UNKNOWN_COVERAGE'
+  | 'REVIEW_REQUIRED';
+
+export interface StructureAgeEvaluation {
+  yearBuilt: number | null;
+  ageYears: number | null;
+  isStructureAge60Plus: boolean | null;
+  source: 'user-entered' | 'unverified' | 'official';
+  section34Triggered: boolean;
+  advisoryNotice: string;
+}
+
+export interface HeritageCheckOptions {
+  yearBuilt?: number | null;
+  structureAgeYears?: number | null;
+  source?: 'user-entered' | 'unverified' | 'official';
+}
+
 export interface HeritageStatusResult {
   /** Canonical tri-state verdict model (QDR-083) */
   verdict: HeritageVerdict;
