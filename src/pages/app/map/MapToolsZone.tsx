@@ -37,6 +37,9 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): `bbox` imported from `@turf/bbox` instead of the
+ *     `@turf/turf` barrel. NOTE: this component still has zero importers — it is
+ *     converted for bundle hygiene only; deletion is a separate owner decision.
  *   - 2026-10-04: Extracted from MapPage.tsx monolith per Phase 2 Decomposition.
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
@@ -51,7 +54,7 @@
 import React, { Suspense, type RefObject } from "react";
 import type { MapRef } from "react-map-gl/maplibre";
 import { Ruler, Sparkles, X } from "lucide-react";
-import * as turf from "@turf/turf";
+import bbox from "@turf/bbox";
 import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
 import { ParametricBufferPanel } from "@/components/map/buffer/ParametricBufferPanel";
 import { IntersectionResultsPanel } from "@/components/map/intersection/IntersectionResultsPanel";
@@ -271,7 +274,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               onRowClick={(feature) => {
                 const f = feature as GeoJSON.Feature;
                 try {
-                  const b = turf.bbox(f as any);
+                  const b = bbox(f as any);
                   mapRef.current?.fitBounds(
                     [
                       [b[0], b[1]],
