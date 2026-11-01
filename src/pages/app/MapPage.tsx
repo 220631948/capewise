@@ -437,6 +437,7 @@ import buffer from '@turf/buffer';
 import distance from '@turf/distance';
 import pointToLineDistance from '@turf/point-to-line-distance';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import pointOnFeature from '@turf/point-on-feature';
 import destination from '@turf/destination';
 import difference from '@turf/difference';
 
