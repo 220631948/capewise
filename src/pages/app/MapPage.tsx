@@ -851,6 +851,9 @@ export const MapPage = () => {
       return () => {
         if ('cancelIdleCallback' in window) {
           (window as any).cancelIdleCallback(handle);
+          if ((window as any).__mapMountHandle2) {
+            (window as any).cancelIdleCallback((window as any).__mapMountHandle2);
+          }
         }
       };
     } else {
