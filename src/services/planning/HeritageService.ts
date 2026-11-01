@@ -93,28 +93,6 @@ export interface HeritageCheckOptions {
   source?: 'user-entered' | 'unverified' | 'official';
 }
 
-export type HeritageVerdict =
-  | 'INSIDE_MAPPED_HPOZ'
-  | 'WITHIN_50M_BUFFER'
-  | 'OUTSIDE_MAPPED_EXTENT'
-  | 'UNKNOWN_COVERAGE'
-  | 'REVIEW_REQUIRED';
-
-export interface StructureAgeEvaluation {
-  yearBuilt: number | null;
-  ageYears: number | null;
-  isStructureAge60Plus: boolean | null;
-  source: 'user-entered' | 'unverified' | 'official';
-  section34Triggered: boolean;
-  advisoryNotice: string;
-}
-
-export interface HeritageCheckOptions {
-  yearBuilt?: number | null;
-  structureAgeYears?: number | null;
-  source?: 'user-entered' | 'unverified' | 'official';
-}
-
 export interface HeritageStatusResult {
   /** Canonical tri-state verdict model (QDR-083) */
   verdict: HeritageVerdict;
@@ -155,31 +133,39 @@ export class HeritageService {
     let section34Triggered = false;
     let advisoryNotice: string;
 
-    if (options?.yearBuilt !== undefined && options.yearBuilt !== null && Number.isFinite(options.yearBuilt)) {
-      yearBuilt = Math.floor(Number(options.yearBuilt));
-      ageYears = Math.max(0, currentYear - yearBuilt);
-      isStructureAge60Plus = ageYears >= 60;
-      source = options.source || 'user-entered';
-      section34Triggered = isStructureAge60Plus;
-      if (isStructureAge60Plus) {
-        advisoryNotice = `Section 34 NHRA: Structure built in ${yearBuilt} (age ${ageYears} years, >= 60 years) requires a formal demolition or alteration permit from Heritage Western Cape (HWC), regardless of overlay membership.`;
-      } else {
-        advisoryNotice = `Section 34 NHRA: Structure built in ${yearBuilt} (age ${ageYears} years, < 60 years) is below statutory 60-year threshold. General Section 34 permit not triggered.`;
-      }
-    } else if (
+    const rawYear =
+      options?.yearBuilt !== undefined && options.yearBuilt !== null && Number.isFinite(options.yearBuilt)
+        ? Math.floor(Number(options.yearBuilt))
+        : null;
+
+    const rawAge =
       options?.structureAgeYears !== undefined &&
       options.structureAgeYears !== null &&
       Number.isFinite(options.structureAgeYears)
-    ) {
-      ageYears = Math.max(0, Math.floor(Number(options.structureAgeYears)));
-      yearBuilt = currentYear - ageYears;
+        ? Math.floor(Number(options.structureAgeYears))
+        : null;
+
+    if (rawYear !== null && rawYear > 0 && rawYear <= currentYear) {
+      yearBuilt = rawYear;
+      ageYears = Math.max(0, currentYear - yearBuilt);
       isStructureAge60Plus = ageYears >= 60;
-      source = options.source || 'user-entered';
+      source = options?.source || 'user-entered';
       section34Triggered = isStructureAge60Plus;
       if (isStructureAge60Plus) {
-        advisoryNotice = `Section 34 NHRA: Structure age of ${ageYears} years (>= 60 years) requires a formal demolition or alteration permit from Heritage Western Cape (HWC), regardless of overlay membership.`;
+        advisoryNotice = `Section 34 NHRA Review Prompt: Structure built in ${yearBuilt} (age ${ageYears} years, >= 60 years) flags potential permit requirement from Heritage Western Cape (HWC) prior to alteration or demolition, regardless of overlay membership. Review prompt only — not an official permit determination.`;
       } else {
-        advisoryNotice = `Section 34 NHRA: Structure age of ${ageYears} years (< 60 years) is below statutory 60-year threshold. General Section 34 permit not triggered.`;
+        advisoryNotice = `Section 34 NHRA Review Prompt: Structure built in ${yearBuilt} (age ${ageYears} years, < 60 years) is below statutory 60-year threshold. General Section 34 review prompt not triggered.`;
+      }
+    } else if (rawAge !== null && rawAge >= 0 && rawAge <= 400) {
+      ageYears = rawAge;
+      yearBuilt = currentYear - ageYears;
+      isStructureAge60Plus = ageYears >= 60;
+      source = options?.source || 'user-entered';
+      section34Triggered = isStructureAge60Plus;
+      if (isStructureAge60Plus) {
+        advisoryNotice = `Section 34 NHRA Review Prompt: Structure age of ${ageYears} years (>= 60 years) flags potential permit requirement from Heritage Western Cape (HWC) prior to alteration or demolition, regardless of overlay membership. Review prompt only — not an official permit determination.`;
+      } else {
+        advisoryNotice = `Section 34 NHRA Review Prompt: Structure age of ${ageYears} years (< 60 years) is below statutory 60-year threshold. General Section 34 review prompt not triggered.`;
       }
     } else {
       advisoryNotice =
@@ -382,7 +368,7 @@ export class HeritageService {
         protectionTier: null,
         permitRequired: false,
         advisoryReview: false,
-        distanceMeters: roundedDistance,
+        distanceMeters: Math.max(51, roundedDistance),
         provenanceNote:
           'Property is beyond 50m buffer of any promulgated CoCT HPOZ precinct. Note: Outside mapped HPOZ does not mean heritage-clear — general Section 34 NHRA 60-year structure rule applies province-wide.',
         proclamationGazette: null,
@@ -483,48 +469,58 @@ export async function handleHeritageRequest(
   },
   deps?: HeritageRouteDeps
 ): Promise<void> {
-  // 1. Authentication Check
+  // 1. Authentication Check (fail-closed)
   const authHeader = String(req.headers?.authorization || req.headers?.Authorization || '');
   const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
     ? authHeader.slice(7).trim()
     : '';
 
-  let authenticatedUser = req.user || req.auth || null;
+  const middlewareUid =
+    (typeof req.user?.uid === 'string' && req.user.uid.trim()) ||
+    (typeof req.user?.id === 'string' && req.user.id.trim()) ||
+    (typeof req.auth?.decodedToken?.uid === 'string' && req.auth.decodedToken.uid.trim()) ||
+    (typeof req.auth?.identity?.uid === 'string' && req.auth.identity.uid.trim()) ||
+    null;
 
-  if (deps?.verifyToken) {
-    if (!bearerToken) {
-      res.status(401).json({
-        success: false,
-        error: 'Authentication required: Bearer token missing',
-        code: 'UNAUTHENTICATED',
-      });
-      return;
-    }
-    try {
-      authenticatedUser = await deps.verifyToken(bearerToken);
-      if (!authenticatedUser || !authenticatedUser.uid) {
+  let authenticated = Boolean(middlewareUid);
+
+  if (!authenticated) {
+    if (deps?.verifyToken) {
+      if (!bearerToken) {
         res.status(401).json({
           success: false,
-          error: 'Authentication failed: Invalid identity token',
+          error: 'Authentication required: Bearer token missing',
           code: 'UNAUTHENTICATED',
         });
         return;
       }
-    } catch {
+      try {
+        const verified = await deps.verifyToken(bearerToken);
+        if (!verified || !verified.uid || typeof verified.uid !== 'string' || !verified.uid.trim()) {
+          res.status(401).json({
+            success: false,
+            error: 'Authentication failed: Invalid identity token',
+            code: 'UNAUTHENTICATED',
+          });
+          return;
+        }
+        authenticated = true;
+      } catch {
+        res.status(401).json({
+          success: false,
+          error: 'Authentication failed: Invalid token',
+          code: 'UNAUTHENTICATED',
+        });
+        return;
+      }
+    } else {
       res.status(401).json({
         success: false,
-        error: 'Authentication failed: Invalid token',
+        error: 'Authentication required: Bearer token missing or unverified',
         code: 'UNAUTHENTICATED',
       });
       return;
     }
-  } else if (!authenticatedUser && !bearerToken && process.env.NODE_ENV === 'production') {
-    res.status(401).json({
-      success: false,
-      error: 'Authentication required: Bearer token missing',
-      code: 'UNAUTHENTICATED',
-    });
-    return;
   }
 
   // 2. Resolve Parcel ID and Coordinates
@@ -546,7 +542,7 @@ export async function handleHeritageRequest(
       return;
     }
 
-    const store = deps?.parcelsStore || (global as any).CADASTRE_PARCELS_STORE || [];
+    const store = deps?.parcelsStore || (global as any).CADASTRE_PARCELS_STORE || CADASTRE_PARCELS_STORE || [];
     const cleanId = rawId
       .toLowerCase()
       .trim()
@@ -571,6 +567,13 @@ export async function handleHeritageRequest(
         parcel.center?.lat ??
         parcel.centroidLat ??
         (Array.isArray(parcel.lngLat) ? parcel.lngLat[1] : null);
+    } else if (req.query?.lng === undefined || req.query?.lat === undefined) {
+      res.status(404).json({
+        success: false,
+        error: `Parcel '${rawId}' not found in cadastre store`,
+        code: 'PARCEL_NOT_FOUND',
+      });
+      return;
     }
   }
 
