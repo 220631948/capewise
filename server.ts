@@ -7442,7 +7442,7 @@ Your answers MUST adhere to the following rules:
   // Stateless Rook-contiguity evaluation of a site assemblage (QDR-111..119)
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/assembly/evaluate', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleAssemblyEvaluationRequest(req, res);
+    await handleAssemblyEvaluationRequest(req, res, {});
   });
 
   // ---------------------------------------------------------------------------
@@ -7450,7 +7450,7 @@ Your answers MUST adhere to the following rules:
   // Computes statutory consolidation lift, DMS Item 21/22 caps, and DC advisory
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/assembly/consolidation-yield', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleConsolidationYieldRequest(req, res);
+    await handleConsolidationYieldRequest(req, res, {});
   });
 
   // ---------------------------------------------------------------------------
@@ -7460,17 +7460,17 @@ Your answers MUST adhere to the following rules:
   app.get('/api/permitwise/parcels/:sg26/scheme-currency', planningLimiter, async (req, res) => {
     const db = getDb();
     const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleSchemeCurrencyRequest(req as any, res, sealStore);
+    await handleSchemeCurrencyRequest(req as any, res, { sealStore });
   });
 
   app.get('/api/permitwise/schemes/versions', planningLimiter, (req, res) => {
-    handleListSchemeVersionsRequest(req, res);
+    handleListSchemeVersionsRequest(req, res, {});
   });
 
   app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     const db = getDb();
     const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleDossierReassessmentRequest(req as any, res, sealStore);
+    await handleDossierReassessmentRequest(req as any, res, { sealStore });
   });
 
   // ---------------------------------------------------------------------------

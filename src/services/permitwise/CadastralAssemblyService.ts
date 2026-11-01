@@ -430,6 +430,9 @@ export function evaluateAssembly(request: AssemblyEvaluationRequest): AssemblyEv
  * The real chain also runs `planningLimiter` and `requireAuth`, so this guard is
  * the fail-closed second line used by the contract tests.
  */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface AssemblyRouteDeps {}
+
 export async function handleAssemblyEvaluationRequest(
   req: {
     body?: Partial<AssemblyEvaluationRequest> | null;
@@ -439,6 +442,7 @@ export async function handleAssemblyEvaluationRequest(
     status: (code: number) => { json: (body: unknown) => unknown };
     json: (body: unknown) => unknown;
   },
+  _deps?: AssemblyRouteDeps,
 ): Promise<void> {
   const uid = req.auth?.decodedToken?.uid;
   if (typeof uid !== 'string' || uid.trim() === '') {
