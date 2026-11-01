@@ -22,7 +22,8 @@
  *   - computeOverlapPercent(): Turf-based site vs overlay % with topology guards
  *
  * DEPENDENCIES:
- *   - None for viewport path (zero Turf allocations); @turf/turf only for overlap calc
+ *   - None for viewport path (zero Turf allocations); @turf/area,
+ *     @turf/intersect, @turf/helpers and @turf/kinks only for overlap calc
  *
  * DATA FLOW:
  *   Input:
@@ -31,6 +32,9 @@
  *     boolean visibility result, or a filtered array
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): the four Turf functions now come from individual
+ *     `@turf/*` subpackages instead of the `@turf/turf` barrel, keeping the
+ *     existing `turfX` aliases so no call site changed (tree-shaking).
  *   - Performance Optimization (Bolt ⚡): Replaced Turf object creation (`bboxPolygon`, `point`,
  *     `booleanPointInPolygon`, `booleanDisjoint`) with direct O(1) coordinate checks and
  *     zero-allocation Axis-Aligned Bounding Box (AABB) overlap tests. Reduced execution
@@ -44,7 +48,10 @@
  *   - A null bbox or geometry short-circuits to true (show everything).
  * ============================================================
  */
-import { area as turfArea, intersect as turfIntersect, featureCollection as turfFeatureCollection, kinks as turfKinks } from '@turf/turf';
+import turfArea from '@turf/area';
+import turfIntersect from '@turf/intersect';
+import { featureCollection as turfFeatureCollection } from '@turf/helpers';
+import turfKinks from '@turf/kinks';
 
 // Module-level caches for PERF TRACK (Bolt ⚡)
 // WeakMap entries auto-garbage collect with their geometry objects.
