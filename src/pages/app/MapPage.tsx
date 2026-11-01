@@ -5285,7 +5285,7 @@ export const MapPage = () => {
           </Source>
         )}
 
-        {activeLayers.includes('heritage_protection_overlay') && (
+        {(activeLayers.includes('heritage_protection') || activeLayers.includes('heritage_protection_overlay')) && (
           <Source id="heritage-overlay-src" type="geojson" data={heritageOverlayGeoJson}>
             <Layer
               id="heritage-overlay-layer"
