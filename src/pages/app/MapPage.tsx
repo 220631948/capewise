@@ -841,19 +841,31 @@ export const MapPage = () => {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (isMobile) return; // mobile waits for explicit user tap via requestMapMount
-    // PERF-005: Reduce timeout to mount earlier but still after paint
+    // PERF-005: Defer MapLibre further to let controls/UI shell paint first
     if ('requestIdleCallback' in window) {
       const handle = (window as any).requestIdleCallback(() => {
-        setCanMountMap(true);
-      }, { timeout: 1000 });
+        // Second idle callback to ensure controls have painted
+        const handle2 = (window as any).requestIdleCallback(() => {
+          setCanMountMap(true);
+        }, { timeout: 2500 });
+        (window as any).__mapMountHandle2 = handle2;
+      }, { timeout: 1500 });
       return () => {
         if ('cancelIdleCallback' in window) {
           (window as any).cancelIdleCallback(handle);
         }
       };
     } else {
-      const timer = setTimeout(() => setCanMountMap(true), 800);
-      return () => clearTimeout(timer);
+      const timer1 = setTimeout(() => {
+        const timer2 = setTimeout(() => setCanMountMap(true), 1500);
+        (window as any).__mapMountTimer2 = timer2;
+      }, 1000);
+      return () => {
+        clearTimeout(timer1);
+        if ((window as any).__mapMountTimer2) {
+          clearTimeout((window as any).__mapMountTimer2);
+        }
+      };
     }
   }, [isMobile]);
 
