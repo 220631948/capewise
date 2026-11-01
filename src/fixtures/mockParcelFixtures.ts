@@ -27,7 +27,7 @@
  *   - toMockParcelRecords() mapper for table ingestion
  *
  * DEPENDENCIES:
- *   - @turf/turf (centroid helper for derived centers)
+ *   - @turf/centroid (centroid helper for derived centers)
  *   - @/types/domain LngLatTuple guards referenced by consumers
  *
  * DATA FLOW:
@@ -38,6 +38,8 @@
  *     selection/bus tests and dev overlays.
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): `centroid` imported from the `@turf/centroid`
+ *     subpackage instead of the `@turf/turf` barrel (tree-shaking).
  *   - All coordinates are EPSG:4326 [lng, lat] per AGENTS.md §2
  *   - Null-Island [0,0] explicitly excluded — guard rejects it elsewhere
  *   - Fixtures are deliberately small (8 features) for deterministic tests
@@ -50,7 +52,7 @@
  * ============================================================
  */
 
-import * as turf from '@turf/turf';
+import centroid from '@turf/centroid';
 
 export interface MockParcelFixtureProperties {
   OBJECTID: number;
@@ -313,7 +315,7 @@ export function toMockParcelRecords(): Array<{
     let lng = 18.4241;
     let lat = -33.9249;
     try {
-      const c = turf.centroid(f as unknown as GeoJSON.Feature);
+      const c = centroid(f as unknown as GeoJSON.Feature);
       lng = (c.geometry.coordinates as [number, number])[0];
       lat = (c.geometry.coordinates as [number, number])[1];
     } catch {
