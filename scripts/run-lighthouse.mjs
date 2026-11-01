@@ -81,8 +81,8 @@ async function main() {
       await superAdminBtn.click();
     } else {
       console.log('Filling sign-in form manually...');
-      await page.fill('input[type="email"]', 'fdavids0214@gmail.com');
-      await page.fill('input[type="password"]', 'CapeWise_Admin_2026!');
+      await page.fill('input[type="email"]', process.env.DEV_TEST_SUPERADMIN_EMAIL || 'dev-superadmin@example.local');
+      await page.fill('input[type="password"]', process.env.DEV_TEST_SUPERADMIN_PASSWORD || 'CHANGE_ME');
       await page.click('button[type="submit"]');
     }
     await page.waitForTimeout(4000);

@@ -182,6 +182,29 @@ test('dev-login routes are gated behind explicit opt-in', () => {
   assert.ok(devLoginBlock.length > 0);
 });
 
+test('no hardcoded dev credential identities remain in server.ts', () => {
+  // The dev-login identities must come only from DEV_AUTH_USERS (env) at runtime;
+  // no email/password/uid triple may be embedded in source. Comments are stripped
+  // first so documentation describing the removed pattern is not a false positive.
+  const devCredentialLiterals = [
+    'fdavids0214@gmail.com',
+    'admin@companya.com',
+    'user@companya.com',
+    'CapeWise_Admin_2026!',
+    'TenantAdmin_2026!',
+    'StandardUser_2026!',
+    'o2U7PpFq2ofuPvVXNtxF9foxZdw1',
+    'eKcr8xABVOR2STqPaptsMP3nAUZ2',
+    'JknQAR4KwQat2hHELdVoMrUs6rk2',
+  ];
+  for (const literal of devCredentialLiterals) {
+    assert.ok(
+      !serverCode.includes(literal),
+      `server.ts must not embed dev credential literal ${literal}; identities must come from DEV_AUTH_USERS / DEV_TEST_* env instead`,
+    );
+  }
+});
+
 test('privileged seed bootstrap is gated behind explicit opt-in', () => {
   assert.match(server, /ALLOW_DEV_SEED/, 'ALLOW_DEV_SEED gate must exist');
   assert.match(
