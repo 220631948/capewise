@@ -58,6 +58,9 @@
  *   - 2026-09-08: Mounted ProfileProvider inside AuthProvider to consolidate 36 callsites into a single shared onSnapshot listener; decoupled /app/map from TenantAuthGuard for public-first guest map access per Decision D-01.
  *   - 2026-09-14: Added /signin and /signup redirect aliases to /sign-in and /sign-up for URL resilience.
  *   - 2026-10-27: Mounted /app/appeals route with ValuationAppealsPage, remediating DEFECT-M2-001 (orphan LeftDiscoveryRail link).
+ *   - 2026-11-01: Mounted /verify and /verify/:sealId under PublicLayout with VerifyReportPage
+ *     (PBI-033). The page shipped unreferenced; without these routes the public seal
+ *     verification surface was unreachable dead code.
  *
  * AI AGENT NOTES:
  *   - Keep page imports dynamic (React.lazy)
@@ -91,6 +94,9 @@ const SignUpPage = lazy(() => import('@/pages/SignUpPage').then(m => ({ default:
 const RegisterTenantPage = lazy(() => import('@/pages/RegisterTenantPage').then(m => ({ default: m.RegisterTenantPage })));
 const SourcesPage = lazy(() => import('@/pages/SourcesPage').then(m => ({ default: m.SourcesPage })));
 const SourceDetailPage = lazy(() => import('@/pages/SourceDetailPage').then(m => ({ default: m.SourceDetailPage })));
+const VerifyReportPage = lazy(() =>
+  import('@/pages/VerifyReportPage').then(m => ({ default: m.VerifyReportPage }))
+);
 
 const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
@@ -216,6 +222,9 @@ export default function App() {
                       <Route path="/register-tenant" element={<RegisterTenantPage />} />
                       <Route path="/sources" element={<SourcesPage />} />
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
+                      {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
+                      <Route path="/verify" element={<VerifyReportPage />} />
+                      <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                     </Route>
 
                     {/* App Routes - Map is public-first with guest access; workspace/tenant suites are protected */}
