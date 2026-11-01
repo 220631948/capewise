@@ -945,3 +945,276 @@ So the domain is **not** "returning no response" — it resolves, answers, and s
 **Question:** For the Git integration of the reconciled planning artifacts, which consolidation approach do you prefer?
 **Selected by user:** Unified Integration into Current Branch — Integrate the reconciled owner plans (PBI-015, PBI-013), PBI-028 qualifications, and the RES-004 link fix directly into this working tree, ensuring all 5 quality gates (including docs:links) pass in one place. **State: APPROVED.**
 **Rationale:** Resolves fragmented cross-branch state, repairs all documentation link integrity failures, and establishes a single coherent verified checkpoint for the batch.
+
+## QDR-085 — Planning Task Selection: PBI-029 Statutory Hard Blocker Gate (2026-10-31)
+
+**Question:** Following the CapeWise agent task protocol and backlog scoring, which planning task should we select to create or improve its implementation plan?
+**Selected by user:** PBI-029: Statutory Hard Blocker Gate (P0, Score 52/60, FEAT-PERM-002) — Single highest-priority uncompleted PBI in the product backlog. Modernize its legacy conditional plan into an authoritative, complete PRAR-X TDD implementation plan. **State: APPROVED.**
+**Rationale:** Prioritizes CapeWise's highest-priority trust and foundation blocker (P0), ensuring attractive numerical feasibility scores cannot mask fatal statutory prohibitions such as HPOZ demolition bans, 1:100yr floodlines, or coastal erosion setbacks.
+
+## QDR-086 — Statutory Blocker Evaluator Architecture Unification (2026-10-31)
+
+**Question:** How should the statutory hard blocker gate evaluator be unified across the PermitWise service architecture?
+**Selected by user:** Unified Delegation: Solidify StatutoryHardBlockerService as the single canonical evaluator. Deprecate DepartureDeltaService.evaluateHardBlockers() and delegate both DepartureDeltaService and OpportunityScoringService to StatutoryHardBlockerService.evaluate() to eliminate duplicate logic and guarantee consistent verdicts. **State: APPROVED.**
+**Rationale:** Eliminates logic duplication and divergent blocker rules across PermitWise services, ensuring deterministic evaluation from a single source of truth.
+
+## QDR-087 — Statutory Blocker Verdict Taxonomy & Pattern 2 Compliance (2026-10-31)
+
+**Question:** How should the statutory blocker assessment verdicts be structured to satisfy Pattern 2 (Advisory-only, no clearance badges) and ADR-0025?
+**Selected by user:** Tri-Tier Advisory Taxonomy: Strictly enforce Pattern 2 by retiring 'CLEAR_OF_IDENTIFIED_BLOCKERS' in favor of 'NO_IDENTIFIED_BLOCKERS_ADVISORY' (with mandatory unmapped-hazard caveats). For blockers, distinguish 'AUTHORITATIVE_FATAL_BLOCKER' (server-verified spatial) from 'PROVISIONAL_SCENARIO_CAP' (unverified/demo fixtures), and retain 'CONDITIONAL_CLEARANCE_REQUIRED' with specialist study citations. **State: APPROVED.**
+**Rationale:** Prevents conveyancing and developer liability by ensuring no "clear" badge is ever issued for unmapped servitudes or off-cadastre restrictions, while strictly maintaining the <= 25 score cap for fatal impediments.
+
+## QDR-088 — Domain Sub-Screener Adapter Interface Integration (2026-10-31)
+
+**Question:** How should StatutoryHardBlockerService integrate with the domain sub-screeners (PBI-013 Heritage, PBI-016 Flood/Coastal, PBI-038 Consent)?
+**Selected by user:** Normalized Adapter Interface: StatutoryHardBlockerService accepts either raw SpatialBlockerContext flags or structured sub-screener inputs (PBI-013 Heritage, PBI-016 Flood/Coastal, PBI-038 Consent). This decouples the gate engine from backend database pipelines (DATA-006, DATA-007) while guaranteeing seamless integration once those layers are ingested. **State: APPROVED.**
+**Rationale:** Enables immediate autonomous domain evaluation without blocking on long-running external GIS ETL ingestions, while guaranteeing clean type-safe integration as domain packs mature.
+
+## QDR-089 — Blocker Route Contract & Standalone TDD Test Suite (2026-10-31)
+
+**Question:** How should the HTTP API route and test suite for PBI-029 be structured in the implementation plan?
+**Selected by user:** Dedicated Route + Standalone TDD Suite: Mount POST /api/permitwise/parcels/:sg26/blockers with planningLimiter and requireAuth(standard_user minimum). Pair with a dedicated TDD test suite scripts/pbi029.statutory_hard_blocker_gate.test.ts (covering all fatal/conditional triggers, evidence-level capping, SG26 validation, and 401/403 auth guards) wired into test:quality. **State: APPROVED.**
+**Rationale:** Provides an authenticated, rate-limited public screening contract for clients while ensuring automated quality gate enforcement on every commit.
+
+## QDR-090 — Frontend Blocker Presentation & Token Compliance (2026-10-31)
+
+**Question:** How should the frontend presentation of statutory blocker alerts be architected across the PermitWise UI?
+**Selected by user:** Shared Reusable Component (StatutoryBlockerAlertCard.tsx): Extract a shared, WCAG AA contrast-compliant alert component using semantic design tokens. It visually distinguishes AUTHORITATIVE_FATAL_BLOCKER (red alert), PROVISIONAL_SCENARIO_CAP (amber advisory), and CONDITIONAL_CLEARANCE_REQUIRED (blue notice), embeddable in OpportunityScoreCard, DepartureDeltaSimulator, and Dossier export views. **State: APPROVED.**
+**Rationale:** Ensures consistent visual language and WCAG AA accessibility across all PermitWise user touchpoints without repeating presentation logic.
+
+## QDR-091 — Restrictive Title Deed Covenants Advisory & Simulation Policy (2026-10-31)
+
+**Question:** How should PermitWise handle private restrictive title deed covenants (which legally supersede municipal zoning rights until removed under MPBL §42(g)) in the feasibility scoring UI?
+**Selected by user:** Maintain strict advisory boundary — retain disclaimers in UI/PDF and provide an interactive 'Known Restrictive Covenant' toggle in the scenario simulator that caps feasibility to <=25 when checked. **State: APPROVED.**
+**Rationale:** Preserves legal fidelity by distinguishing automated cadastral screening from private deed conveyancing, while giving town planners an explicit what-if toggle to simulate known restrictive conditions without claiming automated title deed search completion.
+
+## QDR-092 — Multi-Parcel Site Assembly Blocker Contagion (2026-10-31)
+
+**Question:** When evaluating multi-parcel site assemblies (PBI-038 / site assembly), how should a fatal blocker traversing only one constituent erf affect the composite assembly score?
+**Selected by user:** Worst-case parcel contagion — if any constituent erf in an assembly has a fatal blocker (e.g., floodline or road reserve), cap the entire consolidated feasibility at <=25 until footprint spatial segregation is verified. **State: APPROVED.**
+**Rationale:** Prevents developers from masking a fatal statutory hazard on one portion of a consolidated site with high bulk on an adjacent erf, upholding safety-first conservative planning screening.
+
+## QDR-093 — Prior Ministerial/MPT Statutory Consent on Record (2026-10-31)
+
+**Question:** If a developer has already secured prior ministerial consent or an MPT approval (e.g., Heritage Western Cape Section 27 permit), how should the blocker gate reflect this?
+**Selected by user:** Immutable statutory screener — the engine strictly evaluates statutory baseline risk and never clears fatal blockers, but displays a 'Prior Ministerial/MPT Consent on Record' advisory note when user enters a case reference. **State: APPROVED.**
+**Rationale:** Ensures the engine never certifies an unverified third-party consent or invalidates statutory hazard screening, maintaining strict advisory boundaries while providing professional context.
+
+## QDR-094 — Planning Task Selection: PBI-033 Cryptographic Feasibility Seal & Verification Endpoint (2026-10-31)
+
+**Question:** Following the CapeWise agent task protocol and product backlog ranking (Document 05), which highest-priority eligible planning task should we select to examine and create/improve its PRAR-X implementation plan?
+**Selected by user:** PBI-033: Cryptographic Feasibility Seal & Verification Endpoint (P1, Score 48/60, FEAT-PERM-004) — Highest-priority uncompleted PBI; author comprehensive PRAR-X Level A TDD plan for public /verify/:sealId, byte-level PDF artifact verification, QR code verification, and zero-PII attestation. **State: APPROVED.**
+**Rationale:** Resolves the critical trust anchor for CapeWise feasibility dossiers, establishing an immutable tamper-evident public verification surface for institutional lenders, banks, and planning authorities without requiring user authentication.
+
+## QDR-095 — Dual Verification Architecture (Metadata Lookup + Artifact Byte Verification) (2026-10-31)
+
+**Question:** How should PBI-033 implement tamper-evident artifact verification for reviewers and institutional lenders who hold a physical or downloaded PDF?
+**Selected by user:** Dual Verification (Metadata + Artifact Hash) — GET /api/reports/verify/:sealId returns sealed metadata; POST /api/reports/verify/:sealId/artifact (or ?artifactSha256=...) verifies PDF bytes against stored pdfBinarySha256 using ReportSealStore.verifyArtifactIntegrity(); pair with a public /verify/:sealId client page supporting drag-and-drop file verification. **State: APPROVED.**
+**Rationale:** Ensures both quick metadata lookups via QR code scan and rigorous byte-level file integrity audits are supported, preventing undetected post-export PDF tampering.
+
+## QDR-096 — Public Verification Data Disclosure & Statutory Claims Separation (2026-10-31)
+
+**Question:** How should the public verification endpoint (/api/reports/verify/:sealId) classify the report type and communicate statutory safe-harbor boundaries (Planning Profession Act §41) to reviewing banks and planning officers?
+**Selected by user:** Explicit Profile Classification with Statutory Claims — Disclose profileType ('TIER_1_FACTUAL' vs 'TIER_2_FEASIBILITY') along with independent claims (integrity, authenticity, source truth, SACPLAN disclaimer) per PBI-042, preventing third parties from confusing factual property extracts with pre-feasibility planning scenarios. **State: APPROVED.**
+**Rationale:** Complies strictly with POPIA privacy rules by omitting private owner names and tenant billing IDs, while preventing conveyancing confusion between factual extracts (§41 safe harbor) and planning departure scenarios.
+
+## QDR-097 — Identifier Resolution Strategy & Structured 404 Behavior (2026-10-31)
+
+**Question:** How should the public verification endpoint and UI handle identifier resolution for shortcodes versus full SHA-256 hex digests, and what should be displayed when a seal is unregistered or invalid?
+**Selected by user:** Case-Insensitive Prefix Lookup with Instant Feedback — Normalize input to uppercase/lowercase hex; support both 8-char shortcodes (CW-XXXXXXXX) and full 64-char SHA-256 digests; if unregistered, return structured 404 with search input and guidance on contacting issuer. **State: APPROVED.**
+**Rationale:** Optimizes user convenience for short mobile QR URLs (`CW-4B2110C8`) while guaranteeing cryptographic precision for programmatic 64-character SHA-256 audits.
+
+## QDR-098 — ADR-0022 Scheme Amendment Currency Advisory Policy (2026-10-31)
+
+**Question:** Under ADR-0022 (Regulatory Change and Report Validity), how should the verification certificate handle historical feasibility dossiers when the City of Cape Town amends the statutory planning scheme after the report was sealed?
+**Selected by user:** Dual Status (Cryptographically Intact + Statutory Currency Advisory) — Preserve immutable cryptographic verification of document bytes, while displaying an advisory banner if the municipal planning by-law schedule has been amended since the report was issued (ADR-0022). **State: APPROVED.**
+**Rationale:** Distinguishes technical document authenticity (which never expires) from statutory legal currency, protecting developers from acting on superseded zoning by-law provisions without invalidating authentic historical documents.
+
+## QDR-099 — Public Verification Client Page & Route Architecture (2026-10-31)
+
+**Question:** Where should the public report verification interface be hosted in the frontend architecture?
+**Selected by user:** Public Route Under PublicLayout (/verify/:sealId) — Mount lazy-loaded VerifyReportPage.tsx under PublicLayout in src/App.tsx; render official trust certificate using semantic surface-50..900 design tokens with zero authenticated dependencies and a client-side WebCrypto drag-and-drop hash verifier. **State: APPROVED.**
+**Rationale:** Guarantees zero friction for external bank reviewers, planning officers, and mobile users scanning physical QR codes without requiring sign-in or downloading authenticated workspace bundles.
+
+## QDR-100 — Anti-Abuse Rate Limiting & Shortcode Enumeration Defense (2026-10-31)
+
+**Question:** How should CapeWise protect the public verification endpoint from automated shortcode enumeration, brute-force scraping, and denial-of-service traffic?
+**Selected by user:** Dedicated Verification Limiter with Exponential Shortcode Backoff — Apply dedicated IP-based rate limiting (e.g. 60 requests/min per IP, standard planningLimiter) plus fail-closed caching for hot seals in memory, and block sequential enumeration of shortcodes. **State: APPROVED.**
+**Rationale:** Prevents automated scrapers from guessing 8-character shortcodes while ensuring legitimate property verification requests resolve rapidly under heavy traffic.
+
+## QDR-101 — Planning Target Selection: PBI-034 Asynchronous Feasibility Assessment Job Queue (2026-10-31)
+
+**Question:** Which backlog item should we prioritize for formal PRAR-X Level A TDD implementation planning?
+**Selected by user:** PBI-034: Feasibility Assessment Job Queue & Status Polling (P1, 45/60, FEAT-PERM-001, ADR-0018) — Solve HTTP gateway timeouts by wiring async 202 Accepted job execution, polling, and version-pinned execution into PermitWise. **State: APPROVED.**
+**Rationale:** Heavy multi-layer spatial joins and zoning evaluations risk HTTP 504 gateway timeouts on complex parcels and mobile connections. Delivering PBI-034 provides an asynchronous job queue backbone supporting all downstream PermitWise spatial evaluators.
+
+## QDR-102 — Job Queue Backend & Worker Execution Topology (2026-10-31)
+
+**Question:** How should the asynchronous job queue backend and execution worker be structured for PermitWise?
+**Selected by user:** Firestore `jobs/{jobId}` Ledger with In-Process Async Dispatcher — Reuse `src/jobs/job-system.ts`, persisting version-pinned job specs in Firestore with tenant isolation, executing via a controlled in-process async worker (concurrency limit = 4) and returning `202 Accepted` with `/api/permitwise/jobs/:jobId`. **State: APPROVED.**
+**Rationale:** Avoids introducing external Redis infrastructure dependencies while providing persistent, tenant-isolated job state backed by Firestore security rules and controlled in-process concurrency.
+
+## QDR-103 — Polling Protocol & Delivery Transport (2026-10-31)
+
+**Question:** How should client progress updates and final feasibility assessment results be delivered across the polling lifecycle?
+**Selected by user:** Hybrid HTTP Polling + Optional Webhook — `GET /api/permitwise/jobs/:jobId` returns `status: 'PENDING' | 'RUNNING'` with `Retry-After: 2` header, returning the full assessment payload inline upon `COMPLETED`; fires an HMAC-signed POST webhook if `webhookUrl` was supplied. **State: APPROVED.**
+**Rationale:** Provides seamless, proxy-safe polling for web clients without requiring persistent WebSockets, while enabling enterprise automated pipelines via webhooks.
+
+## QDR-104 — Authorization & Tenant Confinement Boundaries (2026-10-31)
+
+**Question:** What authorization rules and tenant confinement boundaries should govern job creation and status polling?
+**Selected by user:** Strict Authentication & Tenant Confinement — `POST /api/permitwise/feasibility/assess` requires `requireAuth({ structuredErrors: true })` with rate limiting (`planningLimiter`); `GET /api/permitwise/jobs/:jobId` validates caller `tenantId === job.tenantId`, returning `404 Not Found` on cross-tenant attempts to prevent ID enumeration. **State: APPROVED.**
+**Rationale:** Prevents unauthenticated denial-of-wallet / denial-of-service queue flooding and enforces AGENTS.md §3 strict cross-tenant isolation.
+
+## QDR-105 — In-Flight De-duplication Strategy (2026-10-31)
+
+**Question:** How should the job queue handle duplicate or concurrent assessment requests for the same parcel and scenario?
+**Selected by user:** Active In-Flight De-duplication with Deterministic Key — If a job for the same `(tenantId, sg26, scenarioHash)` is already `PENDING` or `RUNNING`, return the existing active `jobId` with `202 Accepted` to eliminate redundant geoprocessing; allow force-reassessment via `?force=true`. **State: APPROVED.**
+**Rationale:** Eliminates duplicate execution load when users double-click or multiple team members trigger assessment on the same property simultaneously.
+
+## QDR-106 — Pipeline Stages, Retry Strategy & Stalled Job Recovery (2026-10-31)
+
+**Question:** How should the job pipeline track intermediate geoprocessing stages and handle transient or fatal execution failures?
+**Selected by user:** Multi-Stage Progress Tracking with 30s Timeout & Transient Retries — Track stage progression (`CADASTRE_LOOKUP` -> `ZONING_RULES` -> `STATUTORY_BLOCKERS` -> `DEPARTURE_EVAL` -> `SYNTHESIS`); retry transient errors up to 2 times with exponential backoff; mark fatal errors immediately as `FAILED`; recover stalled `RUNNING` jobs after 60s timeout. **State: APPROVED.**
+**Rationale:** Provides users with transparent progress telemetry during multi-second geoprocessing runs while gracefully recovering from transient database or network interruptions.
+
+## QDR-107 — Client UI Integration & Hook Abstraction (2026-10-31)
+
+**Question:** How should the client UI and React state layer integrate with the asynchronous assessment job lifecycle?
+**Selected by user:** Dedicated `usePermitwiseJob` Hook + `AssessmentJobProgressCard` — Provide an idiomatic React hook managing the async lifecycle (dispatch, polling, exponential backoff, cancellation) and a reusable WCAG AA progress card component with a 5-stage progress indicator. **State: APPROVED.**
+**Rationale:** Clean separation of concerns between stateful async polling and declarative UI rendering, enabling reuse across the Planning Drawer, Property Detail Page, and site assembly tools.
+
+## QDR-108 — PBI-035 Regulatory Scheme Amendment Scoping (2026-10-31)
+
+**Question:** When an amendment to the Cape Town Municipal Planning By-Law or Development Management Scheme is ingested, how should the platform determine which historical dossiers are flagged as 'Outdated By-Law'?
+**Selected by user:** Erf-Zoning Scoped Hashing — Track rule-table version hashes per zoning category (e.g., hash(SR1_rules), hash(GB1_rules)) so an amendment to General Business does not falsely flag residential dossiers. **State: APPROVED.**
+**Rationale:** Eliminates false-positive outdated notices for zoning classifications unaffected by a specific statutory amendment, preserving confidence in existing historical dossiers.
+
+## QDR-109 — Engineering Execution Sequencing (2026-10-31)
+
+**Question:** PBI-034's PRAR-X Level A implementation plan is verified and ready. How should we sequence the next operational step?
+**Selected by user:** Authorization to Implement PBI-034 — Proceed immediately into implementation of PBI-034 (Feasibility Assessment Job Queue & Status Polling) across its 4 planned TDD phases. **State: APPROVED.**
+**Rationale:** Unblocks the multi-second spatial processing infrastructure required for high-volume permitting and eliminates HTTP 504 gateway timeouts.
+
+## QDR-110 — PBI-035 Reassessment & Commercial Lifecycle (2026-10-31)
+
+**Question:** When an erf's statutory scheme changes and an owner triggers a reassessment, how should the artifact and commercial flow behave?
+**Selected by user:** Superseding Dossier with Archival Link — Generate a new dossier with fresh cryptographic seal, embedding a bidirectional immutable link (supersedesSealId / supersededBySealId) and offering a discounted reassessment price (e.g. R99 vs R450). **State: APPROVED.**
+**Rationale:** Preserves historical immutability of previously purchased dossiers while providing a seamless, discounted upgrade path to statutory currency under ADR-0022 and FEAT-COMM-002.
+
+## QDR-111 — Topological Cadastral Adjacency Standard (2026-10-31)
+
+**Question:** How should the spatial contiguity engine define and evaluate topological adjacency between cadastral parcels?
+**Selected by user:** Edge-touch only (Rook's contiguity: shared 1D boundary line) with a 50mm metric snap-grid to heal CoCT cadastral polygon micro-slivers, strictly rejecting diagonal point-only corner touches. **State: APPROVED.**
+**Rationale:** In statutory planning and conveyancing, parcels meeting only at a zero-dimensional corner vertex cannot legally consolidate or share an internal building envelope without creating an illegal pinched land parcel. A 50mm snap-grid bridges digital surveyor GIS micro-slivers while preserving topological rigor.
+
+## QDR-112 — Partial Contiguity & Graph Cluster Partitioning (2026-10-31)
+
+**Question:** When evaluating an assemblage where only a subset of parcels touch (e.g. Erven A and B touch, but C is separated), how should the evaluation response handle partial contiguity?
+**Selected by user:** Graph cluster partitioning: return `is_contiguous: false`, partition parcels into connected component subgraphs (e.g. Cluster 1: [A, B], Cluster 2: [C]), and compute union geometries for each connected cluster. **State: APPROVED.**
+**Rationale:** Binary fail-closed rejection discards valuable spatial unions of contiguous sub-assemblies. Partitioning into connected components provides immediate utility while clearly isolating separated erven.
+
+## QDR-113 — Split-Zoning Synthesis for Multi-Parcel Assembly (2026-10-31)
+
+**Question:** When assembled parcels possess differing base zoning classifications (e.g. SR1 Single Residential adjacent to GB1 General Business), how should PBI-030 handle zoning synthesis?
+**Selected by user:** Geometric union with split-zoning partition: compute the unified physical polygon while maintaining sub-polygon zoning boundaries and flagging a `SPLIT_ZONING_APPLICATION_REQUIRED` notice. **State: APPROVED.**
+**Rationale:** Under Cape Town DMS Chapter 3, consolidated erven cannot exploit unified zoning rights across differing base classifications without an approved rezoning application. Preserving sub-zoning polygons prevents false entitlement claims.
+
+## QDR-114 — Runtime Spatial Execution Architecture (2026-10-31)
+
+**Question:** What runtime execution architecture should power the spatial contiguity and union pipeline for POST /api/permitwise/assembly/evaluate?
+**Selected by user:** In-memory Node/TypeScript spatial engine with Turf.js & DFS graph clustering: zero external DB socket required for unit/contract tests, projecting to EPSG:32734 / LO19 for millimeter snapping. **State: APPROVED.**
+**Rationale:** Ensures deterministic, sub-second execution without external PostgreSQL database socket dependencies during unit and contract tests, while guaranteeing millimeter snapping precision.
+
+## QDR-115 — Internal Common Boundary & Servitude Analysis (2026-10-31)
+
+**Question:** How should PBI-030 handle the dissolved internal common boundaries between contiguous assembled parcels?
+**Selected by user:** Calculate dissolved common boundary metrics: compute `internalCommonBoundaryLengthMeters` and flag `SERVITUDE_INVESTIGATION_ADVISORY` (internal setbacks extinguish, but registered servitudes persist). **State: APPROVED.**
+**Rationale:** Under DMS Section 22(d), internal common boundary setbacks fall away upon consolidation proclamation, but municipal/conveyancing servitudes running along that former boundary line persist. Quantifying dissolved line length and attaching an advisory prevents costly buildability errors.
+
+## QDR-116 — MapLibre Visual Feedback & Cluster Color-Coding (2026-10-31)
+
+**Question:** What UI/UX visualization pattern should be specified in the implementation plan for multi-parcel selection and contiguity feedback on MapLibre?
+**Selected by user:** Interactive MapLibre multi-selection with cluster color-coding: primary contiguous cluster highlighted in primary teal (#0D9488), disconnected parcels in amber outline (#D97706), with a one-click 'Find Connector Erven' suggestion. **State: APPROVED.**
+**Rationale:** Immediately communicates contiguous vs disconnected site topology to the user without overwhelming them with textual error messages, adhering to CapeWise design tokens and WCAG AA contrast.
+
+## QDR-117 — Assembly Parcel Limit & Complexity Guard (2026-10-31)
+
+**Question:** What parcel count limit and complexity guard should be enforced on POST /api/permitwise/assembly/evaluate?
+**Selected by user:** Strict 20-parcel cap per request with O(N²) pair-wise spatial index bounding-box pre-filtering, guarded by requireAuth() and planningLimiter (30 req/min). **State: APPROVED.**
+**Rationale:** Prevents denial-of-service / event loop starvation from excessive polygon intersections while comfortably supporting standard commercial urban assemblages (typically 2 to 6 erven).
+
+## QDR-118 — Two-Stage Stateless Evaluate vs Persistence (2026-10-31)
+
+**Question:** How should site assemblies be persisted and integrated with ADR-0019 / ENAB-020 development sites?
+**Selected by user:** Two-stage stateless evaluate + explicit save: `POST /api/permitwise/assembly/evaluate` is pure stateless compute; saved assemblies persist to Firestore `/tenants/:tenantId/development_sites` under ENAB-020. **State: APPROVED.**
+**Rationale:** Maintains clean architectural separation between fast, exploratory spatial evaluation and durable tenant portfolio persistence.
+
+## QDR-119 — Connector Erven Corridor Identification (2026-10-31)
+
+**Question:** How should the 'Find Connector Erven' capability identify parcels to bridge disconnected clusters?
+**Selected by user:** Convex-hull bounding corridor candidate search: return bounding corridor and minimum spatial gap (in meters) between disconnected clusters in Phase 1, with topological graph pathfinding in Phase 2. **State: APPROVED.**
+**Rationale:** Provides instant spatial corridor geometry and distance metrics without requiring complex cadastral network graph queries in Phase 1.
+
+## QDR-120 — Multi-Dimensional Consolidation Lift Calculation (2026-10-31)
+
+**Question:** What development dimensions should the Consolidation Yield Engine include when calculating assembly lift in PBI-031?
+**Selected by user:** Multi-dimensional lift: compute GFA bulk delta (+sqm, +%), buildable footprint expansion (eliminating internal setbacks), and maximum dwelling unit yield (MPBL primary + secondary dwellings). **State: APPROVED.**
+**Rationale:** Provides a holistic planning view beyond raw floor area, reflecting the real statutory value drivers (contiguous building footprint and dwelling yield) of municipal erf consolidation.
+
+## QDR-121 — Built Bulk & Zoning Headroom Data Sources (2026-10-31)
+
+**Question:** How should PBI-031 determine 'Current Built Bulk' to calculate Unutilized Bulk Delta ('Zoning Headroom') across assembled erven?
+**Selected by user:** Dual-source calculation: utilize GIS building footprints × estimated storeys as baseline with explicit PROVENANCE_ESTIMATED badge, while supporting user-supplied actual floor area overrides. **State: APPROVED.**
+**Rationale:** Balances zero-friction automated calculation from municipal GIS layers with absolute data precision when actual surveyed architectural figures are provided by the user.
+
+## QDR-122 — 1,000m² Rezoning Opportunity Ladder (2026-10-31)
+
+**Question:** When an assembled parcel crosses statutory planning thresholds (e.g. 1,000m²), how should potential rezoning uplift scenarios be presented?
+**Selected by user:** Context-aware zoning ladder: automatically benchmark consolidated yield against General Residential (GR2, GR4) and Mixed Use (MU1, GB1) when crossing the 1,000m² threshold, displaying required rezoning application types. **State: APPROVED.**
+**Rationale:** Highlighting higher-density development paths unlocked by site assembly provides direct strategic value to urban developers evaluating land syndications.
+
+## QDR-123 — Consolidation Yield API Contract (2026-10-31)
+
+**Question:** What input contract and invocation pattern should POST /api/permitwise/assembly/consolidation-yield support?
+**Selected by user:** Flexible hybrid payload: accept either an inline array of parcel objects, an AssemblyEvaluationResult from PBI-030, or a saved assemblyId, enabling both real-time map calculation and persisted site evaluation. **State: APPROVED.**
+**Rationale:** Ensures tight composability between PBI-030 spatial evaluation and PBI-031 mathematical yield analysis while supporting stateless client queries and stored tenant assemblies.
+
+## QDR-124 — Statutory Development Charges (DC) Handling (2026-10-31)
+
+**Question:** How should PBI-031 handle City of Cape Town statutory Development Charges (DCs) triggered by consolidation bulk uplift?
+**Selected by user:** Qualitative statutory advisory with unit basis: flag DEVELOPMENT_CHARGES_APPLICABLE with required engineering service categories (water, sewer, transport, stormwater) and estimated net additional unit/GFA basis. **State: APPROVED.**
+**Rationale:** Alerts developers to municipal capital contribution liabilities under MPBL Item 139 without legally binding CapeWise to specific monetary tariffs subject to municipal discretion.
+
+## QDR-125 — Consolidation Yield UI Telemetry Card (2026-10-31)
+
+**Question:** What UI/UX visualization component should present the consolidation yield delta in the CapeWise web client?
+**Selected by user:** Comparative As-Is vs Assembled telemetry card: side-by-side metric tiles with percentage lift pills (+33% GFA, +45% Footprint), visual progress gauge, and expandable rezoning opportunity ladder. **State: APPROVED.**
+**Rationale:** Provides instant visual comprehension of statutory assembly bonuses, adhering to CapeWise semantic tokens and WCAG AA contrast standards.
+
+## QDR-126 — Sectional Title Search & Cadastral Disambiguation Flow (2026-10-31)
+
+**Question:** When a user searches for an apartment or office address with a unit indicator (e.g. 'Unit 402, The Verge, 12 Kloof Rd'), what should be the primary cadastral disambiguation and UI interaction flow?
+**Selected by user:** Two-stage progressive disclosure: Autocomplete resolves and zooms to parent erf cadastre first, displaying scheme overview badge; user selects their specific unit/section from a responsive Unit Directory drawer/modal (`SectionalUnitsTab.tsx`). **State: APPROVED.**
+**Rationale:** In South African land registration, parent cadastre owns the spatial polygon and municipal zoning parcel. Isolating unit disambiguation to a dedicated progressive drawer avoids polluting global spatial autocomplete while giving users immediate access to scheme rosters, Participation Quotas (PQ), and unit-specific rates.
+
+## QDR-127 — Statutory Participation Quota (PQ) Sum Integrity & Ingestion Failure Mode (2026-10-31)
+
+**Question:** Under the Sectional Titles Act 95/1986 §32, total Participation Quota (PQ) must equal 1.0000, but real deeds feeds often carry rounding anomalies (0.9998 or 1.0002). How should CapeWise enforce PQ sum integrity during ingestion?
+**Selected by user:** Bounded tolerance window (0.9990 to 1.0010): Allow ingest with mandatory `PQ_ROUNDING_DISCREPANCY` advisory flag; hard-reject batches outside this window with `PQ_SUM_INTEGRITY_VIOLATION`. **State: APPROVED.**
+**Rationale:** Preserves ingestion pipeline robustness against Deeds Office mathematical rounding anomalies in legacy schemes while strictly preventing corrupt or partially ingested sectional scheme records from contaminating downstream rates calculation.
+
+## QDR-128 — Sectional Title Monthly Rates & Municipal Valuation Hierarchy (2026-10-31)
+
+**Question:** For sectional title monthly rates calculation, how should CapeWise arbitrate between direct municipal unit roll records vs derived calculations (Parent Erf Valuation * PQ)?
+**Selected by user:** Tiered precedence with audit badge: Use direct municipal GV2025 unit roll valuation where present; fall back to Parent Erf Valuation * PQ badged with `PROVENANCE_DERIVED_ESTIMATE` and rates disclaimer. **State: APPROVED.**
+**Rationale:** The City of Cape Town values established sectional units independently on the General Valuation Roll, but lags on newly registered schemes or amendments. Tiered fallback ensures coverage without masquerading derived mathematical approximations as certified municipal roll entries.
+
+## QDR-129 — Exclusive Use Areas (EUAs) Attribution Scope (2026-10-31)
+
+**Question:** Sectional title parking bays and storerooms (Exclusive Use Areas) can be registered as Deeds Notarial Real Rights or allocated via private Body Corporate Rules (STSMA Act 8/2011). How should CapeWise present EUA entitlements?
+**Selected by user:** Explicit Notarial Rights with STSMA Rule Disclaimer: Render registered notarial EUAs (e.g. 'P12, B4'); when none exist, display 'No Notarial Deeds EUA — bays may be allocated under private Body Corporate Conduct Rules'. **State: APPROVED.**
+**Rationale:** Deeds Office feeds only record notarial real rights of exclusive use; unrecorded allocations created under Body Corporate management rules remain private. Transparent disclaimer avoids misleading buyers or valuators into assuming parking is absent when held under rules.
+
+
+
