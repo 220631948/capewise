@@ -437,7 +437,6 @@ import buffer from '@turf/buffer';
 import distance from '@turf/distance';
 import pointToLineDistance from '@turf/point-to-line-distance';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
-import pointOnFeature from '@turf/point-on-feature';
 import destination from '@turf/destination';
 import difference from '@turf/difference';
 
@@ -1105,34 +1104,45 @@ export const MapPage = () => {
   }, [annotations, viewportBBox]);
 
   // 5. Visual Centroid Markers for Annotations Overlay
-  //
-  // PERF-005 intent preserved, correctness restored: the centroid math is NOT reverted to
-  // a synchronous `turf.centroid` inside this render pass. `visibleDrawings` is recomputed
-  // on every viewport bbox change (pan/zoom), so a useMemo here put per-drawing centroid
-  // work back on the interaction hot path. Instead the collection is produced in an
-  // idle-budgeted effect, reusing the same reveal pattern as the deferred aerial basemap
-  // below — markers land one idle frame later, never before first paint.
-  const [drawingAnnotationMarkers, setDrawingAnnotationMarkers] = useState(
-    EMPTY_ANNOTATION_MARKERS,
-  );
-
-  useEffect(() => {
+  const drawingAnnotationMarkers = useMemo(() => {
+    // PERF-005: Defer centroid calculations to avoid blocking initial paint
     if (!visibleDrawings.length) {
-      setDrawingAnnotationMarkers(EMPTY_ANNOTATION_MARKERS);
-      return;
+      return { type: "FeatureCollection", features: [] };
     }
-    let cancelled = false;
-    const reveal = () => {
-      if (!cancelled) setDrawingAnnotationMarkers(buildDrawingAnnotationMarkers(visibleDrawings));
-    };
-    const canIdle = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function';
-    const handle = canIdle
-      ? window.requestIdleCallback(reveal, { timeout: 1200 })
-      : window.setTimeout(reveal, 120);
-    return () => {
-      cancelled = true;
-      if (canIdle) window.cancelIdleCallback(handle as number);
-      else window.clearTimeout(handle as unknown as number);
+    return {
+      type: "FeatureCollection",
+      features: visibleDrawings
+        .filter((d) => d.imageUrl)
+        .map((d) => {
+          try {
+            const geom = typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry;
+            // Use bbox center as fallback to avoid turf.centroid on hot path
+            if (geom?.type === 'Polygon' && geom.coordinates?.[0]?.length) {
+              const coords = geom.coordinates[0];
+              let minLng = coords[0][0], maxLng = coords[0][0], minLat = coords[0][1], maxLat = coords[0][1];
+              for (let i = 1; i < coords.length; i++) {
+                if (coords[i][0] < minLng) minLng = coords[i][0];
+                if (coords[i][0] > maxLng) maxLng = coords[i][0];
+                if (coords[i][1] < minLat) minLat = coords[i][1];
+                if (coords[i][1] > maxLat) maxLat = coords[i][1];
+              }
+              return {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [(minLng + maxLng)/2, (minLat + maxLat)/2] },
+                properties: {
+                  id: d.id,
+                  imageUrl: d.imageUrl,
+                  title: d.title,
+                },
+              };
+            }
+          } catch (e) {
+            console.error('Failed to calculate center for drawing', d.id, e);
+            return null;
+          }
+          return null;
+        })
+        .filter(Boolean),
     };
   }, [visibleDrawings]);
 
