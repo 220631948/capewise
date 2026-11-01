@@ -47,6 +47,7 @@
 
 import { DevelopmentProposalInput, ScreeningAssessment, StatutoryRuleEvaluation, ScreeningStatus } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
+import { HeritageService } from './HeritageService.ts';
 
 interface ZoningSchemeParameters {
   maxFloorFactor: number;
@@ -224,19 +225,59 @@ export class PlanningScreeningService {
       });
     }
 
-    // Rule 4: Heritage Protection Overlay Zone (HPOZ)
-    if (proposal.hasHeritageStructure || (parcel as any).isHeritage) {
+    // Rule 4: Heritage Protection Overlay Zone (HPOZ) & Section 34 (consolidated via HeritageService)
+    const pAny = parcel as any;
+    const parcelCoord: [number, number] | null =
+      (Array.isArray(pAny.lngLat) && pAny.lngLat.length >= 2 ? [Number(pAny.lngLat[0]), Number(pAny.lngLat[1])] : null) ||
+      (parcel.center?.lng !== undefined && parcel.center?.lat !== undefined ? [Number(parcel.center.lng), Number(parcel.center.lat)] : null) ||
+      (pAny.longitude !== undefined && pAny.latitude !== undefined ? [Number(pAny.longitude), Number(pAny.latitude)] : null) ||
+      (Array.isArray(pAny.coordinates?.[0]?.[0]) ? [Number(pAny.coordinates[0][0][0]), Number(pAny.coordinates[0][0][1])] : null) ||
+      null;
+
+    const heritageResult = HeritageService.checkHeritageStatus(parcelCoord, {
+      structureAgeYears: (proposal as any).structureAgeYears,
+      yearBuilt: (proposal as any).yearBuilt,
+    });
+
+    const isInsideHpoz = heritageResult.verdict === 'INSIDE_MAPPED_HPOZ';
+    const isBuffer50m = heritageResult.verdict === 'WITHIN_50M_BUFFER';
+    const isSec34Triggered = Boolean(heritageResult.section34?.section34Triggered);
+    const hasManualHeritageFlag = Boolean(proposal.hasHeritageStructure || (parcel as any).isHeritage);
+
+    if (isInsideHpoz || hasManualHeritageFlag || isSec34Triggered || isBuffer50m) {
+      let thresholdValue = 'Section 34 NHRA / HPOZ statutory review';
+      let proposedValue = 'Heritage asset flagged';
+      let policyRef = 'National Heritage Resources Act (Act 25 of 1999) & CoCT HPOZ Overlay';
+      let followUp = 'Engage Heritage Western Cape (HWC) and CoCT Environment & Heritage Management.';
+
+      if (isInsideHpoz) {
+        thresholdValue = `Promulgated HPOZ precinct (${heritageResult.grade || 'Protected'})`;
+        proposedValue = heritageResult.zoneName || 'Inside HPOZ';
+        policyRef = heritageResult.proclamationGazette || policyRef;
+        followUp = 'Heritage approval required from CoCT and HWC prior to development.';
+      } else if (isSec34Triggered) {
+        thresholdValue = 'Structure age >= 60 years (NHRA §34)';
+        proposedValue = `Structure age: ${heritageResult.section34.ageYears} years (source: ${heritageResult.section34.source})`;
+        policyRef = 'National Heritage Resources Act (Act 25 of 1999) Section 34';
+        followUp = 'HWC demolition/alteration permit verification required before structural work.';
+      } else if (isBuffer50m) {
+        thresholdValue = 'Within 50m statutory HPOZ buffer';
+        proposedValue = `Adjacent to ${heritageResult.zoneName || 'HPOZ'} (${heritageResult.distanceMeters}m)`;
+        policyRef = 'CoCT Development Management Scheme (DMS 2015)';
+        followUp = 'Heritage visual impact advisory review recommended.';
+      }
+
       ruleEvaluations.push({
         ruleId: 'NHRA-HERITAGE-04',
         ruleName: 'National Heritage Resources Act (Section 34 / HPOZ)',
         ruleVersion: '2023.4',
         category: 'heritage',
         status: 'review_required',
-        thresholdValue: 'Formal permit required for structures >60 years',
-        proposedValue: 'Heritage asset flagged',
-        message: 'Structure or precinct triggered heritage preservation assessment.',
-        policyReference: 'National Heritage Resources Act (Act 25 of 1999) & CoCT HPOZ Overlay',
-        recommendedFollowUp: 'Engage Heritage Western Cape (HWC) and CoCT Environment & Heritage Management.'
+        thresholdValue,
+        proposedValue,
+        message: heritageResult.provenanceNote || 'Structure or precinct triggered heritage preservation assessment.',
+        policyReference: policyRef,
+        recommendedFollowUp: followUp,
       });
     } else {
       ruleEvaluations.push({
@@ -245,11 +286,12 @@ export class PlanningScreeningService {
         ruleVersion: '2023.4',
         category: 'heritage',
         status: 'clear',
-        thresholdValue: 'No formal heritage listing',
-        proposedValue: 'Not flagged',
-        message: 'No statutory heritage or conservation overlay restrictions recorded on this parcel.',
-        policyReference: 'CoCT Heritage Inventory',
-        recommendedFollowUp: 'Standard municipal review path.'
+        thresholdValue: 'Outside mapped HPOZ overlay',
+        proposedValue: 'Not inside mapped overlay',
+        message:
+          'Outside mapped HPOZ extent. Note: Outside mapped overlay does not imply heritage-clear; Section 34 NHRA 60-year structure review applies province-wide.',
+        policyReference: 'CoCT Heritage Inventory & NHRA Act 25 of 1999',
+        recommendedFollowUp: 'Verify structure construction year before alteration or demolition.',
       });
     }
 
