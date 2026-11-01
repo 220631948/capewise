@@ -97,6 +97,15 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
   const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
+  // Construction Year state for Section 34 NHRA Screener
+  const [constructionYear, setConstructionYear] = useState<number | null>(() => {
+    const raw =
+      (feature as any).yearBuilt ??
+      (feature.properties as any)?.yearBuilt ??
+      (feature.properties as any)?.constructionYear;
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.round(raw) : null;
+  });
+
   // Potential Profile State
   const [potentialProfile, setPotentialProfile] = useState<ParcelPotentialProfile | null>(null);
   const [isLoadingPotential, setIsLoadingPotential] = useState(true);
@@ -153,7 +162,11 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Statutory Development Rights & HPOZ Clearance Card */}
-      <DevelopmentRightsCard feature={feature} />
+      <DevelopmentRightsCard
+        feature={feature}
+        constructionYear={constructionYear}
+        onConstructionYearChange={setConstructionYear}
+      />
 
       {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}
       <div
@@ -464,3 +477,6 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
     </div>
   );
 };
+
+export const PropertyPlanningTab = ParcelPlanningTab;
+export type PropertyPlanningTabProps = ParcelPlanningTabProps;

@@ -73,15 +73,38 @@ import {
 export interface DevelopmentRightsCardProps {
   feature: ErfRecord;
   className?: string;
+  constructionYear?: number | null;
+  onConstructionYearChange?: (year: number | null) => void;
 }
 
 export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
   feature,
   className = '',
+  constructionYear,
+  onConstructionYearChange,
 }) => {
   const [showConditions, setShowConditions] = useState(false);
 
   const featAny = feature as unknown as Record<string, unknown>;
+
+  const initialYear = useMemo(() => {
+    const raw =
+      (feature as any).yearBuilt ??
+      (feature.properties as any)?.yearBuilt ??
+      (feature.properties as any)?.constructionYear ??
+      featAny.yearBuilt ??
+      featAny.constructionYear;
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
+  }, [feature, feature.properties, featAny.yearBuilt, featAny.constructionYear]);
+
+  const [internalYear, setInternalYear] = useState<number | null>(initialYear);
+
+  const effectiveYear = constructionYear !== undefined ? constructionYear : internalYear;
+
+  const handleYearChange = (newYear: number | null) => {
+    setInternalYear(newYear);
+    onConstructionYearChange?.(newYear);
+  };
 
   // 1. Resolve Zoning Code
   const zoningCode = String(
@@ -124,11 +147,14 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
       return null;
     }
     try {
-      return HeritageService.checkHeritageStatus([lng, lat]);
+      return HeritageService.checkHeritageStatus([lng, lat], {
+        yearBuilt: effectiveYear,
+        source: effectiveYear ? 'user-entered' : 'unverified',
+      });
     } catch {
       return null;
     }
-  }, [lng, lat]);
+  }, [lng, lat, effectiveYear]);
 
   // 5. Compute DMS 2015 Development Rights
   const devRights = useMemo(() => {
@@ -175,12 +201,13 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
           </div>
         </div>
 
-        {/* HPOZ Clearance Chip */}
+        {/* HPOZ Clearance Chip - Canonical Tri-State Verdict Model (QDR-083) */}
         <div className="flex items-center gap-1.5">
-          {heritage?.status === 'inside' ? (
+          {heritage?.verdict === 'INSIDE_MAPPED_HPOZ' || heritage?.status === 'inside' ? (
             <div
               className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-xs font-semibold"
               title={heritage.provenanceNote}
+              data-testid="hpoz-badge-inside"
             >
               <Landmark className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>HPOZ: {heritage.zoneName} ({heritage.grade})</span>
@@ -190,10 +217,11 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                 size="sm"
               />
             </div>
-          ) : heritage?.status === 'buffer_50m' ? (
+          ) : heritage?.verdict === 'WITHIN_50M_BUFFER' || heritage?.status === 'buffer_50m' ? (
             <div
               className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-800 dark:text-blue-200 text-xs font-semibold"
               title="Within 50m advisory buffer of proclaimed HPOZ"
+              data-testid="hpoz-badge-buffer"
             >
               <Landmark className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
               <span>Near HPOZ (50m Buffer)</span>
@@ -203,13 +231,14 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                 size="sm"
               />
             </div>
-          ) : heritage?.status === 'clear' ? (
+          ) : heritage?.verdict === 'OUTSIDE_MAPPED_EXTENT' || heritage?.status === 'clear' ? (
             <div
-              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 text-xs font-semibold"
-              title="Outside statutory HPOZ demarcations"
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-surface-300 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 text-xs font-semibold"
+              title="Outside mapped HPOZ extent. Note: Section 34 NHRA 60-year structure demolition protection applies province-wide."
+              data-testid="hpoz-badge-outside"
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span>No Heritage Overlay</span>
+              <ShieldCheck className="w-3.5 h-3.5 text-surface-500 dark:text-surface-400 shrink-0" />
+              <span>Outside Mapped HPOZ</span>
               <ConfidenceBadge
                 tier={DataConfidenceTier.VERIFIED}
                 source="CoCT HPOZ Register"
@@ -217,7 +246,10 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               />
             </div>
           ) : (
-            <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-surface-300 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-400 text-xs">
+            <div
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-surface-300 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-400 text-xs"
+              data-testid="hpoz-badge-unavailable"
+            >
               <Landmark className="w-3.5 h-3.5 shrink-0" />
               <span>Heritage Unavailable</span>
               <ConfidenceBadge
@@ -227,6 +259,91 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Section 34 NHRA Structure Age & Heritage Screener */}
+      <div className="p-3 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/40 dark:bg-surface-800/30 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Landmark className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
+            <span className="text-xs font-bold uppercase tracking-wider text-surface-800 dark:text-surface-200">
+              NHRA Section 34 Structure Screener
+            </span>
+          </div>
+          <span className="text-[10px] text-surface-500 font-mono">
+            Act 25 of 1999 (60-Year Rule)
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <label
+            htmlFor="heritage-construction-year-input"
+            className="text-xs text-surface-700 dark:text-surface-300 font-medium"
+          >
+            Construction Year:
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              id="heritage-construction-year-input"
+              type="number"
+              min="1652"
+              max={new Date().getFullYear()}
+              placeholder="e.g. 1952"
+              value={effectiveYear ?? ''}
+              onChange={(e) => {
+                const val = e.target.value.trim();
+                if (val === '') {
+                  handleYearChange(null);
+                } else {
+                  const parsed = parseInt(val, 10);
+                  handleYearChange(!isNaN(parsed) && parsed > 0 ? parsed : null);
+                }
+              }}
+              className="w-28 px-2.5 py-1 text-xs font-mono rounded border border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
+            />
+            {effectiveYear && (
+              <span className="text-xs text-surface-500 font-mono">
+                ({new Date().getFullYear() - effectiveYear} yrs old)
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Section 34 Advisory Notice */}
+        {heritage?.section34 && (
+          <div
+            className={`p-2.5 rounded-md text-xs leading-relaxed ${
+              heritage.section34.section34Triggered
+                ? 'bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200'
+                : heritage.section34.source === 'user-entered'
+                ? 'bg-surface-200/50 dark:bg-surface-800/50 border border-surface-300 dark:border-surface-700 text-surface-700 dark:text-surface-300'
+                : 'bg-blue-500/10 border border-blue-500/20 text-blue-900 dark:text-blue-200'
+            }`}
+          >
+            <div className="flex items-start gap-2">
+              {heritage.section34.section34Triggered ? (
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              ) : (
+                <Info className="w-4 h-4 text-primary-500 shrink-0 mt-0.5" />
+              )}
+              <div className="space-y-0.5">
+                <p className="font-semibold text-[11px]">
+                  {heritage.section34.section34Triggered
+                    ? 'Section 34 Review Prompt: HWC Demolition / Alteration Permit Required'
+                    : heritage.section34.source === 'user-entered'
+                    ? 'Section 34 Review Prompt: Structure Under 60 Years Old'
+                    : 'Section 34 General Structure Protection (Age Unverified)'}
+                </p>
+                <p className="text-[11px] opacity-90">{heritage.section34.advisoryNotice}</p>
+                {heritage.section34.source === 'user-entered' && (
+                  <span className="inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200 dark:bg-surface-700 text-surface-700 dark:text-surface-300 mt-1">
+                    Source: User-Entered
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Zone B: Adaptive Feasibility */}
