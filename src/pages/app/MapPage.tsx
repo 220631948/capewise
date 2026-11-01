@@ -29,6 +29,10 @@
  *   - MapPage component (named export; locate with `grep -n "^export const MapPage"`)
  *   - buildDrawingAnnotationMarkers / DrawingAnnotationInput (module-scope, pure, exported):
  *     the annotation marker anchor contract, kept testable without mounting the page
+ *   - deferredMapChrome: the four map overlays now behind lazy() boundaries (MapLegend,
+ *     ParcelHoverTooltip, SpatialDiagnosticsOverlay, MapRightRail)
+ *   - loadPlanningOverlayServices / peekPlanningOverlayServices: activation-gated loader for
+ *     the three planning-overlay services (isochrones, floodlines, hotspots)
  *   - MapViewportModule and mapRefBridge for asynchronous canvas loading and camera intents
  *   - LayerPanel, DrawControl, FilterPanel, RightDetailDrawer, SearchBar
  *   - Selection: SelectionToolbar, SelectionHighlightLayers, useSpatialSelection
@@ -56,6 +60,8 @@
  *   - @/source_connectors/cctOpenDataClient (getLiveErfRecord)
  *   - @/fixtures/mockParcelFixtures (isolated seam, dev-only)
  *   - @/utils: webgl, getViewportBBox, spatialFilter, capeTownMunicipalSearch
+ *   - @/services/planning/{FifteenMinuteCity,ClimateResilience,ServiceHotspot}Service —
+ *     dynamic import() on planning-layer activation, never a static import here
  *
  * DATA FLOW:
  *   Input:
@@ -68,6 +74,19 @@
  *     spatial query results; navigation; EPSG:4326 GeoJSON storage
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
+ *   - 2026-11-01 (PERF-005 WP-2, eager-mount deferral): four chrome overlays that were static
+ *     imports are now lazy() boundaries — MapLegend, ParcelHoverTooltip, SpatialDiagnosticsOverlay
+ *     and MapRightRail — so they leave the eagerly-parsed MapPage chunk and are fetched in
+ *     parallel. Each keeps its own local <Suspense> with a footprint-matched role="status"
+ *     placeholder (zero layout shift), except the hover tooltip, which reserves no layout and
+ *     is why its fallback is null. MapRightRail is additionally mounted only while visible;
+ *     it already returned null when hidden and owns no internal state (tab and visibility are
+ *     props), so gating the mount changes no output and its chunk no longer loads at all on a
+ *     session that never opens the rail. The three planning services moved behind
+ *     loadPlanningOverlayServices(), awaited inside the existing `planning_*` activation gates;
+ *     one shared promise means activating two layers fetches once, and a rejected load clears
+ *     it so the retry affordance can work. Those gates are now async, so each carries a
+ *     `cancelled` guard — previously unnecessary because the body was synchronous.
  *   - 2026-11-01 (PERF-005 WP-2, correctness): `drawingAnnotationMarkers` anchors are back on
  *     `turf.centroid`. Commit 08f47c4 had substituted a bounding-box corner center, which is
  *     envelope-blind: on a concave/L-shaped parcel the corner falls in the carved-out notch
@@ -248,6 +267,10 @@
  *   - Preserve the eslint-disable directive placement at line 1
  *   - Keep design tokens surface-*, primary-*, state-* only (AGENTS.md §9), valid shades 50-950
  *   - All coordinates EPSG:4326 [lng, lat]; assertValidLngLat before Turf ops; Null-Island [0,0] rejected
+ *   - Every lazy() render site needs its own local <Suspense> boundary — without one it
+ *     suspends to the root in App.tsx and blanks the whole map while the chunk loads
+ *   - Never make a slider, pan, zoom or drawing input wait on a lazy boundary; the deferred
+ *     chrome above all render on the first pass, so only parsing is deferred, not interaction
  *   - Annotation marker anchors come only from buildDrawingAnnotationMarkers. Never substitute
  *     a bbox/envelope center: it is shape-blind and plants markers off their own parcel
  *   - Keep that helper off the render path — it is idle-budgeted on purpose; do not move it
@@ -310,7 +333,6 @@ import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
-import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOverlay";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityPanel";
 
@@ -322,7 +344,7 @@ import {
   get3DMassingCameraConfig,
   get2DOverviewCameraConfig,
 } from "@/services/ZoningEnvelopeMassingService";
-import { MapRightRail, type RightRailTab } from '@/components/map/rail/MapRightRail';
+import type { RightRailTab } from '@/components/map/rail/MapRightRail';
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 const RightDetailDrawer = lazy(() => import("@/components/map/RightDetailDrawer").then(m => ({ default: m.RightDetailDrawer })));
@@ -369,6 +391,30 @@ const AnnotationCard = lazy(() => import("@/components/annotations/AnnotationCar
 const MapStatusHUD = lazy(() => import("@/components/map/controls/MapStatusHUD").then(m => ({ default: m.MapStatusHUD })));
 const CoreMapViewer = lazy(() => import("@/components/map/CoreMapViewer").then(m => ({ default: m.CoreMapViewer })));
 
+// PERF-005 WP-2: map chrome that is not required to paint the map itself. These four are
+// still rendered on the first pass, so React starts fetching each chunk at mount — the win
+// is that they leave the eagerly-parsed MapPage chunk and are fetched in parallel, not that
+// their interactivity is delayed. Every render site below keeps its own local <Suspense>
+// boundary (same rule as the interaction-gated block above), otherwise they would suspend to
+// the root boundary in App.tsx and blank the whole map while loading.
+const MapLegend = lazy(() => import("@/components/map/MapLegend").then(m => ({ default: m.MapLegend })));
+const ParcelHoverTooltip = lazy(() => import("@/components/map/ParcelHoverTooltip").then(m => ({ default: m.ParcelHoverTooltip })));
+const SpatialDiagnosticsOverlay = lazy(() => import("@/components/map/SpatialDiagnosticsOverlay").then(m => ({ default: m.SpatialDiagnosticsOverlay })));
+const MapRightRail = lazy(() => import("@/components/map/rail/MapRightRail").then(m => ({ default: m.MapRightRail })));
+
+/**
+ * The deferred-chrome registry: the four map overlays that are no longer eagerly parsed
+ * with MapPage. Exported as the observable seam for
+ * src/pages/app/__tests__/MapPageEagerImports.test.tsx — consumers should render the
+ * components above, not reach through this object.
+ */
+export const deferredMapChrome = {
+  MapLegend,
+  ParcelHoverTooltip,
+  SpatialDiagnosticsOverlay,
+  MapRightRail,
+};
+
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
 
@@ -412,7 +458,6 @@ const ActiveVectorLayer = lazy(() => import("@/components/map/ActiveVectorLayer"
 import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
 import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat, isNullIsland } from "@/types/domain";
-import { MapLegend } from "@/components/map/MapLegend";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox } from "@/utils/spatialFilter";
 import { useSpatialSelection } from "@/hooks/useSpatialSelection";
@@ -429,14 +474,59 @@ import type { LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail"
 const LeftDiscoveryRail = lazy(() =>
   import("@/components/map/rail/LeftDiscoveryRail").then((m) => ({ default: m.LeftDiscoveryRail }))
 );
-import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDeals } from "@/hooks/useDeals";
-import { FifteenMinuteCityService } from "@/services/planning/FifteenMinuteCityService";
-import { ClimateResilienceService } from "@/services/planning/ClimateResilienceService";
-import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService";
 import { resolveApiUrl } from "@/utils/apiConfig";
+
+/**
+ * PERF-005 WP-2: the three planning-overlay services were static imports, so their whole
+ * module bodies were eagerly parsed with MapPage even though every call site sits behind a
+ * `activeLayers.includes('planning_*')` gate that is false by default. They now load on
+ * first activation of a planning layer.
+ *
+ * The promise is shared, so simultaneous activation of two planning layers triggers one
+ * chunk fetch; a failed load clears it so the existing retry affordance can try again
+ * instead of caching a rejection forever.
+ */
+export interface PlanningOverlayServices {
+  FifteenMinuteCityService: typeof import('@/services/planning/FifteenMinuteCityService').FifteenMinuteCityService;
+  ClimateResilienceService: typeof import('@/services/planning/ClimateResilienceService').ClimateResilienceService;
+  ServiceHotspotService: typeof import('@/services/planning/ServiceHotspotService').ServiceHotspotService;
+}
+
+let planningOverlayServices: PlanningOverlayServices | null = null;
+let planningOverlayServicesRequest: Promise<PlanningOverlayServices> | null = null;
+
+/** null until an activation gate has run: the observable "absent before trigger" state. */
+export function peekPlanningOverlayServices(): PlanningOverlayServices | null {
+  return planningOverlayServices;
+}
+
+/** Loads (once) the planning-overlay services required by the `planning_*` layer gates. */
+export function loadPlanningOverlayServices(): Promise<PlanningOverlayServices> {
+  if (planningOverlayServices) return Promise.resolve(planningOverlayServices);
+  if (!planningOverlayServicesRequest) {
+    planningOverlayServicesRequest = Promise.all([
+      import('@/services/planning/FifteenMinuteCityService'),
+      import('@/services/planning/ClimateResilienceService'),
+      import('@/services/planning/ServiceHotspotService'),
+    ])
+      .then(([isochrones, resilience, hotspots]) => {
+        planningOverlayServices = {
+          FifteenMinuteCityService: isochrones.FifteenMinuteCityService,
+          ClimateResilienceService: resilience.ClimateResilienceService,
+          ServiceHotspotService: hotspots.ServiceHotspotService,
+        };
+        return planningOverlayServices;
+      })
+      .catch((err) => {
+        planningOverlayServicesRequest = null;
+        throw err;
+      });
+  }
+  return planningOverlayServicesRequest;
+}
 
 /**
  * Structural slice of `Drawing` that the annotation-marker anchor needs. Kept structural
@@ -2393,60 +2483,85 @@ export const MapPage = () => {
   // Load dynamic planning overlays GeoJSON data when activated in LayerPanel
   const selectedCenterStr = selectedErf?.center ? (Array.isArray(selectedErf.center) ? selectedErf.center.join(',') : `${(selectedErf.center as any).lng},${(selectedErf.center as any).lat}`) : '';
   useEffect(() => {
-    if (activeLayers.includes('planning_isochrones')) {
-      const center: [number, number] = selectedErf?.center
-        ? (Array.isArray(selectedErf.center)
-            ? [selectedErf.center[0], selectedErf.center[1]]
-            : [(selectedErf.center as any).lng, (selectedErf.center as any).lat])
-        : [18.4735, -34.0583]; // Cafda Village / Retreat center
-      try {
-        setPlanningOverlayLoading(true);
-        setPlanningOverlayError(null);
-        const geojson = FifteenMinuteCityService.getIsochronesGeoJSON(center);
-        setPlanningIsochronesGeoJSON(geojson);
-      } catch (err: any) {
-        console.error('Failed to generate 15-minute city isochrones:', err);
-        setPlanningOverlayError(err?.message || 'Failed to compute isochrones');
-      } finally {
-        setPlanningOverlayLoading(false);
-      }
-    } else {
+    if (!activeLayers.includes('planning_isochrones')) {
       setPlanningIsochronesGeoJSON(null);
       setPlanningOverlayLoading(false);
       setPlanningOverlayError(null);
+      return;
     }
+    const center: [number, number] = selectedErf?.center
+      ? (Array.isArray(selectedErf.center)
+          ? [selectedErf.center[0], selectedErf.center[1]]
+          : [(selectedErf.center as any).lng, (selectedErf.center as any).lat])
+      : [18.4735, -34.0583]; // Cafda Village / Retreat center
+    // The services are loaded on activation, so this gate is now async. `cancelled` keeps a
+    // stale layer/erf change from writing over the newer one (the previous body was
+    // synchronous and did not need it).
+    let cancelled = false;
+    setPlanningOverlayLoading(true);
+    setPlanningOverlayError(null);
+    loadPlanningOverlayServices()
+      .then(({ FifteenMinuteCityService }) => {
+        if (cancelled) return;
+        setPlanningIsochronesGeoJSON(FifteenMinuteCityService.getIsochronesGeoJSON(center));
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        console.error('Failed to generate 15-minute city isochrones:', err);
+        setPlanningOverlayError(err?.message || 'Failed to compute isochrones');
+      })
+      .finally(() => {
+        if (!cancelled) setPlanningOverlayLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [activeLayers, selectedErf?.id, selectedCenterStr]);
 
   useEffect(() => {
+    let cancelled = false;
     if (activeLayers.includes('planning_floodlines') && !planningFloodlinesGeoJSON) {
       setPlanningOverlayLoading(true);
       setPlanningOverlayError(null);
-      ClimateResilienceService.getFloodlinesGeoJSON()
+      loadPlanningOverlayServices()
+        .then(({ ClimateResilienceService }) => ClimateResilienceService.getFloodlinesGeoJSON())
         .then((geojson) => {
+          if (cancelled) return;
           setPlanningFloodlinesGeoJSON(geojson);
           setPlanningOverlayLoading(false);
         })
         .catch(err => {
+          if (cancelled) return;
           setPlanningOverlayError(err instanceof Error ? err.message : 'Floodline overlay failed to load.');
           setPlanningOverlayLoading(false);
         });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [activeLayers, planningFloodlinesGeoJSON]);
 
   useEffect(() => {
+    let cancelled = false;
     if (activeLayers.includes('planning_hotspots') && !planningHotspotsGeoJSON) {
       setPlanningOverlayLoading(true);
       setPlanningOverlayError(null);
-      ServiceHotspotService.getHotspotsGeoJSON()
+      loadPlanningOverlayServices()
+        .then(({ ServiceHotspotService }) => ServiceHotspotService.getHotspotsGeoJSON())
         .then((geojson) => {
+          if (cancelled) return;
           setPlanningHotspotsGeoJSON(geojson);
           setPlanningOverlayLoading(false);
         })
         .catch(err => {
+          if (cancelled) return;
           setPlanningOverlayError(err instanceof Error ? err.message : 'Hotspot overlay failed to load.');
           setPlanningOverlayLoading(false);
         });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [activeLayers, planningHotspotsGeoJSON]);
 
   const handleRetryPlanningOverlays = useCallback(() => {
@@ -6384,7 +6499,20 @@ export const MapPage = () => {
             {/* Collapsible active layers map legend overlay (Docked cleanly above bottom status bar and scalebar) */}
             {!showGeoprocessing && (
               <div className="absolute bottom-28 left-4 z-30 pointer-events-auto">
-                <MapLegend activeLayers={activeLayers} />
+                <Suspense
+                  fallback={
+                    // Matches MapLegend's collapsed footprint (w-[130px] max-h-[44px], rounded-2xl)
+                    // so the dock does not jump when the chunk lands.
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      aria-label="Loading map legend"
+                      className="h-11 w-[130px] rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse"
+                    />
+                  }
+                >
+                  <MapLegend activeLayers={activeLayers} />
+                </Suspense>
               </div>
             )}
 
@@ -6625,7 +6753,20 @@ export const MapPage = () => {
 
             {!showGeoprocessing && (
               <>
-                <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
+                <Suspense
+                  fallback={
+                    // Same dock slot and collapsed-pill footprint as the diagnostics
+                    // trigger (px-3 py-1 rounded-lg), so nothing else moves when it lands.
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      aria-label="Loading spatial diagnostics"
+                      className="absolute bottom-1.5 left-4 z-20 h-7 w-32 max-w-max rounded-lg bg-surface-100 dark:bg-surface-200 animate-pulse"
+                    />
+                  }
+                >
+                  <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
+                </Suspense>
                 <Suspense fallback={null}>
                   <RecentActivityPanel 
                     onRestoreActivity={handleRestoreActivity} 
@@ -6640,8 +6781,15 @@ export const MapPage = () => {
               </Suspense>
             )}
 
-            {/* Hover Parcel Details Tooltip */}
-            <ParcelHoverTooltip feature={hoveredParcel} record={selectedErf} />
+            {/* Hover Parcel Details Tooltip
+                PERF-005 WP-2: fallback is deliberately null. The tooltip is pointer-following,
+                absolutely positioned and reserves zero layout, so a placeholder box would flash
+                at a meaningless coordinate. This site renders unconditionally, so the chunk
+                fetch still starts at mount — hover feedback is not made to wait for an
+                interaction. */}
+            <Suspense fallback={null}>
+              <ParcelHoverTooltip feature={hoveredParcel} record={selectedErf} />
+            </Suspense>
 
             {/* Time-Series Slider Overlay for property transactions and historical urban layers */}
             {isTimeSeriesOpen && (
@@ -6786,6 +6934,21 @@ export const MapPage = () => {
              )}
 
               {/* === Unified Right Context Rail (GIS Agent + Market Chat) === */}
+              {/* PERF-005 WP-2: mounted only while the rail is visible. MapRightRail already
+                  returns null when hidden and keeps no internal state of its own (its tab and
+                  visibility are props), so gating the mount changes nothing observable — it
+                  just stops the rail chunk being requested during the first paint. */}
+              {(showGisAgent || showMarketChat) && (
+              <Suspense
+                fallback={
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    aria-label="Loading context rail"
+                    className="absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-50 w-full md:w-80 md:rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse pointer-events-none"
+                  />
+                }
+              >
               <MapRightRail
                 activeTab={rightRailTab}
                 onTabChange={(tab) => {
@@ -6825,6 +6988,8 @@ export const MapPage = () => {
                   return features.map(f => f.properties || {}).filter(p => Object.keys(p).length > 2);
                 }}
               />
+              </Suspense>
+              )}
 
         {/* Simulated empty state overlay for unlinked datasets */}
         <div className="absolute top-0 left-0 right-0 z-50 pointer-events-none">
