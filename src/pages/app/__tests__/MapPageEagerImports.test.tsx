@@ -14,7 +14,7 @@
  *   - Assert the anchor is shape-aware: two parcels sharing one envelope must not share one anchor
  *   - Assert non-Polygon geometryTypes (Point / LineString / MultiPolygon) still yield markers
  *   - Assert Null-Island and malformed geometry fail structured + loud, never silently
- *   - Assert deferred chrome renders its skeleton fallback before load and resolves after
+ *   - Assert deferred chrome is a lazy boundary that contributes no markup until it resolves
  *   - Assert the planning-overlay services are absent until the activation gate loads them
  * ARCHITECTURE ROLE:
  *   Quality gate for src/pages/app/MapPage.tsx. Not wired into package.json
@@ -36,6 +36,13 @@
  *   - Coordinates are Cape Town WGS84 [lng, lat]; test 4 pins that order.
  *   - No jsdom: `window` is intentionally undefined at module scope, which also proves the
  *     marker helper is pure and does not need the DOM.
+ *   - Verification limit, stated so it is not mistaken for coverage: tests 8-9 prove the
+ *     BOUNDARY defers (lazy type + zero markup leak + resolves to a real component). They
+ *     cannot prove the placeholder markup MapPage itself passes at each render site — that
+ *     JSX lives inside MapPage's own tree and mounting it needs a browser plus the Firebase
+ *     and theme providers. Only MapLegend is rendered for real here; the other three need
+ *     `window` or an AuthProvider at render time. The skeleton/role=status treatment at the
+ *     real sites is verified by inspection and by the production build, not by this file.
  * AI AGENT NOTES:
  *   - Do NOT "fix" a failing centroid assertion by loosening the tolerance: the centroid IS the contract.
  *   - Do not move marker math back onto a synchronous mount path; see the idle-budgeted
@@ -46,10 +53,17 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import React, { Suspense } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import centroid from '@turf/centroid';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import distance from '@turf/distance';
-import { buildDrawingAnnotationMarkers } from '@/pages/app/MapPage';
+import {
+  buildDrawingAnnotationMarkers,
+  deferredMapChrome,
+  loadPlanningOverlayServices,
+  peekPlanningOverlayServices,
+} from '@/pages/app/MapPage';
 
 const asFeature = (geometry: unknown) => ({ type: 'Feature', properties: {}, geometry }) as any;
 const asPoint = (coordinates: [number, number]) => ({ type: 'Point', coordinates }) as any;
@@ -258,4 +272,133 @@ test('7. empty and image-less drawings short-circuit to an empty collection', ()
     { id: 'no-image', geometry: L_SHAPED_POLYGON, imageUrl: null, title: 'No image' },
   ] as any);
   assert.equal(fc.features.length, 0, 'only image-bearing annotations get a marker');
+});
+
+// ===========================================================================
+// PERF-005 WP-2 task 2 — the eager-mount deferrals
+// ===========================================================================
+
+/**
+ * Each entry is one of the four map-chrome boundaries that used to be static imports.
+ * The absence proof does not rely on knowing each component's markup: the deferred render
+ * must equal the fallback's own markup exactly, so any contribution from the component
+ * itself would fail the assertion.
+ */
+const CHROME_BOUNDARIES = [
+  { key: 'MapLegend' as const, moduleName: 'MapLegend', load: () => import('@/components/map/MapLegend') },
+  {
+    key: 'SpatialDiagnosticsOverlay' as const,
+    moduleName: 'SpatialDiagnosticsOverlay',
+    load: () => import('@/components/map/SpatialDiagnosticsOverlay'),
+  },
+  {
+    key: 'MapRightRail' as const,
+    moduleName: 'MapRightRail',
+    load: () => import('@/components/map/rail/MapRightRail'),
+  },
+  {
+    key: 'ParcelHoverTooltip' as const,
+    moduleName: 'ParcelHoverTooltip',
+    load: () => import('@/components/map/ParcelHoverTooltip'),
+  },
+];
+
+test('8. the four deferred chrome components contribute NOTHING at first paint', (t) => {
+  for (const boundary of CHROME_BOUNDARIES) {
+    const Lazy = deferredMapChrome[boundary.key];
+
+    // A boundary that is not a React.lazy type would render synchronously, i.e. still eager.
+    assert.equal(
+      (Lazy as any)?.$$typeof,
+      Symbol.for('react.lazy'),
+      `${boundary.key} must be a lazy boundary, not an eagerly-parsed component`,
+    );
+
+    const fallback = React.createElement('div', { 'data-slot': boundary.key, className: 'animate-pulse' });
+    const deferred = renderToStaticMarkup(
+      React.createElement(Suspense, { fallback }, React.createElement(Lazy as any, {})),
+    );
+
+    // Comparing against the fallback's own markup means any leak from the component fails,
+    // without this test having to know what each component renders.
+    assert.equal(
+      deferred,
+      renderToStaticMarkup(fallback),
+      `${boundary.key} must suspend to its placeholder; the deferred render leaked component markup`,
+    );
+    t.diagnostic(`${boundary.key} deferred render: ${deferred}`);
+  }
+});
+
+test('9. the same chrome is PRESENT once its chunk resolves', async () => {
+  for (const boundary of CHROME_BOUNDARIES) {
+    const mod = await boundary.load();
+    assert.equal(
+      typeof mod[boundary.moduleName],
+      'function',
+      `${boundary.key} must resolve to a real component after the trigger`,
+    );
+  }
+
+  // Concretely close the loop on the one boundary that is renderable without a DOM or a
+  // React context provider: the same slot that held the placeholder now holds the legend.
+  const { MapLegend } = await import('@/components/map/MapLegend');
+  const resolved = renderToStaticMarkup(React.createElement(MapLegend, { activeLayers: ['cadastre'] }));
+  assert.ok(
+    resolved.includes('data-overlay-id="map-legend"'),
+    'the resolved legend must actually render its own markup',
+  );
+});
+
+test('10. the planning-overlay services are ABSENT before the activation gate fires', () => {
+  // Nothing at module scope loads them; only the `planning_*` layer gates do.
+  assert.equal(
+    peekPlanningOverlayServices(),
+    null,
+    'planning services must not be materialised until a planning layer is activated',
+  );
+});
+
+test('11. the activation gate loads them once, and they actually work', async () => {
+  const services = await loadPlanningOverlayServices();
+
+  assert.deepEqual(Object.keys(services).sort(), [
+    'ClimateResilienceService',
+    'FifteenMinuteCityService',
+    'ServiceHotspotService',
+  ]);
+
+  // Present after the trigger, and observable through the same probe used before it.
+  assert.equal(peekPlanningOverlayServices(), services, 'the loaded set must be cached, not rebuilt');
+
+  // Memoised: a second call hands back the identical object rather than re-importing.
+  await assert.equal(await loadPlanningOverlayServices(), services, 'concurrent/repeat loads must share one promise');
+
+  // The deferred module is functional, not merely reachable: isochrones are computed
+  // synchronously once the chunk is there, on a real Cape Town centre in [lng, lat] order.
+  const geojson = services.FifteenMinuteCityService.getIsochronesGeoJSON([18.4735, -34.0583]);
+  assert.equal(geojson.type, 'FeatureCollection');
+  assert.ok(geojson.features.length > 0, 'isochrone overlay must produce features');
+  const [lng, lat] = ((geojson.features[0] as any).geometry.coordinates as number[][])
+    .flat(2)
+    .slice(0, 2) as [number, number];
+  assert.ok(lng > 17 && lng < 19, `longitude stays in the CoCT envelope, got ${lng}`);
+  assert.ok(lat < -33 && lat > -35, `latitude stays in the CoCT envelope, got ${lat}`);
+});
+
+test('12. MapRightRail stays mounted only while visible, so its chunk waits for the trigger', async () => {
+  // The render site is gated on (showGisAgent || showMarketChat). That is safe because the
+  // component owns no internal state — its tab and visibility are props — and it already
+  // returned null while hidden, so nothing observable is lost by deferring its mount.
+  const mod = await import('@/components/map/rail/MapRightRail');
+  const html = renderToStaticMarkup(
+    React.createElement(mod.MapRightRail, {
+      activeTab: 'agent',
+      onTabChange: () => {},
+      showGisAgent: false,
+      showMarketChat: false,
+      onClose: () => {},
+    } as any),
+  );
+  assert.equal(html, '', 'hidden rail already rendered nothing, so gating its mount changes no output');
 });
