@@ -24,7 +24,7 @@
  *   - makeParcelsResult / makeZoningResult / makeValuationResult
  *
  * DEPENDENCIES:
- *   - ../../../.. none beyond @turf/turf (bbox) and local types
+ *   - ../../../.. none beyond @turf/bbox and local types
  *   - ./arcGisQuery (COCT_FEATURE_ENDPOINTS, queryFeatureServer)
  *   - ../types (CapeWiseTool, ToolResult, LngLat, EvidenceItem, AgentToolContext)
  *
@@ -35,6 +35,9 @@
  *     ToolResult JSON with GeoJSON features; EvidenceItem{sector, URL, tier 1}.
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): the `bbox` import now comes from the `@turf/bbox`
+ *     subpackage instead of the `@turf/turf` barrel, so only that module is
+ *     bundled. Same v7 function, same signature — no call-site change.
  *   - 2026-09-06: Initial tool set for POC 6. Verified live schemas on the
  *     CoCT services: the Property layer is "Land Parcels" (erf = PRTY_NMBR,
  *     shared join key SL_LAND_PRCL_KEY, NO valuation columns); outFields now
@@ -50,7 +53,7 @@
  *     FeatureServer rejects them with HTTP 400 and they do not exist upstream.
  * ============================================================
  */
-import { bbox } from '@turf/turf';
+import bbox from '@turf/bbox';
 import type { FeatureCollection } from 'geojson';
 import type {
   AgentToolContext,

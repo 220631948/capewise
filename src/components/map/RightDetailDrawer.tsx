@@ -54,7 +54,7 @@
  *   - @/components/env/SolarPotentialPanel (Phase 3 server-proxied solar, Tier-1)
  *   - @/components/ai/AreaSummaryPanel (Phase 3 server-derive references model, Tier-2)
  *   - @/services/planning/HeritageService (promulgated CoCT HPOZ evaluation)
- *   - Recharts, @turf/turf, react-to-print, PropertyPDFReport,
+ *   - Recharts, @turf/{area,length,polygon-to-line,helpers}, react-to-print, PropertyPDFReport,
  *     generatePropertyPDFReport
  *   - Server proxies: /api/maps/elevation, area-summary analytics
  *
@@ -67,6 +67,10 @@
  *     creates/updates/deletes annotations; creates CRM acquisition deals.
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): the four Turf calls in `drawingMetrics` moved from the
+ *     `@turf/turf` barrel to `@turf/area`, `@turf/length`, `@turf/polygon-to-line`
+ *     and `@turf/helpers`, each imported under a `turf*` alias to avoid shadowing
+ *     the `feature` prop and the `area`/`length` accumulators.
  *   - 2026-10-07 (OPT-016): Low-lying catchment icon dark mode tokenised from raw
  *     `dark:text-cyan-300` to `dark:text-state-info`; light branch (`text-cyan-700`) untouched.
  *   - 2026-10-02 (CW-VAL-002-ENH): Integrated canonical ComparableSalesFinder into 'comparables' tab, replacing synthetic mock array generation with live offline cadastre querying and EPSG:4326 distance-weighted CMA scoring.
@@ -163,7 +167,12 @@ import { SpatialComputationService } from '@/services/SpatialComputationService'
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { MassingSimulator } from '@/components/3d/MassingSimulator';
 import { isCapeFlatsLowLyingCatchment, evaluateFloodAndWaterTableRisk } from '@/services/riskService';
-import * as turf from '@turf/turf';
+// All four aliased: `feature` is a component prop and `area`/`length` are
+// accumulators inside drawingMetrics, so the unaliased turf names would collide.
+import turfArea from '@turf/area';
+import turfLength from '@turf/length';
+import turfPolygonToLine from '@turf/polygon-to-line';
+import { feature as turfFeature } from '@turf/helpers';
 import { getTransactionHistory, getValuationTrends } from '@/services/historyService';
 import { detectOwnershipChange } from '@/services/ownershipService';
 import { useRentalEstimate } from '@/hooks/useRentalEstimate';
@@ -637,16 +646,16 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       let perimeter = 0;
       let length = 0;
       
-      const featureGeom = turf.feature(feature.geometry as any);
+      const featureGeom = turfFeature(feature.geometry as any);
 
       if (geomType === 'Polygon' || geomType === 'MultiPolygon') {
-        area = turf.area(featureGeom as any);
-        const lineStr = turf.polygonToLine(featureGeom as any);
+        area = turfArea(featureGeom as any);
+        const lineStr = turfPolygonToLine(featureGeom as any);
         if (lineStr) {
-           perimeter = turf.length(lineStr, { units: 'meters' });
+           perimeter = turfLength(lineStr, { units: 'meters' });
         }
       } else if (geomType === 'LineString' || geomType === 'MultiLineString') {
-        length = turf.length(featureGeom, { units: 'meters' });
+        length = turfLength(featureGeom, { units: 'meters' });
       }
 
       return {
