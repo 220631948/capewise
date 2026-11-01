@@ -60,35 +60,22 @@ const TENANTS = [
   { id: "tenant-beta", name: "Beta Developments", maxUsers: 10 },
 ];
 
-// Test users
+// Test users — credentials sourced from DEV_TEST_* env vars (see .env.example).
+// UIDs come from DEV_TEST_*_UID or fall back to deterministic dev UIDs.
+const testAccount = (role) => {
+  const key = { super_admin: 'SUPERADMIN', tenant_admin: 'TENANT_ADMIN', standard_user: 'USER' }[role];
+  return {
+    email: process.env[`DEV_TEST_${key}_EMAIL`] || `dev-${role}@example.local`,
+    password: process.env[`DEV_TEST_${key}_PASSWORD`] || 'CHANGE_ME',
+    uid: process.env[`DEV_TEST_${key}_UID`] || `dev-${role}-uid`,
+    role,
+  };
+};
+
 const USERS = [
-  {
-    uid: "o2U7PpFq2ofuPvVXNtxF9foxZdw1",
-    email: "fdavids0214@gmail.com",
-    password: "CapeWise_Admin_2026!",
-    displayName: "Super Admin",
-    role: "super_admin",
-    tenantId: null,
-    superadmin: true,
-  },
-  {
-    uid: "eKcr8xABVOR2STqPaptsMP3nAUZ2",
-    email: "admin@companya.com",
-    password: "TenantAdmin_2026!",
-    displayName: "Company A Admin",
-    role: "tenant_admin",
-    tenantId: "tenant_companya",
-    superadmin: false,
-  },
-  {
-    uid: "JknQAR4KwQat2hHELdVoMrUs6rk2",
-    email: "user@companya.com",
-    password: "StandardUser_2026!",
-    displayName: "Company A Analyst",
-    role: "standard_user",
-    tenantId: "tenant_companya",
-    superadmin: false,
-  },
+  { ...testAccount('super_admin'), uid: process.env.DEV_TEST_SUPERADMIN_UID || "o2U7PpFq2ofuPvVXNtxF9foxZdw1", displayName: "Super Admin", tenantId: null, superadmin: true },
+  { ...testAccount('tenant_admin'), uid: process.env.DEV_TEST_TENANT_ADMIN_UID || "eKcr8xABVOR2STqPaptsMP3nAUZ2", displayName: "Company A Admin", tenantId: "tenant_companya", superadmin: false },
+  { ...testAccount('standard_user'), uid: process.env.DEV_TEST_USER_UID || "JknQAR4KwQat2hHELdVoMrUs6rk2", displayName: "Company A Analyst", tenantId: "tenant_companya", superadmin: false },
   {
     uid: "user-superadmin-001",
     email: "admin@capewise.dev",
