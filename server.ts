@@ -319,6 +319,7 @@ import {
 import type { PlaceRecord, NeighborhoodErrorResponse } from './src/types/neighborhood.ts';
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
 import { renderMapShell } from './src/entry-server.tsx';
+import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -6448,6 +6449,9 @@ Your answers MUST adhere to the following rules:
       res.status(500).json({ error: err.message || 'Failed to record lead.' });
     }
   });
+
+  // Mount QField Offline Survey & Ground-Truthing Routes
+  app.use(createSurveyRouter(requireAuth(), adminRequireRole));
 
   app.post('/api/register-tenant', requireAuth(), async (req, res) => {
     const db = getDb();

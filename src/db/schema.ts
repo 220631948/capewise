@@ -17,6 +17,7 @@
  *
  * KEY ELEMENTS:
  *   - users, propertyNotes, fieldObservations, propertyLeads tables
+ *   - fieldImportBatches, fieldInspections, inspectionPhotos tables (QField offline survey integration)
  *   - SQL enums for risk rating and lead status
  *
  * DEPENDENCIES:
@@ -31,9 +32,11 @@
  *
  * CHANGE NOTES:
  *   - propertyLeads added for CRM intake.
+ *   - fieldImportBatches, fieldInspections, inspectionPhotos added for QField surveying.
  *
  * AI AGENT NOTES:
  *   - Keep column names aligned with db/operations.ts queries.
+ *   - Invariant: Lat/Lng coordinates in EPSG:4326.
  * ============================================================
  */
 import { relations } from 'drizzle-orm';
@@ -122,3 +125,84 @@ export const propertyLeadsRelations = relations(propertyLeads, ({ one }) => ({
     references: [users.id],
   }),
 }));
+
+// ============================================================
+// QField Offline Survey & Ground-Truthing Schemas
+// ============================================================
+
+// Define 'field_import_batches' table for tracking uploaded survey packages
+export const fieldImportBatches = pgTable('field_import_batches', {
+  id: text('id').primaryKey(), // UUID v4
+  tenantId: text('tenant_id').notNull(),
+  surveyorUserId: text('surveyor_user_id').notNull(),
+  packageUuid: text('package_uuid').notNull(),
+  archiveSha256: text('archive_sha256').notNull(),
+  recordsCount: integer('records_count').notNull().default(0),
+  photosCount: integer('photos_count').notNull().default(0),
+  status: text('status').notNull().default('imported'), // 'imported', 'qa_in_progress', 'completed', 'rejected'
+  importedAt: timestamp('imported_at').defaultNow(),
+});
+
+// Define 'field_inspections' table for QField offline observations
+export const fieldInspections = pgTable('field_inspections', {
+  id: text('id').primaryKey(), // UUID v4 from mobile
+  batchId: text('batch_id')
+    .references(() => fieldImportBatches.id, { onDelete: 'cascade' })
+    .notNull(),
+  tenantId: text('tenant_id').notNull(),
+  parcelId: text('parcel_id').notNull(),
+  surveyorUserId: text('surveyor_user_id').notNull(),
+  accessStatus: text('access_status').notNull(), // 'full_access', 'perimeter_street_only', 'access_refused_blocked', 'vacant_erf'
+  blockageReason: text('blockage_reason'),
+  buildingCondition: text('building_condition'), // 'good', 'fair', 'poor', 'derelict', 'under_construction', 'not_applicable'
+  observedLandUse: text('observed_land_use'),
+  lat: text('lat').notNull(),
+  lng: text('lng').notNull(),
+  gnssAccuracyM: text('gnss_accuracy_m'),
+  surveyTimestamp: timestamp('survey_timestamp').defaultNow(),
+  notes: text('notes'),
+  qaStatus: text('qa_status').notNull().default('pending_review'), // 'pending_review', 'approved', 'rejected'
+  qaNotes: text('qa_notes'),
+  qaReviewedBy: text('qa_reviewed_by'),
+  qaReviewedAt: timestamp('qa_reviewed_at'),
+  evidenceId: text('evidence_id'), // Minted VerifiedEvidenceItem ID
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
+
+// Define 'inspection_photos' table for photos linked to field inspections
+export const inspectionPhotos = pgTable('inspection_photos', {
+  id: text('id').primaryKey(), // UUID v4
+  inspectionId: text('inspection_id')
+    .references(() => fieldInspections.id, { onDelete: 'cascade' })
+    .notNull(),
+  blobPath: text('blob_path').notNull(), // Azure Blob or local path
+  caption: text('caption'),
+  compassHeadingDeg: text('compass_heading_deg'),
+  sha256Hash: text('sha256_hash').notNull(),
+  photoTimestamp: timestamp('photo_timestamp').defaultNow(),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+// Define relationships for 'fieldImportBatches'
+export const fieldImportBatchesRelations = relations(fieldImportBatches, ({ many }) => ({
+  inspections: many(fieldInspections),
+}));
+
+// Define relationships for 'fieldInspections'
+export const fieldInspectionsRelations = relations(fieldInspections, ({ one, many }) => ({
+  batch: one(fieldImportBatches, {
+    fields: [fieldInspections.batchId],
+    references: [fieldImportBatches.id],
+  }),
+  photos: many(inspectionPhotos),
+}));
+
+// Define relationships for 'inspectionPhotos'
+export const inspectionPhotosRelations = relations(inspectionPhotos, ({ one }) => ({
+  inspection: one(fieldInspections, {
+    fields: [inspectionPhotos.inspectionId],
+    references: [fieldInspections.id],
+  }),
+}));
+
