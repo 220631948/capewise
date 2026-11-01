@@ -71,8 +71,8 @@ async function main() {
     // Sign in
     await userPage.goto(`${BASE_URL}/sign-in`, { waitUntil: 'domcontentloaded', timeout: 20000 });
     await userPage.waitForSelector('#email', { timeout: 10000 });
-    await userPage.fill('#email', 'user@companya.com');
-    await userPage.fill('#password', 'StandardUser_2026!');
+    await userPage.fill('#email', process.env.DEV_TEST_USER_EMAIL || 'dev-user@example.local');
+    await userPage.fill('#password', process.env.DEV_TEST_USER_PASSWORD || 'CHANGE_ME_USER');
     await userPage.click('button[type="submit"]');
     await userPage.waitForURL((url) => new URL(url.href).pathname.startsWith('/app/'), { timeout: 20000 });
     await userPage.waitForTimeout(2000);

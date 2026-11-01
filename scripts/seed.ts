@@ -183,10 +183,23 @@ async function seedDatabase() {
     // Cryptographically secure password resolution (ENV with secure random fallback)
     const { superAdminPassword, tenantAdminPassword, standardUserPassword } = resolveSeedPasswords();
 
+    // Test-user identity sourced from DEV_TEST_* env vars (see .env.example).
+    // Never hardcode personal emails or production UIDs in seed scripts.
+    const devTestUser = (role, fallbackEmail, fallbackUid) => {
+      const key = { super_admin: 'SUPERADMIN', tenant_admin: 'TENANT_ADMIN', standard_user: 'USER' }[role];
+      return {
+        email: process.env[`DEV_TEST_${key}_EMAIL`] || fallbackEmail,
+        uid: process.env[`DEV_TEST_${key}_UID`] || fallbackUid,
+      };
+    };
+    const superAdmin = devTestUser('super_admin', 'dev-superadmin@example.local', 'o2U7PpFq2ofuPvVXNtxF9foxZdw1');
+    const tenantAdmin = devTestUser('tenant_admin', 'dev-tenant-admin@example.local', 'eKcr8xABVOR2STqPaptsMP3nAUZ2');
+    const standardUser = devTestUser('standard_user', 'dev-user@example.local', 'JknQAR4KwQat2hHELdVoMrUs6rk2');
+
     const usersToCreate = [
       {
-        uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1',
-        email: 'fdavids0214@gmail.com',
+        uid: superAdmin.uid,
+        email: superAdmin.email,
         password: superAdminPassword,
         role: 'super_admin',
         isSuperAdmin: true,
@@ -194,8 +207,8 @@ async function seedDatabase() {
         displayName: 'System SuperAdmin'
       },
       {
-        uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2',
-        email: 'admin@companya.com',
+        uid: tenantAdmin.uid,
+        email: tenantAdmin.email,
         password: tenantAdminPassword,
         role: 'tenant_admin',
         isSuperAdmin: false,
@@ -203,9 +216,8 @@ async function seedDatabase() {
         displayName: 'Organization Admin'
       },
       {
-        uid: 'user@companya.com',
-        uidToSet: 'JknQAR4KwQat2hHELdVoMrUs6rk2',
-        email: 'user@companya.com',
+        uidToSet: standardUser.uid,
+        email: standardUser.email,
         password: standardUserPassword,
         role: 'standard_user',
         isSuperAdmin: false,

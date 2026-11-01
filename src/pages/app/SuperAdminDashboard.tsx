@@ -58,6 +58,7 @@ import { CreateUserModal } from '@/components/admin/CreateUserModal';
 import { TenantUsageChart } from '@/components/admin/TenantUsageChart';
 import { UserAuthSqlMismatchPanel } from '@/components/admin/UserAuthSqlMismatchPanel';
 import { useProfile } from '@/contexts/useProfile';
+import { ADMIN_EMAILS } from '@/lib/adminEmails';
 import { useToast } from '@/components/ui/useToast';
 
 export const SuperAdminDashboard: React.FC = () => {
@@ -273,9 +274,14 @@ export const SuperAdminDashboard: React.FC = () => {
               <div className="space-y-1">
                 <span className="text-[10px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider block">Authorized SuperAdmins</span>
                 <div className="space-y-1">
-                  <span className="font-mono text-[11px] text-surface-700 dark:text-surface-300 block">fdavids0214@gmail.com</span>
-                  <span className="font-mono text-[11px] text-surface-700 dark:text-surface-300 block">fdavids02147@gmail.com</span>
-                </div>
+                {ADMIN_EMAILS.length > 0 ? (
+                  ADMIN_EMAILS.map((email) => (
+                    <span key={email} className="font-mono text-[11px] text-surface-700 dark:text-surface-300 block">{email}</span>
+                  ))
+                ) : (
+                  <span className="font-mono text-[11px] text-surface-500 dark:text-surface-400 block italic">(none configured — set VITE_ADMIN_EMAILS)</span>
+                )}
+              </div>
               </div>
 
               <div className="p-3 bg-surface-50 dark:bg-surface-900/40 border border-surface-200 dark:border-surface-800 rounded-lg space-y-1.5">

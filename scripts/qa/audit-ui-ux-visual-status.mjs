@@ -408,8 +408,8 @@ async function runAudit() {
           // Sign in as standard user
           await page.goto(`${BASE_URL}/sign-in`, { waitUntil: 'domcontentloaded', timeout: 25000 });
           await page.waitForSelector('#email', { timeout: 10000 });
-          await page.fill('#email', 'user@companya.com');
-          await page.fill('#password', 'StandardUser_2026!');
+          await page.fill('#email', process.env.DEV_TEST_USER_EMAIL || 'dev-user@example.local');
+          await page.fill('#password', process.env.DEV_TEST_USER_PASSWORD || 'CHANGE_ME_USER');
           await page.click('button[type="submit"]');
           await page.waitForURL((url) => new URL(url.href).pathname.startsWith('/app/'), { timeout: 20000 });
           await page.waitForTimeout(1500);
@@ -495,8 +495,8 @@ async function runAudit() {
           // Sign in as super admin
           await page.goto(`${BASE_URL}/sign-in`, { waitUntil: 'domcontentloaded', timeout: 25000 });
           await page.waitForSelector('#email', { timeout: 10000 });
-          await page.fill('#email', 'fdavids0214@gmail.com');
-          await page.fill('#password', 'CapeWise_Admin_2026!');
+          await page.fill('#email', process.env.DEV_TEST_SUPERADMIN_EMAIL || 'dev-superadmin@example.local');
+          await page.fill('#password', process.env.DEV_TEST_SUPERADMIN_PASSWORD || 'CHANGE_ME_SUPERADMIN');
           await page.click('button[type="submit"]');
           await page.waitForURL((url) => new URL(url.href).pathname.startsWith('/app/'), { timeout: 20000 });
           await page.waitForTimeout(1500);
