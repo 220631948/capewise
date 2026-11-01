@@ -1,0 +1,218 @@
+/**
+ * ============================================================
+ * FILE: src/services/permitwise/StatutoryCurrencyService.ts
+ * PURPOSE:
+ *   Statutory Scheme Currency Evaluation Engine for PBI-035 (Regulatory Scheme
+ *   Amendment Detection & Reassessment Trigger / ADR-0022).
+ *
+ * INVARIANTS:
+ *   - Compares normative rule hashes per zoning classification.
+ *   - Amendments to unrelated zones (e.g. GB1) do not invalidate residential (SR1) dossiers.
+ *   - Zero mutation on historical seal records.
+ * ============================================================
+ */
+
+import {
+  getCurrentSchemeVersion,
+  getStatutorySchemeVersion,
+  listSchemeVersions,
+  computeNormativeRuleHash,
+  STATUTORY_SCHEME_VERSIONS,
+  type StatutorySchemeVersion,
+} from './statutoryVersions';
+import { ReportSealStore } from '../reports/ReportSealStore';
+import { db } from '../../lib/firebase';
+import { isValidSg26 } from './PermitwiseJobService';
+
+export interface RegulatoryCurrencyReport {
+  sg26: string;
+  zoningCode: string;
+  isCurrent: boolean;
+  evaluatedAt: string;
+  currentSchemeVersion: string;
+  assessedSchemeVersion: string;
+  amendmentDetected: boolean;
+  amendmentTitle?: string;
+  amendmentDate?: string;
+  summaryOfChanges?: string;
+  affectedFields: string[];
+  discountedReassessmentAvailable: boolean;
+  discountedPriceZar: number;
+  sealId?: string;
+  supersededBySealId?: string;
+}
+
+export interface SchemeCurrencyQuery {
+  sg26: string;
+  zoningCode?: string;
+  sealedAt?: string;
+  sealId?: string;
+  assessedSchemeVersion?: string;
+}
+
+export class StatutoryCurrencyService {
+  /**
+   * Evaluates statutory currency for a given parcel zoning and historical baseline.
+   */
+  static async evaluateCurrency(
+    query: SchemeCurrencyQuery,
+    sealStore?: ReportSealStore,
+  ): Promise<RegulatoryCurrencyReport> {
+    const evaluatedAt = new Date().toISOString();
+    const store = sealStore || new ReportSealStore({ db: db as any });
+    let zoningCode = query.zoningCode?.trim().toUpperCase() || 'SR1';
+    let assessedVersionId = query.assessedSchemeVersion;
+    let sealedAt = query.sealedAt;
+    let supersededBySealId: string | undefined;
+
+    // If sealId is provided, enrich from the immutable seal record
+    if (query.sealId) {
+      try {
+        const record = await store.getSealByIdOrShortCode(query.sealId);
+        if (record) {
+          if (!query.zoningCode && record.zoningCode) {
+            zoningCode = record.zoningCode.trim().toUpperCase();
+          }
+          if (!sealedAt && record.generatedAt) {
+            sealedAt = record.generatedAt;
+          }
+          if (!assessedVersionId && record.statutorySchemeVersion) {
+            assessedVersionId = record.statutorySchemeVersion;
+          }
+
+          // Check if already superseded via reverse lookup
+          const superseding = await store.getSupersedingSeal(record.id);
+          if (superseding) {
+            supersededBySealId = superseding.shortCode || superseding.id;
+          }
+        }
+      } catch (_err) {
+        // Fall back to query inputs
+      }
+    }
+
+    const currentVersion = getCurrentSchemeVersion();
+
+    // Determine assessed version by effective dates if not explicitly recorded
+    if (!assessedVersionId && sealedAt) {
+      const sealDate = new Date(sealedAt).getTime();
+      const matched = STATUTORY_SCHEME_VERSIONS.find((v) => {
+        const start = new Date(v.effectiveFrom).getTime();
+        const end = v.effectiveTo ? new Date(v.effectiveTo).getTime() : Number.POSITIVE_INFINITY;
+        return sealDate >= start && sealDate <= end;
+      });
+      if (matched) {
+        assessedVersionId = matched.versionId;
+      }
+    }
+
+    if (!assessedVersionId) {
+      assessedVersionId = currentVersion.versionId;
+    }
+
+    const currentHash = computeNormativeRuleHash(zoningCode, currentVersion.versionId);
+    const assessedHash = computeNormativeRuleHash(zoningCode, assessedVersionId);
+
+    const isCurrent = currentHash === assessedHash && !supersededBySealId;
+    const amendmentDetected = !isCurrent;
+
+    const affectedFields: string[] = [];
+    let summaryOfChanges: string | undefined;
+
+    if (amendmentDetected) {
+      summaryOfChanges =
+        currentVersion.summaryOfChanges[zoningCode] ||
+        currentVersion.summaryOfChanges['ALL'] ||
+        'Statutory development rules updated under municipal by-law amendment.';
+
+      if (zoningCode === 'SR1') {
+        affectedFields.push('secondDwellingParking', 'wallHeightMeasuringPoints');
+      } else if (zoningCode === 'GR2' || zoningCode === 'GR4') {
+        affectedFields.push('inclusionaryIncentives', 'microUnitDensity');
+      } else if (zoningCode.startsWith('GB') || zoningCode.startsWith('MU')) {
+        affectedFields.push('activeFrontages', 'parkingRatios');
+      } else {
+        affectedFields.push('generalProvisions');
+      }
+    }
+
+    return {
+      sg26: query.sg26,
+      zoningCode,
+      isCurrent,
+      evaluatedAt,
+      currentSchemeVersion: currentVersion.versionId,
+      assessedSchemeVersion: assessedVersionId,
+      amendmentDetected,
+      amendmentTitle: amendmentDetected ? currentVersion.byLawName : undefined,
+      amendmentDate: amendmentDetected ? currentVersion.effectiveFrom : undefined,
+      summaryOfChanges,
+      affectedFields,
+      discountedReassessmentAvailable: amendmentDetected,
+      discountedPriceZar: 99,
+      sealId: query.sealId,
+      supersededBySealId,
+    };
+  }
+}
+
+/**
+ * Express handler for GET /api/permitwise/parcels/:sg26/scheme-currency.
+ * Public unauthenticated read allowed; optional Bearer token passes caller context.
+ */
+export async function handleSchemeCurrencyRequest(
+  req: {
+    params: { sg26?: string };
+    query: { sealId?: string; zoning?: string; reportDate?: string; version?: string };
+  },
+  res: {
+    status: (code: number) => { json: (body: unknown) => unknown };
+    json: (body: unknown) => unknown;
+  },
+  sealStore?: ReportSealStore,
+): Promise<void> {
+  const sg26 = req.params.sg26?.trim().toUpperCase();
+  if (!sg26 || !isValidSg26(sg26)) {
+    res.status(400).json({
+      success: false,
+      code: 'INVALID_SG26',
+      error: 'A valid 21- or 26-character South African SG26 cadastral key is required.',
+    });
+    return;
+  }
+
+  try {
+    const report = await StatutoryCurrencyService.evaluateCurrency(
+      {
+        sg26,
+        sealId: req.query.sealId,
+        zoningCode: req.query.zoning,
+        sealedAt: req.query.reportDate,
+        assessedSchemeVersion: req.query.version,
+      },
+      sealStore,
+    );
+
+    res.status(200).json({ success: true, data: report });
+  } catch (_err) {
+    res.status(500).json({
+      success: false,
+      code: 'SCHEME_CURRENCY_EVALUATION_FAILED',
+      error: 'An internal error occurred while evaluating statutory scheme currency.',
+    });
+  }
+}
+
+/**
+ * Express handler for GET /api/permitwise/schemes/versions.
+ */
+export function handleListSchemeVersionsRequest(
+  _req: unknown,
+  res: {
+    status: (code: number) => { json: (body: unknown) => unknown };
+    json: (body: unknown) => unknown;
+  },
+): void {
+  const versions = listSchemeVersions();
+  res.status(200).json({ success: true, data: versions });
+}
