@@ -33,9 +33,15 @@
  *
  * CHANGE NOTES:
  *   - All spatial geometries adhere to EPSG:4326 WGS84 [lng, lat] coordinate standards
+ *   - 2026-11-01 (PBI-030): added the cadastral union evaluation contracts
+ *     (`CadastralParcelInput` … `AssemblyEvaluationResult`). They live here rather than in a
+ *     new `services/permitwise/types/cadastralAssembly.ts` so the repository keeps one
+ *     assembly type owner (AGENTS.md §19.14 duty 8).
  *
  * AI AGENT NOTES:
  *   - Maintain strict typing on statutory calculation fields to prevent NaN or undefined
+ *   - `isContiguous` is a Rook's-contiguity verdict (shared 1D boundary), never a
+ *     "union produced one polygon" heuristic — see CadastralAssemblyService.ts
  * ============================================================
  */
 
@@ -134,4 +140,81 @@ export interface SiteAssemblyProject {
   createdAt: string;
   updatedAt: string;
   createdByUid: string;
+}
+
+// ---------------------------------------------------------------------------
+// PBI-030 — Multi-Parcel Cadastral Union & Contiguity Evaluation (QDR-111..119)
+// Contracts for `src/services/permitwise/CadastralAssemblyService.ts` and
+// `POST /api/permitwise/assembly/evaluate`.
+// ---------------------------------------------------------------------------
+
+export interface CadastralParcelInput {
+  sg26: string;
+  erfNumber: string;
+  allotmentArea: string;
+  zoningCode: string;
+  areaSqm: number;
+  geometry: Feature<Polygon | MultiPolygon>;
+}
+
+export interface AssemblyEvaluationRequest {
+  parcels: CadastralParcelInput[];
+  options?: {
+    /** Sliver-healing tolerance in millimetres. Default 50 (QDR-111). */
+    snapToleranceMm?: number;
+    /** When false, split zoning escalates to a BLOCKER advisory. Default true. */
+    allowSplitZoning?: boolean;
+  };
+}
+
+export type AssemblyAdvisoryCode =
+  | 'NON_CONTIGUOUS_ASSEMBLY'
+  | 'SPLIT_ZONING_APPLICATION_REQUIRED'
+  | 'SERVITUDE_INVESTIGATION_ADVISORY'
+  | 'DIAGONAL_CORNER_TOUCH_REJECTED'
+  | 'CADASTRAL_SLIVER_GAP_HEALED';
+
+export interface AssemblyAdvisoryNotice {
+  code: AssemblyAdvisoryCode;
+  severity: 'INFO' | 'WARNING' | 'BLOCKER';
+  title: string;
+  message: string;
+  affectedSg26s?: string[];
+}
+
+export interface AssemblyZoningSlice {
+  zoningCode: string;
+  areaSqm: number;
+  percentage: number;
+}
+
+export interface AssemblyCluster {
+  clusterId: string;
+  isPrimary: boolean;
+  parcelSg26s: string[];
+  totalAreaSqm: number;
+  perimeterMeters: number;
+  geometry: Feature<Polygon | MultiPolygon>;
+  hasSplitZoning: boolean;
+  /** True when at least one internal boundary was only bridged by the snap tolerance. */
+  sliverGapHealed: boolean;
+  zoningBreakdown: AssemblyZoningSlice[];
+}
+
+export interface AssemblyEvaluationResult {
+  isContiguous: boolean;
+  totalParcelsSubmitted: number;
+  clusterCount: number;
+  clusters: AssemblyCluster[];
+  primaryCluster: AssemblyCluster | null;
+  disconnectedParcels: string[];
+  totalAssembledAreaSqm: number;
+  internalCommonBoundaryLengthMeters: number;
+  minimumClusterDistanceMeters?: number;
+  advisories: AssemblyAdvisoryNotice[];
+  evaluatedAt: string;
+  versionPinned: {
+    engineVersion: string;
+    dmsVersion: string;
+  };
 }
