@@ -71,6 +71,29 @@ export class ReportSealStore {
   }
 
   /**
+   * Reverse lookup for immutable supersession (PBI-035).
+   * Finds any newer seal that references the original seal as its superseded baseline.
+   */
+  async getSupersedingSeal(originalSealId: string): Promise<ReportSealRecord | null> {
+    const cleanId = originalSealId.trim();
+    try {
+      const querySnap = await this.deps.db
+        .collection(this.collectionName)
+        .where('supersedesSealId', '==', cleanId)
+        .limit(1)
+        .get();
+
+      if (querySnap.empty || querySnap.docs.length === 0) {
+        return null;
+      }
+
+      return querySnap.docs[0].data() as ReportSealRecord;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  /**
    * Verifies artefact-bound integrity: computes SHA-256 over the supplied PDF
    * bytes and compares it against the record's stored pdfBinarySha256.
    * Returns a PublicVerificationResult with separate claim fields
