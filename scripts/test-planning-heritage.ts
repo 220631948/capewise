@@ -915,9 +915,18 @@ assert(durbanvilleUnverified.heritage?.section34.source === 'unverified', 'Omitt
 assert(durbanvilleUnverified.heritage?.section34.section34Triggered === false, 'Unverified age does not trigger false positive permit');
 assert(durbanvilleUnverified.heritage?.section34.advisoryNotice.includes('Cadastral registration date must not be substituted'), 'Unverified notice contains mandatory legal wording');
 
+const durbanvilleString1952 = buildPlanningSection(
+  { zoning: 'SR1', area: 800, yearBuilt: '1952' },
+  [18.6480, -33.8340]
+);
+assert(durbanvilleString1952.heritage?.section34.yearBuilt === 1952, 'Numeric string yearBuilt "1952" parses to integer 1952');
+assert(durbanvilleString1952.heritage?.section34.section34Triggered === true, 'Numeric string yearBuilt "1952" triggers Section 34 permit prompt');
+
 // 4.7 PropertyPlanningTab Alias Verification
 const { PropertyPlanningTab } = await import('../src/components/planning/PropertyPlanningTab.tsx');
 assert(typeof PropertyPlanningTab === 'function', 'PropertyPlanningTab is exported as a React FC');
+const { DevelopmentRightsCard } = await import('../src/components/planning/DevelopmentRightsCard.tsx');
+assert(typeof DevelopmentRightsCard === 'function', 'DevelopmentRightsCard is exported as a React FC');
 
 // ============================================================================
 // SUMMARY REPORT
