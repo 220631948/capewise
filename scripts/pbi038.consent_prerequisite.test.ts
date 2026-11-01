@@ -31,6 +31,7 @@ import assert from 'node:assert/strict';
 import {
   ConsentPrerequisiteService,
   handleConsentPrerequisiteRequest,
+  extractScaleFromQuery,
   type ConsentPrerequisiteResult,
 } from '../src/services/permitwise/ConsentPrerequisiteService';
 import {
@@ -458,5 +459,181 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
     assert.ok(!serialized.includes('§'), 'Serialized response must contain no § governance marker');
     assert.ok(!serialized.includes('AGENTS.md'), 'Serialized response must contain no AGENTS.md reference');
     assert.ok(!serialized.includes('surface-950'), 'Serialized response must contain no surface-950 styling token');
+  });
+
+  // -------------------------------------------------------------------------
+  // Test Case 11: Additional Use Exceeding Scale Ceiling (Second dwelling > 120m²)
+  // -------------------------------------------------------------------------
+  test('Case 11: Additional Use Exceeding Scale Ceiling (SR1 + Second dwelling + 150m²)', () => {
+    const result = service.evaluatePrerequisites({
+      sg26: VALID_SG26,
+      zoningCode: 'SR1',
+      canonicalUse: 'Second dwelling',
+      scale: { floor_area_sqm: 150 },
+    });
+
+    assert.strictEqual(result.status, 'CLASSIFIED');
+    assert.strictEqual(
+      result.primaryVerdict,
+      'DEPARTURE_REQUIRED',
+      'Exceeding additional use scale ceiling requires MPBL s42(b) regulation departure'
+    );
+    assert.strictEqual(result.conditionAssessment, 'EXCEEDED');
+    assert.strictEqual(result.pathways.length, 2, 'Must yield both additional use and departure pathways');
+
+    const [additionalPathway, departurePathway] = result.pathways;
+    assert.strictEqual(additionalPathway.verdict, 'ADDITIONAL_USE');
+    assert.strictEqual(departurePathway.verdict, 'DEPARTURE_REQUIRED');
+    assert.strictEqual(departurePathway.basis, 'USE_SCALE_CEILING');
+    assert.strictEqual(
+      departurePathway.applicationType?.citation,
+      'Section 42(b) Permanent Departure Application'
+    );
+    assert.ok(
+      departurePathway.notes?.includes('exceeds statutory maximum of 120'),
+      'Notes must detail the ceiling exceedance'
+    );
+
+    assert.ok(result.checklist !== undefined, 'Departure requires submission checklist');
+    assert.ok(
+      result.checklist.some((item) => item.id === 'CHK-DEP-01'),
+      'Checklist must contain CHK-DEP-01 (Departure Application LUM01)'
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // Test Case 12: Additional Use Satisfying Scale Ceiling (Second dwelling <= 120m²)
+  // -------------------------------------------------------------------------
+  test('Case 12: Additional Use Satisfying Scale Ceiling (SR1 + Second dwelling + 90m²)', () => {
+    const result = service.evaluatePrerequisites({
+      sg26: VALID_SG26,
+      zoningCode: 'SR1',
+      canonicalUse: 'Second dwelling',
+      scale: { floor_area_sqm: 90 },
+    });
+
+    assert.strictEqual(result.status, 'CLASSIFIED');
+    assert.strictEqual(result.primaryVerdict, 'ADDITIONAL_USE');
+    assert.strictEqual(result.conditionAssessment, 'SATISFIED');
+    assert.strictEqual(result.pathways.length, 1);
+    assert.strictEqual(result.pathways[0].verdict, 'ADDITIONAL_USE');
+    assert.strictEqual(result.checklist, undefined, 'Compliant additional use requires no application checklist');
+  });
+
+  // -------------------------------------------------------------------------
+  // Test Case 13: B&B Exceeding Scale Ceiling (Bed & Breakfast > 3 rooms)
+  // -------------------------------------------------------------------------
+  test('Case 13: Bed & Breakfast Exceeding Scale Ceiling (SR1 + B&B + 5 rooms)', () => {
+    const result = service.evaluatePrerequisites({
+      sg26: VALID_SG26,
+      zoningCode: 'SR1',
+      canonicalUse: 'Bed and breakfast establishment',
+      scale: { guest_rooms: 5 },
+    });
+
+    assert.strictEqual(result.status, 'CLASSIFIED');
+    assert.strictEqual(result.primaryVerdict, 'DEPARTURE_REQUIRED');
+    assert.strictEqual(result.conditionAssessment, 'EXCEEDED');
+    assert.strictEqual(result.pathways.length, 2);
+    assert.strictEqual(result.pathways[1].verdict, 'DEPARTURE_REQUIRED');
+    assert.ok(result.checklist !== undefined);
+  });
+
+  // -------------------------------------------------------------------------
+  // Test Case 14: Natural Language Scale Extraction in Search Intent
+  // -------------------------------------------------------------------------
+  test('Case 14: Natural Language Scale Extraction in Search Intent', () => {
+    // 14.1: Utility regex extraction
+    const scaleRooms = extractScaleFromQuery('guest house with 6 guest rooms');
+    assert.deepStrictEqual(scaleRooms, { guest_rooms: 6 });
+
+    const scaleSqm = extractScaleFromQuery('build a second dwelling 150m2');
+    assert.deepStrictEqual(scaleSqm, { floor_area_sqm: 150 });
+
+    const scaleKids = extractScaleFromQuery('home child care for 8 children');
+    assert.deepStrictEqual(scaleKids, { children: 8 });
+
+    // 14.2: Integrated Service evaluation with natural language intent query
+    const resSatisfied = service.evaluatePrerequisites({
+      sg26: VALID_SG26,
+      zoningCode: 'SR1',
+      intentQuery: 'guest house 6 rooms',
+    });
+    assert.strictEqual(resSatisfied.primaryVerdict, 'CONSENT_REQUIRED');
+    assert.strictEqual(resSatisfied.conditionAssessment, 'SATISFIED');
+
+    const resExceeded = service.evaluatePrerequisites({
+      sg26: VALID_SG26,
+      zoningCode: 'SR1',
+      intentQuery: 'guest house 8 rooms',
+    });
+    assert.strictEqual(resExceeded.primaryVerdict, 'CONSENT_REQUIRED');
+    assert.strictEqual(resExceeded.conditionAssessment, 'EXCEEDED');
+    assert.strictEqual(resExceeded.pathways.length, 2);
+
+    const resDwellingExceeded = service.evaluatePrerequisites({
+      sg26: VALID_SG26,
+      zoningCode: 'SR1',
+      intentQuery: 'second dwelling 150 sqm',
+    });
+    assert.strictEqual(resDwellingExceeded.primaryVerdict, 'DEPARTURE_REQUIRED');
+    assert.strictEqual(resDwellingExceeded.conditionAssessment, 'EXCEEDED');
+  });
+
+  // -------------------------------------------------------------------------
+  // Test Case 15: Multi-Metric Scale Assessment
+  // -------------------------------------------------------------------------
+  test('Case 15: Multi-Metric Scale Assessment ({ guest_rooms: 8, floor_area_sqm: 150 })', () => {
+    const result = service.evaluatePrerequisites({
+      sg26: VALID_SG26,
+      zoningCode: 'SR1',
+      canonicalUse: 'Guest house',
+      scale: { guest_rooms: 8, floor_area_sqm: 150 },
+    });
+
+    assert.strictEqual(result.status, 'CLASSIFIED');
+    assert.strictEqual(result.primaryVerdict, 'CONSENT_REQUIRED');
+    assert.strictEqual(result.conditionAssessment, 'EXCEEDED');
+    assert.strictEqual(result.pathways.length, 2);
+    const departurePathway = result.pathways.find((p) => p.verdict === 'DEPARTURE_REQUIRED');
+    assert.ok(departurePathway, 'Must include departure pathway');
+  });
+
+  // -------------------------------------------------------------------------
+  // Test Case 16: Feature Flag Short-Circuit on Unauthenticated Requests
+  // -------------------------------------------------------------------------
+  test('Case 16: Feature Flag Short-Circuit returns 503 before Auth check', async () => {
+    const originalFlag = process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED;
+    try {
+      process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED = 'false';
+
+      let statusCode = 200;
+      let body: any = null;
+      const res = {
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(payload: any) {
+          body = payload;
+          return this;
+        },
+      };
+
+      // No authorization header present
+      await handleConsentPrerequisiteRequest(
+        {
+          params: { sg26: VALID_SG26 },
+          headers: {},
+          body: { canonicalUse: 'Guest house' },
+        },
+        res
+      );
+
+      assert.strictEqual(statusCode, 503, 'Must return 503 rather than 401 when flag is disabled');
+      assert.strictEqual(body.code, 'FEATURE_DISABLED');
+    } finally {
+      process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED = originalFlag;
+    }
   });
 });

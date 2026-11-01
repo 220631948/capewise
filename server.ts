@@ -7320,12 +7320,27 @@ Your answers MUST adhere to the following rules:
   // Authenticated evaluation of statutory consent and rezoning pathways, scale ceilings,
   // and curated procedural submission checklists
   // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/parcels/:sg26/prerequisite-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleConsentPrerequisiteRequest(req, res, {
-      adminApp,
-      parcelsStore: CADASTRE_PARCELS_STORE,
-    });
-  });
+  app.post(
+    '/api/permitwise/parcels/:sg26/prerequisite-eval',
+    planningLimiter,
+    (req, res, next) => {
+      if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED !== 'true') {
+        res.status(503).json({
+          error: 'PermitWise prerequisite engine is disabled',
+          code: 'FEATURE_DISABLED',
+        });
+        return;
+      }
+      next();
+    },
+    requireAuth({ structuredErrors: true }),
+    async (req, res) => {
+      await handleConsentPrerequisiteRequest(req, res, {
+        adminApp,
+        parcelsStore: CADASTRE_PARCELS_STORE,
+      });
+    }
+  );
 
   // ---------------------------------------------------------------------------
   // PermitWise Planning Departure Delta & Hard Blocker Rules Engine (PBI-027 / FEAT-PERM-002)
