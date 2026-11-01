@@ -431,6 +431,7 @@ import buffer from '@turf/buffer';
 import distance from '@turf/distance';
 import pointToLineDistance from '@turf/point-to-line-distance';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import pointOnFeature from '@turf/point-on-feature';
 import destination from '@turf/destination';
 import difference from '@turf/difference';
 
@@ -449,6 +450,7 @@ const turf = {
   distance,
   pointToLineDistance,
   booleanPointInPolygon,
+  pointOnFeature,
   destination,
   difference,
 };
@@ -588,12 +590,26 @@ export function buildDrawingAnnotationMarkers(
       if (!geom || typeof geom !== 'object' || !geom.type) {
         throw new Error(`geometry is unusable (got ${geom === null ? 'null' : typeof geom})`);
       }
-      const center = turf.centroid({
-        type: 'Feature',
-        properties: {},
-        geometry: geom,
-      } as any);
-      const coords = center.geometry.coordinates as [number, number];
+      const feature = { type: 'Feature', properties: {}, geometry: geom } as any;
+      // The anchor must lie ON the parcel. A centroid is the area-weighted centre of the
+      // ring, so it leaves the shape for a concave ring (it lands in the notch) and for a
+      // MultiPolygon whose parts are separated (it lands in the gap). Both were measured:
+      // see tests 13-15 in src/pages/app/__tests__/MapPageEagerImports.test.tsx.
+      let anchor = turf.pointOnFeature(feature);
+      const polygonal = geom.type === 'Polygon' || geom.type === 'MultiPolygon';
+      if (
+        polygonal &&
+        !turf.booleanPointInPolygon(anchor as any, feature, { ignoreBoundary: false })
+      ) {
+        // Defensive: pointOnFeature guarantees a point on the shape, so reaching here means
+        // a degenerate ring. Say so rather than silently shipping an off-lot marker.
+        console.warn(
+          'Annotation marker anchor fell outside its own parcel; used the geometric centre instead.',
+          { code: 'MARKER_ANCHOR_OFF_LOT', drawingId: d.id },
+        );
+        anchor = turf.centroid(feature);
+      }
+      const coords = anchor.geometry.coordinates as [number, number];
 
       // §3 / §H guardrails at the GeoJSON interchange boundary. Null Island is a
       // distinct, greppable failure; NaN and lng/lat range violations go through the
@@ -616,7 +632,7 @@ export function buildDrawingAnnotationMarkers(
       // Never an empty catch: this drawing gets no marker, and why is logged with a
       // structured code so a single bad geometry cannot evict the healthy markers.
       console.error(
-        'Skipped an annotation marker: the drawing geometry could not be resolved to a centroid.',
+        'Skipped an annotation marker: the drawing geometry could not be resolved to a point on its own parcel.',
         {
           code: 'MARKER_GEOMETRY_UNUSABLE',
           drawingId: d.id,

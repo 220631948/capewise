@@ -29,10 +29,12 @@
  *   - The concave fixture pins three MEASURED properties: the bbox corner is outside the
  *     parcel, it is ~20 m from the centroid, and it is identical for a parcel and its own
  *     bounding rectangle — i.e. envelope-blind. Those are what makes it a defect.
- *   - Deliberately NOT asserted: "the centroid is always inside the parcel". @turf/centroid
- *     averages edge midpoints and for a strongly concave ring it can also fall outside.
- *     turf.centroid is the contract this repo shipped and the one restored here; a
- *     guaranteed-inside anchor would need @turf/point-on-feature and is a separate decision.
+ *   - ANCHOR CONTRACT (changed 2026-11-01 by owner decision): a marker must lie ON its own
+ *     parcel, asserted with booleanPointInPolygon at ignoreBoundary:false (on-edge counts).
+ *     @turf/centroid does NOT satisfy that: measured off-lot for a deep-U ring (in the
+ *     notch) and for a two-square MultiPolygon (in the gap) — see tests 13-15. The anchor is
+ *     therefore @turf/point-on-feature, which lands on the shape (often exactly on a vertex,
+ *     which is why the containment check includes the boundary).
  *   - Coordinates are Cape Town WGS84 [lng, lat]; test 4 pins that order.
  *   - No jsdom: `window` is intentionally undefined at module scope, which also proves the
  *     marker helper is pure and does not need the DOM.
@@ -44,7 +46,10 @@
  *     `window` or an AuthProvider at render time. The skeleton/role=status treatment at the
  *     real sites is verified by inspection and by the production build, not by this file.
  * AI AGENT NOTES:
- *   - Do NOT "fix" a failing centroid assertion by loosening the tolerance: the centroid IS the contract.
+ *   - Do NOT "fix" a failing on-lot assertion by loosening the containment check or by
+ *     switching the oracle back to centroid: lying on the parcel is the contract. Tests 1
+ *     and 13-14 assert centroid is deliberately NOT the answer, so they fail if the anchor
+ *     reverts.
  *   - Do not move marker math back onto a synchronous mount path; see the idle-budgeted
  *     `drawingAnnotationMarkers` effect in MapPage.
  *   - Do not add this file to package.json `test:quality`; WP-1 owns the manifest.
@@ -57,6 +62,7 @@ import React, { Suspense } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import centroid from '@turf/centroid';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import pointToLineDistance from '@turf/point-to-line-distance';
 import distance from '@turf/distance';
 import {
   buildDrawingAnnotationMarkers,
@@ -136,18 +142,22 @@ function markerFor(geometry: unknown, id = 'drawing-l-shape') {
   return fc.features[0] as any;
 }
 
-test('1. concave L-shaped parcel marker equals the turf.centroid oracle, not the envelope corner', () => {
+test('1. concave L-shaped parcel anchors ON the lot — not the centroid, not the envelope corner', () => {
   const coords: [number, number] = markerFor(L_SHAPED_POLYGON).geometry.coordinates;
 
-  // The centroid is the contract: reproduce @turf/centroid exactly.
-  assert.deepEqual(
+  // Contract changed 2026-11-01: the marker must sit on its own parcel. The centroid was
+  // the previous contract and is measured here as NOT satisfying it, so this assertion
+  // discriminates instead of restating the implementation.
+  assert.equal(
+    booleanPointInPolygon(asPoint(coords), asFeature(L_SHAPED_POLYGON), { ignoreBoundary: false }),
+    true,
+    `marker anchor ${coords.join(',')} is not on its own parcel`,
+  );
+  assert.notDeepEqual(
     coords,
     centroid(asFeature(L_SHAPED_POLYGON)).geometry.coordinates,
-    'marker anchor must equal turf.centroid output',
+    'the centroid oracle is off-lot for this ring; matching it would mean the fix regressed',
   );
-
-  // And the envelope corner must be demonstrably different, so this test would have
-  // caught the regression instead of merely restating the implementation.
   assert.notDeepEqual(coords, envelopeCorner(L_SHAPED_POLYGON), 'marker anchor must NOT be the bbox corner center');
 });
 
@@ -193,22 +203,23 @@ test('3. every Drawing.geometryType yields a marker (Point / LineString / MultiP
   const pointGeom = { type: 'Point', coordinates: [18.4729, -33.9183] };
   assert.deepEqual(
     markerFor(pointGeom, 'drawing-point').geometry.coordinates,
-    centroid(asFeature(pointGeom)).geometry.coordinates,
-    'Point marker must equal the turf.centroid oracle',
+    [18.4729, -33.9183],
+    'a Point drawing must anchor on its own coordinate',
   );
 
   const lineGeom = { type: 'LineString', coordinates: [[18.47, -33.92], [18.472, -33.918]] };
-  assert.deepEqual(
-    markerFor(lineGeom, 'drawing-line').geometry.coordinates,
-    centroid(asFeature(lineGeom)).geometry.coordinates,
-    'LineString marker must equal the turf.centroid oracle',
+  const lineAnchor = markerFor(lineGeom, 'drawing-line').geometry.coordinates as [number, number];
+  assert.ok(
+    Math.abs(pointToLineDistance(asPoint(lineAnchor), asFeature(lineGeom) as any, { units: 'meters' })) < 1,
+    `line anchor ${lineAnchor.join(',')} is not on the line it annotates`,
   );
 
   const multiGeom = { type: 'MultiPolygon', coordinates: [L_SHAPED_POLYGON.coordinates] };
-  assert.deepEqual(
-    markerFor(multiGeom, 'drawing-multi').geometry.coordinates,
-    centroid(asFeature(multiGeom)).geometry.coordinates,
-    'MultiPolygon marker must equal the turf.centroid oracle',
+  const multiAnchor = markerFor(multiGeom, 'drawing-multi').geometry.coordinates as [number, number];
+  assert.equal(
+    booleanPointInPolygon(asPoint(multiAnchor), asFeature(multiGeom), { ignoreBoundary: false }),
+    true,
+    `MultiPolygon anchor ${multiAnchor.join(',')} must sit on one of its parts, not between them`,
   );
 });
 
@@ -401,4 +412,90 @@ test('12. MapRightRail stays mounted only while visible, so its chunk waits for 
     } as any),
   );
   assert.equal(html, '', 'hidden rail already rendered nothing, so gating its mount changes no output');
+});
+
+/**
+ * The owner set the anchor contract on 2026-11-01: an image-annotation marker must sit ON
+ * its own parcel. Measured with @turf/boolean-point-in-polygon and ignoreBoundary:false
+ * (on-edge counts as on-lot), for a deep U-shaped parcel and a two-square MultiPolygon:
+ *   U   centroid 18.4715,-33.9193 -> strict=false inclusive=false   (in the notch)
+ *   MP  centroid 18.4719,-33.9206 -> strict=false inclusive=false   (in the gap)
+ *   both pointOnFeature           -> inclusive=true                 (on the lot)
+ * So centroid is not an anchor that satisfies the contract, and tests 13-15 fail against it.
+ */
+const U_SHAPED_PARCEL = {
+  type: 'Polygon',
+  coordinates: [[
+    [18.4700, -33.9210], [18.4730, -33.9210], [18.4730, -33.9180], [18.4722, -33.9180],
+    [18.4722, -33.9202], [18.4708, -33.9202], [18.4708, -33.9180], [18.4700, -33.9180],
+    [18.4700, -33.9210],
+  ]],
+} as const;
+
+const TWO_SQUARES_WITH_A_GAP = {
+  type: 'MultiPolygon',
+  coordinates: [[
+    [[18.4700, -33.9210], [18.4708, -33.9210], [18.4708, -33.9202], [18.4700, -33.9202], [18.4700, -33.9210]],
+  ], [
+    [[18.4730, -33.9210], [18.4738, -33.9210], [18.4738, -33.9202], [18.4730, -33.9202], [18.4730, -33.9210]],
+  ]],
+} as const;
+
+const CONVEX_PARCEL = {
+  type: 'Polygon',
+  coordinates: [[
+    [18.4700, -33.9210], [18.4708, -33.9210], [18.4708, -33.9202], [18.4700, -33.9202],
+    [18.4700, -33.9210],
+  ]],
+} as const;
+
+const anchorFor = (geometry: unknown) => {
+  const markers = buildDrawingAnnotationMarkers([
+    { id: 'probe', geometry, imageUrl: 'https://example.test/a.png' },
+  ]);
+  assert.equal(markers.features.length, 1, 'fixture should produce exactly one marker');
+  return markers.features[0].geometry.coordinates as [number, number];
+};
+
+const isOnTheLot = (coordinate: [number, number], geometry: unknown) =>
+  booleanPointInPolygon(asPoint(coordinate), asFeature(geometry), { ignoreBoundary: false });
+
+test('13. a concave U-shaped parcel anchors ON the lot, not in its notch', () => {
+  const coordinate = anchorFor(U_SHAPED_PARCEL);
+  // Proves the assertion discriminates: the centroid this test replaces is off-lot.
+  const centroidCoordinate = centroid(asFeature(U_SHAPED_PARCEL)).geometry.coordinates as [number, number];
+  assert.equal(
+    isOnTheLot(centroidCoordinate, U_SHAPED_PARCEL),
+    false,
+    'guard for the guard: centroid must be off-lot here, else this test proves nothing',
+  );
+  assert.equal(
+    isOnTheLot(coordinate, U_SHAPED_PARCEL),
+    true,
+    `marker anchor ${coordinate.join(',')} is not on its own parcel`,
+  );
+});
+
+test('14. a MultiPolygon anchors on one of its parts, never in the gap between them', () => {
+  const coordinate = anchorFor(TWO_SQUARES_WITH_A_GAP);
+  const centroidCoordinate = centroid(asFeature(TWO_SQUARES_WITH_A_GAP)).geometry.coordinates as [number, number];
+  assert.equal(
+    isOnTheLot(centroidCoordinate, TWO_SQUARES_WITH_A_GAP),
+    false,
+    'guard for the guard: the MultiPolygon centroid must fall in the gap here',
+  );
+  assert.equal(
+    isOnTheLot(coordinate, TWO_SQUARES_WITH_A_GAP),
+    true,
+    `marker anchor ${coordinate.join(',')} falls between the parts instead of on one`,
+  );
+});
+
+test('15. a convex parcel still anchors identically, so the change moves nothing that worked', () => {
+  const coordinate = anchorFor(CONVEX_PARCEL);
+  assert.equal(isOnTheLot(coordinate, CONVEX_PARCEL), true);
+  assert.ok(
+    Math.abs(coordinate[0] - 18.4704) < 1e-6 && Math.abs(coordinate[1] - (-33.9206)) < 1e-6,
+    `convex anchor drifted to ${coordinate.join(',')}`,
+  );
 });
