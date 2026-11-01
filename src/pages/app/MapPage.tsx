@@ -26,7 +26,9 @@
  *   hooks, contexts, and map components into one interactive canvas.
  *
  * KEY ELEMENTS:
- *   - MapPage component (named export at line 151)
+ *   - MapPage component (named export; locate with `grep -n "^export const MapPage"`)
+ *   - buildDrawingAnnotationMarkers / DrawingAnnotationInput (module-scope, pure, exported):
+ *     the annotation marker anchor contract, kept testable without mounting the page
  *   - MapViewportModule and mapRefBridge for asynchronous canvas loading and camera intents
  *   - LayerPanel, DrawControl, FilterPanel, RightDetailDrawer, SearchBar
  *   - Selection: SelectionToolbar, SelectionHighlightLayers, useSpatialSelection
@@ -39,7 +41,9 @@
  *     useLayerPreferences, useWorkspace, useOSINTVerification, useImpersonation, etc.
  *
  * DEPENDENCIES:
- *   - Async react-map-gl/maplibre via MapViewportModule, @turf/turf, d3
+ *   - Async react-map-gl/maplibre via MapViewportModule, modular @turf/* packages
+ *     (tree-shaken per-operation imports, re-exposed through the local `turf` object).
+ *     d3 is no longer imported here — the zoning-intensity ramp is zero-dependency.
  *   - motion/react (AnimatePresence/motion)
  *   - @/contexts: WorkspaceContext, ThemeContext, CompareContext, useProfile,
  *     EnvironmentalContext, useLayerPreferences, ImpersonationContext
@@ -64,6 +68,16 @@
  *     spatial query results; navigation; EPSG:4326 GeoJSON storage
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
+ *   - 2026-11-01 (PERF-005 WP-2, correctness): `drawingAnnotationMarkers` anchors are back on
+ *     `turf.centroid`. Commit 08f47c4 had substituted a bounding-box corner center, which is
+ *     envelope-blind: on a concave/L-shaped parcel the corner falls in the carved-out notch
+ *     (~20 m off the erf here) and it silently dropped every non-Polygon `geometryType`
+ *     (Point / LineString / MultiPolygon produced no marker and logged nothing). The anchor
+ *     math now lives in module-scope `buildDrawingAnnotationMarkers` so it is unit-testable,
+ *     and it still runs OFF the mount path: an idle-budgeted effect (same reveal pattern as
+ *     the deferred aerial basemap) rather than a render-pass useMemo, because `visibleDrawings`
+ *     changes on every pan/zoom. Null-Island and unusable geometry are now rejected with a
+ *     structured, logged failure code instead of an unlogged fall-through.
  *   - 2026-10-30 Task 1: MapLibre/CSS and viewport primitives load behind the async viewport bundle;
  *     the eager camera bridge coalesces pending targets and retries failed chunk imports accessibly.
  *   - 2026-10-29: Right-dock inline `style={{right:'16px'}}` replaced by the `right-4` class on the
@@ -234,6 +248,10 @@
  *   - Preserve the eslint-disable directive placement at line 1
  *   - Keep design tokens surface-*, primary-*, state-* only (AGENTS.md §9), valid shades 50-950
  *   - All coordinates EPSG:4326 [lng, lat]; assertValidLngLat before Turf ops; Null-Island [0,0] rejected
+ *   - Annotation marker anchors come only from buildDrawingAnnotationMarkers. Never substitute
+ *     a bbox/envelope center: it is shape-blind and plants markers off their own parcel
+ *   - Keep that helper off the render path — it is idle-budgeted on purpose; do not move it
+ *     back into a useMemo keyed on viewport state
  *   - Canvas hierarchy: basemap raster < vector fills/lines < buffer fill/line < selection highlight < draw chrome (no beforeId churn)
  * ============================================================
  */
@@ -393,7 +411,7 @@ import { Button } from "@/components/ui/Button";
 const ActiveVectorLayer = lazy(() => import("@/components/map/ActiveVectorLayer").then(m => ({ default: m.ActiveVectorLayer })));
 import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
 import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
-import { assertValidLngLat } from "@/types/domain";
+import { assertValidLngLat, isNullIsland } from "@/types/domain";
 import { MapLegend } from "@/components/map/MapLegend";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox } from "@/utils/spatialFilter";
@@ -419,6 +437,107 @@ import { FifteenMinuteCityService } from "@/services/planning/FifteenMinuteCityS
 import { ClimateResilienceService } from "@/services/planning/ClimateResilienceService";
 import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService";
 import { resolveApiUrl } from "@/utils/apiConfig";
+
+/**
+ * Structural slice of `Drawing` that the annotation-marker anchor needs. Kept structural
+ * so the pure helper is callable (and testable) without the Firestore hook.
+ */
+export interface DrawingAnnotationInput {
+  id: string;
+  geometry: unknown;
+  imageUrl?: string | null;
+  title?: string | null;
+}
+
+/** One image-bearing annotation anchor: a WGS84 [lng, lat] Point + its payload. */
+export interface DrawingAnnotationMarker {
+  type: 'Feature';
+  geometry: { type: 'Point'; coordinates: [number, number] };
+  properties: { id: string; imageUrl: string | null | undefined; title: string | null | undefined };
+}
+
+/** GeoJSON FeatureCollection consumed by the `drawing-annotations` <Source>. */
+export interface DrawingAnnotationMarkerCollection {
+  type: "FeatureCollection";
+  features: DrawingAnnotationMarker[];
+}
+
+/**
+ * Empty marker collection with a stable identity, so the deferred path can reset to it
+ * without churning the <Source data> prop on every idle callback.
+ */
+const EMPTY_ANNOTATION_MARKERS: DrawingAnnotationMarkerCollection = {
+  type: "FeatureCollection",
+  features: [],
+};
+
+/**
+ * Anchor point for one image-bearing drawing/annotation.
+ *
+ * The anchor is the GEOGRAPHIC CENTROID (`turf.centroid`), never a bounding-box corner
+ * center. A bbox center is not a centroid: for a concave or L-shaped parcel it lands in
+ * the carved-out quadrant, i.e. on the neighbouring erf, which puts a user-visible
+ * annotation marker on ground it does not belong to. `Drawing.geometryType` also admits
+ * Point / LineString / MultiPolygon, which a Polygon-only bbox shortcut silently drops.
+ *
+ * Module scope + pure (no DOM, no state) keeps the contract unit-testable; the caller
+ * keeps it OFF the mount path — see the idle-budgeted `drawingAnnotationMarkers` effect.
+ * Coordinates stay EPSG:4326 [longitude, latitude] end to end.
+ */
+export function buildDrawingAnnotationMarkers(
+  visibleDrawings: DrawingAnnotationInput[],
+): DrawingAnnotationMarkerCollection {
+  if (!visibleDrawings.length) return EMPTY_ANNOTATION_MARKERS;
+
+  const features: DrawingAnnotationMarker[] = [];
+
+  for (const d of visibleDrawings) {
+    if (!d.imageUrl) continue;
+    try {
+      const geom = typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry;
+      if (!geom || typeof geom !== 'object' || !geom.type) {
+        throw new Error(`geometry is unusable (got ${geom === null ? 'null' : typeof geom})`);
+      }
+      const center = turf.centroid({
+        type: 'Feature',
+        properties: {},
+        geometry: geom,
+      } as any);
+      const coords = center.geometry.coordinates as [number, number];
+
+      // §3 / §H guardrails at the GeoJSON interchange boundary. Null Island is a
+      // distinct, greppable failure; NaN and lng/lat range violations go through the
+      // repo's canonical assertValidLngLat. Accepted ranges are never widened.
+      if (isNullIsland(coords)) {
+        console.error(
+          'Skipped an annotation marker: the drawing geometry resolves to [0, 0], which is not a valid location.',
+          { code: 'NULL_ISLAND_REJECTED', drawingId: d.id },
+        );
+        continue;
+      }
+      assertValidLngLat(coords, `annotation marker for drawing ${d.id}`);
+
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: { id: d.id, imageUrl: d.imageUrl, title: d.title },
+      });
+    } catch (err) {
+      // Never an empty catch: this drawing gets no marker, and why is logged with a
+      // structured code so a single bad geometry cannot evict the healthy markers.
+      console.error(
+        'Skipped an annotation marker: the drawing geometry could not be resolved to a centroid.',
+        {
+          code: 'MARKER_GEOMETRY_UNUSABLE',
+          drawingId: d.id,
+          detail: err instanceof Error ? err.message : String(err),
+        },
+      );
+    }
+  }
+
+  return { type: "FeatureCollection", features };
+}
 
 /**
  * Map a toolbar DrawMode onto a MapboxDraw instance.
@@ -889,45 +1008,34 @@ export const MapPage = () => {
   }, [annotations, viewportBBox]);
 
   // 5. Visual Centroid Markers for Annotations Overlay
-  const drawingAnnotationMarkers = useMemo(() => {
-    // PERF-005: Defer centroid calculations to avoid blocking initial paint
+  //
+  // PERF-005 intent preserved, correctness restored: the centroid math is NOT reverted to
+  // a synchronous `turf.centroid` inside this render pass. `visibleDrawings` is recomputed
+  // on every viewport bbox change (pan/zoom), so a useMemo here put per-drawing centroid
+  // work back on the interaction hot path. Instead the collection is produced in an
+  // idle-budgeted effect, reusing the same reveal pattern as the deferred aerial basemap
+  // below — markers land one idle frame later, never before first paint.
+  const [drawingAnnotationMarkers, setDrawingAnnotationMarkers] = useState(
+    EMPTY_ANNOTATION_MARKERS,
+  );
+
+  useEffect(() => {
     if (!visibleDrawings.length) {
-      return { type: "FeatureCollection", features: [] };
+      setDrawingAnnotationMarkers(EMPTY_ANNOTATION_MARKERS);
+      return;
     }
-    return {
-      type: "FeatureCollection",
-      features: visibleDrawings
-        .filter((d) => d.imageUrl)
-        .map((d) => {
-          try {
-            const geom = typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry;
-            // Use bbox center as fallback to avoid turf.centroid on hot path
-            if (geom?.type === 'Polygon' && geom.coordinates?.[0]?.length) {
-              const coords = geom.coordinates[0];
-              let minLng = coords[0][0], maxLng = coords[0][0], minLat = coords[0][1], maxLat = coords[0][1];
-              for (let i = 1; i < coords.length; i++) {
-                if (coords[i][0] < minLng) minLng = coords[i][0];
-                if (coords[i][0] > maxLng) maxLng = coords[i][0];
-                if (coords[i][1] < minLat) minLat = coords[i][1];
-                if (coords[i][1] > maxLat) maxLat = coords[i][1];
-              }
-              return {
-                type: 'Feature',
-                geometry: { type: 'Point', coordinates: [(minLng + maxLng)/2, (minLat + maxLat)/2] },
-                properties: {
-                  id: d.id,
-                  imageUrl: d.imageUrl,
-                  title: d.title,
-                },
-              };
-            }
-          } catch (e) {
-            console.error('Failed to calculate center for drawing', d.id, e);
-            return null;
-          }
-          return null;
-        })
-        .filter(Boolean),
+    let cancelled = false;
+    const reveal = () => {
+      if (!cancelled) setDrawingAnnotationMarkers(buildDrawingAnnotationMarkers(visibleDrawings));
+    };
+    const canIdle = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function';
+    const handle = canIdle
+      ? window.requestIdleCallback(reveal, { timeout: 1200 })
+      : window.setTimeout(reveal, 120);
+    return () => {
+      cancelled = true;
+      if (canIdle) window.cancelIdleCallback(handle as number);
+      else window.clearTimeout(handle as unknown as number);
     };
   }, [visibleDrawings]);
 
