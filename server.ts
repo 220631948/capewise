@@ -253,6 +253,7 @@ import { computeCanonicalPayloadDigest, deriveShortCode, createReportSealRecord 
 import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
 import { TenantBrandingStore } from "./src/services/branding/TenantBrandingStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
+import { handleConsentPrerequisiteRequest } from './src/services/permitwise/ConsentPrerequisiteService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
@@ -7309,6 +7310,18 @@ Your answers MUST adhere to the following rules:
   // ---------------------------------------------------------------------------
   app.get('/api/permitwise/parcels/:sg26/zoning-feasibility', planningLimiter, async (req, res) => {
     await handleZoningFeasibilityRequest(req, res, {
+      adminApp,
+      parcelsStore: CADASTRE_PARCELS_STORE,
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Consent Use & Rezoning Prerequisite Engine (PBI-038 / FEAT-PERM-001)
+  // Authenticated evaluation of statutory consent and rezoning pathways, scale ceilings,
+  // and curated procedural submission checklists
+  // ---------------------------------------------------------------------------
+  app.post('/api/permitwise/parcels/:sg26/prerequisite-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleConsentPrerequisiteRequest(req, res, {
       adminApp,
       parcelsStore: CADASTRE_PARCELS_STORE,
     });
