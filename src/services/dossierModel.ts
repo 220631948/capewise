@@ -440,15 +440,9 @@ export function buildPlanningSection(
         properties?.constructionYear ??
         properties?.YEAR_BUILT ??
         null;
-  const rawYearNum =
-    typeof yearBuiltCandidate === 'number'
-      ? yearBuiltCandidate
-      : typeof yearBuiltCandidate === 'string' && yearBuiltCandidate.trim() !== ''
-      ? Number(yearBuiltCandidate)
-      : null;
   const parsedYearBuilt =
-    typeof rawYearNum === 'number' && Number.isFinite(rawYearNum) && rawYearNum > 0
-      ? Math.round(rawYearNum)
+    typeof yearBuiltCandidate === 'number' && Number.isFinite(yearBuiltCandidate) && yearBuiltCandidate > 0
+      ? Math.round(yearBuiltCandidate)
       : null;
 
   const heritage = safeCheckHeritage([lngLat[0], lngLat[1]], {

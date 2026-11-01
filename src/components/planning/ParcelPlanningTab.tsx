@@ -106,32 +106,13 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Construction Year state for Section 34 NHRA Screener
-  const initialYear = React.useMemo(() => {
+  const [constructionYear, setConstructionYear] = useState<number | null>(() => {
     const raw =
-      propConstructionYear !== undefined
-        ? propConstructionYear
-        : (feature as any).yearBuilt ??
-          (feature.properties as any)?.yearBuilt ??
-          (feature.properties as any)?.constructionYear;
-    const num =
-      typeof raw === 'number'
-        ? raw
-        : typeof raw === 'string' && raw.trim() !== ''
-        ? Number(raw)
-        : null;
-    return typeof num === 'number' && Number.isFinite(num) && num > 0 ? Math.round(num) : null;
-  }, [feature, feature.properties, propConstructionYear]);
-
-  const [constructionYear, setConstructionYear] = useState<number | null>(initialYear);
-
-  useEffect(() => {
-    setConstructionYear(initialYear);
-  }, [initialYear]);
-
-  const handleConstructionYearChange = (year: number | null) => {
-    setConstructionYear(year);
-    onConstructionYearChange?.(year);
-  };
+      (feature as any).yearBuilt ??
+      (feature.properties as any)?.yearBuilt ??
+      (feature.properties as any)?.constructionYear;
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.round(raw) : null;
+  });
 
   // Potential Profile State
   const [potentialProfile, setPotentialProfile] = useState<ParcelPotentialProfile | null>(null);
@@ -208,7 +189,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       <DevelopmentRightsCard
         feature={feature}
         constructionYear={constructionYear}
-        onConstructionYearChange={handleConstructionYearChange}
+        onConstructionYearChange={setConstructionYear}
       />
 
       {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}

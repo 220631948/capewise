@@ -94,64 +94,16 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
       (feature.properties as any)?.constructionYear ??
       featAny.yearBuilt ??
       featAny.constructionYear;
-    const num =
-      typeof raw === 'number'
-        ? raw
-        : typeof raw === 'string' && raw.trim() !== ''
-        ? Number(raw)
-        : null;
-    return typeof num === 'number' && Number.isFinite(num) && num > 0 ? Math.round(num) : null;
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
   }, [feature, feature.properties, featAny.yearBuilt, featAny.constructionYear]);
 
   const [internalYear, setInternalYear] = useState<number | null>(initialYear);
-  const [yearInputStr, setYearInputStr] = useState<string>(() =>
-    initialYear != null ? String(initialYear) : ''
-  );
-
-  useEffect(() => {
-    setInternalYear(initialYear);
-    setYearInputStr(initialYear != null ? String(initialYear) : '');
-  }, [initialYear]);
-
-  useEffect(() => {
-    if (constructionYear !== undefined) {
-      setYearInputStr(constructionYear != null ? String(constructionYear) : '');
-    }
-  }, [constructionYear]);
 
   const effectiveYear = constructionYear !== undefined ? constructionYear : internalYear;
 
   const handleYearChange = (newYear: number | null) => {
     setInternalYear(newYear);
     onConstructionYearChange?.(newYear);
-  };
-
-  const handleInputChange = (rawVal: string) => {
-    setYearInputStr(rawVal);
-    const trimmed = rawVal.trim();
-    if (trimmed === '') {
-      handleYearChange(null);
-      return;
-    }
-    if (/^\d{4}$/.test(trimmed)) {
-      const parsed = parseInt(trimmed, 10);
-      const currentYear = new Date().getFullYear();
-      if (parsed >= 1652 && parsed <= currentYear) {
-        handleYearChange(parsed);
-      } else {
-        handleYearChange(null);
-      }
-    } else {
-      handleYearChange(null);
-    }
-  };
-
-  const handleInputBlur = () => {
-    if (effectiveYear != null) {
-      setYearInputStr(String(effectiveYear));
-    } else {
-      setYearInputStr('');
-    }
   };
 
   // 1. Resolve Zoning Code
@@ -337,12 +289,19 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
               min="1652"
               max={new Date().getFullYear()}
               placeholder="e.g. 1952"
-              value={yearInputStr}
-              onChange={(e) => handleInputChange(e.target.value)}
-              onBlur={handleInputBlur}
+              value={effectiveYear ?? ''}
+              onChange={(e) => {
+                const val = e.target.value.trim();
+                if (val === '') {
+                  handleYearChange(null);
+                } else {
+                  const parsed = parseInt(val, 10);
+                  handleYearChange(!isNaN(parsed) && parsed > 0 ? parsed : null);
+                }
+              }}
               className="w-28 px-2.5 py-1 text-xs font-mono rounded border border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
             />
-            {effectiveYear && effectiveYear <= new Date().getFullYear() && (
+            {effectiveYear && (
               <span className="text-xs text-surface-500 font-mono">
                 ({new Date().getFullYear() - effectiveYear} yrs old)
               </span>
