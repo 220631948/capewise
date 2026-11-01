@@ -43,6 +43,10 @@ export interface ReportSealRecord {
   reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier';
   canonicalJson: string;
   pdfBinarySha256?: string;      // SHA-256 of final PDF artefact bytes (PBI-042)
+  supersedesSealId?: string;     // Link to historical baseline that this report replaces (PBI-035)
+  supersededBySealId?: string;   // Link to newer report that superseded this report (PBI-035)
+  statutorySchemeVersion?: string;// Version string at sealing (e.g. "DMS-2015-v2.4") (PBI-035)
+  zoningRuleHash?: string;        // Hash of zoning rule table applied (PBI-035)
 }
 
 export interface PublicVerificationResult {
