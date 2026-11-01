@@ -1,9 +1,14 @@
 # Local-only exclusions for the .claude/ consumer directory.
 #
-# The root .gitignore uses `.claude/*` plus a small set of negations so that
-# only the portable project surface (rules/*.md, settings.json) is committable.
-# This file documents the same intent locally and pins machine-specific paths
-# that must never be committed from a colleague's checkout.
+# The root .gitignore now uses a real `.claude/*` rule plus explicit negations
+# so that only the portable project surface is committable: rules/*.md,
+# skills/ (symlinks), this file, and launch.json. Corrected 2026-11-01 — the
+# previous wording described a `.claude/*` rule that did not exist in the root
+# file and listed settings.json as committable; settings.json is NOT negated any
+# more, because the only object ever tracked there was a zero-byte tool stub
+# (see the root comment). This file documents the same intent locally and pins
+# machine-specific paths that must never be committed from a colleague's
+# checkout.
 
 # Claude Code local settings (machine-specific permission grants)
 settings.local.json

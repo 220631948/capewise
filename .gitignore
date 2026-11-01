@@ -50,6 +50,10 @@ test-results/
 .junie/
 .kiro/
 .vscode/
+# `.vscode/` above matches a DIRECTORY only. Tooling placed a zero-byte
+# `.vscode` regular FILE at the repo root (tracked by 08f47c4), which that
+# pattern cannot match, so it stayed addable. Bare-name form matches either.
+/.vscode
 .idea/
 .mcp.json
 
@@ -110,20 +114,38 @@ test-results/
 # explicit ignore block at the end of this file.
 
 # Claude Code: commit the portable project surface, keep machine-local state
-# out of the repo. `.claude/*` above hides every direct child of .claude, so
-# the portable pieces are re-included explicitly below. The directory-level
+# out of the repo. `.claude/*` below hides every direct child of .claude, so
+# the portable pieces are re-included explicitly. The directory-level
 # negation must precede the file-level one: git cannot re-include a path whose
 # parent directory is still excluded. These rules must stay AFTER the `*.md`
 # ignore above, otherwise the rule mirrors never become visible.
+# NOTE 2026-11-01: this comment claimed a `.claude/*` rule that did NOT exist
+# anywhere in this file, and no line above ignored `.claude` children either.
+# That false claim is how commit 08f47c4 tracked six zero-byte tooling stubs
+# (hooks, output-styles, routines, settings.json, workflows, plus a root
+# `.vscode` FILE that `.vscode/` below cannot match). The rule is real now.
 # `.claude/rules/*` is a defensive layer: it keeps any future NON-.md file
 # under rules/ hidden, so only the thirteen approved Markdown rule mirrors
 # stay committable (see AGENTS.md §16). `!.claude/rules/*.md` then re-includes the mirrors themselves.
+.claude/*
 !.claude/rules/
 .claude/rules/*
 !.claude/rules/*.md
-# Project permissions/hooks are portable config; the sibling
-# .claude/settings.local.json and .claude/.gitignore keep local state out.
-!.claude/settings.json
+# Tracked surfaces under §16 must be re-included explicitly, or the blanket
+# rule above silently prevents a recreated symlink from ever being re-added:
+#   skills/       — 26 tracked symlinks into .agents/skills (never copy or fork)
+#   .gitignore    — the local intent record for this directory itself
+#   launch.json   — tracked tool launch config
+!.claude/skills/
+!.claude/.gitignore
+!.claude/launch.json
+# NOT re-included: settings.json. A previous `!.claude/settings.json` negation
+# lived here intending to keep portable project permissions committable, but the
+# only object ever tracked at that path was the zero-byte stub from 08f47c4
+# (mode 444), the real config is the ignored .claude/settings.local.json, and the
+# negation re-admitted the stub to `git status` after untracking — so the next
+# `git add -A` would recommit it. To commit portable settings deliberately, put
+# real content at that path first and re-add the negation in the same change.
 
 # Firebase emulator persistence
 .firebase/
