@@ -194,6 +194,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
 
 import dotenv from 'dotenv';
 dotenv.config();
+import { initServerSentry, setupServerErrorHandler } from './src/server/sentry';
+
+// Initialize server-side Sentry error tracking and performance monitoring
+initServerSentry();
+
 import http from 'http';
 import express from "express";
 import path from "path";
@@ -7336,7 +7341,7 @@ Your answers MUST adhere to the following rules:
   // Stateless Rook-contiguity evaluation of a site assemblage (QDR-111..119)
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/assembly/evaluate', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleAssemblyEvaluationRequest(req, res);
+    await handleAssemblyEvaluationRequest(req, res, {});
   });
 
   // ---------------------------------------------------------------------------
@@ -7344,7 +7349,7 @@ Your answers MUST adhere to the following rules:
   // Computes statutory consolidation lift, DMS Item 21/22 caps, and DC advisory
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/assembly/consolidation-yield', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleConsolidationYieldRequest(req, res);
+    await handleConsolidationYieldRequest(req, res, {});
   });
 
   // ---------------------------------------------------------------------------
@@ -7354,17 +7359,17 @@ Your answers MUST adhere to the following rules:
   app.get('/api/permitwise/parcels/:sg26/scheme-currency', planningLimiter, async (req, res) => {
     const db = getDb();
     const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleSchemeCurrencyRequest(req as any, res, sealStore);
+    await handleSchemeCurrencyRequest(req as any, res, { sealStore });
   });
 
   app.get('/api/permitwise/schemes/versions', planningLimiter, (req, res) => {
-    handleListSchemeVersionsRequest(req, res);
+    handleListSchemeVersionsRequest(req, res, {});
   });
 
   app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     const db = getDb();
     const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleDossierReassessmentRequest(req as any, res, sealStore);
+    await handleDossierReassessmentRequest(req as any, res, { sealStore });
   });
 
   // ---------------------------------------------------------------------------
@@ -9361,6 +9366,9 @@ Your answers MUST adhere to the following rules:
       }
     });
   }
+
+  // Register Sentry error-handling middleware after all routes
+  setupServerErrorHandler(app);
 
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);

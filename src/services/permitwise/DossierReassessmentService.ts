@@ -82,6 +82,10 @@ export class DossierReassessmentService {
   }
 }
 
+export interface DossierReassessmentRouteDeps {
+  sealStore?: ReportSealStore;
+}
+
 /**
  * Express handler for POST /api/permitwise/dossiers/:sealId/reassess.
  * Guarded behind planningLimiter and requireAuth() in server.ts.
@@ -95,8 +99,9 @@ export async function handleDossierReassessmentRequest(
     status: (code: number) => { json: (body: unknown) => unknown };
     json: (body: unknown) => unknown;
   },
-  sealStore?: ReportSealStore,
+  deps?: DossierReassessmentRouteDeps | ReportSealStore,
 ): Promise<void> {
+  const sealStore = deps && 'sealStore' in deps ? deps.sealStore : (deps as ReportSealStore | undefined);
   const uid = req.auth?.decodedToken?.uid;
   if (typeof uid !== 'string' || uid.trim() === '') {
     res.status(401).json({

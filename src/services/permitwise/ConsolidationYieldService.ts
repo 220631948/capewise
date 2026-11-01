@@ -17,13 +17,10 @@
 
 import { getDmsZoningRules } from './dms2015RulesMatrix';
 import { evaluateAssembly } from './CadastralAssemblyService';
-import type { CadastralParcelInput, AssemblyEvaluationResult } from '../../types/siteAssembly';
 import type {
   ConsolidationYieldRequest,
   ConsolidationYieldResult,
   BaselineParcelYield,
-  ConsolidatedEnvelopeYield,
-  ConsolidationNetLift,
   RezoningOpportunityOption,
   DevelopmentChargesAdvisory,
   BuiltBulkProvenance,
@@ -275,7 +272,7 @@ export class ConsolidationYieldService {
     let consolidatedPermissibleGfa = 0;
     let consolidatedMaxCoverageSqm = 0;
     let consolidatedMaxHeightMeters = 10.0;
-    let consolidatedMaxUnits = 0;
+    let consolidatedMaxUnits: number;
 
     if (!isSplitZoned) {
       // Uniform zoning: evaluate consolidated extent as a single statutory erf
@@ -496,6 +493,9 @@ export class ConsolidationYieldService {
  * Express handler for POST /api/permitwise/assembly/consolidation-yield.
  * Guarded behind planningLimiter and requireAuth() in server.ts.
  */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface ConsolidationRouteDeps {}
+
 export async function handleConsolidationYieldRequest(
   req: {
     body?: Partial<ConsolidationYieldRequest> | null;
@@ -505,6 +505,7 @@ export async function handleConsolidationYieldRequest(
     status: (code: number) => { json: (body: unknown) => unknown };
     json: (body: unknown) => unknown;
   },
+  _deps?: ConsolidationRouteDeps,
 ): Promise<void> {
   const uid = req.auth?.decodedToken?.uid;
   if (typeof uid !== 'string' || uid.trim() === '') {
