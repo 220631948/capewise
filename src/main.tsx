@@ -53,6 +53,10 @@ import App from './App.tsx';
 import './index.css';
 import { installApiFetchInterceptor } from './utils/apiConfig';
 import { initAnalytics } from './services/analytics/ga4AnalyticsHelper';
+import { initSentry, captureException } from './lib/sentry';
+
+// Initialize Sentry error tracking and telemetry early
+initSentry();
 
 // Install cross-origin API fetch interceptor for production Azure backend
 installApiFetchInterceptor();
@@ -109,6 +113,11 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
     console.error("ErrorBoundary caught an error: " + (error?.stack || error?.message || String(error)));
     console.error("ErrorBoundary ComponentStack:\n" + (errorInfo?.componentStack || 'No stack'));
     this.setState({ componentStack: errorInfo?.componentStack || null });
+    captureException(error, {
+      extra: {
+        componentStack: errorInfo?.componentStack || 'No stack',
+      },
+    });
   }
 
   render() {
