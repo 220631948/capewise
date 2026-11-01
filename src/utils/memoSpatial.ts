@@ -27,7 +27,7 @@
  *
  * DEPENDENCIES:
  *   - ./spatialFilter (isFeatureInBBox)
- *   - @turf/turf (centroid named import only, tree-shaken)
+ *   - @turf/centroid (single default-module import, tree-shaken)
  *
  * DATA FLOW:
  *   Input:
@@ -39,6 +39,9 @@
  *     (fail-open preserves current MapPage filter semantics).
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): `centroid` switched from the `@turf/turf` barrel to
+ *     the `@turf/centroid` subpackage; the `Parameters<typeof centroid>` guard on
+ *     the call site still resolves because the subpackage default IS the function.
  *   - Caches are module-level WeakMaps: entries die with their geometry
  *     objects, so no manual eviction or unbounded growth is possible.
  *   - String geometries are parsed on every call (no string cache);
@@ -52,7 +55,7 @@
  *   - Do not change fail-open semantics without a MapPage owner review.
  * ============================================================
  */
-import { centroid } from '@turf/turf';
+import centroid from '@turf/centroid';
 import { isFeatureInBBox } from './spatialFilter';
 
 export type ViewportBBox = [number, number, number, number];

@@ -23,7 +23,8 @@
  */
 
 import { useMemo } from 'react';
-import * as turf from '@turf/turf';
+import distance from '@turf/distance';
+import { point } from '@turf/helpers';
 import { isValidLngLat, isNullIsland } from '@/types/domain';
 
 export interface TransitStation {
@@ -80,12 +81,12 @@ export function useTransitCatchment(center?: { lat: number; lng: number } | null
       };
     }
 
-    const parcelPt = turf.point([center.lng, center.lat]);
+    const parcelPt = point([center.lng, center.lat]);
 
     // Calculate distance to all anchors
     const calculated: TransitStation[] = CAPE_TOWN_TRANSIT_ANCHORS.map((anchor, idx) => {
-      const stationPt = turf.point([anchor.lng, anchor.lat]);
-      const distKm = turf.distance(parcelPt, stationPt, { units: 'kilometers' });
+      const stationPt = point([anchor.lng, anchor.lat]);
+      const distKm = distance(parcelPt, stationPt, { units: 'kilometers' });
       const distM = Math.round(distKm * 1000);
       // Average walking speed ≈ 4.8 km/h or 80 metres/minute
       const walkMin = Math.round(distM / 80);

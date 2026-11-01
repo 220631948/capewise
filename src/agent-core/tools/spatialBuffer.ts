@@ -23,7 +23,7 @@
  *   - spatialBufferTool: CapeWiseTool implementation
  *
  * DEPENDENCIES:
- *   - @turf/turf (point, buffer)
+ *   - @turf/buffer (buffer), @turf/helpers (point)
  *   - ../types (CapeWiseTool, ToolResult, AgentToolContext, EvidenceItem)
  *
  * DATA FLOW:
@@ -33,6 +33,9 @@
  *     ToolResult with GeoJSON polygon JSON + geometry-only EvidenceItem
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): `buffer` and `point` now come from `@turf/buffer`
+ *     and `@turf/helpers` instead of the `@turf/turf` barrel (tree-shaking).
+ *     Same v7 functions and signatures — no call-site change.
  *   - 2026-09-06: Initial buffer tool matching SpatialComputationService
  *     guardrail behavior, isolated inside agent-core.
  *
@@ -42,7 +45,8 @@
  *     structured error, never as an empty polygon.
  * ============================================================
  */
-import { buffer, point } from '@turf/turf';
+import buffer from '@turf/buffer';
+import { point } from '@turf/helpers';
 import type {
   AgentToolContext,
   CapeWiseTool,
