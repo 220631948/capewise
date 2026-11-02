@@ -53,6 +53,7 @@ import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnv
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import {
   computeCanonicalPayloadDigest,
+  computeArtifactDigest,
   deriveShortCode,
 } from '@/services/reports/ReportSealEngine';
 import type { CanonicalSealPayload } from '@/services/reports/types';
@@ -69,6 +70,11 @@ export interface FeasibilityDossierOptions {
   hardBlockers?: string[];
   tenantId?: string;
   fixedTimestamp?: string;
+  /** Optional PDF artefact bytes for seal-after-PDF ordering (PBI-042).
+   *  When provided, pdfBinarySha256 is computed over these bytes and included
+   *  in legalAndProvenance. When omitted, the canonical payload digest is used
+   *  as before (backward compatible). */
+  pdfBytes?: Uint8Array | Buffer;
 }
 
 export interface MunicipalRatesModelResult {
@@ -146,6 +152,9 @@ export interface FeasibilityDossierPayload {
     statutoryDisclaimer: string;
     dataLicenseAttribution: string;
     cadastralSource: string;
+    /** SHA-256 of final PDF artefact bytes (PBI-042). Present when dossier was
+     *  sealed after PDF generation; absent when sealed before PDF (pre-PBI-042). */
+    pdfBinarySha256?: string;
   };
 }
 
@@ -269,6 +278,14 @@ export class FeasibilityDossierService {
     const seal = computeCanonicalPayloadDigest(canonicalPayload as unknown as CanonicalSealPayload);
     const shortCode = deriveShortCode(seal);
 
+    // PBI-042: When PDF artefact bytes are provided, compute pdfBinarySha256 over
+    // the final PDF bytes (seal-after-PDF ordering). When omitted, the canonical
+    // payload digest is used as before (backward compatible).
+    let pdfBinarySha256: string | undefined;
+    if (options?.pdfBytes) {
+      pdfBinarySha256 = computeArtifactDigest(options.pdfBytes);
+    }
+
     // 4. Assemble Dossier Base
     const payload: FeasibilityDossierPayload = {
       dossierId,
@@ -304,6 +321,7 @@ export class FeasibilityDossierService {
         dataLicenseAttribution:
           'Data derived under City of Cape Town Council Open Data Policy 27781 (Sections 2.1.3, 7.2) and Chief Surveyor-General cadastral feeds under the Spatial Data Infrastructure Act 54 of 2003.',
         cadastralSource: 'Surveyor-General SG26 Cadastre • CoCT Development Management Scheme (DMS 2015)',
+        ...(pdfBinarySha256 ? { pdfBinarySha256 } : {}),
       },
     };
 

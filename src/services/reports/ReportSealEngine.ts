@@ -33,6 +33,15 @@ export function computeCanonicalPayloadDigest(payload: CanonicalSealPayload): st
   return crypto.createHash('sha256').update(canonicalJson).digest('hex').toLowerCase();
 }
 
+/**
+ * Computes SHA-256 digest over the final PDF artefact bytes.
+ * Used by PBI-042 to bind the cryptographic seal to the actual document bytes,
+ * not just the canonical JSON payload.
+ */
+export function computeArtifactDigest(pdfBytes: Uint8Array | Buffer): string {
+  return crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
+}
+
 export function deriveShortCode(fullHexDigest: string): string {
   const clean = fullHexDigest.toLowerCase().replace(/[^a-f0-9]/g, '');
   const prefix = clean.slice(0, 8).toUpperCase();
@@ -69,4 +78,24 @@ export function createReportSealRecord(
     reportType: options.reportType,
     canonicalJson,
   };
+}
+
+/**
+ * Creates a ReportSealRecord that includes the SHA-256 digest of the final
+ * PDF artefact bytes (PBI-042 AC-042-01). The artefact digest binds the seal
+ * to the exact document bytes, so any post-seal modification is detectable.
+ */
+export function createReportSealRecordWithArtifact(
+  payload: CanonicalSealPayload,
+  options: {
+    parcelId: string;
+    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo';
+    generatedByUserId?: string;
+    expiresAt?: string | null;
+  },
+  pdfBytes: Uint8Array | Buffer
+): ReportSealRecord {
+  const record = createReportSealRecord(payload, options);
+  record.pdfBinarySha256 = computeArtifactDigest(pdfBytes);
+  return record;
 }
