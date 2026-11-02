@@ -232,6 +232,7 @@ import { eq } from 'drizzle-orm';
 import { ParcelPotentialService } from './src/services/planning/ParcelPotentialService.ts';
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
 import { HeritageService, handleHeritageRequest } from './src/services/planning/HeritageService.ts';
+import { EnvironmentalHazardService, handleEnvironmentalHazardRequest } from './src/services/spatial/EnvironmentalHazardService.ts';
 import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteCityService.ts';
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
@@ -6703,6 +6704,15 @@ Your answers MUST adhere to the following rules:
 
   app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+  });
+
+  // Environmental Flood & Coastal Setback Screener API (PBI-016 / FEAT-SPAT-002)
+  app.post('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+  });
+
+  app.get('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
   // 3. 15-Minute-City Accessibility API (Feature 3)
