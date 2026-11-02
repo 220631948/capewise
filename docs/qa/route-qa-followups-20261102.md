@@ -31,6 +31,7 @@ Source report: [route-navigation-accessibility-20261102.md](route-navigation-acc
 - [x] Run one Lighthouse 13.5.0 mobile lab audit on the public landing page; capture LCP, performance, accessibility, and SEO results in the source report.
 - [x] Run one Lighthouse 13.5.0 mobile lab audit on `/sources`; record LCP/performance/a11y/SEO results in the source report.
 - [x] Run one Lighthouse 13.5.0 mobile lab audit on the guest map; record its LCP, TBT, contrast, and category scores in the source report.
+- [x] Run axe-core 4.14.0 with WCAG A/AA tags over 51 route attempts; record rule counts and six timed-out routes in the source report.
 - [x] Extract and inspect the landing page's mobile Lighthouse screenshot; desktop and route-by-route visual captures remain open.
 - [x] Record source-backed accessibility, auth-trust, UX, lifecycle, and SEO findings without changing product code.
 
@@ -40,6 +41,7 @@ Source report: [route-navigation-accessibility-20261102.md](route-navigation-acc
 - [ ] Make the PDF verification file chooser keyboard accessible; associate instructions/errors and announce state changes.
 - [ ] Correct the landing-page heading-level skip reported by Lighthouse; verify the full heading outline.
 - [ ] Raise the map's “Load interactive map” contrast to at least 4.5:1 for normal text; verify hover, focus, and disabled states.
+- [ ] Fix repeated sidebar/page contrast findings, the unnamed verification button, and visible-label/name mismatches; rerun axe on the affected routes.
 - [ ] Replace or explicitly label the simulated tenant-isolation and impersonation-ledger UI; no synthetic result may claim a real security test passed.
 - [ ] Remove the API-key appearance from client-generated random tokens or replace it with a real, scoped, server-issued credential flow.
 - [ ] Extend the route matrix to anonymous direct links, navigation-menu journeys, and API/rules checks. Current live UI checks cover super-admin/standard-user route sets and tenant/standard role-gated paths; they do not prove deployed API/database authorization.
@@ -61,7 +63,7 @@ Source report: [route-navigation-accessibility-20261102.md](route-navigation-acc
 - [ ] Run Lighthouse on desktop landing and on verification, source detail, and authenticated routes; repeat mobile runs to assess variance and record LCP, CLS, INP/TBT, performance, accessibility, and SEO.
 - [ ] Measure representative authenticated map, dashboard, source/detail, and planning routes after sign-in; capture cold/warm data and exact browser/viewport/network profile.
 - [ ] Use a real browser DevTools trace and heap snapshots across repeated route mount/unmount cycles. Current Chrome DevTools MCP startup failed for lack of an X server; arrange a supported interactive-browser environment.
-- [ ] Run automated WCAG checks and manual keyboard/screen-reader review across public forms, tables, map controls, tabs, dialogs, role forms, and error/empty/offline states.
+- [ ] Re-run axe checks for the six routes that timed out, and do manual keyboard/screen-reader review across public forms, tables, map controls, tabs, dialogs, role forms, and error/empty/offline states.
 - [ ] Capture desktop and narrow mobile screenshots/accessibility trees; inspect responsive overflow, focus visibility, contrast, reduced motion, and zoom/reflow.
 - [ ] Review effect/listener/timer cleanup on the reported pages; add lifecycle tests for timers, subscriptions, fetch cancellation, and route changes.
 - [ ] Re-run affected unit/auth tests and `npm run docs:links`, `npm run governance:gate -- --dir .`; record exact outputs in the report.

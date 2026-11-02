@@ -2,7 +2,7 @@
 
 **Authority:** User Architectural Interview Loop (`ask_question` / `@grill-me`)  
 **Maintained by:** Antigravity Principal QA Orchestrator  
-**Last Updated:** 2026-11-02T17:56:14+02:00
+**Last Updated:** 2026-11-02T18:00:12+02:00
 
 ---
 
@@ -44,35 +44,27 @@
 
 ---
 
-### ADR-QA-004: Session Polling Interval for Role/Tenant Revalidation
-- **Question:** What polling interval and trigger should be used for revalidating the user's profile/claims during an active session?
-- **Decision:** **30-second polling** — APPROVED & LOCKED
-- **Approved Behavior:** Poll the user profile every 30 seconds; on role/tenant change, transition gracefully to the restricted access landing without losing uncommitted user form state.
-- **Affected Files:** `src/contexts/AuthContext.tsx`
-
-### ADR-QA-005: Source Card Keyboard Accessibility
-- **Question:** SourcesPage.tsx:287-302 uses `motion.div` with `onClick` for source navigation — not keyboard accessible. What is the preferred fix?
-- **Decision:** **Wrap motion.div in `<a>` anchor** — APPROVED & LOCKED
-- **Approved Behavior:** Keep motion.div for animation but wrap in `<a href="/sources/:id">` for keyboard accessibility and proper link semantics.
-- **Affected Files:** `src/pages/SourcesPage.tsx` lines 287-302
-
-### ADR-QA-006: VerifyReportPage Duplicate Fetch Race
-- **Question:** fetchVerification is called both in `useEffect` (on routeSealId change) and `handleSearchSubmit`. When a user searches for the same sealId already in the URL, a duplicate fetch fires. What is the preferred dedup pattern?
-- **Decision:** **In-flight promise cache** — APPROVED & LOCKED
-- **Approved Behavior:** Dedupe concurrent identical requests via a promise map keyed by sealId; skip redundant fetch if an identical request is already in flight.
-- **Affected Files:** `src/pages/VerifyReportPage.tsx` lines 54-119
-
-### ADR-QA-007: TenantSettingsPage Client-Generated API Keys
-- **Question:** TenantSettingsPage.tsx:199-213 generates `cw_live_${Math.random()}` tokens client-side and displays them as API keys. Should this be replaced with real server-issued scoped credentials?
-- **Decision:** **Server-issued scoped credentials** — APPROVED & LOCKED
-- **Approved Behavior:** Add authenticated POST /api/keys endpoint; UI requests real server-issued tokens instead of client-generated Math.random() values.
-- **Affected Files:** `src/pages/app/TenantSettingsPage.tsx` lines 199-213
-
----
-
-### ADR-QA-008: Standard User Prohibited Administrative Action UX Pattern
+### ADR-QA-005: Standard User Prohibited Administrative Action UX Pattern
 - **Question:** On read-only administrative summary pages accessible to standard users (such as `/app/team` and `/app/permissions`), what UX pattern should be used for prohibited mutation controls (e.g., 'Invite Member', 'Edit Role')?
 - **Decision:** **In-Context Tooltip with Provenance & Clear Permission Disclosure**
 - **Approved Behavior:** Render disabled action with explanatory tooltip (e.g., 'Standard users can view but not edit tenant team seats. Contact your Organization Admin to request permissions'), maintaining structural layout stability and transparent role education.
 - **Affected Files:** `src/pages/TenantUsersPage.tsx`, `src/components/admin/TenantInviteManager.tsx`.
+- **Status:** **APPROVED & LOCKED**.
+
+---
+
+### ADR-QA-006: Constrained Viewport (<768px) Responsive GIS UX & Degradation
+- **Question:** For mobile and constrained-viewport GIS interactions (<768px width), what is the desired responsive UX and capability boundary for CapeWise?
+- **Decision:** **Adaptive Progressive Degradation**
+- **Approved Behavior:** On touch/small viewports (<768px), default to 2D vector view with a floating bottom action sheet for parcel details; prompt user before entering high-overhead 3D massing or activating multiple heavy layers.
+- **Affected Files:** `src/components/map/MobileMapDrawer.tsx`, `src/pages/app/MapPage.tsx`.
+- **Status:** **APPROVED & LOCKED**.
+
+---
+
+### ADR-QA-007: Vector Tile Client Caching & Offline Resilience
+- **Question:** What vector tile caching and network retry strategy should be formalized for remote or unstable mobile networks in the Western Cape?
+- **Decision:** **LRU Memory + IndexedDB Offline Tile Store**
+- **Approved Behavior:** Retain up to 250 vector tile PBFs in memory with automatic LRU eviction and stale-while-revalidate against Azure / Martin tile server, backed by IndexedDB persistent caching for surveyed municipal boundaries.
+- **Affected Files:** `src/utils/maplibreConfig.ts`, `src/hooks/useVectorLayer.ts`.
 - **Status:** **APPROVED & LOCKED**.
