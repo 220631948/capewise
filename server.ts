@@ -7508,10 +7508,22 @@ Your answers MUST adhere to the following rules:
       if (lng !== undefined && lat !== undefined) {
         const numLng = Number(lng);
         const numLat = Number(lat);
+        if (!Number.isFinite(numLng) || !Number.isFinite(numLat)) {
+          return res.status(400).json({
+            error: 'Invalid coordinates: lng and lat must be valid numbers',
+            code: 'INVALID_COORDINATES',
+          });
+        }
         if (numLng === 0 && numLat === 0) {
           return res.status(400).json({
             error: 'Spatial operations cannot be anchored on Null Island [0,0]',
             code: 'NULL_ISLAND_REJECTED',
+          });
+        }
+        if (numLng < 17.5 || numLng > 20.0 || numLat < -35.0 || numLat > -30.0) {
+          return res.status(400).json({
+            error: 'Coordinates outside Western Cape bounds',
+            code: 'OUT_OF_BOUNDS',
           });
         }
       }
@@ -7533,6 +7545,13 @@ Your answers MUST adhere to the following rules:
 
       const numLng = Number(lng);
       const numLat = Number(lat);
+
+      if (!Number.isFinite(numLng) || !Number.isFinite(numLat)) {
+        return res.status(400).json({
+          error: 'Coordinates lng and lat must be valid numbers',
+          code: 'INVALID_COORDINATES',
+        });
+      }
 
       if (numLng === 0 && numLat === 0) {
         return res.status(400).json({
@@ -7585,7 +7604,7 @@ Your answers MUST adhere to the following rules:
 
       // Entitlement verification (QDR-128 & FEAT-PROP-001)
       const auth = (req as any).auth;
-      const tokenPlan = auth?.token?.plan;
+      const tokenPlan = auth?.decodedToken?.plan || auth?.token?.plan;
       const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
       const isProToken = tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
 
@@ -7616,10 +7635,21 @@ Your answers MUST adhere to the following rules:
 
       const parentValuationZar = req.query.parentValuationZar !== undefined ? Number(req.query.parentValuationZar) : undefined;
       const zoning = req.query.zoning !== undefined ? String(req.query.zoning) : undefined;
+      const limit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
+      const offset = req.query.offset !== undefined ? Number(req.query.offset) : undefined;
+
+      if (limit !== undefined && (Number.isNaN(limit) || limit < 1)) {
+        return res.status(400).json({ error: 'Invalid limit parameter: must be a positive integer', code: 'INVALID_LIMIT' });
+      }
+      if (offset !== undefined && (Number.isNaN(offset) || offset < 0)) {
+        return res.status(400).json({ error: 'Invalid offset parameter: must be non-negative', code: 'INVALID_OFFSET' });
+      }
 
       const detail = sectionalTitleService.getUnitsByScheme(schemeId, {
         parentValuationZar,
         zoning,
+        limit,
+        offset,
       });
 
       res.json(detail);
@@ -7632,8 +7662,22 @@ Your answers MUST adhere to the following rules:
   app.post('/api/schemes/ingest', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
       const payload = req.body;
-      if (!payload || !payload.schemeNumber || !payload.dataPayload) {
+      if (!payload || !payload.schemeNumber || !payload.dataPayload || !Array.isArray(payload.dataPayload?.sections)) {
         return res.status(400).json({ error: 'Invalid ingestion payload', code: 'INVALID_PAYLOAD' });
+      }
+
+      const auth = (req as any).auth;
+      const userTenant = auth?.identity?.tenantId;
+      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+
+      if (!isSuperAdmin && payload.tenantId && userTenant && payload.tenantId !== userTenant) {
+        return res.status(403).json({
+          error: 'Tenant isolation violation: cannot ingest sectional schemes for differing tenant',
+          code: 'TENANT_MISMATCH',
+        });
+      }
+      if (!payload.tenantId && userTenant) {
+        payload.tenantId = userTenant;
       }
 
       const result = await sectionalTitleIngestService.ingestScheme(payload);
@@ -7644,6 +7688,12 @@ Your answers MUST adhere to the following rules:
           error: err.message,
           code: err.code,
           pqSum: err.pqSum,
+        });
+      }
+      if (err.code === 'INVALID_SCHEME_NUMBER_FORMAT' || err.code === 'INVALID_PAYLOAD') {
+        return res.status(400).json({
+          error: err.message,
+          code: err.code,
         });
       }
       res.status(400).json({ error: err.message || 'Ingestion failed', code: err.code || 'INGESTION_ERROR' });
