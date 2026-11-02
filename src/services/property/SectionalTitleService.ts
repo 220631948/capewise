@@ -58,6 +58,8 @@ export const STSMA_EUA_DISCLAIMER =
 export interface GetUnitsOptions {
   parentValuationZar?: number | null;
   zoning?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export class SectionalTitleService {
@@ -144,13 +146,22 @@ export class SectionalTitleService {
       };
     });
 
+    const totalUnitsCount = rawUnits.length;
+    let paginatedUnits = units;
+    if (options.limit !== undefined && options.limit > 0) {
+      const offset = options.offset && options.offset > 0 ? options.offset : 0;
+      paginatedUnits = units.slice(offset, offset + options.limit);
+    }
+
     return {
       scheme,
-      units,
-      totalUnitsCount: units.length,
+      units: paginatedUnits,
+      totalUnitsCount,
       pqSum,
       pqIntegrityStatus,
       euaDisclaimer: STSMA_EUA_DISCLAIMER,
+      limit: options.limit,
+      offset: options.offset,
     };
   }
 
@@ -163,9 +174,11 @@ export class SectionalTitleService {
     zoning: string = 'Single Residential 1',
     explicitUnitValuation?: number | null
   ) {
+    const safeParent = Number.isFinite(parentValuationZar) ? Math.max(0, parentValuationZar) : 0;
+    const safePq = Number.isFinite(participationQuota) ? Math.max(0, participationQuota) : 0;
     const valuation = explicitUnitValuation && explicitUnitValuation > 0
       ? explicitUnitValuation
-      : Math.round(parentValuationZar * participationQuota);
+      : Math.round(safeParent * safePq);
 
     const matrix = SpatialComputationService.coctFY2025(valuation, zoning);
     const ratesProvenance: RatesProvenance = explicitUnitValuation
