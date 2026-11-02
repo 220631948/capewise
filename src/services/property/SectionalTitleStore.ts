@@ -62,6 +62,7 @@ export class SectionalTitleStore {
       totalFloorAreaSqm: 3840.5,
       registrationDate: '2018-06-14',
       status: 'REGISTERED',
+      tenantId: 'system',
       provenance: 'DEMO_FIXTURE_CADASTRE',
       metadata: {
         csos_registration_number: 'CSOS/PR/18/WC/00129',
@@ -128,28 +129,34 @@ export class SectionalTitleStore {
     this.sectionsBySchemeId.set(schemeId, sectionsMap);
   }
 
-  public getSchemeById(id: string): SectionalSchemeRecord | null {
+  public getSchemeById(id: string, tenantId?: string): SectionalSchemeRecord | null {
     if (!id) return null;
-    return this.schemesById.get(id.trim()) || null;
+    const scheme = this.schemesById.get(id.trim()) || null;
+    if (!scheme) return null;
+    if (tenantId && scheme.tenantId && scheme.tenantId !== tenantId && scheme.tenantId !== 'system') {
+      return null;
+    }
+    return scheme;
   }
 
-  public getSchemeByParentErf(parentErfId: string): SectionalSchemeRecord | null {
+  public getSchemeByParentErf(parentErfId: string, tenantId?: string): SectionalSchemeRecord | null {
     if (!parentErfId) return null;
     const cleanId = parentErfId.trim().toUpperCase();
     const id = this.schemesByParentErf.get(cleanId);
     if (!id) return null;
-    return this.schemesById.get(id) || null;
+    return this.getSchemeById(id, tenantId);
   }
 
-  public getSchemeByNumber(schemeNumber: string): SectionalSchemeRecord | null {
+  public getSchemeByNumber(schemeNumber: string, tenantId?: string): SectionalSchemeRecord | null {
     if (!schemeNumber) return null;
     const cleanNumber = schemeNumber.trim().toUpperCase();
     const id = this.schemesByNumber.get(cleanNumber);
     if (!id) return null;
-    return this.schemesById.get(id) || null;
+    return this.getSchemeById(id, tenantId);
   }
 
   public upsertScheme(scheme: SectionalSchemeRecord, idempotencyKey?: string): void {
+    scheme.tenantId = scheme.tenantId || 'system';
     const cleanNumber = scheme.schemeNumber.trim().toUpperCase();
     const cleanErf = scheme.parentErfId.trim().toUpperCase();
     this.schemesById.set(scheme.id, scheme);

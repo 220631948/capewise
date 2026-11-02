@@ -2536,7 +2536,7 @@ export const MapPage = () => {
 
   useEffect(() => {
     let cancelled = false;
-    if (activeLayers.includes('planning_floodlines') && !planningFloodlinesGeoJSON) {
+    if ((activeLayers.includes('planning_floodlines') || activeLayers.includes('environmental_hazards')) && !planningFloodlinesGeoJSON) {
       setPlanningOverlayLoading(true);
       setPlanningOverlayError(null);
       loadPlanningOverlayServices()
@@ -5910,15 +5910,15 @@ export const MapPage = () => {
                 </Source>
               )}
 
-              {/* === Catchment Floodlines (1:100 Year) & Wetland Buffers Overlay === */}
-              {activeLayers.includes('planning_floodlines') && planningFloodlinesGeoJSON && (
+              {/* === Catchment Floodlines (1:100 Year) & Coastal Setbacks Overlay (PBI-016) === */}
+              {(activeLayers.includes('planning_floodlines') || activeLayers.includes('environmental_hazards')) && planningFloodlinesGeoJSON && (
                 <Source id="planning-floodlines-src" type="geojson" data={planningFloodlinesGeoJSON}>
                   <Layer
                     id="planning-floodlines-fill"
                     type="fill"
                     paint={{
                       'fill-color': '#06b6d4',
-                      'fill-opacity': (layerOpacities['planning_floodlines'] ?? 0.4) * 0.5
+                      'fill-opacity': (layerOpacities['environmental_hazards'] ?? layerOpacities['planning_floodlines'] ?? 0.4) * 0.5
                     }}
                   />
                   <Layer
