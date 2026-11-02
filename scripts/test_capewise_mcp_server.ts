@@ -124,6 +124,7 @@ async function runAllTests() {
   assert(erf1029Hit.address.includes('Retreat'), `Address contains 'Retreat' (${erf1029Hit.address})`);
   assert(erf1029Hit.suburb.includes('Cafda') || erf1029Hit.suburb.includes('Retreat'), `Suburb matches Cafda/Retreat (${erf1029Hit.suburb})`);
   assert(erf1029Hit.zoningCode === 'SR1', `Zoning is SR1 (${erf1029Hit.zoningCode})`);
+  assert(erf1029Hit.provenance === 'cct-cadastre-demonstrator', `Provenance is tagged as cct-cadastre-demonstrator (${erf1029Hit.provenance})`);
   assert(Array.isArray(erf1029Hit.coordinates), 'Coordinates is an array');
   assert(Math.abs(erf1029Hit.coordinates[0] - 18.472) < 0.05, `Longitude is approx 18.47 (${erf1029Hit.coordinates[0]})`);
   assert(Math.abs(erf1029Hit.coordinates[1] - -34.058) < 0.05, `Latitude is approx -34.05 (${erf1029Hit.coordinates[1]})`);

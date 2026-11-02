@@ -152,26 +152,36 @@ export class ClimateResilienceService {
 
   /**
    * Returns statutory 1:100-year flood lines and wetland buffers as GeoJSON.
+   * Leverages live CoCT spatial query with zero-downtime offline fallback to COCT_ENVIRONMENTAL_HAZARDS (DATA-007).
    */
   public static async getFloodlinesGeoJSON(): Promise<GeoJSON.FeatureCollection> {
-    const rawFeatures = await DatasetAdapterService.queryFeatures('coct_flood_zones');
-    const features: GeoJSON.Feature[] = rawFeatures.map(rf => ({
-      type: 'Feature',
-      id: rf.id,
-      properties: {
-        ...rf.properties,
-        color: '#06b6d4',
-        outlineColor: '#0284c7'
-      },
-      geometry: {
-        type: rf.geometryType as 'Polygon',
-        coordinates: rf.coordinates as any
-      }
-    }));
+    try {
+      const rawFeatures = await DatasetAdapterService.queryFeatures('coct_flood_zones');
+      if (rawFeatures && rawFeatures.length > 0) {
+        const features: GeoJSON.Feature[] = rawFeatures.map(rf => ({
+          type: 'Feature',
+          id: rf.id,
+          properties: {
+            ...rf.properties,
+            color: '#06b6d4',
+            outlineColor: '#0284c7'
+          },
+          geometry: {
+            type: rf.geometryType as 'Polygon',
+            coordinates: rf.coordinates as any
+          }
+        }));
 
-    return {
-      type: 'FeatureCollection',
-      features
-    };
+        return {
+          type: 'FeatureCollection',
+          features
+        };
+      }
+    } catch {
+      // Degrade gracefully to promulgated offline seed
+    }
+
+    const { COCT_ENVIRONMENTAL_HAZARDS } = await import('@/data/coctEnvironmentalHazards');
+    return COCT_ENVIRONMENTAL_HAZARDS as unknown as GeoJSON.FeatureCollection;
   }
 }

@@ -57,6 +57,11 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     { method: 'delete', path: '/api/admin/invites/:code' },
     { method: 'post', path: '/api/invite/validate' },
     { method: 'get', path: '/api/planning/heritage/:parcelId' },
+    { method: 'get', path: '/api/parcels/:parcelId/sectional-scheme' },
+    { method: 'get', path: '/api/schemes/by-coordinate' },
+    { method: 'get', path: '/api/schemes/:schemeId' },
+    { method: 'get', path: '/api/schemes/:schemeId/units' },
+    { method: 'post', path: '/api/schemes/ingest' },
   ];
 
   for (const ep of privateEndpointsToGuard) {
@@ -65,7 +70,7 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
       middlewareChain !== null,
       `Route ${ep.method.toUpperCase()} ${ep.path} must exist in server.ts`
     );
-    const hasGuard = middlewareChain.includes('requireAuth()') || middlewareChain.includes('adminRequireRole(');
+    const hasGuard = middlewareChain.includes('requireAuth(') || middlewareChain.includes('adminRequireRole(');
     assert.ok(
       hasGuard,
       `Endpoint ${ep.method.toUpperCase()} ${ep.path} must be registered with requireAuth() or adminRequireRole() guard. Got middleware chain: ${middlewareChain.trim()}`
@@ -90,7 +95,7 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
       middlewareChain !== null,
       `Public route ${ep.method.toUpperCase()} ${ep.path} must exist in server.ts`
     );
-    const hasGuard = middlewareChain.includes('requireAuth()') || middlewareChain.includes('adminRequireRole(');
+    const hasGuard = middlewareChain.includes('requireAuth(') || middlewareChain.includes('adminRequireRole(');
     assert.ok(
       !hasGuard,
       `Public route ${ep.method.toUpperCase()} ${ep.path} must not require authentication. Got middleware chain: ${middlewareChain.trim()}`
@@ -111,4 +116,14 @@ test('SEC-008: POST /api/maps/session must not use VITE_GOOGLE_MAPS_* client key
     'POST /api/maps/session must not use process.env.VITE_GOOGLE_MAPS_PLATFORM_KEY'
   );
 });
+
+test('PBI-015: Administrative scheme ingestion must require adminRequireRole', () => {
+  const middlewareChain = extractRouteRegistration('post', '/api/schemes/ingest');
+  assert.ok(middlewareChain !== null, 'Route POST /api/schemes/ingest must exist in server.ts');
+  assert.ok(
+    middlewareChain.includes('adminRequireRole('),
+    `POST /api/schemes/ingest must have adminRequireRole guard. Got: ${middlewareChain.trim()}`
+  );
+});
+
 

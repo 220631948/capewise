@@ -1,0 +1,548 @@
+{
+ "tag": "perf005-5run-head",
+ "generated": "2026-11-02T08:52:07.076Z",
+ "repeats": 5,
+ "cache": "cold",
+ "runTimeoutMs": 240000,
+ "profile": null,
+ "routes": 1,
+ "maxLoadRatio": 0.5,
+ "cores": 12,
+ "detachedErrors": [],
+ "rows": [
+  {
+   "id": "PAGE-006",
+   "route": "/app/map",
+   "label": "Map workstation (guest-reachable)",
+   "auth": "public-by-D-01",
+   "formFactor": "mobile",
+   "runs": 5,
+   "wantedRuns": 5,
+   "failedRuns": [],
+   "short": false,
+   "requested": "/app/map",
+   "landed": "/app/map",
+   "bounced": false,
+   "preset": {
+    "formFactor": "mobile",
+    "cpuSlowdownMultiplier": 4,
+    "gpuRenderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1050 Ti/PCIe/SSE2, OpenGL ES 3.2)"
+   },
+   "hostLoad1": 4.23,
+   "hostCores": 12,
+   "hostWaitedMs": 0,
+   "perf": {
+    "value": 0.53,
+    "min": 0.51,
+    "max": 0.57,
+    "spread": 0.05999999999999994,
+    "n": 5
+   },
+   "a11y": {
+    "value": 0.96,
+    "min": 0.96,
+    "max": 0.96,
+    "spread": 0,
+    "n": 5
+   },
+   "bp": {
+    "value": 0.96,
+    "min": 0.96,
+    "max": 0.96,
+    "spread": 0,
+    "n": 5
+   },
+   "seo": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 5
+   },
+   "fcp": {
+    "value": 4204.7285999999995,
+    "min": 4106.3214,
+    "max": 4211.182400000001,
+    "spread": 104.86100000000079,
+    "n": 5
+   },
+   "lcp": {
+    "value": 6309.0714,
+    "min": 6255.928100000001,
+    "max": 6319.964200000003,
+    "spread": 64.03610000000208,
+    "n": 5
+   },
+   "tbt": {
+    "value": 520.8213999999989,
+    "min": 250.5,
+    "max": 672.6427000000003,
+    "spread": 422.14270000000033,
+    "n": 5
+   },
+   "cls": {
+    "value": 0,
+    "min": 0,
+    "max": 0,
+    "spread": 0,
+    "n": 5
+   },
+   "si": {
+    "value": 4516.294128161668,
+    "min": 4154.689894929038,
+    "max": 8239.447302011264,
+    "spread": 4084.7574070822257,
+    "n": 5
+   },
+   "tti": {
+    "value": 9587.341300000004,
+    "min": 9535.701200000001,
+    "max": 9951.455199999999,
+    "spread": 415.7539999999972,
+    "n": 5
+   },
+   "ttfb": {
+    "value": 2,
+    "min": 1,
+    "max": 4,
+    "spread": 3,
+    "n": 5
+   },
+   "mainThread": {
+    "value": 3004.8799999999906,
+    "min": 2181.7399999999866,
+    "max": 3448.9719999999816,
+    "spread": 1267.231999999995,
+    "n": 5
+   },
+   "bootup": {
+    "value": 1477.8400000000006,
+    "min": 1054.5719999999976,
+    "max": 1752.7159999999872,
+    "spread": 698.1439999999895,
+    "n": 5
+   },
+   "unusedJs": {
+    "value": 2090,
+    "min": 2030,
+    "max": 2110,
+    "spread": 80,
+    "n": 5
+   },
+   "requests": {
+    "value": 78,
+    "min": 78,
+    "max": 78,
+    "spread": 0,
+    "n": 5
+   },
+   "transfer": {
+    "value": 1025584,
+    "min": 1025577,
+    "max": 1025605,
+    "spread": 28,
+    "n": 5
+   },
+   "domNodes": null,
+   "lcpElement": null,
+   "consoleErrors": [
+    "Failed to load resource: net::ERR_CONNECTION_REFUSED @ undefined:0",
+    "No CSP found in enforcement mode"
+   ],
+   "failingAudits": [
+    "errors-in-console",
+    "mainthread-work-breakdown",
+    "bootup-time",
+    "valid-source-maps",
+    "color-contrast",
+    "unused-css-rules",
+    "unused-javascript",
+    "network-dependency-tree-insight",
+    "render-blocking-insight",
+    "largest-contentful-paint",
+    "first-contentful-paint",
+    "interactive",
+    "total-blocking-time",
+    "speed-index",
+    "max-potential-fid"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "stable",
+     "spreadPct": 11.3
+    },
+    "fcp": {
+     "verdict": "stable",
+     "spreadPct": 2.5
+    },
+    "lcp": {
+     "verdict": "stable",
+     "spreadPct": 1
+    },
+    "tbt": {
+     "verdict": "rejected",
+     "spreadPct": 81.1
+    },
+    "cls": {
+     "verdict": "na",
+     "spreadPct": null
+    },
+    "si": {
+     "verdict": "rejected",
+     "spreadPct": 90.4
+    },
+    "tti": {
+     "verdict": "stable",
+     "spreadPct": 4.3
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 150
+    },
+    "mainThread": {
+     "verdict": "rejected",
+     "spreadPct": 42.2
+    },
+    "bootup": {
+     "verdict": "rejected",
+     "spreadPct": 47.2
+    },
+    "unusedJs": {
+     "verdict": "stable",
+     "spreadPct": 3.8
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "127.0.0.1:4179",
+     "count": 66,
+     "kb": 952,
+     "firstParty": true
+    },
+    {
+     "host": "(non-host)",
+     "count": 3,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "apis.google.com",
+     "count": 2,
+     "kb": 41,
+     "firstParty": false
+    },
+    {
+     "host": "services6.arcgis.com",
+     "count": 2,
+     "kb": 8,
+     "firstParty": false
+    },
+    {
+     "host": "o4508454922092544.ingest.us.sentry.io",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "localhost:5000",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "127.0.0.1:9099",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "127.0.0.1:18080",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "www.google.com",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    }
+   ]
+  },
+  {
+   "id": "PAGE-006",
+   "route": "/app/map",
+   "label": "Map workstation (guest-reachable)",
+   "auth": "public-by-D-01",
+   "formFactor": "desktop",
+   "runs": 5,
+   "wantedRuns": 5,
+   "failedRuns": [],
+   "short": false,
+   "requested": "/app/map",
+   "landed": "/app/map",
+   "bounced": false,
+   "preset": {
+    "formFactor": "desktop",
+    "cpuSlowdownMultiplier": 1,
+    "gpuRenderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1050 Ti/PCIe/SSE2, OpenGL ES 3.2)"
+   },
+   "hostLoad1": 5.38,
+   "hostCores": 12,
+   "hostWaitedMs": 60094,
+   "perf": {
+    "value": 0.83,
+    "min": 0.82,
+    "max": 0.97,
+    "spread": 0.15000000000000002,
+    "n": 5
+   },
+   "a11y": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 5
+   },
+   "bp": {
+    "value": 0.96,
+    "min": 0.96,
+    "max": 0.96,
+    "spread": 0,
+    "n": 5
+   },
+   "seo": {
+    "value": 1,
+    "min": 1,
+    "max": 1,
+    "spread": 0,
+    "n": 5
+   },
+   "fcp": {
+    "value": 816.4480999999998,
+    "min": 806.512,
+    "max": 821.0201999999999,
+    "spread": 14.508199999999988,
+    "n": 5
+   },
+   "lcp": {
+    "value": 2508.129025,
+    "min": 929.7679999999998,
+    "max": 2633.3296,
+    "spread": 1703.5616000000002,
+    "n": 5
+   },
+   "tbt": {
+    "value": 62.000000000000114,
+    "min": 17,
+    "max": 296.7439999999999,
+    "spread": 279.7439999999999,
+    "n": 5
+   },
+   "cls": {
+    "value": 0.0007359215439719555,
+    "min": 0.0007359215439719555,
+    "max": 0.0007359215439719555,
+    "spread": 0,
+    "n": 5
+   },
+   "si": {
+    "value": 1551.760270809615,
+    "min": 1532.8744145763735,
+    "max": 2080.6103675162612,
+    "spread": 547.7359529398877,
+    "n": 5
+   },
+   "tti": {
+    "value": 2618.8681000000006,
+    "min": 2162.3127450000015,
+    "max": 3296.5560000000005,
+    "spread": 1134.243254999999,
+    "n": 5
+   },
+   "ttfb": {
+    "value": 1,
+    "min": 1,
+    "max": 2,
+    "spread": 1,
+    "n": 5
+   },
+   "mainThread": {
+    "value": 1738.2419999999736,
+    "min": 1538.1159999999813,
+    "max": 4768.137999999988,
+    "spread": 3230.0220000000068,
+    "n": 5
+   },
+   "bootup": {
+    "value": 1070.8029999999915,
+    "min": 969.5609999999951,
+    "max": 3074.304999999993,
+    "spread": 2104.743999999998,
+    "n": 5
+   },
+   "unusedJs": {
+    "value": 520,
+    "min": 280,
+    "max": 650,
+    "spread": 370,
+    "n": 5
+   },
+   "requests": {
+    "value": 138,
+    "min": 138,
+    "max": 138,
+    "spread": 0,
+    "n": 5
+   },
+   "transfer": {
+    "value": 1482540,
+    "min": 1482503,
+    "max": 1482548,
+    "spread": 45,
+    "n": 5
+   },
+   "domNodes": null,
+   "lcpElement": null,
+   "consoleErrors": [
+    "[2026-11-02T08:49:54.909Z]  @firebase/firestore: Firestore (13.0.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed\nThis typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the backend. @ undefined:15",
+    "Failed to load resource: net::ERR_CONNECTION_REFUSED @ undefined:0",
+    "No CSP found in enforcement mode",
+    "[2026-11-02T08:50:08.760Z]  @firebase/firestore: Firestore (13.0.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed\nThis typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the backend. @ undefined:15",
+    "[2026-11-02T08:51:26.982Z]  @firebase/firestore: Firestore (13.0.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed\nThis typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the backend. @ undefined:15",
+    "[2026-11-02T08:51:40.774Z]  @firebase/firestore: Firestore (13.0.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed\nThis typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the backend. @ undefined:15",
+    "[2026-11-02T08:51:54.914Z]  @firebase/firestore: Firestore (13.0.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed\nThis typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the backend. @ undefined:15"
+   ],
+   "failingAudits": [
+    "errors-in-console",
+    "valid-source-maps",
+    "unused-css-rules",
+    "unused-javascript",
+    "network-dependency-tree-insight",
+    "render-blocking-insight",
+    "speed-index",
+    "mainthread-work-breakdown",
+    "bootup-time",
+    "total-blocking-time",
+    "interactive",
+    "largest-contentful-paint"
+   ],
+   "expectLanding": true,
+   "reliability": {
+    "perf": {
+     "verdict": "stable",
+     "spreadPct": 18.1
+    },
+    "fcp": {
+     "verdict": "stable",
+     "spreadPct": 1.8
+    },
+    "lcp": {
+     "verdict": "rejected",
+     "spreadPct": 67.9
+    },
+    "tbt": {
+     "verdict": "rejected",
+     "spreadPct": 451.2
+    },
+    "cls": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "si": {
+     "verdict": "rejected",
+     "spreadPct": 35.3
+    },
+    "tti": {
+     "verdict": "rejected",
+     "spreadPct": 43.3
+    },
+    "ttfb": {
+     "verdict": "rejected",
+     "spreadPct": 100
+    },
+    "mainThread": {
+     "verdict": "rejected",
+     "spreadPct": 185.8
+    },
+    "bootup": {
+     "verdict": "rejected",
+     "spreadPct": 196.6
+    },
+    "unusedJs": {
+     "verdict": "rejected",
+     "spreadPct": 71.2
+    },
+    "requests": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "transfer": {
+     "verdict": "stable",
+     "spreadPct": 0
+    },
+    "domNodes": {
+     "verdict": "na",
+     "spreadPct": null
+    }
+   },
+   "requestsByHost": [
+    {
+     "host": "127.0.0.1:4179",
+     "count": 82,
+     "kb": 1439,
+     "firstParty": true
+    },
+    {
+     "host": "services.arcgisonline.com",
+     "count": 48,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "127.0.0.1:18080",
+     "count": 2,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "www.google.com",
+     "count": 2,
+     "kb": 1,
+     "firstParty": false
+    },
+    {
+     "host": "services6.arcgis.com",
+     "count": 2,
+     "kb": 8,
+     "firstParty": false
+    },
+    {
+     "host": "o4508454922092544.ingest.us.sentry.io",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    },
+    {
+     "host": "localhost:5000",
+     "count": 1,
+     "kb": 0,
+     "firstParty": false
+    }
+   ]
+  }
+ ]
+}
