@@ -58,6 +58,7 @@ export const STSMA_EUA_DISCLAIMER =
 export interface GetUnitsOptions {
   parentValuationZar?: number | null;
   zoning?: string;
+  tenantId?: string;
   limit?: number;
   offset?: number;
 }
@@ -68,11 +69,11 @@ export class SectionalTitleService {
   /**
    * Resolves whether a parent cadastral parcel contains a registered sectional scheme.
    */
-  public getSchemeByParentErf(parentErfId: string): SectionalSchemeSummaryResponse {
+  public getSchemeByParentErf(parentErfId: string, tenantId?: string): SectionalSchemeSummaryResponse {
     if (!parentErfId || parentErfId.trim() === '') {
       return { hasSectionalScheme: false };
     }
-    const scheme = this.store.getSchemeByParentErf(parentErfId.trim());
+    const scheme = this.store.getSchemeByParentErf(parentErfId.trim(), tenantId);
     return {
       hasSectionalScheme: Boolean(scheme),
       scheme: scheme || undefined,
@@ -86,7 +87,7 @@ export class SectionalTitleService {
     schemeId: string,
     options: GetUnitsOptions = {}
   ): SectionalSchemeDetailResponse | null {
-    const scheme = this.store.getSchemeById(schemeId);
+    const scheme = this.store.getSchemeById(schemeId, options.tenantId);
     if (!scheme) {
       return null;
     }
@@ -132,7 +133,7 @@ export class SectionalTitleService {
         ratesEstimate = {
           monthlyRatesZar: matrix.monthlyPropertyRatesZar,
           statutoryExemptionZar: matrix.exemptValueZar,
-          formula: 'coctFY2025() delegation',
+          formula: 'computed from the City of Cape Town GV2025 statutory sliding-tier bands',
           advisory: 'AI-generated insight (Advisory only)',
         };
       }
@@ -193,7 +194,7 @@ export class SectionalTitleService {
       ratesEstimate: {
         monthlyRatesZar: matrix.monthlyPropertyRatesZar,
         statutoryExemptionZar: matrix.exemptValueZar,
-        formula: 'coctFY2025() delegation',
+        formula: 'computed from the City of Cape Town GV2025 statutory sliding-tier bands',
         advisory: 'AI-generated insight (Advisory only)',
       },
     };
