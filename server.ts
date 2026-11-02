@@ -64,14 +64,6 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
- *   - 2026-10-30 (B-T1/B-T2 payment fail-closed): both payment gateway factories now delegate
- *     to the single `buildPaymentGatewayService`/`resolvePaymentProvider` in
- *     `src/services/commercial/PaymentGatewayService.ts`. Money-moving routes
- *     (billing + commercial checkout/webhook/mock-complete) return 503 PSP_NOT_CONFIGURED when
- *     neither PayFast (both env creds) nor MOCK_PAYFAST=true is configured; the legacy webhook's
- *     fail-open `?? true` and the hardcoded sandbox credential defaults are removed;
- *     `processWebhookPayment` refuses non-COMPLETE payloads at the service layer. Concierge and
- *     entitlement-token paths use `getEntitlementGateway()` and keep working without a provider.
  *   - 2026-10-28 (PBI-039 Commercial Wedge): Mounted /api/billing/create-checkout-session,
  *     /api/billing/webhook, /api/billing/entitlements/status, and /api/billing/mock-complete
  *     backed by PaymentGatewayService with PayFast and Mock providers. Updated
@@ -310,7 +302,8 @@ import { PermitwiseJobService } from './src/services/permitwise/PermitwiseJobSer
 import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/permitwise/dossierSealMapping.ts';
 import {
   PaymentGatewayService,
-  buildPaymentGatewayService,
+  MockPaymentProvider,
+  PayFastPaymentProvider,
   type DossierProfile,
 } from './src/services/commercial/PaymentGatewayService.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
@@ -685,22 +678,21 @@ async function startServer() {
     return new TenantInviteService(new FirestoreTenantInviteStore(getDb()));
   };
 
-  // PBI-032/PBI-039 (B-T1/B-T2 2026-10-30): one env-aware gateway resolution for every route.
-  // Money-moving sites get null (→ 503 PSP_NOT_CONFIGURED) unless PayFast is fully configured
-  // or MOCK_PAYFAST=true is explicitly set; entitlement-token and concierge sites need no provider.
-  const commercialPaymentDbAdapter = () => ({
-    collection: (name: string) => ({
-      doc: (id: string) => getDb()!.collection(name).doc(id),
-    }),
-    runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) =>
-      getDb()!.runTransaction(updateFunction),
-  });
-
-  const getPaymentGateway = (): PaymentGatewayService | null =>
-    buildPaymentGatewayService(commercialPaymentDbAdapter(), process.env, { requireProvider: true });
-
-  const getEntitlementGateway = (): PaymentGatewayService =>
-    buildPaymentGatewayService(commercialPaymentDbAdapter(), process.env, {}) as PaymentGatewayService;
+  // PBI-032/PBI-039: Commercial payment gateway instance (Mock provider in dev;
+  // PayFast adapter available for production when credentials are configured).
+  const getPaymentGateway = (): PaymentGatewayService => {
+    return new PaymentGatewayService({
+      provider: new MockPaymentProvider(),
+      db: {
+        collection: (name: string) => ({
+          doc: (id: string) => getDb()!.collection(name).doc(id),
+        }),
+        runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) =>
+          getDb()!.runTransaction(updateFunction),
+      },
+      secretKey: process.env.COMMERCIAL_SECRET_KEY || 'dev-secret-change-me',
+    });
+  };
 
   try {
     const existingApps = getApps();
@@ -3911,11 +3903,21 @@ Your answers MUST adhere to the following rules:
   // -------------------------------------------------------------------------
 
   function getPaymentGatewayService(db: any): PaymentGatewayService {
-    return buildPaymentGatewayService(db, process.env, {}) as PaymentGatewayService;
-  }
+    const isPayFastConfigured = !!(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY);
+    const isMock = process.env.MOCK_PAYFAST === 'true' || !isPayFastConfigured;
 
-  const getPaymentGatewayFor = (db: any): PaymentGatewayService | null =>
-    buildPaymentGatewayService(db, process.env, { requireProvider: true });
+    const provider = isMock
+      ? new MockPaymentProvider()
+      : new PayFastPaymentProvider({
+          merchantId: process.env.PAYFAST_MERCHANT_ID || '10000100',
+          merchantKey: process.env.PAYFAST_MERCHANT_KEY || '46f0cd694581a',
+          passphrase: process.env.PAYFAST_PASSPHRASE,
+          isSandbox: process.env.PAYFAST_SANDBOX !== 'false',
+        });
+
+    const secretKey = process.env.PAYMENT_HMAC_SECRET || 'capewise_commercial_hmac_default_secret';
+    return new PaymentGatewayService({ provider, db, secretKey });
+  }
 
   // 1. Checkout session initialization (Provider-agnostic / PayFast / Mock)
   app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: any, res) => {
@@ -3937,10 +3939,7 @@ Your answers MUST adhere to the following rules:
     const buyerEmail = req.auth?.identity?.email || req.auth?.email || req.body?.buyerEmail || 'buyer@capewise.co.za';
 
     try {
-      const paymentService = getPaymentGatewayFor(db);
-      if (!paymentService) {
-        return res.status(503).json({ error: "Payment is not configured yet", code: "PSP_NOT_CONFIGURED" });
-      }
+      const paymentService = getPaymentGatewayService(db);
       const session = await paymentService.createCheckoutSession({
         profile: profile as DossierProfile,
         erfNumber: String(erfNumber),
@@ -3980,11 +3979,8 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      const paymentService = getPaymentGatewayFor(db);
-      if (!paymentService) {
-        return res.status(503).json({ error: "Payment is not configured yet", code: "PSP_NOT_CONFIGURED" });
-      }
-      const isValid = await paymentService.verifyWebhookSignature(req.headers, payload);
+      const paymentService = getPaymentGatewayService(db);
+      const isValid = await (paymentService as any).provider?.verifyWebhook?.(req.headers, payload) ?? true;
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
@@ -4091,10 +4087,7 @@ Your answers MUST adhere to the following rules:
     const buyerEmail = req.auth?.identity?.email || req.auth?.email || 'dev-tester@capewise.co.za';
 
     try {
-      const paymentService = getPaymentGatewayFor(db);
-      if (!paymentService) {
-        return res.status(503).json({ error: "Payment is not configured yet", code: "PSP_NOT_CONFIGURED" });
-      }
+      const paymentService = getPaymentGatewayService(db);
       const result = await paymentService.processWebhookPayment({
         pspReference,
         sessionId,
@@ -8056,9 +8049,6 @@ Your answers MUST adhere to the following rules:
       }
 
       const gateway = getPaymentGateway();
-      if (!gateway) {
-        return res.status(503).json({ error: 'Payment is not configured yet', code: 'PSP_NOT_CONFIGURED' });
-      }
       const session = await gateway.createCheckoutSession({
         profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
         erfNumber: String(erfNumber),
@@ -8082,9 +8072,6 @@ Your answers MUST adhere to the following rules:
       const headers = req.headers as Record<string, any>;
 
       const gateway = getPaymentGateway();
-      if (!gateway) {
-        return res.status(503).json({ error: 'Payment is not configured yet', code: 'PSP_NOT_CONFIGURED' });
-      }
       const payload: any = {
         pspReference: rawBody?.pspReference,
         sessionId: rawBody?.sessionId,
@@ -8143,7 +8130,7 @@ Your answers MUST adhere to the following rules:
         });
       }
 
-      const gateway = getEntitlementGateway();
+      const gateway = getPaymentGateway();
       const result = await gateway.fulfillConciergeOrder({
         adminUserId: userId,
         buyerEmail: String(buyerEmail),
@@ -8177,7 +8164,7 @@ Your answers MUST adhere to the following rules:
         return res.status(401).json({ error: 'Entitlement token required', code: 'TOKEN_REQUIRED' });
       }
 
-      const gateway = getEntitlementGateway();
+      const gateway = getPaymentGateway();
       const verification = gateway.verifyEntitlementToken(token);
       if (!verification.valid) {
         return res.status(verification.reason === 'TOKEN_EXPIRED' ? 403 : 401).json({
