@@ -14,7 +14,7 @@ export function getApiBaseUrl(): string {
   // Firebase Hosting is static and does NOT proxy /api/* to App Service, so relative /api paths
   // would 404 on web.app. Returning the Azure base lets installApiFetchInterceptor rewrite them.
   if (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && !window.location.hostname.match(/^\d+\.\d+\.\d+\.\d+$/)) {
-    return (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL || '';
+    return (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL || 'https://capewise-fd-dev-api.azurewebsites.net';
   }
   // For local dev or IP access, use the backend server
   if (typeof window !== 'undefined') {
