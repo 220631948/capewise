@@ -5553,6 +5553,10 @@ Your answers MUST adhere to the following rules:
   };
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), async (req, res) => {
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const verifiedUserId = decodedToken?.uid || 'anonymous';
+    const verifiedTenantId = identity?.tenantId || (decodedToken as any)?.tenantId || 'default';
+
     try {
       const body = req.body ?? {};
       const query = body.query;
@@ -5696,8 +5700,8 @@ Your answers MUST adhere to the following rules:
               erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
             },
             {
-              userId: String(typeof body.userId === 'string' ? body.userId : 'anonymous').slice(0, 128),
-              tenantId: String(typeof body.tenantId === 'string' ? body.tenantId : 'default').slice(0, 64),
+              userId: verifiedUserId,
+              tenantId: verifiedTenantId,
               sessionId: runId,
               traceId: crypto.randomUUID(),
               budgetRemainingCent: 200,
