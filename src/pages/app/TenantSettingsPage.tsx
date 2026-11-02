@@ -196,21 +196,37 @@ export const TenantSettingsPage: React.FC = () => {
     }
   };
 
-  const handleCreateApiKey = (e: React.FormEvent) => {
+  const handleCreateApiKey = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newKeyName.trim()) return;
-    const randomHex = Array.from({length: 28}, () => Math.floor(Math.random()*16).toString(16)).join('');
-    const newKey: ApiKey = {
-      id: Date.now().toString(),
-      name: newKeyName,
-      token: `cw_live_${randomHex}`,
-      createdAt: new Date().toISOString().split('T')[0],
-      isVisible: false
-    };
-    setApiKeys([...apiKeys, newKey]);
-    setNewKeyName('');
-    setSuccessMsg(`Created API token: "${newKey.name}"`);
-    setTimeout(() => setSuccessMsg(null), 4000);
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newKeyName }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to create API key.');
+      }
+      const newKey: ApiKey = {
+        id: data.key.id || Date.now().toString(),
+        name: data.key.name || newKeyName,
+        token: data.key.token,
+        createdAt: data.key.createdAt || new Date().toISOString().split('T')[0],
+        isVisible: false,
+      };
+      setApiKeys([...apiKeys, newKey]);
+      setNewKeyName('');
+      setSuccessMsg(`Created API token: "${newKey.name}"`);
+      setTimeout(() => setSuccessMsg(null), 4000);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to create API key.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleRevokeApiKey = (key: ApiKey) => {

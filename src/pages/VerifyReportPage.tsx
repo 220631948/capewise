@@ -20,7 +20,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import {
   ShieldCheck,
@@ -51,36 +51,66 @@ export const VerifyReportPage: React.FC = () => {
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileVerificationStatus, setFileVerificationStatus] = useState<'idle' | 'match' | 'tampered'>('idle');
 
+  const inflightFetchCache = useRef<Map<string, Promise<SanitizedPublicVerification>>>(new Map());
+
   const fetchVerification = useCallback(async (identifier: string, artifactSha?: string) => {
     if (!identifier || identifier.trim().length < 6) return;
+
+    const key = artifactSha ? `${identifier.trim()}:${artifactSha}` : identifier.trim();
+
+    // Dedupe concurrent identical requests via in-flight promise cache
+    const existing = inflightFetchCache.current.get(key);
+    if (existing) {
+      try {
+        setVerification(await existing);
+      } catch {
+        // error already handled by the original caller
+      }
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
-    try {
-      const url = artifactSha
-        ? `/api/reports/verify/${encodeURIComponent(identifier.trim())}?artifactSha256=${encodeURIComponent(artifactSha)}`
-        : `/api/reports/verify/${encodeURIComponent(identifier.trim())}`;
+    const promise = (async () => {
+      try {
+        const url = artifactSha
+          ? `/api/reports/verify/${encodeURIComponent(identifier.trim())}?artifactSha256=${encodeURIComponent(artifactSha)}`
+          : `/api/reports/verify/${encodeURIComponent(identifier.trim())}`;
 
-      const res = await fetch(url);
-      const data = await res.json();
+        const res = await fetch(url);
+        const data = await res.json();
 
-      if (!res.ok) {
-        if (res.status === 404) {
-          setError(data.attestationText || 'Digest or shortcode not registered in CapeWise cryptographic registry.');
-          setVerification(null);
-        } else {
-          setError(data.error || 'Verification request failed. Please check the identifier.');
-          setVerification(null);
+        if (!res.ok) {
+          if (res.status === 404) {
+            setError(data.attestationText || 'Digest or shortcode not registered in CapeWise cryptographic registry.');
+            setVerification(null);
+            return data;
+          } else {
+            setError(data.error || 'Verification request failed. Please check the identifier.');
+            setVerification(null);
+            return data;
+          }
         }
-        return;
-      }
 
-      setVerification(data);
-    } catch (err: any) {
-      setError(err?.message || 'Failed to connect to CapeWise verification service.');
-      setVerification(null);
-    } finally {
-      setLoading(false);
+        setVerification(data);
+        return data;
+      } catch (err: any) {
+        setError(err?.message || 'Failed to connect to CapeWise verification service.');
+        setVerification(null);
+        throw err;
+      } finally {
+        setLoading(false);
+        inflightFetchCache.current.delete(key);
+      }
+    })();
+
+    inflightFetchCache.current.set(key, promise);
+
+    try {
+      return await promise;
+    } catch {
+      // error already set above
     }
   }, []);
 
