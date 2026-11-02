@@ -416,7 +416,10 @@ export class PaymentGatewayService {
     headers: Record<string, any>,
     rawBody: any
   ): Promise<boolean> {
+<<<<<<< HEAD
     if (!this.provider) return false;
+=======
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
     return this.provider.verifyWebhook(headers, rawBody);
   }
 

@@ -89,7 +89,11 @@ export function createReportSealRecordWithArtifact(
   payload: CanonicalSealPayload,
   options: {
     parcelId: string;
+<<<<<<< HEAD
     reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier';
+=======
+    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo';
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
     generatedByUserId?: string;
     expiresAt?: string | null;
   },

@@ -75,6 +75,7 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
 <<<<<<< HEAD
+<<<<<<< HEAD
  *   - 2026-11-01 (PERF-005 WP-2, eager-mount deferral): four chrome overlays that were static
  *     imports are now lazy() boundaries — MapLegend, ParcelHoverTooltip, SpatialDiagnosticsOverlay
  *     and MapRightRail — so they leave the eagerly-parsed MapPage chunk and are fetched in
@@ -100,6 +101,8 @@
  *     structured, logged failure code instead of an unlogged fall-through.
  *   - 2026-10-30 Task 1: MapLibre/CSS and viewport primitives load behind the async viewport bundle;
  *     the eager camera bridge coalesces pending targets and retries failed chunk imports accessibly.
+=======
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
 =======
 >>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
  *   - 2026-10-29: Right-dock inline `style={{right:'16px'}}` replaced by the `right-4` class on the
