@@ -295,6 +295,8 @@ async function seedDatabase() {
       await db.collection('user_profiles').doc(authUser.uid).set(userProfile, { merge: true });
       console.log(`Created profile for ${u.email} in Firestore.`);
 
+      // Export the password that was applied to live Auth (createUser or
+      // updateUser above), so credentials_export.md always matches Auth.
       createdUsers.push({
         email: u.email,
         password: u.password,
