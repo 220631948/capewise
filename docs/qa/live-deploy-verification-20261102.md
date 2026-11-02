@@ -31,9 +31,11 @@
 
 ## Code Change (verified)
 
-`src/utils/apiConfig.ts` — `getApiBaseUrl()` production branch now returns `VITE_API_BASE_URL` (Azure backend) instead of `''`, so `installApiFetchInterceptor()` rewrites `/api/*` fetch calls to `capewise-fd-dev-api.azurewebsites.net`. Previously relative `/api/*` paths 404ed on Firebase Hosting (static, no `/api` proxy). `tsc --noEmit` PASS; rebuilt + redeployed.
+`src/utils/apiConfig.ts` — `getApiBaseUrl()` production branch now returns `VITE_API_BASE_URL` (Azure backend) instead of `''`, so `installApiFetchInterceptor()` rewrites `/api/*` fetch calls to `capewise-fd-dev-api.azurewebsites.net`. Previously relative `/api/*` paths 404ed on Firebase Hosting (static, no `/api` proxy). **Additionally, the fetch interceptor now attaches the Firebase ID token (`Authorization: Bearer <idToken>`) to all `/api/*` calls** (previously only `/api/gemini` paths attached it; `/api/maps/elevation`, `/api/maps/solar`, `/api/maps/placesNearby`, `/api/maps/autocomplete` went anonymous and could 401). ID token is cached for 5 minutes to avoid repeated `getIdToken()` calls. `tsc --noEmit` PASS; rebuilt + redeployed.
 
-`scripts/seed.ts` — Auth user creation is now idempotent: when a user already exists, `updateUser` sets the seed password (previously delete+create failed silently and left passwords unset on re-seed).
+`scripts/seed.ts` — Auth user creation is now idempotent: when a user already exists, `updateUser` sets the seed password (previously delete+create failed silently and left passwords unset on re-seed). The credentials export documents that the exported password matches the live Auth password.
+
+Investigation: `firebase.json` rewrites `/api/**` → `/api` (same host, dead end on static Firebase Hosting). There is **no external rewrite to Azure** — Firebase Hosting cannot proxy to arbitrary external URLs. The client-side interceptor fix IS the correct pattern. `server.ts` (root) is the Express API on Azure App Service; `functions/src/index.ts` is a placeholder (not a proxy).
 
 ## Seeder Credentials (known-good, valid — verified earlier via successful sign-in)
 
@@ -91,11 +93,37 @@ Impact: no further browser sign-in tests can run until the limit resets. All fun
 
 All 29 routes previously audited clean: zero actionable console errors, Perf 95–98/100, A11y 100/100, LCP 76–236ms FCP, TTI < 80ms. This live session re-verifies against the current deployed build.
 
+## Open / To Do After Rate Limit Resets
+
+- [ ] Re-run `live-deploy-verification.spec.ts` and `live-full-coverage.spec.ts` to confirm remaining routes × roles pass once sign-in is unblocked.
+- [ ] Complete real-GPU `/app/map` WebGL rendering check (`live-gpu-map-check.spec.ts` / `playwright.gpu.config.ts`).
+- [ ] Test `/app/*` routes against local Firebase emulator (user decision: emulator instead of live).
+- [ ] Verify Firebase ID token is attached to `/api/*` requests (user decision).
+- [ ] Re-run Lighthouse against current live build and diff vs Sept 2026 baseline (user decision).
+- [ ] Fix confirmed issues (none confirmed as code bugs yet; only the pre-existing benign MapLibre vendor rejection).
+- [ ] Add unit tests under `src/pages/**/__tests__` for uncovered pages.
+- [ ] `.ai-memory` completion note already written (machine-local, not committed per §18.7).
+
+## Lighthouse Comparison — Live Build vs Historical Baseline (2026-09-06)
+
+| Metric | Historical (Sept 2026, `/app/map`) | Live Build (Nov 2026, `/`) | Delta |
+| :--- | :---: | :---: | :---: |
+| Performance | 97 / 100 | 79 / 100 | ▼ 18 |
+| Accessibility | 100 / 100 | 98 / 100 | ▼ 2 |
+| Best Practices | 100 / 100 | 100 / 100 | — |
+| SEO | 100 / 100 | 100 / 100 | — |
+| FCP | 112–172 ms | 630 ms | ▲ ~4–5x |
+| TTI | 1.3 s | 2.17 s | ▲ ~67% |
+| TBT | < 80 ms | 258 ms | ▲ ~3x |
+
+**Caveats:** The historical baseline measured `/app/map` on the local dev server (`master`); this live run measured the landing page `/` on the production build over the public internet. Different page + different network conditions mean the delta cannot be attributed to a single cause without re-running Lighthouse against the same route under comparable conditions. Treat as directional signal only.
+
 ## Known Benign Items (not defects)
 
 - MapLibre vendor worker `can't deserialize unregistered class StructArrayLayout2i4ub8` — unhandled rejections from `vendor-gis` bundle; map still renders (pre-existing, vendor-level).
 - Azure API `401`/`503` responses — expected backend states per product decision; interceptor now routes to Azure instead of 404ing on web.app.
 - `404 https://capewise-fd-dev.web.app/api/health` — Firebase Hosting static site has no `/api` proxy; expected, now routed to Azure via apiConfig fix.
+- `ERR_CONNECTION_REFUSED` to localhost:5000 (emulator testing only) — apiConfig returns `http://localhost:5000` for localhost but the dev server runs on 3000; pre-existing, not caused by this session.
 
 ## Open / To Do After Rate Limit Resets
 

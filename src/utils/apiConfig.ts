@@ -69,6 +69,40 @@ function getCachedApiConfig() {
   };
 }
 
+// Lazy ID-token resolver for authenticated /api/* calls to the Azure backend.
+// Dynamic import avoids any module-load ordering issues with firebase.ts.
+async function resolveApiIdToken(): Promise<string | null> {
+  try {
+    const { auth } = await import('@/lib/firebase');
+    return (await auth.currentUser?.getIdToken()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Add the Firebase ID token as a Bearer token on authenticated /api/* calls.
+function withAuthHeader(init?: RequestInit): RequestInit {
+  const headers = new Headers(init?.headers);
+  if (idTokenCache) headers.set('Authorization', `Bearer ${idTokenCache}`);
+  return { ...init, headers };
+}
+
+// Cache the ID token briefly to avoid repeated getIdToken() calls within a session.
+let idTokenCache: string | null = null;
+let idTokenCacheTs = 0;
+const ID_TOKEN_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+async function getCachedIdToken(): Promise<string | null> {
+  const now = Date.now();
+  if (idTokenCache && now - idTokenCacheTs < ID_TOKEN_CACHE_TTL_MS) {
+    return idTokenCache;
+  }
+  const token = await resolveApiIdToken();
+  idTokenCache = token;
+  idTokenCacheTs = now;
+  return token;
+}
+
 // Install fetch/XHR interceptor to rewrite /api/* calls to backend in dev
 let interceptorInstalled = false;
 export function installApiFetchInterceptor() {
@@ -91,25 +125,50 @@ export function installApiFetchInterceptor() {
       if (typeof input === 'string') {
         // Early exits for performance
         if (input.startsWith('/api/')) {
-          return originalFetch(resolveApiUrl(input), init);
+          return (async () => {
+            const token = await getCachedIdToken();
+            const headers = new Headers(init?.headers);
+            if (token) headers.set('Authorization', `Bearer ${token}`);
+            return originalFetch(resolveApiUrl(input), { ...init, headers });
+          })();
         }
         if (apiOriginPrefix && input.startsWith(apiOriginPrefix)) {
-          return originalFetch(resolveApiUrl(input.substring(apiOrigin!.length)), init);
+          return (async () => {
+            const token = await getCachedIdToken();
+            const headers = new Headers(init?.headers);
+            if (token) headers.set('Authorization', `Bearer ${token}`);
+            return originalFetch(resolveApiUrl(input.substring(apiOrigin!.length)), { ...init, headers });
+          })();
         }
         return originalFetch(input, init);
       } else if (input instanceof URL) {
         if (apiOrigin && input.origin === apiOrigin && input.pathname.startsWith('/api/')) {
           const relative = input.pathname + input.search + input.hash;
-          return originalFetch(resolveApiUrl(relative), init);
+          return (async () => {
+            const token = await getCachedIdToken();
+            const headers = new Headers(init?.headers);
+            if (token) headers.set('Authorization', `Bearer ${token}`);
+            return originalFetch(resolveApiUrl(relative), { ...init, headers });
+          })();
         }
         return originalFetch(input, init);
       } else if (input instanceof Request) {
         const url = input.url;
         if (url.startsWith('/api/')) {
-          return originalFetch(new Request(resolveApiUrl(url), input), init);
+          return (async () => {
+            const token = await getCachedIdToken();
+            const headers = new Headers(init?.headers);
+            if (token) headers.set('Authorization', `Bearer ${token}`);
+            return originalFetch(new Request(resolveApiUrl(url), { ...input, headers }), init);
+          })();
         }
         if (apiOriginPrefix && url.startsWith(apiOriginPrefix)) {
-          return originalFetch(new Request(resolveApiUrl(url.substring(apiOrigin!.length)), input), init);
+          return (async () => {
+            const token = await getCachedIdToken();
+            const headers = new Headers(init?.headers);
+            if (token) headers.set('Authorization', `Bearer ${token}`);
+            return originalFetch(new Request(resolveApiUrl(url.substring(apiOrigin!.length)), { ...input, headers }), init);
+          })();
         }
         return originalFetch(input, init);
       }
