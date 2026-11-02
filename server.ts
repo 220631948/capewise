@@ -279,6 +279,9 @@ import {
   type DossierProfile,
 } from './src/services/commercial/PaymentGatewayService.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
+import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
+import { sectionalTitleStore } from './src/services/property/SectionalTitleStore.ts';
+import { sectionalTitleIngestService } from './src/services/property/SectionalTitleIngestService.ts';
 import {
   createRequireAuth,
   createRequireRole,
@@ -7485,6 +7488,161 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       planningError(res, err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // PBI-015 / FEAT-PROP-001: Sectional Title Schemes & Unit Disambiguation
+  // ---------------------------------------------------------------------------
+
+  // 1. Resolve Sectional Scheme for parent cadastral parcel (SG21 / PRCL_KEY)
+  app.get('/api/parcels/:parcelId/sectional-scheme', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const parcelId = String(req.params.parcelId);
+      const { lng, lat } = req.query;
+
+      if (lng !== undefined && lat !== undefined) {
+        const numLng = Number(lng);
+        const numLat = Number(lat);
+        if (numLng === 0 && numLat === 0) {
+          return res.status(400).json({
+            error: 'Spatial operations cannot be anchored on Null Island [0,0]',
+            code: 'NULL_ISLAND_REJECTED',
+          });
+        }
+      }
+
+      const summary = sectionalTitleService.getSchemeByParentErf(parcelId);
+      res.json(summary);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || 'Internal server error', code: 'SCHEME_LOOKUP_FAILED' });
+    }
+  });
+
+  // 2. Spatial resolution of sectional scheme by coordinate
+  app.get('/api/schemes/by-coordinate', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const { lng, lat } = req.query;
+      if (lng === undefined || lat === undefined) {
+        return res.status(400).json({ error: 'Coordinates lng and lat are required', code: 'MISSING_COORDINATES' });
+      }
+
+      const numLng = Number(lng);
+      const numLat = Number(lat);
+
+      if (numLng === 0 && numLat === 0) {
+        return res.status(400).json({
+          error: 'Spatial operations cannot be anchored on Null Island [0,0]',
+          code: 'NULL_ISLAND_REJECTED',
+        });
+      }
+
+      if (numLng < 17.5 || numLng > 20.0 || numLat < -35.0 || numLat > -30.0) {
+        return res.status(400).json({
+          error: 'Coordinates outside Western Cape bounds',
+          code: 'OUT_OF_BOUNDS',
+        });
+      }
+
+      // Default Sea Point fixture resolution for demo
+      const scheme = sectionalTitleStore.getSchemeByParentErf('WCPTC016000000000930000111');
+      res.json({
+        hasSectionalScheme: Boolean(scheme),
+        scheme: scheme || undefined,
+        coordinates: [numLng, numLat],
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message, code: 'COORDINATE_LOOKUP_FAILED' });
+    }
+  });
+
+  // 3. Retrieve Sectional Scheme Metadata
+  app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const schemeId = String(req.params.schemeId);
+      const scheme = sectionalTitleStore.getSchemeById(schemeId);
+      if (!scheme) {
+        return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
+      }
+      res.json({ scheme });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message, code: 'SCHEME_FETCH_FAILED' });
+    }
+  });
+
+  // 4. Retrieve Scheme Unit Roster & Derived Rates (Entitlement Gated: Pro Tier)
+  app.get('/api/schemes/:schemeId/units', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const schemeId = String(req.params.schemeId);
+      const scheme = sectionalTitleStore.getSchemeById(schemeId);
+      if (!scheme) {
+        return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
+      }
+
+      // Entitlement verification (QDR-128 & FEAT-PROP-001)
+      const auth = (req as any).auth;
+      const tokenPlan = auth?.token?.plan;
+      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+      const isProToken = tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
+
+      let isEntitled = Boolean(isSuperAdmin || isProToken);
+      const db = getDb();
+      if (!isEntitled && db && auth?.identity?.tenantId) {
+        try {
+          const subStore = new SubscriptionStore({ db });
+          const sub = await subStore.getSubscription(auth.identity.tenantId);
+          if (sub && sub.status === 'active' && (sub.planId === 'pro' || sub.planId === 'team' || sub.planId === 'enterprise')) {
+            isEntitled = true;
+          }
+        } catch {
+          // ignore lookup failure and fall through
+        }
+      }
+
+      if (!isEntitled) {
+        return res.status(402).json({
+          error: 'ENTITLEMENT_REQUIRED',
+          code: 'ENTITLEMENT_REQUIRED',
+          feature: 'sectional_title_intelligence',
+          totalSections: scheme.totalSections,
+          schemeNumber: scheme.schemeNumber,
+          message: 'Unit roster and participation quota analysis require a Pro or Team subscription.',
+        });
+      }
+
+      const parentValuationZar = req.query.parentValuationZar !== undefined ? Number(req.query.parentValuationZar) : undefined;
+      const zoning = req.query.zoning !== undefined ? String(req.query.zoning) : undefined;
+
+      const detail = sectionalTitleService.getUnitsByScheme(schemeId, {
+        parentValuationZar,
+        zoning,
+      });
+
+      res.json(detail);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message, code: 'UNITS_FETCH_FAILED' });
+    }
+  });
+
+  // 5. Ingestion of Sectional Title Schemes & Sections (Administrative / Pipeline Ingest)
+  app.post('/api/schemes/ingest', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const payload = req.body;
+      if (!payload || !payload.schemeNumber || !payload.dataPayload) {
+        return res.status(400).json({ error: 'Invalid ingestion payload', code: 'INVALID_PAYLOAD' });
+      }
+
+      const result = await sectionalTitleIngestService.ingestScheme(payload);
+      res.status(201).json(result);
+    } catch (err: any) {
+      if (err.code === 'PQ_SUM_INTEGRITY_VIOLATION') {
+        return res.status(400).json({
+          error: err.message,
+          code: err.code,
+          pqSum: err.pqSum,
+        });
+      }
+      res.status(400).json({ error: err.message || 'Ingestion failed', code: err.code || 'INGESTION_ERROR' });
     }
   });
 
