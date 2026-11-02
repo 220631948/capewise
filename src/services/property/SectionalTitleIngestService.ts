@@ -136,6 +136,7 @@ export class SectionalTitleIngestService {
       totalFloorAreaSqm: schemeData.totalFloorAreaSqm,
       registrationDate: schemeData.registrationDate,
       status: schemeData.status || 'REGISTERED',
+      tenantId: payload.tenantId || 'system',
       metadata: schemeData.metadata || {},
       provenance: provenance || 'DEMO_FIXTURE_CADASTRE',
       createdAt: now,

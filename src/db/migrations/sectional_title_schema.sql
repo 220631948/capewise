@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS sectional_title.schemes (
   total_floor_area_sqm NUMERIC(12, 2) NOT NULL CHECK (total_floor_area_sqm > 0),
   registration_date DATE NOT NULL,
   status TEXT NOT NULL DEFAULT 'REGISTERED' CHECK (status IN ('DRAFT', 'REGISTERED', 'AMENDED', 'CANCELLED')),
+  tenant_id TEXT NOT NULL DEFAULT 'system',
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -56,6 +57,10 @@ CREATE INDEX IF NOT EXISTS idx_schemes_name_trgm
 CREATE INDEX IF NOT EXISTS idx_schemes_registration_date 
   ON sectional_title.schemes (registration_date);
 
+-- Index tenant_id for tenant isolation
+CREATE INDEX IF NOT EXISTS idx_schemes_tenant_id
+  ON sectional_title.schemes (tenant_id);
+
 
 -- 3. Sections Table
 CREATE TABLE IF NOT EXISTS sectional_title.sections (
@@ -68,6 +73,7 @@ CREATE TABLE IF NOT EXISTS sectional_title.sections (
   floor_level TEXT, -- e.g. 'Ground', '1st Floor', 'Penthouse'
   use_type TEXT NOT NULL DEFAULT 'residential' CHECK (use_type IN ('residential', 'commercial', 'retail', 'industrial', 'mixed')),
   valuation_zar NUMERIC(14, 2) CHECK (valuation_zar IS NULL OR valuation_zar >= 0),
+  tenant_id TEXT NOT NULL DEFAULT 'system',
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -77,6 +83,9 @@ CREATE TABLE IF NOT EXISTS sectional_title.sections (
 -- Index foreign key to scheme
 CREATE INDEX IF NOT EXISTS idx_sections_scheme_id 
   ON sectional_title.sections (scheme_id);
+
+CREATE INDEX IF NOT EXISTS idx_sections_tenant_id
+  ON sectional_title.sections (tenant_id);
 
 -- Index door number for unit-level text matching
 CREATE INDEX IF NOT EXISTS idx_sections_door_number 

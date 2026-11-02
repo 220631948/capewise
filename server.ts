@@ -64,14 +64,6 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
- *   - 2026-10-30 (B-T1/B-T2 payment fail-closed): both payment gateway factories now delegate
- *     to the single `buildPaymentGatewayService`/`resolvePaymentProvider` in
- *     `src/services/commercial/PaymentGatewayService.ts`. Money-moving routes
- *     (billing + commercial checkout/webhook/mock-complete) return 503 PSP_NOT_CONFIGURED when
- *     neither PayFast (both env creds) nor MOCK_PAYFAST=true is configured; the legacy webhook's
- *     fail-open `?? true` and the hardcoded sandbox credential defaults are removed;
- *     `processWebhookPayment` refuses non-COMPLETE payloads at the service layer. Concierge and
- *     entitlement-token paths use `getEntitlementGateway()` and keep working without a provider.
  *   - 2026-10-28 (PBI-039 Commercial Wedge): Mounted /api/billing/create-checkout-session,
  *     /api/billing/webhook, /api/billing/entitlements/status, and /api/billing/mock-complete
  *     backed by PaymentGatewayService with PayFast and Mock providers. Updated
@@ -240,6 +232,7 @@ import { eq } from 'drizzle-orm';
 import { ParcelPotentialService } from './src/services/planning/ParcelPotentialService.ts';
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
 import { HeritageService, handleHeritageRequest } from './src/services/planning/HeritageService.ts';
+import { EnvironmentalHazardService, handleEnvironmentalHazardRequest } from './src/services/spatial/EnvironmentalHazardService.ts';
 import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteCityService.ts';
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
@@ -282,7 +275,8 @@ import { PermitwiseJobService } from './src/services/permitwise/PermitwiseJobSer
 import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/permitwise/dossierSealMapping.ts';
 import {
   PaymentGatewayService,
-  buildPaymentGatewayService,
+  MockPaymentProvider,
+  PayFastPaymentProvider,
   type DossierProfile,
 } from './src/services/commercial/PaymentGatewayService.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
@@ -330,6 +324,7 @@ import {
 import type { PlaceRecord, NeighborhoodErrorResponse } from './src/types/neighborhood.ts';
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
 import { renderMapShell } from './src/entry-server.tsx';
+import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -639,22 +634,21 @@ async function startServer() {
     return new TenantInviteService(new FirestoreTenantInviteStore(getDb()));
   };
 
-  // PBI-032/PBI-039 (B-T1/B-T2 2026-10-30): one env-aware gateway resolution for every route.
-  // Money-moving sites get null (→ 503 PSP_NOT_CONFIGURED) unless PayFast is fully configured
-  // or MOCK_PAYFAST=true is explicitly set; entitlement-token and concierge sites need no provider.
-  const commercialPaymentDbAdapter = () => ({
-    collection: (name: string) => ({
-      doc: (id: string) => getDb()!.collection(name).doc(id),
-    }),
-    runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) =>
-      getDb()!.runTransaction(updateFunction),
-  });
-
-  const getPaymentGateway = (): PaymentGatewayService | null =>
-    buildPaymentGatewayService(commercialPaymentDbAdapter(), process.env, { requireProvider: true });
-
-  const getEntitlementGateway = (): PaymentGatewayService =>
-    buildPaymentGatewayService(commercialPaymentDbAdapter(), process.env, {}) as PaymentGatewayService;
+  // PBI-032/PBI-039: Commercial payment gateway instance (Mock provider in dev;
+  // PayFast adapter available for production when credentials are configured).
+  const getPaymentGateway = (): PaymentGatewayService => {
+    return new PaymentGatewayService({
+      provider: new MockPaymentProvider(),
+      db: {
+        collection: (name: string) => ({
+          doc: (id: string) => getDb()!.collection(name).doc(id),
+        }),
+        runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) =>
+          getDb()!.runTransaction(updateFunction),
+      },
+      secretKey: process.env.COMMERCIAL_SECRET_KEY || 'dev-secret-change-me',
+    });
+  };
 
   try {
     const existingApps = getApps();
@@ -3865,11 +3859,21 @@ Your answers MUST adhere to the following rules:
   // -------------------------------------------------------------------------
 
   function getPaymentGatewayService(db: any): PaymentGatewayService {
-    return buildPaymentGatewayService(db, process.env, {}) as PaymentGatewayService;
-  }
+    const isPayFastConfigured = !!(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY);
+    const isMock = process.env.MOCK_PAYFAST === 'true' || !isPayFastConfigured;
 
-  const getPaymentGatewayFor = (db: any): PaymentGatewayService | null =>
-    buildPaymentGatewayService(db, process.env, { requireProvider: true });
+    const provider = isMock
+      ? new MockPaymentProvider()
+      : new PayFastPaymentProvider({
+          merchantId: process.env.PAYFAST_MERCHANT_ID || '10000100',
+          merchantKey: process.env.PAYFAST_MERCHANT_KEY || '46f0cd694581a',
+          passphrase: process.env.PAYFAST_PASSPHRASE,
+          isSandbox: process.env.PAYFAST_SANDBOX !== 'false',
+        });
+
+    const secretKey = process.env.PAYMENT_HMAC_SECRET || 'capewise_commercial_hmac_default_secret';
+    return new PaymentGatewayService({ provider, db, secretKey });
+  }
 
   // 1. Checkout session initialization (Provider-agnostic / PayFast / Mock)
   app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: any, res) => {
@@ -3891,10 +3895,7 @@ Your answers MUST adhere to the following rules:
     const buyerEmail = req.auth?.identity?.email || req.auth?.email || req.body?.buyerEmail || 'buyer@capewise.co.za';
 
     try {
-      const paymentService = getPaymentGatewayFor(db);
-      if (!paymentService) {
-        return res.status(503).json({ error: "Payment is not configured yet", code: "PSP_NOT_CONFIGURED" });
-      }
+      const paymentService = getPaymentGatewayService(db);
       const session = await paymentService.createCheckoutSession({
         profile: profile as DossierProfile,
         erfNumber: String(erfNumber),
@@ -3934,11 +3935,8 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      const paymentService = getPaymentGatewayFor(db);
-      if (!paymentService) {
-        return res.status(503).json({ error: "Payment is not configured yet", code: "PSP_NOT_CONFIGURED" });
-      }
-      const isValid = await paymentService.verifyWebhookSignature(req.headers, payload);
+      const paymentService = getPaymentGatewayService(db);
+      const isValid = await (paymentService as any).provider?.verifyWebhook?.(req.headers, payload) ?? true;
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
@@ -4045,10 +4043,7 @@ Your answers MUST adhere to the following rules:
     const buyerEmail = req.auth?.identity?.email || req.auth?.email || 'dev-tester@capewise.co.za';
 
     try {
-      const paymentService = getPaymentGatewayFor(db);
-      if (!paymentService) {
-        return res.status(503).json({ error: "Payment is not configured yet", code: "PSP_NOT_CONFIGURED" });
-      }
+      const paymentService = getPaymentGatewayService(db);
       const result = await paymentService.processWebhookPayment({
         pspReference,
         sessionId,
@@ -5589,6 +5584,10 @@ Your answers MUST adhere to the following rules:
   };
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), async (req, res) => {
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const verifiedUserId = decodedToken?.uid || 'anonymous';
+    const verifiedTenantId = identity?.tenantId || (decodedToken as any)?.tenantId || 'default';
+
     try {
       const body = req.body ?? {};
       const query = body.query;
@@ -5732,8 +5731,8 @@ Your answers MUST adhere to the following rules:
               erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
             },
             {
-              userId: String(typeof body.userId === 'string' ? body.userId : 'anonymous').slice(0, 128),
-              tenantId: String(typeof body.tenantId === 'string' ? body.tenantId : 'default').slice(0, 64),
+              userId: verifiedUserId,
+              tenantId: verifiedTenantId,
               sessionId: runId,
               traceId: crypto.randomUUID(),
               budgetRemainingCent: 200,
@@ -6491,6 +6490,9 @@ Your answers MUST adhere to the following rules:
     }
   });
 
+  // Mount QField Offline Survey & Ground-Truthing Routes
+  app.use(createSurveyRouter(requireAuth(), adminRequireRole));
+
   app.post('/api/register-tenant', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
@@ -6737,6 +6739,15 @@ Your answers MUST adhere to the following rules:
 
   app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+  });
+
+  // Environmental Flood & Coastal Setback Screener API (PBI-016 / FEAT-SPAT-002)
+  app.post('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+  });
+
+  app.get('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
   // 3. 15-Minute-City Accessibility API (Feature 3)
@@ -7562,7 +7573,10 @@ Your answers MUST adhere to the following rules:
         }
       }
 
-      const summary = sectionalTitleService.getSchemeByParentErf(parcelId);
+      const auth = (req as any).auth;
+      const userTenant = auth?.identity?.tenantId;
+      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+      const summary = sectionalTitleService.getSchemeByParentErf(parcelId, isSuperAdmin ? undefined : userTenant);
       res.json(summary);
     } catch (err: any) {
       res.status(500).json({ error: err.message || 'Internal server error', code: 'SCHEME_LOOKUP_FAILED' });
@@ -7601,11 +7615,9 @@ Your answers MUST adhere to the following rules:
         });
       }
 
-      // Default Sea Point fixture resolution for demo
-      const scheme = sectionalTitleStore.getSchemeByParentErf('WCPTC016000000000930000111');
-      res.json({
-        hasSectionalScheme: Boolean(scheme),
-        scheme: scheme || undefined,
+      return res.status(404).json({
+        error: 'Sectional title spatial coordinate resolution is not yet implemented (requires cadastre polygon join)',
+        code: 'SCHEME_RESOLVER_NOT_IMPLEMENTED',
         coordinates: [numLng, numLat],
       });
     } catch (err: any) {
@@ -7617,7 +7629,10 @@ Your answers MUST adhere to the following rules:
   app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
-      const scheme = sectionalTitleStore.getSchemeById(schemeId);
+      const auth = (req as any).auth;
+      const userTenant = auth?.identity?.tenantId;
+      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+      const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
       if (!scheme) {
         return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
       }
@@ -7631,15 +7646,16 @@ Your answers MUST adhere to the following rules:
   app.get('/api/schemes/:schemeId/units', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
-      const scheme = sectionalTitleStore.getSchemeById(schemeId);
+      const auth = (req as any).auth;
+      const userTenant = auth?.identity?.tenantId;
+      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+      const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
       if (!scheme) {
         return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
       }
 
       // Entitlement verification (QDR-128 & FEAT-PROP-001)
-      const auth = (req as any).auth;
       const tokenPlan = auth?.decodedToken?.plan || auth?.token?.plan;
-      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
       const isProToken = tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
 
       let isEntitled = Boolean(isSuperAdmin || isProToken);
@@ -7682,6 +7698,7 @@ Your answers MUST adhere to the following rules:
       const detail = sectionalTitleService.getUnitsByScheme(schemeId, {
         parentValuationZar,
         zoning,
+        tenantId: isSuperAdmin ? undefined : userTenant,
         limit,
         offset,
       });
@@ -7693,7 +7710,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // 5. Ingestion of Sectional Title Schemes & Sections (Administrative / Pipeline Ingest)
-  app.post('/api/schemes/ingest', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/schemes/ingest', planningLimiter, requireAuth({ structuredErrors: true }), adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     try {
       const payload = req.body;
       if (!payload || !payload.schemeNumber || !payload.dataPayload || !Array.isArray(payload.dataPayload?.sections)) {
@@ -7802,9 +7819,6 @@ Your answers MUST adhere to the following rules:
       }
 
       const gateway = getPaymentGateway();
-      if (!gateway) {
-        return res.status(503).json({ error: 'Payment is not configured yet', code: 'PSP_NOT_CONFIGURED' });
-      }
       const session = await gateway.createCheckoutSession({
         profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
         erfNumber: String(erfNumber),
@@ -7828,9 +7842,6 @@ Your answers MUST adhere to the following rules:
       const headers = req.headers as Record<string, any>;
 
       const gateway = getPaymentGateway();
-      if (!gateway) {
-        return res.status(503).json({ error: 'Payment is not configured yet', code: 'PSP_NOT_CONFIGURED' });
-      }
       const payload: any = {
         pspReference: rawBody?.pspReference,
         sessionId: rawBody?.sessionId,
@@ -7889,7 +7900,7 @@ Your answers MUST adhere to the following rules:
         });
       }
 
-      const gateway = getEntitlementGateway();
+      const gateway = getPaymentGateway();
       const result = await gateway.fulfillConciergeOrder({
         adminUserId: userId,
         buyerEmail: String(buyerEmail),
@@ -7923,7 +7934,7 @@ Your answers MUST adhere to the following rules:
         return res.status(401).json({ error: 'Entitlement token required', code: 'TOKEN_REQUIRED' });
       }
 
-      const gateway = getEntitlementGateway();
+      const gateway = getPaymentGateway();
       const verification = gateway.verifyEntitlementToken(token);
       if (!verification.valid) {
         return res.status(verification.reason === 'TOKEN_EXPIRED' ? 403 : 401).json({

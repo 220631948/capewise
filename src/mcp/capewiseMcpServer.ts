@@ -146,11 +146,12 @@ export function createCapewiseMcpServer(): McpServer {
         allotmentArea: string;
         municipality: string;
         address: string;
-        zoningCode: string;
-        zoningDescription: string;
-        valuationZar: number;
+        zoningCode: string | null;
+        zoningDescription: string | null;
+        valuationZar: number | null;
         coordinates: [number, number];
-        extentM2: number;
+        extentM2: number | null;
+        provenance: 'cct-cadastre-demonstrator' | 'cct-remote-unverified';
       }> = [];
 
       for (const p of CADASTRE_PARCELS_STORE) {
@@ -168,11 +169,12 @@ export function createCapewiseMcpServer(): McpServer {
             allotmentArea: p.allotmentArea,
             municipality: p.municipality,
             address: p.address,
-            zoningCode: p.zoningCode,
-            zoningDescription: p.zoningDescription,
-            valuationZar: p.valuationZar,
+            zoningCode: p.zoningCode || null,
+            zoningDescription: p.zoningDescription || null,
+            valuationZar: typeof p.valuationZar === 'number' ? p.valuationZar : null,
             coordinates: [p.center.lng, p.center.lat],
-            extentM2: p.extentM2 || 540,
+            extentM2: typeof p.extentM2 === 'number' && p.extentM2 > 0 ? p.extentM2 : null,
+            provenance: 'cct-cadastre-demonstrator',
           });
           if (matches.length >= limit) break;
         }
@@ -189,6 +191,14 @@ export function createCapewiseMcpServer(): McpServer {
                 f.geometry?.type === 'Polygon' && f.geometry.coordinates?.[0]?.[0]
                   ? f.geometry.coordinates[0][0]
                   : [18.472, -34.058];
+              const zoning = props.ZONING ? String(props.ZONING) : null;
+              const extent = typeof props.Shape__Area === 'number' && props.Shape__Area > 0
+                ? Number(props.Shape__Area)
+                : null;
+              const valuation = typeof props.VALUATION === 'number' && props.VALUATION > 0
+                ? Number(props.VALUATION)
+                : null;
+
               matches.push({
                 id: String(props.OBJECTID || f.id || 'cct-remote'),
                 objectId: Number(props.OBJECTID || 0),
@@ -197,11 +207,12 @@ export function createCapewiseMcpServer(): McpServer {
                 allotmentArea: String(props.Town_name || 'Cape Town'),
                 municipality: String(props.MUNICNAME || 'City of Cape Town'),
                 address: String(props.ADRS_STRT_NAME || props.STR_NAME || cleanQuery),
-                zoningCode: String(props.ZONING || 'SR1'),
-                zoningDescription: String(props.ZONING || 'Single Residential'),
-                valuationZar: 1450000,
+                zoningCode: zoning,
+                zoningDescription: zoning,
+                valuationZar: valuation,
                 coordinates: [coords[0], coords[1]],
-                extentM2: Number(props.Shape__Area || 540),
+                extentM2: extent,
+                provenance: 'cct-remote-unverified',
               });
               if (matches.length >= limit) break;
             }
