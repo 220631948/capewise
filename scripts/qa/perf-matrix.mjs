@@ -16,13 +16,17 @@
  * DEPENDENCIES:       lighthouse (root dependency), chrome-launcher (root dependency),
  *   node:fs/promises, node:path. No new packages.
  * DATA FLOW: Input: --routes <json> --out <dir> --tag <baseline|after> --repeats <n>
+ *            --form-factor <both|mobile|desktop> (default both)
  *            Output: <out>/summary-<tag>.json, <out>/full/<tag>/<slug>-<ff>-<i>.json,
  *                    stdout table.
  * CHANGE NOTES:
  *   - output-mode json only; the compact summary is what gets committed, the raw
  *     reports stay under .ai-memory/evidence/ because a full LH JSON is ~1 MB each.
- *   - throttling is left at Lighthouse defaults so mobile and desktop are comparable
- *     across runs; do not pass --throttling-method=simulate changes per-run.
+ *   - PRESET (2026-11-02): desktop rows run under Lighthouse's `desktopConfig`
+ *     (desktopDense4G, 1x CPU, desktop UA). Before this the script passed only
+ *     `formFactor: 'desktop'` with no config, so Lighthouse kept its DEFAULT
+ *     mobileSlow4G preset (4x CPU + Android UA) for desktop rows: the subject was
+ *     mislabelled, not merely noisy. Throttling is never overridden per run.
  *   - a11y/bp/seo are audited on the SAME navigation as perf to avoid double loads.
  *   - OPT-001: every row now carries host load1/cores/waitedMs, because `simulate`
  *     throttling cannot prevent real OS thread starvation on a shared host. The run
@@ -51,6 +55,9 @@
  *     `failedRuns` + `wantedRuns` on every row so a median built from fewer runs than
  *     asked for is visible instead of implied.
  * AI AGENT NOTES:
+ *   - Read `measurement` in every per-run artifact before comparing numbers. A
+ *     "desktop" row with cpuSlowdownMultiplier 4, or a gpuRenderer containing
+ *     SwiftShader, measures a different machine than the plan's hardware-GPU row.
  *   - The --routes file decides WHICH SUBJECT you are measuring, and the default
  *     (routes.json) is the LOCAL preview on 127.0.0.1:4173. The published baseline in
  *     docs/performance/08 §2 is the DEPLOYED host, whose matrix is routes-deployed.json.
@@ -74,7 +81,11 @@ import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-const lighthouse = (await import('lighthouse')).default;
+const lighthouseModule = await import('lighthouse');
+const lighthouse = lighthouseModule.default;
+// desktopConfig carries desktopDense4G throttling + the desktop user agent. Passing
+// only `formFactor: 'desktop'` leaves the default mobileSlow4G preset in force.
+const desktopConfig = lighthouseModule.desktopConfig;
 const chromeLauncher = await import('chrome-launcher');
 
 function arg(name, fallback) {
@@ -88,6 +99,16 @@ const TAG = arg('tag', 'baseline');
 const REPEATS = Number(arg('repeats', '3'));
 const CACHE = arg('cache', 'cold');
 const IDS = arg('ids', '').split(',').map((s) => s.trim()).filter(Boolean);
+// Acceptance is stated per form factor (mobile never mounts the map), so a desktop-only
+// median should not require five throwaway mobile runs.
+const FORM_FACTOR = arg('form-factor', 'both');
+const FORM_FACTORS = FORM_FACTOR === 'both'
+  ? ['mobile', 'desktop']
+  : FORM_FACTOR.split(',').map((s) => s.trim()).filter((f) => f === 'mobile' || f === 'desktop');
+if (!FORM_FACTORS.length) {
+  console.error('ERROR: --form-factor must be mobile, desktop, or both.');
+  process.exit(2);
+}
 const REQUIRE_LANDED = Number(arg('require-landed', 0)) === 1;
 const PROFILE = arg('profile', '');
 const MAX_LOAD_RATIO = Number(arg('max-load-ratio', 0.5));
@@ -218,8 +239,43 @@ function requestsByHost(items, pageUrl) {
     .slice(0, 15);
 }
 
+// Which renderer actually drew the page? A SwiftShader string means the run is a
+// software-raster measurement regardless of what the flags asked for, and /app/map's
+// TBT is then dominated by WebGL frames rather than application script.
+async function readGpuRenderer(port) {
+  const WS = globalThis.WebSocket;
+  if (!WS) return null;
+  try {
+    const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json());
+    const page = targets.find((t) => t.type === 'page');
+    if (!page?.webSocketDebuggerUrl) return null;
+    const ws = new WS(page.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+    const expression = "(()=>{const c=document.createElement('canvas');"
+      + "const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return null;"
+      + "const e=gl.getExtension('WEBGL_debug_renderer_info');"
+      + 'return e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);})()';
+    const value = await new Promise((res) => {
+      const timer = setTimeout(() => res(null), 5000);
+      ws.onmessage = (ev) => {
+        try {
+          const m = JSON.parse(ev.data);
+          if (m.id === 1) { clearTimeout(timer); res(m.result?.result?.value ?? null); }
+        } catch { /* non-JSON frame */ }
+      };
+      ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+    });
+    ws.close();
+    return value;
+  } catch {
+    return null;
+  }
+}
+
 async function runOne(url, formFactor, { warm = false, profile = '' } = {}, handles = []) {
-  const chromeFlags = ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'];
+  // --enable-gpu, not --disable-gpu: headless Chrome falls back to SwiftShader unless
+  // the GPU is requested, which makes WebGL frame time the dominant desktop TBT cost.
+  const chromeFlags = ['--headless=new', '--no-sandbox', '--enable-gpu', '--disable-dev-shm-usage'];
   // OPT-003: a persistent profile is the only way to carry a Firebase Auth session
   // (IndexedDB) into the Lighthouse navigation; cookies alone are not the session.
   if (profile) chromeFlags.push(`--user-data-dir=${path.resolve(profile)}`);
@@ -256,7 +312,7 @@ async function runOne(url, formFactor, { warm = false, profile = '' } = {}, hand
         : { width: 1350, height: 900, deviceScaleFactor: 1, mobile: false, scale: 1 },
       throttlingMethod: 'simulate',
       disableStorageReset: warm || Boolean(profile),
-    });
+    }, formFactor === 'desktop' ? desktopConfig : undefined);
     const lhr = result.lhr;
     const a = lhr.audits;
     const pick = (id) => ({
@@ -273,6 +329,15 @@ async function runOne(url, formFactor, { warm = false, profile = '' } = {}, hand
     return {
       finalUrl: lhr.finalDisplayedUrl,
       fetcherTime: lhr.fetchTime,
+      // Provenance of the measurement (not of the page): a row whose throttling or
+      // renderer is wrong is void even when every metric in it looks plausible.
+      measurement: {
+        formFactor: lhr.configSettings.formFactor,
+        throttling: lhr.configSettings.throttling,
+        emulatedUserAgent: lhr.configSettings.emulatedUserAgent,
+        gpuRenderer: await readGpuRenderer(chrome.port),
+        chromeFlags: chromeFlags.filter((f) => !f.startsWith('--user-data-dir')),
+      },
       categories: Object.fromEntries(Object.entries(lhr.categories).map(([k, v]) => [k, v.score])),
       metrics: {
         fcp: pick('first-contentful-paint'),
@@ -409,7 +474,7 @@ for (const route of routes) {
     rows.push({ ...route, formFactor: 'skipped', skipReason: 'auth=session requires --profile' });
     continue;
   }
-  for (const formFactor of ['mobile', 'desktop']) {
+  for (const formFactor of FORM_FACTORS) {
     const runs = [];
     const failedRuns = [];
     const wanted = CRITICAL.has(route.id) ? REPEATS : Math.min(2, REPEATS);
@@ -453,6 +518,12 @@ for (const route of routes) {
       requested: new URL(route.url).pathname,
       landed: landed.length ? landed.join(',') : new URL(runs[0].finalUrl).pathname,
       bounced: landed.length > 0,
+      // Same-throttle-and-renderer evidence at row level; the per-run files carry the full record.
+      preset: runs[0].measurement ? {
+        formFactor: runs[0].measurement.formFactor,
+        cpuSlowdownMultiplier: runs[0].measurement.throttling?.cpuSlowdownMultiplier ?? null,
+        gpuRenderer: runs[0].measurement.gpuRenderer ?? null,
+      } : null,
       hostLoad1: Math.max(...runs.map((r) => r.host.load1)),
       hostCores: runs[0].host.cores,
       hostWaitedMs: Math.max(...runs.map((r) => r.host.waitedMs)),

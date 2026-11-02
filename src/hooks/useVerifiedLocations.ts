@@ -1,50 +1,18 @@
-/**
- * ============================================================
+/*
  * FILE: src/hooks/useVerifiedLocations.ts
- * PURPOSE:
- *   Loads analyst-verified coordinate overrides from the Firestore
- *   `verified_locations` collection into memory.
- *   Provides the dataset used to correct inaccurate source feature positions.
- *
- * RESPONSIBILITIES:
- *   - Fetch all verified location records on mount
- *   - Expose verifiedLocations plus a loading flag
- *
- * ARCHITECTURE ROLE:
- *   Read side of the verified-locations override pipeline (write side is
- *   useOSINTVerification), consumed by vector layer merging.
- *
- * KEY ELEMENTS:
- *   - VerifiedLocation interface
- *   - useVerifiedLocations()
- *   - returned { verifiedLocations, loading }
- *
- * DEPENDENCIES:
- *   - @/lib/safeFirestore (getDocs)
- *   - ../lib/firebase (db)
- *   - firebase/firestore (collection, query)
- *
- * DATA FLOW:
- *   Input:
- *     none (loads once)
- *   Output:
- *     verifiedLocations: VerifiedLocation[]
- *
+ * PURPOSE: Hook to fetch verified location corrections from Firestore (singleton cached for PERF-005)
+ * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
- *   - id convention: '<layerId>_<featureId>' (see useOSINTVerification)
- *   - Load failures are logged; the hook still resolves loading to false
- *
- * AI AGENT NOTES:
- *   - Coordinates are [longitude, latitude] WGS84 pairs.
- * ============================================================
+ *   - 2026-10-31: Added module-level singleton cache to avoid N reads per layer (OPT-030)
  */
-import { getDocs } from '@/lib/safeFirestore';
-import { useState, useEffect } from 'react';
-import { collection, query } from 'firebase/firestore';
+
+import { useEffect, useState } from 'react';
+import { collection, getDocs, query } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 
 export interface VerifiedLocation {
-  id: string; // The objectId or unique string of the point
+  id: string;
+  erfNumber: string;
   layerId: string;
   originalCoords: [number, number];
   newCoords: [number, number];
@@ -53,24 +21,47 @@ export interface VerifiedLocation {
   verifiedAt: any;
 }
 
+// Singleton cache to avoid multiple reads
+let cachedLocations: VerifiedLocation[] | null = null;
+let cachePromise: Promise<VerifiedLocation[]> | null = null;
+
+async function fetchVerifiedLocations(): Promise<VerifiedLocation[]> {
+  if (cachedLocations) return cachedLocations;
+  if (cachePromise) return cachePromise;
+  
+  cachePromise = (async () => {
+    try {
+      const q = query(collection(db, 'verified_locations'));
+      const snap = await getDocs(q);
+      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as VerifiedLocation));
+      cachedLocations = data;
+      return data;
+    } catch (_err) {
+      cachedLocations = [];
+      return [];
+    } finally {
+      cachePromise = null;
+    }
+  })();
+  
+  return cachePromise;
+}
+
 export function useVerifiedLocations() {
-  const [verifiedLocations, setVerifiedLocations] = useState<VerifiedLocation[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [verifiedLocations, setVerifiedLocations] = useState<VerifiedLocation[]>(cachedLocations || []);
+  const [loading, setLoading] = useState(cachedLocations ? false : true);
 
   useEffect(() => {
-    async function load() {
-      try {
-        const q = query(collection(db, 'verified_locations'));
-        const snap = await getDocs(q);
-        const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as VerifiedLocation));
-        setVerifiedLocations(data);
-      } catch (_err) {
-        setVerifiedLocations([]);
-      } finally {
-         setLoading(false);
-      }
+    if (cachedLocations) {
+      setVerifiedLocations(cachedLocations);
+      setLoading(false);
+      return;
     }
-    load();
+    
+    fetchVerifiedLocations().then(data => {
+      setVerifiedLocations(data);
+      setLoading(false);
+    });
   }, []);
 
   return { verifiedLocations, loading };

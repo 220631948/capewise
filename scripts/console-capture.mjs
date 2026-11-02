@@ -30,8 +30,6 @@ import { chromium } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const EMAIL = 'fdavids0214@gmail.com';
-const PASSWORD = 'CapeWise_Admin_2026!';
 
 async function run() {
   console.log('Launching browser with /usr/bin/google-chrome...');
@@ -54,8 +52,8 @@ async function run() {
   // Inject SuperAdmin dev authentication before page scripts run
   await page.addInitScript(() => {
     localStorage.setItem('capewise_dev_user', JSON.stringify({
-      uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1',
-      email: 'fdavids0214@gmail.com',
+      uid: process.env.DEV_TEST_SUPERADMIN_UID || 'dev-superadmin-uid',
+      email: process.env.DEV_TEST_SUPERADMIN_EMAIL || 'dev-superadmin@example.local',
       role: 'super_admin',
       tenantId: null,
       displayName: 'SuperAdmin'

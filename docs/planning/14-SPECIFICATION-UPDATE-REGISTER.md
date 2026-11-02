@@ -1,7 +1,10 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-LAST-VERIFIED: 2026-10-29 (SPEC-UPDATE-059 reconciled the `PBI-041`..`045` execution status; SPEC-UPDATE-060 recorded the `PBI-045` TDD plan after three of its four inherited defect claims were falsified; SPEC-UPDATE-061 records the `PBI-045` implementation and its gate output. Prior verification 2026-10-28 registered `SPEC-UPDATE-048`/`049` (PBI-032 Phase 2 UI, safe-harbor null safety, authenticated ledger registration, vector PDF download; 29-owner portfolio audit, `PROJECT_MAP.md` atlas, FEAT-COMM-002 unit economics) and `SPEC-UPDATE-040`..`043`/`046`; the Mermaid gate row remains IMPLEMENTED. The 2026-10-24/25 entries above are unchanged history.)
+LAST-VERIFIED: 2026-10-31 (SPEC-UPDATE-071 PBI-029 PRAR-X Level A implementation plan modernization; SPEC-UPDATE-065 shared corrections registry preserved)
+CHANGE NOTES:
+  - 2026-10-31: Registered SPEC-UPDATE-071 (PBI-029 Statutory Hard Blocker Gate implementation plan modernization under QDR-085..090). Unified StatutoryHardBlockerService evaluator; codified tri-tier advisory taxonomy retiring 'CLEAR' badges (Pattern 2); defined normalized sub-screener adapter interfaces for PBI-013/016/038; specified route POST /api/permitwise/parcels/:sg26/blockers with requireAuth(); specified StatutoryBlockerAlertCard.tsx; specified scripts/pbi029.statutory_hard_blocker_gate.test.ts. Implementation strictly BLOCKED; zero product code modified.
+  - 2026-10-31: Registered SPEC-UPDATE-065 (shared corrections registry for PRAR-X planning batch: role gating, advisory/no-clear-badge, EPSG:4326+Null-Island, synthetic provenance badge, coctFY2025 delegation, entitlement hook skeleton). Preserved SPEC-UPDATE-064 entries and all earlier dated entries. External blockers RES-004/RES-007/DATA-006/ADR-0025 remain open.
   - 2026-10-28: Registered the debt follow-up; preserved unavailable historical targets as plain-text references.
   - 2026-10-27 (MERGE-SYNC): added `SPEC-UPDATE-040` (npm-only package-manager enforcement: all remaining high advisories cleared by `npm audit fix` without `--force`, `pnpm-lock.yaml` deleted as a policy-contradicting second lockfile — PR #499 / `e99a3a2`) and `SPEC-UPDATE-041` (Firestore rules authorization tightening on `impersonation_logs`, PR #500 / `8187663`, with the static contract test that had been asserting the vulnerable shape). Both rows are post-hoc registration of already-merged source; no specification text was altered by this entry and no earlier ACCEPTED row was rewritten.
   - 2026-10-27: Added SPEC-UPDATE-046 registering `FEAT-SOL-001`, `CW-ENV-005`/`006`, `ADR-0027`, `PBI-041`..`050`, `SRC-064` and `DATA-013`..`018` from the externally supplied solar pack. Level C, no implementation authority. `040`..`045` are deliberately skipped — they are already allocated in the concurrent uncommitted PBI-028 work on `feat/pbi028-opportunity-scoring-engine`; taking `046` avoids a silent collision on rebase.
@@ -82,6 +85,7 @@ LAST-VERIFIED: 2026-10-29 (SPEC-UPDATE-059 reconciled the `PBI-041`..`045` execu
 | `SPEC-UPDATE-032` | `FEAT-ADM-001/002`, `FEAT-ENT-001`, `FEAT-RES-001..003`, `plans/2026-10-12*` | Admin, Tenancy & Frontier Research | **Administration, Tenancy, Enterprise Logging & Frontier Research Governance (Batch 4)** | Reconciled and confirmed TDD implementation plans for `FEAT-ADM-001` (`PBI-001`/`SEC-008`), `FEAT-ADM-002` (`PBI-019`/`SEC-002`), and `FEAT-ENT-001` (`PBI-018`/`OBS-001`); pinned zero-trust route guards, dual-scoped audit logging, POPIA IP hashing, and cryptographic immutability; locked research cards `FEAT-RES-001..003` to Level C with exit gates. | `ACCEPTED` (Batch 4 Docs) | Critical |
 | `SPEC-UPDATE-033` | `docs/plans/`, `docs/features/` | Multi-document | **Multi-Agent Portfolio Audit, Invariant Hardening & Technical Debt Codification** | Read-only audit verification across 3 specialist subagents: reconciled plan statuses, corrected MapLibre camera pitch to 45° in FEAT-PLAN-001, codified technical debt in siteAssemblyService.ts, server.ts, and capewiseMcpServer.ts. | `ACCEPTED` (Docs only) | High |
 | `SPEC-UPDATE-034` | `PROJECT_MAP.md`, `03`, `13`, `14`, `15`, `FEAT-COLL-002`, `COM-01`, `REV-01`, `docs/plans/` | Multi-document | **Dual-Tier Commercial Wedge, SAPOA High Court Rates Shock Judicial Notice, Two-Stage Cryptographic Sealing & Portfolio De-Duplication** | Approved 48-decision baseline and Wave 1 modernization: R199/R450 packaging, fail-closed cadastre gap ledger, SAPOA v CoCT judicial disclaimer, two-stage payload+binary SHA-256 seal, POPIA Section 14/24 separable identity layer, and FEAT-COLL-002 de-duplication. | `ACCEPTED` (Docs only) | Critical |
+| `SPEC-UPDATE-071` | `docs/plans/2026-10-19-pbi-029-*.md`, `15-NEXT-WORK-QUEUE.md` | PBI-029 Statutory Hard Blocker Gate | **Modernize PBI-029 Implementation Plan to PRAR-X Level A Standard** | Unified StatutoryHardBlockerService as single evaluator (deprecating DepartureDeltaService duplicate); codified tri-tier advisory taxonomy (retiring 'CLEAR' badge per Pattern 2); added sub-screener adapters for PBI-013/016/038; specified route POST /api/permitwise/parcels/:sg26/blockers with requireAuth(); specified StatutoryBlockerAlertCard.tsx; specified scripts/pbi029.statutory_hard_blocker_gate.test.ts. | `ACCEPTED` (Docs only; Implementation BLOCKED) | High |
 
 ---
 
@@ -889,4 +893,274 @@ integration review. No release, statutory decision or backlog promotion is impli
 
 **Still open (unchanged):** `GOOGLE_SOLAR_API_KEY` is tolerated as a deprecated fallback, not removed — the Azure App Service configuration was not inspected and cannot be read from the repo. Solar API permitted use (§20.1) and attribution (§A.2) remain unverified; this change asserts nothing about either. Guaranteed day-30 deletion still needs a scheduled sweeper, because `_api_cache.timestamp` is a numeric epoch with no Firestore TTL policy. Structured `tier: 1` fields inside the two JSON payloads were left in place: no consumer renders them, and removing API fields exceeds this batch.
 
+### SPEC-UPDATE-064 — Bounded planning and acceptance-evidence reconciliation (2026-10-31)
+
+**Status:** DOCUMENTATION ONLY. Owner approval is [QDR-077/078](../engineering/DECISION-RECORDS.md#qdr-077--bounded-planning-batch-2026-10-31);
+the map criterion reconfirmation is QDR-079. No product code, implementation approval,
+queue promotion, ADR ratification, commit, merge or deployment is included.
+
+| Target | Scoped amendment |
+|---|---|
+| Existing PBI-028 plan | Corrected the store-not-wired claim at `1894b18`: the route injects a synthetic store and provenance, not verified municipal facts. Recorded the recovered four interview choices and unresolved per-use, parking-evidence and low-confidence acceptance work. Earlier completion/ratification prose remains explicitly historical. |
+| `docs/engineering/DECISION-RECORDS.md` | QDR-077 selects PBI-015/028/013 for planning; QDR-078 authorizes isolated documentation only; QDR-079 records desktop three-run median Performance ≥89 without accepting the failed map result. No new agent behavior or permission rule. |
+| `docs/performance/06-PERFORMANCE-FINDINGS.md` | Added a criterion-only continuation beside the retained Task 1 median-46 failure; disclosed missing raw final reports, no fresh benchmark and unchanged functional/release gates. |
+| `docs/research/RES-004-section-title-licensing-research.md` | Repaired nine distinct relative link targets and the sectional-title heading fragment. Research stays IN_PROGRESS; vendor claims, prices, rights and samples were not validated. |
+| `docs/planning/13-TRACEABILITY-MATRIX.md` | Linked planning-only batch continuity and existing owner plans on `19cd853`. Plan recovery remains pending; PBI-016 remains preserved outside this batch. |
+
+**ID allocation:** `SPEC-UPDATE-063` is already allocated on `19cd853` for restored plans and
+the schema-ID reservation. It is not reused or imported by this unit. QDR-077..079 and
+SPEC-UPDATE-064 were absent from this baseline and the inspected planning ref before editing;
+recheck collisions before any later integration.
+
+**Verification (executed on the `1894b18`-based documentation worktree, 2026-10-31):**
+
+| Check | Actual result |
+|---|---|
+| `npm run docs:links` | PASS, exit 0: 988 Markdown files, 2333 relative links, 0 active broken links, 0 absolute local links; 7 vendored failures remain non-gating. |
+| `npm run test:quality` | PASS, exit 0: 134 tests passed, 0 failed/skipped/cancelled. This is a fresh run here, separate from the earlier `75b7509` run. |
+| `npx --no-install tsc --noEmit` / `npx --no-install eslint src/ --quiet` | Both exit 0, no output. |
+| `npm run security:gate -- --worktree` | PASS, exit 0: uncommitted worktree scanned clean. |
+| `npm run governance:gate -- --dir .` | PASS, exit 0: 654 source files scanned, no user-reachable governance marker. |
+| `git diff --check` and explicit scope/HEAD assertions | PASS: six approved Markdown paths only; product/config files and baseline HEAD unchanged. |
+| Independent read-only docs-writer checklist review | No blocking findings; no files edited by the reviewer. |
+
+**NOT RUN:** production build, full-history security scan, browser/Lighthouse, provider
+validation and deployed acceptance. This is a documentation-only unit with no application,
+dependency, configuration, API-contract or permission change; scoped secret scanning and
+unchanged-code checks cover the edited surface. No legal/source or runtime gate is closed.
+
+### SPEC-UPDATE-065 — PRAR-X shared corrections registry (2026-10-31)
+
+**Status:** DOCUMENTATION ONLY. Owner approval via QDR-078 (isolated documentation scope); QDR-077 selects PBI-015/028/013 for planning; QDR-079 reconfirms desktop median-89 criterion only.
+
+| Target | Scoped amendment |
+|---|---|
+| New file `docs/planning/2026-10-31-prar-x-shared-corrections-registry.md` | Records six cross-cutting correction patterns for recovered owner plans: role gating (`standard_user` or above), advisory/no-clear-badge labeling, EPSG:4326 interchange + Null-Island rejection, synthetic-data provenance badge, `coctFY2025()` rate delegation, entitlement hook skeleton. Application matrix maps patterns to PBI-015/PBI-028/PBI-013. External blockers preserved; no product code, queue promotion, or ADR ratification. |
+
+**Verification:** `npm run docs:links` PASS 0/2333 broken (989 files). `npm run security:gate -- --worktree` PASS. `npm run governance:gate -- --dir .` PASS. Six approved docs paths only; product/config files and HEAD unchanged.
+
+**ID allocation note:** `SPEC-UPDATE-063` remains allocated on `chore/docs-planning-sync-20261030` (`19cd853`) for restored plans; it is not imported or reused here.
+
+### SPEC-UPDATE-066 — PRAR-X Unified Planning Batch Consolidation & Architectural Resolutions (2026-10-31)
+
+**Status:** DOCUMENTATION ONLY. Governed by owner approvals QDR-080..084. Strictly zero product code modifications. External blockers RES-004, DATA-006, RES-007, and ADR-0025 remain actively enforced.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-21-feat-prop-001-*.md` (`PBI-015`) | Recovered owner plan unified into working tree. Recorded settled persistence architecture (QDR-081): dedicated PostgreSQL schema `sectional_title` with Drizzle migrations (PBI-043 precedent), numeric decimal Participation Quota sum constraint ($\sum \text{PQ} = 1.0000$), parent erf foreign keys, and server-side entitlement hook (`requireAuth()` min `standard_user`). Plan remains PLAN_DRAFT behind RES-004. |
+| `docs/plans/2026-10-15-pbi-028-*.md` (`PBI-028`) | Integrated DEC-PERM028-14 (QDR-082): dynamic re-normalization with explicit confidence rating across verified dimensions, listing unverified factors as `DATA_UNAVAILABLE` without imputed data, and preserving `ADR-0025` Proposed / unverified input blockers. |
+| `docs/plans/2026-10-30-feat-plan-002-*.md` (`PBI-013`) | Recovered owner plan unified into working tree. Recorded tri-state statutory verdict model (QDR-083): TRIGGERED inside HPOZ, BUFFER_PROXIMITY within 50m, and OUTSIDE_MAPPED_HPOZ with mandatory Section 34 NHRA caveat; zero "Clear" badges. Map layer canonical id mapping reconciled to `heritage_protection`. Blocker gates DATA-006 & RES-007 preserved. |
+| `docs/research/RES-004-*.md` | Repaired nine broken relative links, restoring `npm run docs:links` to 100% green PASS. |
+| `docs/engineering/DECISION-RECORDS.md` | Recorded QDR-077..084 capturing formal interview resolutions for batch selection, persistence, scoring uncertainty, heritage safe harbors, and unified Git integration. |
+
+**Verification:** All quality gates passing: `npm run docs:links` (0 broken across 991 files), `npm run test:quality` (134/134 PASS), `npx tsc --noEmit` (0 diagnostics), `npx eslint "src/" --quiet` (clean), `npm run security:gate -- --worktree` (PASS), `npm run governance:gate -- --dir .` (PASS). No product code modified.
+
+### `SPEC-UPDATE-067` — Feature A Vector Tile Streaming & Subagent Planning Artifacts Delivery (2026-10-31)
+
+**Status:** IMPLEMENTATION & SPECIFICATION. Governed by owner authorization (PERF-007 implementation approval, QDR-080..084).
+
+| Target | Scoped amendment |
+|---|---|
+| `src/components/map/ActiveVectorLayer.tsx` | Implemented PERF-007: Defaulted tile-capable layers (`erf_boundaries`, `cadastre`, `properties`, `wcg-provincial-cadastre`, `cct-udz-boundary`, `udz`) to server-side vector tile streaming via `/api/tiles/{sourceLayer}/{z}/{x}/{y}.pbf`. Deferral of whole-collection schema validation to requestIdleCallback preserved. Added state-driven automated fallback to GeoJSON on `capewise-vector-tile-fallback` events. Collapses TBT by streaming PBF binaries via WebWorkers and eliminating main-thread GeoJSON parsing. |
+| `src/components/map/__tests__/ActiveVectorLayer.test.ts` | Authored unit and regression test suite verifying `ActiveVectorLayer` component export, `TILE_CAPABLE_LAYERS` membership, exclusion of non-tile layers, and correct PBF endpoint formatting via `resolveApiUrl`. (4/4 tests PASS). |
+| `docs/planning/2026-10-31-pbi-015-sectional-title-ddl-spec.md` | Authored comprehensive architectural and DDL specification for PBI-015 (`FEAT-PROP-001`). Codified QDR-081 isolated schema `sectional_title` with Drizzle ORM definitions, statutory deferred trigger (`trg_validate_scheme_pq`) enforcing Sectional Titles Act 95 of 1986 §32 ($\sum \text{PQ} = 1.0000$), zero-PII POPIA sanitization (`scrubSectionalTitleFeed`), PRAR-X Patterns 1–6 compliance, and `JobType.SectionalTitleIngest` background job contract. Implementation remains gated on RES-004. |
+| `docs/planning/2026-10-31-pbi-013-heritage-prerequisite-spec.md` | Authored prerequisite clearance roadmap and data intake specification for PBI-013 (`FEAT-PLAN-002`). Codified QDR-083 tri-state statutory verdict model (`TRIGGERED`, `BUFFER_PROXIMITY`, `OUTSIDE_MAPPED_HPOZ`), Section 34 NHRA 60-year general protection notice (prohibiting "Clear" badges), DATA-006 CoCT Open Data ETL pipeline (GDAL recipe + PostGIS schema), RES-007 HWC RFI & legal safe-harbor disclaimers, and MapPage layer id reconciliation (`heritage_protection`). Implementation remains gated on G-0.1..G-0.6. |
+
+**Verification:** All quality gates passing: `npm run docs:links` (0 broken across 993 files), `npm run test:quality` (134/134 PASS), `src/components/map/__tests__/ActiveVectorLayer.test.ts` (4/4 PASS), `npx tsc --noEmit` (0 diagnostics), `npx eslint "src/" --quiet` (clean), `npm run security:gate -- --worktree` (PASS), `npm run governance:gate -- --dir .` (PASS). Product code modified strictly within authorized PERF-007 scope; zero product code modified for PBI-015 and PBI-013.
+
+### `SPEC-UPDATE-068` — Batch 2 Delivery: Viewport Listener Optimization, Consent Engine Spec, and Flood/Coastal Prerequisite Clearance (2026-10-31)
+
+**Status:** IMPLEMENTATION & SPECIFICATION. Governed by owner authorization (PERF-005 implementation approval, QDR-085..088).
+
+| Target | Scoped amendment |
+|---|---|
+| `src/pages/app/MapPage.tsx` | Implemented PERF-005: Stabilized `<Viewport>` event listeners via `useCallback` with `useRef` state mirrors (`mousePosRef`, `hoveredFeatureRef`, `oamHealthRef`, `contextMenuRef`), terminating continuous MapLibre listener re-registration on every mousemove and render. Relaxed `canMountMap` idle callback timing to 2500ms timeout (1500ms fallback) to give the application UI shell time to settle before WebGL initialization. |
+| `src/components/layout/WorkspacePanelLayout.tsx` | Added 100ms throttle to `triggerMapResize` to avoid hammering WebGL canvas resize re-renders during continuous panel dragging. |
+| `src/hooks/useStableDrawOrder.ts` | Added re-entrancy guard to `enforce()` and detached the cyclic `idle` listener loop. |
+| `docs/planning/2026-10-31-pbi-038-consent-engine-spec.md` | Authored comprehensive architectural and technical specification for PBI-038 (`FEAT-PERM-001`). Codified QDR-087 resolving Task 0 gates G-0.1..G-0.5: verified 2026 MPBL Amendment By-law diff, normalized 12-zone base rights, bounded guest-house scale condition (up to 6 guest rooms), enforced `CHECKLIST_PROVENANCE.status = 'CURATED_UNVERIFIED'` pending RES-022, in-memory `DmsScheduleRepository` adapter with zero database migrations, strict mathematical precedence hierarchy ($\text{REZONING} \succ \text{CONSENT} \succ \text{DEPARTURE} \succ \text{ADDITIONAL} \succ \text{PRIMARY}$), scale ambiguity state machine (`AMBIGUOUS` with `CONDITION_ASSESSMENT_REQUIRED`), fail-closed coverage (`INSUFFICIENT_EVIDENCE`), structured dual citations (MPBL s42(i) procedural + DMS Item clause substantive), authenticated route contract `POST /api/permitwise/parcels/:sg26/prerequisite-eval`, and 10-scenario TDD test suite. PBI-038 remains BLOCKED. |
+| `docs/planning/2026-10-31-pbi-016-flood-coastal-prerequisite-spec.md` | Authored prerequisite clearance roadmap and data intake specification for PBI-016 (`FEAT-SPAT-002`). Codified QDR-088 tri-state statutory environmental hazard verdict model (`HAZARD_INTERSECTS`, `BUFFER_PROXIMITY` within 100m, `NO_MAPPED_INTERSECTION` beyond 100m with mandatory unmapped micro-catchment caveat; strictly zero "Clear" badges), National Water Act 36 of 1998 §144 floodlines, NEM:ICMA Act 24 of 2008 §15 coastal buffers, CoCT Coastal Management By-Law 2020 (25-year and 100-year risk lines), DATA-007 CoCT/WCG intake pipeline (GDAL recipe + `tippecanoe` PMTiles archive), and PostGIS relational schema with UTM Zone 34S metric spatial query function (`evaluate_parcel_environmental_hazards`). Implementation remains gated on DATA-007. |
+| `docs/plans/2026-10-31-feat-spat-002-environmental-flood-screener-tdd-plan.md` | Authored canonical, plan-complete TDD implementation plan for PBI-016 (`FEAT-SPAT-002`). Gated behind 6 Task 0 gates (G-0.1..G-0.6); defines 7-phase TDD execution tasks from Red failing test suite (`scripts/pbi016.environmental_hazard.test.ts`), domain interfaces, in-memory repository, Turf.js/PostGIS engine, Express route, and MapLibre layer registry. Explicitly gates PBI-029 Statutory Hard Blocker. Implementation remains BLOCKED. |
+| `docs/plans/2026-10-26-pbi-038-consent-use-rezoning-prerequisite-engine.md` | Linked detailed technical specification `docs/planning/2026-10-31-pbi-038-consent-engine-spec.md`. |
+
+**Verification:** All quality gates passing: `npm run docs:links` (0 broken across 996 files), `npm run test:quality` (134/134 PASS), `src/components/map/__tests__/ActiveVectorLayer.test.ts` (4/4 PASS), `npx tsc --noEmit` (0 diagnostics), `npx eslint "src/" --quiet` (clean), `npm run security:gate -- --worktree` (PASS), `npm run governance:gate -- --dir .` (PASS). Product code modified strictly within authorized PERF-005 scope; zero product code modified for PBI-038 and PBI-016.
+
+### `SPEC-UPDATE-071` — PBI-029 Statutory Hard Blocker Gate Implementation Plan Modernization (2026-10-31)
+
+**Status:** DOCUMENTATION ONLY. Governed by owner approvals QDR-085..090. Strictly zero product code modifications. PBI-029 implementation remains BLOCKED pending explicit implementation intake authorization.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-19-pbi-029-statutory-hard-blocker-gate.md` | Modernized legacy conditional plan to complete PRAR-X Level A TDD Implementation Plan under QDR-085..090. Solidified `StatutoryHardBlockerService` as canonical evaluator; codified tri-tier advisory taxonomy retiring `CLEAR` badge (Pattern 2); defined normalized sub-screener adapters (`SubScreenerAdapters`) for `PBI-013` (Heritage), `PBI-016` (Flood/Coastal), and `PBI-038` (Consent Engine); specified route `POST /api/permitwise/parcels/:sg26/blockers` with `planningLimiter`, `requireAuth()`, and minimum `standard_user` role; specified shared `StatutoryBlockerAlertCard.tsx` with semantic design tokens and WCAG AA contrast; specified test suite `scripts/pbi029.statutory_hard_blocker_gate.test.ts`. Implementation remains BLOCKED. |
+| `docs/engineering/DECISION-RECORDS.md` | Recorded formal Socratic interview decisions QDR-085..090 covering task selection, unified delegation, advisory taxonomy, sub-screener decoupling, API route security, and accessible UI presentation. |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §1.D row for `PBI-029` linking modernized PRAR-X Level A implementation plan, noting resolution of Task 0 planning gates into 5 sequential TDD execution phases, and keeping implementation BLOCKED. |
+
+### `SPEC-UPDATE-072` — PBI-029 Statutory Hard Blocker Gate Implementation & Quality Verification (2026-10-31)
+
+**Status:** IMPLEMENTATION & VERIFICATION. Governed by owner approvals QDR-085..093 and explicit implementation authorization ("Proceed. Go go go!").
+
+| Target | Scoped amendment |
+|---|---|
+| `src/services/permitwise/StatutoryHardBlockerService.ts` | Implemented canonical statutory hard blocker gate evaluator. Codified tri-tier advisory taxonomy (`AUTHORITATIVE_FATAL_BLOCKER`, `PROVISIONAL_SCENARIO_CAP`, `CONDITIONAL_CLEARANCE_REQUIRED`, `NO_IDENTIFIED_BLOCKERS_ADVISORY`, `INSUFFICIENT_EVIDENCE`); fail-closed check for core GIS layers (Heritage, Flood Hazard, Coastal Buffer); honest evidence status mapping (`SERVER_VERIFIED_SPATIAL` vs `DEMO_FIXTURE_SPATIAL`); sub-screener adapter normalization (`SubScreenerAdapters`); Section 34 NHRA province-wide structure age general advisory notices; defensive numeric slope clamping [0, 100]; and route handler `handleStatutoryBlockerRequest`. |
+| `src/services/permitwise/DepartureDeltaService.ts` | Delegated hard blocker pre-flight gate to canonical `StatutoryHardBlockerService.evaluate()`. Enforced metric separation: `rawRiskScore` preserves envelope variance (0-100), while `effectiveRiskScore` is pinned to 100 on fatal statutory blockers (QDR-086). Feasibility score deterministically capped at <= 25/100. Attached `blockerAssessment` to `DepartureEvaluationResult`. |
+| `server.ts` | Mounted authenticated Express endpoint `POST /api/permitwise/parcels/:sg26/blockers` with `planningLimiter`, `requireAuth({ structuredErrors: true })`, and `CADASTRE_PARCELS_STORE` dependency injection. |
+| `src/components/planning/permitwise/StatutoryBlockerAlertCard.tsx` | Authored shared, WCAG AA accessible statutory blocker presentation component using surface-50..900 design tokens. Renders color-coded banners by `AssessmentVerdict`, collapsible blocker breakdowns, score capping notices, and PRAR-X Pattern 2 advisory disclaimers. |
+| `src/components/planning/permitwise/OpportunityScoreCard.tsx` | Embedded `StatutoryBlockerAlertCard` replacing legacy ad-hoc blocker banners. |
+| `src/components/planning/permitwise/DepartureDeltaSimulator.tsx` | Embedded `StatutoryBlockerAlertCard` passing `evaluation.blockerAssessment` for authoritative fatal blocker alerts. |
+| `scripts/pbi029.statutory_hard_blocker_gate.test.ts` | Authored 14-test comprehensive TDD test suite covering SG26 validation, missing core layers (fail-closed), clean site advisory behavior, 10 blocker findings, sewer density dependence, §34 NHRA structure age notices, defensive numeric clamping, sub-screener adapters, route handler security, and metric separation. |
+| `src/components/planning/permitwise/__tests__/StatutoryBlockerAlertCard.unit.test.ts` | Authored component unit test suite verifying exports, verdict styling contracts, score cap presentation, and Pattern 2 compliance. |
+| `package.json` | Wired `pbi029.statutory_hard_blocker_gate.test.ts` and `StatutoryBlockerAlertCard.unit.test.ts` into `test:quality`. |
+| `docs/engineering/DECISION-RECORDS.md` | Recorded formal Socratic interview decisions QDR-091..093 covering restrictive title covenants simulation, multi-parcel site assembly blocker contagion, and prior statutory consent on record handling. |
+| `docs/plans/2026-10-19-pbi-029-statutory-hard-blocker-gate.md` | Marked all 5 implementation phases complete with passing test evidence. |
+
+**Verification:** All quality gates passing: `npx tsc --noEmit` (0 diagnostics), `npx eslint src/services/permitwise/ src/components/planning/permitwise/ server.ts --quiet` (clean), `npm run test:quality` (152/152 PASS across 13 test files), `npm run security:gate -- --worktree` (PASS), `npm run governance:gate -- --dir .` (PASS), `npm run docs:links` (PASS), `npm run docs:specs` (PASS).
+
+### `SPEC-UPDATE-073` — PBI-033 Cryptographic Feasibility Seal & Verification Endpoint Implementation Plan (2026-10-31)
+
+**Status:** DOCUMENTATION ONLY. Governed by owner approvals QDR-094..100. Strictly zero product code modifications. PBI-033 implementation remains BLOCKED pending explicit implementation intake authorization.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-31-pbi-033-cryptographic-feasibility-seal-and-verification.md` | Authored authoritative PRAR-X Level A TDD Implementation Plan for PBI-033 (`FEAT-PERM-004`). Specified dual verification architecture: public metadata lookup (`GET /api/reports/verify/:sealId`) paired with artifact byte verification (`POST /api/reports/verify/:sealId/artifact` / `?artifactSha256=...`) calling `ReportSealStore.verifyArtifactIntegrity()`; decoupled statutory claims (`PBI-042`); explicit profile classification (`TIER_1_FACTUAL` vs `TIER_2_FEASIBILITY`); zero-PII POPIA sanitization; case-insensitive resolution for `CW-XXXXXXXX` shortcodes and 64-char digests; ADR-0022 scheme amendment currency notices; public client verification page `src/pages/VerifyReportPage.tsx` mounted in `src/App.tsx`; and 4-phase TDD execution sequence. Implementation remains BLOCKED. |
+| `docs/engineering/DECISION-RECORDS.md` | Recorded formal Socratic interview decisions QDR-094..100 covering task selection, dual verification, profile classification, shortcode resolution, ADR-0022 currency, public UI architecture, and anti-abuse rate limiting defense. |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §1.B NEXT and §1.D BLOCKED rows for `PBI-033` linking the new authoritative PRAR-X Level A implementation plan, noting resolution into 4 sequential TDD execution phases, and keeping implementation BLOCKED. |
+
+### `SPEC-UPDATE-074` — PBI-033 Cryptographic Feasibility Seal & Verification Implementation (2026-10-31)
+
+**Status:** IMPLEMENTATION & VERIFICATION. Governed by user approval of `pbi-033-cryptographic-feasibility-seal-implementation-plan.md` and QDR-094..100.
+
+| Target | Scoped amendment |
+|---|---|
+| `src/services/reports/ReportVerificationService.ts` | Authored canonical verification service. Implemented dual verification logic (`handleReportVerification` and `handleArtifactVerification`), identifier validation & normalization (`isValidSealIdentifier`, `normalizeSealIdentifier`), ADR-0022 statutory scheme currency evaluation (`evaluateStatutoryCurrency`), and strict zero-PII POPIA sanitization (`sanitizePublicVerification`) stripping tenant IDs, user UIDs, and personal owner names while preserving statutory property attributes and decoupled claims. |
+| `server.ts` | Wired canonical `handleReportVerification` on `GET /api/reports/verify/:sealId` with `ReportSealStore` and memory ledger fallback. Mounted `POST /api/reports/verify/:sealId/artifact` under `planningLimiter` using `handleArtifactVerification` to evaluate byte-level SHA-256 digests against `pdfBinarySha256`. |
+| `src/pages/VerifyReportPage.tsx` | Authored public client verification portal using semantic design tokens (`surface-50..900`) and WCAG AA contrast. Renders Trust Certificate, status badge, factual property grid, 4 decoupled claim cards (`PBI-042`), ADR-0022 scheme amendment currency notices, and client-side drag-and-drop WebCrypto SHA-256 file verification dropzone. |
+| `src/App.tsx` | Mounted public routes `/verify` and `/verify/:sealId` with lazy loading under `PublicLayout`. |
+| `scripts/pbi033.cryptographic_seal_verification.test.ts` | Authored comprehensive 11-test TDD suite covering identifier validation, normalization, zero-PII sanitization, profile classification, ADR-0022 scheme amendment currency, artifact byte verification (matching vs tampered), query parameter `?artifactSha256` evaluation, unregistered 404 handling, POST artifact verification, and route mounting contracts. |
+| `src/pages/__tests__/VerifyReportPage.unit.test.ts` | Authored component unit test suite verifying exports, React element construction, and interface contracts. |
+| `package.json` | Wired `pbi033.cryptographic_seal_verification.test.ts` and `VerifyReportPage.unit.test.ts` into `test:quality` (165/165 tests passing). |
+| `docs/plans/2026-10-31-pbi-033-cryptographic-feasibility-seal-and-verification.md` | Marked all 4 implementation phases complete with passing test evidence. |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §1.A and §1.E rows marking PBI-033 as `CURRENT / VERIFIED`. |
+
+**Verification:** All quality gates passing: `npx tsc --noEmit` (0 diagnostics), `npx eslint src/services/reports/ src/pages/ server.ts src/App.tsx --quiet` (clean), `npm run test:quality` (165/165 PASS across 15 test files), `npm run security:gate -- --worktree` (PASS), `npm run governance:gate -- --dir .` (PASS), `npm run docs:links` (PASS), `npm run docs:specs` (PASS), `npm run build` (PASS).
+
+### `SPEC-UPDATE-075` — PBI-034 Feasibility Assessment Job Queue & Status Polling Plan (2026-10-31)
+
+**Status:** DOCUMENTATION ONLY. Governed by owner approvals QDR-101..107. Strictly zero product code modifications. PBI-034 implementation remains BLOCKED pending explicit implementation intake authorization.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-31-pbi-034-feasibility-assessment-job-queue.md` | Authored authoritative PRAR-X Level A TDD Implementation Plan for PBI-034 (`FEAT-PERM-001` / `ADR-0018`). Specified asynchronous job dispatch route `POST /api/permitwise/feasibility/assess` returning `202 Accepted` with `jobId` and `pollUrl`; status polling endpoint `GET /api/permitwise/jobs/:jobId` returning `Retry-After: 2` header while running and inline payload upon completion; Firestore `jobs/{jobId}` ledger storage with in-process concurrency control (`maxConcurrency: 4`); 5-stage progress telemetry (`CADASTRE_LOOKUP` -> `ZONING_RULES` -> `STATUTORY_BLOCKERS` -> `DEPARTURE_EVAL` -> `SYNTHESIS`); deterministic in-flight de-duplication based on `(tenantId, sg26, scenarioHash)`; strict tenant isolation returning 404 on cross-tenant polling attempts; and client React hook `usePermitwiseJob` paired with `AssessmentJobProgressCard`. Implementation remains BLOCKED. |
+| `docs/engineering/DECISION-RECORDS.md` | Recorded formal Socratic interview decisions QDR-101..107 covering task selection, Firestore queue storage, hybrid HTTP polling & webhooks, strict tenant confinement, in-flight de-duplication, 5-stage failure recovery, and React UI integration. |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §1.B and §1.D rows for `PBI-034` linking the new authoritative PRAR-X Level A implementation plan, noting resolution into 4 sequential TDD execution phases, and keeping implementation BLOCKED. |
+| `docs/planning/05-PRODUCT-BACKLOG.md` | Updated row and detail specification for `PBI-034` linking the new authoritative plan. |
+
+### `SPEC-UPDATE-077` — PBI-034 Feasibility Assessment Job Queue & Status Polling Implementation (2026-10-31)
+
+**Status:** IMPLEMENTATION & VERIFICATION. Governed by owner approvals QDR-101..107 and QDR-109.
+
+| Target | Scoped amendment |
+|---|---|
+| `src/services/permitwise/PermitwiseJobService.ts` | Authored canonical asynchronous job service. Implemented deterministic in-flight de-duplication via `computeDedupeHash(tenantId, sg26, scenarioHash)`, in-memory and Firestore job persistence (`IPermitwiseJobStore`), 5-stage progress pipeline (`CADASTRE_LOOKUP` -> `ZONING_RULES` -> `STATUTORY_BLOCKERS` -> `DEPARTURE_EVAL` -> `SYNTHESIS`), strict cross-tenant isolation returning 404 on mismatched tenant queries, and stalled job recovery (`recoverStalledJobs`). |
+| `server.ts` | Mounted `POST /api/permitwise/feasibility/assess` returning `202 Accepted` with `jobId` and `pollUrl`, and `GET /api/permitwise/jobs/:jobId` returning `Retry-After: 2` header while running and synthesized feasibility payload upon completion, protected by `planningLimiter` and `requireAuth({ structuredErrors: true })`. |
+| `src/hooks/usePermitwiseJob.ts` | Authored React hook managing the async job lifecycle: `startAssessment`, `cancelAssessment`, `reset`, interval polling with `Retry-After` header adherence, and cooperative cleanup on unmount. |
+| `src/components/planning/permitwise/AssessmentJobProgressCard.tsx` | Authored visual progress card component utilizing semantic design tokens (`surface-50..900`) and WCAG AA contrast, rendering multi-stage pipeline telemetry, animated progress bar, elapsed time, and cancel/retry actions. |
+| `scripts/pbi034.feasibility_job_queue.test.ts` | Authored comprehensive 9-test TDD suite covering SG26 validation, in-flight de-duplication, force flag bypass, multi-stage progress telemetry, cross-tenant 404 isolation, stalled job recovery, and Express route handler contracts. |
+| `src/components/planning/permitwise/__tests__/AssessmentJobProgressCard.unit.test.ts` | Authored component unit test suite (5/5 PASS) verifying lifecycle states (IDLE, RUNNING, COMPLETED, FAILED) and action callbacks. |
+| `package.json` | Wired `scripts/pbi034.feasibility_job_queue.test.ts` and `AssessmentJobProgressCard.unit.test.ts` into `test:quality` (161/161 tests passing). |
+| `docs/plans/2026-10-31-pbi-034-feasibility-assessment-job-queue.md` | Marked all 4 implementation phases complete with passing test evidence. |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §1.A and §1.E rows marking PBI-034 as `CURRENT / VERIFIED`. |
+| `docs/planning/05-PRODUCT-BACKLOG.md` | Updated PBI-034 execution status to `CURRENT`. |
+
+**Verification:** All quality gates passing: `npx tsc --noEmit` (0 diagnostics), `npx eslint src/components/planning/permitwise/ src/pages/ server.ts src/App.tsx --quiet` (clean), `npm run test:quality` (161/161 PASS across 15 test files), `npm run security:gate -- --worktree` (PASS), `npm run governance:gate -- --dir .` (PASS), `npm run docs:links` (PASS), `npm run docs:specs` (PASS), `npm run build` (PASS in 3.87s).
+
+### `SPEC-UPDATE-078` — PBI-035 Regulatory Scheme Amendment Detection & Reassessment Trigger Plan (2026-10-31)
+
+**Status:** PLANNING ONLY. Governed by owner approvals QDR-108, QDR-110, and ADR-0022. Strictly zero product code modifications. PBI-035 implementation remains BLOCKED pending explicit implementation intake authorization.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-31-pbi-035-regulatory-scheme-amendment-detection.md` | Authored authoritative PRAR-X Level A TDD Implementation Plan for PBI-035 (`FEAT-PERM-004` / `ADR-0022`). Specified temporal statutory scheme versioning with erf-zoning scoped rule hashing (`hash(zoneCode + parameters)`), eliminating false-positive outdated alerts on unaffected erven; immutable dossier supersession model with bidirectional cryptographic linking (`supersedesSealId` / `supersededBySealId`); statutory currency endpoint `GET /api/permitwise/parcels/:sg26/scheme-currency`; discounted reassessment action `POST /api/permitwise/dossiers/:sealId/reassess` (e.g. R99 vs full R450); and client UI advisory banner `RegulatoryCurrencyAlertBanner.tsx`. Implementation remains BLOCKED. |
+| `docs/engineering/DECISION-RECORDS.md` | Recorded formal Socratic interview decisions QDR-108 & QDR-110 covering erf-zoning scoped rule hashing and superseding dossier lifecycle with bidirectional links. |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §1.B and §1.D rows for `PBI-035` linking the new authoritative PRAR-X Level A implementation plan, noting resolution into 4 sequential TDD execution phases, and keeping implementation BLOCKED. |
+| `docs/planning/05-PRODUCT-BACKLOG.md` | Updated row and detail specification for `PBI-035` linking the new authoritative plan. |
+
+### `SPEC-UPDATE-079` — PBI-030 Multi-Parcel Cadastral Union & Contiguity Evaluation Plan (2026-10-31)
+
+**Status:** PLANNING ONLY. Governed by owner approvals QDR-111..119 and ADR-0019. Strictly zero product code modifications. PBI-030 implementation remains BLOCKED pending explicit implementation intake authorization.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-31-pbi-030-multi-parcel-cadastral-union.md` | Authored authoritative PRAR-X Level A TDD Implementation Plan for PBI-030 (`FEAT-PERM-003` / `ADR-0019` / `ENAB-020`). Specified in-memory Node/TypeScript spatial engine using modular Turf.js and connected-component graph partitioning (DFS/BFS); Rook's edge-touch contiguity (shared 1D boundary line, intersection dimension = 1) with 50mm metric snap-grid in `EPSG:32734` to heal CoCT cadastral polygon micro-slivers; rejection of point-only corner touches; partial contiguity cluster partitioning; proportional split-zoning preservation with `SPLIT_ZONING_APPLICATION_REQUIRED` notice; internal common boundary metric calculation (`internalCommonBoundaryLengthMeters`) with `SERVITUDE_INVESTIGATION_ADVISORY`; REST endpoint `POST /api/permitwise/assembly/evaluate` guarded by `requireAuth()` and `planningLimiter` (20-parcel cap); and MapLibre cluster color-coded visualization. Implementation remains BLOCKED. |
+| `docs/engineering/DECISION-RECORDS.md` | Recorded formal Socratic interview decisions QDR-111..119 covering Rook's contiguity, graph cluster partitioning, split-zoning preservation, dissolved internal boundary calculation, 20-parcel safety cap, stateless evaluation, and MapLibre visual feedback. |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §4 LATER and §1.D BLOCKED rows for `PBI-030` linking the new authoritative PRAR-X Level A implementation plan, noting resolution into 4 sequential TDD execution phases, and keeping implementation BLOCKED. |
+| `docs/planning/05-PRODUCT-BACKLOG.md` | Updated row and detail specification for `PBI-030` linking the new authoritative plan. |
+
+### `SPEC-UPDATE-080` — PBI-031 Consolidation Yield & Unutilized Bulk Delta Engine Plan (2026-10-31)
+
+**Status:** PLANNING ONLY. Governed by owner approvals QDR-120..125, ADR-0019, and ADR-0020. Strictly zero product code modifications. PBI-031 implementation remains BLOCKED pending explicit implementation intake authorization.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-31-pbi-031-consolidation-yield-delta-engine.md` | Authored authoritative PRAR-X Level A TDD Implementation Plan for PBI-031 (`FEAT-PERM-003` / `ADR-0019` / `ADR-0020`). Specified mathematical consolidation yield engine computing multi-dimensional lift: GFA bulk delta (+sqm, +%), buildable footprint expansion through internal common boundary setback elimination (DMS Item 22), and maximum dwelling unit yield under MPBL §35; dual-source built bulk headroom calculation (GIS footprint × storeys vs user override with `PROVENANCE_ESTIMATED` badge); context-aware rezoning ladder (`GR2`, `GR4`, `MU1`, `GB1`) unlocked at 1,000m² threshold; qualitative Development Charges advisory citing MPBL Item 139 with unit basis; hybrid REST endpoint `POST /api/permitwise/assembly/consolidation-yield`; and comparative telemetry UI `ConsolidationYieldCard.tsx`. Implementation remains BLOCKED. |
+| `docs/engineering/DECISION-RECORDS.md` | Recorded formal Socratic interview decisions QDR-120..125 covering multi-dimensional yield lift, dual-source headroom calculation, 1,000m² rezoning ladder, hybrid invocation payloads, Development Charges advisory, and telemetry UI. |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §4 LATER and §1.D BLOCKED rows for `PBI-031` linking the new authoritative PRAR-X Level A implementation plan, noting resolution into 4 sequential TDD execution phases, and keeping implementation BLOCKED. |
+| `docs/planning/05-PRODUCT-BACKLOG.md` | Updated row and detail specification for `PBI-031` linking the new authoritative plan. |
+
+### `SPEC-UPDATE-081` — PBI-015 Sectional Title Schemes Ingestion & Unit Disambiguation Plan Modernization (2026-10-31)
+
+**Status:** PLANNING ONLY. Governed by owner approvals QDR-081, QDR-126..129, and FEAT-PROP-001. Strictly zero product code modifications. PBI-015 implementation remains BLOCKED pending explicit implementation intake authorization and RES-004 vendor pricing resolution.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-21-feat-prop-001-sectional-title-disambiguation-tdd-plan.md` | Upgraded to authoritative PRAR-X Level A TDD Implementation Plan for PBI-015 (`FEAT-PROP-001`). Codified QDR-081 isolated schema 'sectional_title' following PBI-043 energy_schema precedent; codified QDR-126 two-stage progressive disclosure UI flow (parent erf zoom + responsive SectionalUnitsTab directory drawer); codified QDR-127 bounded PQ tolerance window (0.9990 to 1.0010) with PQ_ROUNDING_DISCREPANCY audit flag and PQ_SUM_INTEGRITY_VIOLATION fail-closed rejection; codified QDR-128 tiered rates calculation (direct municipal GV2025 unit roll where present, fallback to Parent Erf Valuation * PQ badged PROVENANCE_DERIVED_ESTIMATE); codified QDR-129 explicit notarial deeds EUA rendering with private Body Corporate conduct rules disclaimer; codified zero-PII POPIA boundary excluding personal names at schema boundary; codified Express routes GET /api/parcels/:prclKey/sectional-scheme and GET /api/schemes/:schemeId/units under requireAuth() and planningLimiter; specified 4-phase TDD execution sequence and scripts/pbi015.sectional_title_ingestion.test.ts. Implementation strictly BLOCKED pending intake authorization and RES-004 vendor pricing resolution. |
+| `docs/engineering/DECISION-RECORDS.md` | Recorded formal Socratic interview decisions QDR-126..129 covering two-stage progressive disclosure UI, bounded PQ sum tolerance window, tiered rates hierarchy, and notarial EUA scope with STSMA conduct rule disclaimer. |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §1.B and §1.D rows for `PBI-015` linking the new authoritative PRAR-X Level A implementation plan, noting resolution into 4 sequential TDD execution phases, and keeping implementation BLOCKED. |
+| `docs/planning/05-PRODUCT-BACKLOG.md` | Updated row and detail specification for `PBI-015` linking the new authoritative plan. |
+
+### `SPEC-UPDATE-082` — PBI-030 Multi-Parcel Cadastral Union & Contiguity Evaluation Implementation (2026-11-01)
+
+**Status:** IMPLEMENTED LOCALLY. Implementation intake authorized for this plan ID; implementation complete and verified locally (13/13 TDD cases; `test:quality` 192/192; `tsc --noEmit` 0; `eslint "src/" --quiet` 0) on branch `feat/pbi-029-033-034-permitwise-wave3`, **uncommitted and unpushed**. Push/PR/merge await explicit authorization; RISK-019 GitHub Actions runner outage (`total_count: 0`) would leave required checks ungated. Two measured deviations from the plan's stated mechanics are recorded in the plan change notes (D1: buffered-perimeter Rook adjacency replaces the unimplementable `@turf/intersect` LineString test on turf 7.4; D2: tolerance buffering replaces the 50 mm metric snap grid). QDR-111 not amended; owner confirmation on D1/D2 requested.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-31-pbi-030-multi-parcel-cadastral-union.md` | Status → `IMPLEMENTED_LOCALLY`; LAST-VERIFIED → 2026-11-01; change notes record implementation completion, verification results, deviations D1/D2, and the deliberate deferral of Phase 3 MapLibre UI (`CadastralAssemblyCard.tsx`). |
+| `src/services/permitwise/CadastralAssemblyService.ts` | New pure, server-side cadastral union & contiguity engine (PBI-030 / FEAT-PERM-003 / QDR-111..119): Rook contiguity via buffered perimeter identity, tolerance-based sliver healing (default 50 mm), union-find connected-component partitioning, split-zoning breakdown, internal common boundary metric, advisories; `MAX_ASSEMBLY_PARCELS = 20`, `DEFAULT_SNAP_TOLERANCE_MM = 50`; free of Firestore/Express/browser imports for `tsx --test` compatibility. |
+| `src/types/siteAssembly.ts` | Appended `CadastralParcelInput`, `AssemblyEvaluationRequest/Result`, `AssemblyCluster`, `AssemblyAdvisoryNotice`, `AssemblyZoningSlice` contracts (single assembly type owner — no new `services/permitwise/types/` directory). |
+| `server.ts` | Mounted `POST /api/permitwise/assembly/evaluate` guarded by `planningLimiter` + `requireAuth({ structuredErrors: true })`; header route list updated. |
+| `scripts/pbi030.cadastral_assembly.test.ts` | New 13-case TDD suite (shared edge vs corner touch; 27 mm healed / 60 mm rejected sliver; linear chain cluster; partial contiguity + corridor distance; split zoning WARNING vs BLOCKER; single parcel; payload validation incl. 20-parcel cap; 401/400/200 route guards); wired into `package.json:test:quality`. |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §4 `PBI-030` row status `BLOCKED` → `CURRENT` with implementation summary and uncommitted/unpushed note. |
+| `docs/planning/05-PRODUCT-BACKLOG.md` | Updated `PBI-030` row status `BLOCKED` → `CURRENT` (verified locally; `SPEC-UPDATE-082`) and detail-spec plan pointer. |
+
+### `SPEC-UPDATE-083` — PBI-031 Consolidation Yield & Unutilized Bulk Delta Engine Implementation (2026-11-01)
+
+**Status:** IMPLEMENTED & VERIFIED LOCALLY. Governed by owner approvals QDR-120..125, ADR-0019, and ADR-0020. Implementation completed across all phases and verified locally (12 service/route TDD tests + 3 component unit tests; `test:quality` 224/224; `tsc --noEmit` 0; `eslint` clean) on branch `feat/pbi-029-033-034-permitwise-wave3`.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-31-pbi-031-consolidation-yield-delta-engine.md` | Status → `IMPLEMENTED / CURRENT`; LAST-VERIFIED → 2026-11-01; change notes record implementation completion, verification results across 15 tests, and route mounting. |
+| `src/services/permitwise/ConsolidationYieldService.ts` | Authored pure consolidation yield engine: DMS 2015 Item 21 tiered area caps (SR1 and multi-zone), internal common boundary setback dissolution (DMS Item 22), footprint expansion, fail-closed unutilized headroom calculation (`maxPermissibleGfa - currentBuiltGfa` with missing footprint `PROVENANCE_ASSUMED_VACANT` and existing over-bulk clamping), context-aware 1,000m² rezoning opportunity ladder (`GR2`, `GR4`, `MU1`, `GB1`), and qualitative Development Charges advisory citing MPBL Item 139. |
+| `src/types/consolidationYield.ts` | Authored single authoritative type contract for parcel assembly consolidation uplift, statutory envelopes, and DC advisories. |
+| `src/components/planning/permitwise/ConsolidationYieldCard.tsx` | Authored comparative telemetry card rendering side-by-side baseline vs consolidated metrics, percentage lift badges, unutilized headroom progress gauge, expandable 1,000m² rezoning ladder, and MPBL Item 139 DC notice using `surface-50..900` tokens and WCAG AA contrast. |
+| `server.ts` | Mounted `POST /api/permitwise/assembly/consolidation-yield` guarded by `planningLimiter` + `requireAuth({ structuredErrors: true })`; updated header route index. |
+| `scripts/pbi031.consolidation_yield.test.ts` & `ConsolidationYieldCard.unit.test.ts` | Authored 12-case service/route TDD suite and 3-case component unit test suite; wired into `package.json:test:quality` (224/224 PASS). |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §4 LATER and §1.D BLOCKED rows for `PBI-031` status `BLOCKED` → `CURRENT / VERIFIED`. |
+| `docs/planning/05-PRODUCT-BACKLOG.md` | Updated `PBI-031` row status `BLOCKED` → `CURRENT` (verified locally; `SPEC-UPDATE-083`). |
+
+### `SPEC-UPDATE-084` — PBI-035 Regulatory Scheme Amendment Detection & Reassessment Trigger Implementation (2026-11-01)
+
+**Status:** IMPLEMENTED & VERIFIED LOCALLY. Governed by owner approvals QDR-108, QDR-110, and ADR-0022. Implementation completed across all phases and verified locally (13 service/route TDD tests + 4 component unit tests; `test:quality` 224/224; `tsc --noEmit` 0; `eslint` clean) on branch `feat/pbi-029-033-034-permitwise-wave3`.
+
+| Target | Scoped amendment |
+|---|---|
+| `docs/plans/2026-10-31-pbi-035-regulatory-scheme-amendment-detection.md` | Status → `IMPLEMENTED / CURRENT`; LAST-VERIFIED → 2026-11-01; change notes record implementation completion, verification results across 17 tests, and route mounting. |
+| `src/services/permitwise/statutoryVersions.ts` | Authored canonical temporal statutory scheme version registry (`DMS-2015-v1.0`, `DMS-2015-v2.0`, `DMS-2015-v2.4`) and deterministic normative rule hashing engine (`computeNormativeRuleHash`) using canonical JSON stringify + SHA-256 over normative statutory constraints, ensuring zero runtime DB dependencies and immunity to non-normative text edits. |
+| `src/services/permitwise/StatutoryCurrencyService.ts` | Authored statutory scheme currency evaluation service: compares assessed rule hash vs current promulgated rule hash per zoning classification; detects municipal amendments without falsely flagging unaffected zones; generates `RegulatoryCurrencyReport` with affected fields and discounted reassessment offer (R99 vs R450). |
+| `src/services/permitwise/DossierReassessmentService.ts` | Authored dossier reassessment orchestration service: validates historical seal existence, enqueues assessment jobs via `PermitwiseJobService` with immutable `supersedesSealId` forward linking, handles already-superseded states, and supports dual-path entitlements. |
+| `src/services/reports/ReportSealStore.ts` & `src/services/reports/types.ts` | Extended `ReportSealRecord` with `supersedesSealId`, `supersededBySealId`, `statutorySchemeVersion`, and `zoningRuleHash`; added append-only reverse lookup `getSupersedingSeal()` on `ReportSealStore` ensuring historical records remain 100% write-once and tamper-evident. |
+| `src/components/planning/permitwise/RegulatoryCurrencyAlertBanner.tsx` | Authored visual alert banner rendering statutorily current trust badges, municipal amendment alert notices, summary of changes, and R99 discounted reassessment CTA button using `surface-50..900` tokens and WCAG AA contrast. |
+| `server.ts` | Mounted `GET /api/permitwise/parcels/:sg26/scheme-currency`, `GET /api/permitwise/schemes/versions`, and `POST /api/permitwise/dossiers/:sealId/reassess` under `planningLimiter` and `requireAuth()`; updated header route index. |
+| `scripts/pbi035.scheme_amendment_detection.test.ts` & `RegulatoryCurrencyAlertBanner.unit.test.ts` | Authored 13-case service/route TDD suite and 4-case component unit test suite; wired into `package.json:test:quality` (224/224 PASS). |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §1.B and §1.D rows for `PBI-035` status `BLOCKED` → `CURRENT / VERIFIED`. |
+| `docs/planning/05-PRODUCT-BACKLOG.md` | Updated `PBI-035` row status `BLOCKED` → `CURRENT` (verified locally; `SPEC-UPDATE-084`). |
+
 *End of Document 14 — Specification Update Register*
+

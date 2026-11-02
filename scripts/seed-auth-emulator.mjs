@@ -33,10 +33,21 @@ process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:18080';
 const app = getApps().length === 0 ? initializeApp({ projectId: 'capewise-fd-dev' }) : getApps()[0];
 const auth = getAuth(app);
 
+const testAccount = (role) => {
+  const key = { super_admin: 'SUPERADMIN', tenant_admin: 'TENANT_ADMIN', standard_user: 'USER' }[role];
+  const email = process.env[`DEV_TEST_${key}_EMAIL`];
+  const password = process.env[`DEV_TEST_${key}_PASSWORD`];
+  const uid = process.env[`DEV_TEST_${key}_UID`];
+  if (!email || !password || !uid) {
+    throw new Error(`Missing dev test credentials for ${role}: set DEV_TEST_${key}_EMAIL/_PASSWORD/_UID`);
+  }
+  return { email, password, uid };
+};
+
 const accounts = [
-  { uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1', email: 'fdavids0214@gmail.com', password: 'CapeWise_Admin_2026!', displayName: 'Super Admin', claims: { role: 'super_admin', superadmin: true, tenantId: null } },
-  { uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2', email: 'admin@companya.com', password: 'TenantAdmin_2026!', displayName: 'Company A Admin', claims: { role: 'tenant_admin', tenantId: 'tenant_companya' } },
-  { uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2', email: 'user@companya.com', password: 'StandardUser_2026!', displayName: 'Standard User', claims: { role: 'standard_user', tenantId: 'tenant_companya' } },
+  { ...testAccount('super_admin'), displayName: 'Super Admin', claims: { role: 'super_admin', superadmin: true, tenantId: null } },
+  { ...testAccount('tenant_admin'), displayName: 'Company A Admin', claims: { role: 'tenant_admin', tenantId: 'tenant_companya' } },
+  { ...testAccount('standard_user'), displayName: 'Standard User', claims: { role: 'standard_user', tenantId: 'tenant_companya' } },
 ];
 
 for (const a of accounts) {

@@ -1,9 +1,12 @@
 <!--
 FILE: docs/planning/13-TRACEABILITY-MATRIX.md
 PURPOSE: Comprehensive end-to-end traceability matrix linking strategic goals, PRD requirements, technical requirements, application flows, features, PBIs, enablers, and delivery waves, plus the commercial-import crosswalk (Task #27).
-LAST-VERIFIED: 2026-10-27 (FEAT-SOL-001 registration: 29 owners / 15 domains; §9 counts re-derived from the tables)
+LAST-VERIFIED: 2026-10-31 (§14 unrecovered-work register and recovered `PBI-016` owner decisions; §12–§13 same-day passes preserved; historical portfolio counts and delivery rows not reverified)
 AUTHORITY: High (Requirements Traceability & Governance)
 CHANGE NOTES:
+  - 2026-10-31 (`SPEC-UPDATE-071`): added §14 recording seven work streams that exist outside any trunk-reachable commit (three untracked plans in a disposable worktree, this unit's uncommitted docs, the concurrent agent's local-only commit plus live dirty files, seven stashes, backup and redundant branches), and the recovery of four `PBI-016` owner interview decisions that **no tracked document contains** — lost when the canonical plan was restructured. Documents that RESUME MODE's prescribed `ACTIVE_TASK.md`/`TASK_LEDGER.md` inputs do not exist. Nothing deleted or moved; no status, wave, or ownership edge changed.
+  - 2026-10-31 (SPEC-UPDATE-069 pass): added §12 tracing six record-integrity corrections — `CONFLICT-025` (the unresolved `PERF-005` attempt-budget contradiction, registered without an adopted side, §1.A left with no dispatchable row), the ≥89 criterion's non-measurability on this host, `PBI-015`'s duplicated §1.B/§1.C membership, the stale `PBI-028` "48" score claim, the newly opened `RES-007` research record, and the appended evidence correction to concurrently authored `SPEC-UPDATE-067`. Recorded but deliberately did not resolve the two competing `docs/planning/` feature-spec drafts. No capability status, queue membership, blocker state, or ADR disposition changed.
+  - 2026-10-31: Linked the selected PBI-015/028/013 planning batch, existing owner-plan recovery references and scenario-only acceptance gaps. No capability status or queue membership changed.
   - 2026-10-28: Qualified PBI-028 scenario-only trace and unresolved parking/source acceptance.
   - 2026-10-27 (FEAT-SOL-001): registered `FEAT-SOL-001` (Solar & Storage) as the 29th canonical owner and 15th domain, mapped `CW-ENV-005` to `FEAT-SPAT-002`, and corrected the §9 rule line, which still read "27 canonical feature owners" and "62 product capabilities" after the 2026-10-19 pass updated only the heading. Capability counts re-derived from `docs/product/feature-registry.md`: 59 `CW-*`, plus 27 `CAP-*` from Document 02.
   - 2026-10-19 (Wave 1 Reconciliation): Updated Section 9 to 28 canonical owners, recording de-duplicated FEAT-COLL-002, and synchronized Dual-Tier R199/R450 commercial wedge acceptance criteria.
@@ -546,5 +549,80 @@ UNKNOWN).
 | Dependabot PRs #492 `a3d526f`, #493 `4805a50`, #494 `8326c15`, #497 `22991d2` (squash-merged after local gating); #491 closed by Dependabot as superseded by #497 | `ENAB-008` / supply-chain posture (`12-QUALITY-GATES.md`) | commit shas above | `PARTIAL` — local gating only; the hosted `CI & Security Checks` context never recorded on these heads (`RISK-019`). |
 
 ---
+
+## 11. Planning-only continuity — 2026-10-31
+
+The owner selected **PBI-015 / PBI-028 / PBI-013** for a bounded planning batch
+([QDR-077/078](../engineering/DECISION-RECORDS.md#qdr-077--bounded-planning-batch-2026-10-31)).
+This is not an implementation claim, task lock or queue promotion. PBI-016 remains in the
+historical scope outside this batch; its `DATA-007` gate is unchanged.
+
+| Owner | Existing artifact and verified planning discrepancy | Remaining transition |
+|---|---|---|
+| FEAT-PROP-001 / PBI-015 | `19cd853:docs/plans/2026-10-21-feat-prop-001-sectional-title-disambiguation-tdd-plan.md` already exists on the planning branch; absence in this baseline is checkout divergence, not a missing plan. | Recover/reconcile that owner and the recorded scheme–erf/PQ/EUA/refresh intent in a subsequent planning unit. RES-004/licensing and implementation approval remain open. |
+| FEAT-PERM-003 / PBI-028 | [Existing plan, current qualification](../plans/2026-10-15-pbi-028-opportunity-scoring-engine.md#recovered-interview-intent-and-acceptance-delta--2026-10-31) now acknowledges demo-store wiring and records the parking-evidence, per-use and confidence gaps. | Remains PARTIAL/BLOCKED; no Proposed ADR ratified, source gate cleared or product task claimed. |
+| FEAT-PLAN-002 / PBI-013 | `19cd853:docs/plans/2026-10-30-feat-plan-002-heritage-overlay-screener-tdd-plan.md` already exists; a new competing screener plan is unnecessary. | Recover/reconcile the owner and age-warning, zone/site inheritance and refresh intent. DATA-006, RES-007 and legal wording/evidence remain open. |
+
+The separate [map criterion continuation](../performance/06-PERFORMANCE-FINDINGS.md#2026-10-31-acceptance-criterion-continuation)
+records desktop median ≥89, **not** a fourth batch feature or a measured pass.
+`SPEC-UPDATE-064` records this documentation unit; `SPEC-UPDATE-063` remains on `19cd853`
+with the original plan-restoration evidence and is not silently duplicated here.
+
+## 12. Queue-integrity and evidence-honesty corrections — 2026-10-31
+
+Documentation-only pass inside the same approved planning batch (QDR-077/QDR-078/QDR-080). **No capability status,
+queue membership, blocker state, or ADR disposition was changed.** Recorded in `SPEC-UPDATE-069`.
+
+| Concern | Canonical owner now | What was corrected | Traceability effect |
+|---|---|---|---|
+| `PERF-005` dispatch authorization | `01-EVIDENCE-AND-SOURCE-REGISTER.md` §3 **`CONFLICT-025` (UNRESOLVED)** | Three same-dated 2026-10-31 records disagree on whether the exhausted attempt budget was renewed: QDR-079 `DECISION-RECORDS.md:917` (not renewed, no implementation or publication authorized) vs `15-NEXT-WORK-QUEUE.md:79-82` and `06-PERFORMANCE-FINDINGS.md:266` (reset by explicit owner authorization). Registered without an adopted side; §1.A row retained and marked dispatch-suspended. | §1.A `NOW READY` now states plainly that it contains **no dispatchable row**. No requirement, feature, or wave moved. |
+| Measurability of the ≥89 acceptance criterion | `06-PERFORMANCE-FINDINGS.md` PERF-005 addendum | No script asserts the threshold; the last two local-preview **desktop** Lighthouse attempts returned null LHRs (`:712-713`); hosted CI has recorded no required-check result since 2026-10-22 (`RISK-019`). Historical metrics and the "attempt limit reached" line preserved verbatim per §19.14 duty 7. | Prevents a green gate run being read as criterion satisfaction (`CW`/`CAP` rows unchanged). |
+| `PBI-015` queue membership | `15-NEXT-WORK-QUEUE.md` §1.C `RESEARCH FIRST` (single authoritative row) | `PBI-015` was listed simultaneously in §1.B `NEXT` #1 and §1.C; §1.B #1 is now labelled a plan-coverage pointer granting no dispatch authority, consistent with `RES-004` `IN_PROGRESS` whose remaining step is an owner-gated manual vendor RFI. | Removes a false second dispatch candidate; `FEAT-PROP-001` status unchanged (`PLAN_DRAFT`, blocked). |
+| `PBI-028` priority score drift | `05-PRODUCT-BACKLOG.md:97` (45) + plan `:22`/`:45`, reconciled by `DEC-PERM028-12` | The §1.D claim that the score "differs between Document 05 (45) and the plan/queue (48)" was removed as stale — `48/60` occurs nowhere in the repository. The real remaining gate is `ADR-0025` weight ratification, which stays Proposed. | `FEAT-PERM-003` / `PBI-028` remains `PARTIAL/BLOCKED`; no ADR ratified. |
+| `RES-007` had no research record | `docs/research/RES-007-hwc-structure-age-access-research.md` (new), linked from `07-RESEARCH-VALIDATION-BACKLOG.md:39` | The spike was tracked as `PLANNED` with no file, while the only HWC §34 RFI and safe-harbor copy sat in another agent's uncommitted draft. Transcribed with path + content-hash provenance and an explicit **NOT STARTED** execution record; every named data asset and licensing instrument remains unverified, and the disclaimer copy is unapproved pending `RES-022`. | `PBI-013` / `FEAT-PLAN-002` keeps its `RESEARCH FIRST` gate; the artifact makes the gate legible rather than clearing it. |
+| Evidence claims of `SPEC-UPDATE-067` | `SPEC-UPDATE-069` correction table | An unwired suite (`ActiveVectorLayer.test.ts`, absent from the hardcoded `package.json:15` list — baseline `test:quality` reported 134/134 *excluding* it) was reported inside "All quality gates passing"; PERF-007 was declared "Implemented" while uncommitted on a branch with no upstream, with a fallback event that nothing dispatches and a tile-first default that routes cadastre traffic to the unauthenticated `server.ts:5233` endpoint its own findings doc says must be fixed first. Corrected **by append**; the 067 entry was not edited, since it is another agent's in-flight work. | Stops an unverified implementation being inherited as fact by the next session (`§02` capability matrix integrity rule). |
+
+**Competing-document observation (unresolved, owner decision — deliberately not acted on).** §11 already recorded that
+"a new competing screener plan is unnecessary" for `PBI-013`. Two untracked drafts in `docs/planning/`
+(`2026-10-31-pbi-013-heritage-prerequisite-spec.md`, `2026-10-31-pbi-015-sectional-title-ddl-spec.md`) nonetheless
+re-state material already owned by the `docs/plans/` owner plans and by the canonical
+`docs/features/planning-zoning/FEAT-PLAN-002-heritage-overlay-screener.md`, self-declare `AUTHORITY: High`
+(unsupported for a planning draft under `docs/AGENTS.md` §19.4), and the PBI-013 draft's gate G-0.6 mandates a new
+`scripts/pbi013.heritage_screener.test.ts` that the owner plan explicitly rejects ("extends that script rather than
+creating a parallel harness"). Their terminal home is an owner decision; this pass extracted only the `RES-007`
+material and touched none of them.
+
+**Concurrent-commit findings (recorded, not acted on) — see `SPEC-UPDATE-069`.** While this unit ran, the concurrent agent committed `23f2b7d`, which: implemented the §1.A `PERF-005` code whose row this pass marked dispatch-suspended, citing **QDR-080** as authorizing it although QDR-080 verbatim requires "zero-product-code safety"; claimed to codify **QDR-087/088**, neither of which exists (`DECISION-RECORDS.md` stops at QDR-084); authored two further `docs/planning/` feature specs for `PBI-016`/`PBI-038`, where QDR-077 `:897` preserves `PBI-016` outside this batch and `PBI-038` promotion still needs an explicit owner instruction naming the Plan ID; and removed the clause naming `SRC-062`/`SRC-063` as the primary-source evidence for the `R1`/`R2` discrepancy from the §1.D `PBI-038` row. It also committed its own `SPEC-UPDATE-068`, colliding with this entry's originally-allocated identifier — hence the renumber to **069**, and an expected three-file rebase conflict (`06`, `14`, `15`). Counter-balancing record: that commit's audit addendum reports Performance **56/100** and states plainly that **≥89 remains unmet**, classifying PERF-005 `PARTIAL / IN_PROGRESS` — an honest measurement, credited as such, though one headless score is not a three-run median.
+
+## 13. Owner-plan completeness audit — 2026-10-31 (`SPEC-UPDATE-070`)
+
+Second unit of the same approved planning batch (QDR-077/078/080). **Documentation-only: no capability status, queue membership, blocker state, or ADR disposition changed; no product code touched.** Three read-only auditors ran the PRAR-X 22-point plan checklist against the three batch owner plans and re-derived every citation from source.
+
+| Trace | Evidence | Requirement status |
+|---|---|---|
+| **Prior verification claim was not satisfied.** `SPEC-UPDATE-066` recorded "verify every cited path/symbol/line … correct drift" as done. `PBI-013`'s own change note records the regression it actually performed — `checkHeritageStatus :79→:22`, `Grade :52→:12`, `scrubParcelData :122→:31`, `JobType :118→:39` — moving correct symbol pointers onto `FILE:` documentation-header blocks. 7 of 16 citations drifted likewise in `PBI-015`; `PBI-028` cites a wrong route line, a non-existent `AGENTS.md §12` mandate, and a dead anchor. | Plan change notes + per-file re-read | `REQ-TRACE-VERIFY` **UNVERIFIED → CORRECTED**. Treat all `file:line` refs in the three plans as unverified until re-run against a recorded SHA. |
+| **Approved decisions were recorded without executable obligations.** QDR-082 (PBI-028) had no task, acceptance criterion, or test, while the code does the opposite — favourable imputation (`OpportunityScoringService.ts:478-484`, `:509-512`, `:527`, `:546`, `:419`), unconditional weights (`:647-652`), no `confidenceScore` (`:181-199`), `DATA_UNAVAILABLE` absent repo-wide. QDR-083 (PBI-013) was contradicted by a five-state enum the plan invented in §D.1. | Source inspection; `DECISION-RECORDS.md:931-940` | `REQ-PERM028-14` / `REQ-PLAN002-VERDICT` **NOT_IMPLEMENTED**, now expressed as plan **Task 6** and **T2c** with acceptance criteria. Still unauthorized. |
+| **Prohibited outputs were being preserved, not removed.** The `PBI-013` plan asserted the legacy method "keeps passing unchanged", pinning `'clear'` (`HeritageService.ts:59`/`:181`/`:189`) which Pattern 2 and QDR-083 forbid and `PropertyPDFReport.tsx:399-404` already renders. Registry Pattern 5's "removed" claim was false on the line it described. | Both files read directly | `REQ-CONSULT-ADVISORY` **VIOLATED** in shipped code; retirement is now an acceptance-blocking task. No code changed by this unit. |
+| **Two false completion claims retired.** `PBI-028` plan closed with "complete and verified" while the queue holds it `BLOCKED` and the backlog `PARTIAL`; and §4 instructed an agent to promote it to §1.A `NOW READY`. Both struck, with the owner-only rule cited (`§21.1`, protocol §8). | `15-NEXT-WORK-QUEUE.md:170`, `05-PRODUCT-BACKLOG.md:97` | Prevents a plan document from manufacturing its own dispatch authority. |
+| **Competing-harness contradiction settled on evidence.** Draft G-0.6 demanded `scripts/pbi013.heritage_screener.test.ts`; the owner plan extends the tracked `scripts/test-planning-heritage.ts` (645 lines, own runner at `:90`). `test:quality` (`package.json:15`) contains neither. | Both files inspected | `REQ-TEST-NOPARALLEL` — owner plan prevails per §19.14 duty 8; recorded in new §C.3. Draft untouched. |
+| **Feature readiness is now tracked separately from execution status and dispatch.** | `15-NEXT-WORK-QUEUE.md` §6 | New ledger, 8 items × 9 axes. Explicitly **not** a canonical status set and **not** authorization; states the test-failure rule ("cannot run → report blocker, never mark verified"). |
+
+**Readiness outcome for the batch:** `PBI-015` `PLAN_INCOMPLETE` · `PBI-013` `PLAN_CONFLICTED → PLAN_INCOMPLETE` · `PBI-028` `PLAN_STALE → APPROVAL_MISSING`. All three remain `PLAN_DRAFT` behind external blockers (`RES-004`, `RES-007`/`DATA-006`, `ADR-0025`). **No open PR conflicts any batch feature** (open set: #536, #534, #533, #532, #530), so the "resolve conflicting PR first" condition is not triggered. §1.A still contains no dispatchable row, and this audit **added** reasons not to dispatch: two plans would have produced contracts contradicting owner-approved decisions if executed as written.
+
+**Recorded, not edited (owner decisions):** `AGENTS.md` §11 still describes `test:quality` as a single-file command and never mentions `test:authz`/`test:domain`/`test:unit`/`test:all` (PR #515's "119 suites" claim is satisfied via `test:all`) — root-handbook changes are outside QDR-078 scope and §17 treats that file as security-sensitive. `HeritageService.ts:59`'s `'clear'` literal stays in code. The four competing `docs/planning/` drafts stay in place.
+
+## 14. Unrecovered work and recovered owner decisions — 2026-10-31 (`SPEC-UPDATE-071`)
+
+RESUME MODE unit. **No status, wave, ownership edge, or queue membership changed.**
+
+| Trace | Evidence | Disposition |
+|---|---|---|
+| RESUME MODE's prescribed inputs are absent | `docs/plans/ACTIVE_TASK.md` and `docs/plans/TASK_LEDGER.md` do not exist (direct path check + `git ls-files`) | Recorded in queue §7 preamble. Real resume sources named: this queue, `14-…REGISTER.md`, `DECISION-RECORDS.md`, `.ai-memory/`. No competing ledger created (§19.14 duty 8) |
+| Owner decisions lost to a plan restructuring | `PBI-016`: four interview decisions exist **only** in untracked `2026-10-30-pbi-016-flood-coastal-screener-tdd-plan.md` (`0e737dbf…`). `grep` across tracked `docs/` = 0 hits for "percentage affected", "separate layers", "User Interview Decisions"; the committed canonical plan kept only the return-period values | Transcribed verbatim into queue §7.2 with provenance + integration instruction. **Intent, not authorization** — `PBI-016` remains §1.D `BLOCKED` on `DATA-007` and outside the batch per QDR-077 `:897` |
+| Same loss mode has already occurred once | `19cd853` restored five `PLAN_DRAFT` plans byte-identically from dangling `1a2a764` | Justifies treating R-1 as live risk, not hypothetical |
+| Work outside any trunk-reachable commit | R-1 three untracked plans (worktree `75b7509`, 4 behind trunk); R-2 this unit (uncommitted, branch has no upstream); R-3 `23f2b7d` local-only + 7 dirty files; R-4 **seven stashes**; R-5 four `backup/prerebase-*`; R-6 three redundant recovery branches; R-7 uninspected worktree | Registered with loss risk, owner, and safe continuation each. **Nothing deleted, moved, stashed, or committed.** R-3 declared hands-off pending `CONFLICT-025` |
+| Unassessed | Whether the `PBI-013`/`PBI-015` orphans hold content beyond their tracked owners | Recorded as **UNKNOWN**, not as absent; hashes preserved for later comparison |
+
+**Readiness unchanged:** §1.A still has zero dispatchable rows; every batch item remains `PLAN_INCOMPLETE` / `APPROVAL_MISSING` / `BLOCKED_ON_AUTHORIZATION_CONFLICT` (§6). Implementation stays unauthorized.
 
 *End of Document 13 — End-to-End Traceability Matrix*

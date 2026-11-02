@@ -22,7 +22,7 @@
  *   - parseErfQuery(), searchMunicipalAreas(), generateSyntheticErfRecord()
  *
  * DEPENDENCIES:
- *   - @turf/turf (point, buffer)
+ *   - @turf/helpers (point), @turf/buffer (buffer)
  *   - ErfRecord type from '@/hooks/useErfSearch'
  *
  * DATA FLOW:
@@ -32,6 +32,8 @@
  *     Parsed query parts, matching MunicipalAreaCode list, or a generated ErfRecord
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): `point` and `buffer` imported from `@turf/helpers`
+ *     and `@turf/buffer` instead of the `@turf/turf` barrel (tree-shaking).
  *   - Synthetic records are generated deterministically, never fetched.
  *   - Parcel geometry is a turf buffer around the area center with tiny offsets.
  *   - Valuation is derived from the area's average land value.
@@ -41,7 +43,8 @@
  * ============================================================
  */
 import { ErfRecord } from '@/hooks/useErfSearch';
-import * as turf from '@turf/turf';
+import buffer from '@turf/buffer';
+import { point } from '@turf/helpers';
 
 export interface MunicipalAreaCode {
   code: string;
@@ -251,8 +254,8 @@ export function generateSyntheticErfRecord(erfNum: string, areaHint?: string): E
   const lat = targetArea.center.lat + latOffset;
   const lng = targetArea.center.lng + lngOffset;
 
-  const pt = turf.point([lng, lat]);
-  const buffered = turf.buffer(pt, 0.035, { units: 'kilometers' });
+  const pt = point([lng, lat]);
+  const buffered = buffer(pt, 0.035, { units: 'kilometers' });
   const parcelGeometry = buffered ? (buffered.geometry as any) : {
     type: "Polygon",
     coordinates: [[

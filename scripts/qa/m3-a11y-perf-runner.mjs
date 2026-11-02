@@ -155,20 +155,20 @@ const ROLES = {
   standard_user: {
     name: 'Standard User',
     auth: true,
-    email: 'user@companya.com',
-    password: 'StandardUser_2026!',
+    email: process.env.DEV_TEST_USER_EMAIL || 'dev-user@example.local',
+    password: process.env.DEV_TEST_USER_PASSWORD || 'CHANGE_ME_USER',
   },
   tenant_admin: {
     name: 'Tenant Admin',
     auth: true,
-    email: 'admin@companya.com',
-    password: 'TenantAdmin_2026!',
+    email: process.env.DEV_TEST_TENANT_ADMIN_EMAIL || 'dev-tenant-admin@example.local',
+    password: process.env.DEV_TEST_TENANT_ADMIN_PASSWORD || 'CHANGE_ME_TENANT_ADMIN',
   },
   super_admin: {
     name: 'Super Admin',
     auth: true,
-    email: 'fdavids0214@gmail.com',
-    password: 'CapeWise_Admin_2026!',
+    email: process.env.DEV_TEST_SUPERADMIN_EMAIL || 'dev-superadmin@example.local',
+    password: process.env.DEV_TEST_SUPERADMIN_PASSWORD || 'CHANGE_ME_SUPERADMIN',
   },
 };
 

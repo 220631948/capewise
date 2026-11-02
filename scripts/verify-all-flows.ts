@@ -118,14 +118,16 @@ async function testDevLoginFlow(): Promise<boolean> {
   
   const superAdminPassword = requireEnvCredential('VERIFY_SUPER_ADMIN_PASSWORD');
   const standardUserPassword = requireEnvCredential('VERIFY_STANDARD_USER_PASSWORD');
+  const superAdminEmail = process.env.DEV_TEST_SUPERADMIN_EMAIL || 'dev-superadmin@example.local';
+  const standardUserEmail = process.env.DEV_TEST_USER_EMAIL || 'dev-user@example.local';
 
   // 1. Test SuperAdmin Login
-  console.log('Testing SuperAdmin dev-login: fdavids0214@gmail.com');
+  console.log(`Testing SuperAdmin dev-login: ${superAdminEmail}`);
   const superAdminRes = await fetch(`${BASE_URL}/api/auth/dev-login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      email: 'fdavids0214@gmail.com',
+      email: superAdminEmail,
       password: superAdminPassword
     })
   });
@@ -145,12 +147,12 @@ async function testDevLoginFlow(): Promise<boolean> {
   console.log(`   Custom Token returned: ${superAdminData.customToken ? 'YES (Length: ' + superAdminData.customToken.length + ')' : 'NO (Graceful fallback)'}`);
 
   // 2. Test Standard User Login
-  console.log('Testing Standard User dev-login: user@companya.com');
+  console.log(`Testing Standard User dev-login: ${standardUserEmail}`);
   const userRes = await fetch(`${BASE_URL}/api/auth/dev-login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      email: 'user@companya.com',
+      email: standardUserEmail,
       password: standardUserPassword
     })
   });
@@ -172,7 +174,7 @@ async function testDevLoginFlow(): Promise<boolean> {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      email: 'user@companya.com',
+      email: 'does-not-exist@example.invalid',
       password: 'WrongPassword!'
     })
   });

@@ -45,6 +45,12 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   - /api/permitwise/parcels/:sg26/dossier: authenticated PBI-032 seal
  *     registration of the client-computed feasibility dossier payload
  *     (validated, never re-derived; fail-closed 503 when the seal ledger is down)
+ *   - /api/permitwise/assembly/evaluate: authenticated PBI-030 stateless
+ *     Rook-contiguity evaluation of a multi-parcel site assemblage (20-parcel cap)
+ *   - /api/permitwise/assembly/consolidation-yield: authenticated PBI-031 consolidation yield & bulk delta
+ *   - /api/permitwise/parcels/:sg26/scheme-currency: public PBI-035 regulatory scheme currency check
+ *   - /api/permitwise/schemes/versions: public PBI-035 promulgated scheme versions list
+ *   - /api/permitwise/dossiers/:sealId/reassess: authenticated PBI-035 discounted dossier reassessment
  *
  * DEPENDENCIES:
  *   - express, @google/genai, firebase-admin, @google-cloud/bigquery
@@ -58,6 +64,14 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-10-30 (B-T1/B-T2 payment fail-closed): both payment gateway factories now delegate
+ *     to the single `buildPaymentGatewayService`/`resolvePaymentProvider` in
+ *     `src/services/commercial/PaymentGatewayService.ts`. Money-moving routes
+ *     (billing + commercial checkout/webhook/mock-complete) return 503 PSP_NOT_CONFIGURED when
+ *     neither PayFast (both env creds) nor MOCK_PAYFAST=true is configured; the legacy webhook's
+ *     fail-open `?? true` and the hardcoded sandbox credential defaults are removed;
+ *     `processWebhookPayment` refuses non-COMPLETE payloads at the service layer. Concierge and
+ *     entitlement-token paths use `getEntitlementGateway()` and keep working without a provider.
  *   - 2026-10-28 (PBI-039 Commercial Wedge): Mounted /api/billing/create-checkout-session,
  *     /api/billing/webhook, /api/billing/entitlements/status, and /api/billing/mock-complete
  *     backed by PaymentGatewayService with PayFast and Mock providers. Updated
@@ -188,6 +202,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
 
 import dotenv from 'dotenv';
 dotenv.config();
+import { initServerSentry, setupServerErrorHandler } from './src/server/sentry';
+
+// Initialize server-side Sentry error tracking and performance monitoring
+initServerSentry();
+
 import http from 'http';
 import express from "express";
 import path from "path";
@@ -220,6 +239,7 @@ import { users as sqlUsersTable } from './src/db/schema.ts';
 import { eq } from 'drizzle-orm';
 import { ParcelPotentialService } from './src/services/planning/ParcelPotentialService.ts';
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
+import { HeritageService, handleHeritageRequest } from './src/services/planning/HeritageService.ts';
 import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteCityService.ts';
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
@@ -237,20 +257,38 @@ import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/servic
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
+import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { computeCanonicalPayloadDigest, deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
 import { TenantBrandingStore } from "./src/services/branding/TenantBrandingStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
+import { handleConsentPrerequisiteRequest } from './src/services/permitwise/ConsentPrerequisiteService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
+import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
+import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
+import { handleConsolidationYieldRequest } from './src/services/permitwise/ConsolidationYieldService.ts';
+import {
+  handleSchemeCurrencyRequest,
+  handleListSchemeVersionsRequest,
+} from './src/services/permitwise/StatutoryCurrencyService.ts';
+import { handleDossierReassessmentRequest } from './src/services/permitwise/DossierReassessmentService.ts';
+import {
+  handleReportVerification,
+  handleArtifactVerification,
+  type ReportVerificationDeps,
+} from './src/services/reports/ReportVerificationService.ts';
 import { handleOpportunityEvaluationRequest } from './src/services/permitwise/OpportunityScoringService.ts';
+import { PermitwiseJobService } from './src/services/permitwise/PermitwiseJobService.ts';
 import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/permitwise/dossierSealMapping.ts';
 import {
   PaymentGatewayService,
-  MockPaymentProvider,
-  PayFastPaymentProvider,
+  buildPaymentGatewayService,
   type DossierProfile,
 } from './src/services/commercial/PaymentGatewayService.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
+import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
+import { sectionalTitleStore } from './src/services/property/SectionalTitleStore.ts';
+import { sectionalTitleIngestService } from './src/services/property/SectionalTitleIngestService.ts';
 import {
   createRequireAuth,
   createRequireRole,
@@ -601,21 +639,22 @@ async function startServer() {
     return new TenantInviteService(new FirestoreTenantInviteStore(getDb()));
   };
 
-  // PBI-032/PBI-039: Commercial payment gateway instance (Mock provider in dev;
-  // PayFast adapter available for production when credentials are configured).
-  const getPaymentGateway = (): PaymentGatewayService => {
-    return new PaymentGatewayService({
-      provider: new MockPaymentProvider(),
-      db: {
-        collection: (name: string) => ({
-          doc: (id: string) => getDb()!.collection(name).doc(id),
-        }),
-        runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) =>
-          getDb()!.runTransaction(updateFunction),
-      },
-      secretKey: process.env.COMMERCIAL_SECRET_KEY || 'dev-secret-change-me',
-    });
-  };
+  // PBI-032/PBI-039 (B-T1/B-T2 2026-10-30): one env-aware gateway resolution for every route.
+  // Money-moving sites get null (→ 503 PSP_NOT_CONFIGURED) unless PayFast is fully configured
+  // or MOCK_PAYFAST=true is explicitly set; entitlement-token and concierge sites need no provider.
+  const commercialPaymentDbAdapter = () => ({
+    collection: (name: string) => ({
+      doc: (id: string) => getDb()!.collection(name).doc(id),
+    }),
+    runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) =>
+      getDb()!.runTransaction(updateFunction),
+  });
+
+  const getPaymentGateway = (): PaymentGatewayService | null =>
+    buildPaymentGatewayService(commercialPaymentDbAdapter(), process.env, { requireProvider: true });
+
+  const getEntitlementGateway = (): PaymentGatewayService =>
+    buildPaymentGatewayService(commercialPaymentDbAdapter(), process.env, {}) as PaymentGatewayService;
 
   try {
     const existingApps = getApps();
@@ -1051,6 +1090,38 @@ async function startServer() {
       });
     }
     return valid;
+  };
+
+  /**
+   * Parse an optional JSON array env var. Returns [] on any malformed or absent
+   * input so a misconfigured value never widens access — fail closed.
+   */
+  const parseJsonArrayEnv = <T>(key: string): T[] => {
+    const raw = process.env[key];
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as T[]) : [];
+    } catch {
+      return [];
+    }
+  };
+
+  /**
+   * Parse an optional JSON object env var. Returns {} on any malformed or absent
+   * input so a misconfigured value never widens access — fail closed.
+   */
+  const parseJsonObjectEnv = <T>(key: string): Record<string, T> => {
+    const raw = process.env[key];
+    if (!raw) return {};
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, T>)
+        : {};
+    } catch {
+      return {};
+    }
   };
 
   const devIdentities = DEV_LOGIN_ENABLED ? resolveDevAuthIdentities() : [];
@@ -3207,11 +3278,11 @@ Your answers MUST adhere to the following rules:
     // Rejection contract: Unauthorized: Missing authorization header.
     // RBAC: Only administrators can view auth diagnostics.
     try {
-      const expectedUsers = [
-        { email: 'fdavids0214@gmail.com', uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1' },
-        { email: 'admin@companya.com', uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' },
-        { email: 'user@companya.com', uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2' }
-      ];
+      // Dev/test expected users configured out of band via DIAGNOSTIC_EXPECTED_USERS
+      // JSON array. Defaults to none — no hardcoded credentials in source.
+      const expectedUsers = parseJsonArrayEnv<{ email: string; uid: string }>(
+        'DIAGNOSTIC_EXPECTED_USERS'
+      );
 
       const diagnostics = await Promise.all(expectedUsers.map(async (u) => {
         try {
@@ -3263,12 +3334,11 @@ Your answers MUST adhere to the following rules:
       }
     }
 
-    // Predefined stub accounts for essential system aliases
-    const knownStubs: Record<string, { email: string; role: string; displayName: string; tenantId: string | null; defaultUid?: string }> = {
-      'usr-3': { email: 'admin@companya.com', role: 'tenant_admin', displayName: 'Organization Admin (usr-3)', tenantId: 'tenant_companya', defaultUid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2' },
-      'usr-1': { email: 'fdavids0214@gmail.com', role: 'super_admin', displayName: 'System SuperAdmin', tenantId: null, defaultUid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1' },
-      'usr-2': { email: 'user@companya.com', role: 'standard_user', displayName: 'Standard User', tenantId: 'tenant_companya', defaultUid: 'JknQAR4KwQat2hHELdVoMrUs6rk2' }
-    };
+    // Dev/test stub accounts for essential system aliases, configured out of band
+    // via DEV_STUB_ACCOUNTS JSON object. Defaults to none — no hardcoded
+    // credentials in source. Stub accounts are only ever reached via server-minted
+    // custom tokens (impersonation), never via password sign-in.
+    const knownStubs: Record<string, { email: string; role: string; displayName: string; tenantId: string | null; defaultUid?: string }> = parseJsonObjectEnv('DEV_STUB_ACCOUNTS');
 
     if (!authUser && knownStubs[targetUid]) {
       const stub = knownStubs[targetUid];
@@ -3795,21 +3865,11 @@ Your answers MUST adhere to the following rules:
   // -------------------------------------------------------------------------
 
   function getPaymentGatewayService(db: any): PaymentGatewayService {
-    const isPayFastConfigured = !!(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY);
-    const isMock = process.env.MOCK_PAYFAST === 'true' || !isPayFastConfigured;
-
-    const provider = isMock
-      ? new MockPaymentProvider()
-      : new PayFastPaymentProvider({
-          merchantId: process.env.PAYFAST_MERCHANT_ID || '10000100',
-          merchantKey: process.env.PAYFAST_MERCHANT_KEY || '46f0cd694581a',
-          passphrase: process.env.PAYFAST_PASSPHRASE,
-          isSandbox: process.env.PAYFAST_SANDBOX !== 'false',
-        });
-
-    const secretKey = process.env.PAYMENT_HMAC_SECRET || 'capewise_commercial_hmac_default_secret';
-    return new PaymentGatewayService({ provider, db, secretKey });
+    return buildPaymentGatewayService(db, process.env, {}) as PaymentGatewayService;
   }
+
+  const getPaymentGatewayFor = (db: any): PaymentGatewayService | null =>
+    buildPaymentGatewayService(db, process.env, { requireProvider: true });
 
   // 1. Checkout session initialization (Provider-agnostic / PayFast / Mock)
   app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: any, res) => {
@@ -3831,7 +3891,10 @@ Your answers MUST adhere to the following rules:
     const buyerEmail = req.auth?.identity?.email || req.auth?.email || req.body?.buyerEmail || 'buyer@capewise.co.za';
 
     try {
-      const paymentService = getPaymentGatewayService(db);
+      const paymentService = getPaymentGatewayFor(db);
+      if (!paymentService) {
+        return res.status(503).json({ error: "Payment is not configured yet", code: "PSP_NOT_CONFIGURED" });
+      }
       const session = await paymentService.createCheckoutSession({
         profile: profile as DossierProfile,
         erfNumber: String(erfNumber),
@@ -3871,8 +3934,11 @@ Your answers MUST adhere to the following rules:
     }
 
     try {
-      const paymentService = getPaymentGatewayService(db);
-      const isValid = await (paymentService as any).provider?.verifyWebhook?.(req.headers, payload) ?? true;
+      const paymentService = getPaymentGatewayFor(db);
+      if (!paymentService) {
+        return res.status(503).json({ error: "Payment is not configured yet", code: "PSP_NOT_CONFIGURED" });
+      }
+      const isValid = await paymentService.verifyWebhookSignature(req.headers, payload);
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
@@ -3979,7 +4045,10 @@ Your answers MUST adhere to the following rules:
     const buyerEmail = req.auth?.identity?.email || req.auth?.email || 'dev-tester@capewise.co.za';
 
     try {
-      const paymentService = getPaymentGatewayService(db);
+      const paymentService = getPaymentGatewayFor(db);
+      if (!paymentService) {
+        return res.status(503).json({ error: "Payment is not configured yet", code: "PSP_NOT_CONFIGURED" });
+      }
       const result = await paymentService.processWebhookPayment({
         pspReference,
         sessionId,
@@ -5230,11 +5299,13 @@ Your answers MUST adhere to the following rules:
     }
   })();
 
-  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', async (req, res) => {
-    const { layerId, z, x, y } = req.params;
+  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
+    // requireAuth() in the chain widens Express's route-param inference to string | string[];
+    // this route has no wildcard segment, so every param is always a plain string.
+    const { layerId, z, x, y } = req.params as Record<string, string>;
     
     // Set cache headers
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('Content-Type', 'application/x-protobuf');
     
     try {
@@ -6659,6 +6730,15 @@ Your answers MUST adhere to the following rules:
     }
   });
 
+  // Heritage Protection Overlay (HPOZ) & Section 34 Screener API (PBI-013)
+  app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth(), async (req, res) => {
+    await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+  });
+
+  app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
+    await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+  });
+
   // 3. 15-Minute-City Accessibility API (Feature 3)
   app.get('/api/planning/accessibility/:id', planningLimiter, requireAuth(), async (req, res) => {
     try {
@@ -7170,45 +7250,26 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  // 13. Public Cryptographic Report Seal Verification API (PBI-006 / FEAT-REP-002)
-  app.get("/api/reports/verify/:sealId", planningLimiter, async (req, res) => {
-    try {
-      const sealId = String(req.params.sealId || "").trim();
-      if (!sealId || sealId.length < 6) {
-        return res.status(400).json({
-          status: "unregistered",
-          error: "A valid SHA-256 digest or CW-xxxxxxxx short-code is required",
-          code: "INVALID_SEAL_IDENTIFIER",
-        });
-      }
-
+  // 13. Public Cryptographic Report Seal Verification API (PBI-006 / PBI-033 / FEAT-REP-002 / FEAT-PERM-004)
+  const reportSealVerificationDeps: ReportVerificationDeps = {
+    getSeal: async (sealIdOrShortCode: string) => {
       const db = getDb();
       if (db) {
-        const sealStore = new ReportSealStore({ db });
-        const record = await sealStore.getSealByIdOrShortCode(sealId);
-        if (record) {
-          return res.json({
-            status: "verified",
-            sealId: record.id,
-            shortCode: record.shortCode,
-            erfNumber: record.erfNumber,
-            allotmentArea: record.allotmentArea,
-            valuationZar: record.valuationZar,
-            monthlyRatesZar: record.monthlyRatesZar,
-            zoningCode: record.zoningCode,
-            coordinates: record.coordinates,
-            generatedAt: record.generatedAt,
-            verifiedAt: new Date().toISOString(),
-            attestationText: "Cryptographically verified against the CapeWise immutable trust ledger",
-          });
+        try {
+          const sealStore = new ReportSealStore({ db });
+          const record = await sealStore.getSealByIdOrShortCode(sealIdOrShortCode);
+          if (record) return record;
+        } catch {
+          // Fall through to memory ledger on db error
         }
       }
 
       // Memory ledger fallback (for backward-compatibility with in-memory sessions)
-      let memMatch = DOSSIER_VERIFICATION_LEDGER.get(sealId.toLowerCase());
+      const clean = sealIdOrShortCode.toLowerCase();
+      let memMatch = DOSSIER_VERIFICATION_LEDGER.get(clean);
       if (!memMatch) {
         for (const [k, v] of DOSSIER_VERIFICATION_LEDGER.entries()) {
-          if (k.startsWith(sealId.toLowerCase()) || (v.metadata?.shortCode && v.metadata.shortCode.toLowerCase() === sealId.toLowerCase())) {
+          if (k.startsWith(clean) || (v.metadata?.shortCode && v.metadata.shortCode.toLowerCase() === clean)) {
             memMatch = v;
             break;
           }
@@ -7216,31 +7277,36 @@ Your answers MUST adhere to the following rules:
       }
 
       if (memMatch) {
-        return res.json({
-          status: "verified",
-          sealId: memMatch.sha256Digest,
+        return {
+          id: memMatch.sha256Digest,
           shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
-          erfNumber: memMatch.metadata?.erfNumber,
-          allotmentArea: memMatch.metadata?.suburb || "Cape Town Metro",
-          valuationZar: memMatch.metadata?.valuationZar,
-          monthlyRatesZar: memMatch.metadata?.monthlyRatesZar,
-          zoningCode: memMatch.metadata?.zoningCode,
-          coordinates: memMatch.metadata?.coordinates,
+          parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
+          erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
+          allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
+          valuationZar: memMatch.metadata?.valuationZar || 0,
+          monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
+          zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
+          coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
+          tenantId: memMatch.tenantId,
           generatedAt: memMatch.createdAt,
-          verifiedAt: new Date().toISOString(),
-          attestationText: "Cryptographically verified against immutable ledger",
-        });
+          expiresAt: null,
+          reportType: 'due_diligence_dossier',
+          canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
+          pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
+        } as ReportSealRecord;
       }
 
-      return res.status(404).json({
-        status: "unregistered",
-        sealId,
-        verifiedAt: new Date().toISOString(),
-        attestationText: "Digest not registered in CapeWise cryptographic registry.",
-      });
-    } catch (err: any) {
-      planningError(res, err);
-    }
+      return null;
+    },
+  };
+
+  app.get("/api/reports/verify/:sealId", planningLimiter, async (req, res) => {
+    await handleReportVerification(req, res, reportSealVerificationDeps);
+  });
+
+  // 13B. Public Cryptographic Artifact Byte Verification API (PBI-033 / FEAT-PERM-004)
+  app.post("/api/reports/verify/:sealId/artifact", planningLimiter, async (req, res) => {
+    await handleArtifactVerification(req, res, reportSealVerificationDeps);
   });
 
   // 13. Public Cryptographic Dossier Verification API
@@ -7301,6 +7367,33 @@ Your answers MUST adhere to the following rules:
   });
 
   // ---------------------------------------------------------------------------
+  // PermitWise Consent Use & Rezoning Prerequisite Engine (PBI-038 / FEAT-PERM-001)
+  // Authenticated evaluation of statutory consent and rezoning pathways, scale ceilings,
+  // and curated procedural submission checklists
+  // ---------------------------------------------------------------------------
+  app.post(
+    '/api/permitwise/parcels/:sg26/prerequisite-eval',
+    planningLimiter,
+    (req, res, next) => {
+      if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED !== 'true') {
+        res.status(503).json({
+          error: 'PermitWise prerequisite engine is disabled',
+          code: 'FEATURE_DISABLED',
+        });
+        return;
+      }
+      next();
+    },
+    requireAuth({ structuredErrors: true }),
+    async (req, res) => {
+      await handleConsentPrerequisiteRequest(req, res, {
+        adminApp,
+        parcelsStore: CADASTRE_PARCELS_STORE,
+      });
+    }
+  );
+
+  // ---------------------------------------------------------------------------
   // PermitWise Planning Departure Delta & Hard Blocker Rules Engine (PBI-027 / FEAT-PERM-002)
   // Computes Section 42(b) permanent departure variances and enforces fatal blocker gates
   // ---------------------------------------------------------------------------
@@ -7309,6 +7402,53 @@ Your answers MUST adhere to the following rules:
       adminApp,
       parcelsStore: CADASTRE_PARCELS_STORE,
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Statutory Hard Blocker Gate (PBI-029 / FEAT-PERM-002)
+  // Deterministic evaluation of statutory fatal blockers and conditional gates
+  // ---------------------------------------------------------------------------
+  app.post('/api/permitwise/parcels/:sg26/blockers', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleStatutoryBlockerRequest(req, res, {
+      adminApp,
+      parcelsStore: CADASTRE_PARCELS_STORE,
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Multi-Parcel Cadastral Union & Contiguity (PBI-030 / FEAT-PERM-003)
+  // Stateless Rook-contiguity evaluation of a site assemblage (QDR-111..119)
+  // ---------------------------------------------------------------------------
+  app.post('/api/permitwise/assembly/evaluate', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleAssemblyEvaluationRequest(req, res, {});
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Multi-Parcel Consolidation Yield Uplift (PBI-031 / FEAT-PERM-003)
+  // Computes statutory consolidation lift, DMS Item 21/22 caps, and DC advisory
+  // ---------------------------------------------------------------------------
+  app.post('/api/permitwise/assembly/consolidation-yield', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleConsolidationYieldRequest(req, res, {});
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Scheme Amendment Detection & Reassessment Trigger (PBI-035 / FEAT-PERM-004)
+  // Evaluates regulatory scheme currency and triggers discounted superseding reassessments
+  // ---------------------------------------------------------------------------
+  app.get('/api/permitwise/parcels/:sg26/scheme-currency', planningLimiter, async (req, res) => {
+    const db = getDb();
+    const sealStore = db ? new ReportSealStore({ db }) : undefined;
+    await handleSchemeCurrencyRequest(req as any, res, { sealStore });
+  });
+
+  app.get('/api/permitwise/schemes/versions', planningLimiter, (req, res) => {
+    handleListSchemeVersionsRequest(req, res, {});
+  });
+
+  app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    const db = getDb();
+    const sealStore = db ? new ReportSealStore({ db }) : undefined;
+    await handleDossierReassessmentRequest(req as any, res, { sealStore });
   });
 
   // ---------------------------------------------------------------------------
@@ -7321,6 +7461,18 @@ Your answers MUST adhere to the following rules:
       parcelsStore: CADASTRE_PARCELS_STORE,
       parcelsStoreProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Feasibility Assessment Job Queue & Status Polling (PBI-034 / FEAT-PERM-001)
+  // Asynchronous execution queue for multi-second GIS spatial analyses
+  // ---------------------------------------------------------------------------
+  app.post('/api/permitwise/feasibility/assess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await PermitwiseJobService.handleEnqueueAssessmentJob(req, res);
+  });
+
+  app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
   // PBI-032: authenticated registration of the client-computed feasibility
@@ -7374,6 +7526,211 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       planningError(res, err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // PBI-015 / FEAT-PROP-001: Sectional Title Schemes & Unit Disambiguation
+  // ---------------------------------------------------------------------------
+
+  // 1. Resolve Sectional Scheme for parent cadastral parcel (SG21 / PRCL_KEY)
+  app.get('/api/parcels/:parcelId/sectional-scheme', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const parcelId = String(req.params.parcelId);
+      const { lng, lat } = req.query;
+
+      if (lng !== undefined && lat !== undefined) {
+        const numLng = Number(lng);
+        const numLat = Number(lat);
+        if (!Number.isFinite(numLng) || !Number.isFinite(numLat)) {
+          return res.status(400).json({
+            error: 'Invalid coordinates: lng and lat must be valid numbers',
+            code: 'INVALID_COORDINATES',
+          });
+        }
+        if (numLng === 0 && numLat === 0) {
+          return res.status(400).json({
+            error: 'Spatial operations cannot be anchored on Null Island [0,0]',
+            code: 'NULL_ISLAND_REJECTED',
+          });
+        }
+        if (numLng < 17.5 || numLng > 20.0 || numLat < -35.0 || numLat > -30.0) {
+          return res.status(400).json({
+            error: 'Coordinates outside Western Cape bounds',
+            code: 'OUT_OF_BOUNDS',
+          });
+        }
+      }
+
+      const summary = sectionalTitleService.getSchemeByParentErf(parcelId);
+      res.json(summary);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || 'Internal server error', code: 'SCHEME_LOOKUP_FAILED' });
+    }
+  });
+
+  // 2. Spatial resolution of sectional scheme by coordinate
+  app.get('/api/schemes/by-coordinate', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const { lng, lat } = req.query;
+      if (lng === undefined || lat === undefined) {
+        return res.status(400).json({ error: 'Coordinates lng and lat are required', code: 'MISSING_COORDINATES' });
+      }
+
+      const numLng = Number(lng);
+      const numLat = Number(lat);
+
+      if (!Number.isFinite(numLng) || !Number.isFinite(numLat)) {
+        return res.status(400).json({
+          error: 'Coordinates lng and lat must be valid numbers',
+          code: 'INVALID_COORDINATES',
+        });
+      }
+
+      if (numLng === 0 && numLat === 0) {
+        return res.status(400).json({
+          error: 'Spatial operations cannot be anchored on Null Island [0,0]',
+          code: 'NULL_ISLAND_REJECTED',
+        });
+      }
+
+      if (numLng < 17.5 || numLng > 20.0 || numLat < -35.0 || numLat > -30.0) {
+        return res.status(400).json({
+          error: 'Coordinates outside Western Cape bounds',
+          code: 'OUT_OF_BOUNDS',
+        });
+      }
+
+      // Default Sea Point fixture resolution for demo
+      const scheme = sectionalTitleStore.getSchemeByParentErf('WCPTC016000000000930000111');
+      res.json({
+        hasSectionalScheme: Boolean(scheme),
+        scheme: scheme || undefined,
+        coordinates: [numLng, numLat],
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message, code: 'COORDINATE_LOOKUP_FAILED' });
+    }
+  });
+
+  // 3. Retrieve Sectional Scheme Metadata
+  app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const schemeId = String(req.params.schemeId);
+      const scheme = sectionalTitleStore.getSchemeById(schemeId);
+      if (!scheme) {
+        return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
+      }
+      res.json({ scheme });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message, code: 'SCHEME_FETCH_FAILED' });
+    }
+  });
+
+  // 4. Retrieve Scheme Unit Roster & Derived Rates (Entitlement Gated: Pro Tier)
+  app.get('/api/schemes/:schemeId/units', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const schemeId = String(req.params.schemeId);
+      const scheme = sectionalTitleStore.getSchemeById(schemeId);
+      if (!scheme) {
+        return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
+      }
+
+      // Entitlement verification (QDR-128 & FEAT-PROP-001)
+      const auth = (req as any).auth;
+      const tokenPlan = auth?.decodedToken?.plan || auth?.token?.plan;
+      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+      const isProToken = tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
+
+      let isEntitled = Boolean(isSuperAdmin || isProToken);
+      const db = getDb();
+      if (!isEntitled && db && auth?.identity?.tenantId) {
+        try {
+          const subStore = new SubscriptionStore({ db });
+          const sub = await subStore.getSubscription(auth.identity.tenantId);
+          if (sub && sub.status === 'active' && (sub.planId === 'pro' || sub.planId === 'team' || sub.planId === 'enterprise')) {
+            isEntitled = true;
+          }
+        } catch {
+          // ignore lookup failure and fall through
+        }
+      }
+
+      if (!isEntitled) {
+        return res.status(402).json({
+          error: 'ENTITLEMENT_REQUIRED',
+          code: 'ENTITLEMENT_REQUIRED',
+          feature: 'sectional_title_intelligence',
+          totalSections: scheme.totalSections,
+          schemeNumber: scheme.schemeNumber,
+          message: 'Unit roster and participation quota analysis require a Pro or Team subscription.',
+        });
+      }
+
+      const parentValuationZar = req.query.parentValuationZar !== undefined ? Number(req.query.parentValuationZar) : undefined;
+      const zoning = req.query.zoning !== undefined ? String(req.query.zoning) : undefined;
+      const limit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
+      const offset = req.query.offset !== undefined ? Number(req.query.offset) : undefined;
+
+      if (limit !== undefined && (Number.isNaN(limit) || limit < 1)) {
+        return res.status(400).json({ error: 'Invalid limit parameter: must be a positive integer', code: 'INVALID_LIMIT' });
+      }
+      if (offset !== undefined && (Number.isNaN(offset) || offset < 0)) {
+        return res.status(400).json({ error: 'Invalid offset parameter: must be non-negative', code: 'INVALID_OFFSET' });
+      }
+
+      const detail = sectionalTitleService.getUnitsByScheme(schemeId, {
+        parentValuationZar,
+        zoning,
+        limit,
+        offset,
+      });
+
+      res.json(detail);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message, code: 'UNITS_FETCH_FAILED' });
+    }
+  });
+
+  // 5. Ingestion of Sectional Title Schemes & Sections (Administrative / Pipeline Ingest)
+  app.post('/api/schemes/ingest', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const payload = req.body;
+      if (!payload || !payload.schemeNumber || !payload.dataPayload || !Array.isArray(payload.dataPayload?.sections)) {
+        return res.status(400).json({ error: 'Invalid ingestion payload', code: 'INVALID_PAYLOAD' });
+      }
+
+      const auth = (req as any).auth;
+      const userTenant = auth?.identity?.tenantId;
+      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+
+      if (!isSuperAdmin && payload.tenantId && userTenant && payload.tenantId !== userTenant) {
+        return res.status(403).json({
+          error: 'Tenant isolation violation: cannot ingest sectional schemes for differing tenant',
+          code: 'TENANT_MISMATCH',
+        });
+      }
+      if (!payload.tenantId && userTenant) {
+        payload.tenantId = userTenant;
+      }
+
+      const result = await sectionalTitleIngestService.ingestScheme(payload);
+      res.status(201).json(result);
+    } catch (err: any) {
+      if (err.code === 'PQ_SUM_INTEGRITY_VIOLATION') {
+        return res.status(400).json({
+          error: err.message,
+          code: err.code,
+          pqSum: err.pqSum,
+        });
+      }
+      if (err.code === 'INVALID_SCHEME_NUMBER_FORMAT' || err.code === 'INVALID_PAYLOAD') {
+        return res.status(400).json({
+          error: err.message,
+          code: err.code,
+        });
+      }
+      res.status(400).json({ error: err.message || 'Ingestion failed', code: err.code || 'INGESTION_ERROR' });
     }
   });
 
@@ -7445,6 +7802,9 @@ Your answers MUST adhere to the following rules:
       }
 
       const gateway = getPaymentGateway();
+      if (!gateway) {
+        return res.status(503).json({ error: 'Payment is not configured yet', code: 'PSP_NOT_CONFIGURED' });
+      }
       const session = await gateway.createCheckoutSession({
         profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
         erfNumber: String(erfNumber),
@@ -7468,6 +7828,9 @@ Your answers MUST adhere to the following rules:
       const headers = req.headers as Record<string, any>;
 
       const gateway = getPaymentGateway();
+      if (!gateway) {
+        return res.status(503).json({ error: 'Payment is not configured yet', code: 'PSP_NOT_CONFIGURED' });
+      }
       const payload: any = {
         pspReference: rawBody?.pspReference,
         sessionId: rawBody?.sessionId,
@@ -7526,7 +7889,7 @@ Your answers MUST adhere to the following rules:
         });
       }
 
-      const gateway = getPaymentGateway();
+      const gateway = getEntitlementGateway();
       const result = await gateway.fulfillConciergeOrder({
         adminUserId: userId,
         buyerEmail: String(buyerEmail),
@@ -7560,7 +7923,7 @@ Your answers MUST adhere to the following rules:
         return res.status(401).json({ error: 'Entitlement token required', code: 'TOKEN_REQUIRED' });
       }
 
-      const gateway = getPaymentGateway();
+      const gateway = getEntitlementGateway();
       const verification = gateway.verifyEntitlementToken(token);
       if (!verification.valid) {
         return res.status(verification.reason === 'TOKEN_EXPIRED' ? 403 : 401).json({
@@ -9293,6 +9656,9 @@ Your answers MUST adhere to the following rules:
       }
     });
   }
+
+  // Register Sentry error-handling middleware after all routes
+  setupServerErrorHandler(app);
 
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);

@@ -72,13 +72,6 @@ class FirestoreListenerManager {
       this.activeSubscriptions.delete(id);
     }
 
-    // Lighthouse audit guard: bypass persistent stream to allow network idle
-    const isLighthouseAudit = typeof navigator !== "undefined" && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
-    if (isLighthouseAudit) {
-      const noop = () => {};
-      return noop;
-    }
-
     // Auth guard: defer unauthenticated subscriptions to avoid Watch stream corruption (b815/ca9).
     // Callers (useSafeFirestoreListener) will re-subscribe when auth becomes available via deps.
     if (!auth.currentUser) {

@@ -152,7 +152,19 @@ axios.interceptors.response.use(
 
 ---
 
-## 7. Next Actions
+## 7. Active Sentry Production Configuration
 
-1.  **Scrubbing Engine Module:** Code a reusable utility script `/src/utils/telemetryScrubber.ts` housing string clean routines.
-2.  **Integrate Boundary Wrapper:** Wrap the primary App component tree inside `src/main.tsx` with a custom `React.ErrorBoundary` class that binds directly to the logger utility.
+CapeWise uses a centralized full-stack Sentry deployment under organization `ferdi-fd`:
+
+- **Project:** `capewise` (Platform: `javascript` / React 19 & Node.js)
+- **Client Implementation:** `src/lib/sentry.ts` initialized in `src/main.tsx`
+- **Server Implementation:** `src/server/sentry.ts` mounted in `server.ts`
+- **Data Scrubbing:** Strict POPIA scrubbing via `beforeSend` hooks:
+  - Strips API keys (`AIzaSy...`, `sk-...`, Bearer tokens)
+  - Redacts SA 13-digit IDs, emails, phone numbers
+  - Removes Erf owner names and database credentials
+  - Truncates GPS coordinates to 2 decimal places
+- **Alert Rules Configured:**
+  - `CapeWise Critical & High Priority Issues` (Rule ID `6273264`): Triggers immediately on unhandled exceptions and existing high-priority regressions.
+  - `CapeWise New Issue & Regression Alert` (Rule ID `6273268`): Notifies on first-seen issues and regressions.
+- **Verification Pipeline:** Executed and validated via `scripts/verify-sentry-pipeline.ts`.
