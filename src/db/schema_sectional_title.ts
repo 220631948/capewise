@@ -59,6 +59,7 @@ export const schemes = sectionalTitleSchema.table('schemes', {
   status: text('status', { enum: ['DRAFT', 'REGISTERED', 'AMENDED', 'CANCELLED'] })
     .default('REGISTERED')
     .notNull(),
+  tenantId: text('tenant_id').notNull().default('system'),
   metadata: jsonb('metadata').default({}).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -79,6 +80,7 @@ export const sections = sectionalTitleSchema.table('sections', {
     .default('residential')
     .notNull(),
   valuationZar: numeric('valuation_zar', { precision: 14, scale: 2 }),
+  tenantId: text('tenant_id').notNull().default('system'),
   metadata: jsonb('metadata').default({}).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
