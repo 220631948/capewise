@@ -5824,9 +5824,8 @@ export const MapPage = () => {
                     type="line"
                     paint={{
                       "line-color": themeConfig.highContrast ? "#60a5fa" : "#0ea5e9",
-                      "line-width": 5,
-                      "line-glow-width": 10
-                    } as any}
+                      "line-width": 5
+                    }}
                   />
                   <Layer
                     id="selected-erf-glow"
