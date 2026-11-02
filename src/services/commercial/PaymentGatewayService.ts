@@ -346,6 +346,17 @@ export class PaymentGatewayService {
   }
 
   /**
+   * Verify an incoming PSP webhook signature via the configured provider.
+   * Public wrapper so route handlers can validate webhooks before processing.
+   */
+  public async verifyWebhookSignature(
+    headers: Record<string, any>,
+    rawBody: any
+  ): Promise<boolean> {
+    return this.provider.verifyWebhook(headers, rawBody);
+  }
+
+  /**
    * Create an unauthenticated or authenticated commercial checkout session.
    */
   async createCheckoutSession(params: CreateCheckoutParams): Promise<CheckoutSessionResult> {

@@ -1,0 +1,91 @@
+{
+  "registryVersion": 1,
+  "lastUpdated": "2026-10-28",
+  "source": "PBI-041 licence gate — machine-readable conversion of docs/planning/08-DATA-AND-LICENSING-BACKLOG.md DATA-013..018",
+  "datasets": {
+    "DATA-013": {
+      "id": "DATA-013",
+      "provider": "Google Research",
+      "dataset": "Open Buildings V3 building footprints",
+      "commercialRights": "Pack asserts dual CC BY 4.0 / ODbL; not independently verified",
+      "redistribution": "Permitted under CC BY with attribution",
+      "status": "REVIEW",
+      "licence": "custom",
+      "reviewRequired": true,
+      "commercialUse": "unverified",
+      "attribution": "Required"
+    },
+    "DATA-014": {
+      "id": "DATA-014",
+      "provider": "Google Research",
+      "dataset": "Open Buildings 2.5D Temporal (2016-2023)",
+      "commercialRights": "Same dual licence as DATA-013; not independently verified",
+      "redistribution": "Permitted under CC BY with attribution",
+      "status": "REVIEW",
+      "licence": "custom",
+      "reviewRequired": true,
+      "commercialUse": "unverified",
+      "attribution": "Required",
+      "notes": "Neighbourhood-obstacle context only"
+    },
+    "DATA-015": {
+      "id": "DATA-015",
+      "provider": "World Bank / Global Solar Atlas",
+      "dataset": "PVOUT annual solar potential raster",
+      "commercialRights": "Pack asserts CC BY 4.0; not independently verified",
+      "redistribution": "Permitted with attribution",
+      "status": "REVIEW",
+      "licence": "open",
+      "reviewRequired": true,
+      "commercialUse": "unverified",
+      "attribution": "Required",
+      "notes": "Regional climatological indicator only"
+    },
+    "DATA-016": {
+      "id": "DATA-016",
+      "provider": "JRC PVGIS (European Commission)",
+      "dataset": "PVGIS v6 — TMY and PV performance",
+      "commercialRights": "Unresolved. PVGIS-5 guidance states free/unrestricted; v6 current ToS not confirmed",
+      "redistribution": "Caching permitted in practice; retention/redistribution unconfirmed",
+      "status": "REVIEW",
+      "licence": "restricted",
+      "reviewRequired": true,
+      "commercialUse": "blocked-pending-review",
+      "attribution": "Required",
+      "notes": "Verified breaking changes 2026-07-23 and 2026-10-19"
+    },
+    "DATA-017": {
+      "id": "DATA-017",
+      "provider": "NASA POWER",
+      "dataset": "Historical hourly/daily meteorology",
+      "commercialRights": "Attribution and load rules to be confirmed",
+      "redistribution": "Not established",
+      "status": "REVIEW",
+      "licence": "custom",
+      "reviewRequired": true,
+      "commercialUse": "unverified",
+      "attribution": "Required",
+      "notes": "Climate context only"
+    },
+    "DATA-018": {
+      "id": "DATA-018",
+      "provider": "Google",
+      "dataset": "Solar API (existing production integration)",
+      "commercialRights": "Paid/licensed provider — classification not recorded anywhere before now",
+      "redistribution": "Restricted to product output; not redistributable as data",
+      "status": "REVIEW",
+      "licence": "restricted",
+      "reviewRequired": true,
+      "commercialUse": "blocked-pending-review",
+      "attribution": "Required",
+      "notes": "Retro-fitted into the licence gate; must never contribute to an open-data-only claim"
+    }
+  },
+  "gateRules": {
+    "failOnStatus": ["RESTRICTED", "UNKNOWN", "blocked-pending-review"],
+    "warnOnStatus": ["REVIEW"],
+    "passOnStatus": ["open", "city-owned"],
+    "positiveControlFixture": "scripts/quality/fixtures/unlicensed-dataset.json",
+    "positiveControlExpectedExit": 1
+  }
+}

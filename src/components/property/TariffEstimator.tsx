@@ -16,14 +16,36 @@
  *   - Estimate electricity step 1 / step 2 domestic consumption.
  *   - Display mandatory non-authoritative ESTIMATE disclaimer.
  *   - Provide interactive consumption sliders.
+ *   - Display VAT reconciliation (ex-VAT + incl-VAT) with discrepancy flag.
  *
  * ARCHITECTURE ROLE:
- *   Exported but currently unmounted (no importer at 2026-10-27). Statutory
+ *   Exported but currently unmounted (no importer at 2026-10-28). Statutory
  *   rates are canonical FY2025; local utility constants remain FY2024/25.
  *
  * KEY ELEMENTS:
  *   - TariffEstimator (main exported component)
- *   - Local utility tariff constants (water/sanitation/refuse/electricity)
+ *   - reconcileVat() — D-25 ex-VAT / incl-VAT reconciliation helper
+ *   - COCT_TARIFF_CONFIG imported from the dated coctUtilityTariffs module
+ *
+ * DEPENDENCIES:
+ *   - SpatialComputationService.coctFY2025 (canonical statutory bands)
+ *   - ./coctUtilityTariffs (FY2024/2025 utility constants)
+ *   - lucide-react icons, @/lib/utils cn
+ *
+ * DATA FLOW:
+ *   Input:  valuationZar, erfNumber, category, optional publishedInclVatZar prop
+ *   Output: rendered monthly ex-VAT / incl-VAT estimate with rebate disclosure
+ *
+ * CHANGE NOTES:
+ *   - Rebate footer reads coctFY2025().exemptValueZar, never a hardcoded figure.
+ *   - A VAT discrepancy can only exist when a published bill total is supplied;
+ *     the component never overwrites that published figure.
+ *   - Electricity constants moved to coctUtilityTariffs.ts (PBI-044).
+ *
+ * AI AGENT NOTES:
+ *   - Never reintroduce rate factors, rebate amounts or VAT math here.
+ *   - Keep the ESTIMATE label; this is not a municipal billing authority.
+ *   - Surface is unmounted; adding a prop breaks no caller at 2026-10-29.
  * ============================================================
  */
 
@@ -31,49 +53,49 @@ import React, { useState, useMemo } from 'react';
 import { Calculator, Droplets, Zap, Trash2, Home, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { COCT_TARIFF_CONFIG } from './coctUtilityTariffs';
 
 export interface TariffEstimatorProps {
   valuationZar?: number;
   erfNumber?: string;
   category?: 'residential' | 'commercial' | 'industrial';
+  /** VAT-inclusive total printed on an actual municipal bill, if the user has one. Never overwritten. */
+  publishedInclVatZar?: number;
   className?: string;
 }
 
-// CoCT FY2024/2025 utility tariff constants (effective 1 July 2024 - 30 June 2025).
-// Statutory property rates are NOT declared here: computed via the canonical
-// SpatialComputationService.coctFY2025() bands (AGENTS.md §5).
-export const COCT_TARIFF_CONFIG = {
-  fiscalYear: '2024/2025',
-  effectiveFrom: '2024-07-01',
-  effectiveTo: '2025-06-30',
-  source: 'City of Cape Town Approved Budget & Tariff Book (FY 2024/2025)',
-  water: {
-    step1LimitKl: 6, // Step 1 (0 - 6 kl)
-    step1RateZarPerKl: 23.36,
-    step2LimitKl: 10.5, // Step 2 (6 - 10.5 kl)
-    step2RateZarPerKl: 32.41,
-    step3LimitKl: 35, // Step 3 (10.5 - 35 kl)
-    step3RateZarPerKl: 46.12,
-  },
-  sanitation: {
-    volumetricPercentage: 0.7, // 70% of water consumption billed as sanitation
-    step1RateZarPerKl: 19.85,
-    step2RateZarPerKl: 28.94,
-  },
-  refuse: {
-    standardBin240LZarMonthly: 174.9, // Standard 240L wheelie bin monthly service
-  },
-  electricity: {
-    domesticStep1LimitKwh: 600,
-    domesticStep1RateZarPerKwh: 3.12,
-    domesticStep2RateZarPerKwh: 3.98,
-  },
-};
+export interface VatReconciliation {
+  exVatZar: number;
+  computedInclVatZar: number;
+  publishedInclVatZar: number | null;
+  discrepancyZar: number;
+  hasDiscrepancy: boolean;
+}
+
+/**
+ * D-25 VAT reconciliation: 15% is the only lawful SA VAT rate, so the computed
+ * incl-VAT figure is mechanical. A discrepancy exists only when a *published*
+ * bill total is supplied and does not equal ex-VAT × 1.15.
+ */
+export function reconcileVat(exVatZar: number, publishedInclVatZar?: number): VatReconciliation {
+  const computedInclVatZar = Math.round(exVatZar * 1.15 * 100) / 100;
+  const published = typeof publishedInclVatZar === 'number' ? publishedInclVatZar : null;
+  const discrepancyZar =
+    published === null ? 0 : Math.round((published - computedInclVatZar) * 100) / 100;
+  return {
+    exVatZar,
+    computedInclVatZar,
+    publishedInclVatZar: published,
+    discrepancyZar,
+    hasDiscrepancy: Math.abs(discrepancyZar) > 0.01,
+  };
+}
 
 export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
   valuationZar = 1450000,
   erfNumber = '1029',
   category = 'residential',
+  publishedInclVatZar,
   className,
 }) => {
   const [val, setVal] = useState<number>(valuationZar);
@@ -81,16 +103,21 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
   const [electricityKwh, setElectricityKwh] = useState<number>(450); // Average domestic kWh/month
   const [isBreakdownOpen, setIsBreakdownOpen] = useState(false);
 
-  // 1. Property Rates Monthly Calculation — canonical FY2025 matrix only.
-  const monthlyRatesZar = useMemo(() => {
+  // 1. Property rates — canonical FY2025 matrix, single call (P0 TRUST, AGENTS.md §5).
+  const ratesMatrix = useMemo(() => {
     const zoning =
       category === 'commercial'
         ? 'General Business GB1'
         : category === 'industrial'
           ? 'General Industrial GI1'
           : 'Single Residential 1';
-    return SpatialComputationService.coctFY2025(val, zoning).monthlyPropertyRatesZar;
+    return SpatialComputationService.coctFY2025(val, zoning);
   }, [val, category]);
+
+  const monthlyRatesZar = Math.round(ratesMatrix.monthlyPropertyRatesZar * 100) / 100;
+
+  // Rebate derived canonically from coctFY2025().exemptValueZar (PBI-044 AC-044-03).
+  const rebateZar = Math.round(ratesMatrix.exemptValueZar * 100) / 100;
 
   // 2. Water Volumetric Calculation
   const monthlyWaterZar = useMemo(() => {
@@ -135,9 +162,12 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
     return Math.round(cost);
   }, [electricityKwh]);
 
-  // Total Estimated Municipal Bill
-  const totalMonthlyZar =
+  // Total Estimated Municipal Bill (ex-VAT)
+  const monthlyRatesExVatZar =
     monthlyRatesZar + monthlyWaterZar + monthlySanitationZar + monthlyRefuseZar + monthlyElectricityZar;
+
+  // D-25 VAT reconciliation: ex-VAT, computed incl-VAT, and optional published bill total.
+  const vat = reconcileVat(monthlyRatesExVatZar, publishedInclVatZar);
 
   return (
     <div
@@ -165,8 +195,12 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
             Estimated Monthly CoCT Municipal Bill
           </span>
           <div className="text-xl font-bold text-primary-900 dark:text-primary-100 font-mono">
-            R {totalMonthlyZar.toLocaleString()}{' '}
-            <span className="text-xs font-normal text-primary-600 dark:text-primary-400">/ month</span>
+            R {monthlyRatesExVatZar.toLocaleString()}{' '}
+            <span className="text-xs font-normal text-primary-600 dark:text-primary-400">/ month (ex-VAT)</span>
+          </div>
+          <div className="text-sm font-bold text-primary-900 dark:text-primary-100 font-mono">
+            R {vat.computedInclVatZar.toLocaleString()}{' '}
+            <span className="text-xs font-normal text-primary-600 dark:text-primary-400">/ month (incl. VAT)</span>
           </div>
         </div>
         <div className="text-right text-xs text-primary-700 dark:text-primary-300">
@@ -253,7 +287,46 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
           <span>{COCT_TARIFF_CONFIG.source}</span>
         </div>
-        <span className="font-mono">R450k Rebate Deducted</span>
+        <span className="font-mono">Rebate: R {rebateZar.toLocaleString()}</span>
+      </div>
+
+      {/* D-25 VAT Reconciliation */}
+      <div className="mt-2 p-2 bg-surface-100 dark:bg-surface-800 rounded-lg border border-surface-200 dark:border-surface-700 text-[11px] text-surface-500">
+        <div className="flex items-center justify-between mb-1">
+          <span className="font-bold text-xs">VAT Reconciliation</span>
+          {vat.hasDiscrepancy ? (
+            <span className="text-xs text-state-error font-bold">
+              ⚠ Discrepancy detected
+            </span>
+          ) : (
+            <span className="text-xs text-state-success font-bold">✓ Consistent</span>
+          )}
+        </div>
+        <div className="flex justify-between text-xs mt-1">
+          <span>Ex-VAT:</span>
+          <span className="font-mono">R {vat.exVatZar.toLocaleString()}</span>
+        </div>
+        <div className="flex justify-between text-xs">
+          <span>Incl-VAT (×1.15):</span>
+          <span className="font-mono">R {vat.computedInclVatZar.toLocaleString()}</span>
+        </div>
+        {vat.publishedInclVatZar !== null && (
+          <div className="flex justify-between text-xs">
+            <span>Published bill (incl-VAT):</span>
+            <span className="font-mono">R {vat.publishedInclVatZar.toLocaleString()}</span>
+          </div>
+        )}
+        {vat.hasDiscrepancy && (
+          <div className="flex justify-between text-xs text-state-error mt-1">
+            <span>Discrepancy:</span>
+            <span className="font-mono">R {vat.discrepancyZar.toFixed(2)}</span>
+          </div>
+        )}
+        {vat.publishedInclVatZar === null && (
+          <p className="mt-1 text-[10px] leading-tight">
+            No published bill supplied — incl-VAT is derived, not verified against a City statement.
+          </p>
+        )}
       </div>
     </div>
   );

@@ -11,7 +11,8 @@
  * ============================================================
  */
 
-import type { ReportSealRecord } from './types.js';
+import crypto from 'node:crypto';
+import type { ReportSealRecord, PublicVerificationResult } from './types.js';
 
 export interface ReportSealStoreDeps {
   db: {
@@ -68,4 +69,108 @@ export class ReportSealStore {
 
     return this.getSealByShortCode(clean);
   }
+
+  /**
+   * Verifies artefact-bound integrity: computes SHA-256 over the supplied PDF
+   * bytes and compares it against the record's stored pdfBinarySha256.
+   * Returns a PublicVerificationResult with separate claim fields
+   * (PBI-042 AC-042-02, AC-042-06).
+   *
+   * - 'verified'   when stored pdfBinarySha256 matches computed digest
+   * - 'tampered'   when stored pdfBinarySha256 differs from computed digest
+   * - 'unregistered' when no record exists for the seal id
+   */
+  async verifyArtifactIntegrity(
+    record: ReportSealRecord | null,
+    pdfBytes: Uint8Array | Buffer
+  ): Promise<PublicVerificationResult> {
+    return verifyArtifactIntegrity(record, pdfBytes);
+  }
+}
+
+/**
+ * Verifies artefact-bound integrity: computes SHA-256 over the supplied PDF
+ * bytes and compares it against the record's stored pdfBinarySha256.
+ * Returns a PublicVerificationResult with separate claim fields
+ * (PBI-042 AC-042-02, AC-042-06).
+ *
+ * - 'verified'   when stored pdfBinarySha256 matches computed digest
+ * - 'tampered'   when stored pdfBinarySha256 differs from computed digest
+ * - 'unregistered' when no record exists for the seal id
+ */
+export function verifyArtifactIntegrity(
+  record: ReportSealRecord | null,
+  pdfBytes: Uint8Array | Buffer
+): PublicVerificationResult {
+  const now = new Date().toISOString();
+
+  if (!record) {
+    return {
+      status: 'unregistered',
+      sealId: 'unknown',
+      verifiedAt: now,
+      attestationText: 'No seal record found for the supplied identifier',
+      integrityClaim: 'No sealed artefact to compare against',
+      issuerAuthenticityClaim: 'Not applicable — no seal record exists',
+      sourceTruthClaim: 'Not applicable — no sealed artefact exists',
+      professionalApprovalClaim: 'Not applicable — no verified seal exists',
+    };
+  }
+
+  const computedDigest = computeArtifactDigest(pdfBytes);
+  const storedDigest = record.pdfBinarySha256;
+
+  if (!storedDigest) {
+    return {
+      status: 'unregistered',
+      sealId: record.id,
+      shortCode: record.shortCode,
+      verifiedAt: now,
+      attestationText: 'Seal record has no artefact digest — artefact-bound verification unavailable',
+      integrityClaim: 'No pdfBinarySha256 on record — artefact integrity cannot be verified',
+      issuerAuthenticityClaim: 'Seal exists but was issued before artefact binding (pre-PBI-042)',
+      sourceTruthClaim: 'Cannot confirm — no artefact digest on record',
+      professionalApprovalClaim: 'Not applicable — artefact-bound seal not present',
+    };
+  }
+
+  if (computedDigest === storedDigest) {
+    return {
+      status: 'verified',
+      sealId: record.id,
+      shortCode: record.shortCode,
+      erfNumber: record.erfNumber,
+      allotmentArea: record.allotmentArea,
+      valuationZar: record.valuationZar,
+      monthlyRatesZar: record.monthlyRatesZar,
+      zoningCode: record.zoningCode,
+      generatedAt: record.generatedAt,
+      verifiedAt: now,
+      attestationText: 'Artefact digest matches sealed record — document intact',
+      integrityClaim: `SHA-256 of PDF bytes (${computedDigest.slice(0, 16)}…) matches sealed record digest`,
+      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
+      sourceTruthClaim: 'Data sourced from CoCT DMS 2015 and GV2025 roll',
+      professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
+    };
+  }
+
+  return {
+    status: 'tampered',
+    sealId: record.id,
+    shortCode: record.shortCode,
+    verifiedAt: now,
+    attestationText: 'PDF bytes differ from sealed digest — document may have been altered',
+    integrityClaim: `SHA-256 of supplied PDF bytes (${computedDigest.slice(0, 16)}…) does NOT match sealed record digest (${storedDigest.slice(0, 16)}…)`,
+    issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042) but artefact integrity failed',
+    sourceTruthClaim: 'Cannot confirm source truth — artefact bytes have been modified post-seal',
+    professionalApprovalClaim: 'Not applicable — artefact integrity failed, professional approval void',
+  };
+}
+
+/**
+ * Computes SHA-256 digest over the final PDF artefact bytes.
+ * Used by PBI-042 to bind the cryptographic seal to the actual document bytes.
+ */
+function computeArtifactDigest(pdfBytes: Uint8Array | Buffer): string {
+  return crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
 }

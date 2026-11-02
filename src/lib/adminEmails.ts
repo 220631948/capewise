@@ -21,7 +21,7 @@
  * ============================================================
  */
 
-const EMAIL_LIST = (((typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_ADMIN_EMAILS : undefined) as string | undefined) ?? '')
+const EMAIL_LIST = (((import.meta.env ? import.meta.env.VITE_ADMIN_EMAILS : undefined) as string | undefined) ?? '')
   .split(',')
   .map((s) => s.trim().toLowerCase())
   .filter(Boolean);

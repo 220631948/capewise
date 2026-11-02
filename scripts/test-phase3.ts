@@ -117,8 +117,8 @@ async function runTests() {
   assert(envAirQualityTool.egress?.includes('api.openaq.org') ?? false, 'envAirQuality declares api.openaq.org in egress');
 
   const solarRes = await envSolarTool.handler({ center: cbdCoords }, mockCtx);
-  assert(solarRes.evidence[0].tier === 1, 'envSolar emits Tier-1 evidence');
-  assert(solarRes.evidence[0].source === 'google-solar', 'envSolar source is google-solar');
+  assert(solarRes.evidence.length === 0, 'envSolar emits no evidence for a lookup it does not perform');
+  assert((solarRes.content[0] as any).data.status === 'not-executed', 'envSolar reports not-executed');
 
   const aiRes = await geminiAreaSummaryTool.handler({ center: cbdCoords, erfNumber: '1001' }, mockCtx);
   assert(aiRes.evidence[0].tier === 2, 'geminiAreaSummary emits Tier-2 interpretation evidence');

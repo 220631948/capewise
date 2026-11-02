@@ -1,0 +1,27 @@
+{
+  "registryVersion": 1,
+  "lastUpdated": "2026-10-28",
+  "source": "PBI-041 positive control fixture — deliberately unlicensed dataset for gate verification",
+  "datasets": {
+    "FIXTURE-UNLICENSED-001": {
+      "id": "FIXTURE-UNLICENSED-001",
+      "provider": "Fixture Provider",
+      "dataset": "Unlicensed test fixture",
+      "commercialRights": "No licence declared — deliberately unlicensed for positive control testing",
+      "redistribution": "Not permitted",
+      "status": "UNKNOWN",
+      "licence": "UNKNOWN",
+      "reviewRequired": true,
+      "commercialUse": "blocked",
+      "attribution": "None",
+      "notes": "POSITIVE CONTROL: this fixture must cause the licence gate to fail (exit non-zero)"
+    }
+  },
+  "gateRules": {
+    "failOnStatus": ["RESTRICTED", "UNKNOWN", "blocked-pending-review"],
+    "warnOnStatus": ["REVIEW"],
+    "passOnStatus": ["open", "city-owned"],
+    "positiveControlFixture": "scripts/quality/fixtures/unlicensed-dataset.json",
+    "positiveControlExpectedExit": 1
+  }
+}

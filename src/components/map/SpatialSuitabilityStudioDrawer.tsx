@@ -49,6 +49,8 @@
  *   - Strictly adheres to index.css design tokens (surface-*, primary-*, state-*).
  *   - Incorporates zero raw alert() calls; all notifications dispatched via useToast.
  *   - 2026-10-28: Enhanced accessibility with ARIA tablist/tab/tabpanel keyboard navigation (ArrowLeft/ArrowRight) and focus-visible rings.
+ *   - 2026-10-29: Listens for capewise:hud:exclusive-expand (gis-agent/market-chat) and closes itself,
+ *     so it never stacks over the bottom-right MapRightRail.
  *
  * AI AGENT NOTES:
  *   - Coordinates must remain [longitude, latitude] in EPSG:4326 standard
@@ -172,6 +174,19 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
       runEvaluation();
     }
   }, [isOpen, runEvaluation]);
+
+  // Bottom-right corner exclusivity (mirror of MapRightRail): when the user opens the GIS agent or
+  // market chat rail, that floating rail would cover this fixed drawer — close the drawer instead.
+  useEffect(() => {
+    const handleExclusive = (event: Event) => {
+      const source = (event as CustomEvent<{ source?: string }>).detail?.source;
+      if (isOpen && (source === 'gis-agent' || source === 'market-chat')) {
+        onClose();
+      }
+    };
+    window.addEventListener('capewise:hud:exclusive-expand', handleExclusive);
+    return () => window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive);
+  }, [isOpen, onClose]);
 
   // Update a single criteria weight
   const handleWeightChange = (key: keyof HousingSuitabilityWeights, val: number) => {
