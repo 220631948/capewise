@@ -1,0 +1,193 @@
+/**
+ * ============================================================
+ * FILE: src/types/sectionalTitle.ts
+ * PURPOSE:
+ *   Domain models, data contracts, and ingestion types for Sectional
+ *   Title Schemes and Unit Disambiguation (PBI-015, FEAT-PROP-001).
+ *
+ * RESPONSIBILITIES:
+ *   - Export SectionalSchemeRecord interface
+ *   - Export SectionalUnitRecord interface
+ *   - Export ExclusiveUseAreaRecord interface
+ *   - Export SectionalSchemeDetailResponse & SectionalSchemeSummaryResponse
+ *   - Export SectionalTitleIngestPayload & scrubSectionalTitleFeed helper
+ *   - Enforce Sectional Titles Act 95 of 1986 invariants and POPIA zero-PII boundary
+ *
+ * ARCHITECTURE ROLE:
+ *   Domain contract consumed by SectionalTitleService, SectionalTitleIngestService,
+ *   Drizzle ORM schema, Express routes, and React UI components.
+ *
+ * KEY ELEMENTS:
+ *   - SectionalSchemeRecord
+ *   - SectionalUnitRecord
+ *   - ExclusiveUseAreaRecord
+ *   - SectionalSchemeDetailResponse
+ *   - SectionalTitleIngestPayload
+ *   - scrubSectionalTitleFeed()
+ *
+ * DEPENDENCIES:
+ *   - None (pure TypeScript definitions and sanitization logic)
+ *
+ * DATA FLOW:
+ *   Input: Raw external deeds feeds or database rows
+ *   Output: Typed, POPIA-sanitized domain records
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-01: Initial creation for PBI-015 (FEAT-PROP-001)
+ * ============================================================
+ */
+
+export type SchemeStatus = 'DRAFT' | 'REGISTERED' | 'AMENDED' | 'CANCELLED';
+
+export type SectionUseType = 'residential' | 'commercial' | 'retail' | 'industrial' | 'mixed';
+
+export type EuaType = 'parking' | 'storeroom' | 'garden' | 'balcony' | 'terrace' | 'yard';
+
+export type RatesProvenance = 'PROVENANCE_MUNICIPAL_ROLL' | 'PROVENANCE_DERIVED_ESTIMATE' | 'PENDING';
+
+export type PqIntegrityStatus = 'BALANCED' | 'PQ_ROUNDING_DISCREPANCY' | 'PQ_SUM_INTEGRITY_VIOLATION';
+
+export interface SectionalSchemeRecord {
+  id: string;
+  schemeNumber: string; // e.g. "SS 124/2018"
+  name: string; // e.g. "THE VERGE"
+  parentErfId: string; // PRCL_KEY / SG21 erf code (e.g. "WCPTC016000000000930000111")
+  totalSections: number;
+  totalFloorAreaSqm: number;
+  registrationDate: string; // ISO YYYY-MM-DD
+  status: SchemeStatus;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+  provenance?: string;
+}
+
+export interface ExclusiveUseAreaRecord {
+  id: string;
+  sectionId: string;
+  euaType: EuaType;
+  euaIdentifier: string; // e.g. "P12", "B4", "G1"
+  floorAreaM2: number | null;
+  statutoryOrigin?: 'NOTARIAL_DEED_OF_CESSION' | 'BODY_CORPORATE_RULE_UNRECORDED';
+  metadata?: Record<string, unknown>;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SectionalUnitRecord {
+  id: string;
+  schemeId: string;
+  sectionNumber: number;
+  doorNumber: string | null;
+  floorAreaM2: number;
+  participationQuota: number; // e.g. 0.023800
+  floorLevel: string | null;
+  useType: SectionUseType;
+  valuationZar?: number | null;
+  municipalValuationZar?: number | null;
+  derivedValuationZar?: number | null;
+  monthlyRatesZar?: number | null;
+  ratesProvenance?: RatesProvenance;
+  ratesEstimate?: {
+    monthlyRatesZar: number;
+    statutoryExemptionZar: number;
+    formula: string;
+    advisory: string;
+  } | null;
+  exclusiveUseAreas: ExclusiveUseAreaRecord[];
+  metadata?: Record<string, unknown>;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SectionalSchemeDetailResponse {
+  scheme: SectionalSchemeRecord;
+  units: SectionalUnitRecord[];
+  totalUnitsCount: number;
+  pqSum: number;
+  pqIntegrityStatus: PqIntegrityStatus;
+  euaDisclaimer: string;
+}
+
+export interface SectionalSchemeSummaryResponse {
+  hasSectionalScheme: boolean;
+  scheme?: SectionalSchemeRecord;
+}
+
+export interface SectionalTitleIngestPayload {
+  schemeNumber: string;
+  parentErfId: string;
+  tenantId: string;
+  idempotencyKey: string;
+  provenance: 'DEMO_FIXTURE_CADASTRE' | 'DEEDS_OFFICE_OFFICIAL';
+  dataPayload: {
+    scheme: {
+      schemeNumber: string;
+      name: string;
+      parentErfId: string;
+      totalSections: number;
+      totalFloorAreaSqm: number;
+      registrationDate: string;
+      status: SchemeStatus;
+      metadata?: Record<string, unknown>;
+    };
+    sections: Array<{
+      sectionNumber: number;
+      doorNumber?: string;
+      floorAreaM2: number;
+      participationQuota: number;
+      floorLevel?: string;
+      useType: SectionUseType;
+      valuationZar?: number;
+      metadata?: Record<string, unknown>;
+      exclusiveUseAreas?: Array<{
+        euaType: EuaType;
+        euaIdentifier: string;
+        floorAreaM2?: number;
+        metadata?: Record<string, unknown>;
+      }>;
+    }>;
+  };
+}
+
+/**
+ * AGENTS.md §6 & POPIA Statutory Sanitization:
+ * Strips all personal identifying information (PII) before ingestion or persistence.
+ */
+export function scrubSectionalTitleFeed<T>(rawRecord: T): T {
+  const FORBIDDEN_KEYS = new Set([
+    'ownerName', 'owner_name', 'buyerName', 'buyer_name',
+    'sellerName', 'seller_name', 'idNumber', 'id_number',
+    'idNumberHash', 'bondholder', 'bondAmount', 'conveyancer',
+    'contactNumber', 'email', 'cellPhone', 'telephone',
+    'id_document', 'passportNumber', 'identity_number'
+  ]);
+
+  if (Array.isArray(rawRecord)) {
+    return rawRecord.map((item) =>
+      typeof item === 'object' && item !== null ? scrubSectionalTitleFeed(item) : item
+    ) as unknown as T;
+  }
+
+  if (typeof rawRecord !== 'object' || rawRecord === null) {
+    return rawRecord;
+  }
+
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rawRecord as Record<string, unknown>)) {
+    if (FORBIDDEN_KEYS.has(k)) {
+      continue;
+    }
+    if (Array.isArray(v)) {
+      clean[k] = v.map((item) =>
+        typeof item === 'object' && item !== null ? scrubSectionalTitleFeed(item) : item
+      );
+    } else if (typeof v === 'object' && v !== null) {
+      clean[k] = scrubSectionalTitleFeed(v);
+    } else {
+      clean[k] = v;
+    }
+  }
+
+  return clean as T;
+}
