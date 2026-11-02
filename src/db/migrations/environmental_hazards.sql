@@ -58,7 +58,7 @@ BEGIN
     v_eval_pt := ST_SetSRID(ST_Point(p_lng, p_lat), 4326);
     v_eval_pt_utm := ST_Transform(v_eval_pt, 32734);
 
-    -- 1. Check exact intersection inside any mapped hazard polygon
+    -- 1. Check exact intersection inside or on boundary of any mapped hazard polygon
     RETURN QUERY
     SELECT 
         'HAZARD_INTERSECTS'::VARCHAR(32) AS verdict,
@@ -71,7 +71,15 @@ BEGIN
         TRUE AS development_restricted,
         h.regulatory_notice AS statutory_notice
     FROM public.planning_environmental_hazard_zones h
-    WHERE ST_Contains(h.geom, v_eval_pt)
+    WHERE ST_Intersects(h.geom, v_eval_pt)
+    ORDER BY CASE h.hazard_type
+        WHEN 'coastal_setback_25yr' THEN 1
+        WHEN 'coastal_setback_100yr' THEN 2
+        WHEN 'flood_1_100' THEN 3
+        WHEN 'flood_1_50' THEN 4
+        WHEN 'hwm_buffer_100m' THEN 5
+        ELSE 99
+    END ASC
     LIMIT 1;
 
     IF FOUND THEN
@@ -92,7 +100,15 @@ BEGIN
         h.regulatory_notice AS statutory_notice
     FROM public.planning_environmental_hazard_zones h
     WHERE ST_DWithin(v_eval_pt_utm, ST_Transform(h.geom, 32734), 100.0)
-    ORDER BY ST_Distance(v_eval_pt_utm, ST_Transform(h.geom, 32734)) ASC
+    ORDER BY ST_Distance(v_eval_pt_utm, ST_Transform(h.geom, 32734)) ASC,
+             CASE h.hazard_type
+                 WHEN 'coastal_setback_25yr' THEN 1
+                 WHEN 'coastal_setback_100yr' THEN 2
+                 WHEN 'flood_1_100' THEN 3
+                 WHEN 'flood_1_50' THEN 4
+                 WHEN 'hwm_buffer_100m' THEN 5
+                 ELSE 99
+             END ASC
     LIMIT 1;
 
     IF FOUND THEN

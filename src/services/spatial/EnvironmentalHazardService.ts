@@ -45,7 +45,7 @@
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import pointToPolygonDistance from '@turf/point-to-polygon-distance';
 import booleanIntersects from '@turf/boolean-intersects';
-import centroid from '@turf/centroid';
+import buffer from '@turf/buffer';
 import { point, polygon } from '@turf/helpers';
 import type { Feature, FeatureCollection, Polygon, MultiPolygon } from 'geojson';
 import type {
@@ -276,9 +276,14 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
     try {
       const hazardFeatures = this.repository.getAllHazards();
       const intersectingHazards: HazardIntersectionDetail[] = [];
+      const proximalHazards: HazardIntersectionDetail[] = [];
+      let minDistanceMeters = Infinity;
 
       for (const hazard of hazardFeatures) {
         const hazardPoly = polygon(hazard.geometry.coordinates);
+        const citation = HAZARD_CITATIONS[hazard.properties.hazardType];
+
+        // 1. Direct boundary intersection check
         if (booleanIntersects(feature, hazardPoly)) {
           intersectingHazards.push({
             hazardId: hazard.properties.hazardId,
@@ -288,18 +293,72 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
             watercourseOrReach: hazard.properties.watercourseOrReach,
             distanceMeters: 0,
             developmentRestricted: hazard.properties.developmentRestricted,
-            citation: HAZARD_CITATIONS[hazard.properties.hazardType],
+            citation,
           });
+          minDistanceMeters = 0;
+        } else {
+          // 2. Compute minimum boundary distance between parcel coordinates and hazard polygon
+          let hazardDist = Infinity;
+          const rings: [number, number][][] =
+            feature.geometry.type === 'Polygon'
+              ? (feature.geometry.coordinates as [number, number][][])
+              : feature.geometry.type === 'MultiPolygon'
+                ? (feature.geometry.coordinates as [number, number][][][]).flat()
+                : [];
+
+          for (const ring of rings) {
+            for (const coord of ring) {
+              const d = pointToPolygonDistance(point(coord), hazardPoly, { units: 'meters' });
+              if (d > 0 && d < hazardDist) {
+                hazardDist = d;
+              }
+            }
+          }
+
+          // Also probe hazard vertices distance to parcel boundary
+          for (const ring of hazardPoly.geometry.coordinates) {
+            for (const coord of ring) {
+              const d = pointToPolygonDistance(point(coord), feature as any, { units: 'meters' });
+              if (d > 0 && d < hazardDist) {
+                hazardDist = d;
+              }
+            }
+          }
+
+          if (hazardDist < minDistanceMeters) {
+            minDistanceMeters = hazardDist;
+          }
+
+          // 100m metric buffer proximity check
+          const isBufferedIntersection =
+            hazardDist <= 100.0 ||
+            booleanIntersects(feature, buffer(hazardPoly, 100, { units: 'meters' }) as any);
+
+          if (isBufferedIntersection) {
+            proximalHazards.push({
+              hazardId: hazard.properties.hazardId,
+              hazardType: hazard.properties.hazardType,
+              category: hazard.properties.category,
+              recurrenceIntervalYears: hazard.properties.recurrenceIntervalYears,
+              watercourseOrReach: hazard.properties.watercourseOrReach,
+              distanceMeters: Math.max(1, Math.round(hazardDist <= 100 ? hazardDist : 100)),
+              developmentRestricted: false,
+              citation,
+            });
+          }
         }
       }
 
-      if (intersectingHazards.length > 0) {
-        intersectingHazards.sort((a, b) => {
-          const rankA = HAZARD_PRECEDENCE[a.hazardType] ?? 99;
-          const rankB = HAZARD_PRECEDENCE[b.hazardType] ?? 99;
-          return rankA - rankB;
-        });
+      // Precedence ranking
+      const sortByPrecedence = (a: HazardIntersectionDetail, b: HazardIntersectionDetail) => {
+        const rankA = HAZARD_PRECEDENCE[a.hazardType] ?? 99;
+        const rankB = HAZARD_PRECEDENCE[b.hazardType] ?? 99;
+        if (rankA !== rankB) return rankA - rankB;
+        return a.distanceMeters - b.distanceMeters;
+      };
 
+      if (intersectingHazards.length > 0) {
+        intersectingHazards.sort(sortByPrecedence);
         const primary = intersectingHazards[0];
         return {
           verdict: 'HAZARD_INTERSECTS',
@@ -314,9 +373,35 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
         };
       }
 
-      // If not directly intersecting, evaluate centroid
-      const c = centroid(feature);
-      return this.evaluateCoordinate(c.geometry.coordinates as [number, number]);
+      if (proximalHazards.length > 0) {
+        proximalHazards.sort(sortByPrecedence);
+        const primary = proximalHazards[0];
+        return {
+          verdict: 'BUFFER_PROXIMITY',
+          hazardIntersects: false,
+          bufferProximity: true,
+          primaryHazard: primary,
+          allHazards: proximalHazards,
+          nearestDistanceMeters: Math.max(1, Math.round(minDistanceMeters <= 100 ? minDistanceMeters : 100)),
+          statutoryNotice: `${ENVIRONMENTAL_DISCLAIMERS.BUFFER_PROXIMITY_NOTICE} [Nearest hazard: ${primary.watercourseOrReach} at ${primary.distanceMeters}m].`,
+          citations: deduplicateCitations(proximalHazards.map((h) => h.citation)),
+          evaluatedAt: new Date().toISOString(),
+        };
+      }
+
+      return {
+        verdict: 'NO_MAPPED_INTERSECTION',
+        hazardIntersects: false,
+        bufferProximity: false,
+        primaryHazard: null,
+        allHazards: [],
+        nearestDistanceMeters: Number.isFinite(minDistanceMeters)
+          ? Math.max(101, Math.round(minDistanceMeters))
+          : 9999,
+        statutoryNotice: ENVIRONMENTAL_DISCLAIMERS.NO_MAPPED_INTERSECTION_CAVEAT,
+        citations: [HAZARD_CITATIONS.flood_1_100, HAZARD_CITATIONS.coastal_setback_25yr],
+        evaluatedAt: new Date().toISOString(),
+      };
     } catch {
       return this.evaluateCoordinate(null);
     }
@@ -423,6 +508,7 @@ export interface EnvironmentalHazardRouteDeps {
 export async function handleEnvironmentalHazardRequest(
   req: {
     params: { sg26?: string };
+    query?: { lng?: string | number; lat?: string | number; coordinates?: string | [number, number] };
     headers?: Record<string, string | string[] | undefined>;
     body?: { coordinates?: [number, number] };
     user?: { uid: string; email?: string; role?: string };
@@ -461,40 +547,106 @@ export async function handleEnvironmentalHazardRequest(
     return;
   }
 
-  // 3. Extract coordinates: prefer request body coordinates, fallback to parcelsStore
-  let coords: [number, number] | null = null;
-  if (
-    Array.isArray(req.body?.coordinates) &&
-    req.body.coordinates.length >= 2 &&
-    Number.isFinite(req.body.coordinates[0]) &&
-    Number.isFinite(req.body.coordinates[1])
-  ) {
-    coords = [req.body.coordinates[0], req.body.coordinates[1]];
-  } else if (deps?.parcelsStore) {
-    if (Array.isArray(deps.parcelsStore)) {
-      const match = deps.parcelsStore.find(
-        (p) =>
-          p.id === rawSg26 ||
-          p.properties?.SG26_CODE === rawSg26 ||
-          p.properties?.prcl_key === rawSg26
-      );
-      if (match?.center && Number.isFinite(match.center.lng) && Number.isFinite(match.center.lat)) {
-        coords = [match.center.lng, match.center.lat];
-      } else if (match?.centroidLng && match?.centroidLat) {
-        coords = [match.centroidLng, match.centroidLat];
-      } else if (match?.lngLat) {
-        coords = [match.lngLat[0], match.lngLat[1]];
-      }
-    } else if (typeof deps.parcelsStore.getBySg26 === 'function') {
-      const parcel = deps.parcelsStore.getBySg26(rawSg26);
-      if (parcel?.center && Number.isFinite(parcel.center.lng) && Number.isFinite(parcel.center.lat)) {
-        coords = [parcel.center.lng, parcel.center.lat];
+  // 3. Extract coordinates: prefer request body coordinates, then query coordinates
+  let rawCoords: unknown = req.body?.coordinates;
+  if (!rawCoords && req.query) {
+    if (req.query.lng !== undefined && req.query.lat !== undefined) {
+      rawCoords = [Number(req.query.lng), Number(req.query.lat)];
+    } else if (req.query.coordinates) {
+      if (Array.isArray(req.query.coordinates)) {
+        rawCoords = req.query.coordinates;
+      } else if (typeof req.query.coordinates === 'string') {
+        const parts = req.query.coordinates.split(',').map((p) => Number(p.trim()));
+        if (parts.length >= 2) rawCoords = parts;
       }
     }
   }
 
+  let parcelGeometry: Feature<Polygon | MultiPolygon> | null = null;
+  let coords: [number, number] | null = null;
+
+  if (rawCoords !== undefined) {
+    if (
+      !Array.isArray(rawCoords) ||
+      rawCoords.length < 2 ||
+      !Number.isFinite(Number(rawCoords[0])) ||
+      !Number.isFinite(Number(rawCoords[1]))
+    ) {
+      res.status(400).json({
+        error: 'INVALID_COORDINATES',
+        message: 'Invalid coordinate payload: expected [longitude, latitude] numbers.',
+      });
+      return;
+    }
+
+    const lng = Number(rawCoords[0]);
+    const lat = Number(rawCoords[1]);
+
+    if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
+      res.status(400).json({
+        error: 'INVALID_COORDINATES',
+        message: `Coordinates [${lng}, ${lat}] out of valid WGS84 range: longitude [-180, 180], latitude [-90, 90].`,
+      });
+      return;
+    }
+
+    if (Math.abs(lng) < 1e-4 && Math.abs(lat) < 1e-4) {
+      res.status(400).json({
+        error: 'NULL_ISLAND_COORDINATES',
+        message: 'Coordinates [0, 0] hit Null Island; valid geospatial location required.',
+      });
+      return;
+    }
+
+    coords = [lng, lat];
+  } else if (deps?.parcelsStore) {
+    let matchedParcel: any = null;
+    if (Array.isArray(deps.parcelsStore)) {
+      matchedParcel = deps.parcelsStore.find(
+        (p) =>
+          p.id === rawSg26 ||
+          p.erfNumber === rawSg26 ||
+          p.properties?.SG26_CODE === rawSg26 ||
+          p.properties?.prcl_key === rawSg26
+      );
+    } else if (typeof deps.parcelsStore.getBySg26 === 'function') {
+      matchedParcel = deps.parcelsStore.getBySg26(rawSg26);
+    }
+
+    if (matchedParcel) {
+      if (
+        matchedParcel.geometry &&
+        (matchedParcel.geometry.type === 'Polygon' || matchedParcel.geometry.type === 'MultiPolygon')
+      ) {
+        parcelGeometry = matchedParcel as Feature<Polygon | MultiPolygon>;
+      } else if (matchedParcel.center && Number.isFinite(matchedParcel.center.lng) && Number.isFinite(matchedParcel.center.lat)) {
+        coords = [matchedParcel.center.lng, matchedParcel.center.lat];
+      } else if (matchedParcel.centroidLng && matchedParcel.centroidLat) {
+        coords = [matchedParcel.centroidLng, matchedParcel.centroidLat];
+      } else if (matchedParcel.lngLat) {
+        coords = [matchedParcel.lngLat[0], matchedParcel.lngLat[1]];
+      }
+    } else {
+      res.status(404).json({
+        error: 'PARCEL_NOT_FOUND',
+        message: `Parcel with SG26 code "${rawSg26}" not found in cadastre store and no coordinates provided.`,
+      });
+      return;
+    }
+  }
+
+  if (!coords && !parcelGeometry) {
+    res.status(404).json({
+      error: 'PARCEL_NOT_FOUND',
+      message: `Parcel with SG26 code "${rawSg26}" has no resolvable coordinates or geometry.`,
+    });
+    return;
+  }
+
   const service = deps?.service ?? new EnvironmentalHazardService();
-  const evaluation = service.evaluateCoordinate(coords);
+  const evaluation = parcelGeometry
+    ? service.evaluateParcelGeometry(parcelGeometry)
+    : service.evaluateCoordinate(coords);
 
   res.status(200).json(evaluation);
 }

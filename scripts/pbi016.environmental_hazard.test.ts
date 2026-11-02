@@ -452,4 +452,92 @@ describe('PBI-016: Environmental Flood & Coastal Setback Screener', () => {
     assert.equal(captured.status, 401);
     assert.equal(captured.body?.error, 'UNAUTHENTICATED');
   });
+
+  // Test 21: Parcel boundary distance proximity (fixes centroid-only bug)
+  test('21. Parcel boundary distance proximity: large parcel whose boundary is 45m from floodline returns BUFFER_PROXIMITY even if centroid is >100m away', () => {
+    // Large parcel extending from 18.5005 (45m from Diep River boundary at 18.500) to 18.5050 (450m wide)
+    // Centroid of this parcel is at ~18.50275 (275m away from hazard)
+    const largeParcelNearHazard: Feature<Polygon> = polygon([
+      [
+        [18.5005, -33.920],
+        [18.5050, -33.920],
+        [18.5050, -33.925],
+        [18.5005, -33.925],
+        [18.5005, -33.920],
+      ],
+    ]);
+
+    const result = EnvironmentalHazardService.evaluateParcelGeometry(largeParcelNearHazard);
+    assert.equal(result.verdict, 'BUFFER_PROXIMITY');
+    assert.equal(result.bufferProximity, true);
+    assert.ok(result.nearestDistanceMeters <= 100, `Expected distance <= 100m, got ${result.nearestDistanceMeters}`);
+    assert.ok(result.primaryHazard !== null, 'primaryHazard must be populated');
+  });
+
+  // Test 22: Route handler with query parameters returns 200
+  test('22. Route handler: GET request with query coordinates (?lng=...&lat=...) returns HTTP 200', async () => {
+    const { res, captured } = resMock();
+    const req = {
+      params: { sg26: 'C01600070000102900000' },
+      query: { lng: '18.4912', lat: '-33.9249' },
+      headers: { authorization: 'Bearer test-valid-token' },
+      user: { uid: 'usr-123' },
+    } as any;
+
+    await handleEnvironmentalHazardRequest(req, res as any, {});
+
+    assert.equal(captured.status, 200);
+    assert.equal(captured.body?.verdict, 'HAZARD_INTERSECTS');
+    assert.equal(captured.body?.primaryHazard?.hazardType, 'flood_1_100');
+  });
+
+  // Test 23: Route handler rejects out-of-range coordinates with 400
+  test('23. Route handler: rejects out-of-range coordinates with HTTP 400 Bad Request', async () => {
+    const { res, captured } = resMock();
+    const req = {
+      params: { sg26: 'C01600070000102900000' },
+      body: { coordinates: [200, -33] },
+      headers: { authorization: 'Bearer test-valid-token' },
+      user: { uid: 'usr-123' },
+    } as any;
+
+    await handleEnvironmentalHazardRequest(req, res as any, {});
+
+    assert.equal(captured.status, 400);
+    assert.equal(captured.body?.error, 'INVALID_COORDINATES');
+  });
+
+  // Test 24: Route handler rejects Null Island coordinates with 400
+  test('24. Route handler: rejects Null Island coordinates [0, 0] with HTTP 400 Bad Request', async () => {
+    const { res, captured } = resMock();
+    const req = {
+      params: { sg26: 'C01600070000102900000' },
+      body: { coordinates: [0, 0] },
+      headers: { authorization: 'Bearer test-valid-token' },
+      user: { uid: 'usr-123' },
+    } as any;
+
+    await handleEnvironmentalHazardRequest(req, res as any, {});
+
+    assert.equal(captured.status, 400);
+    assert.equal(captured.body?.error, 'NULL_ISLAND_COORDINATES');
+  });
+
+  // Test 25: Route handler returns 404 when parcel is not found in cadastre store and no coordinates given
+  test('25. Route handler: returns 404 when parcel is not found in cadastre store and no coordinates provided', async () => {
+    const { res, captured } = resMock();
+    const req = {
+      params: { sg26: 'C01600070000999999999' },
+      body: {},
+      headers: { authorization: 'Bearer test-valid-token' },
+      user: { uid: 'usr-123' },
+    } as any;
+
+    await handleEnvironmentalHazardRequest(req, res as any, {
+      parcelsStore: [] as any,
+    });
+
+    assert.equal(captured.status, 404);
+    assert.equal(captured.body?.error, 'PARCEL_NOT_FOUND');
+  });
 });

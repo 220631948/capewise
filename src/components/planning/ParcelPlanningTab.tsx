@@ -76,6 +76,8 @@ import { DepartureDeltaSimulator } from './permitwise/DepartureDeltaSimulator';
 import { OpportunityScoreCard } from './permitwise/OpportunityScoreCard';
 import { Planning3DMassingView } from './permitwise/Planning3DMassingView';
 import { FeasibilityDossierExportModal } from './permitwise/FeasibilityDossierExportModal';
+import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import {
   Clock,
   Waves,
@@ -135,6 +137,22 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   const [potentialProfile, setPotentialProfile] = useState<ParcelPotentialProfile | null>(null);
   const [isLoadingPotential, setIsLoadingPotential] = useState(true);
   const [potentialError, setPotentialError] = useState<string | null>(null);
+
+  // Environmental Hazard Assessment (PBI-016 / QDR-088)
+  const envHazardAssessment = React.useMemo(() => {
+    const featAny = feature as unknown as Record<string, any>;
+    const lng = feature.center?.lng ?? (featAny.centroidLng as number | undefined) ?? (Array.isArray(featAny.lngLat) ? (featAny.lngLat[0] as number) : undefined);
+    const lat = feature.center?.lat ?? (featAny.centroidLat as number | undefined) ?? (Array.isArray(featAny.lngLat) ? (featAny.lngLat[1] as number) : undefined);
+    if (lng == null || lat == null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+    try {
+      if (featAny.geometry && (featAny.geometry.type === 'Polygon' || featAny.geometry.type === 'MultiPolygon')) {
+        return EnvironmentalHazardService.evaluateParcelGeometry(featAny as any);
+      }
+      return EnvironmentalHazardService.evaluateCoordinate([lng, lat]);
+    } catch {
+      return null;
+    }
+  }, [feature]);
 
 
   // Load baseline potential score on mount or feature change
@@ -476,6 +494,14 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             )}
             <p className="text-[10px] text-surface-400 font-mono">Units: metres (m), return period years. Verify against CoCT catchment registers.</p>
           </div>
+
+          {/* 4b. Statutory Environmental Floodlines & Coastal Setback Screener (PBI-016 / QDR-088) */}
+          {envHazardAssessment && (
+            <EnvironmentalHazardCard
+              assessment={envHazardAssessment}
+              parcelSg26={typeof feature.id === 'string' ? feature.id : undefined}
+            />
+          )}
 
           {/* 5. 1-Click Navigation to Full District Planning Studio */}
           <div className="pt-2">
