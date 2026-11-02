@@ -16,6 +16,7 @@
  * DEPENDENCIES:       lighthouse (root dependency), chrome-launcher (root dependency),
  *   node:fs/promises, node:path. No new packages.
  * DATA FLOW: Input: --routes <json> --out <dir> --tag <baseline|after> --repeats <n>
+ *            --form-factor <both|mobile|desktop> (default both)
  *            Output: <out>/summary-<tag>.json, <out>/full/<tag>/<slug>-<ff>-<i>.json,
  *                    stdout table.
  * CHANGE NOTES:
@@ -98,6 +99,16 @@ const TAG = arg('tag', 'baseline');
 const REPEATS = Number(arg('repeats', '3'));
 const CACHE = arg('cache', 'cold');
 const IDS = arg('ids', '').split(',').map((s) => s.trim()).filter(Boolean);
+// Acceptance is stated per form factor (mobile never mounts the map), so a desktop-only
+// median should not require five throwaway mobile runs.
+const FORM_FACTOR = arg('form-factor', 'both');
+const FORM_FACTORS = FORM_FACTOR === 'both'
+  ? ['mobile', 'desktop']
+  : FORM_FACTOR.split(',').map((s) => s.trim()).filter((f) => f === 'mobile' || f === 'desktop');
+if (!FORM_FACTORS.length) {
+  console.error('ERROR: --form-factor must be mobile, desktop, or both.');
+  process.exit(2);
+}
 const REQUIRE_LANDED = Number(arg('require-landed', 0)) === 1;
 const PROFILE = arg('profile', '');
 const MAX_LOAD_RATIO = Number(arg('max-load-ratio', 0.5));
@@ -463,7 +474,7 @@ for (const route of routes) {
     rows.push({ ...route, formFactor: 'skipped', skipReason: 'auth=session requires --profile' });
     continue;
   }
-  for (const formFactor of ['mobile', 'desktop']) {
+  for (const formFactor of FORM_FACTORS) {
     const runs = [];
     const failedRuns = [];
     const wanted = CRITICAL.has(route.id) ? REPEATS : Math.min(2, REPEATS);
