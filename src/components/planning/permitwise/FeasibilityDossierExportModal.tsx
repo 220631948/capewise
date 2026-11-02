@@ -703,6 +703,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 <p className="text-[9px] text-surface-400 font-mono">
                   {dossier.legalAndProvenance.dataLicenseAttribution}
                 </p>
+                <div className="pt-2 border-t border-surface-200 dark:border-surface-800 text-[9px] text-surface-400 leading-tight">
+                  <span className="font-semibold text-surface-500 uppercase tracking-wider block mb-0.5">
+                    Statutory Environmental Flood & Coastal Setback Screening Notice (National Water Act & Integrated Coastal Management Act):
+                  </span>
+                  Promulgated 1:50/1:100yr floodlines and 25/100yr coastal setback risk lines evaluated against City of Cape Town / WCG datasets. Mapped lines do not certify properties flood-free; unmapped micro-catchments, stormwater ponding, or extreme storm surges may apply. Site-specific engineering determination required prior to building plan submission.
+                </div>
               </div>
 
               {pdfError && (

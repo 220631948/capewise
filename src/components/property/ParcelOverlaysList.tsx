@@ -56,6 +56,7 @@ import React, { useMemo } from 'react';
 import { Layers, ShieldCheck, AlertTriangle, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getLayer, MAP_LAYER_REGISTRY } from '@/registry/mapLayerRegistry';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 
 interface ParcelOverlaysListProps {
   parcel?: Record<string, unknown> & {
@@ -83,6 +84,40 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
     const zoning = String(parcel.zoning ?? 'SR1');
     const zoningLabel = zoning.toUpperCase();
 
+    const center = parcel.center as { lng?: number; lat?: number } | undefined;
+    const lng = center?.lng ?? (parcel.centroidLng as number | undefined) ?? (Array.isArray(parcel.lngLat) ? (parcel.lngLat[0] as number) : undefined);
+    const lat = center?.lat ?? (parcel.centroidLat as number | undefined) ?? (Array.isArray(parcel.lngLat) ? (parcel.lngLat[1] as number) : undefined);
+    const hasCoordinates = lng != null && lat != null && Number.isFinite(lng) && Number.isFinite(lat);
+
+    const envResult = hasCoordinates
+      ? (parcel.geometry
+          ? EnvironmentalHazardService.evaluateParcelGeometry(parcel as any)
+          : EnvironmentalHazardService.evaluateCoordinate([lng, lat]))
+      : null;
+
+    const floodOverlay = envResult && envResult.verdict !== 'UNKNOWN'
+      ? {
+          key: 'environmental_hazards',
+          label: 'Flood & Coastal Screener',
+          value:
+            envResult.verdict === 'HAZARD_INTERSECTS'
+              ? `Hazard Intersects · ${envResult.primaryHazard?.watercourseOrReach ?? 'Mapped Hazard'}`
+              : envResult.verdict === 'BUFFER_PROXIMITY'
+                ? `Near Hazard (${envResult.nearestDistanceMeters}m Buffer)`
+                : 'Outside Mapped Hazard (Caveat Applies)',
+          provenance: 'live' as const,
+          hint: `Source: CoCT / WCG Statutory Hazard Zones (${envResult.statutoryNotice.slice(0, 50)}…)`,
+          registry: getLayer('environmental_hazards') ?? getLayer('flood-risk'),
+        }
+      : {
+          key: 'flood-risk',
+          label: 'Flood hazard',
+          value: hasFlood ? 'Precautionary flood zone (DEMO)' : 'Outside mapped hazard',
+          provenance: (parcel.floodHazardArea ? 'live' : 'demo') as 'live' | 'demo',
+          hint: parcel.floodHazardArea ? 'Source: flood-risk layer' : 'DEMO · synthetic by erf hash',
+          registry: getLayer('flood-risk'),
+        };
+
     const defs = [
       {
         key: 'zoning_dms',
@@ -107,14 +142,7 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
         hint: 'DEMO · overlay not yet live-joined — MAP_LAYER_REGISTRY id: heritage_protection',
         registry: getLayer('heritage_protection'),
       },
-      {
-        key: 'flood-risk',
-        label: 'Flood hazard',
-        value: hasFlood ? 'Precautionary flood zone (DEMO)' : 'Outside mapped hazard',
-        provenance: (parcel.floodHazardArea ? 'live' : 'demo') as 'live' | 'demo',
-        hint: parcel.floodHazardArea ? 'Source: flood-risk layer' : 'DEMO · synthetic by erf hash',
-        registry: getLayer('flood-risk'),
-      },
+      floodOverlay,
       {
         key: 'ee_ndvi',
         label: 'Vegetation (NDVI)',
