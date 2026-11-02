@@ -121,6 +121,7 @@ export enum JobType {
   DetermineZoning = "determine-zoning",
   WriteEvidence = "write-evidence",
   Custom = "custom",
+  SectionalTitleIngest = "sectional_title_ingest",
 }
 
 // -------------------------------------------------------------------
@@ -173,11 +174,22 @@ type EvidencePayload = {
   };
 };
 
+type SectionalTitleIngestJobPayload = {
+  type: JobType.SectionalTitleIngest;
+  schemeNumber: string;
+  parentErfId: string;
+  tenantId: string;
+  idempotencyKey: string;
+  provenance: string;
+  dataPayload: Record<string, unknown>;
+};
+
 type JobPayload =
   | BufferPayload
   | ValuationPayload
   | ZoningPayload
   | EvidencePayload
+  | SectionalTitleIngestJobPayload
   | {
       type: JobType.Custom;
       task: string;
