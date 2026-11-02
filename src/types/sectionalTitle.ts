@@ -107,6 +107,8 @@ export interface SectionalSchemeDetailResponse {
   pqSum: number;
   pqIntegrityStatus: PqIntegrityStatus;
   euaDisclaimer: string;
+  limit?: number;
+  offset?: number;
 }
 
 export interface SectionalSchemeSummaryResponse {

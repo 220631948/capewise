@@ -38,6 +38,7 @@ import type {
 } from '@/types/sectionalTitle';
 
 export const SEA_POINT_DEMO_ERF = 'WCPTC016000000000930000111';
+export const SEA_POINT_SG26_ERF = 'C0160000000009300000000000';
 
 export class SectionalTitleStore {
   private schemesById = new Map<string, SectionalSchemeRecord>();
@@ -65,15 +66,18 @@ export class SectionalTitleStore {
       metadata: {
         csos_registration_number: 'CSOS/PR/18/WC/00129',
         body_corporate_managing_agent: 'Faircom Property Management',
+        sg26Code: SEA_POINT_SG26_ERF,
+        sg21Code: 'C01600010000123400000',
       },
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     };
 
     this.schemesById.set(scheme.id, scheme);
-    this.schemesByNumber.set(scheme.schemeNumber, scheme.id);
-    this.schemesByParentErf.set(scheme.parentErfId, scheme.id);
+    this.schemesByNumber.set(scheme.schemeNumber.toUpperCase(), scheme.id);
+    this.schemesByParentErf.set(scheme.parentErfId.toUpperCase(), scheme.id);
     this.schemesByParentErf.set('C01600010000123400000', scheme.id);
+    this.schemesByParentErf.set(SEA_POINT_SG26_ERF, scheme.id);
 
     const sectionsMap = new Map<number, SectionalUnitRecord>();
     const totalSections = 42;
@@ -125,32 +129,49 @@ export class SectionalTitleStore {
   }
 
   public getSchemeById(id: string): SectionalSchemeRecord | null {
-    return this.schemesById.get(id) || null;
+    if (!id) return null;
+    return this.schemesById.get(id.trim()) || null;
   }
 
   public getSchemeByParentErf(parentErfId: string): SectionalSchemeRecord | null {
-    const id = this.schemesByParentErf.get(parentErfId);
+    if (!parentErfId) return null;
+    const cleanId = parentErfId.trim().toUpperCase();
+    const id = this.schemesByParentErf.get(cleanId);
     if (!id) return null;
     return this.schemesById.get(id) || null;
   }
 
   public getSchemeByNumber(schemeNumber: string): SectionalSchemeRecord | null {
-    const id = this.schemesByNumber.get(schemeNumber);
+    if (!schemeNumber) return null;
+    const cleanNumber = schemeNumber.trim().toUpperCase();
+    const id = this.schemesByNumber.get(cleanNumber);
     if (!id) return null;
     return this.schemesById.get(id) || null;
   }
 
   public upsertScheme(scheme: SectionalSchemeRecord, idempotencyKey?: string): void {
+    const cleanNumber = scheme.schemeNumber.trim().toUpperCase();
+    const cleanErf = scheme.parentErfId.trim().toUpperCase();
     this.schemesById.set(scheme.id, scheme);
-    this.schemesByNumber.set(scheme.schemeNumber, scheme.id);
-    this.schemesByParentErf.set(scheme.parentErfId, scheme.id);
+    this.schemesByNumber.set(cleanNumber, scheme.id);
+    this.schemesByParentErf.set(cleanErf, scheme.id);
+
+    const meta = scheme.metadata as Record<string, unknown> | undefined;
+    if (typeof meta?.sg26Code === 'string') {
+      this.schemesByParentErf.set(meta.sg26Code.trim().toUpperCase(), scheme.id);
+    }
+    if (typeof meta?.sg21Code === 'string') {
+      this.schemesByParentErf.set(meta.sg21Code.trim().toUpperCase(), scheme.id);
+    }
+
     if (idempotencyKey) {
-      this.idempotencyKeys.set(idempotencyKey, scheme.id);
+      this.idempotencyKeys.set(idempotencyKey.trim(), scheme.id);
     }
   }
 
   public getSchemeIdByIdempotencyKey(key: string): string | null {
-    return this.idempotencyKeys.get(key) || null;
+    if (!key) return null;
+    return this.idempotencyKeys.get(key.trim()) || null;
   }
 
   public getSectionsBySchemeId(schemeId: string): SectionalUnitRecord[] {
@@ -177,8 +198,18 @@ export class SectionalTitleStore {
     const scheme = this.schemesById.get(id);
     if (!scheme) return false;
     this.schemesById.delete(id);
-    this.schemesByNumber.delete(scheme.schemeNumber);
-    this.schemesByParentErf.delete(scheme.parentErfId);
+    this.schemesByNumber.delete(scheme.schemeNumber.trim().toUpperCase());
+
+    for (const [k, v] of this.schemesByParentErf.entries()) {
+      if (v === id) {
+        this.schemesByParentErf.delete(k);
+      }
+    }
+    for (const [k, v] of this.idempotencyKeys.entries()) {
+      if (v === id) {
+        this.idempotencyKeys.delete(k);
+      }
+    }
     this.sectionsBySchemeId.delete(id);
     return true;
   }
