@@ -328,6 +328,32 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     return () => unsubscribe();
   }, [auth, db, resolveAuthReady, useAppStore]);
 
+  // QA-004: Periodic re-polling of user profile/claims every 30 seconds during an active
+  // session so role/tenant access changes are detected without requiring a manual refresh.
+  useEffect(() => {
+    if (!user || !isAuthReady) return;
+
+    const intervalId = setInterval(async () => {
+      try {
+        const tokenResult = await user.getIdTokenResult(true); // force refresh
+        const customClaims = tokenResult.claims;
+        if (customClaims && (customClaims.role || customClaims.tenantId)) {
+          setClaims(customClaims);
+          (user as any).tenantId = customClaims.tenantId || null;
+          (user as any).role = customClaims.role || null;
+          (user as any).superadmin = customClaims.superadmin || false;
+          localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
+          localStorage.setItem('capewise_cached_claims', JSON.stringify(customClaims));
+          useAppStore.getState().setAuth(user, googleAccessToken);
+        }
+      } catch (err) {
+        console.warn('[AuthContext] Periodic claims re-poll failed:', err);
+      }
+    }, 30 * 1000); // 30 seconds
+
+    return () => clearInterval(intervalId);
+  }, [user, isAuthReady, googleAccessToken, useAppStore]);
+
   const signInWithGoogle = useCallback(async () => {
     const resultUser = await firebaseSignInWithGoogle();
     setGoogleAccessToken(getCachedGoogleAccessToken());
