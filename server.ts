@@ -267,6 +267,11 @@ import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
 import { TenantBrandingStore } from "./src/services/branding/TenantBrandingStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
 import { handleConsentPrerequisiteRequest } from './src/services/permitwise/ConsentPrerequisiteService.ts';
+import {
+  SolarSiteService,
+  handleCreateSolarSiteRequest,
+  handleGetSolarSiteRequest,
+} from './src/services/solar/SolarSiteService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
@@ -374,6 +379,7 @@ if (typeof setInterval !== 'undefined') {
 
 async function startServer() {
   const app = express();
+  const solarSiteService = new SolarSiteService();
   const httpServer = http.createServer(app);
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -7435,6 +7441,17 @@ Your answers MUST adhere to the following rules:
       adminApp,
       parcelsStore: CADASTRE_PARCELS_STORE,
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // PBI-046: /app/solar Site Shell, Roof Capture, and Per-Site CRS
+  // ---------------------------------------------------------------------------
+  app.post('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleCreateSolarSiteRequest(req, res, solarSiteService);
+  });
+
+  app.get('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleGetSolarSiteRequest(req, res, solarSiteService);
   });
 
   // ---------------------------------------------------------------------------
