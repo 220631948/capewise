@@ -285,7 +285,11 @@ export class AgentEngine {
     });
     const badgeSuffix =
       badges.length > 0 ? ` [${[...new Set(badges)].join(', ')}]` : '';
-    return lines.join('\n') + badgeSuffix;
+    const answer = lines.join('\n') + badgeSuffix;
+    const advisory = '\n\nAdvisory: AI-generated insights are indicative and advisory. Always verify against official municipal certificates.';
+    return answer.includes('AI-generated insights are indicative and advisory')
+      ? answer
+      : answer + advisory;
   }
 }
 

@@ -56,6 +56,7 @@ export interface SectionalSchemeRecord {
   totalFloorAreaSqm: number;
   registrationDate: string; // ISO YYYY-MM-DD
   status: SchemeStatus;
+  tenantId?: string; // Tenant isolation key
   metadata?: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;

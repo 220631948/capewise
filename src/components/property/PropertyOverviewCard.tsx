@@ -85,6 +85,7 @@ import { formatSg26Code } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import { cn } from '@/lib/utils';
 
 export interface PropertyOverviewCardProps {
@@ -157,6 +158,19 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
       return null;
     }
   }, [lng, lat]);
+
+  // Environmental Flood & Coastal Setback Screener Status (PBI-016 / QDR-088)
+  const envHazardStatus = useMemo(() => {
+    if (lng == null || lat == null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+    try {
+      if (feature.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')) {
+        return EnvironmentalHazardService.evaluateParcelGeometry(feature as any);
+      }
+      return EnvironmentalHazardService.evaluateCoordinate([lng, lat]);
+    } catch {
+      return null;
+    }
+  }, [lng, lat, feature.geometry]);
 
   // === Visual Zone B: Key Metrics ===
 
@@ -296,6 +310,34 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               >
                 <span>🏛️ Near HPOZ (50m)</span>
                 <ConfidenceBadge tier={DataConfidenceTier.COMPUTED} source="CoCT HPOZ Register (50m Buffer)" size="sm" />
+              </span>
+            )}
+            {/* Environmental Flood & Coastal Setback Screener (PBI-016 / QDR-088) */}
+            {envHazardStatus && envHazardStatus.verdict === 'HAZARD_INTERSECTS' && (
+              <span
+                className="rounded-full border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-red-700 dark:text-red-300 inline-flex items-center gap-1.5"
+                title={`Promulgated Environmental Hazard Intersects: ${envHazardStatus.primaryHazard?.watercourseOrReach ?? 'Hazard Zone'}. ${envHazardStatus.statutoryNotice}`}
+              >
+                <span>🌊 Hazard Intersects</span>
+                <ConfidenceBadge tier={DataConfidenceTier.VERIFIED} source="CoCT Floodlines / Setbacks" size="sm" />
+              </span>
+            )}
+            {envHazardStatus && envHazardStatus.verdict === 'BUFFER_PROXIMITY' && (
+              <span
+                className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300 inline-flex items-center gap-1.5"
+                title={`Within 100m metric buffer of ${envHazardStatus.primaryHazard?.watercourseOrReach ?? 'Hazard Zone'} (${envHazardStatus.nearestDistanceMeters}m). ${envHazardStatus.statutoryNotice}`}
+              >
+                <span>⚠️ Near Hazard ({envHazardStatus.nearestDistanceMeters}m)</span>
+                <ConfidenceBadge tier={DataConfidenceTier.COMPUTED} source="CoCT Hazards (100m Buffer)" size="sm" />
+              </span>
+            )}
+            {envHazardStatus && envHazardStatus.verdict === 'NO_MAPPED_INTERSECTION' && (
+              <span
+                className="rounded-full border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-2 py-0.5 text-[10px] font-bold uppercase text-surface-600 dark:text-surface-300 inline-flex items-center gap-1.5"
+                title={envHazardStatus.statutoryNotice}
+              >
+                <span>🌊 No Mapped Hazard</span>
+                <ConfidenceBadge tier={DataConfidenceTier.COMPUTED} source="CoCT Open Data" size="sm" />
               </span>
             )}
           </div>
