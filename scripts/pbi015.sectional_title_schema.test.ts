@@ -630,6 +630,12 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
         if (token === 'token-tenant-2') {
           return { uid: 'u-t2', email: 't2@test.com', plan: 'pro', tenantId: 'tenant-2' } as any;
         }
+        if (token === 'token-admin-1') {
+          return { uid: 'u-admin1', email: 'admin1@test.com', role: 'tenant_admin', plan: 'pro', tenantId: 'tenant-1' } as any;
+        }
+        if (token === 'token-admin-2') {
+          return { uid: 'u-admin2', email: 'admin2@test.com', role: 'tenant_admin', plan: 'pro', tenantId: 'tenant-2' } as any;
+        }
         if (token === 'token-super') {
           return { uid: 'u-super', email: 'super@test.com', role: 'super_admin', tenantId: 'tenant-1' } as any;
         }
@@ -714,10 +720,9 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
           });
         }
 
-        const scheme = sectionalTitleStore.getSchemeByParentErf('WCPTC016000000000930000111');
-        res.json({
-          hasSectionalScheme: Boolean(scheme),
-          scheme: scheme || undefined,
+        return res.status(404).json({
+          error: 'Sectional title spatial coordinate resolution is not yet implemented (requires cadastre polygon join)',
+          code: 'SCHEME_RESOLVER_NOT_IMPLEMENTED',
           coordinates: [numLng, numLat],
         });
       } catch (err: any) {
@@ -729,7 +734,10 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
     app.get('/api/schemes/:schemeId', requireAuthMiddleware, async (req: Request, res: Response) => {
       try {
         const schemeId = String(req.params.schemeId);
-        const scheme = sectionalTitleStore.getSchemeById(schemeId);
+        const auth = (req as any).auth;
+        const userTenant = auth?.identity?.tenantId;
+        const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+        const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
         if (!scheme) {
           return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
         }
@@ -743,14 +751,15 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
     app.get('/api/schemes/:schemeId/units', requireAuthMiddleware, async (req: Request, res: Response) => {
       try {
         const schemeId = String(req.params.schemeId);
-        const scheme = sectionalTitleStore.getSchemeById(schemeId);
+        const auth = (req as any).auth;
+        const userTenant = auth?.identity?.tenantId;
+        const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+        const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
         if (!scheme) {
           return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
         }
 
-        const auth = (req as any).auth;
         const tokenPlan = auth?.decodedToken?.plan || auth?.token?.plan;
-        const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
         const isProToken = tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
 
         const isEntitled = Boolean(isSuperAdmin || isProToken);
@@ -781,6 +790,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
         const detail = sectionalTitleService.getUnitsByScheme(schemeId, {
           parentValuationZar,
           zoning,
+          tenantId: isSuperAdmin ? undefined : userTenant,
           limit,
           offset,
         });
@@ -794,14 +804,22 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
     // Route 5: POST /api/schemes/ingest
     app.post('/api/schemes/ingest', requireAuthMiddleware, async (req: Request, res: Response) => {
       try {
+        const auth = (req as any).auth;
+        const role = auth?.identity?.role;
+        const isSuperAdmin = role === 'super_admin' || auth?.identity?.isSuperAdmin;
+        if (role !== 'tenant_admin' && !isSuperAdmin) {
+          return res.status(403).json({
+            error: 'Forbidden: requires tenant_admin or super_admin role',
+            code: 'FORBIDDEN',
+          });
+        }
+
         const payload = req.body;
         if (!payload || !payload.schemeNumber || !payload.dataPayload || !Array.isArray(payload.dataPayload?.sections)) {
           return res.status(400).json({ error: 'Invalid ingestion payload', code: 'INVALID_PAYLOAD' });
         }
 
-        const auth = (req as any).auth;
         const userTenant = auth?.identity?.tenantId;
-        const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
 
         if (!isSuperAdmin && payload.tenantId && userTenant && payload.tenantId !== userTenant) {
           return res.status(403).json({
@@ -970,13 +988,13 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
     const oobBody = await oobRes.json() as any;
     assert.equal(oobBody.code, 'OUT_OF_BOUNDS');
 
-    // Valid Western Cape coordinates
+    // Valid Western Cape coordinates (fails closed: SCHEME_RESOLVER_NOT_IMPLEMENTED)
     const validRes = await fetch(`${baseUrl}/api/schemes/by-coordinate?lng=18.3900&lat=-33.9150`, {
       headers: { Authorization: 'Bearer token-standard' },
     });
-    assert.equal(validRes.status, 200);
+    assert.equal(validRes.status, 404);
     const validBody = await validRes.json() as any;
-    assert.equal(validBody.hasSectionalScheme, true);
+    assert.equal(validBody.code, 'SCHEME_RESOLVER_NOT_IMPLEMENTED');
     assert.deepEqual(validBody.coordinates, [18.3900, -33.9150]);
   });
 
@@ -1050,20 +1068,51 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
   });
 
   it('30. POST /api/schemes/ingest validates payload, rejects tenant mismatch with 403, and creates schemes with 201', async () => {
-    // Missing payload
+    // Missing payload (as tenant_admin)
     const emptyRes = await fetch(`${baseUrl}/api/schemes/ingest`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-pro' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-admin-1' },
       body: JSON.stringify({}),
     });
     assert.equal(emptyRes.status, 400);
     const emptyBody = await emptyRes.json() as any;
     assert.equal(emptyBody.code, 'INVALID_PAYLOAD');
 
+    // Standard user role rejection (C-1 security gate)
+    const standardUserRes = await fetch(`${baseUrl}/api/schemes/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-pro' },
+      body: JSON.stringify({
+        schemeNumber: 'SS 201/2024',
+        parentErfId: 'WCPTC016000000000201000000',
+        tenantId: 'tenant-1',
+        idempotencyKey: 'sti-standard-user-reject',
+        provenance: 'DEMO_FIXTURE_CADASTRE',
+        dataPayload: {
+          scheme: {
+            schemeNumber: 'SS 201/2024',
+            name: 'VALID HTTP SCHEME',
+            parentErfId: 'WCPTC016000000000201000000',
+            totalSections: 2,
+            totalFloorAreaSqm: 200,
+            registrationDate: '2024-02-01',
+            status: 'REGISTERED',
+          },
+          sections: [
+            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
+            { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
+          ],
+        },
+      }),
+    });
+    assert.equal(standardUserRes.status, 403);
+    const standardUserBody = await standardUserRes.json() as any;
+    assert.equal(standardUserBody.code, 'FORBIDDEN');
+
     // Tenant mismatch: token is tenant-1, payload claims tenant-2
     const tenantMismatchRes = await fetch(`${baseUrl}/api/schemes/ingest`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-pro' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-admin-1' },
       body: JSON.stringify({
         schemeNumber: 'SS 200/2024',
         parentErfId: 'WCPTC016000000000200000000',
@@ -1090,10 +1139,10 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
     const tenantMismatchBody = await tenantMismatchRes.json() as any;
     assert.equal(tenantMismatchBody.code, 'TENANT_MISMATCH');
 
-    // Valid ingest
+    // Valid ingest by tenant_admin
     const validRes = await fetch(`${baseUrl}/api/schemes/ingest`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-pro' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-admin-1' },
       body: JSON.stringify({
         schemeNumber: 'SS 201/2024',
         parentErfId: 'WCPTC016000000000201000000',
@@ -1122,5 +1171,62 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
     assert.equal(validBody.success, true);
     assert.equal(validBody.pqIntegrityStatus, 'BALANCED');
     assert.equal(validBody.sectionsCount, 2);
+  });
+
+  it('31. Tenant Isolation (C-2): Tenant B cannot query schemes or units ingested by Tenant A', async () => {
+    // 1. Ingest scheme under tenant-1
+    const ingestRes = await fetch(`${baseUrl}/api/schemes/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-admin-1' },
+      body: JSON.stringify({
+        schemeNumber: 'SS 301/2024',
+        parentErfId: 'WCPTC016000000000301000000',
+        tenantId: 'tenant-1',
+        idempotencyKey: 'sti-tenant-isolation-test',
+        provenance: 'DEMO_FIXTURE_CADASTRE',
+        dataPayload: {
+          scheme: {
+            schemeNumber: 'SS 301/2024',
+            name: 'TENANT 1 PRIVATE SCHEME',
+            parentErfId: 'WCPTC016000000000301000000',
+            totalSections: 1,
+            totalFloorAreaSqm: 100,
+            registrationDate: '2024-03-01',
+            status: 'REGISTERED',
+          },
+          sections: [
+            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 1.0000, useType: 'residential' },
+          ],
+        },
+      }),
+    });
+    assert.equal(ingestRes.status, 201);
+    const ingestBody = await ingestRes.json() as any;
+    const schemeId = ingestBody.schemeId;
+    assert.ok(schemeId);
+
+    // 2. Tenant 2 requests metadata: expected 404 SCHEME_NOT_FOUND
+    const t2SchemeRes = await fetch(`${baseUrl}/api/schemes/${schemeId}`, {
+      headers: { Authorization: 'Bearer token-tenant-2' },
+    });
+    assert.equal(t2SchemeRes.status, 404);
+
+    // 3. Tenant 2 requests unit roster: expected 404 SCHEME_NOT_FOUND
+    const t2UnitsRes = await fetch(`${baseUrl}/api/schemes/${schemeId}/units`, {
+      headers: { Authorization: 'Bearer token-tenant-2' },
+    });
+    assert.equal(t2UnitsRes.status, 404);
+
+    // 4. Tenant 1 requests metadata: expected 200
+    const t1SchemeRes = await fetch(`${baseUrl}/api/schemes/${schemeId}`, {
+      headers: { Authorization: 'Bearer token-pro' },
+    });
+    assert.equal(t1SchemeRes.status, 200);
+
+    // 5. Tenant 1 requests unit roster: expected 200
+    const t1UnitsRes = await fetch(`${baseUrl}/api/schemes/${schemeId}/units`, {
+      headers: { Authorization: 'Bearer token-pro' },
+    });
+    assert.equal(t1UnitsRes.status, 200);
   });
 });

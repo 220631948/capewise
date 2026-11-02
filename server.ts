@@ -7542,7 +7542,10 @@ Your answers MUST adhere to the following rules:
         }
       }
 
-      const summary = sectionalTitleService.getSchemeByParentErf(parcelId);
+      const auth = (req as any).auth;
+      const userTenant = auth?.identity?.tenantId;
+      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+      const summary = sectionalTitleService.getSchemeByParentErf(parcelId, isSuperAdmin ? undefined : userTenant);
       res.json(summary);
     } catch (err: any) {
       res.status(500).json({ error: err.message || 'Internal server error', code: 'SCHEME_LOOKUP_FAILED' });
@@ -7581,11 +7584,9 @@ Your answers MUST adhere to the following rules:
         });
       }
 
-      // Default Sea Point fixture resolution for demo
-      const scheme = sectionalTitleStore.getSchemeByParentErf('WCPTC016000000000930000111');
-      res.json({
-        hasSectionalScheme: Boolean(scheme),
-        scheme: scheme || undefined,
+      return res.status(404).json({
+        error: 'Sectional title spatial coordinate resolution is not yet implemented (requires cadastre polygon join)',
+        code: 'SCHEME_RESOLVER_NOT_IMPLEMENTED',
         coordinates: [numLng, numLat],
       });
     } catch (err: any) {
@@ -7597,7 +7598,10 @@ Your answers MUST adhere to the following rules:
   app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
-      const scheme = sectionalTitleStore.getSchemeById(schemeId);
+      const auth = (req as any).auth;
+      const userTenant = auth?.identity?.tenantId;
+      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+      const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
       if (!scheme) {
         return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
       }
@@ -7611,15 +7615,16 @@ Your answers MUST adhere to the following rules:
   app.get('/api/schemes/:schemeId/units', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
-      const scheme = sectionalTitleStore.getSchemeById(schemeId);
+      const auth = (req as any).auth;
+      const userTenant = auth?.identity?.tenantId;
+      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+      const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
       if (!scheme) {
         return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
       }
 
       // Entitlement verification (QDR-128 & FEAT-PROP-001)
-      const auth = (req as any).auth;
       const tokenPlan = auth?.decodedToken?.plan || auth?.token?.plan;
-      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
       const isProToken = tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
 
       let isEntitled = Boolean(isSuperAdmin || isProToken);
@@ -7662,6 +7667,7 @@ Your answers MUST adhere to the following rules:
       const detail = sectionalTitleService.getUnitsByScheme(schemeId, {
         parentValuationZar,
         zoning,
+        tenantId: isSuperAdmin ? undefined : userTenant,
         limit,
         offset,
       });
@@ -7673,7 +7679,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // 5. Ingestion of Sectional Title Schemes & Sections (Administrative / Pipeline Ingest)
-  app.post('/api/schemes/ingest', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/schemes/ingest', planningLimiter, requireAuth({ structuredErrors: true }), adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     try {
       const payload = req.body;
       if (!payload || !payload.schemeNumber || !payload.dataPayload || !Array.isArray(payload.dataPayload?.sections)) {
