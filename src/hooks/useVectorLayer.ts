@@ -461,7 +461,9 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
             safeSetState(() => setData(merged));
           }
         );
-        featureCollection = result.features ?? result;
+        featureCollection = Array.isArray(result)
+          ? { type: 'FeatureCollection', features: result }
+          : (Array.isArray(result?.features) ? { type: 'FeatureCollection', features: result.features } : (result || { type: 'FeatureCollection', features: [] }));
         serverTotalCount = result.totalCount ?? null;
       }
 
@@ -476,7 +478,8 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
         setLoading(false);
       });
       inFlightRef.current = false;
-      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: merged.features.length, total: serverTotalCount ?? merged.features.length, zoomGated: false });
+      const featureCount = Array.isArray(merged) ? merged.length : (merged?.features?.length ?? 0);
+      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: featureCount, total: serverTotalCount ?? featureCount, zoomGated: false });
 
     } catch (err: any) {
       if (err.name === 'AbortError' || err.message === 'Aborted' || abortController.signal.aborted) {
