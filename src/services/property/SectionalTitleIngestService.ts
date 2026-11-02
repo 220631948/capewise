@@ -1,0 +1,171 @@
+/**
+ * ============================================================
+ * FILE: src/services/property/SectionalTitleIngestService.ts
+ * PURPOSE:
+ *   Sectional Title schemes and sections ingestion pipeline (PBI-015).
+ *   Enforces Sectional Titles Act 95 of 1986 §32 Participation Quota
+ *   integrity, zero-PII POPIA sanitization, and batch idempotency.
+ *
+ * RESPONSIBILITIES:
+ *   - Pre-flight sanitize feeds via scrubSectionalTitleFeed()
+ *   - Enforce bounded Participation Quota (PQ) tolerance window [0.9990, 1.0010]
+ *   - Reject out-of-tolerance batches with PQ_SUM_INTEGRITY_VIOLATION
+ *   - Flag Deeds Office fractional rounding with PQ_ROUNDING_DISCREPANCY
+ *   - Execute idempotent batch upserts without duplicating sections
+ *
+ * ARCHITECTURE ROLE:
+ *   Ingestion domain service implementing QDR-081 and QDR-127 decisions.
+ *   Can be invoked by JobType.SectionalTitleIngest or administrative controllers.
+ *
+ * KEY ELEMENTS:
+ *   - SectionalTitleIngestService
+ *   - ingestScheme()
+ *
+ * DEPENDENCIES:
+ *   - src/types/sectionalTitle (SectionalTitleIngestPayload, scrubSectionalTitleFeed, etc.)
+ *   - src/services/property/SectionalTitleStore
+ *
+ * DATA FLOW:
+ *   Input: SectionalTitleIngestPayload
+ *   Output: Ingestion summary with pqIntegrityStatus and persisted schemeId
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-01: Initial creation for PBI-015 (FEAT-PROP-001)
+ * ============================================================
+ */
+
+import { randomUUID } from 'node:crypto';
+import {
+  type SectionalTitleIngestPayload,
+  type SectionalSchemeRecord,
+  type SectionalUnitRecord,
+  type ExclusiveUseAreaRecord,
+  type PqIntegrityStatus,
+  scrubSectionalTitleFeed,
+} from '@/types/sectionalTitle';
+import {
+  SectionalTitleStore,
+  sectionalTitleStore,
+} from '@/services/property/SectionalTitleStore';
+
+export interface IngestionResult {
+  success: boolean;
+  schemeId: string;
+  schemeNumber: string;
+  pqSum: number;
+  pqIntegrityStatus: PqIntegrityStatus;
+  sectionsCount: number;
+  warnings?: string[];
+}
+
+export class SectionalTitleIngestService {
+  constructor(private store: SectionalTitleStore = sectionalTitleStore) {}
+
+  /**
+   * Ingests a sectional scheme batch with strict statutory validation.
+   */
+  public async ingestScheme(rawPayload: SectionalTitleIngestPayload): Promise<IngestionResult> {
+    // 1. Enforce zero-PII POPIA sanitization before processing
+    const payload = scrubSectionalTitleFeed(rawPayload);
+    const { schemeNumber, parentErfId, idempotencyKey, provenance, dataPayload } = payload;
+    const { scheme: schemeData, sections: sectionsData } = dataPayload;
+
+    // 2. Validate Participation Quota (PQ) Summing (Sectional Titles Act 95/1986 §32 & QDR-127)
+    const pqSumRaw = sectionsData.reduce((acc, s) => acc + (s.participationQuota || 0), 0);
+    const pqSum = Number(pqSumRaw.toFixed(6));
+
+    const isDraft = schemeData.status === 'DRAFT';
+
+    // Bounded PQ tolerance window: [0.9990, 1.0010]
+    if (!isDraft && (pqSum < 0.9990 || pqSum > 1.0010)) {
+      const err = new Error(
+        `PQ_SUM_INTEGRITY_VIOLATION: Scheme ${schemeNumber} sections sum to PQ ${pqSum.toFixed(4)}, ` +
+        `outside statutory tolerance window [0.9990, 1.0010] per Section 32 of Sectional Titles Act 95 of 1986`
+      );
+      (err as any).code = 'PQ_SUM_INTEGRITY_VIOLATION';
+      (err as any).pqSum = pqSum;
+      throw err;
+    }
+
+    let pqIntegrityStatus: PqIntegrityStatus = 'BALANCED';
+    const warnings: string[] = [];
+
+    if (Math.abs(pqSum - 1.0000) > 0.00005) {
+      pqIntegrityStatus = 'PQ_ROUNDING_DISCREPANCY';
+      warnings.push(
+        `Scheme ${schemeNumber} PQ sum ${pqSum.toFixed(4)} deviates from unity within allowable Deeds Office rounding band [0.9990, 1.0010].`
+      );
+    }
+
+    // 3. Resolve existing scheme for idempotency
+    let schemeId = this.store.getSchemeIdByIdempotencyKey(idempotencyKey);
+    if (!schemeId) {
+      const existingByNumber = this.store.getSchemeByNumber(schemeNumber);
+      schemeId = existingByNumber ? existingByNumber.id : randomUUID();
+    }
+
+    const now = new Date().toISOString();
+    const schemeRecord: SectionalSchemeRecord = {
+      id: schemeId,
+      schemeNumber: schemeData.schemeNumber || schemeNumber,
+      name: schemeData.name,
+      parentErfId: schemeData.parentErfId || parentErfId,
+      totalSections: schemeData.totalSections || sectionsData.length,
+      totalFloorAreaSqm: schemeData.totalFloorAreaSqm,
+      registrationDate: schemeData.registrationDate,
+      status: schemeData.status || 'REGISTERED',
+      metadata: schemeData.metadata || {},
+      provenance: provenance || 'DEMO_FIXTURE_CADASTRE',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    // 4. Map and persist sections & EUAs
+    const unitRecords: SectionalUnitRecord[] = sectionsData.map((s) => {
+      const sectionId = `sec-${schemeId}-${s.sectionNumber}`;
+      const euas: ExclusiveUseAreaRecord[] = (s.exclusiveUseAreas || []).map((eua, idx) => ({
+        id: `eua-${sectionId}-${idx + 1}`,
+        sectionId,
+        euaType: eua.euaType,
+        euaIdentifier: eua.euaIdentifier,
+        floorAreaM2: eua.floorAreaM2 ?? null,
+        statutoryOrigin: 'NOTARIAL_DEED_OF_CESSION',
+        metadata: eua.metadata,
+        createdAt: now,
+        updatedAt: now,
+      }));
+
+      return {
+        id: sectionId,
+        schemeId,
+        sectionNumber: s.sectionNumber,
+        doorNumber: s.doorNumber || null,
+        floorAreaM2: s.floorAreaM2,
+        participationQuota: s.participationQuota,
+        floorLevel: s.floorLevel || null,
+        useType: s.useType || 'residential',
+        valuationZar: s.valuationZar ?? null,
+        municipalValuationZar: s.valuationZar ?? null,
+        exclusiveUseAreas: euas,
+        metadata: s.metadata,
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
+
+    this.store.upsertScheme(schemeRecord, idempotencyKey);
+    this.store.setSectionsForScheme(schemeId, unitRecords);
+
+    return {
+      success: true,
+      schemeId,
+      schemeNumber,
+      pqSum,
+      pqIntegrityStatus,
+      sectionsCount: unitRecords.length,
+      warnings: warnings.length > 0 ? warnings : undefined,
+    };
+  }
+}
+
+export const sectionalTitleIngestService = new SectionalTitleIngestService();
