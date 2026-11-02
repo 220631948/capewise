@@ -3,8 +3,9 @@ FILE: AGENTS.md
 PURPOSE: Canonical, tool-neutral engineering contract for all AI agents and humans working on CapeWise.
 CANONICAL-FOR: Universal repo policy (see §2 precedence).
 AUTHORITY: Decides every conflict with adapters (.claude/rules, .github/instructions, CLAUDE.md, GEMINI.md, copilot-instructions.md).
-LAST-VERIFIED: 2026-10-28 (instruction-system audit: §20.2 compatibility-matrix pointer, §20.3 root-`server/` scope, §15 freshness entry; nested pointer/transport fixes in `src/{server,backend,mcp,agent-core}/AGENTS.md`)
+LAST-VERIFIED: 2026-11-02 (owner-directed git workflow policy: mandatory branch pre-flight, one-fresh-branch-per-task, rebase-and-merge-only, stash discipline; canonical in §18.3/§11 + `docs/engineering/domains/git-and-ci.md`, adapters synced)
 CHANGE NOTES:
+  - 2026-11-02 (owner directive — git workflow): §18.3 gained a mandatory five-step branch pre-flight (fetch → resolve trunk → bidirectional ahead/behind `0 0` → empty `git stash list` → worktree ownership), the one-fresh-branch-per-task rule, and rebase-and-merge as the only merge strategy; `git stash` is now prohibited as a handoff mechanism. §11's branch bullet carries the same contract and points at the detail layer. Detail added to `docs/engineering/domains/git-and-ci.md`; compressed into `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `.claude/rules/git-and-ci.md` and the new `.github/instructions/git-workflow.instructions.md`. No security, tenancy, privacy or provenance rule changed.
   - 2026-10-28 (instruction-system audit): retired the `file:line` pointer for the Azure SAS route in `src/server/AGENTS.md` + `src/backend/AGENTS.md` (wrong again — 5889/5902 vs 5905 at `fcdb8a2`) and replaced it with a route-name `grep` lookup; corrected `src/mcp/AGENTS.md` SSE transport (`GET /api/mcp/sse`, POST to `/api/mcp/messages`); brought the root-level `server/` directory under `src/server/AGENTS.md` scope and noted it is unwired; fixed a dead `e2e/**` glob and a case-broken `docs/testing.md` pointer in `.claude/rules/testing.md`; added local escalation triggers to `src/{server,backend,mcp,agent-core}/AGENTS.md` (root §11 still owns the ladder); recorded per-tool loading evidence in `docs/engineering/AI-INSTRUCTIONS-ARCHITECTURE.md` §9 and made `scripts/qa/verify-documented-scripts.mjs` discover every governance surface instead of scanning a 6-entry list. No behavioural rule, precedence, or authority changed.
   - 2026-10-17 (citation correction): §7 `.public-editorial` pin citation repointed from the stale `src/index.css:384` to `src/index.css:457-476`, and the landing-token-rule citation from `src/index.css:377` to `src/index.css:448,457-476` (the 2026-10-17 dark-editorial contrast fix shifted the rule block +6 lines). Pointer-only; the LPD-005 rule and decision are unchanged. Same repoint applied in `src/components/AGENTS.md` and `src/components/landing/LayerToggles.tsx`.
   - 2026-10-15 (PBI-028): §15 freshness records authenticated scenario API, verified local gates, and the remaining source/provenance limits; no statutory or regulatory contract is promoted.
@@ -193,7 +194,7 @@ Never claim something was tested, built, green, or "verified in source" without 
 ## 11. Git Workflow, Quality Gates & Interactive Scoping
 
 - **Trunk Protection Invariant:** never commit or work directly on trunk. **Resolve trunk dynamically** — `git rev-parse --abbrev-ref origin/HEAD` (today it resolves to `origin/master`; a `main` branch also exists and CI triggers on both). Never hardcode a branch name in a command you execute; do not assume the rename to `main` completed.
-- Work in dedicated short-lived branches (`feat/*`, `fix/*`, `chore/*`). Keep branches current by rebasing onto the resolved trunk; run the gates after resolving conflicts; merge cleanly only after gates pass. Fetch-upstream-first and worktree-ownership rules are §18.3.
+- Work in dedicated short-lived branches (`feat/*`, `fix/*`, `chore/*`) — **one fresh branch per task, created from the freshly fetched remote trunk**: never on trunk, never on the branch a previous task used, never on a worktree that already holds uncommitted changes. Run the full branch pre-flight (bidirectional ahead/behind `0 0`, empty `git stash list`, worktree ownership) before the first edit and again before merging. Keep the branch current by rebasing onto the resolved trunk; re-run the gates after resolving conflicts; **merge by rebase-and-merge only, and only after the gates pass**. Pre-flight steps, prohibition list and merge-strategy contract: §18.3 and [`docs/engineering/domains/git-and-ci.md`](docs/engineering/domains/git-and-ci.md).
 - **Diff hygiene before completing:** `git status`, `git diff --stat`, `git diff` — check for unrelated files, generated output, secrets, debug code, accidental lockfile churn, temp files. Conventional Commit titles (`type(scope): subject`). Stage explicit paths — never blanket `git add -A`/`-u`. Never rewrite history or force-push without explicit authorization.
 - **Quality gates (before push/merge), run and paste output tails:**
 
@@ -316,13 +317,17 @@ Prefer the smallest change that fully solves the task.
 - Scope may expand only when investigation proves the original scope is insufficient, and the expansion must be justified explicitly.
 
 ### 18.3 Git and Worktree Safety
-Before creating a branch or worktree:
-1. Inspect the current repository state (`git status`, `git branch -vv`, `git worktree list`).
-2. Identify the canonical upstream/default branch dynamically (`git rev-parse --abbrev-ref origin/HEAD`).
-3. Fetch the upstream remote first (`git fetch --all --prune`).
-4. Base new branches and worktrees on the latest appropriate upstream state, never on stale local tracking branches.
+**Branch pre-flight — run and read all five before touching any file, and again before any merge:**
+1. `git fetch --all --prune` — refresh remote refs first; every check below is stale without it.
+2. `git rev-parse --abbrev-ref origin/HEAD` — resolve the trunk dynamically. Never hardcode `master` or `main` in a command you execute.
+3. `git rev-list --left-right --count <trunk>...HEAD` — **both** counts must be `0 0`. Left non-zero: you are behind, rebase before working. Right non-zero: local commits are unpushed — push them or ask, never discard them and never build on a divergent base.
+4. `git stash list` — must be empty. A stash is invisible work: never drop or pop one you did not create; report it and ask whose it is.
+5. `git status --porcelain` + `git worktree list` — confirm you own this worktree. Another agent's dirty files are not yours to stage, commit or clean.
+- **One fresh branch per task, always.** Never start a new task on the branch or worktree a previous task used, and never reuse a worktree that already holds uncommitted changes — that is how unrelated work ends up on one branch and how worktrees become permanently dirty. Create the branch from the freshly fetched remote trunk in one step (`git switch -c feat/<slug> <resolved-trunk>`), so it starts at remote state and not at stale local state. Continue on the same branch only when resuming that exact task, with the prior handoff read first (§21.4 RESUME).
+- **Rebase-and-merge is the only merge strategy.** Rebase the topic branch onto the resolved trunk, re-run the gates on the rebased head, then merge with `--rebase` (or GitHub “Rebase and merge”). No merge commits and no squash unless the owner asks for them explicitly. Never merge a branch that is behind its target — merging stale state is how one branch silently reverts another agent's work.
 - **Strict Prohibitions:**
   - Never overwrite unrelated user changes or discard stashes without verification.
+  - Never use a stash as a handoff mechanism, and never `git stash` another agent's working tree.
   - Never force-push (`git push --force`) unless explicitly authorized (prefer `--force-with-lease` on isolated branches).
   - Never rewrite shared history or perform hard resets (`git reset --hard`) without explicit instruction.
   - Never delete branches or worktrees unless the task specifically requires it and ownership is confirmed.

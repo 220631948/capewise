@@ -124,6 +124,19 @@ No unscoped `deploy` script exists — only the three namespaced variants above.
 - Never force-push or `reset --hard` shared history without explicit authorization.
 - Fetch upstream (`git fetch --all --prune`) before creating a branch or worktree;
   base new work on the latest upstream state, never on stale local refs (AGENTS.md §18.3).
+- **Pre-flight before the first edit and before any merge:** `git fetch --all --prune`;
+  resolve trunk (never hardcode); `git rev-list --left-right --count <trunk>...HEAD` must
+  print `0 0` (left = behind, rebase; right = unpushed, push or ask — never discard);
+  `git stash list` must be empty (never drop/pop a stash you did not create; a stash is
+  not a handoff); `git status --porcelain` + `git worktree list` must show the worktree
+  is yours.
+- **One fresh branch per task**, cut from the fetched remote trunk
+  (`git switch -c feat/<slug> "$(git rev-parse --abbrev-ref origin/HEAD)"`). Never reuse a
+  previous task's branch or a worktree that already holds uncommitted changes.
+- **Merge by rebase-and-merge only** — rebase onto the fetched trunk, re-run the gates on
+  the rebased head, then `--rebase` / GitHub "Rebase and merge". No merge commits, no
+  squash unless asked; never merge a branch that is behind its target.
+  Detail: `.github/instructions/git-workflow.instructions.md`.
 
 ## Operating rules — bind you directly
 

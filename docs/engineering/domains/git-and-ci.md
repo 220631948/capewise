@@ -3,8 +3,9 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-10-27 (§Testing reality corrected: the `test:security` CI-gate claim was false and CI has had no runner allocated since 2026-10-07; real lanes are test:quality/test:authz/test:domain/test:unit/test:all)
-CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
+LAST-VERIFIED: 2026-11-02 (added the mandatory branch pre-flight, one-fresh-branch-per-task rule and rebase-and-merge-only strategy — owner directive, canonical policy in AGENTS.md §18.3/§11)
+CHANGE NOTES: - 2026-11-02: added "Branch pre-flight", "One fresh branch per task" and "Merge strategy: rebase-and-merge only" sections so the new git policy has a canonical detail home upstream of the adapters (AGENTS.md §2 — adapters may not be the only location of a fact)
+  - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
 -->
 
 # Branching and Merge Gate
@@ -29,6 +30,61 @@ use the resolved ref.
 - Work on dedicated branches: `feat/*`, `fix/*`, or `chore/*`, or in a dedicated worktree.
 - Merge into trunk only after rebasing onto the resolved trunk ref, resolving conflicts, and
   passing the gate below.
+
+## Branch pre-flight (mandatory)
+
+Run all five, in order, before the first edit and again before any merge. Paste the output
+into the completion report — an unrun pre-flight is not a pass (AGENTS.md §18.6).
+
+```bash
+git fetch --all --prune
+git rev-parse --abbrev-ref origin/HEAD                    # trunk ref; never hardcode it
+git rev-list --left-right --count <trunk>...HEAD          # must print "0 0"
+git stash list                                            # must print nothing
+git status --porcelain && git worktree list               # confirm you own this worktree
+```
+
+Reading the third check: the **left** count is commits on trunk you lack — non-zero means you
+are behind and must rebase before working. The **right** count is local commits trunk lacks —
+non-zero means unpushed work: push it or ask, never discard it and never build on a divergent
+base. Both zero is the only acceptable starting state.
+
+The fourth check exists because a stash is invisible work. It is not a handoff channel: the
+next agent sees a clean tree and a dirty stash nobody claims. Never drop or pop a stash you
+did not create; report it and ask whose it is.
+
+The fifth check exists because this repository is routinely worked by several agents at once.
+Another agent's dirty files are not yours to stage, commit, or clean up, and a worktree you do
+not own is not yours to reuse.
+
+## One fresh branch per task
+
+Never start a new task on the branch (or worktree) a previous task used, and never reuse a
+worktree that already holds uncommitted changes. That is precisely how unrelated work ends up
+mixed onto one branch, and how worktrees become permanently dirty and unmergeable.
+
+Create the branch from the **freshly fetched remote** trunk in one step, so it starts at remote
+state rather than stale local state:
+
+```bash
+git switch -c feat/<slug> "$(git rev-parse --abbrev-ref origin/HEAD)"
+```
+
+Substitute the resolved ref; do not write `origin/master` or `origin/main` literally. Continue
+on an existing branch only when resuming that exact task, after reading the prior handoff
+(AGENTS.md §21.4 RESUME).
+
+## Merge strategy: rebase-and-merge only
+
+The only accepted merge is rebase-and-merge:
+
+1. Rebase the topic branch onto the freshly fetched trunk ref.
+2. Re-run the gate below **on the rebased head** — the pre-rebase run does not carry over.
+3. Merge with `--rebase`, or GitHub's “Rebase and merge” button when merging through a PR.
+
+No merge commits and no squash unless the owner asks for them explicitly. Never merge a branch
+that is behind its target: merging stale state is how one branch silently reverts another
+agent's work, and it is invisible in review because the diff looks correct.
 
 ## Required gates before merge
 
