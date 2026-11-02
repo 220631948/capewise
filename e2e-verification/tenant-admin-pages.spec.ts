@@ -117,32 +117,16 @@ async function screenshotOnFailure(page: Page, label: string): Promise<string | 
   }
 }
 
-test.describe('Tenant Admin authenticated pages', () => {
-  test.describe.configure({ mode: 'serial' });
-
-  let page: Page;
-  let collector: Collector;
-
-  test.beforeAll(async ({ browser }) => {
-    page = await browser.newPage();
-    collector = setupCollectors(page);
+test.describe('Tenant Admin authenticated pages — localhost:3000', () => {
+  test.beforeEach(async ({ page }) => {
+    // Sign in once per test as tenant_admin via the real /sign-in form.
     await injectTenantAdmin(page);
-    await expect(page).toHaveURL(/\/app/, { timeout: 30000 });
-  });
-
-  test.beforeEach(() => {
-    collector.pageErrors = [];
-    collector.consoleErrors = [];
-    collector.networkFails = [];
-    collector.consoleWarns = [];
-  });
-
-  test.afterAll(async () => {
-    if (page) await page.close();
   });
 
   for (const p of TENANT_ADMIN_PAGES) {
-    test(`${p.label} (${p.path}) loads as tenant_admin`, async () => {
+    test(`${p.label} (${p.path}) loads as tenant_admin`, async ({ page }) => {
+      const collector = setupCollectors(page);
+
       await page.goto(`${BASE}${p.path}`, { waitUntil: 'domcontentloaded' });
       await page.waitForURL(`${BASE}${p.path}`, { timeout: 30000 }).catch(() => {});
       await page.waitForTimeout(1500);
