@@ -10,12 +10,15 @@
  * ============================================================
  */
 
-import { describe, test } from 'node:test';
+import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import {
   PaymentGatewayService,
   MockPaymentProvider,
   PayFastPaymentProvider,
+  StripePaymentProvider,
+  resolvePaymentProvider,
   type CreateCheckoutParams,
   type WebhookPayload,
 } from '../src/services/commercial/PaymentGatewayService.ts';
@@ -294,5 +297,161 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
     const url = new URL(session.checkoutUrl);
     const signature = url.searchParams.get('signature');
     assert.ok(signature && signature.length === 32, 'MD5 signature must be 32 hex chars');
+  });
+
+  describe('PBI-039 StripePaymentProvider', () => {
+    const stripeSecretKey = 'test_fake_stripe_secret_for_unit_testing_only';
+
+    const stripeProvider = new StripePaymentProvider({ secretKey: stripeSecretKey });
+
+    // Mock fetch for Stripe API calls
+    const originalFetch = globalThis.fetch;
+    beforeEach(() => {
+      globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/v1/checkout/sessions')) {
+          const authHeader = (init as any)?.headers?.Authorization as string;
+          if (authHeader && authHeader.includes('fake_invalid_key_for_testing')) {
+            return new Response(
+              JSON.stringify({ error: { message: 'Invalid API Key provided' } }),
+              { status: 401, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              id: 'cs_test_mock_session',
+              url: 'https://checkout.stripe.com/c/pay/cs_test_mock_session',
+              status: 'open',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+      };
+    });
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+    });
+
+    test('11. Stripe Checkout: generates valid checkout session URL', async () => {
+      const session = await stripeProvider.createSession({
+        amountZar: 199,
+        reference: 'ord_stripe_test_1',
+        buyerEmail: 'buyer@example.com',
+        itemName: 'CapeWise Factual Snapshot (Erf 1029 Camps Bay)',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+
+      assert.ok(session.sessionId.startsWith('cs_'), 'sessionId should start with cs_');
+      assert.match(session.checkoutUrl, /^https:\/\/checkout\.stripe\.com\/c\//, 'checkoutUrl should be a Stripe Checkout URL');
+      assert.equal(session.checkoutUrl.includes('checkout.stripe.com'), true);
+    });
+
+    test('12. Stripe Webhook Signature: verifies valid v1 signature', async () => {
+      const timestamp = Math.floor(Date.now() / 1000).toString();
+      const payload = JSON.stringify({
+        id: 'evt_1234567890',
+        object: 'event',
+        type: 'checkout.session.completed',
+        data: {
+          object: {
+            id: 'cs_test_12345',
+            amount_total: 19900,
+            currency: 'zar',
+            customer_email: 'buyer@example.com',
+          },
+        },
+      });
+
+      const signedPayload = `${timestamp}.${payload}`;
+      const expectedSignature = crypto.createHmac('sha256', stripeSecretKey).update(signedPayload).digest('hex');
+      const headers = { 'stripe-signature': `t=${timestamp},v1=${expectedSignature}` };
+
+      const isValid = await stripeProvider.verifyWebhook(headers, payload);
+      assert.equal(isValid, true, 'Valid Stripe webhook signature should verify');
+    });
+
+    test('13. Stripe Webhook Signature: rejects invalid signature', async () => {
+      const timestamp = Math.floor(Date.now() / 1000).toString();
+      const payload = JSON.stringify({
+        id: 'evt_1234567890',
+        object: 'event',
+        type: 'checkout.session.completed',
+      });
+
+      const headers = { 'stripe-signature': `t=${timestamp},v1=invalidsignature00000000000000000000` };
+
+      const isValid = await stripeProvider.verifyWebhook(headers, payload);
+      assert.equal(isValid, false, 'Invalid Stripe webhook signature should be rejected');
+    });
+
+    test('14. Stripe Webhook Signature: rejects missing signature header', async () => {
+      const payload = JSON.stringify({ id: 'evt_1234567890', object: 'event' });
+
+      const isValid = await stripeProvider.verifyWebhook({}, payload);
+      assert.equal(isValid, false, 'Missing stripe-signature header should be rejected');
+    });
+
+    test('15. Stripe Webhook Signature: rejects malformed payload', async () => {
+      const timestamp = Math.floor(Date.now() / 1000).toString();
+      const headers = { 'stripe-signature': `t=${timestamp},v1=somefakesignature` };
+
+      const isValid = await stripeProvider.verifyWebhook(headers, null);
+      assert.equal(isValid, false, 'Null payload should be rejected');
+
+      const isValid2 = await stripeProvider.verifyWebhook(headers, 'not-json');
+      assert.equal(isValid2, false, 'Invalid JSON payload should be rejected');
+    });
+
+    test('16. resolvePaymentProvider: returns Stripe provider when STRIPE_SECRET_KEY is set', () => {
+      const env = { STRIPE_SECRET_KEY: 'test_fake_stripe_secret_for_unit_testing_only' };
+      const provider = resolvePaymentProvider(env);
+
+      assert.ok(provider instanceof StripePaymentProvider, 'Should return StripePaymentProvider');
+      assert.equal(provider.name, 'stripe', 'Provider name should be stripe');
+    });
+
+    test('17. resolvePaymentProvider: returns null when no credentials configured', () => {
+      const env = {};
+      const provider = resolvePaymentProvider(env);
+
+      assert.equal(provider, null, 'Should return null when no provider configured');
+    });
+
+    test('18. resolvePaymentProvider: PayFast takes precedence over Stripe when both configured', () => {
+      const env = {
+        PAYFAST_MERCHANT_ID: '10000100',
+        PAYFAST_MERCHANT_KEY: '46f0cd694581a',
+        STRIPE_SECRET_KEY: 'test_fake_stripe_secret_for_unit_testing_only',
+      };
+      const provider = resolvePaymentProvider(env);
+
+      assert.ok(provider instanceof PayFastPaymentProvider, 'Should return PayFastPaymentProvider when both configured');
+      assert.equal(provider.name, 'payfast', 'Provider name should be payfast');
+    });
+
+    test('19. Stripe createSession: throws when Stripe API returns error', async () => {
+      // Use an invalid secret key to trigger an API error
+      const invalidProvider = new StripePaymentProvider({ secretKey: 'fake_invalid_key_for_testing' });
+
+      await assert.rejects(
+        async () => {
+          await invalidProvider.createSession({
+            amountZar: 199,
+            reference: 'ord_stripe_invalid',
+            buyerEmail: 'buyer@example.com',
+            itemName: 'Test Item',
+            returnUrl: 'https://capewise.co.za/success',
+            cancelUrl: 'https://capewise.co.za/cancel',
+          });
+        },
+        (err) => {
+          assert.ok(err.message.includes('Stripe checkout session creation failed'), 'Should throw Stripe error');
+          return true;
+        }
+      );
+    });
   });
 });
