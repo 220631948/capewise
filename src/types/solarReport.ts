@@ -45,6 +45,8 @@
  *   - Evidence manifest and simulation inputs are cryptographically sealed
  *     with SHA-256; financial projections are labeled MODELLED.
  *
+ * CI re-trigger: rerun typecheck gate on rebased branch.
+ *
  * AI AGENT NOTES:
  *   - All coordinates must be [longitude, latitude] in EPSG:4326.
  *   - Financial outputs carry 'MODELLED' provenance — never imply statutory guarantee.
