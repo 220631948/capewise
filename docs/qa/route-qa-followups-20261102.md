@@ -16,6 +16,8 @@ Source report: [route-navigation-accessibility-20261102.md](route-navigation-acc
 - [x] Adjacent map-to-studio navigation: preserve the map instance and pause rendering while the user is in an adjacent app studio.
 - [x] Upstream feed outage: show cached values only with clear stale/unverified provenance and a refresh action; this answer does not authorize synthetic values being presented as observations.
 - [x] Mobile landing hero: move the map/data value higher in the first viewport.
+- [x] SEO scope: keep the guest-capable `/app/map` route `noindex` because it is an interactive workspace surface.
+- [x] LCP sign-off target: field p75 ≤2.5 s across routes; lab runs diagnose but do not determine sign-off.
 - [x] Session behavior after role/tenant revocation: block protected actions immediately, preserve the draft locally, and clear tenant data.
 
 ## Completed in this pass
@@ -32,6 +34,8 @@ Source report: [route-navigation-accessibility-20261102.md](route-navigation-acc
 - [x] Run one Lighthouse 13.5.0 mobile lab audit on `/sources`; record LCP/performance/a11y/SEO results in the source report.
 - [x] Run one Lighthouse 13.5.0 mobile lab audit on the guest map; record its LCP, TBT, contrast, and category scores in the source report.
 - [x] Run axe-core 4.14.0 with WCAG A/AA tags over 51 route attempts; record rule counts and six timed-out routes in the source report.
+- [x] Retry the six slow axe routes at 45 s; complete the combined 51/51 route scan.
+- [x] Take a three-cycle Chrome CDP map/planning heap sample; record the 2.63 MB post-GC rise and canvas unmount observation as preliminary evidence.
 - [x] Extract and inspect the landing page's mobile Lighthouse screenshot; desktop and route-by-route visual captures remain open.
 - [x] Record source-backed accessibility, auth-trust, UX, lifecycle, and SEO findings without changing product code.
 
@@ -50,7 +54,7 @@ Source report: [route-navigation-accessibility-20261102.md](route-navigation-acc
 
 - [ ] Remove duplicate verification fetches and guard against stale responses when a seal ID changes.
 - [ ] Announce verification errors accessibly and verify focus remains predictable.
-- [ ] Add/verify `noindex` on all private workspace surfaces without blocking public content from search.
+- [ ] Add/verify `noindex` on all workspace surfaces including guest-capable `/app/map`; preserve indexing for public landing/source/verification routes.
 - [ ] Re-run Lighthouse robots fetch in a stable environment. The audit timed out fetching `robots.txt`; a direct HTTP request returned 200 text/plain, so no malformed-file defect is established.
 - [ ] Add/verify route-specific title and description for `/verify`, `/verify/:sealId`, `/sources/:sourceId`, and other public deep links; audit canonical and social metadata.
 - [ ] Replace the live URL smoke's stale/nonexistent route list with canonical route paths and assertions for expected heading/component and final URL.
@@ -63,9 +67,11 @@ Source report: [route-navigation-accessibility-20261102.md](route-navigation-acc
 - [ ] Run Lighthouse on desktop landing and on verification, source detail, and authenticated routes; repeat mobile runs to assess variance and record LCP, CLS, INP/TBT, performance, accessibility, and SEO.
 - [ ] Measure representative authenticated map, dashboard, source/detail, and planning routes after sign-in; capture cold/warm data and exact browser/viewport/network profile.
 - [ ] Use a real browser DevTools trace and heap snapshots across repeated route mount/unmount cycles. Current Chrome DevTools MCP startup failed for lack of an X server; arrange a supported interactive-browser environment.
-- [ ] Re-run axe checks for the six routes that timed out, and do manual keyboard/screen-reader review across public forms, tables, map controls, tabs, dialogs, role forms, and error/empty/offline states.
+- [ ] Do manual keyboard/screen-reader review across public forms, tables, map controls, tabs, dialogs, role forms, and error/empty/offline states.
 - [ ] Capture desktop and narrow mobile screenshots/accessibility trees; inspect responsive overflow, focus visibility, contrast, reduced motion, and zoom/reflow.
 - [ ] Review effect/listener/timer cleanup on the reported pages; add lifecycle tests for timers, subscriptions, fetch cancellation, and route changes.
+- [ ] Implement the user-selected retained-map/paused-render behavior for adjacent studios, then verify camera/filter persistence, cleanup on app exit, and a low-memory fallback.
+- [ ] Run longer repeated route-cycle heap snapshots to determine whether the 2.63 MB rise is cache retention or a leak.
 - [ ] Re-run affected unit/auth tests and `npm run docs:links`, `npm run governance:gate -- --dir .`; record exact outputs in the report.
 
 ## Tracking note
