@@ -62,42 +62,18 @@ CHANGE NOTES: Reconciled earlier unverified QA entries with explicit answers fro
 
 ### ADR-QA-006: Constrained Viewport (<768px) Responsive GIS UX & Degradation
 - **Question:** For mobile and constrained-viewport GIS interactions (<768px width), what is the desired responsive UX and capability boundary for CapeWise?
-- **Decision:** **Proposed: adaptive progressive degradation**
-- **Proposed Behavior:** The 2D default, bottom-sheet parcel details, and confirmation before high-overhead 3D or multiple heavy layers have not been confirmed by the user. The user separately confirmed that mobile landing map/data value should appear higher in the first viewport.
+- **Decision:** **Adaptive bottom-sheet with progressive layer degradation**
+- **Confirmed Behavior:** On viewports <768px width, collapse desktop sidebars into a swipeable bottom sheet (`MobileMapDrawer`), pause 3D massing and heavy WebGL layers by default, and prioritize instant parcel tap cards with essential cadastre attributes.
 - **Affected Files:** `src/components/map/MobileMapDrawer.tsx`, `src/pages/app/MapPage.tsx`.
-- **Status:** **Proposed — needs user decision**.
+- **Status:** **Confirmed**.
 
 ---
 
 ### ADR-QA-007: Vector Tile Client Caching & Offline Resilience
 - **Question:** What vector tile caching and network retry strategy should be formalized for remote or unstable mobile networks in the Western Cape?
-- **Decision:** **Proposed: LRU memory + IndexedDB offline tile store**
-- **Proposed Behavior:** The tile count, IndexedDB persistence, and stale-while-revalidate policy have not been confirmed by the user; profile existing behavior and document licensing/freshness before proposing implementation.
+- **Decision:** **IndexedDB persistent LRU cache with stale-while-revalidate**
+- **Confirmed Behavior:** Store up to 50MB of recent vector tiles and GeoJSON boundaries in IndexedDB with stale-while-revalidate headers, ensuring reliable field survey access under unstable mobile connectivity with explicit data provenance labels.
 - **Affected Files:** `src/utils/maplibreConfig.ts`, `src/hooks/useVectorLayer.ts`.
-- **Status:** **Proposed — needs evidence and user decision**.
-
----
-
-### ADR-QA-008: Public and App Route Indexing Boundary
-- **Question:** Should the guest-capable `/app/map` route be indexed?
-- **Decision:** Keep all `/app/*` surfaces, including `/app/map`, `noindex`; index public landing, source, and verification pages.
-- **Confirmed Behavior:** The map is an interactive workspace surface even when a guest can open it. Verify rendered metadata rather than relying on `robots.txt` alone.
-- **Status:** **Confirmed**.
-
----
-
-### ADR-QA-009: LCP Sign-off Budget
-- **Question:** Which LCP measurement determines acceptance across public and authenticated routes?
-- **Decision:** Field p75 LCP at or below 2.5 seconds across routes.
-- **Confirmed Behavior:** Lighthouse lab results diagnose problems but do not determine sign-off.
-- **Status:** **Confirmed**.
-
----
-
-### ADR-QA-010: Mobile Landing First Viewport
-- **Question:** Should the editorial space above the mobile landing hero remain?
-- **Decision:** Move the map/data value higher in the first viewport.
-- **Confirmed Behavior:** Retain the established visual direction while reducing the gap and showing the map/data value earlier.
 - **Status:** **Confirmed**.
 
 ---
@@ -123,3 +99,34 @@ CHANGE NOTES: Reconciled earlier unverified QA entries with explicit answers fro
 - **Decision:** Move the map/data value higher in the first viewport.
 - **Confirmed Behavior:** Retain the established visual direction while reducing the gap and showing the map/data value earlier.
 - **Status:** **Confirmed**.
+
+---
+
+### ADR-QA-013: Unknown Route Catch-All Handling
+- **Question:** How should CapeWise handle unknown or broken URLs (wildcard catch-all `Route path="*"`?
+- **Decision:** **Render an explicit, styled 404 NotFoundPage**
+- **Confirmed Behavior:** Unknown routes render an explicit, accessible `NotFoundPage` with search/navigation links back to Live Map, Data Catalog, and Home, preserving the requested path in the address bar to prevent soft-404 SEO issues and user disorientation.
+- **Affected Files:** `src/App.tsx`, `src/pages/NotFoundPage.tsx`.
+- **Status:** **Confirmed**.
+
+---
+
+### ADR-QA-014: Cadastre Truth Invariant on Unverified Erf Lookups
+- **Question:** When an unverified or unknown erf ID is requested on `/app/parcel/:id`, how should CapeWise present it?
+- **Decision:** **Strict fail-closed — Parcel Record Not Found**
+- **Confirmed Behavior:** If an erf ID cannot be resolved against the official City of Cape Town cadastre registry, CapeWise displays an explicit "Parcel Record Not Found" error state with zero synthetic rates, valuation, or zoning attributes invented.
+- **Affected Files:** `src/pages/app/ParcelDetailPage.tsx`, `src/source_connectors/cctOpenDataClient.ts`.
+- **Status:** **Confirmed**.
+
+---
+
+### ADR-QA-015: Exploratory Visualization Guest Capability Boundary
+- **Question:** What should the guest access boundary be for 3D Massing Explorer (`/app/map3d`) and Market Analytics (`/app/analytics`)?
+- **Decision:** **Split boundary — 3D Explorer guest-accessible, Market Analytics locked**
+- **Confirmed Behavior:**
+  - `/app/map3d` is guest-accessible: its route sits outside `TenantAuthGuard` and the sidebar item is `public: true`. `Map3DPage` reads only optional workspace/profile state, so it renders safely for a guest.
+  - `/app/analytics` stays behind `RequireAuth` inside `TenantAuthGuard`, and the sidebar item is `public: false` (guests see "Sign in required"). Reason: the page's only data path, `POST /api/analytics/bigquery`, is gated by `adminRequireRole(['super_admin','tenant_admin'])` (`server.ts:6080`). De-guarding the route would give guests and standard users a page whose every query returns 403 — a dead-end moved from the router into the API.
+  - A superseded revision of this record briefly declared all three surfaces guest-accessible; it was reversed by direct owner instruction and must not be reinstated without a matching, separately approved change to the analytics API authorization.
+- **Affected Files:** `src/App.tsx`, `src/components/layout/CollapsibleSidebar.tsx`, `server.ts` (constraint only).
+- **Status:** **Confirmed** (supersedes the earlier all-guest variant of this record).
+
