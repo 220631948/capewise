@@ -612,6 +612,7 @@ dispatch boundary.
   - `AND` a fixed-seed run is bit-identical across repeats.
   - `AND` the compute benchmark is a measured number, not the §6.3 estimate.
 - **Evidence:** Plan D-22..D-25, D-35, §6.3.
+- **Implementation status:** `CURRENT` (2026-11-03, verified locally). `scripts/pbi048.solarDispatch.test.ts` 10/10 PASS; `test:quality` 326/326 PASS; `test:all` PASS; `tsc` 0 errors; `eslint` 0 errors; `governance:gate` PASS; `security:gate` PASS; [TDD plan](../plans/2026-11-03-pbi-048-solar-dispatch-engine.md). Canonical `TariffPlanStore`, `SolarDispatchEngine`, `TwoBranchComparisonService`, and Express endpoints `/api/solar/tariffs/plans` & `/api/solar/dispatch/compare` delivered.
 
 ### `PBI-049`: Load Import (Derived Intervals Only) and Financing Model
 - **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — plan S4
@@ -624,7 +625,8 @@ dispatch boundary.
   - `THEN` it is rejected with a message naming the offending rows.
   - `AND` no raw CSV bytes are persisted anywhere.
   - `AND` every financial output carries its assumptions and a provenance label.
-- **Evidence:** Plan D-12, D-26.
+- **Evidence:** Plan D-12, D-26, [TDD plan](../plans/2026-11-03-pbi-049-load-import-and-financing-model.md).
+- **Implementation status:** `CURRENT` (2026-11-03, verified locally). `scripts/pbi049.solarFinancing.test.ts` 12/12 PASS; `test:quality` 338/338 PASS; `test:all` PASS; `tsc` 0 errors; `eslint` 0 errors; `governance:gate` PASS; `security:gate` PASS; [TDD plan](../plans/2026-11-03-pbi-049-load-import-and-financing-model.md). Canonical `LoadImportService`, `SolarFinancingEngine`, and Express endpoints `/api/solar/load/parse` & `/api/solar/financing/calculate` delivered.
 
 ### `PBI-050`: Evidence Manifest, Sealed Screening Report and Three-Property Pilot
 - **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `L` | **Wave:** unassigned — plan S5–S6
@@ -639,7 +641,87 @@ dispatch boundary.
   - `AND` the Eskom pilot property never receives City tariff values.
   - `AND` the panel heuristic appears in no artifact.
   - `AND` regulatory output is labelled `PROPOSED` with official links and contains no determination.
-- **Evidence:** `ADR-0027` A6/A7, plan §7, `D-06`.
+- **Evidence:** `ADR-0027` A6/A7, plan §7, `D-06`, [TDD plan](../plans/2026-11-03-pbi-050-evidence-manifest-and-sealed-screening-report.md).
+
+### `PBI-051`: Serverless Cadastral Vector Tiles (PMTiles)
+- **Type:** `ENABLER` | **Priority:** `P0` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-SPAT-003` | **Prerequisites:** CoCT Cadastre Ingestion | **Governing ADR:** `ADR-0028` D1
+- **Problem Statement:** Live PostGIS MVT generation across 850k+ parcels exhausts database connection pools during map pan/zoom operations.
+- **Scope:** Convert City of Cape Town cadastre to single `.pmtiles` archive on Azure Blob, wire client HTTP Range request reader in MapLibre GL.
+- **Acceptance Criteria:** Client renders vector tiles via Azure Blob range requests with zero PostGIS query load and `< 50ms` average response time.
+- **Evidence:** [Research catalog](research/open-source-tool-catalog.md), `ADR-0028`, [implementation backlog](../plans/migration/implementation-backlog.md).
+
+### `PBI-052`: Wildfire Exposure & Fynbos WUI Screener
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-ENV-001` | **Prerequisites:** `PBI-051`
+- **Problem Statement:** Properties on Table Mountain and Cape Peninsula slopes face severe unquantified wildfire risk along the Urban-Wildland Interface (WUI).
+- **Scope:** NASA FIRMS NRT active fire feed ingestion, geodesic buffer calculations to Fynbos biomes, Sentinel-2 NBR burn scar severity scoring.
+- **Acceptance Criteria:** Parcel environmental due diligence returns 0-100 wildfire risk score and active thermal anomalies within 10km within preceding 72 hours.
+- **Evidence:** [Feature spec](../plans/features/environmental-intelligence.md), [research](research/earth-observation-research.md).
+
+### `PBI-053`: 15-Minute City & Transit Accessibility Engine
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-URB-001` | **Prerequisites:** `PBI-051`, pgRouting
+- **Problem Statement:** Property investors lack multi-modal travel time isochrones (walking, cycling, transit) to MyCiTi stops, schools, and civic amenities.
+- **Scope:** Deploy pgRouting topology graph, calculate 5/10/15-minute isochrones, count intersected amenities.
+- **Acceptance Criteria:** Sub-250ms isochrone polygon generation emitted as EPSG:4326 GeoJSON contours with amenity scorecards.
+- **Evidence:** [Feature spec](../plans/features/property-and-urban-intelligence.md), [research](research/open-source-tool-catalog.md).
+
+### `PBI-054`: Sentinel-2 STAC Raster & Dynamic NDVI Engine
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-EO-001` | **Prerequisites:** `PBI-051`, TiTiler
+- **Problem Statement:** Historical and current satellite vegetation health and urban heat island overlays require expensive local raster storage.
+- **Scope:** Microsoft Planetary Computer STAC query integration, TiTiler on-the-fly band math proxy (`/api/raster/stac/*`), MapLibre dynamic tile layer.
+- **Acceptance Criteria:** Dynamic Sentinel-2 NDVI and Landsat LST tiles render in MapLibre GL with `< 250ms` cached tile latency.
+- **Evidence:** [Feature spec](../plans/features/earth-observation-integration.md), `ADR-0028`.
+
+### `PBI-055`: Real-Time Urban Incident & Alert Rail
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-INTEL-001` | **Prerequisites:** `PBI-052`, `PBI-054`
+- **Problem Statement:** Property owners and due diligence analysts lack real-time situational awareness of municipal service disruptions (water pipe bursts, feeder outages, strike actions).
+- **Scope:** Multi-feed municipal alert ingestion, temporal decay clustering, Server-Sent Events (SSE) streaming rail.
+- **Acceptance Criteria:** Active municipal alerts stream to client with `< 2000ms` latency and decay automatically upon resolution.
+- **Evidence:** [Feature spec](../plans/features/geoint-intelligence-module.md), [research](research/geoint-osint-comparison.md).
+
+### `PBI-056`: CesiumJS 3D Digital Twin & Shadow Massing Simulator
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `L` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-3D-001` | **Prerequisites:** `PBI-051` | **Governing ADR:** `ADR-0028` D4
+- **Problem Statement:** 2.5D building extrusions cannot project true solar azimuth shadows across mountainous Cape Town topography for Section 42(b) DMS departure hearings.
+- **Scope:** CesiumJS 3D viewport, Copernicus DEM terrain integration, OGC 3D Tiles, astronomical shadow caster.
+- **Acceptance Criteria:** High-fidelity 3D massing and shadow projection rendered in isolated lazy-loaded route.
+- **Evidence:** `ADR-0028`, [tool catalog](research/open-source-tool-catalog.md).
+
+### `PBI-057`: Martin Dynamic PostGIS Opportunity MVT Server
+- **Type:** `ENABLER` | **Priority:** `P2` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-SPAT-004` | **Prerequisites:** `PBI-051` | **Governing ADR:** `ADR-0028` D2
+- **Problem Statement:** Dynamic spatial filter queries on zoning, height, and valuation need high-throughput vector tile streaming.
+- **Scope:** Deploy Martin Rust tile server connected to PostGIS spatial indexes, configure parameterized MVT routes.
+- **Acceptance Criteria:** Dynamic parcel search queries stream as `.pbf` tiles with `< 30ms` latency.
+- **Evidence:** `ADR-0028`, [tool catalog](research/open-source-tool-catalog.md).
+
+### `PBI-058`: QField Mobile Field Inspection Ingestion API
+- **Type:** `FEATURE` | **Priority:** `P2` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-FIELD-001` | **Prerequisites:** `PBI-055`
+- **Problem Statement:** On-site inspection observations and structural condition photos cannot be ingested directly into property dossiers.
+- **Scope:** GeoJSON survey ingestion API, SHA-256 photo hash verification, private workspace attachment.
+- **Acceptance Criteria:** Field survey packages sync to property feasibility dossiers with verified cryptographic digests.
+- **Evidence:** [Integration patterns](../architecture/integration-patterns.md), [tool catalog](research/open-source-tool-catalog.md).
+
+### `PBI-059`: GISCARTA External Tile Provider Bridge
+- **Type:** `FEATURE` | **Priority:** `P2` | **Complexity:** `S` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-GIS-001` | **Prerequisites:** `PBI-051` | **Governing ADR:** `ADR-0029`
+- **Problem Statement:** Planning consultants need to import bespoke QGIS spatial layers into CapeWise workspaces without data leakage.
+- **Scope:** Read-only WMS/XYZ layer registration schema, scoped token proxying, error fallback handler.
+- **Acceptance Criteria:** External GISCARTA layers render in MapLibre with zero customer PII transmitted and resilient error recovery.
+- **Evidence:** `ADR-0029`, [integration patterns](../architecture/integration-patterns.md).
+
+### `PBI-060`: Geospatial Intelligence Production Hardening
+- **Type:** `QUALITY` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-PLAT-001` | **Prerequisites:** `PBI-051`..`059`
+- **Problem Statement:** Multi-module integration requires end-to-end regression validation, POPIA security auditing, and quality gate certification.
+- **Scope:** Automated CI regression test suites, load testing, security and governance scans across PBIs 051-060.
+- **Acceptance Criteria:** 100% gate pass rate across `tsc`, `eslint`, `test:quality`, `security:scan`, and `governance:gate`.
+- **Evidence:** [Acceptance criteria](../plans/migration/acceptance-criteria.md), [risk register](../plans/migration/risk-register.md).
 
 ---
 
