@@ -51,7 +51,7 @@ import { ProvenanceCard } from "@/components/ui/ProvenanceCard";
 import { Search, Database, ShieldCheck, Server, Layers, HelpCircle, Globe, Sparkles } from "lucide-react";
 import { DataStatusBanner } from "@/components/ui/DataStatusBanner";
 import { ConnectionDashboard } from "@/components/ui/ConnectionDashboard";
-import { useNavigate } from "react-router";
+import { useNavigate, Link } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { WebGLBackground } from "@/components/ui/WebGLBackground";
@@ -285,21 +285,21 @@ export const SourcesPage = () => {
               <AnimatePresence mode="popLayout">
                 {publicAuthoritative.length > 0 ? (
                   publicAuthoritative.slice(0, 6).map((source) => (
-                    <motion.div
-                      layout
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      onClick={() => navigate(`/sources/${source.id}`)}
-                      key={source.id}
-                      className="block group cursor-pointer"
-                    >
-                      <ProvenanceCard
-                        source={source}
-                        isLive={false}
-                        className="h-full border-surface-800/80 bg-surface-900/40 hover:border-rose-500/30 hover:bg-surface-900/60"
-                      />
-                    </motion.div>
+                    <Link to={`/sources/${source.id}`} key={source.id} className="block group cursor-pointer">
+                      <motion.div
+                        layout
+                        initial={{ opacity: 0, scale: 0.95 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.95 }}
+                        className="h-full"
+                      >
+                        <ProvenanceCard
+                          source={source}
+                          isLive={false}
+                          className="h-full border-surface-800/80 bg-surface-900/40 hover:border-rose-500/30 hover:bg-surface-900/60"
+                        />
+                      </motion.div>
+                    </Link>
                   ))
                 ) : (
                   <EmptyState />

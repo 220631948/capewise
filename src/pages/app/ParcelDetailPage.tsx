@@ -102,39 +102,51 @@ export const ParcelDetailPage = () => {
   useEffect(() => {
     // Guard: a rapid route change resolves this fetch after unmount (DEFECT-M2-002).
     let cancelled = false;
+    // QA-T-009: bound the upstream cadastre lookup to ~10s so an unknown parcel ID
+    // does not sit on a loading skeleton for ~60s (the robustFetch retry ladder
+    // has no overall deadline). Promise.race guarantees the deadline regardless
+    // of AbortSignal support in the proxy chain.
     if (parcelId) {
       const isCct = parcelId.startsWith('cct-');
       const isWcgp = parcelId.startsWith('wcgp-');
       setParcelData(null);
 
-      if (isCct || isWcgp) {
-        const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
-        setIsLoading(true);
-        setError(null);
-        getLiveErfRecordById(objectId).then(data => {
+      const DEADLINE_MS = 10000;
+      const deadline = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`Parcel lookup timed out after ${DEADLINE_MS}ms`)), DEADLINE_MS)
+      );
+
+      const runLookup = async (lookup: Promise<any | null>) => {
+        try {
+          const data = await Promise.race([lookup, deadline]);
           if (cancelled) return;
           if (!data) {
             setError("The requested parcel record could not be found in the live cadastre registry.");
           } else {
             setParcelData(data);
           }
-          setIsLoading(false);
-        }).catch(() => {
+        } catch (err: unknown) {
           if (cancelled) return;
-          setError("Unable to establish a secure connection to the spatial data source. Please verify your network or try again later.");
-          setIsLoading(false);
-        });
+          const isTimeout = err instanceof Error && err.message.includes('timed out');
+          setError(
+            isTimeout
+              ? "The requested parcel record could not be found in the live cadastre registry."
+              : "Unable to establish a secure connection to the spatial data source. Please verify your network or try again later."
+          );
+        } finally {
+          if (!cancelled) setIsLoading(false);
+        }
+      };
+
+      if (isCct || isWcgp) {
+        const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
+        setIsLoading(true);
+        setError(null);
+        runLookup(getLiveErfRecordById(objectId, { allowFallback: false }));
       } else {
         // Just try raw ID if no prefix
         setIsLoading(true);
-        getLiveErfRecordById(parcelId).then(data => {
-          if (cancelled) return;
-          if (data) setParcelData(data);
-          setIsLoading(false);
-        }).catch(() => {
-          if (cancelled) return;
-          setIsLoading(false);
-        });
+        runLookup(getLiveErfRecordById(parcelId, { allowFallback: false }));
       }
     } else {
       setIsLoading(false);
@@ -171,6 +183,9 @@ export const ParcelDetailPage = () => {
 
   const officialRollValue = parcelData?.properties?.OFFICIAL_VALUE ?? undefined;
   const hasInsufficientValuation = !!parcelData && officialRollValue == null;
+  // QA-F-001: only a record verified against the municipal source may be
+  // presented as live. Tier-2 fixtures and the fallback engine are demo data.
+  const isVerifiedRecord = parcelData?.provenance?.verificationStatus === 'verified-source-record';
   // P0 TRUST: never invent money — missing roll value stays null (Insufficient Data).
   const valuation = parcelData ? calculatePropertyValuation(
     parcelData.properties?.SHAPE_Area || 0,
@@ -233,7 +248,18 @@ export const ParcelDetailPage = () => {
               <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2 mb-1">
                 <MapIcon className="w-6 h-6 text-primary-600" />
                 {isLoading ? <Skeleton className="h-8 w-48" /> : (parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : 'Unknown Parcel')}
-                {!isLoading && parcelData && <Badge variant="secondary" className="bg-emerald-100 text-emerald-800 border-none font-mono text-xs">LIVE RECORD</Badge>}
+                {!isLoading && parcelData && (
+                  <Badge
+                    variant="secondary"
+                    className={
+                      isVerifiedRecord
+                        ? 'bg-emerald-100 text-emerald-800 border-none font-mono text-xs'
+                        : 'bg-amber-100 text-amber-800 border-none font-mono text-xs'
+                    }
+                  >
+                    {isVerifiedRecord ? 'LIVE RECORD' : 'DEMO — UNVERIFIED'}
+                  </Badge>
+                )}
               </h1>
               <div className="text-surface-500 flex items-center gap-1.5 text-sm">
                 <MapPin className="w-4 h-4" /> 
@@ -298,7 +324,15 @@ export const ParcelDetailPage = () => {
         <div className="max-w-4xl mx-auto space-y-6">
           <DataStatusBanner 
             sourceId="cct-parcels"
-            description={parcelData ? "Live parcel data is loaded via CCT Open Data. Attributes are subject to confirmation." : "Dataset status: Live connection establishing..."}
+            description={
+              parcelData
+                ? isVerifiedRecord
+                  ? `Live parcel data loaded from ${parcelData.provenance?.sourceName || 'the municipal source'}. Attributes are subject to confirmation.`
+                  : `Synthetic demo record from ${parcelData.provenance?.sourceName || 'a non-municipal source'}. Not a verified municipal parcel — do not rely on it for decisions.`
+                : error
+                  ? 'No parcel record was loaded.'
+                  : 'Dataset status: Live connection establishing...'
+            }
           />
           {hasInsufficientValuation && (
             <DataStatusBanner
@@ -317,7 +351,7 @@ export const ParcelDetailPage = () => {
             </div>
           ) : error ? (
             <ErrorState 
-              title="Data Acquisition Failed"
+              title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
               description={error}
               onRetry={() => window.location.reload()}
             />

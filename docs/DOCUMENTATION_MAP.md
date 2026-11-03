@@ -1,10 +1,15 @@
 <!--
 FILE: docs/DOCUMENTATION_MAP.md
 PURPOSE: Route humans and AI agents to the single authoritative document for each CapeWise concern. It arbitrates ownership boundaries where more than one document claims the same subject, and records the reading order.
-LAST-VERIFIED: 2026-10-14 (AUDIT-2026-10: §3 gained NotebookLM corpus, audit-execution-records and PermitWise-dossier ownership rows)
+LAST-VERIFIED: 2026-11-03 (§4.6 added; §3 and §6 unchanged)
 CHANGE NOTES:  - Created for the documentation-integration task. Rewritten same day: an earlier draft restated
                  directory taxonomy and ADR ranges owned elsewhere, and used absolute file:// links that break on
                  any other checkout. Both defects are why §1 and §5 are written as pointers.
+               - 2026-11-03: §4.6 records the three-way `ARCHITECTURE.md` name collision exposed by an
+                 unreviewed consolidation run that opened `docs/ARCHITECTURE.md`, `docs/DESIGN.md`,
+                 `docs/RULES.md`, `docs/TASKS.md`, `docs/MEMORY.md`, `docs/INDEX.md`, `docs/PRD.md` and
+                 `docs/CHANGELOG.md` as competing owners. Reading order (§6) is unchanged: `AGENTS.md` stays the
+                 top authority and `docs/` root files stay thin routers.
 -->
 
 # Documentation Source-of-Truth Map
@@ -135,6 +140,19 @@ route; they do not re-declare status.
 ### 4.5 Archives and memory are evidence, never instruction
 `archive/**` and the gitignored `.ai-memory/**` explain past decisions and must not be followed as current policy —
 a fresh clone cannot see `.ai-memory/` at all, so nothing binding may live only there.
+
+### 4.6 "Architecture" has three claimants at three different depths
+`ARCHITECTURE.md` resolves ambiguously in this tree: the root file is the v0.2 system baseline (§3 routes the
+*concern* here), [`architecture/ARCHITECTURE.md`](architecture/ARCHITECTURE.md) is a Google Maps Platform / Places
+integration plan that nevertheless declares `CANONICAL-SYSTEM-BASELINE: ARCHITECTURE.md` in its own header, and a
+third `docs/ARCHITECTURE.md` was opened on 2026-11-03 by an unreviewed consolidation run. **Arbitration:** the root
+file owns the concern; `architecture/ARCHITECTURE.md` is a plan whose filename should be read together with its
+header, not as a baseline; the 2026-11-03 file was archived at
+`docs/archive/2026-11-03-consolidation-duplicates/` (directory deleted on 2026-11-03 with owner approval; recoverable from
+system Trash). Nothing was
+renamed: renaming `architecture/ARCHITECTURE.md` was already rejected as higher-risk churn against its 6 inbound
+links (`audits/DOCUMENTATION_CLEANUP_REPORT.md` §6), and this repo's rule for a new claimant is an arbitration row,
+not a deletion (§5 trigger table). Cite the full path when referring to any of the three.
 
 ## 5. Update triggers for this map
 

@@ -83,6 +83,7 @@ import {
   propertySpatialContextService
 } from '@/services/PropertySpatialContextService';
 import { ErfRecord } from '@/types/spatial';
+import { auth } from '@/lib/firebase';
 import { cn } from '@/lib/utils';
 
 interface PropertySpatialContextCardProps {
@@ -165,10 +166,16 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           combinedSignal = abortController.signal;
         }
 
+        const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (idToken) {
+          headers['Authorization'] = `Bearer ${idToken}`;
+        }
+
         // Primary: attempt server endpoint
         const response = await fetch('/api/context/property-dossier', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             erfNumber,
             coordinates: [centerLon, centerLat],
