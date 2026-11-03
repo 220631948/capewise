@@ -102,6 +102,12 @@ export const ParcelDetailPage = () => {
   useEffect(() => {
     // Guard: a rapid route change resolves this fetch after unmount (DEFECT-M2-002).
     let cancelled = false;
+    // QA-T-009: bound the upstream cadastre lookup to ~10s so an unknown parcel ID
+    // does not sit on a loading skeleton for ~60s (the robustFetch retry ladder
+    // has no overall deadline). A manual AbortController is used instead of
+    // AbortSignal.timeout for maximum Chromium compatibility.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     if (parcelId) {
       const isCct = parcelId.startsWith('cct-');
       const isWcgp = parcelId.startsWith('wcgp-');
@@ -111,7 +117,7 @@ export const ParcelDetailPage = () => {
         const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
         setIsLoading(true);
         setError(null);
-        getLiveErfRecordById(objectId, { allowFallback: false, signal: AbortSignal.timeout(10000) }).then(data => {
+        getLiveErfRecordById(objectId, { allowFallback: false, signal: controller.signal }).then(data => {
           if (cancelled) return;
           if (!data) {
             setError("The requested parcel record could not be found in the live cadastre registry.");
@@ -127,7 +133,7 @@ export const ParcelDetailPage = () => {
       } else {
         // Just try raw ID if no prefix
         setIsLoading(true);
-        getLiveErfRecordById(parcelId, { allowFallback: false, signal: AbortSignal.timeout(10000) }).then(data => {
+        getLiveErfRecordById(parcelId, { allowFallback: false, signal: controller.signal }).then(data => {
           if (cancelled) return;
           if (data) {
             setParcelData(data);
@@ -146,7 +152,7 @@ export const ParcelDetailPage = () => {
       setIsLoading(false);
       setError("No parcel identifier provided.");
     }
-    return () => { cancelled = true; };
+    return () => { cancelled = true; clearTimeout(timer); controller.abort(); };
   }, [parcelId]);
 
   const handleCompareClick = () => {
