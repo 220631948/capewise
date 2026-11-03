@@ -147,8 +147,9 @@ a fresh clone cannot see `.ai-memory/` at all, so nothing binding may live only 
 integration plan that nevertheless declares `CANONICAL-SYSTEM-BASELINE: ARCHITECTURE.md` in its own header, and a
 third `docs/ARCHITECTURE.md` was opened on 2026-11-03 by an unreviewed consolidation run. **Arbitration:** the root
 file owns the concern; `architecture/ARCHITECTURE.md` is a plan whose filename should be read together with its
-header, not as a baseline; the 2026-11-03 file is archived at
-[`archive/2026-11-03-consolidation-duplicates/`](archive/2026-11-03-consolidation-duplicates/README.md). Nothing was
+header, not as a baseline; the 2026-11-03 file was archived at
+`docs/archive/2026-11-03-consolidation-duplicates/` (directory deleted on 2026-11-03 with owner approval; recoverable from
+system Trash). Nothing was
 renamed: renaming `architecture/ARCHITECTURE.md` was already rejected as higher-risk churn against its 6 inbound
 links (`audits/DOCUMENTATION_CLEANUP_REPORT.md` §6), and this repo's rule for a new claimant is an arbitration row,
 not a deletion (§5 trigger table). Cite the full path when referring to any of the three.
