@@ -352,48 +352,86 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                       const isActive = location.pathname === item.to;
 
                       return (
-                        <NavLink
-                          key={item.to}
-                          to={isLocked ? '#' : item.to}
-                          className={cn(
-                            "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
-                            isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
-                            isActive 
-                              ? "bg-surface-100/90 dark:bg-surface-200/90 text-surface-900 border-l-2 border-emerald-500 rounded-l-none" 
-                              : "hover:bg-surface-100/50 dark:hover:bg-surface-200/50 text-surface-600 hover:text-surface-900",
-                            isLocked ? "cursor-not-allowed opacity-40 hover:bg-transparent" : "cursor-pointer"
-                          )}
-                          title={isLocked ? "Sign in required" : item.label}
-                        >
-                          {/* Inner soft glow */}
-                          {isActive && (
-                            <div className="absolute inset-0 bg-gradient-to-r from-emerald-500/5 to-cyan-500/5 pointer-events-none" />
-                          )}
+                        <>
+                          {isLocked ? (
+                            // Locked (sign-in-required) item: render a disabled, non-interactive
+                            // element instead of a NavLink. Using to="#" caused React Router to
+                            // resolve "#" against the current path, so locked items still navigated.
+                            <button
+                              key={item.to}
+                              type="button"
+                              disabled
+                              aria-disabled="true"
+                              title="Sign in required"
+                              className={cn(
+                                "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
+                                isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
+                                "cursor-not-allowed opacity-40 bg-transparent text-surface-400"
+                              )}
+                            >
+                              <item.icon className={cn(
+                                "h-4 w-4 shrink-0 z-10 transition-colors",
+                                "text-surface-400"
+                              )} />
+                              <AnimatePresence initial={false}>
+                                {!isCollapsed && (
+                                  <motion.span
+                                    initial={{ opacity: 0, width: 0 }}
+                                    animate={{ opacity: 1, width: 'auto' }}
+                                    exit={{ opacity: 0, width: 0 }}
+                                    transition={{ duration: 0.12 }}
+                                    className="z-10 truncate tracking-wide flex-1 text-xs"
+                                  >
+                                    {item.label}
+                                  </motion.span>
+                                )}
+                              </AnimatePresence>
+                              <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-10" />
+                            </button>
+                          ) : (
+                            <NavLink
+                              key={item.to}
+                              to={item.to}
+                              className={cn(
+                                "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
+                                isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
+                                isActive 
+                                  ? "bg-surface-100/90 dark:bg-surface-200/90 text-surface-900 border-l-2 border-emerald-500 rounded-l-none" 
+                                  : "hover:bg-surface-100/50 dark:hover:bg-surface-200/50 text-surface-600 hover:text-surface-900"
+                              )}
+                              title={item.label}
+                            >
+                              {/* Inner soft glow */}
+                              {isActive && (
+                                <div className="absolute inset-0 bg-gradient-to-r from-emerald-500/5 to-cyan-500/5 pointer-events-none" />
+                              )}
 
-                          <item.icon className={cn(
-                            "h-4 w-4 shrink-0 z-10 transition-colors",
-                            isActive ? "text-emerald-600 dark:text-emerald-400" : "text-surface-500 group-hover:text-surface-900"
-                          )} />
+                              <item.icon className={cn(
+                                "h-4 w-4 shrink-0 z-10 transition-colors",
+                                isActive ? "text-emerald-600 dark:text-emerald-400" : "text-surface-500 group-hover:text-surface-900"
+                              )} />
 
-                          <AnimatePresence initial={false}>
-                            {!isCollapsed && (
-                              <motion.span
-                                initial={{ opacity: 0, width: 0 }}
-                                animate={{ opacity: 1, width: 'auto' }}
-                                exit={{ opacity: 0, width: 0 }}
-                                transition={{ duration: 0.12 }}
-                                className="z-10 truncate tracking-wide flex-1 text-xs"
-                              >
-                                {item.label}
-                              </motion.span>
-                            )}
-                          </AnimatePresence>
+                              <AnimatePresence initial={false}>
+                                {!isCollapsed && (
+                                  <motion.span
+                                    initial={{ opacity: 0, width: 0 }}
+                                    animate={{ opacity: 1, width: 'auto' }}
+                                    exit={{ opacity: 0, width: 0 }}
+                                    transition={{ duration: 0.12 }}
+                                    className="z-10 truncate tracking-wide flex-1 text-xs"
+                                  >
+                                    {item.label}
+                                  </motion.span>
+                                )}
+                              </AnimatePresence>
 
-                          {/* Lock Indicator */}
-                          {isLocked && !isCollapsed && (
-                            <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-10" />
+                              {/* Lock Indicator */}
+                              {isLocked && !isCollapsed && (
+                                <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-10" />
+                              )}
+                            </NavLink>
                           )}
-                        </NavLink>
+                        </>
                       );
                     })}
                   </motion.div>
