@@ -152,7 +152,7 @@ export const ParcelDetailPage = () => {
       setIsLoading(false);
       setError("No parcel identifier provided.");
     }
-    return () => { cancelled = true; };
+    return () => { cancelled = true; clearTimeout(timer); controller.abort(); };
   }, [parcelId]);
 
   const handleCompareClick = () => {
