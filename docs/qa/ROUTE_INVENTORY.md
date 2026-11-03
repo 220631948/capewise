@@ -1,3 +1,10 @@
+<!--
+FILE: docs/qa/ROUTE_INVENTORY.md
+PURPOSE: Inventory the current React Router declarations, page targets, redirect aliases, and source-defined access boundaries for CapeWise.
+LAST-VERIFIED: 2026-11-02
+CHANGE NOTES: Reconciled declaration counts, route guard descriptions, and role access matrix against src/App.tsx; added a pointer to the route test evidence matrix.
+-->
+
 # CapeWise Route Inventory
 
 **Generated:** 2026-11-02  
@@ -5,6 +12,8 @@
 **Router:** react-router v8 (BrowserRouter, Routes/Route)  
 **Auth guards:** `RequireAuth`, `RequireRole`, `TenantAuthGuard`  
 **Code splitting:** All pages lazy-loaded via `React.lazy()` except LandingPage and PublicLayout (eager for LCP)
+
+**Declaration count (source-derived):** 61 `<Route>` nodes with a `path` or `index` prop, plus 2 pathless layout nodes, for 63 route elements total. This is not the number of distinct pages or concrete parameter URLs. See [ROUTE_TEST_MATRIX.md](ROUTE_TEST_MATRIX.md) for test denominators and recorded outcomes.
 
 ---
 
@@ -25,7 +34,9 @@
 | P9 | `/verify` | `VerifyReportPage` | None | Cryptographic seal verification (PBI-033) |
 | P10 | `/verify/:sealId` | `VerifyReportPage` | None | Seal-specific verification |
 
-### Authenticated Routes (under `/app`, all `RequireAuth` unless noted)
+### Application Routes (under `/app`; role guard and route-specific auth element noted)
+
+Except `/app/map` and the `/app` index, every child route is nested under `TenantAuthGuard`; route entries marked `RequireAuth` apply that additional guard. An authenticated user without a resolved tenant can be sent to `/register-tenant` rather than directly to sign-in. `/app/map3d` has `RequireAuth` inside that tenant boundary.
 
 | # | URL | Component | Role Guard | Notes |
 |---|-----|-----------|------------|-------|
@@ -65,7 +76,7 @@
 | A34 | `/app/verification` | `FeatureVerificationPage` | `RequireAuth` | Diagnostics lab |
 | A35 | `/app/profile` | `ProfilePage` | `RequireAuth` | User profile |
 | A36 | `/app/data-status` | `DataStatusDashboard` | `RequireAuth` | Data health |
-| A37 | `/app/library` | `LibraryPage` | `tenant_admin`/`super_admin` | Unified library |
+| A37 | `/app/library` | `LibraryPage` | `RequireAuth` | Unified library; no route-level `RequireRole` |
 | A38 | `/app/heritage` | `HeritagePage` | `RequireAuth` | Heritage |
 | A39 | `/app/appeals` | `ValuationAppealsPage` | `RequireAuth` | Valuation appeals |
 | A40 | `/app/rezoning-wizard` | `RezoningWizard` | `RequireAuth` | Rezoning wizard |
@@ -83,12 +94,13 @@
 | R4 | `/admin-roles` | `/app/admin-roles` | Root alias |
 | R5 | `/admin-impersonation-logs` | `/app/admin-impersonation-logs` | Root alias |
 
-### Internal Redirects (hide-not-delete dedup)
+### Additional App Redirect
 
 | # | URL | Target | Notes |
 |---|-----|--------|-------|
 | D1 | `/app/feature-verification` | `../verification` | Exact duplicate of `/app/verification` |
-| D2 | `/app/planning/wizard` | `RezoningWizard` | Duplicate deep-link of `/app/rezoning-wizard` |
+
+`/app/planning/wizard` is an alternate direct route to the same `RezoningWizard` component as `/app/rezoning-wizard` (A41), not a redirect.
 
 ### Catch-all
 
@@ -103,18 +115,20 @@
 ### Guest (unauthenticated)
 - ✅ Accessible: P1-P10
 - ✅ Accessible: A2 (`/app/map` — public-first guest access)
-- ❌ Blocked/redirect: All other `/app/*` routes → `/sign-in`
+- ➡️ `/app` (A1) replaces to `/app/map` by default; admin profile/browse-mode destinations are selected only when those profile claims resolve.
+- ❌ Blocked/redirect: Other protected `/app/*` destinations require sign-in. After authentication, users without a resolved tenant may be redirected to `/register-tenant`.
+- ⚠️ Sidebar navigation marks `/app/map3d` and `/app/analytics` as public, while both routes require authentication in `src/App.tsx`.
 
 ### Standard User (`standard_user`)
-- ✅ Accessible: P1-P10, A2-A42 (except role-guarded)
+- ✅ Accessible: P1-P10, A2, and authenticated tenant routes without an additional `RequireRole`, when a tenant is resolved.
 - ❌ Blocked: A5-A9 (super_admin only)
-- ❌ Blocked: A10 (tenant_admin/super_admin)
-- ❌ Blocked: A16-A22 (tenant_admin/super_admin)
-- ❌ Blocked: A42 (tenant_admin/super_admin)
+- ❌ Blocked: A10, A16-A20, A22, A42-A43 (`tenant_admin`/`super_admin` required; A21 Permissions has no `RequireRole`).
+- Note: A34 Diagnostics Lab and A36 Data Status have no route-level `RequireRole`; the ordinary sidebar hides their group, but direct routes remain available after auth/tenant checks.
+- Note: A37 Library requires sign-in and resolved tenancy, not `tenant_admin`/`super_admin` specifically.
 
 ### Tenant Admin (`tenant_admin`)
-- ✅ Accessible: P1-P10, A2-A9 (except super_admin only)
-- ✅ Accessible: A10, A16-A22, A42
+- ✅ Accessible: P1-P10, A2, and routes that require authentication but no specific role, when a tenant is resolved.
+- ✅ Accessible: A10, A16-A20, A22, A42-A43 (`tenant_admin`/`super_admin` allowed).
 - ❌ Blocked: A5-A9 (super_admin only)
 
 ### Super Admin (`super_admin`)
@@ -125,10 +139,10 @@
 ## Auth Guard Architecture
 
 - `RequireAuth` — Wraps routes requiring authentication (checks `user` presence)
-- `RequireRole` — Wraps routes requiring specific roles (checks custom claims `role`, `tenantId`, never email)
-- `TenantAuthGuard` — Outer wrapper for tenant workspace suites; scopes to `tenantId`
+- `RequireRole` — Wraps routes requiring specific roles (checks recognized custom-claim role values; never email).
+- `TenantAuthGuard` — Wraps `/app` child routes except `/app/map` and the `/app` index; super-admin bypasses tenant lookup, while other authenticated users without a resolved `tenantId` are redirected to `/register-tenant`.
 - `IndexRedirect` — Routes `/app` index based on `isSuperAdmin`/`isTenantAdmin`/`browseMode` profile claims
-- Claims source: Firebase custom claims (verified via `useProfile`), never email addresses
+- Claims source: Firebase custom claims (verified via `useProfile`), never email addresses. These client route guards do not prove API, Firestore, or database authorization.
 
 ---
 
@@ -137,7 +151,7 @@
 **Eager (initial chunk):**
 - `LandingPage`, `PublicLayout`
 
-**Lazy-loaded (React.lazy + Suspense with `LoadingFallback`):**
+**Lazy-loaded (`React.lazy`):**
 - All auth pages: `SignInPage`, `SignUpPage`, `RegisterTenantPage`, `SourcesPage`, `SourceDetailPage`, `VerifyReportPage`
 - All app pages: `AppLayout`, `DashboardPage`, `MapPage`, `ProjectsPage`, `SavedMapsPage`, `BookmarksPage`, `WatchlistsPage`, `DrawingsPage`, `AnnotationsPage`, `Map3DPage`, `ProjectDetailPage`, `ParcelDetailPage`, `AreaIndexPage`, `AreaDetailPage`, `ComparePage`, `ProfilePage`, `TenantUsersPage`, `TenantAddUserPage`, `TenantUserRolePage`, `TenantRolesPage`, `TenantRoleEditPage`, `TenantPermissionsPage`, `TenantSettingsPage`, `DataStatusDashboard`, `TasksPage`, `AnalyticsPage`, `FeatureVerificationPage`, `DealsPage`, `PlanningPage`, `LibraryPage`, `SuperAdminDashboard`, `TenantsPage`, `SuperAdminUsersPage`, `SuperAdminRolesPage`, `ImpersonationLogsPage`, `TenantDashboard`, `HeritagePage`, `ValuationAppealsPage`, `RezoningWizard`, `WorkspacesPage`
 
@@ -145,10 +159,14 @@
 - `initializeMapsDiagnosticMonitor()` — Google Maps Platform diagnostics
 - `import('@/utils/firestoreDiagnostics')` — dev-only Firestore diagnostics (kept out of public landing chunk)
 
+Suspense fallbacks are nested: the route tree has an app-wide fallback, `AppLayout` has an outlet fallback, and `/app/map3d` has an additional route fallback. The router tree does not show an error boundary for rejected lazy imports. No route-level feature-flag condition was found in `src/App.tsx`; role and browse-mode changes in the sidebar are navigation visibility rules.
+
 ---
 
 ## Known Route Anomalies / Dedup
 
-- **D1:** `/app/feature-verification` is an exact duplicate of `/app/verification` — kept as redirect for bookmark/deep-link resolution
-- **D2:** `/app/planning/wizard` is a duplicate deep-link of `/app/rezoning-wizard`
+- **D1:** `/app/feature-verification` redirects to `/app/verification` with history replacement for bookmark/deep-link resolution.
+- `/app/planning/wizard` is a direct alternate path to the same `RezoningWizard` component at `/app/rezoning-wizard`; it is not a redirect.
 - **Root aliases** (`/admin-*`) exist for direct navigation convenience; all redirect to `/app/admin-*`
+
+The `/app/map3d` and `/app/analytics` sidebar entries are flagged `public: true` in `src/components/layout/CollapsibleSidebar.tsx`, although their route elements require authentication. Treat this as a nav/guard mismatch pending product decision and runtime confirmation.
