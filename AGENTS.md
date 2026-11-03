@@ -331,6 +331,16 @@ Before creating a branch or worktree:
 - Prefer `git mv` for tracked file relocations so history remains unbroken and legible.
 - When using worktrees, clearly track and document which agent owns which worktree and branch.
 
+### 18.3.4 Rebase-and-Merge Workflow Mandate
+
+All integration of feature work into trunk (`master`/`main`) must follow the rebase-and-merge workflow:
+
+1. **Always rebase-and-merge:** Never merge a feature branch directly into trunk without first rebasing it onto the latest trunk. A feature branch must be rebased onto current `origin/master` (or `origin/main`) before any merge or pull request.
+2. **Branch pre-flight:** Before creating any branch or worktree, run `git fetch --all --prune`, resolve the canonical trunk dynamically (`git rev-parse --abbrev-ref origin/HEAD`), and confirm the local checkout is clean (`git status --short` must be empty or contain only intended changes). Never base new work on a stale local tracking branch.
+3. **One fresh branch per task:** Create exactly one short-lived branch (`feat/*`, `fix/*`, `chore/*`) per task. Never mix unrelated work into the same branch. Never reuse a branch across multiple tasks.
+4. **Force-with-lease only:** When force-pushing an isolated feature branch to update it after rebase, use `--force-with-lease` (never `--force`). Never force-push to trunk.
+5. **Trunk is protected:** Never commit directly to `master` or `main`. All trunk changes flow through a pull request that requires passing CI status checks ("CI & Security Checks") before merge.
+
 ### 18.4 Split Work Intelligently
 Use subagents when work can be separated cleanly into independent, non-overlapping domains:
 - **Good candidates:** Repository investigation/audits, isolated feature implementation, test authoring, security review, documentation synchronization, and frontend/backend separation.
