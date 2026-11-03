@@ -1,10 +1,16 @@
 <!--
 FILE: docs/plans/2026-10-28-pbi-044-tariff-estimator-canonical-rate.md
 PURPOSE: Implementation-ready TDD plan for PBI-044 (TariffEstimator canonical-rate correction, P0, COMPLIANCE, Complexity S).
+<<<<<<< HEAD
 LAST-VERIFIED: 2026-10-30 (re-checked by the verification-honesty audit; see §Verification basis below. Prior: 2026-10-29 implemented and verified locally; all gates green)
 AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED)
 CHANGE NOTES:
   - 2026-10-30: added the "Verification basis (honesty block)" and a dated status line below. Unlike `pbi-041`/`042`/`043`, this file's status lines are internally consistent — nothing here contradicts itself. Facts confirmed: the 21/21 suite passes when invoked directly; `coctFY2025()` is at `SpatialComputationService.ts:335`; §B's regression-check cite at `capewise-quality.regression.test.ts:1045-1051` is accurate. Facts corrected: the suite is run by no wired command; "`npm run test:quality` 134/134" is real but excludes this plan's own test, so it certifies nothing about PBI-044; §D step 2 names a file that does not exist; and `TariffEstimator.tsx` — the component all of this fixes — has zero importers, so the correction is unreachable from any route. No existing prose in §A–§G was altered.
+=======
+LAST-VERIFIED: 2026-10-29 (implemented and verified locally; all gates green)
+AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED)
+CHANGE NOTES:
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
   - 2026-10-29: Implemented. Rebate derived from `exemptValueZar`; utility constants extracted to `src/components/property/coctUtilityTariffs.ts`; D-25 reconciliation implemented as `reconcileVat()` with `publishedInclVatZar` prop. 21/21 tests, tsc 0, eslint 0, test:quality 134/134, docs:links PASS, docs:mermaid 0 failures.
   - 2026-10-28: authored.
 -->
@@ -12,8 +18,12 @@ CHANGE NOTES:
 # Implementation Plan — `PBI-044`: `TariffEstimator` Canonical-Rate Correction
 
 > **Backlog Work Item:** `PBI-044` (`TariffEstimator` canonical-rate correction)  
+<<<<<<< HEAD
 > **Plan Status:** `IMPLEMENTED` (implemented 2026-10-29; gates green — see §Verification below) — *as authored 2026-10-29; re-examined by the verification-honesty audit 2026-10-30 → see [`docs/plans/2026-10-30-verification-honesty-pbi041-045-residue.md`](2026-10-30-verification-honesty-pbi041-045-residue.md). This file's status lines are internally consistent and are NOT rewritten; "gates green" is qualified in the Verification basis block below, because the green gate does not include this plan's own test.*
 > **Plan Status (2026-10-30, additive):** `CODE FIXED · TEST PASSES UNWIRED · COMPONENT UNMOUNTED`. The `TariffEstimator.tsx` corrections are real and present (`reconcileVat()` at `:80`, `publishedInclVatZar` prop at `:63`, no `R450k` remaining). But the component has **zero importers in `src/`**, so no user can observe the P0 statutory-trust fix, and no wired command re-runs the 21 assertions that guard it.
+=======
+> **Plan Status:** `IMPLEMENTED` (implemented 2026-10-29; gates green — see §Verification below)  
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
 > **Parent Specification:** [`docs/features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md`](../features/valuation/FEAT-VAL-001-statutory-rates-objection-pack.md)  
 > **Backlog Entry:** [`docs/planning/05-PRODUCT-BACKLOG.md` §PBI-044](../planning/05-PRODUCT-BACKLOG.md#pbi-044-tariffestimator-canonical-rate-correction)  
 > **Test Harness:** `npx tsx scripts/pbi044.tariffEstimator.test.ts` (new) + quality regression check #38  
@@ -174,6 +184,7 @@ Disclosed deviation from the original plan: the D-25 flag as first drafted compa
 
 ### Next Step
 Implemented and verified (2026-10-29). Remaining work is outside this plan's scope: independent QA and deployment approval. Merge order keeps `PBI-044` last in the `PBI-041` → `042` → `043` → `044` sequence.
+<<<<<<< HEAD
 
 ---
 
@@ -191,3 +202,5 @@ Re-checked against the working tree at `7ce0d0f` on 2026-10-30. Full evidence: [
 - **STRANDED COMPONENT — `AC-044` delivers no user-visible correction.** `grep -rn "from.*TariffEstimator\|import(.*TariffEstimator" src/` → **no matches**. Its only references are the unwired test (which imports it at `:21`) and a prose comment at `coctUtilityTariffs.ts:7`. `src/components/property/coctUtilityTariffs.ts` — the new dated tariff source, `AC-044-06` — is imported only by this unmounted component. Both are dead together: no route, page, or lazy chunk reaches them.
 - **What is NOT contradicted:** unlike `pbi-041`/`042`/`043`, no line in this file says `PLAN_DRAFT`. §E item 1, the §G approval row and the "Next Step" paragraph consistently report authorization obtained 2026-10-29. That authorization is asserted *inside this plan*; it was not independently re-verified against a QDR or register row this session.
 - **What remains unverified:** any rendering of `TariffEstimator` in a browser (**NOT RUN — component is unmounted, so there is no route to load**), and whether the `coctFY2025()` figures match the current statutory tariff (repository fiscal-year tables are implementation evidence, not tariff confirmation — `AGENTS.md` §5).
+=======
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
