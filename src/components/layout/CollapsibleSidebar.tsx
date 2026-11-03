@@ -185,7 +185,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
           { to: '/app/dashboard', icon: LayoutDashboard, label: 'Command Center', public: false },
           { to: '/app/deals', icon: FolderKanban, label: 'Deal Board', public: false },
           { to: '/app/projects', icon: FolderKanban, label: 'Projects & Tasks', public: false },
-          { to: '/app/analytics', icon: LineChart, label: 'Market Analytics', public: true },
+          { to: '/app/analytics', icon: LineChart, label: 'Market Analytics', public: false },
         ]
       },
       {
