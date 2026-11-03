@@ -48,8 +48,6 @@ import {
   sectionalTitleStore,
 } from '@/services/property/SectionalTitleStore';
 
-export const SCHEME_NUMBER_REGEX = /^SS\s+[0-9]{1,6}\/[0-9]{4}$/;
-
 export interface IngestionResult {
   success: boolean;
   schemeId: string;
@@ -69,34 +67,14 @@ export class SectionalTitleIngestService {
   public async ingestScheme(rawPayload: SectionalTitleIngestPayload): Promise<IngestionResult> {
     // 1. Enforce zero-PII POPIA sanitization before processing
     const payload = scrubSectionalTitleFeed(rawPayload);
-    if (!payload || !payload.schemeNumber || !payload.dataPayload) {
-      const err = new Error('INVALID_INGESTION_PAYLOAD: Missing schemeNumber or dataPayload');
-      (err as any).code = 'INVALID_PAYLOAD';
-      throw err;
-    }
-
     const { schemeNumber, parentErfId, idempotencyKey, provenance, dataPayload } = payload;
     const { scheme: schemeData, sections: sectionsData } = dataPayload;
-
-    if (!SCHEME_NUMBER_REGEX.test(schemeNumber.trim())) {
-      const err = new Error(
-        `INVALID_SCHEME_NUMBER_FORMAT: Scheme number "${schemeNumber}" does not match required statutory pattern "SS <number>/<year>" (e.g. "SS 124/2018")`
-      );
-      (err as any).code = 'INVALID_SCHEME_NUMBER_FORMAT';
-      throw err;
-    }
-
-    if (!Array.isArray(sectionsData)) {
-      const err = new Error('INVALID_INGESTION_PAYLOAD: dataPayload.sections must be an array');
-      (err as any).code = 'INVALID_PAYLOAD';
-      throw err;
-    }
 
     // 2. Validate Participation Quota (PQ) Summing (Sectional Titles Act 95/1986 §32 & QDR-127)
     const pqSumRaw = sectionsData.reduce((acc, s) => acc + (s.participationQuota || 0), 0);
     const pqSum = Number(pqSumRaw.toFixed(6));
 
-    const isDraft = schemeData?.status === 'DRAFT';
+    const isDraft = schemeData.status === 'DRAFT';
 
     // Bounded PQ tolerance window: [0.9990, 1.0010]
     if (!isDraft && (pqSum < 0.9990 || pqSum > 1.0010)) {

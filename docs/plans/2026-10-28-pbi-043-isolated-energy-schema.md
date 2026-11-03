@@ -1,19 +1,40 @@
 <!--
 FILE: docs/plans/2026-10-28-pbi-043-isolated-energy-schema.md
 PURPOSE: Implementation-ready TDD plan for PBI-043 (Isolated energy schema and migrations, P1 ENABLER, Complexity M).
+<<<<<<< HEAD
+<<<<<<< HEAD
 LAST-VERIFIED: 2026-10-30 (re-checked by the verification-honesty audit; see §Verification basis below. Prior: 2026-10-29 implemented 2026-10-28; TDD test re-executed 2026-10-29 — 10/10 PASS)
 AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED)
 CHANGE NOTES:
   - 2026-10-29: Plan status reconciled from `PLAN_DRAFT` to `IMPLEMENTED` after re-running `scripts/pbi043.energySchema.test.ts` (10/10 PASS). Queue §B row already recorded implementation.
   - 2026-10-30: added the "Verification basis (honesty block)" and a dated status line below. Facts confirmed: `scripts/pbi043.energySchema.test.ts` runs 10/10 PASS when invoked directly, and `src/db/schema.ts` / `src/db/postgres-planning-schema.sql` are genuinely unmodified. Facts corrected: no wired command runs the test; the suite never opens a database connection, so AC-043-01 ("schema creation on fresh DB") and AC-043-03 ("reversible … rolled back on a scratch database") are proven by reading `energy_schema.sql` as a string; and the SQL file has zero consumers and sits outside drizzle-kit's own `out` directory. No existing prose in §A–§G was altered.
+=======
+=======
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
+LAST-VERIFIED: 2026-10-29 (implemented 2026-10-28; TDD test re-executed 2026-10-29 — 10/10 PASS)
+AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED)
+CHANGE NOTES:
+  - 2026-10-29: Plan status reconciled from `PLAN_DRAFT` to `IMPLEMENTED` after re-running `scripts/pbi043.energySchema.test.ts` (10/10 PASS). Queue §B row already recorded implementation.
+<<<<<<< HEAD
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
+=======
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
   - 2026-10-28: authored.
 -->
 
 # Implementation Plan — `PBI-043`: Isolated `energy` Schema and Migrations
 
 > **Backlog Work Item:** `PBI-043` (Isolated `energy` schema and migrations)
+<<<<<<< HEAD
+<<<<<<< HEAD
 > **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 10/10 PASS) — *as authored 2026-10-29; superseded by the verification-honesty audit 2026-10-30 → see [`docs/plans/2026-10-30-verification-honesty-pbi041-045-residue.md`](2026-10-30-verification-honesty-pbi041-045-residue.md). The `IMPLEMENTED` claim is retained verbatim for history; §E item 1, the §G "Human approval required" row and the closing "Next Step" paragraph still read `PLAN_DRAFT` and were NOT rewritten.*
 > **Plan Status (2026-10-30, additive):** `SQL FILE AUTHORED · NEVER EXECUTED · ZERO CONSUMERS · APPLY STATE UNKNOWN`. What was implemented is a `.sql` file plus a string-matching test. The two ACs that promise database behavior (AC-043-01 fresh DB, AC-043-03 reversibility) have no executing evidence in this repository, and whether the migration has been applied to any database is **unknown in both directions** — the worktree has no `SQL_*` credentials and no command that would apply the file.
+=======
+> **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 10/10 PASS)
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
+=======
+> **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 10/10 PASS)
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
 > **Parent Specification:** [`docs/features/solar/FEAT-SOL-001-solar-storage-intelligence.md`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md)
 > **Backlog Entry:** [`docs/planning/05-PRODUCT-BACKLOG.md` §PBI-043](../planning/05-PRODUCT-BACKLOG.md#pbi-043-isolated-energy-schema-and-migrations)
 > **Governing Decision:** [`docs/decisions/ADR-0027-solar-storage-architecture.md`](../decisions/ADR-0027-solar-storage-architecture.md) (Proposed — decision A4: isolated energy schema)
@@ -163,6 +184,8 @@ flowchart TD
 
 ### Next Step
 This plan is `PLAN_DRAFT`. It requires explicit user authorization before any implementation (per `AGENTS.md` §21.1 / queue protocol). Implementation is bounded to new migration files under `drizzle/` or `src/db/migrations/` — no `src/db/schema.ts`, no `src/db/postgres-planning-schema.sql`, no `drizzle.config.ts` changes, no `src/**` application code, no commits.
+<<<<<<< HEAD
+<<<<<<< HEAD
 
 ---
 
@@ -178,3 +201,7 @@ Re-checked against the working tree at `7ce0d0f` on 2026-10-30. Full evidence: [
 - **STRANDED ASSET, zero consumers.** `src/db/migrations/energy_schema.sql` (5.9 KB) is referenced by no `src/**` file, no config, and no `scripts/**` except its own text-reading test. `src/db/migrations/` contains **only** this file. §B is right that `./drizzle` does not exist — `src/db/drizzle.config.ts:61` sets `out: "./drizzle"` — and the consequence is worse than §B states: the authored file lives in `src/db/migrations/`, **outside** drizzle-kit's own output directory, so `drizzle-kit` would never discover or apply it even when run. `drizzle-kit` is a devDependency (`package.json:103`) that **no npm script invokes**; there is no migration lane in this repository at all.
 - **APPLIED STATE: UNKNOWN, in both directions.** No `SQL_*` credentials exist in this worktree and no command would apply the file, so it can be reported neither as applied nor as confirmed absent from any database. **NOT RUN: no database access from this checkout.** Report the absence of evidence, not a status.
 - **Status reconciliation left incomplete:** §E item 1, the §G "Human approval required" row and the "Next Step" paragraph above still read `PLAN_DRAFT` after the 2026-10-29 flip. Preserved unchanged. Note also §F/§D name a bare `drizzle.config.ts` in `git diff`/`git checkout` commands; the real path is `src/db/drizzle.config.ts`.
+=======
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
+=======
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
