@@ -234,33 +234,46 @@ async function seedDatabase() {
       let authUser: { uid: string } = { uid: setUid };
 
       try {
+        let existing: { uid: string } | null = null;
         try {
-          const existing = await getAuth(adminApp).getUserByEmail(u.email);
-          if (existing) {
-              console.log(`User ${u.email} already exists. Deleting to recreate...`);
-              await getAuth(adminApp).deleteUser(existing.uid);
-          }
-        } catch(e) {}
+          existing = await getAuth(adminApp).getUserByEmail(u.email);
+        } catch (e) {
+          // User does not exist — that's fine, we'll create them.
+        }
 
-        const created = await getAuth(adminApp).createUser({
-          uid: setUid,
-          email: u.email,
-          password: u.password,
-          displayName: u.displayName,
-          emailVerified: true
-        });
-        
-        authUser = created;
+        if (existing) {
+          // Idempotent re-seed: update the existing Auth record so the
+          // seed password is actually applied (not just written to local files).
+          await getAuth(adminApp).updateUser(existing.uid, {
+            email: u.email,
+            password: u.password,
+            emailVerified: true,
+            displayName: u.displayName,
+          });
+          authUser = { uid: existing.uid };
+          console.log(`Updated existing Auth user ${u.email} (uid=${existing.uid}).`);
+        } else {
+          const created = await getAuth(adminApp).createUser({
+            uid: setUid,
+            email: u.email,
+            password: u.password,
+            displayName: u.displayName,
+            emailVerified: true,
+          });
+          authUser = created;
+        }
 
-        const claims: any = { 
+        const claims: any = {
           role: u.role,
           tenantId: u.tenantId,
-          isSuperAdmin: u.isSuperAdmin 
+          isSuperAdmin: u.isSuperAdmin,
         };
         await getAuth(adminApp).setCustomUserClaims(authUser.uid, claims);
         console.log(`Set custom claims for ${u.email}:`, claims);
       } catch (authErr: any) {
-        console.warn(`[WARN] Failed to configure Firebase Auth user ${u.email} in cloud: ${authErr.message || authErr}. Proceeding with Firestore profile creation.`);
+        console.warn(
+          `[WARN] Failed to configure Firebase Auth user ${u.email} in cloud: ${authErr.message || authErr}. Proceeding with Firestore profile creation.`
+        );
       }
 
       const userProfile = {
@@ -282,6 +295,8 @@ async function seedDatabase() {
       await db.collection('user_profiles').doc(authUser.uid).set(userProfile, { merge: true });
       console.log(`Created profile for ${u.email} in Firestore.`);
 
+      // Export the password that was applied to live Auth (createUser or
+      // updateUser above), so credentials_export.md always matches Auth.
       createdUsers.push({
         email: u.email,
         password: u.password,

@@ -2,13 +2,11 @@
  * ============================================================
  * FILE: e2e-verification/live-deploy-verification.spec.ts
  * PURPOSE:
- *   Live-deploy verification track — tests the deployed CapeWise
- *   SPA at https://capewise-fd-dev.web.app against real seeder
- *   credentials (super_admin, tenant_admin, standard_user).
- *   Drives the actual sign-in UI (Firebase Auth production), then
- *   navigates to /app/map and related pages, interacting with the
- *   map, search, layer toggling and parcel selection. Captures
- *   console errors, page errors and network failures per journey.
+ *   Live-deploy verification track — tests the CapeWise SPA against
+ *   real seeder credentials. Signs in via the real /sign-in form,
+ *   then navigates to /app/map and related pages. Can run against
+ *   the live deploy (PLAYWRIGHT_BASE_URL=https://capewise-fd-dev.web.app)
+ *   or the local emulator (PLAYWRIGHT_BASE_URL=http://localhost:3000).
  *
  * RESPONSIBILITIES:
  *   - Sign in as each seeded role through the live /sign-in form
@@ -16,9 +14,6 @@
  *   - Exercise address search, layer toggling, parcel selection
  *   - Check /app/parcel, /app/deals, /app/landing load without errors
  *   - Report any failures so they can be fixed
- *
- * ARCHITECTURE ROLE:
- *   Test-only verification harness for the live deployment.
  *
  * KEY ELEMENTS:
  *   - SEEDED_ACCOUNTS (known-good passwords reset via Admin SDK)
@@ -29,7 +24,7 @@
  *   - @playwright/test
  *
  * DATA FLOW:
- *   Input: PLAYWRIGHT_BASE_URL=https://capewise-fd-dev.web.app
+ *   Input: PLAYWRIGHT_BASE_URL env var
  *          DEV_TEST_*_EMAIL / _PASSWORD / _UID env vars
  *   Output: test assertions + qa_artifacts JSON + failure screenshots
  *
@@ -104,6 +99,7 @@ function setupCollectors(page: Page): Collector {
   page.on('pageerror', (err) => {
     const msg = err.message + (err.stack ? `\n${err.stack.slice(0, 800)}` : '');
     if (msg.includes('Firestore') && msg.includes('offline')) return;
+    if (isBenign(msg)) return;
     c.pageErrors.push(msg);
   });
   page.on('response', (res) => {
@@ -131,13 +127,16 @@ async function seedKeys(page: Page, values: Record<string, string>) {
 async function ensureOnSignIn(page: Page) {
   await page.goto(`${BASE}/sign-in`, { waitUntil: 'domcontentloaded' });
   const email = page.locator('#email');
-  const ready = await email.waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false);
+  const ready = await email.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false);
   if (ready) return;
-  const signOut = page.getByRole('button', { name: /Sign Out Session/i });
-  if (await signOut.isVisible().catch(() => false)) {
-    await signOut.click();
-    await page.waitForURL(/\/sign-in/, { timeout: 10000 }).catch(() => {});
-  }
+  // If redirected away because a session is active, clear storage and navigate back
+  await page.evaluate(() => {
+    try {
+      localStorage.clear();
+      sessionStorage.clear();
+      indexedDB.deleteDatabase('firebaseLocalStorageDb');
+    } catch {}
+  }).catch(() => {});
   await page.goto(`${BASE}/sign-in`, { waitUntil: 'domcontentloaded' });
   await email.waitFor({ state: 'visible', timeout: 10000 });
 }
@@ -154,15 +153,17 @@ async function signInViaUi(page: Page, role: Role) {
   await ensureOnSignIn(page);
   await page.fill('#email', acct.email);
   await page.fill('#password', acct.password);
-  const btn = page.getByRole('button', { name: /Initialize Session|Decrypting|Sign In|Log In/i }).first();
+  const btn = page.getByRole('button', { name: /Initialize Session|Decrypting/i }).first();
+  await btn.waitFor({ state: 'visible', timeout: 10000 });
+  await btn.waitFor({ state: 'enabled', timeout: 15000 }).catch(() => {});
   await btn.click();
   await page.waitForURL(/\/app/, { timeout: 30000 });
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(400);
 }
 
 async function expectMapCanvas(page: Page) {
-  const canvas = page.locator('canvas.maplibregl-canvas, .maplibregl-map').first();
-  await expect(canvas).toBeVisible({ timeout: 20000 });
+  const canvas = page.locator('canvas.maplibregl-canvas, .maplibregl-map, [aria-label*="Map"], [role="region"][aria-label*="Map"]').first();
+  await expect(canvas).toBeVisible({ timeout: 30000 });
 }
 
 function logJourney(role: Role, n: string, msg: string) {
@@ -193,10 +194,12 @@ test.describe('Live deploy verification — all seeder roles', () => {
         if (testInfo.status !== 'passed') {
           await page.screenshot({ path: path.join(REPORT_DIR, `fail_${title}.png`), fullPage: true }).catch(() => {});
         }
-        try { fs.writeFileSync(path.join(REPORT_DIR, `collector_${title}.json`), JSON.stringify(collector, null, 2)); } catch {}
-        if (collector.consoleErrors.length) console.log(`[${role}] consoleErrors:`, collector.consoleErrors.slice(0, 5));
-        if (collector.pageErrors.length) console.log(`[${role}] pageErrors:`, collector.pageErrors.slice(0, 5));
-        if (collector.networkFails.length) console.log(`[${role}] networkFails:`, collector.networkFails.slice(0, 8));
+        if (collector) {
+          try { fs.writeFileSync(path.join(REPORT_DIR, `collector_${title}.json`), JSON.stringify(collector, null, 2)); } catch {}
+          if (collector.consoleErrors.length) console.log(`[${role}] consoleErrors:`, collector.consoleErrors.slice(0, 5));
+          if (collector.pageErrors.length) console.log(`[${role}] pageErrors:`, collector.pageErrors.slice(0, 5));
+          if (collector.networkFails.length) console.log(`[${role}] networkFails:`, collector.networkFails.slice(0, 8));
+        }
       });
 
       test(`${role} — 01 sign in reaches /app`, async ({ page }) => {

@@ -106,16 +106,18 @@ export async function ensureOnSignIn(page: Page): Promise<void> {
   await page.goto(`${BASE}/sign-in`, { waitUntil: 'domcontentloaded' });
   const email = page.locator('#email');
   const ready = await email
-    .waitFor({ state: 'visible', timeout: 8000 })
+    .waitFor({ state: 'visible', timeout: 5000 })
     .then(() => true)
     .catch(() => false);
   if (ready) return;
 
-  const signOut = page.getByRole('button', { name: /Sign Out Session/i });
-  if (await signOut.isVisible().catch(() => false)) {
-    await signOut.click();
-    await page.waitForURL(/\/sign-in/, { timeout: 10000 }).catch(() => {});
-  }
+  await page.evaluate(() => {
+    try {
+      localStorage.clear();
+      sessionStorage.clear();
+      indexedDB.deleteDatabase('firebaseLocalStorageDb');
+    } catch {}
+  }).catch(() => {});
   await page.goto(`${BASE}/sign-in`, { waitUntil: 'domcontentloaded' });
   await email.waitFor({ state: 'visible', timeout: 10000 });
 }
@@ -142,7 +144,9 @@ export async function signInViaUi(
   await ensureOnSignIn(page);
   await page.fill('#email', account.email);
   await page.fill('#password', account.password);
-  await page.getByRole('button', { name: /Initialize Session|Decrypting/i }).first().click();
+  const btn = page.getByRole('button', { name: /Initialize Session|Decrypting/i }).first();
+  await btn.waitFor({ state: 'visible', timeout: 10000 });
+  await btn.click();
   await page.waitForURL(/\/app/, { timeout: 30000 });
   await page.waitForTimeout(500);
 }
