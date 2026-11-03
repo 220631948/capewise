@@ -92,6 +92,15 @@ Every documentation claim must carry one of these status tags (from `docs/AGENT_
 
 ## 7. Stale-document detection
 
+### Review schedule
+
+| Document class | Review interval | Trigger |
+|---|---|---|
+| Canonical entry-point docs (`PRD.md`, `ARCHITECTURE.md`, `RULES.md`, `DESIGN.md`, `TASKS.md`, `MEMORY.md`, `CHANGELOG.md`) | Quarterly, or on any contract change | `LAST-VERIFIED` older than 90 days; source/config change in cited files |
+| Deep domain docs (`docs/engineering/domains/`, `docs/features/`, `docs/planning/`) | Per planning cycle, or on ADR acceptance | Approved ADR, spec change, or gate failure citing the doc |
+| Navigation (`DOCUMENTATION_MAP.md`, `INDEX.md`, `README.md`) | On any document move/rename/archive | `verify-doc-links.mjs` failure; new canonical doc added |
+| Audit reports (`docs/audits/`) | After each audit cycle | New finding registered; remediation backlog updated |
+
 A document is candidate-stale when any of these hold:
 
 - Its `LAST-VERIFIED` date is > 6 months old and the underlying system has changed since.
