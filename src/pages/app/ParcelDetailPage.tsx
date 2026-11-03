@@ -104,55 +104,55 @@ export const ParcelDetailPage = () => {
     let cancelled = false;
     // QA-T-009: bound the upstream cadastre lookup to ~10s so an unknown parcel ID
     // does not sit on a loading skeleton for ~60s (the robustFetch retry ladder
-    // has no overall deadline). A manual AbortController is used instead of
-    // AbortSignal.timeout for maximum Chromium compatibility.
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
+    // has no overall deadline). Promise.race guarantees the deadline regardless
+    // of AbortSignal support in the proxy chain.
     if (parcelId) {
       const isCct = parcelId.startsWith('cct-');
       const isWcgp = parcelId.startsWith('wcgp-');
       setParcelData(null);
 
-      if (isCct || isWcgp) {
-        const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
-        setIsLoading(true);
-        setError(null);
-        getLiveErfRecordById(objectId, { allowFallback: false, signal: controller.signal }).then(data => {
+      const DEADLINE_MS = 10000;
+      const deadline = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`Parcel lookup timed out after ${DEADLINE_MS}ms`)), DEADLINE_MS)
+      );
+
+      const runLookup = async (lookup: Promise<any | null>) => {
+        try {
+          const data = await Promise.race([lookup, deadline]);
           if (cancelled) return;
           if (!data) {
             setError("The requested parcel record could not be found in the live cadastre registry.");
           } else {
             setParcelData(data);
           }
-          setIsLoading(false);
-        }).catch(() => {
+        } catch (err: unknown) {
           if (cancelled) return;
-          setError("Unable to establish a secure connection to the spatial data source. Please verify your network or try again later.");
-          setIsLoading(false);
-        });
+          const isTimeout = err instanceof Error && err.message.includes('timed out');
+          setError(
+            isTimeout
+              ? "The requested parcel record could not be found in the live cadastre registry."
+              : "Unable to establish a secure connection to the spatial data source. Please verify your network or try again later."
+          );
+        } finally {
+          if (!cancelled) setIsLoading(false);
+        }
+      };
+
+      if (isCct || isWcgp) {
+        const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
+        setIsLoading(true);
+        setError(null);
+        runLookup(getLiveErfRecordById(objectId, { allowFallback: false }));
       } else {
         // Just try raw ID if no prefix
         setIsLoading(true);
-        getLiveErfRecordById(parcelId, { allowFallback: false, signal: controller.signal }).then(data => {
-          if (cancelled) return;
-          if (data) {
-            setParcelData(data);
-          } else {
-            // QA-F-001: an unknown ID must not fall back to a synthetic parcel.
-            setError("The requested parcel record could not be found in the live cadastre registry.");
-          }
-          setIsLoading(false);
-        }).catch(() => {
-          if (cancelled) return;
-          setError("Unable to establish a secure connection to the spatial data source. Please verify your network or try again later.");
-          setIsLoading(false);
-        });
+        runLookup(getLiveErfRecordById(parcelId, { allowFallback: false }));
       }
     } else {
       setIsLoading(false);
       setError("No parcel identifier provided.");
     }
-    return () => { cancelled = true; clearTimeout(timer); controller.abort(); };
+    return () => { cancelled = true; };
   }, [parcelId]);
 
   const handleCompareClick = () => {
