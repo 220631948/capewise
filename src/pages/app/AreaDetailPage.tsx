@@ -141,6 +141,16 @@ export const AreaDetailPage = () => {
 
       <div role="region" aria-label="Area Detail Content" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-4xl mx-auto space-y-6">
+          {/* Area not found: no verified area catalog exists yet. Only the demo cbd-precinct area
+             is linked from the index; any other slug is treated as not recognized. */}
+          {areaId && areaId !== 'cbd-precinct' && (
+            <DataStatusBanner
+              variant="error"
+              title="Area not found"
+              status={`No verified precinct or suburb data exists for "${areaId}". The area detail shell is a demo placeholder until verified area sources are connected.`}
+            />
+          )}
+
           {/* TRACK R10 copy-only: area shell is DEMO placeholder; compare/bookmark/map actions stay live. */}
           <DataStatusBanner
             variant="warning"
