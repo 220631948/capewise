@@ -1,11 +1,12 @@
 <!--
 FILE: docs/qa/ROUTE_TEST_MATRIX.md
 PURPOSE: Distinguish source route declarations and path templates from concrete browser URL attempts and role-by-route outcomes. Summarize the existing route QA evidence and identify uncovered route behaviors.
-LAST-VERIFIED: 2026-11-02
+LAST-VERIFIED: 2026-11-03
 CHANGE NOTES: Initial route test matrix reconciled against src/App.tsx and recorded live QA results; no test or source files changed.
+  2026-11-03: split the probe evidence into pre-fix (deployed) and post-fix (local, 7/7); wildcard now renders a 404 (QA-F-006); guest-link finding resolved by ADR-QA-015; added QA-F-004/007/009 coverage gaps.
 -->
 
-# Route test matrix — 2026-11-02
+# Route test matrix — 2026-11-02 (evidence refreshed 2026-11-03)
 
 ## Counting rules
 
@@ -38,6 +39,11 @@ Results below are transcribed from [route-navigation-accessibility-20261102.md](
 | Temporary standard-user canonical route sweep | **51 concrete URL attempts** | Recorded all URL navigations completed; no navigation exceptions, page exceptions, or failed HTTP responses; two routes recorded console-error counts. | Same limited rendering evidence; access decisions are client UI behavior only, not backend/rules proof. |
 | Temporary tenant-admin + standard-user role-gate sweep | **28/28 role/path checks** | Tenant admin reached 9 tenant-admin paths and saw “Access restricted” for 5 super-admin paths; standard user saw that heading on 14 tenant/super-admin paths. | Tests the displayed client denial for those attempted URLs only; does not prove API or database denial. The path case list should be compared to current role-gated routes, including both workspace paths. |
 | `npm run test:authz` | **68 tests passed** (recorded) | Existing route parity, role guard, server guard, Firestore static and tenant guard tests passed according to the QA report. | No live deployed route-by-route authorization assertion or data-isolation proof. |
+| `e2e-verification/route-integrity-probe.spec.ts` — pre-fix assertions, dev deployment (2026-11-03) | **7/7 tests passed**; 20 recorded probes | Historical. Recorded the *old* behaviour: wildcard → `/`, guest `map3d` → `/sign-in`, unknown parcel badged as a live record. Confirmed QA-F-001 and QA-F-002. | Superseded by the post-fix run below. |
+| `e2e-verification/route-integrity-probe.spec.ts` — post-fix assertions, local server on `:3100` (2026-11-03 09:55 SAST) | **7/7 tests passed** | Asserts the fixed contract: wildcard renders a 404 and keeps the path, guest 3D Explorer opens `/app/map3d`, guest Market Analytics is `Sign in required`, unknown parcel shows neither `LIVE RECORD` nor a fabricated `ERF <n>`. | Still client-side only: no backend denial, no content assertion beyond the first heading, one mobile journey. Runs locally because the deployed bundle predates the fixes. |
+
+The 2026-11-03 probe wrote per-probe evidence to `/tmp/opencode/route-integrity-probe.json` and screenshots to `/tmp/opencode/deep-link-*.png`. It is repeatable with:
+`PLAYWRIGHT_BASE_URL=https://capewise-fd-dev.web.app npx playwright test e2e-verification/route-integrity-probe.spec.ts`
 
 The sweep attempt counts above come from `docs/qa/route-navigation-accessibility-20261102.md:20-28,57,61-76`. They are separate from the 61 path/index declarations and the 63 JSX route nodes.
 
@@ -45,25 +51,38 @@ The sweep attempt counts above come from `docs/qa/route-navigation-accessibility
 
 | Source route family | Source declaration count | Concrete coverage recorded | Status and gaps |
 | --- | ---: | --- | --- |
-| Public pages and aliases | 10 | 6 direct URL smoke visits | **PARTIAL** — two aliases and both parameterized routes were not in the six-route smoke. |
-| `/app` parent/index | 1 parent + 1 index | Included as a compatibility URL in route reporting, but not individually asserted in the existing verification table | **NOT VERIFIED** — test final URL, role-dependent destination, and history replacement. |
+| Public pages and aliases | 10 | **10/10** direct URL visits (6 smoke + 4 probe, 2026-11-03) | **BASIC COMPLETE** — every declaration has a load outcome and final pathname. Content/workflow depth remains partial. |
+| `/app` parent/index | 1 parent + 1 index | Guest `/app` → `/app/map` verified (2026-11-03) | **VERIFIED (guest)** — authenticated role-dependent destination still unproven. |
 | `/app/map` guest-capable route | 1 | Sign-in + canvas smoke for three roles; other report records a partial guest map journey | **PARTIAL** — no complete guest interaction or route-link history test. |
 | `/app` protected general/tenant route leaves | 43 relative path declarations, including one redirect | 51 concrete URL attempts per super-admin and standard-user sweep; role checks target subsets | **PARTIAL** — short navigation checks do not establish content/workflows. Role-denial UI does not prove backend authorization. |
-| Root admin alias redirects | 5 | Existing report says compatibility redirects were not individually asserted | **NOT VERIFIED** — verify final target and post-login behavior when unauthenticated. |
-| Wildcard catch-all | 1 | A test URL for a nonexistent path is present in `scripts/qa/crawl-runner.mjs:156`; route result is not established in this report | **NOT VERIFIED** — confirm unknown URL behavior and decide whether landing redirect or a not-found page is intended. |
+| Root admin alias redirects | 5 | **5/5** verified → `/sign-in` for a guest (2026-11-03) | **VERIFIED (guest)** — authenticated post-login destination still unproven. |
+| Wildcard catch-all | 1 | **Verified** → renders `NotFoundPage`, path preserved (local, 2026-11-03) | **FIXED** — QA-F-006 / ADR-QA-013. Deployed bundle still redirects to `/`. |
+
 
 The app-child count of 43 path declarations includes `/app/feature-verification`, a redirect to `/app/verification`. `/app/planning/wizard` is a direct second URL for `RezoningWizard`, not a redirect. Public aliases `/signin` and `/signup` are redirect route declarations. Root aliases also redirect with history replacement. These distinctions are reflected in the inventory and are not additional page components.
 
 ## Navigation and authorization probes still needed
 
-- **Direct route vs in-app navigation:** assert canonical final pathname, expected heading/landmark, and active navigation item for each route. Existing URL sweeps are not evidence that visible nav links lead to the expected route.
-- **History:** verify back/forward after normal links and redirects. Source uses `replace` for aliases, app index, feature-verification, root aliases, and wildcard (`src/App.tsx:219,221,289,303-310`), but recorded evidence does not cover history stack behavior.
-- **Deep links:** test direct loading for all seven parameterized path templates, unknown IDs, query/hash fragments, and reload through the configured SPA fallback. Firebase Hosting rewrite intent is in `firebase.json:24-32`; deployment rewrite behavior remains environment-specific.
-- **Role matrix:** repeat the 14 explicit `RequireRole` routes using all relevant identities, including both `/app/workspaces` and `/app/admin-workspaces`, then pair UI results with server/API and Firestore-rule denial checks.
-- **Guest-visible links:** `CollapsibleSidebar` marks `/app/map3d` and `/app/analytics` public, while their route elements require authentication (`src/components/layout/CollapsibleSidebar.tsx:175-189`; `src/App.tsx:249-259,281`). Confirm the mobile drawer behavior for a guest and align the nav marker or route requirement.
-- **Responsive coverage:** rerun representative menu journeys at narrow mobile and desktop widths; the existing route-role sweep was desktop-only per the source QA report. A responsive screenshot or Lighthouse run does not establish mobile route navigation coverage.
-- **Unknown routes and hidden routes:** test the wildcard, the hidden-but-route-accessible diagnostics pages, and stale bookmarks; do not treat sidebar omission as an authorization boundary.
+Closed on 2026-11-03 by `route-integrity-probe.spec.ts`:
+
+- ~~**Root aliases**~~ — all 5 verified to reach `/sign-in` for a guest.
+- ~~**Wildcard**~~ — renders a 404 with the requested path preserved (QA-F-006 / ADR-QA-013, fixed locally).
+- ~~**`/app` index**~~ — guest lands on `/app/map`.
+- ~~**History after redirects**~~ — back after `/signin` does not restore the alias; back after a protected-route redirect returns to the previous page (`/app/map`), so there is no back-button trap.
+- ~~**Guest-visible links**~~ — resolved by ADR-QA-015: `/app/map3d` is genuinely guest-capable (route outside `TenantAuthGuard`, `public: true`), while `/app/analytics` is locked in nav (`public: false`) because its only data path is admin-gated at `server.ts:6080`. The earlier "both dead-end at sign-in" defect (QA-F-002) no longer applies. The locked item still renders a navigable `href` — QA-F-008.
+- ~~**Deep links (5 of 7 templates)**~~ — `/sources/:id`, `/verify/:sealId` (guest) and `/app/parcel|areas|projects` plus role-gated `/app/team/:uid/edit`, `/app/roles/:roleId/edit` (standard user) keep their URL and render a defined state. Unknown parcel IDs expose QA-F-001.
+- ~~**Mobile drawer**~~ — one 390×844 journey completed (open drawer, follow a link).
+
+Still open:
+
+- **Direct route vs in-app navigation:** assert the active navigation item and a route-specific landmark for each route; the probe checks the first heading only.
+- **Authenticated redirect destinations:** `/app` for tenant admin and super admin in browse mode, and the post-login return path for all 5 root aliases.
+- **Deep links:** `/app/projects/:projectId` with a *valid* ID, `/app/team/:uid/edit` with a valid UID, and `/app/roles/:roleId/edit` with a valid role. Reload through the Firebase Hosting SPA fallback is still unproven.
+- **Role matrix:** repeat the 14 explicit `RequireRole` routes for all identities, then pair UI results with server/API and Firestore-rule denial checks. Note QA-F-007: `/app/analytics` is `RequireAuth`-only while its API is admin-gated.
+- **Unknown-ID states:** `/app/areas/:areaId` accepts any slug (QA-F-004) and `/app/parcel/:id` takes ~61 s to settle before the not-found state (QA-F-009).
+- **Responsive coverage:** one mobile journey exists; tablet width and menu journeys at 768px are not covered.
 - **Feature flags:** no route-level feature flag declaration was found in `src/App.tsx`. Unknown means no route gate is evidenced by the inspected source; it does not establish whether a separate remote flag system exists elsewhere.
+
 
 ## Evidence boundary
 

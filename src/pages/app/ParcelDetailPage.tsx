@@ -111,7 +111,7 @@ export const ParcelDetailPage = () => {
         const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
         setIsLoading(true);
         setError(null);
-        getLiveErfRecordById(objectId).then(data => {
+        getLiveErfRecordById(objectId, { allowFallback: false, signal: AbortSignal.timeout(10000) }).then(data => {
           if (cancelled) return;
           if (!data) {
             setError("The requested parcel record could not be found in the live cadastre registry.");
@@ -127,12 +127,18 @@ export const ParcelDetailPage = () => {
       } else {
         // Just try raw ID if no prefix
         setIsLoading(true);
-        getLiveErfRecordById(parcelId).then(data => {
+        getLiveErfRecordById(parcelId, { allowFallback: false, signal: AbortSignal.timeout(10000) }).then(data => {
           if (cancelled) return;
-          if (data) setParcelData(data);
+          if (data) {
+            setParcelData(data);
+          } else {
+            // QA-F-001: an unknown ID must not fall back to a synthetic parcel.
+            setError("The requested parcel record could not be found in the live cadastre registry.");
+          }
           setIsLoading(false);
         }).catch(() => {
           if (cancelled) return;
+          setError("Unable to establish a secure connection to the spatial data source. Please verify your network or try again later.");
           setIsLoading(false);
         });
       }
@@ -171,6 +177,9 @@ export const ParcelDetailPage = () => {
 
   const officialRollValue = parcelData?.properties?.OFFICIAL_VALUE ?? undefined;
   const hasInsufficientValuation = !!parcelData && officialRollValue == null;
+  // QA-F-001: only a record verified against the municipal source may be
+  // presented as live. Tier-2 fixtures and the fallback engine are demo data.
+  const isVerifiedRecord = parcelData?.provenance?.verificationStatus === 'verified-source-record';
   // P0 TRUST: never invent money — missing roll value stays null (Insufficient Data).
   const valuation = parcelData ? calculatePropertyValuation(
     parcelData.properties?.SHAPE_Area || 0,
@@ -233,7 +242,18 @@ export const ParcelDetailPage = () => {
               <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2 mb-1">
                 <MapIcon className="w-6 h-6 text-primary-600" />
                 {isLoading ? <Skeleton className="h-8 w-48" /> : (parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : 'Unknown Parcel')}
-                {!isLoading && parcelData && <Badge variant="secondary" className="bg-emerald-100 text-emerald-800 border-none font-mono text-xs">LIVE RECORD</Badge>}
+                {!isLoading && parcelData && (
+                  <Badge
+                    variant="secondary"
+                    className={
+                      isVerifiedRecord
+                        ? 'bg-emerald-100 text-emerald-800 border-none font-mono text-xs'
+                        : 'bg-amber-100 text-amber-800 border-none font-mono text-xs'
+                    }
+                  >
+                    {isVerifiedRecord ? 'LIVE RECORD' : 'DEMO — UNVERIFIED'}
+                  </Badge>
+                )}
               </h1>
               <div className="text-surface-500 flex items-center gap-1.5 text-sm">
                 <MapPin className="w-4 h-4" /> 
@@ -298,7 +318,15 @@ export const ParcelDetailPage = () => {
         <div className="max-w-4xl mx-auto space-y-6">
           <DataStatusBanner 
             sourceId="cct-parcels"
-            description={parcelData ? "Live parcel data is loaded via CCT Open Data. Attributes are subject to confirmation." : "Dataset status: Live connection establishing..."}
+            description={
+              parcelData
+                ? isVerifiedRecord
+                  ? `Live parcel data loaded from ${parcelData.provenance?.sourceName || 'the municipal source'}. Attributes are subject to confirmation.`
+                  : `Synthetic demo record from ${parcelData.provenance?.sourceName || 'a non-municipal source'}. Not a verified municipal parcel — do not rely on it for decisions.`
+                : error
+                  ? 'No parcel record was loaded.'
+                  : 'Dataset status: Live connection establishing...'
+            }
           />
           {hasInsufficientValuation && (
             <DataStatusBanner
@@ -317,7 +345,7 @@ export const ParcelDetailPage = () => {
             </div>
           ) : error ? (
             <ErrorState 
-              title="Data Acquisition Failed"
+              title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
               description={error}
               onRetry={() => window.location.reload()}
             />
