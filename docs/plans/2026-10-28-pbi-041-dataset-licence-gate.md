@@ -1,19 +1,40 @@
 <!--
 FILE: docs/plans/2026-10-28-pbi-041-dataset-licence-gate.md
 PURPOSE: Implementation-ready TDD plan for PBI-041 (Machine-enforced dataset licence gate, P0 ENABLER, Complexity L).
+<<<<<<< HEAD
+<<<<<<< HEAD
 LAST-VERIFIED: 2026-10-30 (re-checked by the verification-honesty audit; see §Verification basis below. Prior: 2026-10-29 implemented 2026-10-28; TDD test re-executed 2026-10-29 — 6/6 PASS)
 AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED)
 CHANGE NOTES:
   - 2026-10-29: Plan status reconciled from `PLAN_DRAFT` to `IMPLEMENTED` after re-running `scripts/pbi041.licenceGate.test.ts` (6/6 PASS). The queue §B row already recorded implementation; the plan file had not been updated, which is the defect this reconciliation fixes.
   - 2026-10-30: added the "Verification basis (honesty block)" and a dated status line below. Facts confirmed: `scripts/pbi041.licenceGate.test.ts` runs 6/6 PASS when invoked directly. Facts corrected: no wired command runs it (`package.json:15,17,18,19` and `ci.yml:99` all exclude it); the gate is enforced by nothing; §D step 2 names a nonexistent `licence-gate.sh`; AC-041-02/-03 are proven by a substring search of the gate's source, never by executing it. No existing prose in §A–§G was altered.
+=======
+=======
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
+LAST-VERIFIED: 2026-10-29 (implemented 2026-10-28; TDD test re-executed 2026-10-29 — 6/6 PASS)
+AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED)
+CHANGE NOTES:
+  - 2026-10-29: Plan status reconciled from `PLAN_DRAFT` to `IMPLEMENTED` after re-running `scripts/pbi041.licenceGate.test.ts` (6/6 PASS). The queue §B row already recorded implementation; the plan file had not been updated, which is the defect this reconciliation fixes.
+<<<<<<< HEAD
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
+=======
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
   - 2026-10-28: authored.
 -->
 
 # Implementation Plan — `PBI-041`: Machine-Enforced Dataset Licence Gate
 
 > **Backlog Work Item:** `PBI-041` (Machine-enforced dataset licence gate)
+<<<<<<< HEAD
+<<<<<<< HEAD
 > **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 6/6 PASS) — *as authored 2026-10-29; superseded by the verification-honesty audit 2026-10-30 → see [`docs/plans/2026-10-30-verification-honesty-pbi041-045-residue.md`](2026-10-30-verification-honesty-pbi041-045-residue.md). The `IMPLEMENTED` claim below is retained verbatim for history; §E "Preconditions before implementation" item 1, the §G "Human approval required" row, and the closing "Next Step" paragraph still read `PLAN_DRAFT` and were NOT rewritten.*
 > **Plan Status (2026-10-30, additive):** `ARTIFACTS EXIST · TEST PASSES UNWIRED · ENFORCEMENT NOT WIRED`. Artifacts verified present in the tree on 2026-10-30: `scripts/quality/licence-gate.mjs`, `docs/planning/08-licence-registry.json`, `scripts/quality/fixtures/unlicensed-dataset.json`, `scripts/pbi041.licenceGate.test.ts`. "Machine-enforced" is not supported — see the Verification basis block at the foot of this file.
+=======
+> **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 6/6 PASS)
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
+=======
+> **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 6/6 PASS)
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
 > **Parent Specification:** [`docs/features/solar/FEAT-SOL-001-solar-storage-intelligence.md`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md)
 > **Backlog Entry:** [`docs/planning/05-PRODUCT-BACKLOG.md` §PBI-041](../planning/05-PRODUCT-BACKLOG.md#pbi-041-machine-enforced-dataset-licence-gate)
 > **Governing Decision:** [`docs/decisions/ADR-0027-solar-storage-architecture.md`](../decisions/ADR-0027-solar-storage-architecture.md) (Proposed — decision A8: licence gate precedes feature)
@@ -163,6 +184,8 @@ flowchart TD
 
 ### Next Step
 This plan is `PLAN_DRAFT`. It requires explicit user authorization before any implementation (per `AGENTS.md` §21.1 / queue protocol). Implementation is bounded to `scripts/quality/` and a new registry/metadata file — no `src/**` application code, no CI workflow changes, no commits.
+<<<<<<< HEAD
+<<<<<<< HEAD
 
 ---
 
@@ -178,3 +201,7 @@ Re-checked against the working tree at `7ce0d0f` on 2026-10-30. Full evidence: [
 - **Broken command in this plan:** §D step 2 is `node scripts/quality/licence-gate.sh`. No `.sh` variant exists; the real file is `licence-gate.mjs`. As written, the documented verification step fails on execution.
 - **Status reconciliation left incomplete:** the 2026-10-29 pass flipped this file's header to `IMPLEMENTED` but did not reach §E item 1, the §G "Human approval required" row, or the "Next Step" paragraph, which all still say `PLAN_DRAFT`. Those lines are preserved above unchanged; this block is the correction, per the archive-and-annotate rule rather than silent rewrite.
 - **What remains unverified:** whether the gate is wired anywhere in a deployed pipeline (`NOT RUN` — no CI runner allocated to this repo since 2026-10-07, per `docs/engineering/domains/git-and-ci.md:77-79`), and whether any `DATA-*` row's licence terms have actually been reviewed (all still `REVIEW`).
+=======
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
+=======
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
