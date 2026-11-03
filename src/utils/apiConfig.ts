@@ -4,12 +4,17 @@
  * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
  *   - 2026-10-31: Optimized interceptor (OPT-035) - hoisted base URL, early returns
+ *   - 2026-11-02: Production now returns VITE_API_BASE_URL (Azure backend) instead of '' so the
+ *     fetch interceptor rewrites /api/* to capewise-fd-dev-api.azurewebsites.net; previously
+ *     relative /api paths 404ed on Firebase Hosting (static, no /api proxy).
  */
 
 export function getApiBaseUrl(): string {
-  // In production (Firebase Hosting) use relative /api paths
+  // In production (Firebase Hosting) route /api/* to the Azure backend via VITE_API_BASE_URL.
+  // Firebase Hosting is static and does NOT proxy /api/* to App Service, so relative /api paths
+  // would 404 on web.app. Returning the Azure base lets installApiFetchInterceptor rewrite them.
   if (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && !window.location.hostname.match(/^\d+\.\d+\.\d+\.\d+$/)) {
-    return '';
+    return (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL || '';
   }
   // For local dev or IP access, use the backend server
   if (typeof window !== 'undefined') {
