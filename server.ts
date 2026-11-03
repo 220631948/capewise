@@ -260,6 +260,11 @@ import {
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
+import { generateManifest } from './src/services/solar/solarManifestGenerator.ts';
+import { assessPermissions } from './src/services/solar/solarPermissionsService.ts';
+import { checkTariffStaleness } from './src/services/solar/tariffStalenessMonitor.ts';
+import { generateDossierPdf } from './src/services/solar/solarDossierPdfService.ts';
+import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
@@ -7588,6 +7593,42 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       planningError(res, err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // FEAT-SOL-001 / PBI-046: Solar Site Shell, Roof Capture & Per-Site CRS
+  // ---------------------------------------------------------------------------
+  const solarSiteService = new SolarSiteService();
+
+  app.post('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), (req: any, res: any) => {
+    handleCreateSolarSiteRequest(req, res, solarSiteService);
+  });
+
+  app.get('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true }), (req: any, res: any) => {
+    handleGetSolarSiteRequest(req, res, solarSiteService);
+  });
+
+  // ---------------------------------------------------------------------------
+  // FEAT-SPAT-003 / PBI-051: Serverless Cadastral PMTiles Vector Streaming (ADR-0028)
+  // ---------------------------------------------------------------------------
+  app.get('/api/tiles/cadastre/meta', planningLimiter, async (_req, res) => {
+    try {
+      const service = new PmtilesCadastreService();
+      const meta = await service.getMetadata();
+      res.json(meta);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || 'Failed to read PMTiles metadata', code: 'PMTILES_METADATA_ERROR' });
+    }
+  });
+
+  app.get('/api/tiles/cadastre/health', planningLimiter, async (_req, res) => {
+    try {
+      const service = new PmtilesCadastreService();
+      const header = await service.getHeader();
+      res.json({ healthy: true, tileType: header.tileType, rootDirectoryLength: header.rootDirectoryLength });
+    } catch (err: any) {
+      res.status(503).json({ healthy: false, error: err.message });
     }
   });
 
