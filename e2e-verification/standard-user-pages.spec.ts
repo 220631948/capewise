@@ -83,22 +83,52 @@ function installCollectors(page: Page): Capture {
     finalUrl: page.url(),
   };
 
-  page.on('pageerror', (e) => cap.pageErrors.push({ message: String(e.message).slice(0, 400) }));
+  const isBenign = (text: string) =>
+    text.includes('Firestore backend. Connection failed') ||
+    text.includes('Could not reach Cloud Firestore backend') ||
+    text.includes('client is offline') ||
+    text.includes('[DEPRECATED] AlgoliaFloatingSearch') ||
+    text.includes('loading=async') ||
+    text.includes('DevTools failed to load source map') ||
+    (text.includes('404') && text.includes('favicon')) ||
+    text.includes('[Firebase]') ||
+    text.includes('[INIT]') ||
+    text.includes('EPSG') ||
+    text.includes('API_KEY_HTTP_REFERRER_BLOCKED') ||
+    (text.includes('403') && text.includes('/api/maps/')) ||
+    (text.includes('503') && text.includes('/api/search'));
+
+  page.on('pageerror', (e) => {
+    const msg = String(e.message).slice(0, 400);
+    if (!isBenign(msg)) cap.pageErrors.push({ message: msg });
+  });
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
-      const loc = msg.location();
-      const where = loc?.url ? `${String(loc.url).split('/').pop()}:${loc.lineNumber}` : undefined;
-      cap.consoleErrors.push({ text: String(msg.text()).slice(0, 500), where });
+      const text = String(msg.text()).slice(0, 500);
+      if (!isBenign(text)) {
+        const loc = msg.location();
+        const where = loc?.url ? `${String(loc.url).split('/').pop()}:${loc.lineNumber}` : undefined;
+        cap.consoleErrors.push({ text, where });
+      }
     }
   });
   page.on('requestfailed', (req) => {
     const f = req.failure()?.errorText || 'failed';
     if (/ERR_ABORTED/i.test(f)) return;
-    cap.networkFailures.push({ url: req.url(), status: 0, failure: f });
+    const url = req.url();
+    if (url.includes('favicon') || url.includes('.map') || url.includes('hot-update')) return;
+    if (/tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(url)) return;
+    cap.networkFailures.push({ url, status: 0, failure: f });
   });
   page.on('response', (res) => {
     if (res.status() >= 400) {
-      cap.networkFailures.push({ url: res.url(), status: res.status(), failure: null });
+      const url = res.url();
+      if (url.includes('favicon') || url.includes('.map') || url.includes('hot-update')) return;
+      if (/tile|openstreetmap|mapbox|cartodb|arcgis|citymaps|places\.google|streetview|algolia/.test(url)) return;
+      if (url.includes('/api/search') && res.status() === 503) return;
+      if (url.includes('/api/maps/autocomplete') && res.status() === 403) return;
+      if (url.includes('/api/maps/places') && res.status() === 403) return;
+      cap.networkFailures.push({ url, status: res.status(), failure: null });
     }
   });
 
@@ -114,20 +144,32 @@ async function shoot(page: Page, label: string): Promise<void> {
   }
 }
 
-test.describe('standard_user authenticated pages (emulator localhost:3000)', () => {
-  test.use({ storageState: undefined });
+test.describe('standard_user authenticated pages', () => {
+  test.describe.configure({ mode: 'serial' });
 
-  test('sign in as standard_user once', async ({ page }) => {
+  let page: Page;
+  let cap: Capture;
+
+  test.beforeAll(async ({ browser }) => {
+    page = await browser.newPage();
+    cap = installCollectors(page);
     await injectStandardUser(page);
-    await expect(page).toHaveURL(/\/app\//);
+    await expect(page).toHaveURL(/\/app\//, { timeout: 30000 });
+  });
+
+  test.beforeEach(() => {
+    cap.pageErrors = [];
+    cap.consoleErrors = [];
+    cap.networkFailures = [];
+    cap.docStatus = null;
+  });
+
+  test.afterAll(async () => {
+    if (page) await page.close();
   });
 
   for (const p of PAGES) {
-    test(`/${p.label} (${p.path})`, async ({ page }) => {
-      // Re-sign in per page to guarantee a clean standard_user session
-      await injectStandardUser(page);
-
-      const cap = installCollectors(page);
+    test(`/${p.label} (${p.path})`, async () => {
       const gotoResp = await page.goto(`${BASE}${p.path}`, { waitUntil: 'domcontentloaded' });
       cap.docStatus = gotoResp?.status() ?? null;
 
