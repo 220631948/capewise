@@ -498,7 +498,8 @@ export async function fetchPvgisTmy(options: PvgisFetchOptions): Promise<TmyData
     }
 
     throw new Error(
-      `NO_METEOROLOGICAL_DATA: PVGIS API request failed and no cached data or fallback available for (${lat}, ${lon}): ${error.message}`
+      `NO_METEOROLOGICAL_DATA: PVGIS API request failed and no cached data or fallback available for (${lat}, ${lon}): ${error.message}`,
+      { cause: error }
     );
   }
 }
