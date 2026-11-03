@@ -231,8 +231,8 @@ import { users as sqlUsersTable } from './src/db/schema.ts';
 import { eq } from 'drizzle-orm';
 import { ParcelPotentialService } from './src/services/planning/ParcelPotentialService.ts';
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
-import { HeritageService, handleHeritageRequest } from './src/services/planning/HeritageService.ts';
-import { EnvironmentalHazardService, handleEnvironmentalHazardRequest } from './src/services/spatial/EnvironmentalHazardService.ts';
+import { handleHeritageRequest } from './src/services/planning/HeritageService.ts';
+import { handleEnvironmentalHazardRequest } from './src/services/spatial/EnvironmentalHazardService.ts';
 import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteCityService.ts';
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
@@ -243,6 +243,14 @@ import {
   buildSolarInsightsUrl,
   isSolarCacheFresh,
 } from './src/services/solar/solarProviderKey.ts';
+import { TARIFF_PLANS_REGISTRY } from './src/services/solar/tariffPlanStore.ts';
+import { TwoBranchComparisonService } from './src/services/solar/twoBranchComparisonService.ts';
+import { LoadImportService } from './src/services/solar/loadImportService.ts';
+import { SolarFinancingEngine } from './src/services/solar/solarFinancingEngine.ts';
+import { generateManifest } from './src/services/solar/solarManifestGenerator.ts';
+import { assessPermissions } from './src/services/solar/solarPermissionsService.ts';
+import { checkTariffStaleness } from './src/services/solar/tariffStalenessMonitor.ts';
+import { generateDossierPdf } from './src/services/solar/solarDossierPdfService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
@@ -7534,6 +7542,231 @@ Your answers MUST adhere to the following rules:
         shortCode: sealRecord.shortCode,
         verificationPath: `/api/reports/verify/${sealRecord.shortCode}`,
         dossierProfile: String(payload.dossierProfile || ''),
+      });
+    } catch (err: any) {
+      planningError(res, err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // FEAT-SOL-001 / PBI-048: Solar & Storage Dispatch Intelligence & Two-Branch Comparison
+  // ---------------------------------------------------------------------------
+  app.get('/api/solar/tariffs/plans', planningLimiter, (_req, res) => {
+    res.json({
+      status: 'ok',
+      plans: Object.values(TARIFF_PLANS_REGISTRY),
+      retrievedAt: new Date().toISOString(),
+    });
+  });
+
+  app.post('/api/solar/dispatch/compare', planningLimiter, requireAuth({ structuredErrors: true }), (req, res) => {
+    try {
+      const { siteId, intervals, pv, battery, tariffClass, seed } = req.body || {};
+      if (!siteId || typeof siteId !== 'string') {
+        return res.status(400).json({ error: 'siteId string is required.', code: 'MISSING_SITE_ID' });
+      }
+      if (!pv || typeof pv !== 'object' || typeof pv.systemCapacityKwp !== 'number') {
+        return res.status(400).json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
+      }
+
+      const inputIntervals = Array.isArray(intervals) && intervals.length > 0
+        ? intervals
+        : TwoBranchComparisonService.generateSyntheticAnnualSeries();
+
+      const result = TwoBranchComparisonService.compareBranches({
+        siteId,
+        intervals: inputIntervals,
+        pv,
+        battery,
+        tariffClass,
+        seed: typeof seed === 'number' ? seed : 42,
+      });
+
+      res.json(result);
+    } catch (err: any) {
+      planningError(res, err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // FEAT-SOL-001 / PBI-049: Load Import (Derived Intervals) & Solar Financing Engine
+  // ---------------------------------------------------------------------------
+  app.post('/api/solar/load/parse', planningLimiter, requireAuth({ structuredErrors: true }), (req, res) => {
+    try {
+      const { csvContent, intervalUnit } = req.body || {};
+      if (typeof csvContent !== 'string') {
+        return res.status(400).json({ error: 'csvContent string is required in request body.', code: 'MISSING_CSV_CONTENT' });
+      }
+
+      const result = LoadImportService.parseLoadCsv(csvContent, {
+        intervalUnit: intervalUnit === 'KW' ? 'KW' : 'KWH',
+      });
+
+      if (!result.valid) {
+        return res.status(422).json({
+          status: 'error',
+          errors: result.errors,
+          code: 'INVALID_LOAD_CSV',
+          provenance: result.provenance,
+        });
+      }
+
+      res.json(result);
+    } catch (err: any) {
+      planningError(res, err);
+    }
+  });
+
+  app.post('/api/solar/financing/calculate', planningLimiter, requireAuth({ structuredErrors: true }), (req, res) => {
+    try {
+      const input = req.body || {};
+      if (typeof input.systemCapexZar !== 'number' || typeof input.year1SavingsZar !== 'number') {
+        return res.status(400).json({
+          error: 'systemCapexZar and year1SavingsZar numbers are required.',
+          code: 'INVALID_FINANCING_INPUT',
+        });
+      }
+
+      const result = SolarFinancingEngine.runSensitivityAnalysis(input);
+      res.json(result);
+    } catch (err: any) {
+      planningError(res, err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // FEAT-SOL-001 / PBI-050: Solar Evidence Manifest & Sealed Screening Report
+  // ---------------------------------------------------------------------------
+  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN', generatedByUserId } = req.body || {};
+      if (!siteId || typeof siteId !== 'string') {
+        return res.status(400).json({ error: 'siteId string is required.', code: 'MISSING_SITE_ID' });
+      }
+      if (!pv || typeof pv !== 'object' || typeof pv.systemCapacityKwp !== 'number') {
+        return res.status(400).json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
+      }
+
+      const inputIntervals = Array.isArray(intervals) && intervals.length > 0
+        ? intervals
+        : TwoBranchComparisonService.generateSyntheticAnnualSeries();
+
+      const comparison = TwoBranchComparisonService.compareBranches({
+        siteId,
+        intervals: inputIntervals,
+        pv,
+        battery,
+        tariffClass,
+        seed: typeof seed === 'number' ? seed : 42,
+      });
+
+      const coctPlan = comparison.coctBranch.tariffPlan;
+      const eskomPlan = comparison.eskomBranch.tariffPlan;
+
+      // Build financing metrics from year-1 savings (CoCT causal summary)
+      const year1Savings = Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar);
+      const financing = SolarFinancingEngine.calculateFinancingMetrics({
+        systemCapexZar: 95000,
+        year1SavingsZar: year1Savings,
+        systemLifespanYears: 20,
+      });
+
+      // Build evidence manifest (PII-free)
+      const simulationHash = crypto
+        .createHash('sha256')
+        .update(JSON.stringify(comparison))
+        .digest('hex')
+        .toLowerCase();
+
+      const manifest = generateManifest({
+        manifestId: `manifest-${siteId}`,
+        siteId,
+        coordinates: [18.4629, -33.9591], // default; caller should supply real coordinates
+        projectedCrs: 'EPSG:32734',
+        createdAt: new Date().toISOString(),
+        pvSystem: {
+          capacityKwp: pv.systemCapacityKwp,
+          azimuthDegrees: pv.azimuthDegrees ?? 180,
+          tiltDegrees: pv.tiltDegrees ?? 30,
+          moduleAreaM2: pv.moduleAreaM2 ?? 25.0,
+          provenance: pv.provenance ?? 'USER_AUTHORED',
+        },
+        weatherSource: {
+          datasetRange: '2005-2020',
+          solarRadiationKwhM2Year: 1850,
+          sourceHash: 'sha256:pvgis-tmy-sarah2-2005-2020',
+        },
+        tariffsApplied: {
+          coctTariffPlanId: coctPlan.id,
+          eskomTariffPlanId: eskomPlan.id,
+          effectiveFiscalYear: coctPlan.effectiveFiscalYear,
+          discrepancyFlagged: coctPlan.vatDiscrepancyFlagged ?? false,
+        },
+        simulationHash,
+        datasetLicences: [
+          { dataset: 'PVGIS TMY SARAH2', licenceType: 'open-data', attributionRequired: true },
+        ],
+      });
+
+      // Assess permissions (PROPOSED references only)
+      const permissions = assessPermissions({
+        siteId,
+        suburb: 'unknown',
+        inverterCapacityKva: pv.systemCapacityKwp,
+        mainCircuitBreakerRatingKva: 6.0,
+        exportIntended: coctPlan.exportTariffZarPerKwh > 0,
+        offGrid: false,
+        heritageProtectionZone: false,
+        distributor: coctPlan.distributor,
+      });
+
+      const dossier: any = {
+        dossierId: `dossier-${siteId}`,
+        manifest,
+        twoBranchComparison: comparison,
+        financingMetrics: financing,
+        permissionsChecklist: permissions,
+        isSealed: tier === 'SEALED',
+        generatedAt: new Date().toISOString(),
+        provenance: 'MODELLED',
+      };
+
+      const sealDb = getDb();
+      const result = await generateDossierPdf(dossier, {
+        tier: tier as 'PLAIN' | 'SEALED',
+        ...(sealDb ? { sealStoreDb: sealDb } : {}),
+        generatedByUserId,
+      });
+
+      res.json({
+        status: 'ok',
+        tier: result.tier,
+        dossierId: dossier.dossierId,
+        manifestId: manifest.manifestId,
+        sha256Digest: manifest.sha256Digest,
+        isSealed: result.tier === 'SEALED',
+        sealRecord: result.sealRecord ?? null,
+        pdfBase64: Buffer.from(result.pdfBytes).toString('base64'),
+        generatedAt: dossier.generatedAt,
+      });
+    } catch (err: any) {
+      planningError(res, err);
+    }
+  });
+
+  app.get('/api/solar/tariffs/staleness', planningLimiter, requireAuth({ structuredErrors: true }), async (_req, res) => {
+    try {
+      const nowParam = _req.query.now as string | undefined;
+      const nowMs = nowParam ? new Date(nowParam).getTime() : Date.now();
+      if (!Number.isFinite(nowMs)) {
+        return res.status(400).json({ error: 'Invalid now parameter (ISO 8601).', code: 'INVALID_NOW' });
+      }
+      const warnings = checkTariffStaleness(nowMs);
+      res.json({
+        status: 'ok',
+        checkedAt: new Date(nowMs).toISOString(),
+        warnings,
+        warningCount: warnings.length,
       });
     } catch (err: any) {
       planningError(res, err);
