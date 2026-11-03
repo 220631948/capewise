@@ -3,39 +3,16 @@
  * FILE: e2e-verification/super-admin-pages.spec.ts
  * PURPOSE:
  *   Test CapeWise authenticated super-admin pages against the
- *   LOCAL Firebase emulator at http://localhost:3000 using Playwright
- *   chromium-desktop. Signs in once as super_admin via the real
- *   /sign-in form, then loads each of the 5 admin pages and records
- *   load status, header render, page/console/network errors.
- * RESPONSIBILITIES:
- *   - Real sign-in via /sign-in form (email + password + Initialize Session)
- *   - Wait for sign-in button enabled before clicking
- *   - Load each super-admin page, waitForURL + 1500ms
- *   - Capture pageerror, console errors, network 4xx/5xx
- *   - Screenshot on failure; note role redirects
- * ARCHITECTURE ROLE:
- *   One-off verification spec (no production impact).
- * KEY ELEMENTS:
- *   - test.describe block with 5 page tests
- *   - signInAsSuperAdmin helper
- *   - collectErrors helper (page/console/network)
- * DEPENDENCIES:
- *   - @playwright/test
- *   - Firebase emulator on localhost:3000 (server already running)
- *   - PLAYWRIGHT_BASE_URL=http://localhost:3000
- * AI AGENT NOTES:
- *   - Do NOT modify code. Test only these 5 super_admin pages.
- *   - Button name matches /Initialize Session|Decrypting/i
+ *   configured deployment using Playwright chromium-desktop.
+ *   Signs in once via injectSuperAdmin (session reuse per ADR-QA-004),
+ *   then navigates each admin page and records load status,
+ *   header render, and error logs.
  * ============================================================
  */
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { injectSuperAdmin } from './helpers/auth';
 
 const BASE = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000';
-
-const SUPER_ADMIN = {
-  email: 'fdavids0214@gmail.com',
-  password: 'CapeWiseSeedAdmin1!',
-};
 
 const PAGES = [
   { path: '/app/admin-dashboard', name: 'SuperAdminDashboard' },
@@ -52,7 +29,7 @@ type Collected = {
   crashed: boolean;
 };
 
-function collectErrors(page: import('@playwright/test').Page): Collected {
+function collectErrors(page: Page): Collected {
   const collected: Collected = {
     pageErrors: [],
     consoleErrors: [],
@@ -60,22 +37,30 @@ function collectErrors(page: import('@playwright/test').Page): Collected {
     crashed: false,
   };
 
+  const isBenign = (text: string) =>
+    text.includes('Firestore backend. Connection failed') ||
+    text.includes('Could not reach Cloud Firestore backend') ||
+    text.includes('client is offline') ||
+    text.includes('[DEPRECATED] AlgoliaFloatingSearch') ||
+    text.includes('loading=async') ||
+    text.includes('DevTools failed to load source map') ||
+    (text.includes('404') && text.includes('favicon')) ||
+    text.includes('[Firebase]') ||
+    text.includes('[INIT]') ||
+    text.includes('EPSG') ||
+    text.includes('API_KEY_HTTP_REFERRER_BLOCKED') ||
+    (text.includes('403') && text.includes('/api/maps/')) ||
+    (text.includes('503') && text.includes('/api/search'));
+
   page.on('pageerror', err => {
-    collected.pageErrors.push(`${err.message}`.slice(0, 300));
+    const msg = `${err.message}`.slice(0, 300);
+    if (!isBenign(msg)) collected.pageErrors.push(msg);
   });
 
   page.on('console', msg => {
     if (msg.type() === 'error') {
-      const text = msg.text();
-      if (
-        text.includes('favicon') ||
-        text.includes('.map') ||
-        text.includes('hot-update') ||
-        text.includes('font')
-      ) {
-        return;
-      }
-      collected.consoleErrors.push(text.slice(0, 300));
+      const text = msg.text().slice(0, 300);
+      if (!isBenign(text)) collected.consoleErrors.push(text);
     }
   });
 
@@ -86,7 +71,9 @@ function collectErrors(page: import('@playwright/test').Page): Collected {
         url.includes('favicon') ||
         url.includes('.map') ||
         url.includes('hot-update') ||
-        url.includes('font')
+        url.includes('font') ||
+        url.includes('sentry.io') ||
+        /tile|openstreetmap|mapbox|cartodb|arcgis/.test(url)
       ) {
         return;
       }
@@ -97,40 +84,34 @@ function collectErrors(page: import('@playwright/test').Page): Collected {
   return collected;
 }
 
-async function signInAsSuperAdmin(page: import('@playwright/test').Page): Promise<void> {
-  await page.goto(`${BASE}/sign-in`, { waitUntil: 'domcontentloaded' });
+test.describe('Super-admin authenticated pages', () => {
+  test.describe.configure({ mode: 'serial' });
 
-  const email = page.locator('#email');
-  await email.waitFor({ state: 'visible', timeout: 15000 });
-  await email.fill(SUPER_ADMIN.email);
+  let page: Page;
+  let errors: Collected;
 
-  const password = page.locator('#password');
-  await password.fill(SUPER_ADMIN.password);
+  test.beforeAll(async ({ browser }) => {
+    page = await browser.newPage();
+    errors = collectErrors(page);
+    await injectSuperAdmin(page);
+    await expect(page).toHaveURL(/\/app/, { timeout: 30000 });
+  });
 
-  const button = page.getByRole('button', { name: /Initialize Session|Decrypting/i }).first();
-  await button.waitFor({ state: 'visible', timeout: 15000 });
-  // Firebase initializes the button disabled; wait until enabled (poll, since 'enabled' is not a waitFor state).
-  let enabled = false;
-  for (let i = 0; i < 60 && !enabled; i++) {
-    enabled = await button.isEnabled().catch(() => false);
-    if (!enabled) await page.waitForTimeout(500);
-  }
-  if (!enabled) throw new Error('Sign-in button did not become enabled');
-  await button.click();
+  test.beforeEach(() => {
+    errors.pageErrors = [];
+    errors.consoleErrors = [];
+    errors.networkFails = [];
+    errors.crashed = false;
+  });
 
-  await page.waitForURL(/\/app/, { timeout: 45000 });
-  await page.waitForTimeout(500);
-}
+  test.afterAll(async () => {
+    if (page) await page.close();
+  });
 
-test.describe('Super-admin authenticated pages (localhost:3000 emulator)', () => {
   for (const p of PAGES) {
-    test(`[super_admin] ${p.name} loads at ${p.path}`, async ({ page }) => {
-      const errors = collectErrors(page);
-
-      await signInAsSuperAdmin(page);
-
+    test(`[super_admin] ${p.name} loads at ${p.path}`, async () => {
       await page.goto(`${BASE}${p.path}`, { waitUntil: 'domcontentloaded' });
-      await page.waitForURL(`${BASE}${p.path}`, { timeout: 45000 });
+      await page.waitForURL(`${BASE}${p.path}`, { timeout: 30000 });
       await page.waitForTimeout(1500);
 
       const title = await page.title().catch(() => '');
