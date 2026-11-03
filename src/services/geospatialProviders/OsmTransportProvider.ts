@@ -100,7 +100,7 @@ export class OsmTransportProvider implements GeospatialDataProvider {
     const meta: GeospatialLayerMetadata = {
       id: 'osm-transit-stops',
       title: 'Public Transit & Walkability Infrastructure',
-      description: 'MyCiTi bus stops, Metrorail train stations, and transport nodes mapped across Cape Town.',
+      description: 'MyCiTi bus stops, Metrorail train stations, amenities (schools, clinics, shops, parks) mapped across Cape Town.',
       source: 'osm_overpass',
       provenance: 'live_external_layer',
       attribution: this.defaultAttribution,
@@ -111,7 +111,7 @@ export class OsmTransportProvider implements GeospatialDataProvider {
       spatialCoverage: 'City of Cape Town Metro',
       updateFrequency: 'Continuous',
       documentationUrl: 'https://wiki.openstreetmap.org/wiki/Tag:public_transport',
-      tags: ['transport', 'transit', 'myciti', 'metrorail', 'walkability', 'accessibility']
+      tags: ['transport', 'transit', 'myciti', 'metrorail', 'walkability', 'accessibility', 'amenities', 'schools', 'healthcare', 'services']
     };
 
     return [
@@ -224,14 +224,30 @@ export class OsmTransportProvider implements GeospatialDataProvider {
 
   private async queryNearbyTransitNodes(lon: number, lat: number, radiusMeters: number): Promise<TransitAmenityRecord[]> {
     const qlQuery = `
-      [out:json][timeout:15];
+      [out:json][timeout:20];
       (
         node["highway"="bus_stop"](around:${radiusMeters},${lat},${lon});
         node["railway"="station"](around:${radiusMeters},${lat},${lon});
+        node["railway"="halt"](around:${radiusMeters},${lat},${lon});
         node["amenity"="bus_station"](around:${radiusMeters},${lat},${lon});
         node["amenity"="taxi"](around:${radiusMeters},${lat},${lon});
+        node["public_transport"="platform"](around:${radiusMeters},${lat},${lon});
+        node["amenity"="school"](around:${radiusMeters},${lat},${lon});
+        node["amenity"="college"](around:${radiusMeters},${lat},${lon});
+        node["amenity"="university"](around:${radiusMeters},${lat},${lon});
+        node["amenity"="clinic"](around:${radiusMeters},${lat},${lon});
+        node["amenity"="hospital"](around:${radiusMeters},${lat},${lon});
+        node["amenity"="doctors"](around:${radiusMeters},${lat},${lon});
+        node["amenity"="pharmacy"](around:${radiusMeters},${lat},${lon});
+        node["amenity"="supermarket"](around:${radiusMeters},${lat},${lon});
+        node["amenity"="convenience"](around:${radiusMeters},${lat},${lon});
+        node["amenity"="police"](around:${radiusMeters},${lat},${lon});
+        node["amenity"="fire_station"](around:${radiusMeters},${lat},${lon});
+        node["amenity"="place_of_worship"](around:${radiusMeters},${lat},${lon});
+        node["leisure"="park"](around:${radiusMeters},${lat},${lon});
+        node["shop"="supermarket"](around:${radiusMeters},${lat},${lon});
       );
-      out body 25;
+      out body 40;
     `.trim();
 
     for (const mirror of this.OVERPASS_MIRRORS) {
@@ -259,8 +275,9 @@ export class OsmTransportProvider implements GeospatialDataProvider {
           const dist = Math.round(this.haversineMeters(lat, lon, elLat, elLon));
 
           let kind: TransitAmenityRecord['type'] = 'bus_stop';
-          if (el.tags?.railway === 'station') kind = 'train_station';
+          if (el.tags?.railway === 'station' || el.tags?.railway === 'halt') kind = 'train_station';
           else if (el.tags?.amenity === 'taxi') kind = 'taxi_rank';
+          else if (el.tags?.public_transport === 'platform') kind = 'bus_stop';
 
           const name = el.tags?.name || (kind === 'bus_stop' ? 'Bus Stop' : 'Transit Node');
 
