@@ -36,7 +36,7 @@
  */
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
-import { signInViaUi, SEEDED_ACCOUNTS } from './helpers/auth';
+import { signInViaUi } from './helpers/auth';
 
 const OUT_DIR = '/tmp/opencode';
 const OUT_FILE = `${OUT_DIR}/route-integrity-probe.json`;
@@ -73,9 +73,9 @@ async function probe(
   const sink = watch(page);
   await page.goto(requested, { waitUntil: 'domcontentloaded', timeout: 45000 });
   // Client-side redirects settle after the auth listener fires.
-  await page.waitForTimeout(1800);
+  await page.waitForTimeout(3000);
   const heading = await page
-    .locator('h1, h2')
+    .locator('h1, h2, [role="alert"]')
     .first()
     .textContent({ timeout: 2000 })
     .catch(() => '');
@@ -121,13 +121,55 @@ test('guest: public aliases and wildcard catch-all resolve', async ({ page }) =>
   expect.soft(signup.finalPath).toBe('/sign-up');
 
   const unknown = await probe(page, '/definitely-not-a-route-qa-2026', 'wildcard unknown');
-  expect.soft(unknown.finalPath, 'unknown URL should fall back to landing').toBe('/');
+  // QA-F-006 / ADR-QA-013: unknown paths render a 404, not a landing redirect.
+  expect.soft(unknown.finalPath, 'unknown URL keeps its path').toBe('/definitely-not-a-route-qa-2026');
+  expect.soft(unknown.heading, 'unknown URL shows the 404 heading').toMatch(/page not found/i);
 });
 
 test('guest: /app index redirect destination', async ({ page }) => {
   const rec = await probe(page, '/app', 'app index');
   // IndexRedirect: guest/standard -> map.
   expect.soft(rec.finalPath, '/app guest destination').toBe('/app/map');
+});
+
+test('guest: browser history after redirects', async ({ page }) => {
+  // Alias uses <Navigate replace>, so back must not return to the alias.
+  await page.goto('/signin', { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(1500);
+  await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
+  await page.waitForTimeout(1200);
+  const afterAliasBack = new URL(page.url()).pathname;
+  records.push({
+    probe: 'history: back after /signin alias',
+    requested: '/signin',
+    finalPath: afterAliasBack,
+    heading: '',
+    consoleErrors: [],
+    failedResponses: [],
+  });
+  expect.soft(afterAliasBack, 'back must not restore the replaced alias').not.toBe('/signin');
+
+  // RequireAuth uses <Navigate> without replace: measure whether back traps the user.
+  await page.goto('/app/map', { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(1500);
+  await page.goto('/app/dashboard', { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(1800);
+  const deniedPath = new URL(page.url()).pathname;
+  await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
+  await page.waitForTimeout(1800);
+  const afterProtectedBack = new URL(page.url()).pathname;
+  records.push({
+    probe: 'history: back after protected-route redirect',
+    requested: '/app/dashboard',
+    finalPath: `${deniedPath} -> back -> ${afterProtectedBack}`,
+    heading: '',
+    consoleErrors: [],
+    failedResponses: [],
+  });
+  // Expected: back returns to /app/map (the previous page), not a redirect loop.
+  expect
+    .soft(afterProtectedBack, 'back from sign-in should return to the previous page')
+    .toBe('/app/map');
 });
 
 test('guest: public parameterized deep links do not crash', async ({ page }) => {
@@ -144,7 +186,7 @@ test('guest: public parameterized deep links do not crash', async ({ page }) => 
     .toBe(0);
 });
 
-test('guest mobile: sidebar exposes auth-required items as unlocked', async ({ page }) => {
+test('guest mobile: nav lock state matches route guards', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/app/map', { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForTimeout(2000);
@@ -165,11 +207,11 @@ test('guest mobile: sidebar exposes auth-required items as unlocked', async ({ p
     failedResponses: [],
   };
   records.push(rec1);
-  // public:true in CollapsibleSidebar.tsx means the guest link is live.
-  expect.soft(href, 'guest sees 3D Explorer as a real link').not.toBe('#');
+  // ADR-QA-014: map3d is guest-capable, so the guest link stays live.
+  expect.soft(href, 'guest sees 3D Explorer as a real link').toBe('/app/map3d');
 
   await explorer.click();
-  await page.waitForTimeout(1800);
+  await page.waitForTimeout(2500);
   const rec2: Record_ = {
     probe: 'guest drawer: 3D Explorer destination',
     requested: '/app/map',
@@ -179,15 +221,40 @@ test('guest mobile: sidebar exposes auth-required items as unlocked', async ({ p
     failedResponses: [],
   };
   records.push(rec2);
-  // Route element wraps Map3DPage in RequireAuth (src/App.tsx:255-263).
-  expect
-    .soft(rec2.finalPath, 'guest 3D Explorer lands on sign-in (nav/route mismatch)')
-    .toBe('/sign-in');
+  // Route sits outside TenantAuthGuard (src/App.tsx:243-253).
+  expect.soft(rec2.finalPath, 'guest 3D Explorer opens the route').toBe('/app/map3d');
+
+  // ADR-QA-015: Analytics stays locked — its only data path, POST
+  // /api/analytics/bigquery, is admin-gated at server.ts:6080.
+  await page.goto('/app/map', { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(1500);
+  await page.getByRole('button', { name: 'Open portal navigation' }).click();
+  // Market Analytics lives in the collapsed 'pipelines' group.
+  await page.getByRole('button', { name: /Toggle Pipelines & Work section/i }).click();
+  const analytics = page
+    .getByRole('navigation', { name: 'Sidebar Navigation' })
+    .getByRole('link', { name: /Market Analytics/i })
+    .first();
+  await expect(analytics).toBeVisible({ timeout: 5000 });
+  const analyticsHref = await analytics.getAttribute('href');
+  const analyticsTitle = await analytics.getAttribute('title');
+  records.push({
+    probe: 'guest drawer: Market Analytics lock state',
+    requested: '/app/map',
+    finalPath: new URL(page.url()).pathname,
+    heading: `href=${analyticsHref} title=${analyticsTitle}`,
+    consoleErrors: [],
+    failedResponses: [],
+  });
+  // ADR-QA-015: guest Market Analytics is not a live destination — its API is
+  // admin-gated at server.ts:6080.
+  expect.soft(analyticsHref, 'guest Market Analytics is not a live destination').not.toBe('/app/analytics');
+  expect.soft(analyticsTitle, 'guest Market Analytics is marked sign-in required').toBe('Sign in required');
 });
 
 test('standard user: unknown-ID deep links resolve without crash', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
-  await signInViaUi(page, SEEDED_ACCOUNTS.standard_user);
+  await signInViaUi(page, 'standard_user');
 
   for (const path of [
     '/app/parcel/QA-UNKNOWN-PARCEL',
@@ -195,11 +262,35 @@ test('standard user: unknown-ID deep links resolve without crash', async ({ page
     '/app/projects/QA-UNKNOWN-PROJECT',
   ]) {
     const rec = await probe(page, path, `auth deep link ${path}`);
+    const slug = path.replace(/[^a-z0-9]+/gi, '-');
+    await page
+      .screenshot({ path: `${OUT_DIR}/deep-link${slug}.png`, fullPage: false })
+      .catch(() => {});
     expect.soft(rec.finalPath, `${path} should keep its URL`).toBe(path);
     expect
       .soft(rec.consoleErrors.filter((e) => /unhandled|pageerror/i.test(e)).length, `${path} unhandled errors`)
       .toBe(0);
   }
+
+  // QA-F-001: an unknown parcel ID must never be presented as a live record.
+  // The failed upstream lookup takes ~60s to settle (QA-F-009), so this probe
+  // asserts the invariant (no fabricated live claim) rather than the end state.
+  await page.goto('/app/parcel/QA-UNKNOWN-PARCEL', { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(6000);
+  const bodyText = (await page.locator('body').innerText().catch(() => '')) || '';
+  records.push({
+    probe: 'QA-F-001: unknown parcel presentation',
+    requested: '/app/parcel/QA-UNKNOWN-PARCEL',
+    finalPath: new URL(page.url()).pathname,
+    heading: bodyText.replace(/\s+/g, ' ').slice(0, 200),
+    consoleErrors: [],
+    failedResponses: [],
+  });
+  expect.soft(bodyText, 'unknown parcel must not claim a live record').not.toMatch(/LIVE RECORD/);
+  expect.soft(bodyText, 'unknown parcel must not fabricate an ERF number').not.toMatch(/ERF \d+/);
+  // The end state ("could not be found") only appears after the upstream retry
+  // ladder finishes (~60s, QA-F-009); this probe bounds itself to the invariant.
+  expect.soft(bodyText, 'unknown parcel page mounted').toMatch(/Parcel/);
 
   // Role-gated parameterized routes: standard user must be denied client-side.
   for (const path of ['/app/team/QA-UNKNOWN-UID/edit', '/app/roles/QA-UNKNOWN-ROLE/edit']) {

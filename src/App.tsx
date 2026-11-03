@@ -97,6 +97,9 @@ const SourceDetailPage = lazy(() => import('@/pages/SourceDetailPage').then(m =>
 const VerifyReportPage = lazy(() =>
   import('@/pages/VerifyReportPage').then(m => ({ default: m.VerifyReportPage }))
 );
+const NotFoundPage = lazy(() =>
+  import('@/pages/NotFoundPage').then(m => ({ default: m.NotFoundPage }))
+);
 
 const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
@@ -225,15 +228,34 @@ export default function App() {
                       {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
                       <Route path="/verify" element={<VerifyReportPage />} />
                       <Route path="/verify/:sealId" element={<VerifyReportPage />} />
+                      {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
+                          404 instead of silently redirecting to the landing page. */}
+                      <Route path="*" element={<NotFoundPage />} />
                     </Route>
 
                     {/* App Routes - Map is public-first with guest access; workspace/tenant suites are protected */}
                     <Route path="/app" element={<AppLayout />}>
                       <Route index element={<IndexRedirect />} />
                       <Route path="map" element={<MapPage />} />
+                      {/* Guest-capable 3D explorer (ADR-QA-014/015). Map3DPage reads
+                          only optional workspace/profile state, so it is safe
+                          outside TenantAuthGuard. */}
+                      <Route path="map3d" element={
+                        <Suspense fallback={
+                          <div className="flex h-screen w-full items-center justify-center bg-surface-900">
+                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
+                          </div>
+                        }>
+                          <Map3DPage />
+                        </Suspense>
+                      } />
+                      {/* Analytics stays behind auth: its only data path,
+                          POST /api/analytics/bigquery, is admin-gated at
+                          server.ts:6080 (ADR-QA-015). */}
 
                       {/* Protected Tenant Workspace Routes */}
                       <Route element={<TenantAuthGuard><Outlet /></TenantAuthGuard>}>
+                        <Route path="analytics" element={<RequireAuth><AnalyticsPage /></RequireAuth>} />
                         <Route path="dashboard" element={<RequireAuth><DashboardPage /></RequireAuth>} />
                         <Route path="planning" element={<RequireAuth><PlanningPage /></RequireAuth>} />
                         
@@ -246,17 +268,6 @@ export default function App() {
 
                         {/* TenantAdmin Specific Suites */}
                         <Route path="tenant-dashboard" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantDashboard /></RequireRole></RequireAuth>} />
-                        <Route path="map3d" element={
-                          <RequireAuth>
-                            <Suspense fallback={
-                              <div className="flex h-screen w-full items-center justify-center bg-surface-950">
-                                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
-                              </div>
-                            }>
-                              <Map3DPage />
-                            </Suspense>
-                          </RequireAuth>
-                        } />
                         
                         <Route path="projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
                         <Route path="projects/:projectId" element={<RequireAuth><ProjectDetailPage /></RequireAuth>} />
@@ -278,7 +289,6 @@ export default function App() {
                         <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />
                         <Route path="areas" element={<RequireAuth><AreaIndexPage /></RequireAuth>} />
                         <Route path="areas/:areaId" element={<RequireAuth><AreaDetailPage /></RequireAuth>} />
-                        <Route path="analytics" element={<RequireAuth><AnalyticsPage /></RequireAuth>} />
                         <Route path="compare" element={<RequireAuth><ComparePage /></RequireAuth>} />
                         <Route path="verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />
                         <Route path="profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
@@ -306,8 +316,7 @@ export default function App() {
                     <Route path="/admin-roles" element={<Navigate to="/app/admin-roles" replace />} />
                     <Route path="/admin-impersonation-logs" element={<Navigate to="/app/admin-impersonation-logs" replace />} />
 
-                    {/* Catch all - Redirect to app landing */}
-                    <Route path="*" element={<Navigate to="/" replace />} />
+                    {/* Catch-all now lives inside PublicLayout (QA-F-006). */}
                   </Routes>
                 </Suspense>
               </BrowserRouter>
