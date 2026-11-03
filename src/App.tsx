@@ -139,6 +139,7 @@ const ImpersonationLogsPage = lazy(() => import('@/pages/app/ImpersonationLogsPa
 const TenantDashboard = lazy(() => import('@/pages/app/TenantDashboard').then(m => ({ default: m.TenantDashboard })));
 const HeritagePage = lazy(() => import('@/pages/app/HeritagePage').then(m => ({ default: m.HeritagePage })));
 const ValuationAppealsPage = lazy(() => import('@/pages/app/ValuationAppealsPage').then(m => ({ default: m.ValuationAppealsPage })));
+const SolarPage = lazy(() => import('@/pages/app/SolarPage').then(m => ({ default: m.SolarPage })));
 const RezoningWizard = lazy(() => import('@/pages/planning/RezoningWizard').then(m => ({ default: m.RezoningWizard })));
 const WorkspacesPage = lazy(() => import('@/pages/admin/WorkspacesPage').then(m => ({ default: m.WorkspacesPage })));
 
@@ -302,6 +303,7 @@ export default function App() {
                         <Route path="library" element={<RequireAuth><LibraryPage /></RequireAuth>} />
                         <Route path="heritage" element={<RequireAuth><HeritagePage /></RequireAuth>} />
                         <Route path="appeals" element={<RequireAuth><ValuationAppealsPage /></RequireAuth>} />
+                        <Route path="solar" element={<RequireAuth><SolarPage /></RequireAuth>} />
                         <Route path="rezoning-wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
                         <Route path="planning/wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
                         <Route path="workspaces" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><WorkspacesPage /></RequireRole></RequireAuth>} />

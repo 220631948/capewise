@@ -75,6 +75,7 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
 <<<<<<< HEAD
+<<<<<<< HEAD
  *   - 2026-11-01 (PERF-005 WP-2, eager-mount deferral): four chrome overlays that were static
  *     imports are now lazy() boundaries — MapLegend, ParcelHoverTooltip, SpatialDiagnosticsOverlay
  *     and MapRightRail — so they leave the eagerly-parsed MapPage chunk and are fetched in
@@ -100,6 +101,8 @@
  *     structured, logged failure code instead of an unlogged fall-through.
  *   - 2026-10-30 Task 1: MapLibre/CSS and viewport primitives load behind the async viewport bundle;
  *     the eager camera bridge coalesces pending targets and retries failed chunk imports accessibly.
+=======
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
 =======
 >>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
  *   - 2026-10-29: Right-dock inline `style={{right:'16px'}}` replaced by the `right-4` class on the
@@ -839,19 +842,31 @@ export const MapPage = () => {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (isMobile) return; // mobile waits for explicit user tap via requestMapMount
-    // PERF-005: Reduce timeout to mount earlier but still after paint
+    // PERF-005: Defer MapLibre further to let controls/UI shell paint first
     if ('requestIdleCallback' in window) {
       const handle = (window as any).requestIdleCallback(() => {
-        setCanMountMap(true);
-      }, { timeout: 1000 });
+        // Second idle callback to ensure controls have painted
+        const handle2 = (window as any).requestIdleCallback(() => {
+          setCanMountMap(true);
+        }, { timeout: 2500 });
+        (window as any).__mapMountHandle2 = handle2;
+      }, { timeout: 1500 });
       return () => {
         if ('cancelIdleCallback' in window) {
           (window as any).cancelIdleCallback(handle);
         }
       };
     } else {
-      const timer = setTimeout(() => setCanMountMap(true), 800);
-      return () => clearTimeout(timer);
+      const timer1 = setTimeout(() => {
+        const timer2 = setTimeout(() => setCanMountMap(true), 1500);
+        (window as any).__mapMountTimer2 = timer2;
+      }, 1000);
+      return () => {
+        clearTimeout(timer1);
+        if ((window as any).__mapMountTimer2) {
+          clearTimeout((window as any).__mapMountTimer2);
+        }
+      };
     }
   }, [isMobile]);
 
@@ -1102,34 +1117,45 @@ export const MapPage = () => {
   }, [annotations, viewportBBox]);
 
   // 5. Visual Centroid Markers for Annotations Overlay
-  //
-  // PERF-005 intent preserved, correctness restored: the centroid math is NOT reverted to
-  // a synchronous `turf.centroid` inside this render pass. `visibleDrawings` is recomputed
-  // on every viewport bbox change (pan/zoom), so a useMemo here put per-drawing centroid
-  // work back on the interaction hot path. Instead the collection is produced in an
-  // idle-budgeted effect, reusing the same reveal pattern as the deferred aerial basemap
-  // below — markers land one idle frame later, never before first paint.
-  const [drawingAnnotationMarkers, setDrawingAnnotationMarkers] = useState(
-    EMPTY_ANNOTATION_MARKERS,
-  );
-
-  useEffect(() => {
+  const drawingAnnotationMarkers = useMemo(() => {
+    // PERF-005: Defer centroid calculations to avoid blocking initial paint
     if (!visibleDrawings.length) {
-      setDrawingAnnotationMarkers(EMPTY_ANNOTATION_MARKERS);
-      return;
+      return { type: "FeatureCollection", features: [] };
     }
-    let cancelled = false;
-    const reveal = () => {
-      if (!cancelled) setDrawingAnnotationMarkers(buildDrawingAnnotationMarkers(visibleDrawings));
-    };
-    const canIdle = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function';
-    const handle = canIdle
-      ? window.requestIdleCallback(reveal, { timeout: 1200 })
-      : window.setTimeout(reveal, 120);
-    return () => {
-      cancelled = true;
-      if (canIdle) window.cancelIdleCallback(handle as number);
-      else window.clearTimeout(handle as unknown as number);
+    return {
+      type: "FeatureCollection",
+      features: visibleDrawings
+        .filter((d) => d.imageUrl)
+        .map((d) => {
+          try {
+            const geom = typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry;
+            // Use bbox center as fallback to avoid turf.centroid on hot path
+            if (geom?.type === 'Polygon' && geom.coordinates?.[0]?.length) {
+              const coords = geom.coordinates[0];
+              let minLng = coords[0][0], maxLng = coords[0][0], minLat = coords[0][1], maxLat = coords[0][1];
+              for (let i = 1; i < coords.length; i++) {
+                if (coords[i][0] < minLng) minLng = coords[i][0];
+                if (coords[i][0] > maxLng) maxLng = coords[i][0];
+                if (coords[i][1] < minLat) minLat = coords[i][1];
+                if (coords[i][1] > maxLat) maxLat = coords[i][1];
+              }
+              return {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [(minLng + maxLng)/2, (minLat + maxLat)/2] },
+                properties: {
+                  id: d.id,
+                  imageUrl: d.imageUrl,
+                  title: d.title,
+                },
+              };
+            }
+          } catch (e) {
+            console.error('Failed to calculate center for drawing', d.id, e);
+            return null;
+          }
+          return null;
+        })
+        .filter(Boolean),
     };
   }, [visibleDrawings]);
 
