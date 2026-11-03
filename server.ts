@@ -243,7 +243,6 @@ import {
   buildSolarInsightsUrl,
   isSolarCacheFresh,
 } from './src/services/solar/solarProviderKey.ts';
-<<<<<<< HEAD
 import { TARIFF_PLANS_REGISTRY } from './src/services/solar/tariffPlanStore.ts';
 import { TwoBranchComparisonService } from './src/services/solar/twoBranchComparisonService.ts';
 import { LoadImportService } from './src/services/solar/loadImportService.ts';
@@ -252,8 +251,6 @@ import { generateManifest } from './src/services/solar/solarManifestGenerator.ts
 import { assessPermissions } from './src/services/solar/solarPermissionsService.ts';
 import { checkTariffStaleness } from './src/services/solar/tariffStalenessMonitor.ts';
 import { generateDossierPdf } from './src/services/solar/solarDossierPdfService.ts';
-=======
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
