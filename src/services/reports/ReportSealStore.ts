@@ -72,6 +72,7 @@ export class ReportSealStore {
 
   /**
 <<<<<<< HEAD
+<<<<<<< HEAD
    * Reverse lookup for immutable supersession (PBI-035).
    * Finds any newer seal that references the original seal as its superseded baseline.
    */
@@ -95,6 +96,8 @@ export class ReportSealStore {
   }
 
   /**
+=======
+>>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
 =======
 >>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
    * Verifies artefact-bound integrity: computes SHA-256 over the supplied PDF
