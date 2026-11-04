@@ -21,6 +21,7 @@
 import assert from 'node:assert';
 import { ValuationAppealService } from '@/services/valuationAppealService';
 import { ValuationAppealsPage } from '@/pages/app/ValuationAppealsPage';
+import { coctFY2025 } from '@/services/SpatialComputationService';
 import type { MpraObjectionPayload } from '@/types/valuationAppeal';
 
 console.log('--- Running ValuationAppealsPage Unit & Invariant Tests ---');
@@ -47,6 +48,11 @@ assert.strictEqual(resRoll.taxableValueZar, 2000000, 'Taxable value must be Mark
 // (2,000,000 * 0.0063) / 12 = 12,600 / 12 = 1,050
 assert.strictEqual(resRoll.monthlyRatesZar, 1050, 'Monthly rates must equal R1,050');
 assert.strictEqual(resRoll.annualRatesZar, 12600, 'Annual rates must equal R12,600');
+assert.strictEqual(
+  resRoll.rateFactor,
+  coctFY2025(2300000, 'SR1').band.residentialRateFactor,
+  'Residential roll rateFactor must be single-sourced from coctFY2025()'
+);
 console.log('✔ Statutory residential rates math satisfies AGENTS.md §5 (R300k rebate + 0.0063 factor)');
 
 // 3. Test Commercial Statutory Rates Calculation (AGENTS.md §5)
@@ -63,6 +69,11 @@ assert.strictEqual(commRoll.taxableValueZar, 5000000, 'Commercial taxable value 
 // (5,000,000 * 0.0126) / 12 = 63,000 / 12 = 5,250
 assert.strictEqual(commRoll.monthlyRatesZar, 5250, 'Commercial monthly rates must equal R5,250');
 assert.strictEqual(commRoll.annualRatesZar, 63000, 'Commercial annual rates must equal R63,000');
+assert.strictEqual(
+  commRoll.rateFactor,
+  coctFY2025(5000000, 'GB1').band.commercialRateFactor,
+  'Commercial roll rateFactor must be single-sourced from coctFY2025()'
+);
 console.log('✔ Statutory commercial rates math satisfies AGENTS.md §5 (0.0126 factor)');
 
 // 4. Test Anomaly Detection & Rates Relief Simulation

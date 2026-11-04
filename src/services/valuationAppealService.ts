@@ -97,8 +97,8 @@ export class ValuationAppealService {
     const defaultValuationDate = rollCycle === 'GV2022' ? '2022-07-01' : '2025-07-01';
     const defaultEffectiveDate = rollCycle === 'GV2022' ? '2023-07-01' : '2026-07-01';
 
-    // Post-SAPOA interim uniform rates (0.654% residential base, 1.26% commercial)
-    const uniformRateFactor = isCommercial ? 0.0126 : 0.00654;
+    // Uniform-rate model: statutory band factor from coctFY2025() applied to taxable value (no rebate, no banding)
+    const uniformRateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
     const uniformMonthlyRatesZar = Math.round((taxableValueZar * uniformRateFactor) / 12);
     const uniformAnnualRatesZar = uniformMonthlyRatesZar * 12;
 
@@ -346,7 +346,7 @@ export class ValuationAppealService {
 
     const uniformModelMonthlyZar =
       currentRoll.uniformMonthlyRatesZar ??
-      Math.round((currentRoll.taxableValueZar * (currentRoll.isCommercial ? 0.0126 : 0.00654)) / 12);
+      Math.round((currentRoll.taxableValueZar * currentRoll.rateFactor) / 12);
     const uniformModelAnnualZar = uniformModelMonthlyZar * 12;
     const dualModelComparison = {
       bandedModelMonthlyZar: currentRoll.monthlyRatesZar,
