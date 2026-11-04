@@ -37,6 +37,8 @@
  *
  * CHANGE NOTES:
  *   - Authored for PBI-050 (FEAT-SOL-001 S5/S6).
+ *   - 2026-11-04: Test 10 reduced to a single mounting assertion; route
+ *     behaviour is now proven in scripts/pbi050.solarReportRoutes.test.ts.
  * ============================================================ */
 
 import { test, describe } from 'node:test';
@@ -542,30 +544,29 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
     });
   });
 
-  describe('Test 10 · Express Endpoints', () => {
-    test('POST /api/solar/reports/dossier is mounted with auth + limiter', () => {
+  // Mounting is the only thing a source check can prove; handler behaviour
+  // (status codes, codes, PLAIN vs SEALED sealing, staleness payload) is
+  // covered in-process by scripts/pbi050.solarReportRoutes.test.ts.
+  describe('Test 10 · Express Mounting', () => {
+    test('both solar report routes are mounted with auth + limiter via the handler module', () => {
       const src = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
-      const routeIdx = src.indexOf("app.post('/api/solar/reports/dossier'");
-      assert.notEqual(routeIdx, -1, 'POST /api/solar/reports/dossier route must be mounted in server.ts');
-      const block = src.slice(routeIdx, routeIdx + 3000);
-      assert.ok(block.includes('requireAuth'), 'dossier route must require authentication');
-      assert.ok(block.includes('Limiter') || block.includes('limiter'), 'dossier route must be rate-limited');
-    });
-
-    test('GET /api/solar/tariffs/staleness is mounted with auth + limiter', () => {
-      const src = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
-      const routeIdx = src.indexOf("app.get('/api/solar/tariffs/staleness'");
-      assert.notEqual(routeIdx, -1, 'GET /api/solar/tariffs/staleness route must be mounted in server.ts');
-      const block = src.slice(routeIdx, routeIdx + 3000);
-      assert.ok(block.includes('requireAuth'), 'staleness route must require authentication');
-    });
-
-    test('server.ts imports solar report service modules', () => {
-      const src = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
+      const routes = [
+        "app.post('/api/solar/reports/dossier'",
+        "app.get('/api/solar/tariffs/staleness'",
+      ];
+      for (const route of routes) {
+        const routeIdx = src.indexOf(route);
+        assert.notEqual(routeIdx, -1, `${route} must be mounted in server.ts`);
+        const line = src.slice(routeIdx, src.indexOf('\n', routeIdx));
+        assert.ok(line.includes('planningLimiter'), `${route} must be rate-limited`);
+        assert.ok(
+          line.includes('requireAuth({ structuredErrors: true })'),
+          `${route} must require structured auth`
+        );
+      }
       assert.ok(
-        src.includes('solarManifestGenerator') || src.includes('solarDossierPdfService') ||
-        src.includes('solarPermissionsService') || src.includes('tariffStalenessMonitor'),
-        'server.ts must import at least one PBI-050 solar report module'
+        src.includes("from './src/services/solar/solarReportHandlers.ts'"),
+        'server.ts must mount the extracted PBI-050 handlers'
       );
     });
   });
