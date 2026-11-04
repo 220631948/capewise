@@ -259,8 +259,8 @@
   --surface-50: #F8FAFC;
   --surface-100: #F1F5F9;
   --surface-200: #E2E8F0;
-  --surface-300: #CBD5E1;
-  --surface-400: #94A3B8;
+  --surface-300: #6b7280;
+  --surface-400: #475569;
   --surface-500: #64748B;
   --surface-600: #475569;
   --surface-700: #334155;
@@ -330,8 +330,8 @@
 .dark {
   --surface-50: #121211;
   --surface-100: #1c1c1b;
-  --surface-200: #282826;
-  --surface-300: #57554e;
+  --surface-200: #8a8a84;
+  --surface-300: #a3a39e;
   --surface-400: #969389;
   --surface-500: #b5b2a6;
   --surface-600: #cecbc0;
@@ -460,8 +460,8 @@ body {
   --color-surface-50: #F8FAFC;
   --color-surface-100: #F1F5F9;
   --color-surface-200: #E2E8F0;
-  --color-surface-300: #CBD5E1;
-  --color-surface-400: #94A3B8;
+  --color-surface-300: #6b7280;
+  --color-surface-400: #475569;
   --color-surface-500: #64748B;
   --color-surface-600: #475569;
   --color-surface-700: #334155;
@@ -622,4 +622,53 @@ body {
   .spatial-pulse-beacon::before {
     animation: none !important;
   }
+}
+
+/* ============================================================
+ * DARK-MODE PORTAL CONTRAST GUARD (2026-11-04)
+ * Radix UI portals (Dialog, AlertDialog, DropdownMenu, Select,
+ * Toast, Tooltip) render to <body>, a sibling of #root, so they
+ * escape the .dark .public-editorial surface-token re-pin at
+ * index.css:457-476. Without this guard, toasts/dialogs on public
+ * routes render dark-on-dark (or light-on-light) in dark mode — a
+ * WCAG 1.4.3 failure.
+ *
+ * Force light surface + dark text for portal content when <html>
+ * has .dark. This is additive only; no existing rules modified.
+ * ============================================================ */
+.dark [data-radix-dialog-content],
+.dark [data-radix-alert-dialog-content],
+.dark [data-radix-dropdown-menu-content],
+.dark [data-radix-select-content],
+.dark [data-radix-tooltip-content] {
+  background-color: #F8FAFC !important; /* surface-50 */
+  color: #0F172A !important;            /* surface-900 */
+  border-color: #E2E8F0 !important;     /* surface-200 */
+}
+
+.dark [data-radix-dialog-content] *,
+.dark [data-radix-alert-dialog-content] *,
+.dark [data-radix-dropdown-menu-content] *,
+.dark [data-radix-select-content] *,
+.dark [data-radix-tooltip-content] * {
+  color: #0F172A !important; /* surface-900 for all descendant text */
+}
+
+.dark [data-radix-toast-root] {
+  background-color: #F8FAFC !important; /* surface-50 */
+  color: #0F172A !important;            /* surface-900 */
+  border-color: #E2E8F0 !important;     /* surface-200 */
+}
+
+.dark [data-radix-toast-root] * {
+  color: #0F172A !important;
+}
+
+/* Close buttons / icons inside portals: keep visible in dark mode */
+.dark [data-radix-dialog-close],
+.dark [data-radix-alert-dialog-close],
+.dark [data-radix-dropdown-menu-close],
+.dark [data-radix-select-close-trigger] {
+  color: #0F172A !important;
+  background-color: #E2E8F0 !important;
 }

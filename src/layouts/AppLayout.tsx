@@ -82,12 +82,14 @@
  */
 import React, { useState, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
+import { Link } from 'react-router';
 import { 
   Menu, 
   X, 
   Bell, 
   Wifi,
-  WifiOff
+  WifiOff,
+  MapPin
 } from 'lucide-react';
 import { CompareTray } from '@/components/compare/CompareTray';
 import { cn } from '@/lib/utils';
@@ -258,7 +260,18 @@ export const AppLayout = () => {
             ? "hidden" 
             : "flex h-14 sm:h-16"
         )}>
-          
+          {/* Brand mark aligned with PublicLayout (same primary-600 logo, same primary color) */}
+          <Link
+            to="/app/map"
+            className="flex items-center gap-3 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            aria-label="CapeWise GIS — go to map"
+          >
+            <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
+              <MapPin className="h-5 w-5" />
+            </div>
+            <span className="font-display font-bold text-surface-900 tracking-tight text-sm">CapeWise GIS</span>
+          </Link>
+
           {/* Smart Analytical Search Box Container with Omni-Search Palette */}
           <div className="flex-1 flex min-w-0 items-center justify-between sm:justify-start max-w-xl gap-2 sm:gap-3">
             <button 
