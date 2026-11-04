@@ -93,6 +93,7 @@ export const PublicLayout: React.FC = () => {
             {/* min-h-[24px] is WCAG 2.2 SC 2.5.8: these links rendered 61x16 and 53x16 without it. */}
             <Link to="/app/map" className="inline-flex min-h-[24px] items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
             <Link to="/sources" className="inline-flex min-h-[24px] items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
+            <Link to="/verify" className="inline-flex min-h-[24px] items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Verify Report</Link>
           </nav>
           <div className="flex items-center gap-4">
             {user ? (
@@ -142,6 +143,12 @@ export const PublicLayout: React.FC = () => {
           >
             Catalog
           </Link>
+          <Link
+            to="/verify"
+            className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Verify Report
+          </Link>
           {/* The header's Sign In button is `hidden sm:inline-flex`, so without this link a visitor on a
               narrow phone had no route to an existing account at all. */}
           {!user && (
@@ -178,6 +185,9 @@ export const PublicLayout: React.FC = () => {
           <div className="flex items-center gap-6 text-xs font-bold text-surface-300 uppercase tracking-wider font-mono">
             <Link to="/app/map" className="inline-flex min-h-[24px] items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
             <Link to="/sources" className="inline-flex min-h-[24px] items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
+            <Link to="/verify" className="inline-flex min-h-[24px] items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Verify Report</Link>
+            <Link to="/privacy" className="inline-flex min-h-[24px] items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Privacy</Link>
+            <Link to="/support" className="inline-flex min-h-[24px] items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Support</Link>
           </div>
         </div>
       </footer>

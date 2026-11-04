@@ -100,6 +100,12 @@ const VerifyReportPage = lazy(() =>
 const NotFoundPage = lazy(() =>
   import('@/pages/NotFoundPage').then(m => ({ default: m.NotFoundPage }))
 );
+const PrivacyPage = lazy(() =>
+  import('@/pages/PrivacyPage').then(m => ({ default: m.PrivacyPage }))
+);
+const SupportPage = lazy(() =>
+  import('@/pages/SupportPage').then(m => ({ default: m.SupportPage }))
+);
 
 const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
@@ -229,6 +235,8 @@ export default function App() {
                       {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
                       <Route path="/verify" element={<VerifyReportPage />} />
                       <Route path="/verify/:sealId" element={<VerifyReportPage />} />
+                      <Route path="/privacy" element={<PrivacyPage />} />
+                      <Route path="/support" element={<SupportPage />} />
                       {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
                           404 instead of silently redirecting to the landing page. */}
                       <Route path="*" element={<NotFoundPage />} />
