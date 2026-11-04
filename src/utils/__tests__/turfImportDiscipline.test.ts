@@ -181,7 +181,7 @@ check('distance honours the kilometers unit option', () => {
 // 5. length: perimeter of the same ring is 2 * (111.19 + 92.26) = ~406.9 m.
 // ---------------------------------------------------------------------------
 check('length measures a line ring in metres', () => {
-  const line = turfHelpersFeature({ type: 'LineString', coordinates: erfRing } as GeoJSON.LineString);
+  const line = turfHelpersFeature({ type: 'LineString', coordinates: erfRing });
   const l = turfLength(line, { units: 'meters' });
   assert.ok(l > 399 && l < 415, `expected ~406.9 m perimeter, got ${l}`);
 });
@@ -251,12 +251,8 @@ check('kinks finds the self-intersection in a bowtie ring', () => {
 // ---------------------------------------------------------------------------
 check('polygonToLine yields a line whose length is the erf perimeter', () => {
   const asLine = turfPolygonToLine(erfFeature);
-  const converted = asLine as never;
-  const lineLen = turfLength(converted, { units: 'meters' });
-  const directLen = turfLength(
-    turfHelpersFeature({ type: 'LineString', coordinates: erfRing } as GeoJSON.LineString),
-    { units: 'meters' },
-  );
+  const lineLen = turfLength(asLine as unknown as GeoJSON.Feature<GeoJSON.LineString>, { units: 'meters' });
+  const directLen = turfLength(turfHelpersFeature({ type: 'LineString', coordinates: erfRing }), { units: 'meters' });
   assert.ok(
     Math.abs(lineLen - directLen) < 0.5,
     `polygonToLine length ${lineLen} != ring length ${directLen}`,
@@ -309,7 +305,7 @@ check('helpers build Point, Feature and FeatureCollection shells', () => {
   const poly = turfHelpersPolygon([erfRing]);
   assert.equal(poly.geometry.type, 'Polygon');
 
-  const fc = turfHelpersFeatureCollection<GeoJSON.Geometry>([p, poly]);
+  const fc = turfHelpersFeatureCollection([p, poly as unknown as GeoJSON.Feature<GeoJSON.Point>]);
   assert.equal(fc.type, 'FeatureCollection');
   assert.equal(fc.features.length, 2);
 
@@ -339,7 +335,7 @@ check('every converted subpackage deep-equals the @turf/turf barrel result', () 
       barrel.circle([18.4245, -33.9245], 100, { units: 'meters', steps: 64 })],
     ['buffer', turfBuffer(erfFeature, 100, { units: 'meters' }),
       barrel.buffer(erfFeature, 100, { units: 'meters' })],
-    ['intersect', turfIntersect(overlapFc as never), barrel.intersect(overlapFc)],
+    ['intersect', turfIntersect(overlapFc), barrel.intersect(overlapFc)],
     ['kinks', turfKinks(erfPolygon), barrel.kinks(erfPolygon)],
     ['polygonToLine', turfPolygonToLine(erfFeature), barrel.polygonToLine(erfFeature)],
     ['pointOnFeature', turfPointOnFeature(erfFeature), barrel.pointOnFeature(erfFeature)],
