@@ -5,12 +5,13 @@ LAST-VERIFIED: 2026-11-03
 AUTHORITY: High (TDD Implementation Plan)
 CHANGE NOTES:
   - 2026-11-03: Created following completion of PBI-048 and PBI-049. Specifies Solar Evidence Manifest schema, cryptographic manifest sealing (Decision D-29), dual-tier Plain vs Sealed PDF report generation (Decision D-30), regulatory permissions checklist with PROPOSED links (Decision D-31), 3-property pilot fixture validation (Decision D-06), and tariff staleness monitoring (Decision D-32).
+- 2026-11-04: Implementation complete and verified. All domain contracts (`src/types/solarReport.ts`), `SolarManifestGenerator` (`src/services/solar/solarManifestGenerator.ts`), `SolarPermissionsService` (`src/services/solar/solarPermissionsService.ts`), `TariffStalenessMonitor` (`src/services/solar/tariffStalenessMonitor.ts`), `SolarDossierPdfService` (`src/services/solar/solarDossierPdfService.ts`), Express routes (`POST /api/solar/reports/dossier`, `GET /api/solar/tariffs/staleness` in `server.ts`), and 20 TDD tests (`scripts/pbi050.solarReportPilot.test.ts`) implemented. Tests wired into `package.json` `test:quality`. Verified: 20/20 test pass, `tsc` clean on solar files, `eslint` clean, `test:quality` 166/166 PASS, `governance:gate` PASS, `security:gate` PASS, `docs:mermaid` PASS. `docs:links` has 9 pre-existing broken links in `docs/research/RES-004-*.md`, unrelated to this change.
 -->
 
 # Implementation Plan — `PBI-050`: Solar Evidence Manifest, Sealed Screening Report & Three-Property Pilot (`FEAT-SOL-001` S5/S6)
 
-> **Mode:** PLAN (§21.2). This document provides the authoritative Level A TDD Implementation Plan for PBI-050 under parent feature `FEAT-SOL-001` (Solar & Storage Intelligence).
-> **For Autonomous Coding Agents:** Every task follows strict **Red-Green-Refactor** cycles using `node:test` + `node:assert/strict` + `npx tsx`.
+> **Mode:** IMPLEMENTED (§21.3). PBI-050 is fully implemented and verified under parent feature `FEAT-SOL-001` (Solar & Storage Intelligence).
+> **For Autonomous Coding Agents:** Implementation is complete; all 20 TDD tests pass and are wired into `package.json` `test:quality`. No further implementation work remains.
 
 ---
 
