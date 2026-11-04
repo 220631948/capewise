@@ -179,6 +179,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     Enforces authenticated principal parity with protected planning routes.
  *   - 2026-10-15 (PBI-028): Mounted authenticated opportunity-scenario evaluation;
  *     parcel facts remain caller supplied and explicitly unverified.
+ *   - 2026-11-04 (PBI-050 verification): Solar dossier and tariff-staleness route
+ *     bodies moved to src/services/solar/solarReportHandlers.ts behind the same
+ *     planningLimiter + requireAuth chain; capex/seed literals hoisted to
+ *     solarReportDefaults.ts. No response contract change.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -247,10 +251,10 @@ import { TARIFF_PLANS_REGISTRY } from './src/services/solar/tariffPlanStore.ts';
 import { TwoBranchComparisonService } from './src/services/solar/twoBranchComparisonService.ts';
 import { LoadImportService } from './src/services/solar/loadImportService.ts';
 import { SolarFinancingEngine } from './src/services/solar/solarFinancingEngine.ts';
-import { generateManifest } from './src/services/solar/solarManifestGenerator.ts';
-import { assessPermissions } from './src/services/solar/solarPermissionsService.ts';
-import { checkTariffStaleness } from './src/services/solar/tariffStalenessMonitor.ts';
-import { generateDossierPdf } from './src/services/solar/solarDossierPdfService.ts';
+import {
+  createSolarDossierHandler,
+  createTariffStalenessHandler,
+} from './src/services/solar/solarReportHandlers.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
@@ -7654,141 +7658,19 @@ Your answers MUST adhere to the following rules:
   // ---------------------------------------------------------------------------
   // FEAT-SOL-001 / PBI-050: Solar Evidence Manifest & Sealed Screening Report
   // ---------------------------------------------------------------------------
-  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    try {
-      const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN', generatedByUserId } = req.body || {};
-      if (!siteId || typeof siteId !== 'string') {
-        return res.status(400).json({ error: 'siteId string is required.', code: 'MISSING_SITE_ID' });
-      }
-      if (!pv || typeof pv !== 'object' || typeof pv.systemCapacityKwp !== 'number') {
-        return res.status(400).json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
-      }
-
-      const inputIntervals = Array.isArray(intervals) && intervals.length > 0
-        ? intervals
-        : TwoBranchComparisonService.generateSyntheticAnnualSeries();
-
-      const comparison = TwoBranchComparisonService.compareBranches({
-        siteId,
-        intervals: inputIntervals,
-        pv,
-        battery,
-        tariffClass,
-        seed: typeof seed === 'number' ? seed : 42,
-      });
-
-      const coctPlan = comparison.coctBranch.tariffPlan;
-      const eskomPlan = comparison.eskomBranch.tariffPlan;
-
-      // Build financing metrics from year-1 savings (CoCT causal summary)
-      const year1Savings = Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar);
-      const financing = SolarFinancingEngine.calculateFinancingMetrics({
-        systemCapexZar: 95000,
-        year1SavingsZar: year1Savings,
-        systemLifespanYears: 20,
-      });
-
-      // Build evidence manifest (PII-free)
-      const simulationHash = crypto
-        .createHash('sha256')
-        .update(JSON.stringify(comparison))
-        .digest('hex')
-        .toLowerCase();
-
-      const manifest = generateManifest({
-        manifestId: `manifest-${siteId}`,
-        siteId,
-        coordinates: [18.4629, -33.9591], // default; caller should supply real coordinates
-        projectedCrs: 'EPSG:32734',
-        createdAt: new Date().toISOString(),
-        pvSystem: {
-          capacityKwp: pv.systemCapacityKwp,
-          azimuthDegrees: pv.azimuthDegrees ?? 180,
-          tiltDegrees: pv.tiltDegrees ?? 30,
-          moduleAreaM2: pv.moduleAreaM2 ?? 25.0,
-          provenance: pv.provenance ?? 'USER_AUTHORED',
-        },
-        weatherSource: {
-          datasetRange: '2005-2020',
-          solarRadiationKwhM2Year: 1850,
-          sourceHash: 'sha256:pvgis-tmy-sarah2-2005-2020',
-        },
-        tariffsApplied: {
-          coctTariffPlanId: coctPlan.id,
-          eskomTariffPlanId: eskomPlan.id,
-          effectiveFiscalYear: coctPlan.effectiveFiscalYear,
-          discrepancyFlagged: coctPlan.vatDiscrepancyFlagged ?? false,
-        },
-        simulationHash,
-        datasetLicences: [
-          { dataset: 'PVGIS TMY SARAH2', licenceType: 'open-data', attributionRequired: true },
-        ],
-      });
-
-      // Assess permissions (PROPOSED references only)
-      const permissions = assessPermissions({
-        siteId,
-        suburb: 'unknown',
-        inverterCapacityKva: pv.systemCapacityKwp,
-        mainCircuitBreakerRatingKva: 6.0,
-        exportIntended: coctPlan.exportTariffZarPerKwh > 0,
-        offGrid: false,
-        heritageProtectionZone: false,
-        distributor: coctPlan.distributor,
-      });
-
-      const dossier: any = {
-        dossierId: `dossier-${siteId}`,
-        manifest,
-        twoBranchComparison: comparison,
-        financingMetrics: financing,
-        permissionsChecklist: permissions,
-        isSealed: tier === 'SEALED',
-        generatedAt: new Date().toISOString(),
-        provenance: 'MODELLED',
-      };
-
-      const sealDb = getDb();
-      const result = await generateDossierPdf(dossier, {
-        tier: tier as 'PLAIN' | 'SEALED',
-        ...(sealDb ? { sealStoreDb: sealDb } : {}),
-        generatedByUserId,
-      });
-
-      res.json({
-        status: 'ok',
-        tier: result.tier,
-        dossierId: dossier.dossierId,
-        manifestId: manifest.manifestId,
-        sha256Digest: manifest.sha256Digest,
-        isSealed: result.tier === 'SEALED',
-        sealRecord: result.sealRecord ?? null,
-        pdfBase64: Buffer.from(result.pdfBytes).toString('base64'),
-        generatedAt: dossier.generatedAt,
-      });
-    } catch (err: any) {
-      planningError(res, err);
-    }
+  // Handlers live in src/services/solar/solarReportHandlers.ts so their
+  // behaviour is exercised in-process by pbi050.solarReportRoutes.test.ts.
+  const handleSolarDossierRequest = createSolarDossierHandler({
+    getSealStoreDb: getDb,
+    errorHandler: planningError,
+  });
+  const handleTariffStalenessRequest = createTariffStalenessHandler({
+    errorHandler: planningError,
   });
 
-  app.get('/api/solar/tariffs/staleness', planningLimiter, requireAuth({ structuredErrors: true }), async (_req, res) => {
-    try {
-      const nowParam = _req.query.now as string | undefined;
-      const nowMs = nowParam ? new Date(nowParam).getTime() : Date.now();
-      if (!Number.isFinite(nowMs)) {
-        return res.status(400).json({ error: 'Invalid now parameter (ISO 8601).', code: 'INVALID_NOW' });
-      }
-      const warnings = checkTariffStaleness(nowMs);
-      res.json({
-        status: 'ok',
-        checkedAt: new Date(nowMs).toISOString(),
-        warnings,
-        warningCount: warnings.length,
-      });
-    } catch (err: any) {
-      planningError(res, err);
-    }
-  });
+  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), handleSolarDossierRequest);
+
+  app.get('/api/solar/tariffs/staleness', planningLimiter, requireAuth({ structuredErrors: true }), handleTariffStalenessRequest);
 
   // ---------------------------------------------------------------------------
   // PBI-015 / FEAT-PROP-001: Sectional Title Schemes & Unit Disambiguation

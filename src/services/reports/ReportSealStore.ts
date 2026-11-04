@@ -8,6 +8,10 @@
  *   - Primary document ID: 64-char lowercase SHA-256 hex digest.
  *   - Secondary index: shortCode field (e.g. "CW-A1B2C3D4").
  *   - Immutable: Seals cannot be updated once created.
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-04 (merge-conflict repair): removed committed conflict markers that had been
+ *     inserted around `getSupersedingSeal`; the method was never disabled. No behaviour change.
  * ============================================================
  */
 
@@ -71,8 +75,6 @@ export class ReportSealStore {
   }
 
   /**
-<<<<<<< HEAD
-<<<<<<< HEAD
    * Reverse lookup for immutable supersession (PBI-035).
    * Finds any newer seal that references the original seal as its superseded baseline.
    */
@@ -96,10 +98,6 @@ export class ReportSealStore {
   }
 
   /**
-=======
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
-=======
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
    * Verifies artefact-bound integrity: computes SHA-256 over the supplied PDF
    * bytes and compares it against the record's stored pdfBinarySha256.
    * Returns a PublicVerificationResult with separate claim fields

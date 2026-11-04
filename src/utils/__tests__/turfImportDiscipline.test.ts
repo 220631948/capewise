@@ -318,7 +318,7 @@ check('helpers build Point, Feature and FeatureCollection shells', () => {
 //     direct proof that the conversion did not change which function runs.
 // ---------------------------------------------------------------------------
 check('every converted subpackage deep-equals the @turf/turf barrel result', () => {
-  const lineInput = { type: 'LineString', coordinates: erfRing } as GeoJSON.LineString;
+  const lineInput = turfHelpersFeature({ type: 'LineString', coordinates: erfRing } as GeoJSON.LineString);
   const insidePoint = turfHelpersPoint([18.4245, -33.9245]);
   const cornerPoint = turfHelpersPoint([LNG_MIN, LAT_MIN]);
   const overlapFc = turfHelpersFeatureCollection([erfFeature, overlapFeature]);
@@ -329,8 +329,8 @@ check('every converted subpackage deep-equals the @turf/turf barrel result', () 
     ['centroid', turfCentroid(erfFeature), barrel.centroid(erfFeature)],
     ['distance', turfDistance(insidePoint, cornerPoint, { units: 'meters' }),
       barrel.distance(insidePoint, cornerPoint, { units: 'meters' })],
-    ['length', turfLength(turfHelpersFeature(lineInput), { units: 'meters' }),
-      barrel.length(turfHelpersFeature(lineInput), { units: 'meters' })],
+    ['length', turfLength(lineInput, { units: 'meters' }),
+      barrel.length(lineInput, { units: 'meters' })],
     ['circle', turfCircle([18.4245, -33.9245], 100, { units: 'meters', steps: 64 }),
       barrel.circle([18.4245, -33.9245], 100, { units: 'meters', steps: 64 })],
     ['buffer', turfBuffer(erfFeature, 100, { units: 'meters' }),

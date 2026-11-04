@@ -1133,6 +1133,10 @@ async function main(): Promise<void> {
         path.resolve(process.cwd(), 'scripts/qa/verify-user-facing-governance-leaks.mjs'),
         path.join(tmp, 'scripts/qa/verify-user-facing-governance-leaks.mjs'),
       );
+      fs.copyFileSync(
+        path.resolve(process.cwd(), 'scripts/qa/verify-no-conflict-markers.mjs'),
+        path.join(tmp, 'scripts/qa/verify-no-conflict-markers.mjs'),
+      );
 
       const git = (args: string[]) => spawnSync('git', args, { cwd: tmp, encoding: 'utf8' });
       assert.equal(git(['init', '-q']).status, 0);
@@ -1152,6 +1156,16 @@ async function main(): Promise<void> {
       const sourceNoTs = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, encoding: 'utf8' });
       assert.equal(sourceNoTs.status, 1, `source hook must fail closed: ${String(sourceNoTs.stdout)}${String(sourceNoTs.stderr)}`);
       assert.match(String(sourceNoTs.stdout), /BLOCKED/);
+
+      // Stage 4 positive control: a docs-only commit that still carries a merge marker
+      // must fail. Stage 3 treats docs-only as "nothing to certify", so this isolates it.
+      assert.equal(git(['reset', '-q']).status, 0);
+      fs.writeFileSync(path.join(tmp, 'docs', 'broken.md'), '# Doc\n\n<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> other\n');
+      assert.equal(git(['add', 'docs/broken.md']).status, 0);
+      const markerStaged = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, encoding: 'utf8' });
+      const markerOutput = `${String(markerStaged.stdout)}${String(markerStaged.stderr)}`;
+      assert.equal(markerStaged.status, 1, `marker-bearing commit must fail: ${markerOutput}`);
+      assert.match(markerOutput, /conflict marker/i);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

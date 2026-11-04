@@ -38,6 +38,8 @@
 #     so a failed validate keeps the merge blocked
 #   - Concurrency cancels superseded runs per workflow+ref
 #   - Quality regression step delegates to npm run test:quality
+#   - 2026-11-04: conflict-marker step added to validate. Markers compile, so no
+#     existing step could see the debris merge 0a781224 left on a default branch.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
@@ -97,6 +99,13 @@ jobs:
 
       - name: Run Quality Regression Tests
         run: npm run test:quality
+
+      # Conflict-marker integrity. Markers inside comments still compile, so ESLint, tsc,
+      # the build and the quality suite all pass while the repository carries merge debris —
+      # exactly how 0a781224 shipped 13 marker-bearing files to a default branch. Full-tree
+      # mode here (no --staged): CI certifies the commit, not the committer's index.
+      - name: Verify no committed conflict markers
+        run: node scripts/qa/verify-no-conflict-markers.mjs
 
       # Documentation link integrity. Nothing else in the pipeline covers this; the gate
       # scans tracked AND unstaged Markdown and fails on unresolvable relative links and on

@@ -1,22 +1,10 @@
 <!--
 FILE: docs/plans/2026-10-29-pbi-045-solar-integration-hygiene.md
 PURPOSE: Implementation-ready TDD plan for PBI-045 (Solar integration hygiene batch, SECURITY, Complexity S).
-<<<<<<< HEAD
-<<<<<<< HEAD
 LAST-VERIFIED: 2026-10-30 (re-checked by the verification-honesty audit; see §Verification basis below. Prior: 2026-10-29 every claim re-derived from source; the four inherited backlog claims were individually checked and two were found false, one stale)
 AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED 2026-10-29, verified locally)
 CHANGE NOTES:
   - 2026-10-30: added the "Verification basis (honesty block)" and a dated status line below; no existing prose altered. Facts confirmed by direct run: `pbi045.solarHygiene.test.ts` → `tests 30 / suites 14 / pass 30 / fail 0`, exactly as §G and §H.2 report; the shipped code is genuinely live in `server.ts` (resolver imported at `:229-231`, both call sites now `quality: 'HIGH'` at `:1746` and `:4617`). Facts corrected: the 30/30 suite is executed by **no wired command**, and neither is `scripts/test-phase3.ts`; `npm run test:quality` 134/134 is real but excludes this plan's own test. §C's own disclosure that five ACs are static-text assertions stands and is the model the other four PBI-04x plans should have followed.
-=======
-LAST-VERIFIED: 2026-10-29 (every claim re-derived from source; the four inherited backlog claims were individually checked and two were found false, one stale)
-AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED 2026-10-29, verified locally)
-CHANGE NOTES:
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
-=======
-LAST-VERIFIED: 2026-10-29 (every claim re-derived from source; the four inherited backlog claims were individually checked and two were found false, one stale)
-AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED 2026-10-29, verified locally)
-CHANGE NOTES:
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
   - 2026-10-29: authored. The parent backlog's problem statement was falsified on three of four points during authoring; §B records the corrected defect list and the evidence for each correction.
   - 2026-10-29: implemented. Test `scripts/pbi045.solarHygiene.test.ts` 30/30, `poc6-demo`, `test-phase3.ts` 25/25, `tsc`, `eslint`, `test:quality` 134/134, `docs:links`, `docs:mermaid`, `governance:gate` all PASS. §H records two plan-time designs that changed during implementation and the residual risks that remain open.
 -->
@@ -24,16 +12,8 @@ CHANGE NOTES:
 # Implementation Plan — `PBI-045`: Solar Integration Hygiene Batch
 
 > **Backlog Work Item:** `PBI-045` (Solar integration hygiene batch)
-<<<<<<< HEAD
-<<<<<<< HEAD
 > **Plan Status:** `IMPLEMENTED` (2026-10-29; local gates green, awaiting deployment approval) — *as authored 2026-10-29; re-examined by the verification-honesty audit 2026-10-30 → see [`docs/plans/2026-10-30-verification-honesty-pbi041-045-residue.md`](2026-10-30-verification-honesty-pbi041-045-residue.md). Status lines here are internally consistent and NOT rewritten; "local gates green" is qualified below, because the green gate omits this plan's own test.*
 > **Plan Status (2026-10-30, additive):** `CODE LIVE AND REACHABLE · TEST PASSES UNWIRED`. The fix is in the running server path. The regression guard for it is not in any command that CI, `npm run gates`, or a git hook executes — so the hygiene batch can silently regress with every gate still green.
-=======
-> **Plan Status:** `IMPLEMENTED` (2026-10-29; local gates green, awaiting deployment approval)
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
-=======
-> **Plan Status:** `IMPLEMENTED` (2026-10-29; local gates green, awaiting deployment approval)
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
 > **Parent Specification:** [`docs/features/solar/FEAT-SOL-001-solar-storage-intelligence.md`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md)
 > **Complexity:** `S` · **Priority:** `P1` · **Type:** `SECURITY`
 > **Provider term cited:** Google Maps Platform Service Specific Terms **§20.2 (Solar API — Caching)**, https://cloud.google.com/maps-platform/terms/maps-service-terms — current version, last modified 2026-10-28, retrieved 2026-10-29.
@@ -302,8 +282,6 @@ Also corrected in the same change (same defect class, within owned files): the t
 - **`R-5`** — delete-on-read cannot guarantee day-30 deletion for a coordinate never queried again. `_api_cache.timestamp` is a numeric epoch (`server.ts` cache write), so no Firestore TTL policy can be attached. A scheduled sweeper remains out of scope and does not exist in this repo.
 - **Structured `tier: 1` fields** inside the `/api/maps/solar` and `/api/gemini` JSON payloads were deliberately left in place: no consumer renders them, and removing fields from two API responses widens the blast radius past this batch. The user-reachable text is clean; the machine-readable field name is a follow-up.
 - The `Tier-2`/`Tier-0` wording at `server.ts:1882` is an instruction inside an LLM prompt, not user-reachable output, and correctly stays.
-<<<<<<< HEAD
-<<<<<<< HEAD
 
 ---
 
@@ -319,7 +297,3 @@ Re-checked against the working tree at `7ce0d0f` on 2026-10-30. Full evidence: [
 - **§C's own disclosure stands and is the model for the other four plans.** §C states plainly that `AC-045-04`, `-05`, `-06`, `-12`, `-14` are static-text assertions "weaker than behavioural tests: they cannot prove runtime wiring." That disclosure is accurate — those five ACs read `server.ts`/`SolarPotentialPanel.tsx` as strings (`readFileSync` import at `:23`, reader at `:36`; text assertions at `:114`, `:157`, `:216`, `:226`, `:230-231`, `:255`, `:262`). The remaining nine ACs are genuinely behavioural: `resolveSolarProviderKey` is exercised at test `:51-90`, `isSolarCacheFresh` at both TTL edges `:138-142`, `solarBadgeLabel` imported from the panel at `:32`. `PBI-041`, `-043` and `-044` each assert process, database, or render behavior **without** disclosing that they only read text; this file did.
 - **What remains unverified (unchanged from §E/§H.4):** Azure App Service env configuration (`R-1` — **NOT RUN**, not readable from the repo), Solar API permitted use §20.1 (`R-3`) and attribution §A.2 (`R-4`) — both still UNKNOWN, so the widget must not be described as compliant either way, and guaranteed day-30 deletion (`R-5`) — no sweeper exists.
 - **Status lines are internally consistent** and were not rewritten: §E item 3 names the IMPLEMENT-mode authorization precondition, §H records the implementation. The only qualification is "local gates green" → green locally, on a gate that excludes this plan's tests.
-=======
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
-=======
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
