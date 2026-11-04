@@ -95,6 +95,60 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 - **Algolia Integration**: Fast, relevant search functionality for property and document discovery
 - **AI Agent Framework**: Rule-based spatial reasoning engine for automated GIS workflows
 
+## Visitor Site Map
+
+Public routes share `PublicLayout` (one header, one footer, identical nav on `/`, `/sources`, `/sign-in`, `/sign-up`). Authenticated routes share `AppLayout` (sidebar + top bar) and live under `/app/*`.
+
+```mermaid
+flowchart TD
+    classDef home fill:#0e98d9,stroke:#006699,stroke-width:2px,color:#fff
+    classDef page fill:#020617,stroke:#475569,stroke-width:1px,color:#f8fafc
+    classDef app fill:#0f172a,stroke:#64748b,stroke-width:1px,color:#f1f5f9
+
+    Home[/ Home]:::home
+    Catalog[/sources Data Catalog]:::page
+    SignIn[/sign-in Sign In]:::page
+    GetStarted[/register-tenant Get Started]:::page
+    Privacy[/privacy Privacy]:::page
+    Support[/support Support & FAQ]:::page
+    Verify[/verify Report verification]:::page
+    Workbench[/app/map Workbench]:::app
+
+    Home --> Catalog
+    Home --> SignIn
+    Home --> GetStarted
+    Home --> Privacy
+    Home --> Support
+    Catalog --> Home
+    SignIn --> Home
+    GetStarted --> Home
+    Privacy --> Home
+    Support --> Home
+    Verify --> Home
+    Workbench --> Home
+```
+
+Text outline (every page links back to Home — no dead ends):
+
+- Home
+  - Data Catalog (/sources)
+  - Sign In (/sign-in)
+  - Get Started (/register-tenant)
+  - Privacy (/privacy)
+  - Support & FAQ (/support)
+  - Report verification (/verify)
+- Data Catalog → Home
+- Sign In → Home
+- Get Started → Home
+- Privacy → Home
+- Support & FAQ → Home
+- Report verification → Home
+- Workbench (/app/map) → Home
+
+**Watch-out applied:** every page above has at least one link back toward Home, so no visitor (Privacy included) can be trapped on a leaf page.
+
+**Status:** `/privacy` and `/support` are implemented (see `src/pages/PrivacyPage.tsx`, `src/pages/SupportPage.tsx`) and mounted in `src/App.tsx` under `PublicLayout`. Both link from the public footer.
+
 ## Technology Stack
 
 ### Frontend
