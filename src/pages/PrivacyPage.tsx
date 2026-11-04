@@ -1,0 +1,255 @@
+/**
+ * ============================================================
+ * FILE: src/pages/PrivacyPage.tsx
+ * PURPOSE:
+ *   Public privacy policy page. Explains what data CapeWise collects,
+ *   how long it is retained, how a visitor can delete it, and what
+ *   third parties (if any) receive it. Written so a first-time visitor
+ *   can decide whether to trust the app with their data before signing up.
+ *
+ * RESPONSIBILITIES:
+ *   - List data categories collected (Firebase Auth profile, map/view
+ *     preferences, parcels searched, uploaded datasets)
+ *   - State retention periods and deletion mechanics per category
+ *   - State third-party sharing (CoCT open data read-only; Azure Blob
+ *     for the visitor's own uploads only; GA4 denied by default)
+ *   - POPIA consent posture (analytics consent denied until granted)
+ *   - Provide clear links back to Home and to /support
+ *
+ * ARCHITECTURE ROLE:
+ *   Public route ('/privacy') under PublicLayout; marketing/trust page.
+ *   No auth required; no backend call; static copy only.
+ *
+ * KEY ELEMENTS:
+ *   - PrivacyPage (exported component)
+ *   - Data category cards with retention + deletion sub-sections
+ *   - Third-party sharing table
+ *   - Contact / support link
+ *
+ * DEPENDENCIES:
+ *   - react, react-router (Link)
+ *   - @/hooks/useRouteMeta
+ *
+ * DATA FLOW:
+ *   Input: none (static copy). Output: rendered policy page.
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-04: Created to satisfy visitor job "read the privacy policy
+ *     with confidence." Retention/deletion periods added per user decision.
+ *
+ * AI AGENT NOTES:
+ *   - Keep copy factual; no "approved/compliant" claims; no invented
+ *     coverage or statutory assurances.
+ *   - Every retention claim must match actual behavior in code
+ *     (Firestore userPreferences/{uid}, Azure Blob uploads, Firebase Auth).
+ *   - Link back to Home exists (footer nav + breadcrumb-style link).
+ */
+
+import React from 'react';
+import { Link } from 'react-router';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { ShieldCheck, Mail, Clock, Trash2, ExternalLink, Link as LinkIcon } from 'lucide-react';
+
+export const PrivacyPage: React.FC = () => {
+  useRouteMeta({
+    title: 'Privacy Policy — CapeWise GIS',
+    description:
+      'What data CapeWise collects, how long it is retained, how to delete it, and who receives it. POPIA-aligned, consent-defaults-denied.',
+  });
+
+  return (
+    <div className="min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
+      <nav className="mb-8 flex items-center gap-2 text-xs font-mono text-surface-400 uppercase tracking-wider">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+        >
+          <LinkIcon className="w-3 h-3" /> Home
+        </Link>
+        <span aria-hidden="true">&rsaquo;</span>
+        <span className="text-surface-200">Privacy</span>
+      </nav>
+
+      <main id="main-content" tabIndex={-1} className="max-w-3xl mx-auto space-y-8">
+        <header className="space-y-3">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-950/60 border border-emerald-800/80 text-emerald-400 text-xs font-semibold tracking-wide uppercase">
+            <ShieldCheck className="w-4 h-4" />
+            Public Privacy Policy
+          </div>
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+            Privacy &amp; Your Data
+          </h1>
+          <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
+            CapeWise is an urban property intelligence platform for Cape Town and the Western
+            Cape. This page explains what we collect, how long we keep it, how you can delete it,
+            and who (if anyone) receives it — so you can decide whether to trust us with your data
+            before you sign up.
+          </p>
+        </header>
+
+        {/* Data categories */}
+        <section className="space-y-6">
+          <h2 className="text-xl font-bold text-surface-50">What we collect</h2>
+          <div className="space-y-4">
+            <div className="bg-surface-900 border border-surface-800 rounded-xl p-5">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-emerald-400">
+                  <ShieldCheck className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-surface-200">Firebase Auth profile</h3>
+                  <p className="text-sm text-surface-300">
+                    Email address, display name, and role claim (super_admin, tenant_admin, or standard_user). Collected when you sign in.
+                  </p>
+                  <p className="text-xs text-surface-500 mt-1">
+                    <strong>Retained:</strong> Until you delete your account.{' '}
+                    <strong>Deleted:</strong> via account deletion (see below).
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-surface-900 border border-surface-800 rounded-xl p-5">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-emerald-400">
+                  <Clock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-surface-200">Map &amp; view preferences</h3>
+                  <p className="text-sm text-surface-300">
+                    View state (latitude, longitude, zoom), base map, theme, layer opacities. Stored in Firestore under <code className="font-mono text-surface-400">userPreferences/{'uid'}</code>.
+                  </p>
+                  <p className="text-xs text-surface-500 mt-1">
+                    <strong>Retained:</strong> Until you delete your account or clear preferences.{' '}
+                    <strong>Deleted:</strong> via account deletion or sign-out.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-surface-900 border border-surface-800 rounded-xl p-5">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-emerald-400">
+                  <LinkIcon className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-surface-200">Parcels you search</h3>
+                  <p className="text-sm text-surface-300">
+                    Erf numbers and parcel queries you look up on the map. Used only to render your results; not shared with third parties.
+                  </p>
+                  <p className="text-xs text-surface-500 mt-1">
+                    <strong>Retained:</strong> Session only unless saved to a project or bookmark.{' '}
+                    <strong>Deleted:</strong> on sign-out or project removal.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-surface-900 border border-surface-800 rounded-xl p-5">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-emerald-400">
+                  <ExternalLink className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-surface-200">Datasets you upload</h3>
+                  <p className="text-sm text-surface-300">
+                    Custom spatial files you upload via the data import flow. Stored in your private Azure Blob container path ({'users/{uid}/'}), accessed via short-lived SAS tokens.
+                  </p>
+                  <p className="text-xs text-surface-500 mt-1">
+                    <strong>Retained:</strong> Until you delete the file or your account.{' '}
+                    <strong>Deleted:</strong> via the upload manager or account deletion.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Deletion */}
+        <section className="bg-surface-900 border border-surface-800 rounded-xl p-6">
+          <div className="flex items-start gap-3">
+            <div className="w-8 h-8 rounded bg-rose-950/20 flex items-center justify-center shrink-0 text-rose-400">
+              <Trash2 className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="font-semibold text-surface-200">Deleting your data</h3>
+              <p className="text-sm text-surface-300">
+                You can delete your account at any time from your profile settings. Account deletion removes your Firebase Auth profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. Parcel search history is session-only and does not survive sign-out.
+              </p>
+              <p className="text-xs text-surface-400 mt-2">
+                If you need help deleting data, contact support or see <Link to="/support">Support &amp; FAQ</Link>.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Third parties */}
+        <section className="space-y-6">
+          <h2 className="text-xl font-bold text-surface-50">Who receives your data</h2>
+          <div className="bg-surface-900 border border-surface-800 rounded-xl p-5">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-surface-800">
+                  <th className="pb-2 text-surface-400 font-mono">Recipient</th>
+                  <th className="pb-2 text-surface-400 font-mono">What is shared</th>
+                  <th className="pb-2 text-surface-400 font-mono">Purpose</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-800">
+                <tr>
+                  <td className="py-3 text-surface-200 font-mono">City of Cape Town open data</td>
+                  <td className="py-3 text-surface-300">Nothing from you</td>
+                  <td className="py-3 text-surface-300">Read-only municipal layers (parcels, zoning, valuation) served to all users.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 text-surface-200 font-mono">Azure Blob Storage</td>
+                  <td className="py-3 text-surface-300">Only datasets you choose to upload</td>
+                  <td className="py-3 text-surface-300">Private storage under <code className="font-mono text-surface-400">users/{'uid'}/</code>; accessed via short-lived SAS tokens.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
+                  <td className="py-3 text-surface-300">Nothing unless you consent</td>
+                  <td className="py-3 text-surface-300">Consent is denied by default; no beacon fires until you grant it in settings.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 text-surface-200 font-mono">Other third parties</td>
+                  <td className="py-3 text-surface-300">None</td>
+                  <td className="py-3 text-surface-300">We do not sell, rent, or share your personal data with advertisers or data brokers.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* POPIA */}
+        <section className="space-y-4">
+          <h2 className="text-xl font-bold text-surface-50">POPIA &amp; consent</h2>
+          <p className="text-sm text-surface-300 leading-relaxed">
+            CapeWise operates under the South African Protection of Personal Information Act (POPIA). Analytics and marketing cookies are denied by default. No personal data is processed for profiling or automated decision-making without your explicit consent. You may withdraw consent at any time in settings; withdrawal does not affect the lawfulness of processing before withdrawal.
+          </p>
+        </section>
+
+        {/* Contact */}
+        <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 flex items-start gap-3">
+          <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-primary-400">
+            <Mail className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="font-semibold text-surface-200">Questions?</h3>
+            <p className="text-sm text-surface-300">
+              If anything here is unclear, or you want to exercise a deletion or access request, visit{' '}
+              <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
+                Support &amp; FAQ
+              </Link>
+              or contact us directly.
+            </p>
+          </div>
+        </section>
+
+        <p className="text-xs text-surface-500 font-mono text-center">
+          CapeWise Urban Property Intelligence &middot; Effective date: 4 November 2026
+        </p>
+      </main>
+    </div>
+  );
+};
