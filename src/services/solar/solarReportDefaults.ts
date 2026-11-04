@@ -1,0 +1,56 @@
+/**
+ * ============================================================
+ * FILE: src/services/solar/solarReportDefaults.ts
+ * PURPOSE:
+ *   Dated planning-assumption defaults for the PBI-050 solar screening
+ *   dossier. These are modelling inputs only — not a supplier quote and not
+ *   a statutory figure — so they live in one reviewed, commented module
+ *   instead of being inlined at the route.
+ *
+ * RESPONSIBILITIES:
+ *   - Hold the assumed system capex and deterministic simulation seed.
+ *   - Carry the date these assumptions were last reviewed.
+ *
+ * ARCHITECTURE ROLE:
+ *   Data-only module under src/services/solar/, consumed by
+ *   solarReportHandlers.ts. Mirrors the dated-constants precedent of
+ *   src/components/property/coctUtilityTariffs.ts: one explicit vintage,
+ *   refreshable in one place. No runtime imports.
+ *
+ * KEY ELEMENTS:
+ *   - SOLAR_REPORT_DEFAULTS_REVIEWED_ON, DEFAULT_SYSTEM_CAPEX_ZAR,
+ *     DEFAULT_SIMULATION_SEED
+ *
+ * DATA FLOW:
+ *   Input:  none
+ *   Output: numeric defaults consumed by the dossier handler
+ *
+ * CHANGE NOTES:
+ *   - Values are unchanged from the shipped PBI-050 route body; this module
+ *     only hoists the literals.
+ *   - A caller-supplied capex is not yet accepted by the endpoint; when that
+ *     lands, prefer the caller value over DEFAULT_SYSTEM_CAPEX_ZAR.
+ *   - DEFAULT_SIMULATION_SEED pins dispatch so identical inputs produce a
+ *     bit-identical comparison and manifest digest.
+ *
+ * AI AGENT NOTES:
+ *   - Never change these numbers to make a test pass; they are product
+ *     assumptions reviewed on the date below.
+ *   - Never present DEFAULT_SYSTEM_CAPEX_ZAR as a market price.
+ * ============================================================
+ */
+
+/** Date the two defaults below were last reviewed by a human. */
+export const SOLAR_REPORT_DEFAULTS_REVIEWED_ON = '2026-11-04';
+
+/**
+ * Assumed installed cost (ZAR) for the reference PV + battery system used
+ * when computing financing metrics. ASSUMED planning default, not a quote.
+ */
+export const DEFAULT_SYSTEM_CAPEX_ZAR = 95_000;
+
+/**
+ * Deterministic dispatch seed. Pinning it keeps the two-branch comparison
+ * (and therefore the manifest digest) reproducible for identical inputs.
+ */
+export const DEFAULT_SIMULATION_SEED = 42;
