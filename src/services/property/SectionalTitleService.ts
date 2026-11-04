@@ -161,8 +161,8 @@ export class SectionalTitleService {
       pqSum,
       pqIntegrityStatus,
       euaDisclaimer: STSMA_EUA_DISCLAIMER,
-      limit: options.limit,
-      offset: options.offset,
+      limit: options.limit ?? 0,
+      offset: options.offset ?? 0,
     };
   }
 
