@@ -65,6 +65,14 @@
  *     properties, wcg-provincial-cadastre, cct-udz-boundary, udz) to vector tile
  *     streaming with automated GeoJSON fallback. Collapses TBT by streaming PBF
  *     binaries via WebWorkers and eliminating main-thread GeoJSON parsing.
+ *   - 2026-11-04 (PBI-051): Cadastral base layer (erf_boundaries / *cadastre*) now
+ *     renders from a public PMTiles archive via the globally-registered pmtiles://
+ *     protocol when GET /api/tiles/pmtiles/cadastre returns a valid descriptor
+ *     (kill switch PMTILES_CADASTRE_ENABLED). Falls back to /api/tiles otherwise.
+ *     Above zoom 15 the source swaps to the legacy /api/tiles path so parcels remain
+ *     visible at parcel scale (archive is built z8–z15). The archive vintage
+ *     (sourceRetrievedAt) is surfaced as a layer caption when PMTiles is active.
+ *     Does not touch protocol registration, GeoJSON path, or non-cadastral layers.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -73,8 +81,9 @@
  * ============================================================
  */
 import React, { useState, useMemo, useEffect } from 'react';
-import { Source, Layer } from 'react-map-gl/maplibre';
+import { Source, Layer, useMap } from 'react-map-gl/maplibre';
 import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
+import { useCadastralPmtilesSource } from '../../hooks/useCadastralPmtilesSource';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
@@ -127,6 +136,34 @@ export const ActiveVectorLayer: React.FC<{
     if (typeof useVectorTiles === 'boolean') return useVectorTiles;
     return isTileCapable;
   }, [vectorTileFailed, useVectorTiles, isTileCapable]);
+
+  // PBI-051: cadastral base layer renders from a public PMTiles archive via the
+  // globally-registered pmtiles:// protocol when the descriptor is enabled and
+  // the map zoom is within the archive range (z8–z15). Above z15 the map falls
+  // back to the existing /api/tiles path so parcels remain visible at parcel scale.
+  const { spec: pmtilesSpec, descriptor } = useCadastralPmtilesSource();
+  const pmtilesAvailable = Boolean(
+    pmtilesSpec?.kind === 'pmtiles' &&
+      (layerId === 'erf_boundaries' || layerId.includes('cadastre')),
+  );
+
+  const mapRef = useMap();
+  const currentZoom = mapRef.current ? mapRef.current.getZoom() : 15;
+
+  const usePmtilesSource = useMemo(() => {
+    return pmtilesAvailable && currentZoom <= 15;
+  }, [pmtilesAvailable, currentZoom]);
+
+  const useLegacyTileSource = useMemo(() => {
+    return effectiveUseVectorTiles && (layerId === 'erf_boundaries' || layerId.includes('cadastre')
+      ? !usePmtilesSource
+      : true);
+  }, [effectiveUseVectorTiles, usePmtilesSource]);
+
+  const archiveAgeText = useMemo(() => {
+    const retrievedAt = (descriptor as { sourceRetrievedAt?: string } | null)?.sourceRetrievedAt;
+    return retrievedAt ? `Cadastral data as of ${retrievedAt.slice(0, 10)}` : null;
+  }, [descriptor]);
 
   const { data, loading, error } = useVectorLayer(config, !effectiveUseVectorTiles);
   const { validationResult, validate } = useVectorSchemaValidation();
@@ -286,7 +323,53 @@ export const ActiveVectorLayer: React.FC<{
     );
   }
 
-  if (effectiveUseVectorTiles) {
+  if (usePmtilesSource && pmtilesSpec && pmtilesSpec.kind === 'pmtiles') {
+    return (
+      <>
+        <Source
+          id={`src-${layerId}`}
+          type="vector"
+          url={pmtilesSpec.url}
+          minzoom={pmtilesSpec.minzoom}
+          maxzoom={pmtilesSpec.maxzoom}
+        >
+          <Layer
+            id={`layer-${layerId}-fill`}
+            type="fill"
+            source-layer="properties"
+            paint={{
+              'fill-color': isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent'),
+              'fill-opacity': effectiveFillOpacity,
+              'fill-opacity-transition': { duration: 300 },
+              'fill-outline-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
+            }}
+          />
+          {(config.outlineWidth || themeConfig) && (
+            <Layer
+              id={`layer-${layerId}-line`}
+              type="line"
+              source-layer="properties"
+              paint={{
+                'line-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
+                'line-width': isCadastre && themeConfig ? themeConfig.cadastreWidth : (config.outlineWidth || 1),
+                'line-opacity': isCadastre && themeConfig ? themeConfig.cadastreOpacity * opacity : opacity,
+                'line-opacity-transition': { duration: 300 },
+              } as any}
+            />
+          )}
+        </Source>
+        {archiveAgeText && (
+          <div
+            className="absolute bottom-2 left-2 z-30 text-xs font-medium bg-surface-50 dark:bg-surface-900 px-2 py-1.5 rounded border border-surface-200 dark:border-surface-800 shadow-sm"
+          >
+            {archiveAgeText}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  if (useLegacyTileSource) {
     const sourceLayer = (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? 'properties' : layerId;
     return (
       <Source

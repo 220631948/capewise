@@ -183,6 +183,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     bodies moved to src/services/solar/solarReportHandlers.ts behind the same
  *     planningLimiter + requireAuth chain; capex/seed literals hoisted to
  *     solarReportDefaults.ts. No response contract change.
+ *   - 2026-11-04 (PBI-051): Mounted GET /api/tiles/pmtiles/cadastre as a public,
+ *     read-only descriptor route behind pmtilesDescriptorLimiter. The kill switch
+ *     PMTILES_CADASTRE_ENABLED defaults off (404) so the map keeps using
+ *     /api/tiles; no SAS, credential or tenant identifier is returned.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -255,6 +259,7 @@ import {
   createSolarDossierHandler,
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
+import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
@@ -357,6 +362,19 @@ const geminiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
   message: { error: "Too many Gemini AI requests, please try again later.", isQuotaExceeded: true },
+  validate: {
+    trustProxy: false,
+    forwardedHeader: false
+  }
+});
+
+// Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
+// limiter protects the descriptor read without coupling it to authenticated app
+// traffic; the client falls back to /api/tiles on any non-200 response.
+const pmtilesDescriptorLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 120,
+  message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
   validate: {
     trustProxy: false,
     forwardedHeader: false
@@ -5311,6 +5329,10 @@ Your answers MUST adhere to the following rules:
       // Non-fatal, offline seed data is used
     }
   })();
+
+  // Public read-only PMTiles descriptor for the CoCT cadastral base layer.
+  // Kill switch defaults off; any non-200 keeps the client on /api/tiles.
+  app.get('/api/tiles/pmtiles/cadastre', pmtilesDescriptorLimiter, createCadastrePmtilesDescriptorHandler());
 
   app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
     // requireAuth() in the chain widens Express's route-param inference to string | string[];
