@@ -1,40 +1,19 @@
 <!--
 FILE: docs/plans/2026-10-28-pbi-042-report-seal-engine-hash-bytes.md
 PURPOSE: Implementation-ready TDD plan for PBI-042 (Report seal engine: hash the bytes, not the payload, P0 SECURITY, Complexity M).
-<<<<<<< HEAD
-<<<<<<< HEAD
 LAST-VERIFIED: 2026-10-30 (re-checked by the verification-honesty audit; see §Verification basis below. Prior: 2026-10-29 implemented 2026-10-28; TDD test re-executed 2026-10-29 — 13/13 PASS)
 AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED)
 CHANGE NOTES:
   - 2026-10-29: Plan status reconciled from `PLAN_DRAFT` to `IMPLEMENTED` after re-running `scripts/pbi042.sealEngineArtifactHash.test.ts` (13/13 PASS). Queue §B row already recorded implementation.
   - 2026-10-30: added the "Verification basis (honesty block)" and a dated status line below. Facts confirmed: `scripts/pbi042.sealEngineArtifactHash.test.ts` runs 13/13 PASS when invoked directly, and is the only PBI-04x test that asserts behaviour rather than source text. Facts corrected: no wired command runs it; `scripts/pbi006.report_sealing.test.ts` — cited seven times in this file as passing evidence and as a Definition-of-Done gate — has never existed on any git ref. No existing prose in §A–§G was altered.
-=======
-=======
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
-LAST-VERIFIED: 2026-10-29 (implemented 2026-10-28; TDD test re-executed 2026-10-29 — 13/13 PASS)
-AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED)
-CHANGE NOTES:
-  - 2026-10-29: Plan status reconciled from `PLAN_DRAFT` to `IMPLEMENTED` after re-running `scripts/pbi042.sealEngineArtifactHash.test.ts` (13/13 PASS). Queue §B row already recorded implementation.
-<<<<<<< HEAD
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
-=======
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
   - 2026-10-28: authored.
 -->
 
 # Implementation Plan — `PBI-042`: Report Seal Engine — Hash the Bytes, Not the Payload
 
 > **Backlog Work Item:** `PBI-042` (Report seal engine: hash the bytes, not the payload)
-<<<<<<< HEAD
-<<<<<<< HEAD
 > **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 13/13 PASS) — *as authored 2026-10-29; superseded by the verification-honesty audit 2026-10-30 → see [`docs/plans/2026-10-30-verification-honesty-pbi041-045-residue.md`](2026-10-30-verification-honesty-pbi041-045-residue.md). The `IMPLEMENTED` claim is retained verbatim for history; §E item 1, the §G "Human approval required" row and the closing "Next Step" paragraph still read `PLAN_DRAFT` and were NOT rewritten.*
 > **Plan Status (2026-10-30, additive):** `ARTIFACTS EXIST · TEST PASSES UNWIRED · ONE DEAD EVIDENCE POINTER`. `computeArtifactDigest()`, `createReportSealRecordWithArtifact()`, `verifyArtifactIntegrity()` and the `pdfBinarySha256` field are in the tree, and the 13/13 suite is behavioural. What is not true: the suite is run by nothing, and `pbi006.report_sealing.test.ts` — used throughout §B–§G as the regression baseline — has never existed.
-=======
-> **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 13/13 PASS)
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
-=======
-> **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 13/13 PASS)
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
 > **Parent Specification:** [`docs/features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md`](../features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md)
 > **Backlog Entry:** [`docs/planning/05-PRODUCT-BACKLOG.md` §PBI-042](../planning/05-PRODUCT-BACKLOG.md#pbi-042-report-seal-engine-hash-the-bytes-not-the-payload)
 > **Governing Decision:** [`docs/decisions/ADR-0027-solar-storage-architecture.md`](../decisions/ADR-0027-solar-storage-architecture.md) (Proposed — decision A7: sealed evidence)
@@ -184,8 +163,6 @@ flowchart TD
 
 ### Next Step
 This plan is `PLAN_DRAFT`. It requires explicit user authorization before any implementation (per `AGENTS.md` §21.1 / queue protocol). Implementation is bounded to `src/services/reports/` and `src/components/planning/permitwise/` (dossier flow ordering) — no CI workflow changes, no commits.
-<<<<<<< HEAD
-<<<<<<< HEAD
 
 ---
 
@@ -201,7 +178,3 @@ Re-checked against the working tree at `7ce0d0f` on 2026-10-30. Full evidence: [
 - **Mitigating fact — do not over-read the above.** Real seal coverage does exist and *is* wired: `scripts/report-seal-engine.test.ts`, `scripts/report-seal-store.test.ts` and `scripts/report-seal-verification-routes.test.ts` all run under `test:domain` (`package.json:18`). Seal behaviour is therefore not untested; what is absent is the specific artifact this plan names, so the "10/10" figure has no referent and the §E "EXISTS" row is wrong.
 - **Status reconciliation left incomplete:** §E item 1, the §G "Human approval required" row and the "Next Step" paragraph above still read `PLAN_DRAFT` after the 2026-10-29 flip. Preserved unchanged; this block is the correction.
 - **What remains unverified:** the tampered-PDF **positive control** required by §B item 4 and §C `AC-042-02` — `verifyArtifactIntegrity()` has a `'tampered'` branch (`ReportSealStore.ts:80,98`) and the unwired suite covers it, but no wired command observes it, so the gate "has never been seen to fail" in CI in the `AGENTS.md` §18.10 sense. Also NOT RUN: any real Firestore round-trip.
-=======
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
-=======
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))

@@ -1,14 +1,10 @@
 <!--
 FILE: docs/planning/14-SPECIFICATION-UPDATE-REGISTER.md
 PURPOSE: Formal register of proposed amendments and synchronizations for the core specification suite (docs/specifications/01–06).
-<<<<<<< HEAD
 LAST-VERIFIED: 2026-10-31 (SPEC-UPDATE-071 PBI-029 PRAR-X Level A implementation plan modernization; SPEC-UPDATE-065 shared corrections registry preserved)
 CHANGE NOTES:
   - 2026-10-31: Registered SPEC-UPDATE-071 (PBI-029 Statutory Hard Blocker Gate implementation plan modernization under QDR-085..090). Unified StatutoryHardBlockerService evaluator; codified tri-tier advisory taxonomy retiring 'CLEAR' badges (Pattern 2); defined normalized sub-screener adapter interfaces for PBI-013/016/038; specified route POST /api/permitwise/parcels/:sg26/blockers with requireAuth(); specified StatutoryBlockerAlertCard.tsx; specified scripts/pbi029.statutory_hard_blocker_gate.test.ts. Implementation strictly BLOCKED; zero product code modified.
   - 2026-10-31: Registered SPEC-UPDATE-065 (shared corrections registry for PRAR-X planning batch: role gating, advisory/no-clear-badge, EPSG:4326+Null-Island, synthetic provenance badge, coctFY2025 delegation, entitlement hook skeleton). Preserved SPEC-UPDATE-064 entries and all earlier dated entries. External blockers RES-004/RES-007/DATA-006/ADR-0025 remain open.
-=======
-LAST-VERIFIED: 2026-10-29 (SPEC-UPDATE-059 reconciled the `PBI-041`..`045` execution status; SPEC-UPDATE-060 recorded the `PBI-045` TDD plan after three of its four inherited defect claims were falsified; SPEC-UPDATE-061 records the `PBI-045` implementation and its gate output. Prior verification 2026-10-28 registered `SPEC-UPDATE-048`/`049` (PBI-032 Phase 2 UI, safe-harbor null safety, authenticated ledger registration, vector PDF download; 29-owner portfolio audit, `PROJECT_MAP.md` atlas, FEAT-COMM-002 unit economics) and `SPEC-UPDATE-040`..`043`/`046`; the Mermaid gate row remains IMPLEMENTED. The 2026-10-24/25 entries above are unchanged history.)
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
   - 2026-10-28: Registered the debt follow-up; preserved unavailable historical targets as plain-text references.
   - 2026-10-27 (MERGE-SYNC): added `SPEC-UPDATE-040` (npm-only package-manager enforcement: all remaining high advisories cleared by `npm audit fix` without `--force`, `pnpm-lock.yaml` deleted as a policy-contradicting second lockfile — PR #499 / `e99a3a2`) and `SPEC-UPDATE-041` (Firestore rules authorization tightening on `impersonation_logs`, PR #500 / `8187663`, with the static contract test that had been asserting the vulnerable shape). Both rows are post-hoc registration of already-merged source; no specification text was altered by this entry and no earlier ACCEPTED row was rewritten.
   - 2026-10-27: Added SPEC-UPDATE-046 registering `FEAT-SOL-001`, `CW-ENV-005`/`006`, `ADR-0027`, `PBI-041`..`050`, `SRC-064` and `DATA-013`..`018` from the externally supplied solar pack. Level C, no implementation authority. `040`..`045` are deliberately skipped — they are already allocated in the concurrent uncommitted PBI-028 work on `feat/pbi028-opportunity-scoring-engine`; taking `046` avoids a silent collision on rebase.
@@ -897,7 +893,6 @@ integration review. No release, statutory decision or backlog promotion is impli
 
 **Still open (unchanged):** `GOOGLE_SOLAR_API_KEY` is tolerated as a deprecated fallback, not removed — the Azure App Service configuration was not inspected and cannot be read from the repo. Solar API permitted use (§20.1) and attribution (§A.2) remain unverified; this change asserts nothing about either. Guaranteed day-30 deletion still needs a scheduled sweeper, because `_api_cache.timestamp` is a numeric epoch with no Firestore TTL policy. Structured `tier: 1` fields inside the two JSON payloads were left in place: no consumer renders them, and removing API fields exceeds this batch.
 
-<<<<<<< HEAD
 ### SPEC-UPDATE-064 — Bounded planning and acceptance-evidence reconciliation (2026-10-31)
 
 **Status:** DOCUMENTATION ONLY. Owner approval is [QDR-077/078](../engineering/DECISION-RECORDS.md#qdr-077--bounded-planning-batch-2026-10-31);
@@ -1167,7 +1162,5 @@ unchanged-code checks cover the edited surface. No legal/source or runtime gate 
 | `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §1.B and §1.D rows for `PBI-035` status `BLOCKED` → `CURRENT / VERIFIED`. |
 | `docs/planning/05-PRODUCT-BACKLOG.md` | Updated `PBI-035` row status `BLOCKED` → `CURRENT` (verified locally; `SPEC-UPDATE-084`). |
 
-=======
->>>>>>> 0a781224 (chore(sync): merge master into main (2026-10-30) (#530))
 *End of Document 14 — Specification Update Register*
 
