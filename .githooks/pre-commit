@@ -12,11 +12,17 @@
 #   - Retry gitleaks up to 3x when it crashes (panic) — a tool failure, not a leak verdict
 #   - Fallback to regex pattern scanning if gitleaks binary is unavailable
 #   - Scan staged product source for governance markers in user-reachable strings (AGENTS.md §18.10)
+#   - Reject staged files that still contain unresolved git conflict markers
 #
 # DEPENDENCIES:
 #   - gitleaks (system binary or npx)
 #   - git
 #   - node + the `typescript` package (AST classification, stage 3)
+#
+# CHANGE NOTES:
+#   - 2026-11-04: stage 4 added. Merge 0a781224 shipped 13 marker-bearing files to a
+#     default branch; markers inside comments still compile, so every other gate
+#     stayed green. Staged mode is enough here: a merge stages its conflicting files.
 # ============================================================
 set -euo pipefail
 
@@ -104,6 +110,30 @@ case "$LEAK_RC" in
     echo "ℹ️  [Governance Gate] No staged file under a user-reachable root — nothing to certify." ;;
   *)
     echo "⚠️  [Governance Gate] Unexpected exit $LEAK_RC — treat as BLOCKED, not as a pass."
+    exit 1 ;;
+esac
+
+# 4. Conflict-marker gate.
+# A marker inside a comment compiles, so tsc/eslint/tests cannot certify the absence of
+# merge debris. Staged mode is sufficient at commit time: a merge stages every file it
+# conflicted on. A missing scanner is BLOCKED, never a pass — AGENTS.md §18.6.
+if [ ! -f scripts/qa/verify-no-conflict-markers.mjs ]; then
+  echo "⚠️  [Integrity Gate] BLOCKED — scripts/qa/verify-no-conflict-markers.mjs is missing."
+  exit 1
+fi
+MARKER_RC=0
+node scripts/qa/verify-no-conflict-markers.mjs --staged || MARKER_RC=$?
+case "$MARKER_RC" in
+  0) ;;
+  1)
+    echo "❌ [Integrity Gate Error] Unresolved conflict markers in staged files."
+    echo "Finish the merge and delete every <<<<<<< / >>>>>>> block, then re-stage."
+    exit 1 ;;
+  2)
+    echo "⚠️  [Integrity Gate] BLOCKED — marker scan could not list files via git."
+    exit 1 ;;
+  *)
+    echo "⚠️  [Integrity Gate] Unexpected exit $MARKER_RC — treat as BLOCKED, not as a pass."
     exit 1 ;;
 esac
 
