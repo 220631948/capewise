@@ -46,6 +46,8 @@
  * CHANGE NOTES:
  *   - Authored for PBI-050 (FEAT-SOL-001 S5/S6, Decision D-30).
  *   - Financial projections labeled MODELLED; never imply statutory guarantee.
+ *   - 2026-11-04: optional `assumptionsNotice` is drawn beside the coordinates
+ *     when the caller's site inputs are demo-fixture defaults.
  *
  * AI AGENT NOTES:
  *   - Deterministic output: do not embed timestamps that vary per byte run
@@ -53,6 +55,8 @@
  *   - SEALED tier computes SHA-256 over final PDF bytes and stores in
  *     ReportSealStore only when db is supplied.
  *   - All monetary figures carry 'MODELLED' provenance disclaimers.
+ *   - Direct callers that supply real geometry must omit `assumptionsNotice`;
+ *     only the route's demo fixture path sets it.
  * ============================================================
  */
 
@@ -85,6 +89,8 @@ export interface SolarDossierPdfOptions {
     };
   };
   generatedByUserId?: string;
+  /** Optional data-quality notice drawn beside the site coordinates. */
+  assumptionsNotice?: string;
 }
 
 export interface SolarDossierPdfResult {
@@ -141,7 +147,10 @@ function statsGrid(page: any, y: number, rows: Array<[string, string]>, font: an
 /**
  * Builds the pdf-lib document (4 pages). Pure: no I/O, no sealing.
  */
-async function buildSolarDossierPdfDocument(dossier: SolarScreeningDossier): Promise<PDFDocument> {
+async function buildSolarDossierPdfDocument(
+  dossier: SolarScreeningDossier,
+  options: SolarDossierPdfOptions
+): Promise<PDFDocument> {
   const pdfDoc = await PDFDocument.create();
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -163,6 +172,10 @@ async function buildSolarDossierPdfDocument(dossier: SolarScreeningDossier): Pro
     y = fieldRow(page, y, 'ERF Number', manifest.erfNumber ?? '—', font);
     y = fieldRow(page, y, 'Suburb', manifest.suburb ?? '—', font);
     y = fieldRow(page, y, 'Coordinates', `[${manifest.coordinates[0].toFixed(5)}, ${manifest.coordinates[1].toFixed(5)}] EPSG:4326`, font);
+    if (options.assumptionsNotice) {
+      page.drawText(options.assumptionsNotice, { x: MARGIN, y, size: 8, font, color: alertAmber });
+      y -= 16;
+    }
     y = fieldRow(page, y, 'Projected CRS', manifest.projectedCrs, font);
     y -= 8;
 
@@ -372,7 +385,7 @@ export async function generateDossierPdf(
   dossier: SolarScreeningDossier,
   options: SolarDossierPdfOptions
 ): Promise<SolarDossierPdfResult> {
-  const pdfDoc = await buildSolarDossierPdfDocument(dossier);
+  const pdfDoc = await buildSolarDossierPdfDocument(dossier, options);
   const pdfBytes = await pdfDoc.save();
 
   if (options.tier === 'SEALED') {
