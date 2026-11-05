@@ -216,6 +216,8 @@ docs/qa/**/qa-fixtures.local.json
 # Local scratch and trash
 .Trash-1000/
 qa_artifacts/
+.capewise-pgdata/
+.capewise-pg.log
 
 # Root navigation atlas is tracked despite the blanket *.md rule (2026-10-26 Phase 1).
 !PROJECT_MAP.md
