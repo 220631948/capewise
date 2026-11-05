@@ -170,3 +170,26 @@ export interface SolarScreeningDossier {
 - **Phase 5:** Implement `SolarDossierPdfService` in `src/services/solar/solarDossierPdfService.ts`.
 - **Phase 6:** Mount Express endpoints in `server.ts` and author `scripts/pbi050.solarReportPilot.test.ts`.
 - **Phase 7:** Run all repository quality, security, link, and governance gates (`test:quality`, `tsc`, `eslint`, `security:gate`, `governance:gate`, `docs:links`, `docs:mermaid`).
+
+---
+
+## 7. Verification Notes (2026-11-04)
+
+The opt-in emulator smoke (`node scripts/qa/solar-report-smoke.mjs`, Auth 9099 + Firestore
+18080) exposed a defect the in-process suites could not: `POST /api/solar/reports/dossier`
+returned HTTP 500 because `generatedByUserId` was read from the request body and omitted,
+leaving an `undefined` value that Firestore rejects. Resolved by:
+
+- reading seal attribution from the verified token's uid (`req.auth.decodedToken.uid`),
+  never the request body;
+- omitting unset optional fields in `createReportSealRecord`, and stripping `undefined`
+  recursively at the `ReportSealStore.saveSeal` write boundary.
+
+The route still has no caller-supplied site geometry. Until it does, the fixed coordinate,
+solar-resource and breaker inputs live in `SOLAR_DEMO_FIXTURE` and every response and PDF
+carries `SOLAR_DEMO_FIXTURE_NOTICE`; the sealed manifest's `VERIFIED_MANIFEST` value remains
+an integrity label, not a claim that the site inputs were surveyed.
+
+Evidence: smoke PASS (SEALED `CW-AE711E8D`, 6,610 PDF bytes; 4 staleness warnings),
+`tsc --noEmit` 0, `eslint` 0, `test:quality` 138/138, `npm run build` exit 0, seal suites
+51/51.
