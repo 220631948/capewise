@@ -19,7 +19,8 @@ import {
   NdviQueryValidationError,
   NdviStacService,
   normalizeStacScene,
-  validateNdviQuery
+  validateNdviQuery,
+  validateNdviTileQuery
 } from '../src/services/earthObservation/ndviService.ts';
 
 const scene = {
@@ -35,6 +36,14 @@ test('validates bbox, date, cloud cover, and expression allowlist', () => {
     date: '2026-10-01/2026-10-31',
     maxCloudCover: '15',
     expression: '(B08 - B04) / (B08 + B04)'
+  });
+
+  test('allows tile validation without a search bbox', () => {
+    assert.doesNotThrow(() => validateNdviTileQuery({
+      expression: 'ndvi',
+      date: '2026-10-01/2026-10-31',
+      maxCloudCover: '15'
+    }));
   });
   assert.equal(query.expression, '(B08-B04)/(B08+B04)');
   assert.throws(() => validateNdviQuery({ bbox: '0,0,1,1', date: '2026-10-01', expression: 'B01+B02' }), NdviQueryValidationError);

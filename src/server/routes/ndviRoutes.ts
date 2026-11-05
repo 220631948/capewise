@@ -14,7 +14,12 @@
  */
 
 import { Router, type Request, type Response } from 'express';
-import { NdviQueryValidationError, NdviStacService, validateNdviQuery } from '@/services/earthObservation/ndviService';
+import {
+  NdviQueryValidationError,
+  NdviStacService,
+  validateNdviQuery,
+  validateNdviTileQuery
+} from '@/services/earthObservation/ndviService';
 import type { TileUnavailableResponse } from '@/types/earthObservation';
 
 export interface TileProxyOptions {
@@ -78,7 +83,7 @@ export function createNdviRouter(service = new NdviStacService(), tileProxy = cr
 
   router.get('/api/raster/stac/tiles/:z/:x/:y.png', async (req: Request, res: Response) => {
     try {
-      validateNdviQuery(req.query as Record<string, unknown>);
+      validateNdviTileQuery(req.query as Record<string, unknown>);
       await tileProxy({
         z: String(req.params.z),
         x: String(req.params.x),
