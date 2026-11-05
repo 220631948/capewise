@@ -262,9 +262,14 @@ export const VerifyReportPage: React.FC = () => {
             {/* Top Status Banner */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-surface-800">
               <div className="flex items-center gap-3">
-                {verification.status === 'verified' && (
+                {verification.status === 'verified' && verification.artifactVerified === true && (
                   <div className="w-12 h-12 rounded-xl bg-emerald-950/80 border border-emerald-800 flex items-center justify-center text-emerald-400">
                     <ShieldCheck className="w-7 h-7" />
+                  </div>
+                )}
+                {verification.status === 'verified' && verification.artifactVerified !== true && (
+                  <div className="w-12 h-12 rounded-xl bg-amber-950/80 border border-amber-800 flex items-center justify-center text-amber-400">
+                    <AlertTriangle className="w-7 h-7" />
                   </div>
                 )}
                 {verification.status === 'tampered' && (
@@ -280,22 +285,29 @@ export const VerifyReportPage: React.FC = () => {
                 <div>
                   <div className="flex items-center gap-2">
                     <h2 className="text-xl font-bold text-surface-50">
-                      {verification.status === 'verified' && 'Cryptographically Verified'}
+                      {verification.status === 'verified' && verification.artifactVerified === true && 'Cryptographically Verified'}
+                      {verification.status === 'verified' && verification.artifactVerified !== true && 'Registered — Artifact Bytes Not Checked'}
                       {verification.status === 'tampered' && 'Integrity Mismatch Detected'}
                       {verification.status === 'unregistered' && 'Unregistered Digest'}
                     </h2>
                     <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider ${
-                      verification.status === 'verified'
+                      verification.status === 'verified' && verification.artifactVerified === true
                         ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
+                        : verification.status === 'verified' && verification.artifactVerified !== true
+                        ? 'bg-amber-950 text-amber-300 border border-amber-800'
                         : verification.status === 'tampered'
                         ? 'bg-rose-950 text-rose-300 border border-rose-800'
                         : 'bg-amber-950 text-amber-300 border border-amber-800'
                     }`}>
-                      {verification.status}
+                      {verification.status === 'verified' && verification.artifactVerified === true ? 'byte-verified' : verification.status === 'verified' ? 'registered-not-checked' : verification.status}
                     </span>
                   </div>
                   <p className="text-xs text-surface-400 pt-0.5">
-                    Verified against CapeWise immutable trust ledger at {new Date(verification.verifiedAt).toLocaleString()}
+                    {verification.status === 'verified' && verification.artifactVerified === true
+                      ? `PDF bytes matched the sealed record digest at ${new Date(verification.verifiedAt).toLocaleString()}`
+                      : verification.status === 'verified'
+                      ? 'Metadata registered in CapeWise trust ledger; PDF bytes were not compared.'
+                      : `Evaluation against CapeWise immutable trust ledger at ${new Date(verification.verifiedAt).toLocaleString()}`}
                   </p>
                 </div>
               </div>
