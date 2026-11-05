@@ -45,7 +45,7 @@ import * as schema from './schema.ts';
 const { Pool } = pg;
 
 // Function to create a new connection pool
-export const createPool = () => {
+export const createPool = async (): Promise<pg.Pool> => {
   const host = process.env.SQL_HOST;
   const user = process.env.SQL_USER;
   const password = process.env.SQL_PASSWORD;
@@ -80,11 +80,30 @@ export const createPool = () => {
     hasPassword: !!poolConfig.password
   });
 
-  return new Pool(poolConfig);
+  const pool = new Pool(poolConfig);
+
+  // Eager connection test in local development — fail fast so developers
+  // know immediately if PostgreSQL isn't running, without crashing production.
+  if (process.env.NODE_ENV !== 'production' && process.env.SQL_HOST) {
+    try {
+      const client = await pool.connect();
+      try {
+        await client.query('SELECT 1');
+        console.log('[SQL] Eager connection test passed.');
+      } finally {
+        client.release();
+      }
+    } catch (err) {
+      console.warn('[SQL] Eager connection test failed:', err instanceof Error ? err.message : err);
+      console.warn('[SQL] Falling back to Firestore for durable storage.');
+    }
+  }
+
+  return pool;
 };
 
 // Create the pool instance
-const pool = createPool();
+const pool = await createPool();
 
 // Prevent pool client errors from crashing the application 
 pool.on('error', (err) => {
