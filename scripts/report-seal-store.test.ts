@@ -69,6 +69,24 @@ const mockSeal: ReportSealRecord = {
   canonicalJson: '{}',
 };
 
+test('ReportSealStore: saveSeal omits undefined optional fields', async () => {
+  const fakeDb = createFakeFirestore();
+  const sealStore = new ReportSealStore({ db: fakeDb as any });
+
+  const record = {
+    ...mockSeal,
+    id: 'c'.repeat(64),
+    shortCode: 'CW-CCCCCCCC',
+    generatedByUserId: undefined,
+  } as ReportSealRecord;
+
+  await sealStore.saveSeal(record);
+  const stored = fakeDb._rawStore.get(`report_seals/${record.id}`)!;
+
+  assert.equal('generatedByUserId' in stored, false);
+  assert.ok(Object.values(stored).every((value) => value !== undefined));
+});
+
 test('ReportSealStore: saveSeal persists record in /report_seals', async () => {
   const fakeDb = createFakeFirestore();
   const sealStore = new ReportSealStore({ db: fakeDb as any });

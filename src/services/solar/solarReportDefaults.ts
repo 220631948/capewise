@@ -20,6 +20,7 @@
  * KEY ELEMENTS:
  *   - SOLAR_REPORT_DEFAULTS_REVIEWED_ON, DEFAULT_SYSTEM_CAPEX_ZAR,
  *     DEFAULT_SIMULATION_SEED
+ *   - SOLAR_DEMO_FIXTURE, SOLAR_DEMO_FIXTURE_NOTICE
  *
  * DATA FLOW:
  *   Input:  none
@@ -32,11 +33,16 @@
  *     lands, prefer the caller value over DEFAULT_SYSTEM_CAPEX_ZAR.
  *   - DEFAULT_SIMULATION_SEED pins dispatch so identical inputs produce a
  *     bit-identical comparison and manifest digest.
+ *   - The fixed site geometry, solar-resource and breaker literals moved here
+ *     from the route so the dossier can label them as demo inputs rather than
+ *     implying surveyed site data.
  *
  * AI AGENT NOTES:
  *   - Never change these numbers to make a test pass; they are product
  *     assumptions reviewed on the date below.
  *   - Never present DEFAULT_SYSTEM_CAPEX_ZAR as a market price.
+ *   - SOLAR_DEMO_FIXTURE values are not site data. Any response or PDF built
+ *     from them must carry SOLAR_DEMO_FIXTURE_NOTICE.
  * ============================================================
  */
 
@@ -54,3 +60,24 @@ export const DEFAULT_SYSTEM_CAPEX_ZAR = 95_000;
  * (and therefore the manifest digest) reproducible for identical inputs.
  */
 export const DEFAULT_SIMULATION_SEED = 42;
+
+/**
+ * Fixed site inputs used while the endpoint has no caller-supplied geometry.
+ * DEMO FIXTURE ONLY — one Cape Town point, not the customer's erf.
+ */
+export const SOLAR_DEMO_FIXTURE: {
+  coordinates: [number, number];
+  solarRadiationKwhM2Year: number;
+  mainCircuitBreakerRatingKva: number;
+} = {
+  coordinates: [18.4629, -33.9591],
+  solarRadiationKwhM2Year: 1850,
+  mainCircuitBreakerRatingKva: 6.0,
+};
+
+/**
+ * User-facing label for any dossier built from SOLAR_DEMO_FIXTURE. Product
+ * copy, not a governance citation.
+ */
+export const SOLAR_DEMO_FIXTURE_NOTICE =
+  'Site geometry, solar resource and breaker rating are demo-fixture defaults — not surveyed site values.';

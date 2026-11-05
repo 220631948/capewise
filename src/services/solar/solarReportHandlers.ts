@@ -40,23 +40,29 @@
  *
  * DATA FLOW:
  *   Input:  Express req (body: siteId/pv/intervals/battery/tariffClass/seed/
- *           tier/generatedByUserId; query: now) and an optional seal store.
- *   Output: JSON dossier envelope (tier, digest, seal record, base64 PDF), or
- *           JSON staleness report, or the injected error responder's payload.
+ *           tier; query: now), the verified token's uid, and an optional seal
+ *           store.
+ *   Output: JSON dossier envelope (tier, digest, seal record, base64 PDF,
+ *           demo-fixture data-quality label), or JSON staleness report, or the
+ *           injected error responder's payload.
  *
  * CHANGE NOTES:
  *   - PBI-050 verification wiring: extracted from server.ts, no logic change.
  *   - PLAIN returns `sealRecord: null` and no store write; SEALED writes the
  *     seal record only when a store is supplied.
  *   - Capex and seed now come from solarReportDefaults.ts (same values).
+ *   - 2026-11-04: seal attribution reads the verified principal's uid instead
+ *     of the request body (an absent body field made Firestore reject the
+ *     record), and site inputs name their demo-fixture provenance in the
+ *     response and PDF.
  *
  * AI AGENT NOTES:
  *   - Do not change status codes or `code` strings without updating
  *     scripts/pbi050.solarReportRoutes.test.ts — they are the contract.
  *   - `dossier` carries no customer PII; do not add any.
- *   - shortcut: manifest coordinates default to a fixed Cape Town point
- *     ([18.4629, -33.9591]) and the permissions inputs are hardcoded; upgrade to
- *     caller-supplied site geometry before any production or paid dossier.
+ *   - Site geometry, solar resource and breaker rating are SOLAR_DEMO_FIXTURE
+ *     values. Keep SOLAR_DEMO_FIXTURE_NOTICE on every response and PDF until
+ *     caller-supplied geometry replaces the fixture.
  *   - Keep this module free of Firebase Admin imports; the store arrives
  *     through deps.
  * ============================================================
@@ -74,6 +80,8 @@ import type { SolarDossierPdfOptions } from './solarDossierPdfService';
 import {
   DEFAULT_SIMULATION_SEED,
   DEFAULT_SYSTEM_CAPEX_ZAR,
+  SOLAR_DEMO_FIXTURE,
+  SOLAR_DEMO_FIXTURE_NOTICE,
 } from './solarReportDefaults';
 
 export interface SolarReportHandlerDeps {
@@ -100,7 +108,9 @@ export function createSolarDossierHandler(
 ): (req: any, res: any) => Promise<void> {
   return async (req: any, res: any): Promise<void> => {
     try {
-      const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN', generatedByUserId } = req.body || {};
+      const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
+      // Attribution comes from the verified token, never from the request body.
+      const generatedByUserId = req.auth?.decodedToken?.uid;
       if (!siteId || typeof siteId !== 'string') {
         res.status(400).json({ error: 'siteId string is required.', code: 'MISSING_SITE_ID' });
         return;
@@ -144,7 +154,7 @@ export function createSolarDossierHandler(
       const manifest = generateManifest({
         manifestId: `manifest-${siteId}`,
         siteId,
-        coordinates: [18.4629, -33.9591], // default; caller should supply real coordinates
+        coordinates: SOLAR_DEMO_FIXTURE.coordinates,
         projectedCrs: 'EPSG:32734',
         createdAt: new Date().toISOString(),
         pvSystem: {
@@ -156,7 +166,7 @@ export function createSolarDossierHandler(
         },
         weatherSource: {
           datasetRange: '2005-2020',
-          solarRadiationKwhM2Year: 1850,
+          solarRadiationKwhM2Year: SOLAR_DEMO_FIXTURE.solarRadiationKwhM2Year,
           sourceHash: 'sha256:pvgis-tmy-sarah2-2005-2020',
         },
         tariffsApplied: {
@@ -176,7 +186,7 @@ export function createSolarDossierHandler(
         siteId,
         suburb: 'unknown',
         inverterCapacityKva: pv.systemCapacityKwp,
-        mainCircuitBreakerRatingKva: 6.0,
+        mainCircuitBreakerRatingKva: SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva,
         exportIntended: coctPlan.exportTariffZarPerKwh > 0,
         offGrid: false,
         heritageProtectionZone: false,
@@ -199,6 +209,7 @@ export function createSolarDossierHandler(
         tier: tier as 'PLAIN' | 'SEALED',
         ...(sealDb ? { sealStoreDb: sealDb } : {}),
         generatedByUserId,
+        assumptionsNotice: SOLAR_DEMO_FIXTURE_NOTICE,
       });
 
       res.json({
@@ -211,6 +222,11 @@ export function createSolarDossierHandler(
         sealRecord: result.sealRecord ?? null,
         pdfBase64: Buffer.from(result.pdfBytes).toString('base64'),
         generatedAt: dossier.generatedAt,
+        dataQuality: {
+          status: 'DEMO_FIXTURE',
+          notice: SOLAR_DEMO_FIXTURE_NOTICE,
+          siteInputs: SOLAR_DEMO_FIXTURE,
+        },
       });
     } catch (err: any) {
       deps.errorHandler(res, err);
