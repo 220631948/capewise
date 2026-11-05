@@ -185,11 +185,11 @@ export function sanitizePublicVerification(
       record.pdfBinarySha256 &&
       record.pdfBinarySha256.toLowerCase() === cleanArtifactSha
     );
-  } else if (verification.status === 'verified' && record.pdfBinarySha256) {
-    artifactVerified = true;
   } else if (verification.status === 'tampered') {
     artifactVerified = false;
   }
+  // Metadata-only lookups never claim byte verification: artifactVerified
+  // stays undefined unless bytes were actually compared against pdfBinarySha256.
 
   const claims: DecoupledClaims = {
     integrityClaim: verification.integrityClaim || (record.pdfBinarySha256
