@@ -130,7 +130,7 @@ Urban infill developers and land assembly specialists rarely develop a single st
 ## 14. User Flow
 
 ```mermaid
-flowchart TD
+graph TD
     A[User Activates Assembly Tool in DrawToolbar] --> B[Clicks First Parcel on Map]
     B --> C[Clicks Adjacent Parcels 2, 3, 4]
     C --> D[siteAssemblyService Validates Boundary Contiguity]

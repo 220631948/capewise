@@ -37,7 +37,7 @@ CHANGE NOTES:
 Environmental and climate hazard underwriting in the Western Cape operates across two distinct, non-overlapping statutory regimes: riverine catchment floodplains and coastal marine setbacks.
 
 ```mermaid
-flowchart TD
+graph TD
     A["Cape Town Environmental Hazard Screening"] --> B["Riverine & Catchment Regime: Inland Hydrology"]
     A --> C["Coastal & Marine Regime: Oceanic Inundation & Erosion"]
     
@@ -223,7 +223,7 @@ STATUTORY ENVIRONMENTAL FLOOD & COASTAL HAZARD SCREENING NOTICE
 The ingestion pipeline converts raw municipal and provincial hazard layers into production-grade vector assets:
 
 ```mermaid
-flowchart LR
+graph LR
     A["Raw Hazard Layers (CoCT / WCG FeatureServers)"] --> B["GDAL / OGR Ingestion & Reprojection"]
     B --> C["Topology & Hygiene Validation Gates"]
     C -->|Pass| D["PostGIS Relational DB (EPSG:4326 + EPSG:32734)"]

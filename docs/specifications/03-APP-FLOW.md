@@ -246,7 +246,7 @@ the public landing, with no 404 screen and no return path. PROPOSED: a `NotFound
 ### 5.1 Shell topology (CURRENT)
 
 ```mermaid
-flowchart TD
+graph TD
     BOOT["Browser loads index.html - main.tsx"] --> INT["installApiFetchInterceptor + analytics init + sw.js"]
     INT --> EB["Global ErrorBoundary"]
     EB --> PROV["Provider stack: Motion, Auth, Profile, Workspace, ConnectionHealth, Compare, Environmental, Impersonation, Theme, OverlayRegistry, Toaster"]
@@ -273,7 +273,7 @@ the compare tray follows the user across every `/app/*` screen rather than livin
 ### 5.2 Sidebar navigation model (CURRENT)
 
 ```mermaid
-flowchart LR
+graph LR
     SIDEBAR["CollapsibleSidebar - 23 entries"] --> COND{"browseMode and role"}
     COND -->|"isSuperAdmin and admin"| SA["Group A: 5 super-admin items"]
     COND -->|"isTenantAdmin and admin"| TA["Group B: 5 tenant-admin items"]
@@ -293,7 +293,7 @@ per-item `roles` field is declared (`:132`) and never set by any of the 23 entri
 ### 5.3 Three navigation sources (CURRENT)
 
 ```mermaid
-flowchart TD
+graph TD
     A["Sidebar - 23 entries"] --> R["Route tree"]
     B["Map left rail - 4 page links plus 5 in-map tool toggles"] --> R
     B --> X["appeals - no route, ejects to public"]
@@ -378,7 +378,7 @@ Two properties of this loop are load-bearing for every other flow:
 ### 7.2 Route decision flow (CURRENT)
 
 ```mermaid
-flowchart TD
+graph TD
     START["Navigate to a path"] --> WHICH{"Public, onboard, or app path"}
     WHICH -->|"/, sign-in, sign-up, register-tenant, sources"| PUB["Render inside PublicLayout"]
     WHICH -->|"/auth/onboard"| RQ1{"RequireAuth"}
@@ -617,7 +617,7 @@ steps deep and invisible at journey altitude.
 | Validation | `isValidWgs84` before the ladder; otherwise `reprojectLoToWgs84` runs first and may return the hardcoded `[18.4241, -33.9249]` on invalid output (`cctOpenDataClient.ts:183`) |
 
 ```mermaid
-flowchart TD
+graph TD
     Q["Query or map click"] --> V{"isValidWgs84"}
     V -->|"no"| PROJ["reprojectLoToWgs84 - may return a fixed default coordinate"]
     V -->|"yes"| CACHE{"LRU erfRecordCache 300 entries, 15 min"}

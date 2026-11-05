@@ -194,7 +194,7 @@ sequenceDiagram
 ## 7. Implementation Phases & Dependency Order
 
 ```mermaid
-flowchart LR
+graph LR
     P0["Phase 0: Baseline Verification"] --> P1["Phase 1: Domain Contracts & Types"]
     P1 --> P2["Phase 2: Security & Backend Hardening"]
     P2 --> P3["Phase 3: GIS Isochrone Engine (Feature 2)"]

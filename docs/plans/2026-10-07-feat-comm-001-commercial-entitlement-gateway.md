@@ -92,7 +92,7 @@ Provide a robust, server-side entitlement enforcement engine and provider-agnost
 ## Task Dependency Graph
 
 ```mermaid
-flowchart TD
+graph TD
     T0["Task 0: Census & branch"] --> T1
     T1["Task 1: Billing types & gateway interface"] --> T2
     T2["Task 2: Firestore SubscriptionStore"] --> T3

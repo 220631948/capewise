@@ -7,7 +7,7 @@ The prior CapeWise direction uses web GIS, TypeScript/React/Next.js, Python mode
 ## Target boundaries
 
 ```mermaid
-flowchart LR
+graph LR
  C[Customer web/mobile] --> W[Authenticated CapeWise API]
  W --> P[(PostgreSQL + PostGIS)]
  W --> T[Approved vector tile cache / Martin]

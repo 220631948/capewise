@@ -124,7 +124,7 @@ Historical packaging proposed R2,450/month for three Team seats, R650 per extra 
 ## 14. User Flow
 
 ```mermaid
-flowchart TD
+graph TD
     A[Analyst Finds Erf 5678 in Claremont on Map] --> B[Opens Parcel Drawer & Clicks 'Add to Deals Pipeline']
     B --> C[Deal Card Created in 'Lead' Column on DealsPage]
     C --> D[Analyst Assigns Team Member & Inputs Target Offer Price]

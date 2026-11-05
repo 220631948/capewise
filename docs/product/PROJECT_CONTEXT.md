@@ -36,7 +36,7 @@ Three deployed surfaces `(Confirmed)` per `AGENTS.md` §8 + `HANDOVER.md`:
 Local Firebase emulator project is `capewise-fd-dev`, Firestore DB `(default)`. A legacy AI Studio DB id is referenced by `HANDOVER.md` for emulator/legacy purposes only; `server.ts` resolves it from `firebase-applet-config.json` (local file wins for dev) `(Confirmed)`.
 
 ```mermaid
-flowchart LR
+graph LR
   subgraph Web["SPA (Vite + React)"]
     UI["App.tsx routes / pages"] --> APICLIENT["API fetch interceptor src/main.tsx"]
     UI --> MAP["MapLibre + @vis.gl/react-google-maps"]

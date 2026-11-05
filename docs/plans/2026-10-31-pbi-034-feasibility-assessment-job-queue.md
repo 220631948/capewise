@@ -39,7 +39,7 @@ Executing this multi-layered spatial evaluation synchronously within a single HT
 ## 2. Architecture & Decision Records (`QDR-101`..`107`)
 
 ```mermaid
-flowchart TD
+graph TD
     A["Client UI / Planning Drawer"] -->|"1. POST /api/permitwise/feasibility/assess (requireAuth)"| B["Express API Gateway (server.ts)"]
     B -->|"2. In-Flight De-dup Check"| C{"Active Job Exists?"}
     C -->|"Yes (PENDING/RUNNING)"| D["Return Existing 202 Accepted (pollUrl)"]

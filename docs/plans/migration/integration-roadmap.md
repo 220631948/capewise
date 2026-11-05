@@ -16,7 +16,7 @@ This roadmap defines the six sequential, risk-controlled phases for integrating 
 ## 1. Roadmap Phase Structure
 
 ```mermaid
-flowchart TD
+graph TD
     P0["Phase 0: Research & Architectural Governance Baseline"]
     --> P1["Phase 1: Serverless Cadastral Vector Tiling (PMTiles)"]
 

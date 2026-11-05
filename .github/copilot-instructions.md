@@ -19,7 +19,7 @@ KEY ELEMENTS:
 DEPENDENCIES:
   - AGENTS.md (authoritative), CLAUDE.md (commands)
 
-LAST-VERIFIED: 2026-10-02
+LAST-VERIFIED: 2026-11-05
 
 CHANGE NOTES:
   - Calibrate versions here when package.json majors land
@@ -41,6 +41,8 @@ CHANGE NOTES:
   - 2026-10-28: two negation sentences reworded because they deny that a script exists and so
     spelled the full `npm run <name>` construct, which the (now widened) phantom-script gate
     reads literally. Claims unchanged.
+  - 2026-11-05: chronicle improvements added for dependency-ready worktrees, API route
+    reachability, dirty-worktree merge safety, and executable contract verification.
 
 AI AGENT NOTES:
   - This file summarizes; AGENTS.md decides on conflict
@@ -92,6 +94,24 @@ npm run security:scan     # secrets (gitleaks)
 
 Paste command tails as evidence; never claim green without output.
 There is no `test:security`, `test:cct`, or `test:planning` script — do not invoke them.
+
+## Failure-prevention checks
+
+- **Worktree readiness:** Before running validation in an isolated worktree, confirm its
+  `node_modules` and lockfile state are usable. If dependencies are missing, use the
+  repository's npm/package-lock workflow; do not treat a shared checkout's install as
+  implicit evidence.
+- **API reachability:** A new or changed API route is incomplete until its router is
+  mounted in the live Express entrypoint (`server.ts`) and the mounted path is covered by
+  a focused request or route-contract check. If intentionally unmounted, report that
+  boundary and verification gap explicitly.
+- **Dirty-worktree safety:** Inventory `git status`, worktree paths, branch ownership, and
+  remote/CI state before rebasing or merging. Preserve dirty or missing-path worktrees and
+  do not rebase, merge, or overwrite unrelated work without a clean baseline and explicit
+  authorization.
+- **Executable contracts:** Validate the actual command, tool, and API schemas—not display
+  labels or assumptions—and test documented examples and parameter requirements separately
+  for search, tile, and other distinct endpoints.
 
 ## Deploy (FACT, verified in package.json 2026-10-06)
 

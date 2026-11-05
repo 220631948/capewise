@@ -120,7 +120,7 @@ Read [git-recovery-report.md](git-recovery-report.md) for the complete recent co
 ## Dependency graph and implementation order
 
 ```mermaid
-flowchart TD
+graph TD
   R[Recovery baseline and preserved user work] --> S[Verified actor and tenant boundaries]
   R --> E[Parcel identity and field provenance]
   E --> G[Explicit CRS and strict geometry]

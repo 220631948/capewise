@@ -79,7 +79,7 @@ The operational source register should be machine-readable or linked to owner-co
 ### Ingestion pipeline (conceptual)
 
 ```mermaid
-flowchart LR
+graph LR
   P[External provider] --> R[Fetch with audit metadata]
   R --> V[Schema + CRS + licensing validation]
   V -->|valid| C[Versioned cache / canonical storage]

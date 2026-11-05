@@ -91,7 +91,7 @@ npm run test:quality
 
 ### Test DAG (execution order)
 ```mermaid
-flowchart TD
+graph TD
     T1["Write RED test: pbi041.licenceGate.test.ts (AC-041-01..05)"] --> T2["Run test — confirm RED"]
     T2 --> T3["Implement: machine-readable registry + licence-gate script"]
     T3 --> T4["Run test — confirm GREEN (positive control observed)"]

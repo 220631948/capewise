@@ -16,7 +16,7 @@ This document defines the modular, open-standards target architecture for CapeWi
 ## 1. System Context & Layered Architecture
 
 ```mermaid
-flowchart TB
+graph TB
     subgraph Ingestion["1. Spatial & Intelligence Ingestion Layer"]
         CoCT["CoCT Open Data Portal (ArcGIS REST)"]
         STAC["Planetary Computer / AWS STAC (Sentinel-2)"]

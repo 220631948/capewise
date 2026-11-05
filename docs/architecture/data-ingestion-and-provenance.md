@@ -35,7 +35,7 @@ export interface DataProvenance {
 ## 2. Ingestion Pipeline & Validation Gates
 
 ```mermaid
-flowchart LR
+graph LR
     RawInput["Raw External Source (GeoJSON / Shapefile / WFS)"]
     --> NullIslandGuard{"Null-Island Centroid Check [0,0]?"}
 

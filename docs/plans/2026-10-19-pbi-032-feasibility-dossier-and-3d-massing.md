@@ -43,7 +43,7 @@ In property acquisition, development feasibility, and municipal due diligence ac
 ## 2. Technical Architecture
 
 ```mermaid
-flowchart TD
+graph TD
     subgraph ClientTier ["Client Presentation & Export Tier"]
         UI_PermitWise["ParcelPlanningTab.tsx / 3D Massing Drawer"]
         UI_Modal["FeasibilityDossierExportModal.tsx"]

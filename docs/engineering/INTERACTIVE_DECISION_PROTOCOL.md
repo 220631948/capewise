@@ -117,7 +117,7 @@ Questions must be concise, precise, and focused on consequences.
 ## 5. Ten-Step Interview Lifecycle
 
 ```mermaid
-flowchart TD
+graph TD
     S1[1. Inspect Code & Docs] --> S2[2. Identify Unresolved Ambiguities]
     S2 --> S3[3. Formulate High-Impact Questions]
     S3 --> S4[4. Dispatch Question Tool]

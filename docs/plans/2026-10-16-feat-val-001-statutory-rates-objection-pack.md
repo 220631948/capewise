@@ -60,7 +60,7 @@ CHANGE NOTES:
 ## D. Test Execution DAG & Verification Commands
 
 ```mermaid
-flowchart TD
+graph TD
     T0["Task 0: Contract Verification<br/>src/types/valuationAppeal.ts"] --> T1["Task 1: Statutory Math Unit Tests<br/>coctFY2025() Rates & Rebates"]
     T1 --> T2["Task 2: Comps Normalization Tests<br/>Distance & Date Filtering"]
     T2 --> T3["Task 3: Form A/B Payload Validation<br/>MPRA Section 49 Payloads"]

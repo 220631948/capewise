@@ -125,7 +125,7 @@ An apartment marketing address may resolve only to its parent erf. Agents need t
 ## 14. User Flow
 
 ```mermaid
-flowchart TD
+graph TD
     A[User Searches 'The Verge Sea Point'] --> B[Algolia Matches Parent Erf 1234]
     B --> C[System Detects Sectional Scheme SS 124/2018]
     C --> D[Drawer Renders 'Sectional Units' Roster: 42 Units]

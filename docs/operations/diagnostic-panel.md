@@ -49,7 +49,7 @@ The overlay is situated as a dark floating panel on the map interface. It uses a
 To evaluate system health without inducing unnecessary network loads or cost, we implement lightweight, specialized validation routines for each integrated partner.
 
 ```mermaid
-flowchart TD
+graph TD
     A[Trigger health check] --> B{Service?}
     B -->|Firebase| C[Write a temporary field with timestamp to '/diagnostics_ping' path]
     B -->|Google Maps| D[Validate 'window.google.maps' reference and run basic geocode]

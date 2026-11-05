@@ -130,7 +130,7 @@ Agents need useful comparable evidence for listing discussions. Current sample f
 ## 14. User Flow
 
 ```mermaid
-flowchart TD
+graph TD
     A[User Selects Parcel on MapPage] --> B[Opens Valuation Tab in Drawer]
     B --> C[Clicks 'Launch Spatial CMA Finder']
     C --> D[System Queries Registered Transfers in Radius 500m]

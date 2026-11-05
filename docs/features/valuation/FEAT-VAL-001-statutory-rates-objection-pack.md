@@ -135,7 +135,7 @@ Owners may need to understand a published municipal roll and the applicable obje
 ## 14. User Flow
 
 ```mermaid
-flowchart TD
+graph TD
     A[User Selects Parcel on Map] --> B[Opens Valuation & Rates Tab]
     B --> C{Valuation Inflated?}
     C -- No --> D[Normal Map Browsing]

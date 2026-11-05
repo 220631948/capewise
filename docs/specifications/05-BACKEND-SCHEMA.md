@@ -112,7 +112,7 @@ Six concept clusters, in the order a new engineer should learn them.
    `diagnostics`, `ai_configurations`, `system`.
 
 ```mermaid
-flowchart LR
+graph LR
   subgraph IDENTITY["Identity and tenancy"]
     U["users/{uid}"]
     UP["user_profiles/{uid}"]

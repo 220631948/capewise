@@ -3,12 +3,16 @@ FILE: docs/plans/2026-11-04-pbi-051-serverless-cadastral-vector-tiles.md
 PURPOSE: Level A TDD implementation plan and record for PBI-051 (Serverless Cadastral
          Vector Tiles / PMTiles) under FEAT-SPAT-003 and ADR-0028 D1. Authorized for
          implementation Phases 1–4 on 2026-11-04 in isolated worktree feat/pbi051-pmtiles.
-LAST-VERIFIED: 2026-11-05
+LAST-VERIFIED: 2026-11-05 (addendum: validated-archive prerequisite, QDR-134)
 AUTHORITY: Owner authorized via "Implement with recommendations" (Proceed). ADR-0028
            and ADR-0029 accepted; PBI-051 intake recorded. Phases 1–4 implemented and
            gates passed (tsc, eslint, test:quality incl. pbi051 suite, docs:links,
            governance:gate). No commit, push, merge, deploy, or Azure/IAM change.
 CHANGE NOTES:
+  - 2026-11-05: Added §17. The owner confirmed the live ArcGIS layer does not satisfy
+    the "CoCT Cadastre Ingestion" prerequisite; only a validated archive does
+    (QDR-134). No archive exists and M1–M5 are unrun, so PBI-051 remains
+    non-dispatchable. Planning only — no build, upload, code, IAM, or queue change.
   - 2026-11-05: Review remediation on `fix/pbi051-attribution-zoom-boundary`
     (based on PR #566 head `6959050a`): the PMTiles Source now passes the
     descriptor attribution to MapLibre and the zoom swap follows the descriptor
@@ -55,7 +59,7 @@ Live vector-tile generation for the City of Cape Town cadastre currently flows t
 | **Related ADR** | [`ADR-0029`](../decisions/ADR-0029-giscarta-and-external-tile-provider-contract.md) (external tile boundary — no GISCARTA dependency in this PBI) |
 | **Priority / complexity** | `P0` / `M` — 5 SP per migration backlog |
 | **Prerequisites (declared)** | "CoCT Cadastre Ingestion" (`docs/planning/05-PRODUCT-BACKLOG.md:648`) |
-| **Prerequisites (verified)** | Live CoCT ArcGIS `Property/FeatureServer` layer 0 is queryable; 851,345 features counted 2026-11-04. No separate completed "cadastre ingestion" PBI was found. **Owner must confirm whether the live ArcGIS integration satisfies the prerequisite.** |
+| **Prerequisites (verified)** | Live CoCT ArcGIS `Property/FeatureServer` layer 0 is queryable; 851,345 features counted 2026-11-04. No separate completed "cadastre ingestion" PBI was found. **Owner decision 2026-11-05: live access does not satisfy the prerequisite; a validated archive does (`QDR-134`). See §17.** |
 | **Phase acceptance** | [`acceptance-criteria.md`](../plans/migration/acceptance-criteria.md) §2, AC-1.1–AC-1.3 |
 | **Queue state** | Not dispatchable: `docs/planning/15-NEXT-WORK-QUEUE.md:160` says "Candidate for implementation intake approval". |
 
@@ -114,7 +118,7 @@ Live vector-tile generation for the City of Cape Town cadastre currently flows t
 ## 5. Target Architecture
 
 ```mermaid
-flowchart LR
+graph LR
   A[CoCT ArcGIS FeatureServer layer 0] --> B[build-coct-pmtiles.ts]
   B --> C[Validated GeoJSON sequence]
   C --> D[tippecanoe]
@@ -452,3 +456,20 @@ This draft records **no** implementation, **no** test execution, **no** archive 
 ---
 
 _End of `PLAN_DRAFT`. Do not implement from this document until the owner records dated acceptance of `ADR-0028`/`ADR-0029` and authorizes PBI-051 intake._
+
+---
+
+## 17. Addendum 2026-11-05 — validated-archive prerequisite (`QDR-134`)
+
+The owner confirmed that a queryable live ArcGIS layer does **not** satisfy the declared "CoCT Cadastre Ingestion" prerequisite. The prerequisite is satisfied only by a **validated archive**, evidenced as follows:
+
+| # | Evidence required | Current state |
+|---|---|---|
+| V-1 | A reproducible build from the pinned source URL with a recorded `tippecanoe --version` and the exact command line. | Not run — neither binary is installed on this host. |
+| V-2 | Complete feature coverage: `counts.rejected === 0`, `featureCount` equal to the live source count on the build date, and the date/count pair recorded. | Not run — no archive exists. |
+| V-3 | Source rights documented: `RES-028` basis, attribution string, and the manifest licence field. | Documented in §10; not yet attached to a produced artifact. |
+| V-4 | Provenance manifest: source URL, retrieval timestamp, copyright text, licence basis, SHA-256, byte size, feature count, zoom range, and tool version. | Contract defined (§7.1); no produced manifest. |
+| V-5 | M1–M5 acceptance evidenced with recorded output (completeness, browser render, performance numbers, rollback, attribution). | M1–M5 all unrun. |
+| V-6 | Archive and manifest stored at an immutable, versioned location, with the descriptor able to read them. | Not uploaded; no Azure/IAM change authorised. |
+
+**Effect:** the prerequisite remains **unmet**; PBI-051 stays non-dispatchable. The Phases 1–4 code is retained, but no capability claim is made. Satisfying V-1..V-6 is a separate scoped task and does not itself promote the queue row — promotion remains an owner action.

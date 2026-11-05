@@ -51,7 +51,7 @@ and `standard_user` (analyst).
 ### 1.2 Success Criteria
 
 ```mermaid
-flowchart LR
+graph LR
     A[Shell: /app/map loads < 3s] --> B{Core Criteria}
     B --> C[Search resolves<br/>5 Retreat Road, Cafda]
     B --> D[Parcel selected →<br/>valuation panel]
@@ -75,28 +75,33 @@ flowchart LR
 ### 1.3 Quality Bar (Software Engineering Lens)
 
 ```mermaid
-mindmap
+graph TD
   root((CapeWise QC))
-    Correctness
-      EPSG 4326 boundary
-      CoCT rate formulas
-      Confidence scoring
-    Security
-      Tenant isolation
-      Role fixity
-      Firestore rules
-    Performance
-      2s search
-      Viewport debounce 2000ms
-      Vendor chunking
-    Maintainability
-      Zero unused imports
-      Modular types
-      Doc headers
-    Accessibility
-      WCAG 2.2 AA
-      Keyboard nav
-      Screen reader
+  root --> Correctness[Correctness]
+  root --> Security[Security]
+  root --> Performance[Performance]
+  root --> Maintainability[Maintainability]
+  root --> Accessibility[Accessibility]
+
+  Correctness --> C1[EPSG 4326 boundary]
+  Correctness --> C2[CoCT rate formulas]
+  Correctness --> C3[Confidence scoring]
+
+  Security --> S1[Tenant isolation]
+  Security --> S2[Role fixity]
+  Security --> S3[Firestore rules]
+
+  Performance --> P1[2s search]
+  Performance --> P2[Viewport debounce 2000ms]
+  Performance --> P3[Vendor chunking]
+
+  Maintainability --> M1[Zero unused imports]
+  Maintainability --> M2[Modular types]
+  Maintainability --> M3[Doc headers]
+
+  Accessibility --> A1[WCAG 2.2 AA]
+  Accessibility --> A2[Keyboard nav]
+  Accessibility --> A3[Screen reader]
 ```
 
 ## 2. Information Architecture & Screens
@@ -110,7 +115,7 @@ The app's routing is organized under three top-level folders under `src/pages/`:
 - **`src/pages/` (root)** — marketing, tenant registration, sources, landing.
 
 ```mermaid
-flowchart TD
+graph TD
     R["/ (Landing)"] --> SI["/sign-in"]
     R --> SU["/sign-up"]
     R --> RT["/register-tenant"]

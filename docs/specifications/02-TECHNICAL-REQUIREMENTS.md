@@ -111,7 +111,7 @@ template value `react-example`, `version` `0.0.0`, no `engines` pin).
 ## 4. System Context
 
 ```mermaid
-flowchart TB
+graph TB
   USER["Analyst / admin / guest browser"]
   subgraph CAPEWISE["CapeWise"]
     SPA["React 19 SPA (src/)"]
@@ -369,7 +369,7 @@ two identity states, which multiplies state cases (§16). **Status:** CURRENT.
 | Diagnostics/QA | Maps + Firestore diagnostics, health, smoke | `src/utils/*Diagnostics.ts`, `scripts/smoke-test-deployment.ts` | `/app/*` only |
 
 ```mermaid
-flowchart LR
+graph LR
   subgraph CLIENT["Browser"]
     R["Router + providers"] --> W["Map workstation"]
     R --> S["OmniSearch palette"]

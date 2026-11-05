@@ -323,7 +323,7 @@ The six-round interview (QDR-026–049) and exact Markdown authorization (QDR-05
 ### Concierge dependency path and automation separation
 
 ```mermaid
-flowchart LR
+graph LR
   I[Defensible parcel identity] --> E[Minimum source evidence and reuse review]
   E --> S[Agreed scope and deadline]
   S --> P[Separately approved payment and confirmation]

@@ -24,7 +24,7 @@ Property due diligence reports require historical and current satellite imagery 
 ## 2. Dynamic Raster Engine Pipeline
 
 ```mermaid
-flowchart TD
+graph TD
     User["User Selects Layer: Sentinel-2 NDVI / NDWI / NDBI"]
     --> MapLibre["MapLibre GL Requests Tile /api/raster/stac/tiles/{z}/{x}/{y}.png"]
 

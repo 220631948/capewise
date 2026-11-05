@@ -57,7 +57,7 @@ CHANGE NOTES:
 ## D. Test Execution DAG & Verification Commands
 
 ```mermaid
-flowchart TD
+graph TD
     T0["Task 0: Contract Verification<br/>src/types/siteAssembly.ts"] --> T1["Task 1: Geometric Union Tests<br/>Turf.js Polygon Merging"]
     T1 --> T2["Task 2: Contiguity Topology Tests<br/>Shared Boundary Detection"]
     T2 --> T3["Task 3: Blended Bulk & FAR Tests<br/>Area-Weighted Math"]

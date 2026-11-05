@@ -118,7 +118,7 @@ export interface SectionalSchemeDetailResponse {
 ## 3. Phased Implementation Roadmap (TDD Red-Green-Refactor)
 
 ```mermaid
-flowchart TD
+graph TD
     P1["Phase 1: Isolated Schema & Drizzle Models"] --> P2["Phase 2: Ingestion Engine & PQ Integrity Guard"]
     P2 --> P3["Phase 3: Domain Service, Rates Delegation & Express Routes"]
     P3 --> P4["Phase 4: Client Unit Directory UI & Disambiguation Modal"]

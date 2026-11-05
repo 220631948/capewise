@@ -22,7 +22,7 @@ CHANGE NOTES: 2026-10-09: reconciled supplied v0.2 with the preserved working tr
 ## J1: Parcel search → decision answer (CURRENT / PARTIAL)
 
 ```mermaid
-flowchart TD
+graph TD
   A[Address / erf / map click] --> B{Unique valid parcel?}
   B -->|No match| C[No parcel found: retry / search help]
   B -->|Ambiguous| D[Explicit candidate chooser]
@@ -80,7 +80,7 @@ stateDiagram-v2
 ## J4: Watchlist / monitor (CURRENT / PARTIAL; notifications PROPOSED)
 
 ```mermaid
-flowchart LR
+graph LR
   A[Save permitted parcel] --> B[Tenant-scoped watchlist]
   B --> C[Recheck permitted data sources]
   C --> D{Material source change?}

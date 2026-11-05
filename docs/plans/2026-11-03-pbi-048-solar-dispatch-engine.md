@@ -33,7 +33,7 @@ Battery storage arbitrage and solar financial feasibility in Cape Town depend fu
 ## 2. Architecture & Decision Records
 
 ```mermaid
-flowchart TD
+graph TD
     A["Client / TwoBranchComparisonCard"] -->|"1. POST /api/solar/dispatch/compare"| B["Express Gateway (server.ts)"]
     B -->|"2. requireAuth() + planningLimiter"| C["TwoBranchComparisonService.compareBranches()"]
     

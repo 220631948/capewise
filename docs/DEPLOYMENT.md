@@ -23,7 +23,7 @@ Exact environment names, cloud subscriptions and IaC strategy must be verified f
 ## Reported hosting diagram
 
 ```mermaid
-flowchart TD
+graph TD
   D[Developer / CI] --> V[Lint, types, test, build, scan]
   V --> S[Staging deploy and smoke]
   S -->|approved| H[Firebase Hosting / React SPA]

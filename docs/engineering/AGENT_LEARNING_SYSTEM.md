@@ -78,7 +78,7 @@ This repo-level system is complementary to any personal study ledger: it is the 
 ## 4. Architecture
 
 ```mermaid
-flowchart TD
+graph TD
     A["Agent loads capewise-recall skill"] --> B["Run learn check with paths"]
     B --> C["Select due and relevant cards"]
     C --> D["Print questions without answers"]

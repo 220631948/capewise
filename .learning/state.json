@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "updatedAt": "2026-11-05T11:12:36.821Z",
+  "pending": null,
+  "cards": {
+    "vite-secret-boundary": {
+      "attempts": 1,
+      "correct": 1,
+      "streak": 1,
+      "lastResult": "correct",
+      "lastReviewed": "2026-11-05T11:12:36.821Z",
+      "nextDue": "2026-11-06T11:12:36.821Z"
+    },
+    "tenant-isolation-triangle": {
+      "attempts": 1,
+      "correct": 1,
+      "streak": 1,
+      "lastResult": "correct",
+      "lastReviewed": "2026-11-05T11:12:36.821Z",
+      "nextDue": "2026-11-06T11:12:36.821Z"
+    },
+    "role-escalation-write": {
+      "attempts": 1,
+      "correct": 1,
+      "streak": 1,
+      "lastResult": "correct",
+      "lastReviewed": "2026-11-05T11:12:36.821Z",
+      "nextDue": "2026-11-06T11:12:36.821Z"
+    },
+    "rates-canonical": {
+      "attempts": 1,
+      "correct": 1,
+      "streak": 1,
+      "lastResult": "correct",
+      "lastReviewed": "2026-11-05T11:12:36.821Z",
+      "nextDue": "2026-11-06T11:12:36.821Z"
+    },
+    "coordinate-order": {
+      "attempts": 1,
+      "correct": 1,
+      "streak": 1,
+      "lastResult": "correct",
+      "lastReviewed": "2026-11-05T11:12:36.821Z",
+      "nextDue": "2026-11-06T11:12:36.821Z"
+    },
+    "provenance-before-number": {
+      "attempts": 1,
+      "correct": 1,
+      "streak": 1,
+      "lastResult": "correct",
+      "lastReviewed": "2026-11-05T11:12:36.821Z",
+      "nextDue": "2026-11-06T11:12:36.821Z"
+    },
+    "verify-before-done": {
+      "attempts": 1,
+      "correct": 1,
+      "streak": 1,
+      "lastResult": "correct",
+      "lastReviewed": "2026-11-05T11:12:36.821Z",
+      "nextDue": "2026-11-06T11:12:36.821Z"
+    },
+    "phantom-scripts": {
+      "attempts": 1,
+      "correct": 1,
+      "streak": 1,
+      "lastResult": "correct",
+      "lastReviewed": "2026-11-05T11:12:36.821Z",
+      "nextDue": "2026-11-06T11:12:36.821Z"
+    },
+    "trunk-and-staging": {
+      "attempts": 1,
+      "correct": 1,
+      "streak": 1,
+      "lastResult": "correct",
+      "lastReviewed": "2026-11-05T11:12:36.821Z",
+      "nextDue": "2026-11-06T11:12:36.821Z"
+    }
+  },
+  "lastRun": {
+    "runId": "20261105T110947-84ea35",
+    "at": "2026-11-05T11:12:36.821Z",
+    "total": 9,
+    "correct": 9
+  }
+}

@@ -40,7 +40,7 @@ When property developers assemble adjacent cadastral erven in Cape Town, their c
 ## 2. Architecture & Decision Records (`QDR-120`..`125`)
 
 ```mermaid
-flowchart TD
+graph TD
     A["Client UI / AssemblyStudio"] -->|"1. POST /api/permitwise/assembly/consolidation-yield"| B["Express Gateway (server.ts)"]
     B -->|"2. requireAuth() + planningLimiter"| C["ConsolidationYieldService.evaluateYield()"]
     

@@ -88,7 +88,7 @@ npm run test:quality
 
 ### Test DAG (execution order)
 ```mermaid
-flowchart TD
+graph TD
     T1["Write RED test: pbi043.energySchema.test.ts (AC-043-01..05)"] --> T2["Run test — confirm RED"]
     T2 --> T3["Implement: energy schema + additive, reversible migrations"]
     T3 --> T4["Run test — confirm GREEN (schema created, existing tables untouched, reversible)"]

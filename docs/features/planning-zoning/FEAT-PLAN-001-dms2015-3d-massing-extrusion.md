@@ -131,7 +131,7 @@ Property developers, land acquisition analysts, and architects currently spend b
 ## 14. User Flow
 
 ```mermaid
-flowchart TD
+graph TD
     A[User Selects Parcel on MapPage] --> B[Opens Zoning Tab in RightDetailDrawer]
     B --> C[Inspects DMS 2015 Base Rights]
     C --> D[Clicks 'Launch 3D Building Envelope']

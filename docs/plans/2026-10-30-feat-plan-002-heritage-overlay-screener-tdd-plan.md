@@ -92,7 +92,7 @@ CHANGE NOTES:
 7. **Geometry invariants:** EPSG:4326 `[lng, lat]` at every boundary; Null-Island `[0,0]` rejected; topology validated before intersection; sliver epsilon per house precedent to avoid boundary false-negatives.
 
 ```mermaid
-flowchart TD
+graph TD
     A["Parcel geometry EPSG:4326, Null-Island rejected"] --> B["Resolve HPOZ layer version and extent"]
     B --> C{"Parcel inside published extent?"}
     C -- "No" --> D["OUTSIDE_MAPPED_EXTENT: name the overlay and say it is not heritage-clear"]

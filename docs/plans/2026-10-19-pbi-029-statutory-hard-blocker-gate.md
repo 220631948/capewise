@@ -55,7 +55,7 @@ The following architectural decisions govern this plan, formally recorded in [`D
 ## 3. System Architecture & Component Interactions
 
 ```mermaid
-flowchart TD
+graph TD
     subgraph Client["Client UI Layer"]
         A["Map Page / Feasibility Studio"] --> B["OpportunityScoreCard.tsx"]
         A --> C["DepartureDeltaSimulator.tsx"]

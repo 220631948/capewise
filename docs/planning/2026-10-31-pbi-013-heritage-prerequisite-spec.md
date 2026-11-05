@@ -37,7 +37,7 @@ CHANGE NOTES:
 Town planning and property due diligence in Cape Town operate across two distinct, non-overlapping statutory heritage mechanisms:
 
 ```mermaid
-flowchart TD
+graph TD
     A["Cape Town Property Due Diligence"] --> B["Municipal Scheme Layer: CoCT MPBL"]
     A --> C["National / Provincial Statute: NHRA Act 25 of 1999"]
     
@@ -189,7 +189,7 @@ STATUTORY HERITAGE SCREENING NOTICE (ACT 25 OF 1999 & COCT MPBL §162):
 The ingestion pipeline converts raw municipal GIS layers into production-grade vector assets:
 
 ```mermaid
-flowchart LR
+graph LR
     A["Raw CoCT HPOZ Layer (ESRI FeatureServer / Shapefile)"] --> B["GDAL/OGR Ingestion & Reprojection"]
     B --> C["Topology & Hygiene Validation Gates"]
     C -->|Pass| D["PostGIS Spatial Database (EPSG:4326 + EPSG:32734)"]

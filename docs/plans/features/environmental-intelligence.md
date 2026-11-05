@@ -24,7 +24,7 @@ Properties located in the Cape Peninsula, Table Mountain slopes (Camps Bay, Hout
 ## 2. Multi-Sensor Environmental Risk Architecture
 
 ```mermaid
-flowchart TD
+graph TD
     FIRMS["NASA FIRMS API (VIIRS 375m NRT Thermal Detections)"] --> FireBuffer["Fire Buffer & Proximity Calculator"]
     SentinelNBR["Sentinel-2 NBR / NDVI (Burn Scars & Fuel Load)"] --> FuelModel["Fynbos Fuel Density Engine"]
     LandsatLST["Landsat 8/9 TIRS (Land Surface Temperature)"] --> ThermalModel["Urban Heat Exposure Index"]

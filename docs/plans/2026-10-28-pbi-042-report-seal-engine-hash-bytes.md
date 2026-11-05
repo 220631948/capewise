@@ -1,9 +1,10 @@
 <!--
 FILE: docs/plans/2026-10-28-pbi-042-report-seal-engine-hash-bytes.md
 PURPOSE: Implementation-ready TDD plan for PBI-042 (Report seal engine: hash the bytes, not the payload, P0 SECURITY, Complexity M).
-LAST-VERIFIED: 2026-10-30 (re-checked by the verification-honesty audit; see §Verification basis below. Prior: 2026-10-29 implemented 2026-10-28; TDD test re-executed 2026-10-29 — 13/13 PASS)
-AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED)
+LAST-VERIFIED: 2026-11-05 (addendum: byte digest alone does not deliver verified recovery; see §Addendum)
+AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED; lifecycle amendment pending)
 CHANGE NOTES:
+  - 2026-11-05: Added lifecycle addendum. `pdfBinarySha256` binds bytes only if the sealed bytes are stored and only if verification actually compares them; the metadata-only path currently reports `artifactVerified: true` without a comparison. Lifecycle ownership is PBI-033 §11 (`QDR-130`..`QDR-137`). No product code changed.
   - 2026-10-29: Plan status reconciled from `PLAN_DRAFT` to `IMPLEMENTED` after re-running `scripts/pbi042.sealEngineArtifactHash.test.ts` (13/13 PASS). Queue §B row already recorded implementation.
   - 2026-10-30: added the "Verification basis (honesty block)" and a dated status line below. Facts confirmed: `scripts/pbi042.sealEngineArtifactHash.test.ts` runs 13/13 PASS when invoked directly, and is the only PBI-04x test that asserts behaviour rather than source text. Facts corrected: no wired command runs it; `scripts/pbi006.report_sealing.test.ts` — cited seven times in this file as passing evidence and as a Definition-of-Done gate — has never existed on any git ref. No existing prose in §A–§G was altered.
   - 2026-10-28: authored.
@@ -90,7 +91,7 @@ node scripts/qa/verify-doc-links.mjs
 
 ### Test DAG (execution order)
 ```mermaid
-flowchart TD
+graph TD
     T1["Write RED test: pbi042.sealEngineArtifactHash.test.ts (AC-042-01..06)"] --> T2["Run test — confirm RED"]
     T2 --> T3["Implement: pdfBinarySha256 field + binary hash stage + seal-after-PDF ordering"]
     T3 --> T4["Run test — confirm GREEN (positive control: tampered PDF detected)"]
@@ -178,3 +179,14 @@ Re-checked against the working tree at `7ce0d0f` on 2026-10-30. Full evidence: [
 - **Mitigating fact — do not over-read the above.** Real seal coverage does exist and *is* wired: `scripts/report-seal-engine.test.ts`, `scripts/report-seal-store.test.ts` and `scripts/report-seal-verification-routes.test.ts` all run under `test:domain` (`package.json:18`). Seal behaviour is therefore not untested; what is absent is the specific artifact this plan names, so the "10/10" figure has no referent and the §E "EXISTS" row is wrong.
 - **Status reconciliation left incomplete:** §E item 1, the §G "Human approval required" row and the "Next Step" paragraph above still read `PLAN_DRAFT` after the 2026-10-29 flip. Preserved unchanged; this block is the correction.
 - **What remains unverified:** the tampered-PDF **positive control** required by §B item 4 and §C `AC-042-02` — `verifyArtifactIntegrity()` has a `'tampered'` branch (`ReportSealStore.ts:80,98`) and the unwired suite covers it, but no wired command observes it, so the gate "has never been seen to fail" in CI in the `AGENTS.md` §18.10 sense. Also NOT RUN: any real Firestore round-trip.
+
+---
+
+## Addendum 2026-11-05 — digest is necessary, not sufficient
+
+`pdfBinarySha256` only binds an artifact if two further conditions hold, and neither does today:
+
+1. **The sealed bytes are retained.** `GET /api/commercial/artifacts/:sealId/download` returns JSON and states the PDF is not stored server-side (`server.ts:8080-8140`). A digest with no recoverable artifact cannot detect a substituted download.
+2. **Verification actually compares bytes.** The metadata-only branch of `ReportVerificationService.ts:188-190` sets `artifactVerified: true` whenever the record carries a digest, without comparing anything. That contradicts `AC-042-02` and must be corrected before any paid sealed delivery is offered.
+
+The lifecycle decisions — extend-until-fulfilled, first-download window start, private order-scoped artifact storage, verified-support recovery, and the retention gate — are recorded in [`QDR-130`..`QDR-137`](../engineering/DECISION-RECORDS.md) and owned by [`PBI-033` §11](2026-10-31-pbi-033-cryptographic-feasibility-seal-and-verification.md). They are additive to this plan and change no code here.

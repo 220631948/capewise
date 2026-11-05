@@ -15,7 +15,7 @@ This document defines the strict execution dependency relationships across Produ
 ## 1. Dependency Topology Graph
 
 ```mermaid
-flowchart TD
+graph TD
     PBI051["PBI-051: PMTiles Cadastral Vector Tiling"] --> PBI052["PBI-052: Wildfire & Fynbos Risk Engine"]
     PBI051 --> PBI053["PBI-053: pgRouting 15-Min Accessibility Engine"]
     PBI051 --> PBI054["PBI-054: Sentinel-2 & STAC Dynamic Raster Engine"]

@@ -32,7 +32,7 @@ waiting to rot.
 ## 2. How the system operates
 
 ```mermaid
-flowchart TD
+graph TD
     A["AGENTS.md — governance and precedence"] --> B["DOCUMENTATION_MAP.md — which document owns which concern"]
     B --> C["Specifications — what must be built"]
     B --> D["Architecture + ADRs — constraints and decisions"]

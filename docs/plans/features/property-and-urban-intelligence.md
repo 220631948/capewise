@@ -24,7 +24,7 @@ Property investors and urban analysts evaluating residential development feasibi
 ## 2. In-Database Network Routing Architecture (pgRouting)
 
 ```mermaid
-flowchart LR
+graph LR
     OSM["OpenStreetMap Street Network & CoCT Transit Stops"]
     --> Osm2Pgrouting["Network Topology Graph Builder"]
 

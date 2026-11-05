@@ -58,7 +58,7 @@ CHANGE NOTES:
 ## D. Test Execution DAG & Verification Commands
 
 ```mermaid
-flowchart TD
+graph TD
     T0["Task 0: DMS 2015 Scheme Table Audits<br/>Base Zone Parameters & Capping"] --> T1["Task 1: Topology & Null-Island Invariants<br/>Coordinate Range & Ring Closure"]
     T1 --> T2["Task 2: Mathematical GFA & Coverage Tests<br/>Area Multiplication & 1500m² Cap"]
     T2 --> T3["Task 3: Setback Buffer Geometry Tests<br/>Turf.js Inset & Buildable Footprint"]

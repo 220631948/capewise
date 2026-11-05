@@ -46,7 +46,7 @@ CapeWise does not issue an official zoning extract, legal title opinion, plannin
 ## Decision journey
 
 ```mermaid
-flowchart TD
+graph TD
   S[Verified selected parcel] --> C[Check evidence + source rights]
   C --> X{Minimum required claims valid?}
   X -->|No| E[Explain missing inputs; allow correction]

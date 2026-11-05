@@ -122,7 +122,7 @@ Acceptance gap: An authenticated caller from another tenant cannot read/write th
 ## 14. User Flow
 
 ```mermaid
-flowchart TD
+graph TD
     A[Incoming HTTP Request to Express Server] --> B{Is Route Public?}
     B -- Yes (e.g. /api/health, /api/search) --> C[Allow Request to Route Handler]
     B -- No (Private Endpoint incl. POST /api/maps/session) --> D{Has Valid Authorization Bearer Token?}

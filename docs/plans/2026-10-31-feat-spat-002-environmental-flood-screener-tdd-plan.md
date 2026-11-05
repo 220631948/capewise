@@ -182,7 +182,7 @@ export interface EnvironmentalHazardResult {
 Every task follows the strict Red → Green → Refactor loop. Test runner: `npx tsx --test scripts/pbi016.environmental_hazard.test.ts`.
 
 ```mermaid
-flowchart TD
+graph TD
     P1["Phase 1: Failing Test Suite (Red)"] --> P2["Phase 2: Types & Constants"]
     P2 --> P3["Phase 3: Seed Data & Repository"]
     P3 --> P4["Phase 4: Core Hazard Service (Green)"]

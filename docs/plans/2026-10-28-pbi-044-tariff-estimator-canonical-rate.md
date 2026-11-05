@@ -96,7 +96,7 @@ node scripts/qa/verify-doc-links.mjs
 
 ### Test DAG (execution order)
 ```mermaid
-flowchart TD
+graph TD
     T1["Write RED test: pbi044.tariffEstimator.test.ts (AC-044-01..06)"] --> T2["Run test — confirm RED"]
     T2 --> T3["Implement minimal fix in TariffEstimator.tsx"]
     T3 --> T4["Run test — confirm GREEN"]

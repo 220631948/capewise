@@ -47,7 +47,7 @@ However, multi-parcel site assembly introduces severe topological, legal, and st
 ## 2. Architecture & Decision Records (`QDR-111`..`119`)
 
 ```mermaid
-flowchart TD
+graph TD
     A["Client UI / AssemblyStudio"] -->|"1. POST /api/permitwise/assembly/evaluate (requireAuth)"| B["Express API Gateway (server.ts)"]
     B -->|"2. Rate Limiting (planningLimiter: 30/min)"| C{"Parcel Count <= 20?"}
     C -->|"No (>20)"| D["400 Bad Request (EXCEEDS_ASSEMBLY_CAP)"]

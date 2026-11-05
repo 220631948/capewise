@@ -111,7 +111,7 @@ service cloud.firestore {
 Moving an active platform from a public structure to strict tenant isolation must be accomplished in four orchestrated steps to prevent data loss or service disruption.
 
 ```mermaid
-flowchart LR
+graph LR
     A[Step 1: Backup & Snapshot] --> B[Step 2: Restructure Paths]
     B --> C[Step 3: Update Rules]
     C --> D[Step 4: Audit & Deprecate]

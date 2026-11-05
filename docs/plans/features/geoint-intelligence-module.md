@@ -24,7 +24,7 @@ Property buyers, commercial facility managers, and due diligence consultants nee
 ## 2. Ingestion & Spatial Clustering Pipeline
 
 ```mermaid
-flowchart LR
+graph LR
     Feeds["Municipal RSS / Twitter Alerts / CoCT Service Notices"]
     --> Normalizer["Geo-Entity Extraction & Address Geocoding"]
 

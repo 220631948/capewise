@@ -154,7 +154,7 @@ incorrect without it.
 ## 7. Dependency Graph
 
 ```mermaid
-flowchart TD
+graph TD
     A["IMP-001 route authorization table plus parity test"] --> B["IMP-002 close onboarding claim minting"]
     A --> C["IMP-003 gate dev and bootstrap endpoints"]
     B --> D["IMP-004 tenant membership records"]
