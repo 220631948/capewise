@@ -3,12 +3,16 @@ FILE: docs/plans/2026-11-04-pbi-051-serverless-cadastral-vector-tiles.md
 PURPOSE: Level A TDD implementation plan and record for PBI-051 (Serverless Cadastral
          Vector Tiles / PMTiles) under FEAT-SPAT-003 and ADR-0028 D1. Authorized for
          implementation Phases 1–4 on 2026-11-04 in isolated worktree feat/pbi051-pmtiles.
-LAST-VERIFIED: 2026-11-04
+LAST-VERIFIED: 2026-11-05
 AUTHORITY: Owner authorized via "Implement with recommendations" (Proceed). ADR-0028
            and ADR-0029 accepted; PBI-051 intake recorded. Phases 1–4 implemented and
            gates passed (tsc, eslint, test:quality incl. pbi051 suite, docs:links,
            governance:gate). No commit, push, merge, deploy, or Azure/IAM change.
 CHANGE NOTES:
+  - 2026-11-05: Review remediation on `fix/pbi051-attribution-zoom-boundary`
+    (based on PR #566 head `6959050a`): the PMTiles Source now passes the
+    descriptor attribution to MapLibre and the zoom swap follows the descriptor
+    maxzoom; T9b covers both. Local commit only — not pushed or merged.
   - 2026-11-04: Promoted from PLAN_DRAFT to AUTHORIZED/IMPLEMENTED (Phases 1–4).
     ADR-0028 and ADR-0029 accepted; PBI-051 intake recorded in the queue row.
     Gates: tsc --noEmit (0), eslint src/ (0), test:quality (181/181 incl. pbi051

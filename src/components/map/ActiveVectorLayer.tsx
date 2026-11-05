@@ -69,10 +69,13 @@
  *     renders from a public PMTiles archive via the globally-registered pmtiles://
  *     protocol when GET /api/tiles/pmtiles/cadastre returns a valid descriptor
  *     (kill switch PMTILES_CADASTRE_ENABLED). Falls back to /api/tiles otherwise.
- *     Above zoom 15 the source swaps to the legacy /api/tiles path so parcels remain
- *     visible at parcel scale (archive is built z8–z15). The archive vintage
+ *     Above the descriptor maxzoom the source swaps to the legacy /api/tiles path
+ *     so parcels remain visible at parcel scale. The archive vintage
  *     (sourceRetrievedAt) is surfaced as a layer caption when PMTiles is active.
  *     Does not touch protocol registration, GeoJSON path, or non-cadastral layers.
+ *   - 2026-11-05 (PBI-051 review): the PMTiles Source now carries the descriptor
+ *     attribution into MapLibre and the zoom swap follows the descriptor maxzoom
+ *     instead of a duplicated literal.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -139,20 +142,21 @@ export const ActiveVectorLayer: React.FC<{
 
   // PBI-051: cadastral base layer renders from a public PMTiles archive via the
   // globally-registered pmtiles:// protocol when the descriptor is enabled and
-  // the map zoom is within the archive range (z8–z15). Above z15 the map falls
-  // back to the existing /api/tiles path so parcels remain visible at parcel scale.
+  // the map zoom is within the archive range. Above the descriptor maxzoom the
+  // map falls back to /api/tiles so parcels remain visible at parcel scale.
   const { spec: pmtilesSpec, descriptor } = useCadastralPmtilesSource();
   const pmtilesAvailable = Boolean(
     pmtilesSpec?.kind === 'pmtiles' &&
       (layerId === 'erf_boundaries' || layerId.includes('cadastre')),
   );
+  const pmtilesMaxZoom = pmtilesSpec?.kind === 'pmtiles' ? pmtilesSpec.maxzoom : 15;
 
   const mapRef = useMap();
   const currentZoom = mapRef.current ? mapRef.current.getZoom() : 15;
 
   const usePmtilesSource = useMemo(() => {
-    return pmtilesAvailable && currentZoom <= 15;
-  }, [pmtilesAvailable, currentZoom]);
+    return pmtilesAvailable && currentZoom <= pmtilesMaxZoom;
+  }, [pmtilesAvailable, currentZoom, pmtilesMaxZoom]);
 
   const useLegacyTileSource = useMemo(() => {
     return effectiveUseVectorTiles && (layerId === 'erf_boundaries' || layerId.includes('cadastre')
@@ -330,6 +334,7 @@ export const ActiveVectorLayer: React.FC<{
           id={`src-${layerId}`}
           type="vector"
           url={pmtilesSpec.url}
+          attribution={pmtilesSpec.attribution}
           minzoom={pmtilesSpec.minzoom}
           maxzoom={pmtilesSpec.maxzoom}
         >

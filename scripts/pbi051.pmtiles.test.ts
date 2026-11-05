@@ -335,6 +335,18 @@ test('T9 builds pmtiles:// only for a valid descriptor', () => {
   }
 });
 
+test('T9b PMTiles source renders descriptor attribution and uses its maxzoom boundary', () => {
+  const src = readFileSync(new URL('../src/components/map/ActiveVectorLayer.tsx', import.meta.url), 'utf8');
+  const blockStart = src.indexOf("if (usePmtilesSource && pmtilesSpec && pmtilesSpec.kind === 'pmtiles')");
+  const blockEnd = src.indexOf('if (useLegacyTileSource)', blockStart);
+  assert.notEqual(blockStart, -1, 'PMTiles render branch must exist');
+  assert.notEqual(blockEnd, -1, 'legacy fallback branch must follow the PMTiles branch');
+  const block = src.slice(blockStart, blockEnd);
+  assert.match(block, /attribution=\{pmtilesSpec\.attribution\}/, 'the CoCT archive attribution must reach MapLibre');
+  assert.match(src, /const pmtilesMaxZoom = pmtilesSpec\?\.kind === 'pmtiles' \? pmtilesSpec\.maxzoom : 15;/);
+  assert.match(src, /currentZoom <= pmtilesMaxZoom/, 'the zoom boundary must follow the descriptor maxzoom');
+});
+
 test('T10 source-selection helper falls back to the existing tile template', () => {
   const fallback = '/api/tiles/properties/{z}/{x}/{y}.pbf';
   const spec = buildCadastralSourceSpec(null, fallback);
