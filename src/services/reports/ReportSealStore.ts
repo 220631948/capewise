@@ -12,6 +12,8 @@
  * CHANGE NOTES:
  *   - 2026-11-04 (merge-conflict repair): removed committed conflict markers that had been
  *     inserted around `getSupersedingSeal`; the method was never disabled. No behaviour change.
+ *   - 2026-11-04 (seal persistence): saveSeal now drops `undefined` properties
+ *     before writing; Firestore rejects documents containing them.
  * ============================================================
  */
 
@@ -27,6 +29,24 @@ export interface ReportSealStoreDeps {
   };
 }
 
+/**
+ * Recursively removes `undefined` object properties so Firestore does not
+ * reject a record whose optional fields were never supplied.
+ */
+function stripUndefinedDeep(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(stripUndefinedDeep);
+  }
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([, entry]) => entry !== undefined)
+        .map(([key, entry]) => [key, stripUndefinedDeep(entry)])
+    );
+  }
+  return value;
+}
+
 export class ReportSealStore {
   private collectionName = 'report_seals';
 
@@ -34,7 +54,9 @@ export class ReportSealStore {
 
   async saveSeal(record: ReportSealRecord): Promise<void> {
     const docRef = this.deps.db.collection(this.collectionName).doc(record.id);
-    await docRef.set(record);
+    // Firestore rejects any `undefined` in a document; optional record fields
+    // that were never supplied must be absent, not undefined.
+    await docRef.set(stripUndefinedDeep(record) as Record<string, unknown>);
   }
 
   async getSealById(id: string): Promise<ReportSealRecord | null> {

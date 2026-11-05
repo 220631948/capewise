@@ -72,7 +72,7 @@ export function createReportSealRecord(
     zoningCode: payload.zoningCode,
     coordinates: payload.coordinates,
     tenantId: payload.tenantId,
-    generatedByUserId: options.generatedByUserId,
+    ...(options.generatedByUserId ? { generatedByUserId: options.generatedByUserId } : {}),
     generatedAt: payload.generatedAt,
     expiresAt: options.expiresAt ?? null,
     reportType: options.reportType,
