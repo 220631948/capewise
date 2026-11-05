@@ -11,7 +11,7 @@ CHANGE NOTES:
 
 # FEAT-URB-001 — 15-Minute City & Transit Accessibility Engine
 
-**Status:** Code implemented; pgRouting runtime verification pending  
+**Status:** Code implemented; pgRouting runtime verification pending
 **Parent Epic:** Spatial Analytics & Urban Due Diligence  
 **Target PBI:** `PBI-053`
 

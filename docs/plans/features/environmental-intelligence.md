@@ -11,7 +11,7 @@ CHANGE NOTES:
 
 # FEAT-ENV-001 — Wildfire Exposure & Environmental Risk Intelligence
 
-**Status:** Code implemented; provider/runtime verification pending  
+**Status:** Code implemented; provider/runtime verification pending
 **Parent Epic:** Spatial Due Diligence & ESG Screening  
 **Target PBI:** `PBI-052`
 

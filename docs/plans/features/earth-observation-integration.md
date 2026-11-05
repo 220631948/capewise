@@ -11,7 +11,7 @@ CHANGE NOTES:
 
 # FEAT-EO-001 — Earth Observation STAC Integration & Dynamic Raster Engine
 
-**Status:** Code implemented; TiTiler/runtime verification pending  
+**Status:** Code implemented; TiTiler/runtime verification pending
 **Parent Epic:** Remote Sensing & Environmental Due Diligence  
 **Target PBI:** `PBI-054`
 
