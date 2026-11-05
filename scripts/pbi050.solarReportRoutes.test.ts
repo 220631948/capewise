@@ -150,6 +150,9 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(captured.body.tier, 'PLAIN');
     assert.equal(captured.body.isSealed, false);
     assert.equal(captured.body.sealRecord, null);
+    assert.equal(captured.body.dataQuality.status, 'DEMO_FIXTURE');
+    assert.equal(typeof captured.body.dataQuality.notice, 'string');
+    assert.deepEqual(captured.body.dataQuality.siteInputs.coordinates, [18.4629, -33.9591]);
     assert.equal(captured.body.dossierId, 'dossier-route-site-1');
     assert.equal(captured.body.manifestId, 'manifest-route-site-1');
     assert.match(captured.body.sha256Digest, /^[0-9a-f]{64}$/);
@@ -171,7 +174,11 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     const { res, captured } = createFakeRes();
 
     await handler(
-      { body: { ...PLAIN_BODY, tier: 'SEALED' }, query: {} },
+      {
+        body: { ...PLAIN_BODY, tier: 'SEALED', generatedByUserId: 'spoofed-body-user' },
+        query: {},
+        auth: { decodedToken: { uid: 'verified-principal-1' } },
+      },
       res
     );
 
@@ -180,6 +187,15 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(captured.body.isSealed, true);
     assert.ok(captured.body.sealRecord, 'SEALED tier must return a seal record');
     assert.ok(String(captured.body.sealRecord.shortCode).startsWith('CW-'));
+    assert.equal(
+      store.saved[0].generatedByUserId,
+      'verified-principal-1',
+      'attribution must come from the verified principal, never the request body'
+    );
+    assert.ok(
+      Object.values(store.saved[0]).every((value) => value !== undefined),
+      'Firestore rejects undefined document values'
+    );
 
     const pdfBytes = Buffer.from(captured.body.pdfBase64, 'base64');
     const expectedDigest = crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
