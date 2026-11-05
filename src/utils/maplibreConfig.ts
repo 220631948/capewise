@@ -55,11 +55,12 @@
  * ============================================================
  */
 import * as maplibregl from 'maplibre-gl';
-import { Protocol } from 'pmtiles';
+import { PMTiles, Protocol } from 'pmtiles';
 
 const maplibreWorkerUrl = '/maplibre-gl-worker.mjs';
 
 let pmtilesProtocol: Protocol | null = null;
+let pmtilesArchiveConfigured = false;
 
 if (typeof window !== 'undefined') {
   if (typeof (maplibregl as any).setWorkerUrl === 'function') {
@@ -74,5 +75,34 @@ if (typeof window !== 'undefined') {
   (window as any).pmtilesProtocol = pmtilesProtocol;
 }
 
-export { maplibregl, maplibreWorkerUrl, pmtilesProtocol };
+/**
+ * Add a PMTiles archive to the registered MapLibre protocol.
+ * Call this with an Azure Blob SAS URL to stream parcel tiles directly
+ * from cloud storage without an intermediate API proxy.
+ *
+ * @param archiveUrl — full URL to the .pmtiles archive (e.g. Azure Blob SAS URL)
+ * @param archiveName — human-readable name for logging
+ */
+async function addPmtilesArchive(archiveUrl: string, archiveName?: string): Promise<void> {
+  if (!pmtilesProtocol) {
+    throw new Error('PMTiles protocol not initialized. Ensure maplibreConfig.ts has run in a browser context.');
+  }
+
+  try {
+    const source = new PMTiles(archiveUrl);
+    const header = await source.getHeader();
+    pmtilesProtocol.add(source);
+    pmtilesArchiveConfigured = true;
+    console.log(`[PMTiles] Archive '${archiveName || archiveUrl}' added to protocol:`);
+    console.log(`[PMTiles]   tileType: ${header.tileType}`);
+    console.log(`[PMTiles]   zoom: ${header.minZoom}-${header.maxZoom}`);
+    console.log(`[PMTiles]   tiles: ${header.numTileContents}`);
+  } catch (err) {
+    console.error(`[PMTiles] Failed to add archive '${archiveName || archiveUrl}':`, err);
+    throw err;
+  }
+}
+
+export { maplibregl, maplibreWorkerUrl, pmtilesProtocol, pmtilesArchiveConfigured };
+export { addPmtilesArchive };
 export default maplibregl;
