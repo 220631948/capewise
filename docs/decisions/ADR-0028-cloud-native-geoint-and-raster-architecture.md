@@ -9,7 +9,7 @@ CHANGE NOTES:
 
 # ADR-0028 — Cloud-Native Vector Tiling, STAC Raster Processing & 3D Twin Architecture
 
-**Status:** Proposed (2026-11-03) — not binding until accepted with a dated owner decision.  
+**Status:** Accepted (2026-11-04) — dated owner acceptance recorded for PBI-051 intake. Binding for the PBI-051 implementation.  
 **Supersedes:** none.  
 **Related:** `ADR-002` (spatial coordinate contract, Approved), `ADR-0024` (GIS provenance, Proposed), `ADR-0027` (solar architecture, Proposed).
 
