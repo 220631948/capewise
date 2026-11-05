@@ -1114,47 +1114,10 @@ export const MapPage = () => {
   }, [annotations, viewportBBox]);
 
   // 5. Visual Centroid Markers for Annotations Overlay
-  const drawingAnnotationMarkers = useMemo(() => {
-    // PERF-005: Defer centroid calculations to avoid blocking initial paint
-    if (!visibleDrawings.length) {
-      return { type: "FeatureCollection", features: [] };
-    }
-    return {
-      type: "FeatureCollection",
-      features: visibleDrawings
-        .filter((d) => d.imageUrl)
-        .map((d) => {
-          try {
-            const geom = typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry;
-            // Use bbox center as fallback to avoid turf.centroid on hot path
-            if (geom?.type === 'Polygon' && geom.coordinates?.[0]?.length) {
-              const coords = geom.coordinates[0];
-              let minLng = coords[0][0], maxLng = coords[0][0], minLat = coords[0][1], maxLat = coords[0][1];
-              for (let i = 1; i < coords.length; i++) {
-                if (coords[i][0] < minLng) minLng = coords[i][0];
-                if (coords[i][0] > maxLng) maxLng = coords[i][0];
-                if (coords[i][1] < minLat) minLat = coords[i][1];
-                if (coords[i][1] > maxLat) maxLat = coords[i][1];
-              }
-              return {
-                type: 'Feature',
-                geometry: { type: 'Point', coordinates: [(minLng + maxLng)/2, (minLat + maxLat)/2] },
-                properties: {
-                  id: d.id,
-                  imageUrl: d.imageUrl,
-                  title: d.title,
-                },
-              };
-            }
-          } catch (e) {
-            console.error('Failed to calculate center for drawing', d.id, e);
-            return null;
-          }
-          return null;
-        })
-        .filter(Boolean),
-    };
-  }, [visibleDrawings]);
+  // Delegates to the pure, unit-tested buildDrawingAnnotationMarkers (centroid/pointOnFeature
+  // anchors, Null-Island rejection, assertValidLngLat). The inline bbox-center shortcut below
+  // was superseded when the function was extracted to src/pages/app/map/drawingAnnotationMarkers.ts.
+  const drawingAnnotationMarkers = buildDrawingAnnotationMarkers(visibleDrawings);
 
   const [cctServerOffline, setCctServerOffline] = useState(false);
 
@@ -6172,7 +6135,7 @@ export const MapPage = () => {
                  />
               </Source>
 
-              <Source id="drawing-annotations" type="geojson" data={drawingAnnotationMarkers as any}>
+              <Source id="drawing-annotations" type="geojson" data={drawingAnnotationMarkers}>
                 <Layer
                   id="drawing-annotation-images"
                   type="symbol"
