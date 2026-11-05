@@ -9,9 +9,9 @@ CHANGE NOTES:
 
 # ADR-0029 — GISCARTA & External Tile Provider Boundary Contract
 
-**Status:** Proposed (2026-11-03) — not binding until accepted with a dated owner decision.  
+**Status:** Accepted (2026-11-04) — dated owner acceptance recorded for PBI-051 intake. Binding for the PBI-051 implementation.  
 **Supersedes:** none.  
-**Related:** `ADR-001` (identity and tenancy, Approved), `ADR-0024` (GIS provenance, Proposed), `ADR-0028` (cloud-native tiling, Proposed).
+**Related:** `ADR-001` (identity and tenancy, Approved), `ADR-0024` (GIS provenance, Proposed), `ADR-0028` (cloud-native tiling, Accepted).
 
 > Citing this ADR does not approve it. `docs/DOCUMENTATION_MAP.md` §4 requires full-path citation.
 
