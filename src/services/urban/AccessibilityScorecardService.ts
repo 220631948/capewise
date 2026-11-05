@@ -1,0 +1,226 @@
+/**
+ * ============================================================
+ * FILE: src/services/urban/AccessibilityScorecardService.ts
+ * PURPOSE:   Computes bounded, network-backed 15-minute accessibility
+ *   scorecards without fabricating contours when routing is unavailable.
+ * RESPONSIBILITIES:   - Validate EPSG:4326 origins
+ *   - Bound provider execution by timeout
+ *   - Validate returned Polygon GeoJSON
+ *   - Count amenity categories in one batch pass
+ * ARCHITECTURE ROLE:  Domain service for FEAT-URB-001 and its HTTP adapter.
+ * KEY ELEMENTS:       - AccessibilityScorecardService
+ *   - DeterministicNetworkProviderAdapter
+ *   - countAmenitiesWithinContour
+ * DEPENDENCIES:       - Turf point/booleanPointInPolygon
+ *   - existing spatial validation and OsmTransportProvider contracts
+ * DATA FLOW:  Input: parcel origin, optional amenity points, network provider.
+ *   Output: explicit available/unavailable scorecard.
+ * CHANGE NOTES:  - The default provider is deterministic and unavailable.
+ *   - Provider results are restricted to 5/10/15 minute contours.
+ * AI AGENT NOTES:  - Never downgrade provider unavailability into radial/Tier-0 data.
+ *   - Reject Null Island and out-of-range coordinates before provider calls.
+ * ============================================================
+ */
+
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import { point } from '@turf/helpers';
+import type { OsmTransportProvider } from '../geospatialProviders/OsmTransportProvider';
+import { validateAndSanitizeFeature, ValidationError } from '../spatial-validation.service';
+import {
+  isValidWgs84Coord,
+  nullIslandGuard,
+  type Wgs84Coord
+} from '../../types/spatial';
+import type {
+  AccessibilityAmenity,
+  AccessibilityAmenityCounts,
+  AccessibilityMinutes,
+  AccessibilityNetworkProvider,
+  AccessibilityNetworkRequest,
+  AccessibilityScorecard,
+  NetworkContourResult,
+  NetworkContourSet
+} from '../../types/accessibilityScorecard';
+
+const MINUTES: readonly AccessibilityMinutes[] = [5, 10, 15];
+const DEFAULT_TIMEOUT_MS = 250;
+const DEFAULT_NETWORK_VERSION = 'OSM_COCT_2026_Q4';
+
+export class DeterministicNetworkProviderAdapter implements AccessibilityNetworkProvider {
+  public constructor(
+    private readonly provider?: AccessibilityNetworkProvider,
+    private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS
+  ) {}
+
+  public async getContours(request: AccessibilityNetworkRequest): Promise<NetworkContourResult> {
+    if (!this.provider) {
+      return {
+        status: 'unavailable',
+        reason: 'Network routing provider is unavailable; no network contour was generated.',
+        networkVersion: DEFAULT_NETWORK_VERSION
+      };
+    }
+
+    const boundedRequest = { ...request, timeoutMs: Math.min(request.timeoutMs, this.timeoutMs) };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        this.provider.getContours(boundedRequest),
+        new Promise<NetworkContourResult>((resolve) => {
+          timer = setTimeout(() => resolve({
+            status: 'timeout',
+            reason: `Network routing exceeded the ${boundedRequest.timeoutMs}ms bound.`,
+            networkVersion: DEFAULT_NETWORK_VERSION
+          }), boundedRequest.timeoutMs);
+        })
+      ]);
+      return result;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+}
+
+export interface AccessibilityScorecardOptions {
+  networkProvider?: AccessibilityNetworkProvider;
+  timeoutMs?: number;
+  transportProvider?: OsmTransportProvider;
+}
+
+export class AccessibilityScorecardService {
+  private readonly networkProvider: AccessibilityNetworkProvider;
+  private readonly timeoutMs: number;
+
+  public constructor(options: AccessibilityScorecardOptions = {}) {
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.networkProvider = new DeterministicNetworkProviderAdapter(
+      options.networkProvider,
+      this.timeoutMs
+    );
+    // The existing provider remains the integration point for live OSM transit
+    // enrichment; amenity points are supplied in batch to keep this service bounded.
+    void options.transportProvider;
+  }
+
+  public async computeScorecard(
+    parcelSg26: string,
+    origin: Wgs84Coord,
+    amenities: readonly AccessibilityAmenity[] = []
+  ): Promise<AccessibilityScorecard> {
+    validateOrigin(origin);
+    if (!parcelSg26 || typeof parcelSg26 !== 'string') {
+      throw new ValidationError('parcelSg26 is required.', 'invalid-parcel');
+    }
+
+    const result = await this.networkProvider.getContours({
+      origin,
+      minutes: MINUTES,
+      mode: 'walking',
+      timeoutMs: this.timeoutMs
+    });
+
+    if (result.status !== 'available') {
+      return {
+        parcelSg26,
+        status: result.status,
+        walkScore15Min: null,
+        transitScore15Min: null,
+        amenitiesWithin15MinWalk: emptyAmenityCounts(),
+        isochroneContours: null,
+        provenance: {
+          networkVersion: result.networkVersion ?? DEFAULT_NETWORK_VERSION,
+          evidenceTier: 'unavailable'
+        },
+        unavailableReason: result.reason
+      };
+    }
+
+    const contours = validateContourSet(result.contours);
+    const counts = countAmenitiesWithinContour(amenities, contours.minutes15);
+    const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+
+    return {
+      parcelSg26,
+      status: 'available',
+      walkScore15Min: Math.min(100, total * 10),
+      transitScore15Min: Math.min(
+        100,
+        counts.mycitiBusStops * 20 + counts.railStations * 30
+      ),
+      amenitiesWithin15MinWalk: counts,
+      isochroneContours: contours,
+      provenance: {
+        networkVersion: contours.networkVersion,
+        evidenceTier: 'Tier 0'
+      }
+    };
+  }
+}
+
+export function validateOrigin(origin: Wgs84Coord): void {
+  if (!Array.isArray(origin) || origin.length !== 2 || !isValidWgs84Coord(origin)) {
+    throw new ValidationError(
+      'origin must be a finite EPSG:4326 [longitude, latitude] coordinate.',
+      'invalid-coordinate'
+    );
+  }
+  try {
+    nullIslandGuard(origin);
+  } catch {
+    throw new ValidationError('Null-Island coordinates [0,0] are not valid.', 'null-island');
+  }
+}
+
+export function countAmenitiesWithinContour(
+  amenities: readonly AccessibilityAmenity[],
+  contour: GeoJSON.Feature<GeoJSON.Polygon>
+): AccessibilityAmenityCounts {
+  const counts = emptyAmenityCounts();
+  for (const amenity of amenities) {
+    if (!isAmenityPoint(amenity)) continue;
+    if (booleanPointInPolygon(point(amenity.geometry.geometry.coordinates), contour)) {
+      counts[amenity.category] += 1;
+    }
+  }
+  return counts;
+}
+
+function emptyAmenityCounts(): AccessibilityAmenityCounts {
+  return {
+    schools: 0,
+    healthcare: 0,
+    groceryRetail: 0,
+    publicParks: 0,
+    mycitiBusStops: 0,
+    railStations: 0
+  };
+}
+
+function isAmenityPoint(amenity: AccessibilityAmenity): boolean {
+  return Boolean(
+    amenity &&
+      typeof amenity.id === 'string' &&
+      Object.prototype.hasOwnProperty.call(emptyAmenityCounts(), amenity.category) &&
+      amenity.geometry?.type === 'Feature' &&
+      amenity.geometry.geometry?.type === 'Point'
+  );
+}
+
+function validateContourSet(contours: NetworkContourSet): NetworkContourSet {
+  const fields: Array<keyof Omit<NetworkContourSet, 'networkVersion'>> = [
+    'minutes5',
+    'minutes10',
+    'minutes15'
+  ];
+  for (const field of fields) {
+    const feature = contours[field];
+    if (!feature || feature.type !== 'Feature' || feature.geometry?.type !== 'Polygon') {
+      throw new ValidationError(`${field} must be a GeoJSON Polygon Feature.`, 'invalid-contour');
+    }
+    validateAndSanitizeFeature(feature as unknown as Parameters<typeof validateAndSanitizeFeature>[0]);
+  }
+  if (!contours.networkVersion) {
+    throw new ValidationError('networkVersion is required.', 'invalid-network-version');
+  }
+  return contours;
+}
