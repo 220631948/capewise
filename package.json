@@ -42,6 +42,7 @@
     "deploy:azure": "./scripts/deploy-azure.sh",
     "deploy:all": "./scripts/deploy-all.sh",
     "smoke": "tsx scripts/smoke-test-deployment.ts",
+    "smoke:pmtiles": "tsx scripts/pmtiles-smoke-test.ts",
     "test:hooks": "tsx src/hooks/__tests__/useProjectEvidence.test.ts"
   },
   "dependencies": {
