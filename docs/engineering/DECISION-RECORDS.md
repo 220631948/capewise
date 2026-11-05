@@ -2,8 +2,9 @@
 FILE: docs/engineering/DECISION-RECORDS.md
 PURPOSE: Tracked register of Tier 2 decisions settled through the Interactive Decision Protocol (QDR- family).
 CANONICAL-FOR: Interview-derived decisions and their approval state. Not an ADR substitute.
-LAST-VERIFIED: 2026-10-26 (QDR-069..076 GIS spatial caching, metric buffers, POPIA, tenancy isolation, and mobile/WebGL recovery)
+LAST-VERIFIED: 2026-11-05 (QDR-130..137 commercial fulfilment trust lifecycle and PBI-051 prerequisite)
 CHANGE NOTES:
+  - 2026-11-05: Appended QDR-130..QDR-137 for the feature-unblocking interview: extend-until-fulfilled on seal-registration failure, first-download entitlement start, sectional-title containment with an isolated signed-in sandbox demo (unit selection only), PBI-051's validated-archive prerequisite, private order-scoped sealed-byte storage, verified-support guest recovery, and a retention-policy gate before release. Planning decisions only — no product code, route, migration, queue promotion, commit, or deploy.
   - 2026-10-26: Appended QDR-069..QDR-076 for the /app/map architecture and GIS spatial intelligence grilling interview: eager spatial invalidation & two-tier dirty staging, hybrid Turf.js/PostGIS EPSG:32734 metric buffer execution, buffer complexity caps, POPIA role-gated owner redaction, multi-tenant local state partitioning, Gemini SACPLAN Act 36 safe-harbor seals, and mobile gesture/WebGL context loss recovery.
   - 2026-10-26: Restored `QDR-064`/`QDR-065` after finding that this branch's register copy did not contain them while `14-SPECIFICATION-UPDATE-REGISTER.md` (SPEC-UPDATE-035) and `15-NEXT-WORK-QUEUE.md` already cited them — the rows were recovered verbatim from commit `815dae7` (not reachable from this branch), so no decision text was invented. Appended `QDR-066`..`QDR-068` for the PBI-038 prerequisite-engine interview: verdict/precedence/fail-closed coverage, statutory source + checklist provenance + audit boundary, and exposure/rollout/ledger disposition. Planning only — no product code, route, test, migration or queue promotion.
   - 2026-10-17: Recorded the approved complete internal sign-in return destination and its scoped browser evidence in QDR-061; recorded project evidence and unavailable-action boundaries in QDR-062..063.
@@ -1215,6 +1216,86 @@ So the domain is **not** "returning no response" — it resolves, answers, and s
 **Question:** Sectional title parking bays and storerooms (Exclusive Use Areas) can be registered as Deeds Notarial Real Rights or allocated via private Body Corporate Rules (STSMA Act 8/2011). How should CapeWise present EUA entitlements?
 **Selected by user:** Explicit Notarial Rights with STSMA Rule Disclaimer: Render registered notarial EUAs (e.g. 'P12, B4'); when none exist, display 'No Notarial Deeds EUA — bays may be allocated under private Body Corporate Conduct Rules'. **State: APPROVED.**
 **Rationale:** Deeds Office feeds only record notarial real rights of exclusive use; unrecorded allocations created under Body Corporate management rules remain private. Transparent disclaimer avoids misleading buyers or valuators into assuming parking is absent when held under rules.
+
+## QDR-130 — Seal Registration Failure Disposition (2026-11-05)
+
+**Question:** When a paid dossier fails server-side seal registration, should the client still download the PDF, fail closed, or retry?
+**Selected by user:** **Extend until fulfilled** — block the sealed download until registration succeeds, do not consume the entitlement on failure, and extend access until successful delivery. **State: APPROVED.**
+**Alternatives offered:** (a) download anyway with an "unsealed" label; (b) fail closed and refund; (c) extend until fulfilled.
+**Rationale:** An unregistered artifact cannot be verified and would ship a paid deliverable whose trust claim is false. Extending until fulfilled keeps the buyer whole without inventing a refund path, and it is the only option consistent with accepting only sealed output. The current client flow calls `handleRegisterSeal()` and then downloads regardless because the handler swallows its own error (`FeasibilityDossierExportModal.tsx:239-247`; the catch is inside the register handler); the current 24 h token is minted at payment (`PaymentGatewayService.ts:492,509,580`), so "extend" requires a reviewed entitlement-duration and failure-recovery change, not a client-only guard.
+**Affected:** `src/components/planning/permitwise/FeasibilityDossierExportModal.tsx`, `src/services/commercial/PaymentGatewayService.ts`, `server.ts` commercial download route, PBI-033 and PBI-042 plan amendments.
+**Residual uncertainty:** no durable fulfilment-failure ledger or upper bound on the extension exists yet; support reconciliation owns the outer limit.
+**Date:** 2026-11-05
+
+## QDR-131 — Entitlement Window Start (2026-11-05)
+
+**Question:** Does the 24-hour download window begin at payment, at report creation, or at first successful delivery?
+**Selected by user:** **First download** — the 24 hours begins at the first server-confirmed authorised delivery of the sealed artifact. **State: APPROVED.**
+**Alternatives offered:** at payment; at report creation; at first download.
+**Rationale:** A buyer who pays but cannot collect immediately loses paid access through no fault of their own. Anchoring to delivery measures the entitlement from the moment it can actually be used. It is also necessary for QDR-130: a registration failure must not start the clock.
+**Affected:** webhook token minting (`PaymentGatewayService.ts:492,509`), order record, commercial download route (`server.ts:8080`), support runbook.
+**Residual uncertainty:** re-download after the window closes is not decided here; it falls under QDR-136 support recovery.
+**Date:** 2026-11-05
+
+## QDR-132 — Sectional-Title Containment (2026-11-05)
+
+**Question:** How should the sectional-title surface be contained while `RES-004` licensing and cross-tenant isolation remain unresolved?
+**Selected by user:** **Separate demo** — suspend real reads and ingestion, and keep an explicitly synthetic, isolated demo instead of the current global fixture path. **State: APPROVED.**
+**Alternatives offered:** quarantine the whole surface; retain with tenant fixes; separate synthetic demo.
+**Rationale:** Real ingestion has no licensed feed and the store's tenant handling is incomplete: `SectionalTitleIngestService.ts:103` resolves an existing scheme by number without a tenant argument, `SectionalTitleStore.ts:136` lets any tenant read `system` rows, and the demo seed is `tenantId: 'system'` (`:65`), so demo data is visible to every tenant and a same-number scheme can collide across tenants. Suspending real reads removes the trust exposure without deleting working code.
+**Affected:** `src/services/property/SectionalTitleStore.ts`, `SectionalTitleIngestService.ts`, sectional-title routes in `server.ts`, queue §1.C row.
+**Residual uncertainty:** the containment mechanism (route flag, separate mount, or removal pending re-intake) and the suspended surface's disposition need implementation approval; the demo must never be reachable as a real coordinate resolution.
+**Date:** 2026-11-05
+
+## QDR-133 — Sandbox Demo Exposure (2026-11-05)
+
+**Question:** If a synthetic sectional-title demo is kept, how may it be reached in production?
+**Selected by user:** **Opt-in production demo** through a **separate sandbox** (fictional scheme, no real parcel lookup, persistence, payment, or report export), for **signed-in users**, showing **unit selection only** — no valuations or rates. **State: APPROVED.**
+**Alternatives offered:** remove entirely; keep behind an environment flag in the existing surface; separate sandbox.
+**Rationale:** A labelled, isolated sandbox preserves the disambiguation UX work for review without presenting synthetic schemes or derived valuations as property facts. Limiting it to unit selection keeps the highest-risk outputs (rates, valuations, reports) out of the demo.
+**Affected:** demo route/UI, `server.ts`, seed data, queue §1.C row.
+**Residual uncertainty:** the sandbox's route name, flag name, and seed-fixture ownership are not fixed; persistence must stay in-memory or explicitly namespaced.
+**Date:** 2026-11-05
+
+## QDR-134 — PBI-051 Cadastre Prerequisite Acceptance (2026-11-05)
+
+**Question:** Does querying the live CoCT ArcGIS layer satisfy PBI-051's declared "CoCT Cadastre Ingestion" prerequisite?
+**Selected by user:** **Validated archive** — the prerequisite is satisfied only by a complete, reproducible archive with documented source rights, a provenance manifest, and all acceptance checks evidenced. **State: APPROVED.**
+**Alternatives offered:** accept the live ArcGIS integration as sufficient; defer PBI-051.
+**Rationale:** The archive is the deliverable that replaces the hot path; a live query proves reachability, not that the archive is complete, reproducible, or lawfully reusable. `tippecanoe` and `pmtiles` are absent locally and no `.pmtiles` archive is tracked, so the prerequisite is currently unproven.
+**Affected:** PBI-051 plan §2, §8 Phase 0/5, §14; queue §1.B #9 row; acceptance evidence folder.
+**Residual uncertainty:** archive-size/zoom budget, rebuild ownership, and CDN need remain open owner questions in the plan.
+**Date:** 2026-11-05
+
+## QDR-135 — Sealed PDF Recovery Storage (2026-11-05)
+
+**Question:** How should a buyer recover the exact sealed PDF when the client no longer holds it?
+**Selected by user:** **Private artifact storage** of the exact sealed bytes, scoped to the order. **State: APPROVED.**
+**Alternatives offered:** regenerate from the canonical payload; rely on client-held bytes; public artifact bucket.
+**Rationale:** Byte-bound verification is only meaningful if the delivered bytes are the sealed bytes. Regeneration can differ and would silently break the digest. The current download route sets PDF headers but returns JSON and explicitly says the PDF is not stored server-side (`server.ts:8080-8140`), so recovery is impossible today.
+**Affected:** `server.ts` commercial download route, `ReportSealStore`, storage configuration and runbook.
+**Residual uncertainty:** storage location, encryption/key custody, and the exact order-to-artifact key are unset; all are security-boundary decisions requiring separate approval.
+**Date:** 2026-11-05
+
+## QDR-136 — Guest Buyer Recovery Path (2026-11-05)
+
+**Question:** How may a guest buyer recover access without an account?
+**Selected by user:** **Verified support** — an operator verifies the purchase out of band and reissues a short-lived, order-scoped link. **State: APPROVED.**
+**Alternatives offered:** self-service email lookup; permanent order link; verified support reissue.
+**Rationale:** Email-only lookup is an enumeration and account-takeover surface, and a permanent link defeats the paid window. Out-of-band verification keeps recovery human-controlled while limiting the reissued link to one order and a short lifetime.
+**Affected:** support runbook, commercial download route, `PaymentGatewayService` token issuance.
+**Residual uncertainty:** verification evidence standard and reissue lifetime are operator policy, not yet written.
+**Date:** 2026-11-05
+
+## QDR-137 — Sealed Artifact Retention (2026-11-05)
+
+**Question:** Should sealed artifacts be deleted automatically after a fixed period?
+**Selected by user:** **Decide before release** — no automated deletion until a retention and legal-hold policy is approved. **State: APPROVED.**
+**Alternatives offered:** fixed TTL deletion; indefinite retention; decide before release.
+**Rationale:** Deleting the only copy of a sealed artifact destroys the recovery path QDR-135 creates, and a paid verification claim may outlive the commercial window. Retention also interacts with legal hold and POPIA minimisation, so it needs a written policy rather than an inferred default.
+**Affected:** artifact storage lifecycle policy, support runbook, PBI-033/042 plan amendments.
+**Residual uncertainty:** retention period, legal-hold trigger, and deletion authority are all open; no deletion may be automated until they are recorded.
+**Date:** 2026-11-05
 
 
 

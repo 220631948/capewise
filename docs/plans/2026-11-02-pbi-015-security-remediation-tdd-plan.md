@@ -1,9 +1,10 @@
 <!--
 FILE: docs/plans/2026-11-02-pbi-015-security-remediation-tdd-plan.md
 PURPOSE: Decision-ready remediation plan for the three CRITICAL authorization/tenancy/provenance defects open in the PBI-015 sectional-title surface.
-LAST-VERIFIED: 2026-11-02 12:15 SAST
-AUTHORITY: High — IMPLEMENTED & VERIFIED TDD Implementation Plan.
+LAST-VERIFIED: 2026-11-05 (addendum: capability suspended; see §9)
+AUTHORITY: High — IMPLEMENTED & VERIFIED TDD Implementation Plan; capability suspended by QDR-132.
 CHANGE NOTES:
+  - 2026-11-05: Added §9 containment addendum (QDR-132/133): real reads and ingestion suspended, synthetic sandbox demo only. Recorded that the §8 tenant-isolation evidence does not cover cross-tenant scheme-number resolution or the `system` fixture namespace. No product code changed.
   - 2026-11-02: Authored after an eligibility audit found PBI-015 implemented and committed while still §1.B NEXT behind RES-004.
   - 2026-11-02: Owner authorized remediation of all 3 CRITICALs (C-1, C-2, C-3) and parity gap (M-1) via Socratic interview.
   - 2026-11-02: Implemented and verified: C-1 adminRequireRole added; C-2 tenant isolation enforced in Store/Service/Schema; C-3 fail-closed 404 returned for un-ingested coordinates; M-1 route parity tests added. All 31/31 PBI-015 tests pass, 67/67 authz pass, 476/476 all pass, tsc 0, eslint 0.
@@ -172,3 +173,26 @@ covers the routes).
 - `npx tsc --noEmit`: 0 errors.
 - `npx eslint "src/" --quiet`: 0 errors.
 - `node scripts/qa/verify-user-facing-governance-leaks.mjs --worktree`: PASS (0 leaks in 688 files).
+
+---
+
+## 9. Addendum 2026-11-05 — containment disposition (`QDR-132`, `QDR-133`)
+
+> **Capability status: `SUSPENDED` for real reads and ingestion.** The §4/§8 remediation evidence is retained as dated history. It is **not** a statement that this surface is safe to expose while `RES-004` remains unresolved.
+
+**Owner decision.** Real sectional-title reads and ingestion are suspended. The disambiguation UX is retained only as an explicitly synthetic, isolated demo: opt-in in production, reachable through a separate sandbox, signed-in users only, unit selection only — no valuations, no rates, no real parcel lookup, no persistence, no payment, and no report export (`QDR-132`, `QDR-133`).
+
+**Why the §8 isolation evidence is not sufficient for exposure.** The remediation scoped `getSchemeById` by tenant when a tenant argument is supplied, but three paths bypass that:
+
+1. `SectionalTitleIngestService.ts:103` resolves an existing scheme with `getSchemeByNumber(schemeNumber)` and no tenant argument, so two tenants using the same scheme number collide, and the second ingest can take over the first tenant's record.
+2. `SectionalTitleStore.ts:136` permits any tenant to read a row whose `tenantId` is `'system'`, and `:159` defaults every unlabelled upsert to `'system'`. A `'system'` row is therefore global by construction.
+3. The demo seed is `tenantId: 'system'` (`SectionalTitleStore.ts:65`), so demo schemes are readable by every tenant through the ordinary lookup path.
+
+**Additional definition of done before real read/ingest is re-enabled:**
+
+- Ingest resolves and stores by `(tenantId, schemeNumber)`; no tenant-less lookup remains on the ingest path.
+- `'system'` is reserved for the sandbox fixture namespace and is never returned to a tenant-scoped read; demo rows are namespaced and filtered, not merely defaulted.
+- The sandbox is mounted separately, opt-in, signed-in, visibly labelled synthetic, and cannot answer a coordinate/parcel lookup.
+- Tests prove: same scheme number in two tenants does not collide; tenant B cannot read tenant A; the demo fixture is unreachable from the real lookup path.
+
+**Explicitly not authorised by this addendum:** no code, route, schema, seed, or demo change. Containment implementation requires its own scoped approval and a dedicated worktree.
