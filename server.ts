@@ -7599,8 +7599,6 @@ Your answers MUST adhere to the following rules:
   // ---------------------------------------------------------------------------
   // FEAT-SOL-001 / PBI-046: Solar Site Shell, Roof Capture & Per-Site CRS
   // ---------------------------------------------------------------------------
-  const solarSiteService = new SolarSiteService();
-
   app.post('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), (req: any, res: any) => {
     handleCreateSolarSiteRequest(req, res, solarSiteService);
   });
