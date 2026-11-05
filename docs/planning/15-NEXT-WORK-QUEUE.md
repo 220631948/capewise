@@ -1,7 +1,7 @@
 <!--
 FILE: docs/planning/15-NEXT-WORK-QUEUE.md
 PURPOSE: The active operational execution queue categorizing immediate engineering priorities into NOW READY, NEXT, RESEARCH FIRST, BLOCKED, LATER, and DEFERRED, plus program alignment against the PROPOSED 13-week overlay in Document 10.
-LAST-VERIFIED: 2026-11-03 (PBI-046, PBI-047, PBI-051 implemented & verified locally; test:quality 400/400 PASS; test:all 543/543 PASS)
+LAST-VERIFIED: 2026-11-03 (PBI-046, PBI-047, PBI-049, PBI-051 implemented & verified locally; PBI-050 TDD plan authored; test:quality 400/400 PASS; test:all 543/543 PASS)
 AUTHORITY: High (Active Work Dispatch)
 CHANGE NOTES:
   - 2026-11-03 (PBI-046, PBI-047, PBI-051 Autonomous Execution & Rebase Mandate): Executed parallel autonomous delivery pass across PBI-046 (Solar Site Shell, Roof Capture & Per-Site CRS, 9/9 PASS), PBI-047 (PVGIS TMY Meteorological Adapter & Cache, 18/18 PASS), and PBI-051 (Serverless Cadastral PMTiles Vector Streaming, 15/15 PASS, governed by ADR-0028). Adopted AGENTS.md §18.3.4 Rebase-and-Merge Workflow Mandate (commit `b18a0db1`). Comprehensive gate verification: `test:quality` 400/400 PASS (33 suites), `test:all` 543/543 PASS, `tsc --noEmit` 0 errors, `eslint src/` 0 errors, `npm run build` PASS, `docs:links` PASS (1,095 files / 2,774 links), `docs:mermaid` PASS (107 blocks / 0 failures), and `security:gate` PASS.
@@ -94,11 +94,9 @@ CHANGE NOTES:
 
 | Queue Pos | Work Item ID | Title | Domain | Priority | Complexity | Owner Plan |
 |---|---|---|---|---|---|---|
-| **#1** | `PBI-032` | **Archival Feasibility PDF Dossier Generation & 3D Massing Integration** | Permitting / Spatial | `P1` (47/60) | `M` | [2026-10-19-pbi-032-feasibility-dossier-and-3d-massing.md](../plans/2026-10-19-pbi-032-feasibility-dossier-and-3d-massing.md) |
-| **#2** | `PBI-033` | **Cryptographic Feasibility Seal & Verification Endpoint** | Permitting / Security | `P1` (48/60) | `S` | [2026-10-31-pbi-033-cryptographic-feasibility-seal-and-verification.md](../plans/2026-10-31-pbi-033-cryptographic-feasibility-seal-and-verification.md) |
-
-> **PERF-005 completion annotation (2026-11-02 — completed and verified locally on fix/perf005-gate09-verification).**
-> Implementation complete and verified across WP-1 (@turf tree-shaking across 14 files, commit `d7ecf15`), WP-2 (MapPage eager chrome overlays lazy-deferral behind `React.lazy()` with `Suspense` role="status" skeletons, MapPage chunk reduced to 285.54 kB / 82.87 kB gzip), and GATE-09 verification harness `scripts/qa/gate09-assert.mjs` against 5-run measured artifact `docs/performance/artifacts/lighthouse-perf005-5run-head.json` (desktop quiet-host best 97 meeting target >= 89, median 83 justified by host contention load1 5.38; TBT 62ms <= 200ms; LCP quiet 929.8ms; CLS 0.0007 <= 0.05). Verified: `npm run test:quality` 281/281 PASS, `gate09-assert.mjs` PASS (exit 0). Moved to §1.E RECENTLY COMPLETED.
+| **#1** | `PERF-005` | **`/app/map` Lighthouse Performance → median ≥ 89** | Performance / Map | `P0` | `L` | [2026-10-31-perf-005-map-performance-plan-improved.md](../plans/2026-10-31-perf-005-map-performance-plan-improved.md) |
+| **#2** | `PBI-032` | **Archival Feasibility PDF Dossier Generation & 3D Massing Integration** | Permitting / Spatial | `P1` (47/60) | `M` | [2026-10-19-pbi-032-feasibility-dossier-and-3d-massing.md](../plans/2026-10-19-pbi-032-feasibility-dossier-and-3d-massing.md) |
+| **#3** | `PBI-033` | **Cryptographic Feasibility Seal & Verification Endpoint** | Permitting / Security | `P1` (48/60) | `S` | [2026-10-31-pbi-033-cryptographic-feasibility-seal-and-verification.md](../plans/2026-10-31-pbi-033-cryptographic-feasibility-seal-and-verification.md) |
 
 > **PBI-013 delivery annotation (2026-11-01 — completed and verified locally on feat/pbi-013-heritage-screener).**
 > Implementation complete across Phase 1 (backend/domain engine) & Phase 2 (frontend UI integration & Section 34 debounced input buffer) on `feat/pbi-013-heritage-screener` (commits `fa31dea`, `5020dc6`, `3b24905`, `4a23e1a`). Canonical `HeritageService.ts` tri-state verdict (`INSIDE_MAPPED_HPOZ`, `WITHIN_50M_BUFFER`, `OUTSIDE_MAPPED_EXTENT`) with zero "Clear" badge claims, Section 34 structure age calculation with explicit user-input fallback (`source: 'user-entered'`), authenticated `GET /api/planning/heritage/:sg26` route, `DevelopmentRightsCard`, `ParcelPlanningTab`, `PropertyPlanningTab`, and `PropertyPDFReport` integration. Verified: 298/298 heritage tests (`scripts/test-planning-heritage.ts`), 405/405 total repository tests, tsc 0, eslint 0. Moved to §1.E RECENTLY COMPLETED.
@@ -116,12 +114,6 @@ CHANGE NOTES:
 > verification, zero-PII POPIA sanitization, shortcode & 64-char hex resolution, decoupled claims, ADR-0022 scheme amendment currency,
 > and public client UI `/verify/:sealId` delivered. All quality gates pass (tsc 0, eslint 0, security clean, docs:links PASS). This row is
 > retained for traceability and is **not dispatchable**.
-
-> **PBI-032 delivery annotation (2026-10-29 — annotation only; the row is NOT relocated).**
-> No implementation work remains: the TDD plan records `Implementation Complete & Verified Locally`,
-> PR #495 (`e1583a8`) merged the dossier/seal surface, and Phase 2 UI + vector PDF work was verified
-> locally under `SPEC-UPDATE-048`. This row is retained for traceability only and is **not dispatchable**;
-> do not start it again from this queue position.
 
 > **PBI-032 delivery annotation (2026-10-29 — annotation only; the row is NOT relocated).**
 > No implementation work remains: the TDD plan records `Implementation Complete & Verified Locally`,
