@@ -8120,23 +8120,17 @@ Your answers MUST adhere to the following rules:
         return res.status(404).json({ error: 'SEAL_NOT_FOUND', code: 'SEAL_NOT_FOUND' });
       }
 
-      // Stream the sealed PDF artifact. The seal record's canonicalJson is the
-      // source of truth; the PDF was generated client-side and stored alongside.
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="capewise-dossier-${seal.shortCode}.pdf"`);
-      res.setHeader('Cache-Control', 'private, max-age=3600');
-
-      // The sealed PDF bytes are not stored server-side (client generates the PDF
-      // and the seal record only stores the canonical JSON digest). Return the seal
-      // metadata so the client can retrieve the artifact via the verification path.
-      res.status(200).json({
+      // QDR-135/QDR-137: sealed artifact bytes are not yet stored server-side
+      // (retention + storage policy pending owner approval). Do not masquerade a
+      // JSON payload as a PDF. Fail truthfully so the client never downloads
+      // an unsealed artifact, and direct the buyer to verified-support recovery.
+      return res.status(404).json({
+        error: 'Sealed artifact not available for download',
+        code: 'ARTIFACT_NOT_STORED',
         sealId: seal.id,
         shortCode: seal.shortCode,
-        erfNumber: seal.erfNumber,
-        zoningCode: seal.zoningCode,
-        generatedAt: seal.generatedAt,
-        verificationPath: `/api/reports/verify/${seal.shortCode}`,
-        message: 'Seal verified. PDF bytes not stored server-side; client holds the generated artifact.',
+        message: 'The exact sealed PDF bytes are not stored server-side. Contact support to verify the purchase out of band and reissue a short-lived order-scoped recovery link (QDR-136).',
+        recoveryPath: '/support/report-recovery',
       });
     } catch (err: any) {
       planningError(res, err);

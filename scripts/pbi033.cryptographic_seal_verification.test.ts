@@ -247,6 +247,40 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     assert.ok(responseBody.guidance, 'Must provide recovery guidance for unregistered seal');
   });
 
+  await t.test('8.5. Metadata-Only GET Never Claims Byte Verification (AC-033-15)', async () => {
+    // A metadata-only lookup (no artifactSha256) returns status 'verified'
+    // (registered in ledger) but must NOT claim artifactVerified: true.
+    let statusCode = 200;
+    let responseBody: any = null;
+
+    const mockReq: any = {
+      params: { sealId: 'CW-A1B2C3D4' },
+      query: {},
+    };
+
+    const mockRes: any = {
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      json(body: any) {
+        responseBody = body;
+        return this;
+      },
+    };
+
+    const mockDeps: ReportVerificationDeps = {
+      getSeal: async () => MOCK_SEAL_RECORD,
+    };
+
+    await handleReportVerification(mockReq, mockRes, mockDeps);
+
+    assert.strictEqual(statusCode, 200);
+    assert.strictEqual(responseBody.status, 'verified');
+    assert.strictEqual(responseBody.artifactVerified, undefined, 'Metadata-only path must not claim byte verification');
+    assert.ok(responseBody.claims.integrityClaim.includes('Submit document bytes'), 'Integrity claim must note bytes not evaluated');
+  });
+
   await t.test('9. POST /api/reports/verify/:sealId/artifact Evaluates Bytes', async () => {
     let statusCode = 200;
     let responseBody: any = null;

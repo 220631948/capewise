@@ -236,9 +236,15 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setPdfError(null);
 
     try {
-      // Auto-register seal if not yet registered
+      // Auto-register seal if not yet registered. Block the download until
+      // registration succeeds (QDR-130: extend until fulfilled — do not ship an
+      // unregistered/unsealed paid artifact).
       if (sealState !== 'registered') {
-        await handleRegisterSeal();
+        const registered = await handleRegisterSeal();
+        if (!registered) {
+          setPdfError('Seal registration failed — download blocked until the seal is registered. Please retry.');
+          return;
+        }
       }
 
       // Generate institutional vector PDF binary
