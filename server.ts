@@ -347,6 +347,9 @@ import type { PlaceRecord, NeighborhoodErrorResponse } from './src/types/neighbo
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
 import { renderMapShell } from './src/entry-server.tsx';
 import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
+import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
+import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
+import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -6650,6 +6653,10 @@ Your answers MUST adhere to the following rules:
     message: { success: false, error: "Too many planning requests, try again later.", code: "RATE_LIMITED" },
     validate: { trustProxy: false, forwardedHeader: false }
   });
+
+  app.use(planningLimiter, createEnvironmentalRiskRouter(requireAuth()));
+  app.use(planningLimiter, requireAuth(), createAccessibilityRouter());
+  app.use(planningLimiter, requireAuth(), createNdviRouter());
 
   const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
   const assertPlanningId = (id: string) => {
