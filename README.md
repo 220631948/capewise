@@ -246,6 +246,122 @@ npm run dev
 
 The application and Express API share the `npm run dev` process (`tsx server.ts`). Vite middleware is mounted inside Express — there is no separate dev server. The API defaults to port 3000 unless `PORT` is set. Check `/api/health` on that same host. There are no `dev:frontend` or `dev:api` scripts.
 
+### Local Database Options
+
+Three local database options are supported. Choose based on your development needs:
+
+#### Firestore emulator (default)
+
+Firestore is the default local dev database. No local server to manage — the Firebase emulator handles persistence.
+
+```bash
+# Start Firebase emulator
+firebase emulators:start --only firestore
+
+# Env vars for .env.local
+FIREBASE_PROJECT_ID=capewise-fd-dev
+VITE_STORAGE_PROVIDER=firebase
+```
+
+Best for: rapid feature development, offline work, no local server management.
+
+#### Local PostgreSQL + PostGIS
+
+PostgreSQL matches the production stack (Drizzle ORM). Use when testing SQL queries, schema migrations, or PostGIS spatial functions locally.
+
+```bash
+# 1. Initialize a user-owned data directory (one-time)
+# Use a persistent location outside /tmp so data survives reboots.
+mkdir -p ~/.capewise-pgdata
+/usr/lib/postgresql/18/bin/initdb -D ~/.capewise-pgdata -U capewise --auth=trust
+
+# 2. Start PostgreSQL on port 5432
+/usr/lib/postgresql/18/bin/pg_ctl -D ~/.capewise-pgdata -l ~/.capewise-pg.log -o "-p 5432 -k /tmp/opencode" start
+
+# 3. Create the database and set a password
+psql -h 127.0.0.1 -p 5432 -U capewise -d postgres -c "CREATE DATABASE capewise_dev;"
+psql -h 127.0.0.1 -p 5432 -U capewise -d postgres -c "ALTER ROLE capewise WITH PASSWORD 'capewise_dev_password';"
+
+# 4. Enable PostGIS (one-time, per database)
+psql -h 127.0.0.1 -p 5432 -U capewise -d capewise_dev -c "CREATE EXTENSION IF NOT EXISTS postgis;"
+
+# 5. Apply the Drizzle schema
+cd /home/mr/Desktop/capewise
+SQL_HOST=127.0.0.1 SQL_DB_NAME=capewise_dev SQL_USER=capewise SQL_PASSWORD=capewise_dev_password SQL_ADMIN_USER=capewise SQL_ADMIN_PASSWORD=capewise_dev_password npx drizzle-kit generate --config ./src/db/drizzle.config.ts --name capewise_schema
+psql -h 127.0.0.1 -p 5432 -U capewise -d capewise_dev -f drizzle/0000_capewise_schema.sql
+
+# Env vars for .env.local
+SQL_HOST=127.0.0.1
+SQL_DB_NAME=capewise_dev
+SQL_USER=capewise
+SQL_PASSWORD=capewise_dev_password
+SQL_ADMIN_USER=capewise
+SQL_ADMIN_PASSWORD=capewise_dev_password
+```
+
+Best for: SQL query development, schema migration testing, PostGIS spatial functions, production-parity testing.
+
+#### SQLite (zero-server)
+
+SQLite is file-based with no server to manage. Use when you want a relational database without PostgreSQL overhead.
+
+```bash
+# No server to start — SQLite uses a file
+# Env vars for .env.local (app reads SQL_HOST/SQL_DB_NAME/SQL_USER/SQL_PASSWORD;
+# for SQLite-only local dev, set SQL_HOST to the .db file path)
+```
+
+Best for: zero-config local development, CI environments without a database server, offline work.
+
+**Note:** The app falls back to Firestore when PostgreSQL is not configured (`isSqlActive()` checks `SQL_HOST`). An eager connection test runs at startup in local development (`NODE_ENV !== 'production'`) and warns if PostgreSQL is unreachable — the app continues with Firestore.
+
+### PMTiles Archive Build Pipeline (PBI-051)
+
+The `pmtiles` npm package (^4.5.0) is a read-only archive reader — it cannot build archives. CoCT parcel data is converted to a `.pmtiles` archive using the project's build script, then uploaded to Azure Blob Storage.
+
+#### Build the PMTiles archive
+
+```bash
+# Build the PMTiles archive from CoCT parcel data
+npx tsx scripts/tiles/build-coct-pmtiles.ts
+```
+
+The build script reads CoCT parcel data and writes a `.pmtiles` archive. See `scripts/tiles/build-coct-pmtiles.ts` and `scripts/tiles/coctCadastreSource.ts` for the full implementation.
+
+#### Upload to Azure Blob Storage
+
+```bash
+# Upload the .pmtiles archive to Azure Blob container
+az storage blob upload \
+  --account-name capewisefddev \
+  --container-name app-uploads \
+  --name parcels.pmtiles \
+  --file parcels.pmtiles \
+  --auth-mode login
+```
+
+#### Generate a SAS token for client access
+
+```bash
+# Generate a read-only SAS token valid for N days
+az storage blob generate-sas \
+  --account-name capewisefddev \
+  --container-name app-uploads \
+  --name parcels.pmtiles \
+  --permissions r \
+  --expiry 2027-11-04T00:00:00Z \
+  --output tsv
+```
+
+**Archive size considerations:** CoCT has 850k+ parcels. The PMTiles archive can be large. Consider:
+- Max zoom: limit to z14-z16 for parcel-level detail; higher zooms increase archive size significantly
+- Simplification: simplify geometries at lower zooms to reduce tile size
+- Tiling strategy: PMTiles uses Hilbert curve ordering for spatial locality
+
+**Best for:** Production-parity tile serving, reducing server load by serving tiles directly from blob storage to the browser.
+
+**Note:** Azure Blob Storage supports HTTP Range requests with SAS query authentication (untested assumption — run `npm run smoke:pmtiles <sas-url>` to verify before production use).
+
 ### Building for Production
 ```bash
 # Create production builds
