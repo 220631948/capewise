@@ -2,14 +2,16 @@
 FILE: docs/plans/features/earth-observation-integration.md
 PURPOSE: Feature specification and planning blueprint for Earth Observation
          STAC Integration and Dynamic Raster Engine (FEAT-EO-001 / PBI-054).
-LAST-VERIFIED: 2026-11-03
+LAST-VERIFIED: 2026-11-05
 CHANGE NOTES:
   - 2026-11-03: Created feature specification for dynamic satellite raster and STAC processing.
+  - 2026-11-05: Added bounded STAC scene normalization and authenticated NDVI route
+    with structured TiTiler unavailability; live tile-provider verification remains pending.
 -->
 
 # FEAT-EO-001 — Earth Observation STAC Integration & Dynamic Raster Engine
 
-**Status:** Planned  
+**Status:** Code implemented; TiTiler/runtime verification pending  
 **Parent Epic:** Remote Sensing & Environmental Due Diligence  
 **Target PBI:** `PBI-054`
 
@@ -59,3 +61,12 @@ flowchart TD
 - **AC-1:** Dynamic Sentinel-2 NDVI tiles render in MapLibre GL with `< 250ms` latency for cached tiles and `< 800ms` for cold STAC fetches.
 - **AC-2:** Client displays clear date timestamp, constellation name (Sentinel-2A/B), and `Tier 1 Open Data` provenance tag.
 - **AC-3:** Graceful fallback to default optical basemap when cloud cover over Cape Town exceeds acceptable thresholds.
+
+## 5. Implementation Status
+
+The bounded STAC query service, scene provenance normalization, and NDVI tile route are
+implemented under `src/services/earthObservation/` and
+`src/server/routes/ndviRoutes.ts`. The route returns a structured 503 response when
+`TITILER_URL` is absent and does not fabricate raster bytes. TiTiler configuration,
+MapLibre client wiring, and latency measurements remain required before the acceptance
+criteria can be marked verified.

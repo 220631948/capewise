@@ -2,14 +2,16 @@
 FILE: docs/plans/features/environmental-intelligence.md
 PURPOSE: Feature specification and planning blueprint for Wildfire Exposure
          and Environmental Risk Intelligence (FEAT-ENV-001 / PBI-052).
-LAST-VERIFIED: 2026-11-03
+LAST-VERIFIED: 2026-11-05
 CHANGE NOTES:
   - 2026-11-03: Created feature specification for environmental wildfire & thermal intelligence.
+  - 2026-11-05: Added bounded FIRMS wildfire-risk service and authenticated API adapter;
+    live boundary and historical-burn evidence remain provider-dependent.
 -->
 
 # FEAT-ENV-001 — Wildfire Exposure & Environmental Risk Intelligence
 
-**Status:** Planned  
+**Status:** Code implemented; provider/runtime verification pending  
 **Parent Epic:** Spatial Due Diligence & ESG Screening  
 **Target PBI:** `PBI-052`
 
@@ -65,3 +67,11 @@ export interface EnvironmentalRiskResult {
 - **AC-1:** Calculates exact geodesic distance from parcel boundary to nearest SANBI Fynbos / CapeNature boundary.
 - **AC-2:** Returns active NASA FIRMS thermal anomaly points within 10km radius if reported within the preceding 72 hours.
 - **AC-3:** Generates a standardized Environmental Risk Score (0–100) integrated into the Due Diligence Dossier.
+
+## 5. Implementation Status
+
+The bounded wildfire-risk service and authenticated route are implemented under
+`src/services/environmental/` and `src/server/routes/environmentalRiskRoutes.ts`.
+The implementation validates EPSG:4326 input, bounds FIRMS requests, preserves Tier-1
+provenance, and reports upstream unavailability explicitly. SANBI/CapeNature boundary
+integration, historical burn-scar enrichment, and dossier wiring remain follow-up work.

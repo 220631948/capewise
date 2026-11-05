@@ -2,14 +2,16 @@
 FILE: docs/plans/features/property-and-urban-intelligence.md
 PURPOSE: Feature specification and planning blueprint for 15-Minute City
          and Transit Accessibility Isochrone Engine (FEAT-URB-001 / PBI-053).
-LAST-VERIFIED: 2026-11-03
+LAST-VERIFIED: 2026-11-05
 CHANGE NOTES:
   - 2026-11-03: Created feature specification for urban accessibility and network routing.
+  - 2026-11-05: Added bounded network-provider scorecard service and authenticated API
+    adapter; pgRouting/PostGIS runtime provisioning remains outstanding.
 -->
 
 # FEAT-URB-001 — 15-Minute City & Transit Accessibility Engine
 
-**Status:** Planned  
+**Status:** Code implemented; pgRouting runtime verification pending  
 **Parent Epic:** Spatial Analytics & Urban Due Diligence  
 **Target PBI:** `PBI-053`
 
@@ -74,3 +76,12 @@ export interface AccessibilityScorecard {
 - **AC-1:** Generates 5, 10, and 15-minute walking isochrone polygons from any parcel centroid in `< 250ms` using pgRouting.
 - **AC-2:** Performs spatial intersection to count public transit stops and civic amenities within each contour.
 - **AC-3:** Emits accessible GeoJSON contours strictly compliant with EPSG:4326.
+
+## 5. Implementation Status
+
+The scorecard service and authenticated route are implemented under
+`src/services/urban/` and `src/server/routes/accessibilityRoutes.ts`. The default
+adapter returns an explicit unavailable status when no network provider is configured,
+so it never presents radial geometry as a routed result. A pgRouting/PostGIS provider,
+live amenity ingestion, and measured `<250ms` production evidence remain required before
+the acceptance criteria can be marked verified.
