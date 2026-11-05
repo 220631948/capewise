@@ -46,11 +46,33 @@
  */
 import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
-import { eq, desc } from 'drizzle-orm';
+import { eq, desc, sql } from 'drizzle-orm';
 
-// Helper to determine if custom Cloud SQL connection is configured and active
-const isSqlActive = () => {
-  return !!process.env.SQL_HOST;
+// Health-check cache for isSqlActive() — avoids hammering PostgreSQL on every
+// operation. Cached result is valid for 30 seconds.
+let sqlHealthCache: { active: boolean; checkedAt: number } | null = null;
+const SQL_HEALTH_TTL_MS = 30_000;
+
+// Helper to determine if custom Cloud SQL connection is configured and active.
+// Performs a lightweight SELECT 1 health check (cached) so the app fails fast
+// when SQL_HOST is set but PostgreSQL isn't reachable, rather than on the first
+// query. Returns false when SQL_HOST is unset (Firestore-only mode).
+const isSqlActive = async (): Promise<boolean> => {
+  if (!process.env.SQL_HOST) return false;
+
+  const now = Date.now();
+  if (sqlHealthCache && now - sqlHealthCache.checkedAt < SQL_HEALTH_TTL_MS) {
+    return sqlHealthCache.active;
+  }
+
+  try {
+    await sqlDb.execute(sql`SELECT 1`);
+    sqlHealthCache = { active: true, checkedAt: now };
+    return true;
+  } catch {
+    sqlHealthCache = { active: false, checkedAt: now };
+    return false;
+  }
 };
 
 // Phase C (Task 1): verified requester scope for read-side ownership.
@@ -83,7 +105,7 @@ export async function syncUser(uid: string, email: string, firestoreDb: any) {
   }
 
   // B. Sync to Cloud SQL PostgreSQL if active
-  if (isSqlActive()) {
+  if (await isSqlActive()) {
     try {
       const result = await sqlDb.insert(sqlSchema.users)
         .values({ uid, email })
@@ -104,7 +126,7 @@ export async function syncUser(uid: string, email: string, firestoreDb: any) {
 // 2. Fetch Property Notes (Keep-like notes)
 export async function getPropertyNotes(propertyId: string, firestoreDb: any, scope: RequesterScope) {
   
-  if (isSqlActive()) {
+  if (await isSqlActive()) {
     try {
       const results = await sqlDb.select({
         id: sqlSchema.propertyNotes.id,
@@ -206,7 +228,7 @@ export async function savePropertyNote(
   }
 
   // B. Save to SQL if active
-  if (isSqlActive()) {
+  if (await isSqlActive()) {
     try {
       // Find SQL user ID
       const userList = await sqlDb.select()
@@ -263,7 +285,7 @@ export async function deletePropertyNote(noteId: string | number, firestoreDb: a
   }
 
   // Cloud SQL Delete (if active and ID can be numeric or fallback to match string)
-  if (isSqlActive()) {
+  if (await isSqlActive()) {
     try {
       const numericId = typeof noteId === 'number' ? noteId : parseInt(noteId, 10);
       if (!isNaN(numericId)) {
@@ -281,7 +303,7 @@ export async function deletePropertyNote(noteId: string | number, firestoreDb: a
 // 5. Fetch Field Observations
 export async function getFieldObservations(propertyId: string, firestoreDb: any, scope: RequesterScope) {
 
-  if (isSqlActive()) {
+  if (await isSqlActive()) {
     try {
       const results = await sqlDb.select({
         id: sqlSchema.fieldObservations.id,
@@ -371,7 +393,7 @@ export async function saveFieldObservation(
   }
 
   // SQL if active
-  if (isSqlActive()) {
+  if (await isSqlActive()) {
     try {
       // Find SQL user ID
       const userList = await sqlDb.select()
@@ -412,7 +434,7 @@ export async function saveFieldObservation(
 // 7. Fetch Property CRM Leads
 export async function getPropertyLeads(propertyId: string, firestoreDb: any, scope: RequesterScope) {
 
-  if (isSqlActive()) {
+  if (await isSqlActive()) {
     try {
       const results = await sqlDb.select({
         id: sqlSchema.propertyLeads.id,
@@ -506,7 +528,7 @@ export async function savePropertyLead(
   }
 
   // SQL connection mapping
-  if (isSqlActive()) {
+  if (await isSqlActive()) {
     try {
       const userList = await sqlDb.select()
         .from(sqlSchema.users)
