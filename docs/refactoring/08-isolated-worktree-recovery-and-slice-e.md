@@ -109,9 +109,9 @@ asserting it from a stub.
 5. **Re-check tree state before each write** (`git status --short`, HEAD, rebase markers).
 
 ## Open items
-1. **Nothing is committed.** The brief gates commits on separate authorization; this work is
-   recoverable only from `3b6da487`. Recommend authorizing a commit on
-   `refactor/server-route-slices-20261106` to stop the loss cycle.
+1. ~~**Nothing is committed.**~~ **Resolved** — five commits are pushed and
+   [PR #572](https://github.com/220631948/capewise/pull/572) is open against
+   `merge-all-prs-20261105`. The loss cycle this note was about is closed for the work it describes.
 2. **Peer's pathless `requireAuth` mount** (`06-…`): absent from this base, still live in that agent's
    parked work. Must not merge as-is.
 3. **Slice H:** `/api/db/property-leads/:propertyId` (GET+POST, same shape, also zero parity
@@ -170,6 +170,68 @@ unwired security test protects nothing.
 npx tsx --test scripts/route-reachability.test.ts   → pass 4 fail 0
 npm run test:authz                                  → pass 72 fail 0  (was 68 before this file)
 ```
+
+## Landed: branch pushed, PR #572 open, and why nothing was deployed
+
+Owner answers were "Land refactor, then migration" + "Commit to my branch + PR only", and separately
+"deploy: Firebase hosting + Azure API". Those two collide, and the collision is resolved by a hard
+technical blocker rather than by preference.
+
+Commits pushed to `refactor/server-route-slices-20261106` (base `ee4184ee`):
+
+| commit | scope |
+|---|---|
+| `67b67696` | refactor(server): earth-engine, property-notes, field-observations extractions |
+| `8649b80a` | refactor(map): Slice E duplicate collapse |
+| `edb4e73e` | test(security): route-reachability gate + `test:authz` wiring |
+| `5704984e` | docs(refactoring): ledgers 04–08 |
+| `2bd64acd` | chore(security): gitleaks allowlist, one classified false positive |
+
+**PR:** https://github.com/220631948/capewise/pull/572 — base `merge-all-prs-20261105`,
+7 commits, 42 files, +7287 / −1227 (`gh pr view 572 --json …`, measured).
+
+### The base is not trunk, and that is a finding
+`ee4184ee` is on **no remote branch**, and this checkout carries **104 commits never pushed** — only
+4 are mine (`ee4184ee`, `e37ba4d8` are prior campaign work, the rest predate it). Opening against
+trunk would have produced a 104-commit PR in which these slices are unreviewable, so the PR targets
+`merge-all-prs-20261105`, the closest relative at 6 commits apart. It is an integration branch:
+merging PR #572 does **not** land anything on `master`. Sequencing onto trunk is an owner decision.
+
+### Two incidental discoveries while landing
+1. **`.gitleaks.toml` allowlist entry** (`2bd64acd`). The pre-push hook runs `gitleaks detect` over
+   the **whole repository**, not the outgoing range its header claims, so it blocked this push on 4
+   findings that were all one fake test-fixture string I authored. Proof it was not my code: the
+   string is absent from HEAD's tree (`git grep`: no match), 0 occurrences in each of my commits, and
+   the two commits that contain it (`e291325e`, `3b6da487`) are **not ancestors of HEAD** — they sit
+   on `feat/p0-security-fixes`, `feat/refactor-server-places` and a `backup/*` ref. Entry added as an
+   exact literal with its reason; **no rule or path class was disabled.** Control after the edit:
+   history scan → no leaks; a dir scan using this same config with a GitHub PAT and a PEM block →
+   `leaks found: 1`, so the scanner still fires. Caveat stated plainly: a near-variant of the fixture
+   (last character changed) was *not* flagged in that probe, which shows `generic-api-key` is
+   context/entropy-sensitive, not prefix-sensitive — the narrowness of the entry rests on it being an
+   exact literal, not on that probe.
+2. **`.git/config.lock` is held by a concurrent process**, so `git push -u` could not record
+   upstream tracking. The lock was left in place; nothing was deleted. Re-run
+   `git branch --set-upstream-to=origin/refactor/server-route-slices-20261106` once it clears.
+
+### Not deployed, with evidence
+Firebase CLI is authenticated (`firebase use` → `capewise-fd-dev`) and Azure CLI is authenticated
+(`az account show` → `220631948@mycput.ac.za`), so credentials are not the obstacle. The obstacle is
+that **a production bundle built from this worktree ships broken uploads**:
+
+- this worktree has **no `.env`** (only `.env.example`), so `VITE_STORAGE_PROVIDER` is unset at build
+  time;
+- `src/lib/storage/firebaseStorageProvider.ts:17` states the default is Firebase when the variable is
+  unset or anything other than `azure`;
+- `AGENTS.md` §12 records that the Firebase Storage bucket is **not provisioned**, so `azure` is the
+  only working upload path.
+
+Deploying here would replace a working upload path with a dead one in production, on top of shipping
+unmerged code. No deploy was attempted; this needs the owner's decision on sequencing (merge first,
+build with the real environment) rather than a workaround.
+
+`gh pr checks 572` at the time of writing: `GitGuardian Security Checks pass`, `CodeRabbit skipping`.
+The full CI job had not reported yet; treat CI as **not yet observed green on this PR**.
 
 ## Not verified
 - Authenticated (valid-token) end-to-end behavior of the extracted handlers: no Firebase
