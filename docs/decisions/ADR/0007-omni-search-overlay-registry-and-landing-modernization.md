@@ -1,3 +1,10 @@
+<!--
+FILE: docs/decisions/ADR/0007-omni-search-overlay-registry-and-landing-modernization.md
+PURPOSE: Architecture decision record (cite by full path; IDs collide across sequences).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # ADR 0007: Omni-Search Command Palette, Active Overlay Registry, and Landing Modernization
 
 ## Status

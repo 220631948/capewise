@@ -1,3 +1,10 @@
+<!--
+FILE: docs/performance/PERF-005-IMPROVEMENT-PLAN.md
+PURPOSE: Performance findings document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # PERF-005 Implementation Plan Improvements
 
 **Task**: `/app/map` Lighthouse Performance → median ≥ 89 (P0)  

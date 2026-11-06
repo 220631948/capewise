@@ -1,3 +1,10 @@
+<!--
+FILE: docs/engineering/archive/2026-10-02-instruction-refactor/tenancy-and-authorization.pre-refactor-rules.md
+PURPOSE: Engineering baseline, checklist, or governance document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 ---
 description: Three-tier role model, firestore.rules tenant confinement, and the map-preference persistence contract
 paths:

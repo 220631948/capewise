@@ -1,3 +1,10 @@
+<!--
+FILE: docs/architecture/cpto-strategic-recommendations.md
+PURPOSE: System or integration architecture document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Executive Strategic Briefing & CPTO Recommendations
 
 **Role:** Chief Product & Technology Officer (CPTO)

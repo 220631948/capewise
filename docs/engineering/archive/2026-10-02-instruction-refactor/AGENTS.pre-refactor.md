@@ -1,3 +1,10 @@
+<!--
+FILE: docs/engineering/archive/2026-10-02-instruction-refactor/AGENTS.pre-refactor.md
+PURPOSE: Engineering baseline, checklist, or governance document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Urban Property Intelligence — AI Agent Handbook (`AGENTS.md`)
 
 This handbook serves as the structural contract and persistent system memory for AI Agents operating on the CapeWise GIS platform. It governs software design, spatial data boundaries, database structures, and analytical schemas.

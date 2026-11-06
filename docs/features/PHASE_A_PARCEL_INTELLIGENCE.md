@@ -1,3 +1,10 @@
+<!--
+FILE: docs/features/PHASE_A_PARCEL_INTELLIGENCE.md
+PURPOSE: Engineering feature specification (FEAT-*).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Phase A — Parcel Intelligence Workspace Implementation
 
 ## Overview

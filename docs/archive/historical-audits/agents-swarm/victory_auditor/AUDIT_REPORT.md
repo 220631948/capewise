@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/agents-swarm/victory_auditor/AUDIT_REPORT.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Independent Victory Audit Report — CapeWise Enterprise GIS
 
 **Auditor Archetype**: Independent Victory Auditor (`tester`)  

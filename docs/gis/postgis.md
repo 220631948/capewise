@@ -1,3 +1,10 @@
+<!--
+FILE: docs/gis/postgis.md
+PURPOSE: GIS or spatial reference document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # PostGIS Spatial Database Architecture
 
 ## 1. Overview

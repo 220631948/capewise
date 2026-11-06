@@ -1,3 +1,10 @@
+<!--
+FILE: docs/architecture/hero-unified-canvas.md
+PURPOSE: System or integration architecture document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Unified Hero Canvas Architecture
 
 **File:** `docs/architecture/hero-unified-canvas.md`

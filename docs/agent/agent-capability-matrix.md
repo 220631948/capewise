@@ -1,3 +1,10 @@
+<!--
+FILE: docs/agent/agent-capability-matrix.md
+PURPOSE: Agent capability, contract, or tool-inventory reference.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Agent Capability Matrix — CapeWise
 
 > **Generated:** 2026-09-06 | **Purpose:** RACI-style matrix mapping agent roles to tools, data sources, and phases.

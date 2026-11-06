@@ -1,3 +1,10 @@
+<!--
+FILE: docs/ai/overlay-architecture.md
+PURPOSE: AI / Gemini integration report, plan, or capability matrix.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Canonical Overlay Architecture Specification
 
 - **Document ID**: CW-ARCH-OVERLAY-001

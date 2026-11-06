@@ -68,11 +68,7 @@ Given stated constraints (under R8/query OR under R15k/month), and market intell
 - [ ] Update DATA-004 and PBI-015 queue status based on outcome
 
 ## References
-<<<<<<< HEAD
-- [RES-004 in Research Backlog](../planning/07-RESEARCH-VALIDATION-BACKLOG.md#res-004-sectional-title-schemes-data-licensing--feed-pricing)
-=======
 - [RES-004 in Research Backlog](../planning/07-RESEARCH-VALIDATION-BACKLOG.md#res-004-section-title-schemes-data-licensing--feed-pricing)
->>>>>>> b4dd33b1 (docs(plans): PRAR-X 2026-10-30 plan/reconcile lane — verification honesty, payment single-factory, PBI-015 conditional TDD, gate census + ledger handoff)
 - [RES-004 Execution Plan](../plans/2026-10-29-res-004-execution-plan.md)
 - [RES-004 RFI & Tracking](../plans/2026-10-29-res-004-rfi-and-tracking.md)
 - [PBI-015 Queue Entry](../planning/15-NEXT-WORK-QUEUE.md)

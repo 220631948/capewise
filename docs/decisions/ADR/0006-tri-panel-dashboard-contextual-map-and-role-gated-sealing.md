@@ -1,3 +1,10 @@
+<!--
+FILE: docs/decisions/ADR/0006-tri-panel-dashboard-contextual-map-and-role-gated-sealing.md
+PURPOSE: Architecture decision record (cite by full path; IDs collide across sequences).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # ADR 0006: Tri-Panel Dashboard, Contextual Spatial Actions, and Role-Gated Publication Sealing
 
 ## Status

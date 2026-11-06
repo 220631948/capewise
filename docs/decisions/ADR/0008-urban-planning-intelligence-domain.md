@@ -1,3 +1,10 @@
+<!--
+FILE: docs/decisions/ADR/0008-urban-planning-intelligence-domain.md
+PURPOSE: Architecture decision record (cite by full path; IDs collide across sequences).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # ADR-0008: Unified Urban Planning Intelligence Domain
 
 **Status:** ACCEPTED — 2026-09-04

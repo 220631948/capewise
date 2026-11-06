@@ -1,3 +1,10 @@
+<!--
+FILE: docs/ui-ux/geospatial-data-providers.md
+PURPOSE: UI/UX design document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Geospatial Data Providers — Phase 0 Gap Analysis (2026-09-04)
 
 Evidence-first reconciliation of the OPEN DATA + EARTH ENGINE mission against

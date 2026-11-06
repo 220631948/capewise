@@ -1,3 +1,10 @@
+<!--
+FILE: docs/research/osint-capability-map.md
+PURPOSE: Research or feasibility document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # OSINT Capability Map — CapeWise External Intelligence
 
 > **Generated:** 2026-09-06 | **Purpose:** Catalog of open-source intelligence (OSINT) sources for urban property intelligence, aligned to D14 (evidence-or-labeled-general-knowledge discipline).

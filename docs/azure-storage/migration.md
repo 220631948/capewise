@@ -1,3 +1,10 @@
+<!--
+FILE: docs/azure-storage/migration.md
+PURPOSE: Documentation under azure-storage.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Azure Storage Migration — Plan & Status (CapeWise)
 
 ## Current architecture (proven from code, 2026-09-05)

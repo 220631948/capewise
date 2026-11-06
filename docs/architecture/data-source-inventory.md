@@ -1,3 +1,10 @@
+<!--
+FILE: docs/architecture/data-source-inventory.md
+PURPOSE: System or integration architecture document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Data Source Inventory — CapeWise Codebase
 
 > **Generated:** 2026-09-06 | **Repo baseline:** React 19 + Vite ^8.3.5 + Tailwind v4 + Express 5

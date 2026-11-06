@@ -1,3 +1,10 @@
+<!--
+FILE: docs/engineering/FRONTEND_APPLICATION_INTELLIGENCE.md
+PURPOSE: Engineering baseline, checklist, or governance document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # FRONTEND_APPLICATION_INTELLIGENCE
 
 **CapeWise Urban Property Intelligence — Frontend Architecture Spec**

@@ -1,3 +1,10 @@
+<!--
+FILE: docs/ui-ux/agent-ui-ux-audit.md
+PURPOSE: UI/UX design document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # UI/UX Audit — CapeWise Landing + Map (2026-09-05)
 
 Sources: parallel explore forensics (landing 17 files; map 74/74 files incl.

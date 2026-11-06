@@ -1,3 +1,10 @@
+<!--
+FILE: docs/architecture/gods-eye-view-deep-dive.md
+PURPOSE: System or integration architecture document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # God's Eye View — Deep Dive (Research Findings)
 
 **Research date:** 2026-09-07

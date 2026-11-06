@@ -1,3 +1,10 @@
+<!--
+FILE: docs/operations/validation.md
+PURPOSE: Operations or runbook document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Validation & Constraints — CapeWise Urban Property Intelligence
 
 Last verified: `2026-09-04`. Sources: `package.json`, `firebase.json`, `.firebaserc`,

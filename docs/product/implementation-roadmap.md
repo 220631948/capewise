@@ -1,3 +1,10 @@
+<!--
+FILE: docs/product/implementation-roadmap.md
+PURPOSE: Product planning or feature document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Implementation Roadmap — CapeWise AI-Spatial Intelligence
 
 > **Generated:** 2026-09-06 | **Goal:** Evidence-backed NL GIS query demo (POC 6) + governed agent architecture within 1–3 months.

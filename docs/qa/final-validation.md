@@ -1,3 +1,10 @@
+<!--
+FILE: docs/qa/final-validation.md
+PURPOSE: QA audit, test report, or quality-evidence document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Final Validation — CapeWise Orchestration (2026-09-05)
 
 ## Quality gate status
