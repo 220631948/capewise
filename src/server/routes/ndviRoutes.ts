@@ -17,7 +17,7 @@
  * ============================================================
  */
 
-import { Router, type Request, type Response } from 'express';
+import { Router, type Request, type Response, type RequestHandler } from 'express';
 import {
   NdviQueryValidationError,
   NdviStacService,
@@ -174,7 +174,7 @@ export function createNdviRouter(service = new NdviStacService(), options: TileP
   router.get('/api/raster/stac/tiles/:z/:x/:y.png', async (req: Request, res: Response) => {
     try {
       validateNdviTileQuery(req.query as Record<string, unknown>);
-      await tileProxy({
+      await proxyTile({
         z: String(req.params.z),
         x: String(req.params.x),
         y: String(req.params.y),
@@ -183,7 +183,6 @@ export function createNdviRouter(service = new NdviStacService(), options: TileP
     } catch {
       res.status(400).json({ code: 'INVALID_NDVI_QUERY', message: 'Invalid NDVI tile query.' });
     }
-    await proxyTile({ z, x, y, query }, res);
   });
 
   return router;

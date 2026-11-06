@@ -2,30 +2,28 @@
  * ============================================================
  * FILE: src/components/map/CoreMapViewer.tsx
  * PURPOSE:
- *   Google Maps (@vis.gl/react-google-maps) 2D/3D viewport used for the
- *   MapPage 3D alternative view and Map3DPage. Renders <Map> or <Map3D>
- *   inside an <APIProvider> (required by the library); shows a graceful
- *   fallback when VITE_GOOGLE_MAPS_PLATFORM_KEY is unset.
+ *   MapLibre GL 2D/3D viewport used for MapPage 3D alternative view and
+ *   Map3DPage. Provides map canvas with camera controls, GeoJSON layer
+ *   support, and view state management.
  *
  * RESPONSIBILITIES:
- *   - Provide the APIProvider + API-key gate for Google Maps surfaces
+ *   - Provide MapLibre GL map instance with view state management
  *   - Drive view state (center, zoom, pitch, bearing) and user navigation
- *   - Load dynamic GeoJSON into map.data with emerald/cyan styling
+ *   - Load dynamic GeoJSON into map layers with emerald/cyan styling
  *
  * ARCHITECTURE ROLE:
  *   3D-alternative host composed by MapCanvasZone (is3DMap) and Map3DPage;
- *   the MapLibre 2D canvas lives elsewhere.
+ *   the MapLibre GL 2D canvas lives elsewhere.
  *
  * KEY ELEMENTS:
  *   - CoreMapViewer component (provider wrapper + key gate)
- *   - CoreMapViewerInner (map content; uses useMap, must stay under provider)
- *   - MapLibre GL / react-map-gl map instance
+ *   - CoreMapViewerInner (map content; uses MapLibre GL map instance)
+ *   - MapLibre GL map instance
  *   - View state model
  *   - Basemap source configuration
  *
  * DEPENDENCIES:
- *   - @vis.gl/react-google-maps (APIProvider, Map, Map3D, useMap)
- *   - VITE_GOOGLE_MAPS_PLATFORM_KEY (never commit a real key)
+ *   - react-map-gl/maplibre (Map, NavigationControl, useMap)
  *   - @/utils/webgl (isWebGL2Available)
  *   - Map state store/context
  *
@@ -36,23 +34,18 @@
  *     Map instance events (move, click, load) to the rest of the app.
  *
  * CHANGE NOTES:
+ *   - Migrated from @vis.gl/react-google-maps to react-map-gl/maplibre
  *   - Single shared instance; avoid re-initialization on re-render.
  *   - Layer ordering must keep raster basemaps under vector overlays.
- *   - 2026-10-04 (app-map QA F9): wrap content in <APIProvider> — Map3D
- *     outside a provider crashed the 3D toggle into the error boundary;
- *     render a graceful fallback when the platform key is unset.
- *   - 2026-10-26: Dropped dark:bg-surface-950 override on key-fallback screen to prevent dark-mode white inversion.
  *
  * AI AGENT NOTES:
  *   - Use the map context to access the instance rather than re-creating it.
  * ============================================================
  */
 import React, { useEffect, useState } from 'react';
-import { APIProvider, Map, Map3D, useMap } from '@vis.gl/react-google-maps';
+import Map, { NavigationControl } from 'react-map-gl/maplibre';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { isWebGL2Available } from '@/utils/webgl';
-
-const GOOGLE_MAPS_API_KEY =
-  (import.meta.env?.VITE_GOOGLE_MAPS_PLATFORM_KEY as string | undefined) || '';
 
 export interface CoreMapViewerProps {
   mapState: {
@@ -68,90 +61,95 @@ export interface CoreMapViewerProps {
 }
 
 export function CoreMapViewer({ mapState, onMapStateChange, geoJsonData }: CoreMapViewerProps) {
-  if (!GOOGLE_MAPS_API_KEY) {
-    return (
-      <div className="absolute inset-0 flex items-center justify-center bg-surface-50 p-6">
-        <p className="text-xs text-surface-500 dark:text-surface-400 text-center leading-relaxed">
-          3D map unavailable — the Google Maps platform key is not configured.
-        </p>
-      </div>
-    );
-  }
   return (
-    <APIProvider apiKey={GOOGLE_MAPS_API_KEY}>
-      <CoreMapViewerInner
-        mapState={mapState}
-        onMapStateChange={onMapStateChange}
-        geoJsonData={geoJsonData}
-      />
-    </APIProvider>
+    <CoreMapViewerInner
+      mapState={mapState}
+      onMapStateChange={onMapStateChange}
+      geoJsonData={geoJsonData}
+    />
   );
 }
 
 function CoreMapViewerInner({ mapState, onMapStateChange, geoJsonData }: CoreMapViewerProps) {
-  const map = useMap();
   const [webglAvailable] = useState(() => isWebGL2Available());
 
   useEffect(() => {
-    if (map && geoJsonData) {
-      // Clear previous
-      map.data.forEach((feature) => map.data.remove(feature));
-      // Load new
-      try {
-        map.data.addGeoJson(geoJsonData);
-        map.data.setStyle({
-          fillColor: '#10b981', // emerald-500
-          strokeColor: '#0ea5e9', // cyan-500
-          strokeWeight: 2,
-          fillOpacity: 0.3
-        });
-      } catch (e) {
-        console.error("Failed to add GeoJSON to Google Maps:", e);
-      }
-    }
-  }, [map, geoJsonData]);
+    if (!mapState.center || !mapState.zoom) return;
+  }, [mapState.center, mapState.zoom]);
 
   if (mapState.is3D && webglAvailable) {
     return (
-      <Map3D
-        center={mapState.center ? { lat: mapState.center.lat, lng: mapState.center.lng, altitude: (mapState.center as any).altitude ?? 0 } : undefined}
-        tilt={mapState.pitch || 45}
-        heading={mapState.bearing}
-        range={1000} // Approximate distance from camera
-        mode="HYBRID"
-        onCameraChanged={(e: any) => {
-          onMapStateChange({
-            ...mapState,
-            center: { lat: e.detail.center.lat, lng: e.detail.center.lng },
-            pitch: e.detail.tilt,
-            bearing: e.detail.heading,
-            zoom: mapState.zoom // Map3D uses range mostly, rough calc
-          });
+      <Map
+        initialViewState={{
+          latitude: mapState.center.lat,
+          longitude: mapState.center.lng,
+          zoom: mapState.zoom,
+          pitch: mapState.pitch || 45,
+          bearing: mapState.bearing,
         }}
-        defaultUIHidden={false}
-      />
+        style={{ width: '100%', height: '100%' }}
+        mapStyle={
+          mapState.mapType === 'SATELLITE'
+            ? 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style.json'
+            : 'https://basemaps.cartocdn.com/gl/positron-gl-style.json'
+        }
+        onLoad={({ target: map }) => {
+          if (geoJsonData) {
+            map.addSource('geoJsonData', {
+              type: 'geojson',
+              data: geoJsonData,
+            });
+            map.addLayer({
+              id: 'geoJsonLayer',
+              type: 'fill',
+              source: 'geoJsonData',
+              paint: {
+                'fill-color': '#10b981',
+                'fill-opacity': 0.3,
+              },
+            });
+          }
+        }}
+      >
+        <NavigationControl position="bottom-right" showCompass={true} showZoom={true} />
+      </Map>
     );
   }
 
   return (
     <Map
-      mapId="DEMO_MAP_ID"
-      center={mapState.center}
-      zoom={mapState.zoom}
-      heading={mapState.bearing}
-      tilt={mapState.pitch}
-      disableDefaultUI={true}
-      colorScheme="DARK"
-      mapTypeId={mapState.mapType || 'roadmap'}
-      onCameraChanged={(e: any) => {
-        onMapStateChange({
-          ...mapState,
-          center: e.detail.center,
-          zoom: e.detail.zoom,
-          bearing: e.detail.heading,
-          pitch: e.detail.tilt
-        });
+      initialViewState={{
+        latitude: mapState.center.lat,
+        longitude: mapState.center.lng,
+        zoom: mapState.zoom,
+        pitch: mapState.pitch || 0,
+        bearing: mapState.bearing,
       }}
-    />
+      style={{ width: '100%', height: '100%' }}
+      mapStyle={
+        mapState.mapType === 'SATELLITE'
+          ? 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style.json'
+          : 'https://basemaps.cartocdn.com/gl/positron-gl-style.json'
+      }
+      onLoad={({ target: map }) => {
+        if (geoJsonData) {
+          map.addSource('geoJsonData', {
+            type: 'geojson',
+            data: geoJsonData,
+          });
+          map.addLayer({
+            id: 'geoJsonLayer',
+            type: 'fill',
+            source: 'geoJsonData',
+            paint: {
+              'fill-color': '#10b981',
+              'fill-opacity': 0.3,
+            },
+          });
+        }
+      }}
+    >
+      <NavigationControl position="bottom-right" showCompass={true} showZoom={true} />
+    </Map>
   );
 }

@@ -29,9 +29,8 @@
  *
  * DEPENDENCIES:
  *   - react, react-router
- *   - @vis.gl/react-google-maps (APIProvider)
  *   - Context providers: Auth, Workspace, Theme, Compare, ConnectionHealth, Impersonation
- *   - env: VITE_GOOGLE_MAPS_API_KEY
+ *   - env: VITE_GA4_MEASUREMENT_ID
  *   - motion/react (MotionConfig)
  *
  * DATA FLOW:
@@ -180,8 +179,6 @@ const IndexRedirect = () => {
   }
   return <Navigate to="map" replace />;
 };
-
-const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_PLATFORM_KEY || '';
 
 export default function App() {
   useEffect(() => {
