@@ -4,12 +4,16 @@
  * PURPOSE:
  *   Watchlists & alerts page for monitoring properties that match saved
  *   criteria (price, allotment area, zoning). Supports creating/deleting
- *   watchlists and reviewing match logs that navigate to the map.
+ *   watchlists, toggling alerts per watchlist, and reviewing match logs
+ *   that navigate to the map. All mutations are optimistic with rollback
+ *   and surface destructive toasts on failure.
  *
  * RESPONSIBILITIES:
  *   - List watchlists and recent match logs
- *   - Create watchlists with price/area/zoning criteria
- *   - Delete watchlists and mark match logs as read
+ *   - Create watchlists with price/area/zoning criteria + alerts toggle
+ *   - Toggle alertsEnabled on existing watchlists (optimistic + rollback)
+ *   - Delete watchlists (optimistic + rollback)
+ *   - Mark match logs as read
  *   - Navigate to the map with an ERF search on log click
  *
  * ARCHITECTURE ROLE:
@@ -17,28 +21,35 @@
  *
  * KEY ELEMENTS:
  *   - WatchlistsPage component (named export)
- *   - handleCreate watchlist creation
+ *   - handleCreate watchlist creation with alerts toggle
+ *   - handleToggleAlerts alerts flip with rollback
+ *   - handleDelete watchlist deletion with rollback
  *   - handleReadAndGo match-log navigation
  *
  * DEPENDENCIES:
  *   - @/hooks/useWatchlists
  *   - @/components/ui (Button, Card, Input)
+ *   - @/components/ui/useToast (toast for success/failure feedback)
  *   - lucide-react icons; react-router useNavigate
  *
  * DATA FLOW:
  *   Input:
  *     Firestore watchlists/match logs via useWatchlists; create form inputs
  *   Output:
- *     Watchlist CRUD and read-marking writes; map navigation
+ *     Watchlist CRUD and read-marking writes; map navigation; toasts
  *
  * CHANGE NOTES:
+ *   - 2026-11-06: Added alertsEnabled toggle per watchlist; optimistic create
+ *     / toggle / delete with rollback and destructive toasts on failure.
  *   - Map navigation passes queryErfNumber in router state
  *   - 2026-09-04 UI/UX: loading state exposes role=status for assistive tech.
  *
  * AI AGENT NOTES:
  *   - Watchlist criteria fields are optional; undefined fields are omitted
- * ============================================================
+ *   - Errors from useWatchlists are re-thrown; this page toasts them as
+ *     destructive (variant: 'destructive') so a failed mutation is obvious.
  */
+
 import React, { useState } from 'react';
 import { useWatchlists } from '@/hooks/useWatchlists';
 import { Bell, Search, Plus, Trash2, Activity, MapPin } from 'lucide-react';
@@ -47,33 +58,57 @@ import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router';
+import { useToast } from '@/components/ui/useToast';
+import { Switch } from '@/components/ui/Switch';
 
 export const WatchlistsPage = () => {
-  const { watchlists, matchLogs, isLoading, createWatchlist, deleteWatchlist, markMatchLogRead } = useWatchlists();
+  const { watchlists, matchLogs, isLoading, createWatchlist, deleteWatchlist, updateWatchlist, markMatchLogRead } = useWatchlists();
+  const { toast } = useToast();
   const [isCreating, setIsCreating] = useState(false);
-  const [newWatchlist, setNewWatchlist] = useState({ name: '', minPrice: '', maxPrice: '', allotmentArea: '', zoning: '' });
+  const [newWatchlist, setNewWatchlist] = useState({ name: '', minPrice: '', maxPrice: '', allotmentArea: '', zoning: '', alertsEnabled: true });
   const navigate = useNavigate();
 
   const handleCreate = async () => {
     if (!newWatchlist.name) return;
-    
-    await createWatchlist(newWatchlist.name, {
-      minPrice: newWatchlist.minPrice ? parseInt(newWatchlist.minPrice) : undefined,
-      maxPrice: newWatchlist.maxPrice ? parseInt(newWatchlist.maxPrice) : undefined,
-      allotmentArea: newWatchlist.allotmentArea || undefined,
-      zoning: newWatchlist.zoning || undefined
-    });
-    
-    setIsCreating(false);
-    setNewWatchlist({ name: '', minPrice: '', maxPrice: '', allotmentArea: '', zoning: '' });
+    try {
+      await createWatchlist(newWatchlist.name, {
+        minPrice: newWatchlist.minPrice ? parseInt(newWatchlist.minPrice) : undefined,
+        maxPrice: newWatchlist.maxPrice ? parseInt(newWatchlist.maxPrice) : undefined,
+        allotmentArea: newWatchlist.allotmentArea || undefined,
+        zoning: newWatchlist.zoning || undefined,
+      }, newWatchlist.alertsEnabled);
+      toast({ title: 'Watchlist created', description: 'We will notify you when properties match your criteria.' });
+      setIsCreating(false);
+      setNewWatchlist({ name: '', minPrice: '', maxPrice: '', allotmentArea: '', zoning: '', alertsEnabled: true });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to create watchlist.';
+      toast({ title: 'Failed to create watchlist', description: msg, variant: 'destructive' });
+    }
+  };
+
+  const handleToggleAlerts = async (wl: { id: string; name: string; alertsEnabled: boolean }) => {
+    try {
+      await updateWatchlist(wl.id, { alertsEnabled: !wl.alertsEnabled });
+      toast({ title: `Alerts ${!wl.alertsEnabled ? 'enabled' : 'disabled'}`, description: `Watchlist "${wl.name}" will ${!wl.alertsEnabled ? 'now' : 'no longer'} notify you of matches.` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update alerts.';
+      toast({ title: 'Failed to update alerts', description: msg, variant: 'destructive' });
+    }
   };
 
   const handleReadAndGo = async (logId: string, erfNumber: string) => {
     await markMatchLogRead(logId);
-    // Since we don't have the exact coordinates in the match log, we navigate to the map with search query
-    // The MapPage needs to rely on search to locate the ERF. Or we could just use Algolia search on MapPage.
-    // Let's pass the state over:
     navigate('/app/map', { state: { queryErfNumber: erfNumber } });
+  };
+
+  const handleDelete = async (wl: { id: string; name: string }) => {
+    try {
+      await deleteWatchlist(wl.id);
+      toast({ title: 'Watchlist deleted', description: `"${wl.name}" has been removed.` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete watchlist.';
+      toast({ title: 'Failed to delete watchlist', description: msg, variant: 'destructive' });
+    }
   };
 
   if (isLoading) {
@@ -163,6 +198,10 @@ export const WatchlistsPage = () => {
                     onChange={(e) => setNewWatchlist({...newWatchlist, zoning: e.target.value})}
                   />
                </div>
+               <div className="flex items-center pt-8">
+                 <Switch checked={newWatchlist.alertsEnabled} onCheckedChange={checked => setNewWatchlist({...newWatchlist, alertsEnabled: checked})} />
+                 <span className="ml-2 text-sm text-surface-600">Enable alerts for this watchlist</span>
+               </div>
             </div>
             <div className="mt-6 flex gap-3">
                <Button onClick={handleCreate} disabled={!newWatchlist.name} className="bg-rose-600 hover:bg-rose-700">Save Watchlist</Button>
@@ -184,14 +223,28 @@ export const WatchlistsPage = () => {
                  {watchlists.map(wl => (
                    <div key={wl.id} className="p-4 bg-surface-50 border border-surface-200 rounded-lg shadow-sm space-y-2">
                      <div className="flex justify-between items-start">
-                       <h3 className="font-semibold text-surface-900">{wl.name}</h3>
-                       <button 
-                         onClick={() => deleteWatchlist(wl.id)} 
-                         aria-label={`Delete watchlist ${wl.name}`}
-                         className="text-surface-400 hover:text-rose-600 transition-colors cursor-pointer"
-                       >
-                         <Trash2 className="h-4 w-4" />
-                       </button>
+                       <div className="flex items-center gap-2">
+                         <h3 className="font-semibold text-surface-900">{wl.name}</h3>
+                         {wl.alertsEnabled && (
+                           <span className="text-xs bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded border border-emerald-200">ALERTS ON</span>
+                         )}
+                       </div>
+                       <div className="flex items-center gap-1">
+                         <button 
+                           onClick={() => handleToggleAlerts(wl)}
+                           aria-label={wl.alertsEnabled ? `Disable alerts for ${wl.name}` : `Enable alerts for ${wl.name}`}
+                           className="p-1 text-surface-400 hover:text-rose-600 transition-colors cursor-pointer rounded"
+                         >
+                           {wl.alertsEnabled ? <Bell className="h-4 w-4 text-rose-600" /> : <Bell className="h-4 w-4" />}
+                         </button>
+                         <button 
+                           onClick={() => handleDelete(wl)} 
+                           aria-label={`Delete watchlist ${wl.name}`}
+                           className="text-surface-400 hover:text-rose-600 transition-colors cursor-pointer"
+                         >
+                           <Trash2 className="h-4 w-4" />
+                         </button>
+                       </div>
                      </div>
                      <div className="space-y-1 text-xs text-surface-500">
                         {wl.filters.allotmentArea && <div><span className="font-medium">Area:</span> {wl.filters.allotmentArea}</div>}
@@ -201,42 +254,43 @@ export const WatchlistsPage = () => {
                             <span className="font-medium">Price:</span> R {wl.filters.minPrice?.toLocaleString() || '0'} - {wl.filters.maxPrice ? `R ${wl.filters.maxPrice.toLocaleString()}` : 'Any'}
                           </div>
                         )}
+                        <div><span className="font-medium">Alerts:</span> {wl.alertsEnabled ? 'Enabled' : 'Disabled'}</div>
                      </div>
-                  </div>
-                ))}
-              </div>
-            )}
-         </div>
+                   </div>
+                 ))}
+               </div>
+             )}
+          </div>
 
-         <div className="space-y-6 md:col-span-2">
-            <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">Recent Match Alerts</h2>
-            {matchLogs.length === 0 ? (
-              <div className="text-center py-12 bg-surface-50 border border-surface-200 rounded-lg">
-                <Search className="h-8 w-8 text-surface-300 mx-auto mb-2" />
-                <p className="text-sm text-surface-500">No alerts yet. We'll notify you when new properties match your watchlists.</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {matchLogs.map(log => {
-                  const matchedWatchlist = watchlists.find(w => w.id === log.watchlistId);
-                  return (
-                    <div key={log.id} className={cn(
-                      "p-4 border rounded-lg flex items-center justify-between transition-colors",
-                      !log.read ? "bg-rose-50 border-rose-200" : "bg-surface-50 border-surface-200"
-                    )}>
-                       <div>
-                         <div className="flex items-center gap-2 mb-1">
-                            <div className={cn("h-2 w-2 rounded-full", !log.read ? "bg-rose-500" : "bg-surface-300")} />
-                            <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
-                         </div>
-                         <h3 className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
-                          <p className="text-xs text-surface-500 mt-1">Matched on {new Date(log.matchedAt).toLocaleDateString()}</p>
+          <div className="space-y-6 md:col-span-2">
+             <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">Recent Match Alerts</h2>
+             {matchLogs.length === 0 ? (
+               <div className="text-center py-12 bg-surface-50 border border-surface-200 rounded-lg">
+                 <Search className="h-8 w-8 text-surface-300 mx-auto mb-2" />
+                 <p className="text-sm text-surface-500">No alerts yet. We'll notify you when new properties match your watchlists.</p>
+               </div>
+             ) : (
+               <div className="space-y-3">
+                 {matchLogs.map(log => {
+                   const matchedWatchlist = watchlists.find(w => w.id === log.watchlistId);
+                   return (
+                     <div key={log.id} className={cn(
+                       "p-4 border rounded-lg flex items-center justify-between transition-colors",
+                       !log.read ? "bg-rose-50 border-rose-200" : "bg-surface-50 border-surface-200"
+                     )}>
+                        <div>
+                          <div className="flex items-center gap-2 mb-1">
+                             <div className={cn("h-2 w-2 rounded-full", !log.read ? "bg-rose-500" : "bg-surface-300")} />
+                             <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
+                          </div>
+                          <h3 className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
+                           <p className="text-xs text-surface-500 mt-1">Matched on {new Date(log.matchedAt).toLocaleDateString()}</p>
                         </div>
                         <Button variant="outline" size="sm" onClick={() => handleReadAndGo(log.id, log.erfNumber)} className="gap-2">
                           <MapPin className="h-4 w-4" /> View Map
                         </Button>
-                     </div>
-                   );
+                       </div>
+                    );
                  })}
                </div>
              )}

@@ -13,7 +13,7 @@ All 35 supplied Markdown documents were read and compared by content. At first c
 
 ## Gaps and outdated claims resolved
 
-- Root README used Vite 6, POSTGRES_URL, an undocumented pair of dev scripts/ports, a false Firebase-to-Azure fallback description and machine-specific file URIs. Updated from package.json, src/db/index.ts, server.ts and src/types/storage.ts.
+- Root README used Vite ^8.3.5, POSTGRES_URL, an undocumented pair of dev scripts/ports, a false Firebase-to-Azure fallback description and machine-specific file URIs. Updated from package.json, src/db/index.ts, server.ts and src/types/storage.ts.
 - Architecture concept diagram omitted the client Firebase AI Logic path and allowed a Null-Island exception inconsistent with canonical spatial policy. Clarified without accepting any Proposed ADR.
 - Product overview and canonical requirements used colliding bare FR-IDs. Product summary IDs now use PRODUCT-FR.
 - OPERATIONS suggested .env.example as authority for environment names. Current consuming code/config is the authority; values remain private.

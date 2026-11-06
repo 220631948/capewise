@@ -13,7 +13,7 @@ runtime from `firebase-applet-config.json`, so the local file wins for dev.
 ## Repository Scan Results
 
 **Stack**
-- Frontend: React 19 + TypeScript 5.8 + Vite 6 (`vite@^6.4.3` verified in `package.json` + `npx vite --version`; NOT Vite 7) + Tailwind CSS v4 (via `@tailwindcss/vite`, no `tailwind.config.*`) + MapLibre GL JS + Deck.gl + Google Maps (`@vis.gl/react-google-maps`).
+- Frontend: React 19 + TypeScript 5.8 + Vite ^8.3.5 (verified in `package.json`) + Tailwind CSS v4 (via `@tailwindcss/vite`, no `tailwind.config.*`) + MapLibre GL JS + Deck.gl + Google Maps (`@vis.gl/react-google-maps`).
 - State: Zustand, 3 stores verified in `src/store/` — `appStore`, `mapFilterStore`, `overlayRegistryStore` (+ barrel `index.ts`). Prior claims of 7 stores (`workspaceStore`, `mapStore`, `authStore`, `telemetryStore`, `explainerStore`, `cctPropertyStore`) are STALE.
 - Backend (local dev): Express 5 in `server.ts` (port 3000; `tsx` dev, esbuild bundle `dist/server.cjs` prod) — API proxy + SPA server. ~60 routes (search, gemini, spatial-analyze, places, streetview, property, tiles, cct-cadastre, proxy, earth-engine, planning×14, analytics, auth, admin, db, maps, workspaces).
 - Cloud Functions: Separate `functions/` package (Firebase Functions, `nodejs24` runtime). Barrel exports `onPropertyCreated, onPropertyUpdated` (watchlistAlerts), `gisAgent`, `validateInviteCode` (invite).
@@ -52,7 +52,7 @@ runtime from `firebase-applet-config.json`, so the local file wins for dev.
 
 ## Architecture Boundaries
 
-- **Client SPA bundle** — Vite 6 + React 19, all UI in `src/` (actual top-level: backend, components, contexts, contracts, db, fixtures, functions, hooks×53, jobs, layouts, lib, pages, registry, server, services, source_connectors, sources, store, types×22, utils; NO `src/config/`, NO `src/workers/`).
+- **Client SPA bundle** — Vite ^8.3.5 + React 19, all UI in `src/` (actual top-level: backend, components, contexts, contracts, db, fixtures, functions, hooks×53, jobs, layouts, lib, pages, registry, server, services, source_connectors, sources, store, types×22, utils; NO `src/config/`, NO `src/workers/`).
 - **Express backend** — `server.ts` (top-level): API proxy for external services (Gemini, Algolia, CoCT ArcGIS, Google Maps, Google Earth Engine, Places, BigQuery). Also serves SPA in prod via esbuild bundle.
 - **Cloud Functions package** — `functions/`: `gisAgent` (pending-report + out-of-band Gemini → `gis_reports`), `invite` (`validateInviteCode`), `watchlistAlerts` (`onPropertyCreated/onPropertyUpdated` triggers).
 - **PostgreSQL via Drizzle** — `src/db/` (schema, client pool, operations). Non-spatial structured data only.

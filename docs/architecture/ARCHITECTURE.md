@@ -22,7 +22,7 @@ This document outlines the production-grade architecture for integrating the Goo
 - **Google Maps Integration:** Strictly routed through the backend or carefully configured client SDKs. Client-side Places Autocomplete uses a session token to minimize billing. Place Details and enrichments use selective field masks.
 
 ```mermaid
-graph TD
+flowchart TD
     Client[React SPA Frontend] -->|Proxy Requests /api/proxy| Server[Express Backend API /server.ts]
     Client -->|Store Preferences / Local Cache| Firestore[Firebase Firestore]
     Client -->|User Accounts & Auth| FirebaseAuth[Firebase Authentication]

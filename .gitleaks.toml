@@ -31,6 +31,9 @@ regexes = [
     '''capewise_maps_diagnostics_v1''',
     # docs/planning/15-NEXT-WORK-QUEUE.md line 7 — test filename reference, not a secret.
     '''pbi045.solarHygiene''',
+    # src/server/routes/earthEngineRoutes.test.ts — intentionally fake test API key
+    # fixture used in characterization tests; not a real credential.
+    '''EE-API-SECRET-abcdef123456''',
 ]
 
 paths = [

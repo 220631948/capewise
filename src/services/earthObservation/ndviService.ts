@@ -91,6 +91,22 @@ export function validateNdviQuery(input: Record<string, unknown>): NdviQueryInpu
   };
 }
 
+export function validateNdviTileQuery(input: Record<string, unknown>): void {
+  const expression = String(input.expression ?? CANONICAL_NDVI).replace(/\s+/g, '');
+  if (expression !== CANONICAL_NDVI && expression.toLowerCase() !== 'ndvi') {
+    throw new NdviQueryValidationError('expression is not in the NDVI allowlist');
+  }
+
+  const maxCloudCover = Number(input.maxCloudCover ?? 15);
+  if (!Number.isFinite(maxCloudCover) || maxCloudCover < 0 || maxCloudCover > 100) {
+    throw new NdviQueryValidationError('maxCloudCover must be between 0 and 100');
+  }
+
+  if (input.date !== undefined) {
+    parseDate(input.date);
+  }
+}
+
 function dateRange(query: NdviQueryInput): { start: number; end: number } {
   const [start, end = start] = query.date.split('/').map(value => Date.parse(`${value}T23:59:59.999Z`));
   return { start, end };
