@@ -345,11 +345,12 @@ export function resolvePaymentProvider(
   return null;
 }
 
-/** Single HMAC secret source so tokens minted on any route verify on every other route. */
+/** Single HMAC secret source so tokens minted on any route verify on every other route.
+ * Returns undefined when no secret is configured — callers must fail closed. */
 export function resolvePaymentSecretKey(
   env: Record<string, string | undefined> = process.env
-): string {
-  return env.PAYMENT_HMAC_SECRET || env.COMMERCIAL_SECRET_KEY || 'dev-secret-change-me';
+): string | undefined {
+  return env.PAYMENT_HMAC_SECRET || env.COMMERCIAL_SECRET_KEY;
 }
 
 export interface PaymentGatewayServiceBuildOptions {
@@ -362,13 +363,18 @@ export function buildPaymentGatewayService(
   opts: PaymentGatewayServiceBuildOptions = {}
 ): PaymentGatewayService | null {
   const provider = resolvePaymentProvider(env);
+  const secretKey = resolvePaymentSecretKey(env);
+  if (!secretKey) {
+    // Fail closed: no HMAC secret means tokens cannot be verified.
+    return null;
+  }
   if (!provider && opts.requireProvider) {
     return null;
   }
   return new PaymentGatewayService({
     provider,
     db,
-    secretKey: resolvePaymentSecretKey(env),
+    secretKey,
   });
 }
 
@@ -657,6 +663,8 @@ export class PaymentGatewayService {
 
   /**
    * Founder Concierge fulfillment for EFT / SnapScan / VIP offline orders.
+   * Writes audit record and commercial transaction atomically via Firestore
+   * transaction to prevent partial fulfillment state.
    */
   async fulfillConciergeOrder(params: FulfillConciergeParams): Promise<ConciergeFulfillResult> {
     const orderId = `ord_concierge_${crypto.randomBytes(8).toString('hex')}`;
@@ -681,11 +689,7 @@ export class PaymentGatewayService {
       createdAt: new Date().toISOString(),
     };
 
-    // Save to concierge audit collection
-    await this.db.collection('concierge_fulfillments').doc(orderId).set(auditData);
-
-    // Save zero-amount record to commercial_transactions
-    await this.db.collection('commercial_transactions').doc(orderId).set({
+    const txData = {
       pspReference: orderId,
       amountZar: 0,
       buyerEmail: params.buyerEmail,
@@ -696,6 +700,20 @@ export class PaymentGatewayService {
       isConcierge: true,
       entitlementToken,
       paidAt: new Date().toISOString(),
+    };
+
+    const conciergeRef = this.db.collection('concierge_fulfillments').doc(orderId);
+    const transactionRef = this.db.collection('commercial_transactions').doc(orderId);
+
+    await this.db.runTransaction(async (transaction: any) => {
+      // Check idempotency: if transaction already exists, skip
+      const existing = await transaction.get(transactionRef);
+      if (existing.exists) {
+        throw new Error(`Concilerage order ${orderId} already fulfilled`);
+      }
+
+      transaction.set(conciergeRef, auditData);
+      transaction.set(transactionRef, txData);
     });
 
     return {
