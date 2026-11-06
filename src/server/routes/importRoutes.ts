@@ -173,7 +173,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         continue;
       }
 
-      let geometry: GeoJSON.Geometry | null = null;
+      let geometry: GeoJSON.Geometry | null;
       const wktRaw = row.wkt || row.geometry_wkt || row.wkt_geometry;
       const geojsonRaw = row.geojson || row.geometry || row.geom;
       if (wktRaw && typeof wktRaw === 'string') {
