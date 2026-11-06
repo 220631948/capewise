@@ -203,7 +203,6 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     src/server/routes/propertyNotesRoutes.ts and
  *     src/server/routes/fieldObservationsRoutes.ts. requireAuth() stays at each
  *     registration site so the guard remains visible to
-<<<<<<< HEAD
  *     scripts/route-auth-parity.test.ts beside the path it asserts on; the delete
  *     ownership check plus the fail-closed admin/db guards are preserved ahead of
  *     any service call. Field-observation coordinates stay unvalidated here,
@@ -221,21 +220,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     closure-scoped here, so it is injected rather than imported. The two routes
  *     keep their DIFFERENT fail-closed contracts on purpose: 'Firebase Admin not
  *     initialized' (adminApp only) and 'Firestore down' (db only).
-=======
- *     scripts/route-auth-parity.test.ts beside the path it asserts on; the delete
- *     ownership check and the fail-closed admin/db guards run ahead of every
- *     service call. Field-observation coordinates remain unvalidated here, exactly
- *     as before, and the POST still destructures req.body unguarded. No URL,
- *     method, auth posture, validation, response, or error-contract change.
- *   - 2026-11-06 (refactor slice H): the two /api/db/property-leads/:propertyId
- *     handlers moved verbatim to src/server/routes/propertyLeadsRoutes.ts. Same
- *     convention: requireAuth() stays at each registration site. Read scoping is
- *     delegated to getPropertyLeads, which requires a scope argument, so there is
- *     no unscoped call path. The POST keeps the original quirks — req.body
- *     destructured outside the try, budgetZar tested for truthiness (so 0 and ''
- *     become undefined) and Number() applied without validation (so 'abc' becomes
- *     NaN). Preserving them is deliberate: correcting either is an API change.
->>>>>>> 0c08baa (refactor(server): extract property-leads handlers behind dependency-injected factories)
+ *   - 2026-11-06 (refactor slice I): POST /api/db/sync-user moved verbatim to
+ *     src/server/routes/syncUserRoutes.ts. requireAuth() stays at the registration
+ *     site. Identity is taken only from the verified token and the handler never
+ *     reads req.body, so a bodyless POST succeeds here (it throws for
+ *     property-leads, which destructures) — both behaviors are pinned by tests.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -431,6 +420,7 @@ import {
   createSavePropertyLeadHandler,
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
+import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -5571,24 +5561,12 @@ Your answers MUST adhere to the following rules:
   // ==========================================
 
   // A. Sync user registration to Cloud SQL and Backup Firestore Profile
-  app.post('/api/db/sync-user', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-
-    try {
-      // Bearer verify + identity resolution handled by requireAuth (Phase 2);
-      // the caller may only sync their own verified uid/email.
-      const { decodedToken } = (req as AuthedRequest).auth;
-      const uid = decodedToken.uid;
-      const email = decodedToken.email || '';
-
-      const syncedRecord = await syncUser(uid, email, db);
-      res.json({ success: true, user: syncedRecord });
-    } catch (err: any) {
-      console.error('[API] User sync failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to sync user.' });
-    }
-  });
+  const syncUserDeps: SyncUserRouteDependencies = {
+    getDb,
+    getAdminApp: () => adminApp,
+    syncUser,
+  };
+  app.post('/api/db/sync-user', requireAuth(), createSyncUserHandler(syncUserDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
