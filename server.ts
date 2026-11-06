@@ -2218,6 +2218,24 @@ Your answers MUST adhere to the following rules:
 
   app.use(mapsLimiter, createPlacesRouter({ getDb, adminApp }));
 
+  // Geocoding proxy — authenticated, rate-limited, server-side keys only.
+  const geocodeLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000, // 1 minute
+    max: 60,
+    message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
+    validate: { trustProxy: false, forwardedHeader: false }
+  });
+  app.use(geocodeLimiter, requireAuth(), createGeocodeRouter({ getDb, adminApp }));
+
+  // CSV import — authenticated, rate-limited.
+  const importLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000, // 1 minute
+    max: 30,
+    message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
+    validate: { trustProxy: false, forwardedHeader: false }
+  });
+  app.use(importLimiter, requireAuth(), createImportRouter({ getDb, adminApp }));
+
   app.get('/api/streetview/static', mapsLimiter, async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
