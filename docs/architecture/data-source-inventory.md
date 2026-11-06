@@ -1,6 +1,6 @@
 # Data Source Inventory — CapeWise Codebase
 
-> **Generated:** 2026-09-06 | **Repo baseline:** React 19 + Vite 6 + Tailwind v4 + Express 5
+> **Generated:** 2026-09-06 | **Repo baseline:** React 19 + Vite ^8.3.5 + Tailwind v4 + Express 5
 
 ## 1. Geospatial Providers (GeospatialProviderRegistry)
 

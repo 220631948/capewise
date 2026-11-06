@@ -19,7 +19,8 @@ CapeWise is a full-stack TypeScript application with React frontend, Express bac
 
 ## Application Structure
 - `src/` - React frontend application
-- `server.ts` - Express backend server
+- `server.ts` - Express backend server (~9,025 lines, route registrations inline)
+- `src/server/routes/` - Extracted route handler modules (health, cadastre-health, places, ndvi, context, geocode, import)
 - `functions/` - Firebase Functions (separate package)
 - `src/agent-core/` - Agent framework (pure TypeScript)
 - `scripts/` - Utility scripts and tests
@@ -30,6 +31,24 @@ CapeWise is a full-stack TypeScript application with React frontend, Express bac
 - **Context providers**: Centralized state management (Auth, Workspace, Theme, etc.)
 - **Multi-tenant**: Tenant isolation enforced at data and API levels
 - **Evidence-based**: Provenance tracking for all data sources
+- **Route modularization**: Express route families extracted from `server.ts` into injectable handler factories under `src/server/routes/`, registered inline at original positions to preserve middleware order, `requireAuth()` guards, and rate limiters
+
+## Backend Route Inventory
+
+| Route Family | Module | Registration | Auth |
+|--------------|--------|--------------|------|
+| Health | `src/server/routes/healthRoute.ts` | `server.ts:1085` | Public |
+| Cadastre tiles health | `src/server/routes/cadastreTilesHealthRoute.ts` | `server.ts:6785` | Public + limiter |
+| Places | `src/server/routes/placesRoutes.ts` | `server.ts` | Public |
+| NDVI raster | `src/server/routes/ndviRoutes.ts` | `server.ts` | Public |
+| Context | `src/server/routes/contextRoutes.ts` | `server.ts` | Public |
+| Geocoding | `src/server/routes/geocodeRoutes.ts` | `server.ts:2246` | requireAuth() + limiter |
+| Import | `src/server/routes/importRoutes.ts` | `server.ts:2255` | requireAuth() + limiter |
+| Earth Engine | inline in `server.ts` | `server.ts:5068` | Public |
+| Property notes | inline in `server.ts` | `server.ts:5521` | requireAuth() |
+| Field observations | inline in `server.ts` | `server.ts:5603` | requireAuth() |
+
+> **Note:** `server.ts` line numbers are current as of the last extraction slice but may shift with future edits. Route paths and method contracts are stable.
 
 ## Deployment Architecture
 - Frontend: Firebase Hosting (static SPA)

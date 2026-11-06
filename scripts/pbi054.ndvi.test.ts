@@ -19,7 +19,8 @@ import {
   NdviQueryValidationError,
   NdviStacService,
   normalizeStacScene,
-  validateNdviQuery
+  validateNdviQuery,
+  validateNdviTileQuery
 } from '../src/services/earthObservation/ndviService.ts';
 
 const scene = {
@@ -35,6 +36,14 @@ test('validates bbox, date, cloud cover, and expression allowlist', () => {
     date: '2026-10-01/2026-10-31',
     maxCloudCover: '15',
     expression: '(B08 - B04) / (B08 + B04)'
+  });
+
+  test('allows tile validation without a search bbox', () => {
+    assert.doesNotThrow(() => validateNdviTileQuery({
+      expression: 'ndvi',
+      date: '2026-10-01/2026-10-31',
+      maxCloudCover: '15'
+    }));
   });
   assert.equal(query.expression, '(B08-B04)/(B08+B04)');
   assert.throws(() => validateNdviQuery({ bbox: '0,0,1,1', date: '2026-10-01', expression: 'B01+B02' }), NdviQueryValidationError);
@@ -88,4 +97,63 @@ test('returns structured unavailable tile response without PNG bytes', async () 
     available: false,
     provenance: { evidenceTier: 1, provider: 'Element84 Earth Search' }
   });
+});
+
+test('rejects out-of-range tile coordinates', async () => {
+  const responses: Array<{ statusCode?: number; body?: unknown }> = [];
+  const response = {
+    status(code: number) { responses[0].statusCode = code; return this; },
+    json(body: unknown) { responses[0].body = body; },
+    setHeader() { return this; },
+    type() { return this; },
+    send() { throw new Error('PNG must not be sent'); }
+  } as never;
+  responses.push({});
+  await createTileProxyHandler({ titilerUrl: 'https://titiler.xyz', fetchImpl: async () => { throw new Error('fetch must not run'); } })(
+    { z: '23', x: '1', y: '1', query: { url: 'https://example.test/cog.tif' } },
+    response
+  );
+  assert.equal(responses[0].statusCode, 400);
+  assert.equal((responses[0].body as { code?: string }).code, 'INVALID_TILE_COORDINATES');
+});
+
+test('blocks arbitrary upstream hosts for configured TiTiler URL', async () => {
+  const responses: Array<{ statusCode?: number; body?: unknown }> = [];
+  const response = {
+    status(code: number) { responses[0].statusCode = code; return this; },
+    json(body: unknown) { responses[0].body = body; },
+    setHeader() { return this; },
+    type() { return this; },
+    send() { throw new Error('PNG must not be sent'); }
+  } as never;
+  responses.push({});
+  await createTileProxyHandler({ titilerUrl: 'https://evil.example', fetchImpl: async () => { throw new Error('fetch must not run'); } })(
+    { z: '1', x: '1', y: '1', query: { url: 'https://example.test/cog.tif' } },
+    response
+  );
+  assert.equal(responses[0].statusCode, 503);
+  assert.equal((responses[0].body as { code?: string }).code, 'TITILER_UNAVAILABLE');
+});
+
+test('drops unsupported tile query parameters and blocks unsupported-only requests', async () => {
+  let seenUrl = '';
+  const responses: Array<{ statusCode?: number; body?: unknown; type?: string }> = [];
+  const response = {
+    status(code: number) { responses[0].statusCode = code; return this; },
+    json(body: unknown) { responses[0].body = body; },
+    setHeader(name: string, value: string) { if (name.toLowerCase() === 'content-type') responses[0].type = value; return this; },
+    type(value: string) { responses[0].type = value; return this; },
+    send(body: unknown) { responses[0].body = body; }
+  } as never;
+  responses.push({});
+  await createTileProxyHandler({
+    titilerUrl: 'https://titiler.xyz',
+    fetchImpl: async (url) => {
+      seenUrl = String(url);
+      return new Response(Buffer.from([137, 80, 78, 71]), { status: 200, headers: { 'content-type': 'image/png' } });
+    }
+  })({ z: '1', x: '1', y: '1', query: { expression: 'ndvi', evil: 'https://attacker.test', url: 'https://example.test/cog.tif' } }, response);
+  assert.equal(responses[0].statusCode, 200);
+  assert.ok(seenUrl.includes('expression=ndvi'));
+  assert.ok(!seenUrl.includes('evil='));
 });

@@ -1,9 +1,10 @@
 <!--
 FILE: docs/plans/2026-10-31-pbi-033-cryptographic-feasibility-seal-and-verification.md
 PURPOSE: Authoritative PRAR-X Level A TDD Implementation Plan for PBI-033 (Cryptographic Feasibility Seal & Verification Endpoint); defines public verification API, byte-level artifact tamper detection, public certificate UI, and zero-PII attestation contracts.
-LAST-VERIFIED: 2026-10-31 (Implementation complete & verified across 13 TDD tests; all gates PASS under SPEC-UPDATE-074)
-AUTHORITY: High (Implementation Plan)
+LAST-VERIFIED: 2026-11-05 (addendum: commercial trust lifecycle + verification-conflation correction; see §11)
+AUTHORITY: High (Implementation Plan); §11 records owner decisions not yet implemented.
 CHANGE NOTES:
+  - 2026-11-05: Added §11 commercial trust-lifecycle addendum (QDR-130..137) and recorded that metadata-only verification currently reports `artifactVerified: true` when a digest is on record, which the plan must treat as a defect, not an acceptance. No product code changed.
   - 2026-10-31 (Implementation & Quality Verification, SPEC-UPDATE-074): Full implementation delivered across all 4 TDD phases under owner approvals QDR-094..100. Implemented canonical `ReportVerificationService.ts` with dual verification (`handleReportVerification`, `handleArtifactVerification`), zero-PII POPIA sanitization, shortcode & 64-char hex resolution, decoupled claims, and ADR-0022 scheme amendment currency notices. Updated `server.ts` to wire `GET /api/reports/verify/:sealId` and mount `POST /api/reports/verify/:sealId/artifact` under `planningLimiter`. Authored public client verification page `src/pages/VerifyReportPage.tsx` with WebCrypto drag-and-drop hash verification and mounted `/verify` & `/verify/:sealId` in `src/App.tsx`. Authored test suites `scripts/pbi033.cryptographic_seal_verification.test.ts` (11/11 PASS) and `src/pages/__tests__/VerifyReportPage.unit.test.ts` (2/2 PASS) wired into `test:quality` (165/165 PASS). All repository quality gates passing.
   - 2026-10-31 (Plan authoring, SPEC-UPDATE-073): Authored comprehensive PRAR-X Level A TDD Implementation Plan under QDR-094..100 and SPEC-UPDATE-073. Specifies public verification endpoint GET /api/reports/verify/:sealId, artifact byte comparison POST /api/reports/verify/:sealId/artifact, public client verification page /verify/:sealId in src/App.tsx, ReportSealStore integration with pdfBinarySha256, independent statutory claims (PBI-042), and ADR-0022 by-law amendment currency notices.
 -->
@@ -268,3 +269,40 @@ npm run docs:links
 - `npm run docs:links`: **PASS** (997 markdown files scanned, 2395 links, 0 broken).
 - `npm run docs:specs`: **PASS** (345/345 requirement and specification IDs valid).
 - `npm run build`: **PASS** (Vite client bundle 3.72s, esbuild server bundle 1086ms).
+
+---
+
+## 11. Addendum 2026-11-05 — commercial trust lifecycle (`QDR-130`..`QDR-137`)
+
+> **Planning decision only.** Nothing in this addendum authorises a route, store, client, storage, or schema change. The §10 evidence remains the dated record of what was built.
+
+This plan proves that a registered artifact can be verified. It does not yet define the paid path that produces and recovers that artifact. Five owner decisions now bind that gap.
+
+| Decision | Current-state evidence | Required change |
+|---|---|---|
+| **Registration failure: extend until fulfilled** (`QDR-130`) | `FeasibilityDossierExportModal.tsx:239-247` calls `handleRegisterSeal()` then downloads unconditionally; the register handler catches its own error, so a failed registration does not stop the export. | Block the sealed download until registration succeeds; do not consume the entitlement on failure; extend access until successful delivery. Requires a reviewed entitlement-duration and failure-recovery change — a client guard alone is not sufficient. |
+| **Window starts at first download** (`QDR-131`) | The token is minted with `durationHours: 24` at payment (`PaymentGatewayService.ts:492,509,580`), so the window can expire before first delivery. | Start the 24 h at the first server-confirmed authorised delivery of the sealed artifact; record that instant on the order. |
+| **Store the exact sealed bytes** (`QDR-135`) | `GET /api/commercial/artifacts/:sealId/download` sets PDF headers but returns JSON and states the PDF is not stored server-side (`server.ts:8080-8140`). | Persist the exact sealed bytes in private, order-scoped storage and stream those bytes; regeneration is not equivalent and breaks the digest. |
+| **Verified-support guest recovery** (`QDR-136`) | No recovery path exists for a guest buyer. | Operator verifies the purchase out of band and reissues a short-lived, order-scoped link; no self-service email lookup. |
+| **Retention gate before release** (`QDR-137`) | No artifact lifecycle policy exists. | No automated deletion until a retention and legal-hold policy is approved; deleting the only copy defeats recovery. |
+
+### 11.1 Blocking defect: metadata lookup claims artifact verification
+
+`ReportVerificationService.ts:188-190` sets `artifactVerified = true` on the metadata-only branch whenever the record carries `pdfBinarySha256`, even though no bytes were supplied or compared. The default lookup also returns `status: 'verified'` (`:308`). That conflates **registration** with **byte match**, and it directly contradicts `AC-042-02`: a tampered or substituted PDF would still see a verified label from the lookup path.
+
+Required correction, before any sealed download is offered:
+
+- The metadata-only path reports `artifactVerified` as `undefined`/`false` with an explicit "bytes not evaluated" state; it must never report `true`.
+- Only `POST /api/reports/verify/:sealId/artifact` (or the `?artifactSha256=` path) may claim a byte match.
+- The public page renders three distinct states: registered-but-not-checked, byte-verified, and mismatch. A green verified shield is reserved for the middle state.
+
+### 11.2 Additional acceptance criteria (not yet met)
+
+- `AC-033-12` — a failed seal registration produces no download, no entitlement consumption, and a retry path.
+- `AC-033-13` — the 24 h window is anchored to first confirmed delivery and is visible on the order.
+- `AC-033-14` — the download route streams the stored sealed bytes and their SHA-256 equals `pdfBinarySha256`.
+- `AC-033-15` — a metadata-only verification response never sets `artifactVerified: true`.
+- `AC-033-16` — guest recovery is operator-gated and the reissued link is order-scoped and short-lived.
+- `AC-033-17` — no artifact deletion job exists until a retention policy is recorded.
+
+Implementation of these criteria remains blocked on separate scoped approval; this addendum changes no code.

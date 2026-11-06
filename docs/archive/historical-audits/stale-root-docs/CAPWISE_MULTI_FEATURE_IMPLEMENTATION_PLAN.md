@@ -48,7 +48,7 @@ Simultaneously, this program executes a rigorous system hardening package: patch
 ## 3. Coherent Feature Selection & Scope Boundary
 
 ```mermaid
-graph TD
+flowchart TD
     subgraph SelectedFeatures ["Approved Feature Package (Option A)"]
         F1["Feature 1: Integrated Planning & Spatial Copilot in agent-core"]
         F2["Feature 2: True Multimodal Network Isochrone Walkshed Engine"]

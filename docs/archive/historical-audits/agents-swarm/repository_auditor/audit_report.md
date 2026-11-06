@@ -1485,7 +1485,7 @@ npm run test:coverage         # Coverage report
 ## 10. Architecture Diagram
 
 ```mermaid
-graph TB
+flowchart TB
     subgraph Client
         React[React 19 + TypeScript]
         Router[React Router 7]

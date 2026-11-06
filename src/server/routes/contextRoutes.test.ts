@@ -1,0 +1,654 @@
+/**
+ * ============================================================
+ * FILE: src/server/routes/contextRoutes.test.ts
+ * PURPOSE:
+ *   Characterization tests for the public /api/context/* family extracted from
+ *   server.ts into contextRoutes.ts. They pin the HTTP contract the extraction
+ *   must preserve: route paths and methods, EPSG:4326 validation order,
+ *   Null-Island rejection, exact error strings, cache/provenance headers,
+ *   provider passthrough shapes, and the [longitude, latitude] call order.
+ *
+ * RESPONSIBILITIES:
+ *   - Assert all six registrations answer (no 404) and stay unauthenticated
+ *   - Assert bounds/Null-Island 400 bodies verbatim for weather, air-quality,
+ *     earth-observation GET and POST
+ *   - Assert weather/air-quality/fires/seismic success shapes and cache headers
+ *   - Assert FIRMS CSV parsing emits Point coordinates as [lon, lat]
+ *   - Assert the USGS envelope filter keeps Southern Africa and drops the rest
+ *   - Assert the STAC provider is called as getParcelObservation(lon, lat)
+ *   - Assert provider Spatial*Failure throws map to 400, any other error to 500
+ *
+ * ARCHITECTURE ROLE:
+ *   Golden-master safety net for refactoring slice C. Runs offline: upstream
+ *   calls made by the handlers hit a fetch stub, and the STAC provider is
+ *   injected as a stub rather than the real singleton.
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict
+ *   - express + node:http (real test server over an ephemeral port)
+ *   - ./contextRoutes.ts (the six handler factories)
+ *
+ * DATA FLOW:
+ *   Input: HTTP requests issued with the captured real fetch against an express
+ *   app registering the extracted handlers in server.ts order.
+ *   Output: status codes, headers, and JSON bodies asserted against the
+ *   pre-extraction contract.
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-06: Created with the contextRoutes.ts extraction.
+ *   - client() below deliberately uses realFetch, captured before any stubbing.
+ *     Using the live global there would let the stub answer the test's own
+ *     requests and every assertion would pass without reaching the server.
+ *   - FIRMS_MAP_KEY and OPENAQ_API_KEY are forced unset unless a test needs
+ *     them, because their presence changes which upstreams a handler contacts.
+ *
+ * AI AGENT NOTES:
+ *   - These routes are public by contract: never add an auth guard to satisfy a
+ *     failing assertion here — fix the handler instead.
+ *   - Error strings are contract-bearing (SpatialThresholdFailure /
+ *     SpatialBoundaryFailure prefixes). Do not reword them in the handlers.
+ *   - If client() is ever switched to globalThis.fetch, these tests go green
+ *     vacuously. Keep the realFetch binding.
+ * ============================================================
+ */
+
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import http from 'node:http';
+import {
+  createWeatherHandler,
+  createAirQualityHandler,
+  createFiresHandler,
+  createSeismicHandler,
+  createEarthObservationGetHandler,
+  createEarthObservationPostHandler,
+  type StacObservationProvider,
+} from './contextRoutes.ts';
+
+// Captured BEFORE any test replaces globalThis.fetch. All client requests in
+// this file must go through realFetch, never through the global.
+const realFetch = globalThis.fetch;
+
+/** Mount exactly the way server.ts does, in the same order. */
+function mountApp(deps: StacObservationProvider) {
+  const app = express();
+  app.use(express.json());
+  app.get('/api/context/weather', createWeatherHandler());
+  app.get('/api/context/air-quality', createAirQualityHandler());
+  app.get('/api/context/fires', createFiresHandler());
+  app.get('/api/context/seismic', createSeismicHandler());
+  app.get('/api/context/earth-observation', createEarthObservationGetHandler({ stacProvider: deps }));
+  app.post('/api/context/earth-observation', createEarthObservationPostHandler({ stacProvider: deps }));
+  return app;
+}
+
+let server: http.Server | undefined;
+let baseUrl = '';
+
+async function start(deps: StacObservationProvider) {
+  server?.close();
+  const srv = http.createServer(mountApp(deps));
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  server = srv;
+  baseUrl = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+}
+
+function client(path: string, init?: RequestInit) {
+  return realFetch(`${baseUrl}${path}`, init);
+}
+
+function jsonClient(path: string, body: unknown) {
+  return realFetch(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  server?.close();
+  server = undefined;
+});
+
+/**
+ * Replace only what the handlers see. Records the URLs they request so the
+ * upstream query contracts stay under test, and replays canned responses.
+ */
+function stubHandlerFetch(responses: Array<{ ok?: boolean; status?: number; json?: unknown; text?: string }>) {
+  const calls: string[] = [];
+  let i = 0;
+  globalThis.fetch = (async (url: any) => {
+    calls.push(String(url));
+    const r = responses[Math.min(i, responses.length - 1)];
+    i += 1;
+    const status = r.status ?? 200;
+    return {
+      ok: r.ok ?? (status >= 200 && status < 300),
+      status,
+      json: async () => r.json,
+      text: async () => r.text ?? '',
+    };
+  }) as unknown as typeof fetch;
+  return calls;
+}
+
+const unusedProvider: StacObservationProvider = {
+  getParcelObservation: async () => {
+    throw new Error('stub provider must not be reached by this test');
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Route presence + public (unauthenticated) posture
+// ---------------------------------------------------------------------------
+
+test('all six context routes are mounted and none demands authentication', async () => {
+  await start(unusedProvider);
+  stubHandlerFetch([{ status: 500, json: { error: 'upstream down' } }]);
+
+  const w = await client('/api/context/weather?lat=abc&lon=abc');
+  const a = await client('/api/context/air-quality?lat=abc&lon=abc');
+  const s = await client('/api/context/seismic');
+  const eg = await client('/api/context/earth-observation?lat=abc&lon=abc');
+  const ep = await jsonClient('/api/context/earth-observation', { coordinates: 'nope' });
+  const f = await client('/api/context/fires');
+
+  const labeled: Array<[string, number]> = [
+    ['GET /api/context/weather', w.status],
+    ['GET /api/context/air-quality', a.status],
+    ['GET /api/context/seismic', s.status],
+    ['GET /api/context/earth-observation', eg.status],
+    ['POST /api/context/earth-observation', ep.status],
+    ['GET /api/context/fires', f.status],
+  ];
+
+  for (const [label, status] of labeled) {
+    assert.notEqual(status, 404, `${label} must remain mounted`);
+    assert.notEqual(status, 401, `${label} must stay public`);
+    assert.notEqual(status, 403, `${label} must stay public`);
+  }
+
+  // A bogus Authorization header must not change anything either.
+  const withToken = await client('/api/context/weather?lat=abc&lon=abc', {
+    headers: { Authorization: 'Bearer not-a-real-token' },
+  });
+  assert.equal(withToken.status, 400, 'an invalid token must not gate a public route');
+});
+
+// ---------------------------------------------------------------------------
+// EPSG:4326 bounds + Null-Island validation (exact contract strings)
+// ---------------------------------------------------------------------------
+
+test('weather rejects missing, non-numeric and out-of-range coordinates', async () => {
+  await start(unusedProvider);
+  const cases = ['lat=abc&lon=abc', 'lat=&lon=', 'lat=91&lon=18', 'lat=-33.9&lon=181', 'lat=-91&lon=18'];
+  for (const q of cases) {
+    const res = await client(`/api/context/weather?${q}`);
+    assert.equal(res.status, 400, `expected 400 for ${q}`);
+    assert.deepEqual(await res.json(), { error: 'Missing or invalid geographic lat/lon parameters' });
+  }
+});
+
+test('weather rejects Null Island with the SpatialThresholdFailure contract', async () => {
+  await start(unusedProvider);
+  const res = await client('/api/context/weather?lat=0&lon=0');
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), {
+    error: 'SpatialThresholdFailure: Null-Island coordinates rejected',
+  });
+});
+
+test('air-quality keeps its distinct bounds message and Null-Island rejection', async () => {
+  await start(unusedProvider);
+  const bad = await client('/api/context/air-quality?lat=abc&lon=abc');
+  assert.equal(bad.status, 400);
+  assert.deepEqual(await bad.json(), {
+    error: 'Missing or invalid geographic lat/lon parameters. Expected EPSG:4326.',
+  });
+
+  const nullIsland = await client('/api/context/air-quality?lat=0.0005&lon=0.0005');
+  assert.equal(nullIsland.status, 400);
+  assert.deepEqual(await nullIsland.json(), {
+    error: 'SpatialThresholdFailure: Null-Island coordinates rejected',
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Weather success contract
+// ---------------------------------------------------------------------------
+
+test('weather passes the provider payload through with a 5-minute public cache', async () => {
+  await start(unusedProvider);
+  const payload = { current: { temperature_2m: 21.4, weather_code: 1 } };
+  const calls = stubHandlerFetch([{ json: payload }]);
+
+  const res = await client('/api/context/weather?lat=-33.92&lon=18.42');
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), payload);
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=300');
+  assert.match(res.headers.get('content-type') ?? '', /^application\/json/);
+
+  assert.match(calls[0], /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?latitude=-33\.9200&longitude=18\.4200/);
+  assert.match(calls[0], /timezone=Africa%2FJohannesburg$/);
+});
+
+test('weather surfaces an upstream HTTP status instead of inventing data', async () => {
+  await start(unusedProvider);
+  stubHandlerFetch([{ status: 503, json: { error: 'upstream' } }]);
+  const res = await client('/api/context/weather?lat=-33.92&lon=18.42');
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { error: 'Open-Meteo returned HTTP 503' });
+});
+
+// ---------------------------------------------------------------------------
+// Air-quality evidence model
+// ---------------------------------------------------------------------------
+
+test('air-quality answers modelled tier-1 evidence with [lon, lat] center and no OpenAQ key', async () => {
+  delete process.env.OPENAQ_API_KEY;
+  await start(unusedProvider);
+  stubHandlerFetch([{
+    json: {
+      current: {
+        time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1,
+        nitrogen_dioxide: 5.0, ozone: 60.4, sulphur_dioxide: 1.1, carbon_monoxide: 220,
+      },
+    },
+  }]);
+
+  const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=300');
+
+  const body: any = await res.json();
+  assert.equal(body.status, 'available');
+  assert.deepEqual(body.center, [18.42, -33.92], 'center must be EPSG:4326 [longitude, latitude]');
+  assert.equal(body.measured, null, 'no OpenAQ key means no measured station');
+  assert.equal(body.current.dominantPollutant, 'carbon_monoxide', 'dominant is the highest finite value');
+  assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+  assert.deepEqual(body.warnings, []);
+  assert.match(body.current.attribution, /Not a CoCT station reading/);
+});
+
+test('air-quality warns when the modelled upstream fails and degrades to unavailable', async () => {
+  delete process.env.OPENAQ_API_KEY;
+  await start(unusedProvider);
+  stubHandlerFetch([{ status: 500, json: { error: 'boom' } }]);
+
+  const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+  assert.equal(res.status, 200);
+  const body: any = await res.json();
+  assert.equal(body.status, 'unavailable');
+  assert.equal(body.current, null);
+  assert.deepEqual(body.warnings, ['Open-Meteo: Open-Meteo air-quality returned HTTP 500']);
+});
+
+test('air-quality swallows an upstream throw into a warning and still answers 200 unavailable', async () => {
+  delete process.env.OPENAQ_API_KEY;
+  await start(unusedProvider);
+  globalThis.fetch = (async () => {
+    throw new Error('network blown');
+  }) as unknown as typeof fetch;
+
+  // The Open-Meteo call sits in its own try/catch inside the handler, so a
+  // transport throw becomes openMeteoError, not the outer 503. That is the
+  // pre-existing behaviour this extraction preserves verbatim: the outer
+  // 503/reason:'timeout' branch is NOT reachable from a fetch throw.
+  const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+  assert.equal(res.status, 200);
+  const body: any = await res.json();
+  assert.equal(body.status, 'unavailable');
+  assert.equal(body.current, null);
+  assert.deepEqual(body.warnings, ['Open-Meteo: network blown']);
+});
+
+// ---------------------------------------------------------------------------
+// OpenAQ measured-station merge (requires OPENAQ_API_KEY)
+// ---------------------------------------------------------------------------
+
+const STATION_ISO = (offsetMs: number) => new Date(Date.now() - offsetMs).toISOString();
+
+/** Canned triple: Open-Meteo modelled, OpenAQ location lookup, OpenAQ latest. */
+function stubAirQualityUpstream(opts: {
+  stationLat: number;
+  stationLon: number;
+  ageMs: number;
+}) {
+  return stubHandlerFetch([
+    {
+      json: {
+        current: {
+          time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1,
+          nitrogen_dioxide: 5.0, ozone: 60.4, sulphur_dioxide: 1.1, carbon_monoxide: 220,
+        },
+      },
+    },
+    {
+      json: {
+        results: [{
+          id: 'loc-1',
+          name: 'Cape Town Station',
+          coordinates: { latitude: opts.stationLat, longitude: opts.stationLon },
+          datetimeLast: { utc: STATION_ISO(opts.ageMs) },
+        }],
+      },
+    },
+    {
+      json: {
+        results: [{
+          datetime: { utc: STATION_ISO(opts.ageMs) },
+          measurements: [
+            { parameter: 'pm25', value: 11.3 },
+            { parameter: 'no2', value: 14.0 },
+          ],
+        }],
+      },
+    },
+  ]);
+}
+
+test('air-quality merges a fresh OpenAQ station within 10km and promotes the badge to measured', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const calls = stubAirQualityUpstream({ stationLat: -33.92, stationLon: 18.42, ageMs: 60 * 60 * 1000 });
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200);
+    const body: any = await res.json();
+
+    assert.equal(body.status, 'available');
+    assert.equal(body.measured.stationId, 'loc-1');
+    assert.equal(body.measured.stationName, 'Cape Town Station');
+    assert.equal(body.measured.distanceKm, 0);
+    assert.deepEqual(
+      body.measured.coordinates, [18.42, -33.92],
+      'station coordinates must be emitted as EPSG:4326 [longitude, latitude]',
+    );
+    assert.deepEqual(body.measured.parameters.pm25, 11.3);
+    assert.deepEqual(body.measured.parameters.no2, 14.0);
+    assert.equal(body.measured.parameters.o3, undefined, 'only returned parameters are mapped');
+    assert.equal(body.measured.unit, 'µg/m³');
+    assert.equal(body.measured.role, 'measured');
+    assert.equal(body.measured.attribution, 'OpenAQ measured station');
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'measured', source: 'open-aq-measured' });
+    // Modelled base is still returned alongside the measured station.
+    assert.equal(body.current.role, 'current');
+    assert.equal(body.current.usAqi, 41);
+
+    assert.equal(calls.length, 3, 'modelled + location + latest = three upstream calls');
+    assert.match(calls[1], /^https:\/\/api\.openaq\.org\/v3\/locations\?coordinates=-33\.92,18\.42&radius=10000/);
+    assert.match(calls[2], /^https:\/\/api\.openaq\.org\/v3\/locations\/loc-1\/latest\?parameters=pm25,pm10,no2,o3,so2,co,bc$/);
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality drops an OpenAQ station beyond the 10km merge radius', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    // 0.13 deg lat offset -> ~14.4 km by the handler's rough 111 km/deg rule.
+    stubAirQualityUpstream({ stationLat: -34.05, stationLon: 18.42, ageMs: 60 * 60 * 1000 });
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    const body: any = await res.json();
+    assert.equal(body.measured, null, 'a station past 10km must not be merged');
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+    assert.equal(body.current.role, 'current', 'modelled data still answers');
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality drops a stale OpenAQ station past the 24h freshness cut-off', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    stubAirQualityUpstream({ stationLat: -33.92, stationLon: 18.42, ageMs: 25 * 60 * 60 * 1000 });
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    const body: any = await res.json();
+    assert.equal(body.measured, null, 'a station older than 24h must not be merged');
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality still answers modelled data when the OpenAQ lookup itself fails', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    let n = 0;
+    globalThis.fetch = (async (url: any) => {
+      n += 1;
+      if (n === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            current: { time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1, nitrogen_dioxide: 5, ozone: 60, sulphur_dioxide: 1, carbon_monoxide: 220 },
+          }),
+        };
+      }
+      throw new Error('openaq down');
+    }) as unknown as typeof fetch;
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200, 'an OpenAQ outage must not fail the endpoint');
+    const body: any = await res.json();
+    assert.equal(body.status, 'available');
+    assert.equal(body.measured, null);
+    assert.equal(body.current.usAqi, 41);
+    assert.deepEqual(body.warnings, [], 'an OpenAQ failure is swallowed, not surfaced as a modelled warning');
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// FIRMS
+// ---------------------------------------------------------------------------
+
+test('fires returns the keyless baseline FeatureCollection and contacts no upstream', async () => {
+  delete process.env.FIRMS_MAP_KEY;
+  await start(unusedProvider);
+  const calls = stubHandlerFetch([{ json: {} }]);
+
+  const res = await client('/api/context/fires');
+  assert.equal(res.status, 200);
+  const body: any = await res.json();
+  assert.equal(body.type, 'FeatureCollection');
+  assert.deepEqual(body.features, []);
+  assert.equal(body.provenance.source, 'NASA EOSDIS FIRMS');
+  assert.equal(body.provenance.status, 'keyless_baseline_monitoring');
+  assert.equal(calls.length, 0, 'no FIRMS key must mean no upstream call');
+});
+
+test('fires parses VIIRS CSV into Point features with [lon, lat] order', async () => {
+  process.env.FIRMS_MAP_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const csv = [
+      'latitude,longitude,bright_ti4,confidence',
+      '-33.90,18.40,305.2,high',
+      '-34.10,19.20,280.0,nominal',
+      'bad,row,1,2',
+    ].join('\n');
+    const calls = stubHandlerFetch([{ text: csv }]);
+
+    const res = await client('/api/context/fires');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'public, max-age=1800');
+    assert.equal(
+      calls[0],
+      'https://firms.modaps.eosdis.nasa.gov/api/area/csv/TESTKEY/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1',
+    );
+
+    const body: any = await res.json();
+    assert.equal(body.features.length, 2, 'the malformed row must be skipped');
+    assert.deepEqual(body.features[0].geometry.coordinates, [18.40, -33.90], 'Point coordinates must be [lon, lat]');
+    assert.equal(body.features[0].properties.brightness, 305.2);
+    assert.equal(body.features[0].properties.confidence, 'high');
+    assert.equal(body.features[0].properties.satellite, 'VIIRS_NOAA20');
+  } finally {
+    delete process.env.FIRMS_MAP_KEY;
+  }
+});
+
+test('fires degrades to an empty FeatureCollection when FIRMS is unreachable', async () => {
+  process.env.FIRMS_MAP_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    stubHandlerFetch([{ status: 403, text: 'forbidden' }]);
+    const res = await client('/api/context/fires');
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { type: 'FeatureCollection', features: [] });
+  } finally {
+    delete process.env.FIRMS_MAP_KEY;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// USGS seismic
+// ---------------------------------------------------------------------------
+
+test('seismic clips the USGS feed to the Southern Africa envelope and reports the count', async () => {
+  await start(unusedProvider);
+  stubHandlerFetch([{
+    json: {
+      features: [
+        { geometry: { coordinates: [18.42, -33.92, 5] } },  // Cape Town — inside
+        { geometry: { coordinates: [28.0, -26.0, 10] } },    // Gauteng — inside
+        { geometry: { coordinates: [-122.0, 37.0, 8] } },    // California — outside
+        { geometry: { coordinates: [15.0, -36.0, 8] } },     // lon below 16 — outside
+        { geometry: {} },                                    // malformed — dropped
+      ],
+    },
+  }]);
+
+  const res = await client('/api/context/seismic');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=900');
+  const body: any = await res.json();
+  assert.equal(body.type, 'FeatureCollection');
+  assert.equal(body.features.length, 2);
+  assert.equal(body.metadata.source, 'USGS Earthquake Hazards Program');
+  assert.equal(body.metadata.count, 2, 'metadata count must track the filtered set');
+});
+
+test('seismic surfaces an unreachable USGS feed without inventing events', async () => {
+  await start(unusedProvider);
+  stubHandlerFetch([{ status: 502, json: {} }]);
+  const res = await client('/api/context/seismic');
+  assert.equal(res.status, 502);
+  assert.deepEqual(await res.json(), { error: 'USGS feed unreachable', features: [] });
+});
+
+// ---------------------------------------------------------------------------
+// Sentinel-2 earth observation (GET + POST) via injected provider
+// ---------------------------------------------------------------------------
+
+test('earth-observation GET forwards [lon, lat] to the provider and stamps provenance', async () => {
+  const seen: Array<[number, number]> = [];
+  await start({
+    getParcelObservation: async (lon, lat) => {
+      seen.push([lon, lat]);
+      return { ndvi: 0.42, source: 'stub' };
+    },
+  });
+
+  const res = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-capewise-provenance'), 'copernicus-sentinel-stac');
+  assert.match(res.headers.get('content-type') ?? '', /^application\/json/);
+  assert.deepEqual(await res.json(), { ndvi: 0.42, source: 'stub' });
+  assert.deepEqual(seen, [[18.42, -33.92]], 'provider must receive (longitude, latitude)');
+});
+
+test('earth-observation GET rejects out-of-bounds and Null Island with the exact spatial contracts', async () => {
+  await start(unusedProvider);
+
+  const oob = await client('/api/context/earth-observation?lat=95&lon=18');
+  assert.equal(oob.status, 400);
+  assert.deepEqual(await oob.json(), {
+    error: 'SpatialBoundaryFailure: Missing or invalid geographic lat/lon parameters. Latitude [-90, 90], Longitude [-180, 180].',
+  });
+
+  const ni = await client('/api/context/earth-observation?lat=0&lon=0');
+  assert.equal(ni.status, 400);
+  assert.deepEqual(await ni.json(), {
+    error: 'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
+  });
+});
+
+test('earth-observation POST validates the body shape before touching the provider', async () => {
+  const seen: Array<[number, number]> = [];
+  await start({
+    getParcelObservation: async (lon, lat) => {
+      seen.push([lon, lat]);
+      return { ok: true };
+    },
+  });
+
+  const notArray = await jsonClient('/api/context/earth-observation', { coordinates: '18.42,-33.92' });
+  assert.equal(notArray.status, 400);
+  assert.deepEqual(await notArray.json(), {
+    error: 'Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format.',
+  });
+
+  const wrongLen = await jsonClient('/api/context/earth-observation', { coordinates: [18.42] });
+  assert.equal(wrongLen.status, 400);
+  assert.deepEqual(await wrongLen.json(), {
+    error: 'Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format.',
+  });
+
+  const nonFinite = await jsonClient('/api/context/earth-observation', { coordinates: ['abc', 'def'] });
+  assert.equal(nonFinite.status, 400);
+  assert.deepEqual(await nonFinite.json(), {
+    error: 'SpatialBoundaryFailure: Coordinates must be valid finite numbers.',
+  });
+
+  const nullIsland = await jsonClient('/api/context/earth-observation', { coordinates: [0.0001, 0.0001] });
+  assert.equal(nullIsland.status, 400);
+  assert.deepEqual(await nullIsland.json(), {
+    error: 'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
+  });
+
+  const oob = await jsonClient('/api/context/earth-observation', { coordinates: [200, -33.92] });
+  assert.equal(oob.status, 400);
+  assert.deepEqual(await oob.json(), {
+    error: 'SpatialBoundaryFailure: Coordinates [200, -33.92] exceed valid geographic bounds.',
+  });
+
+  assert.deepEqual(seen, [], 'no rejected request may reach the provider');
+
+  const good = await jsonClient('/api/context/earth-observation', { coordinates: [18.42, -33.92] });
+  assert.equal(good.status, 200);
+  assert.equal(good.headers.get('x-capewise-provenance'), 'copernicus-sentinel-stac');
+  assert.deepEqual(seen, [[18.42, -33.92]], 'provider must receive (longitude, latitude)');
+});
+
+test('earth-observation maps Spatial failures to 400 and any other provider error to 500', async () => {
+  await start({
+    getParcelObservation: async () => {
+      throw new Error('SpatialThresholdFailure: scene unavailable');
+    },
+  });
+  const bad = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
+  assert.equal(bad.status, 400);
+  assert.deepEqual(await bad.json(), { error: 'SpatialThresholdFailure: scene unavailable' });
+
+  await start({
+    getParcelObservation: async () => {
+      throw new Error('STAC catalog timed out');
+    },
+  });
+  const err = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
+  assert.equal(err.status, 500);
+  assert.deepEqual(await err.json(), { error: 'STAC catalog timed out' });
+});

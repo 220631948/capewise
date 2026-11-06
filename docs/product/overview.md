@@ -1,3 +1,10 @@
+<!--
+FILE: docs/product/overview.md
+PURPOSE: High-level project overview, technical stack, and architecture summary for CapeWise.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES:
+  - 2026-11-06: Added FILE header; corrected Vite version (Vite 6 → ^8.3.5 per package.json); added route extraction notes.
+-->
 # CapeWise Project Overview: Urban Property Intelligence
 
 CapeWise is an enterprise-grade, multi-tenant Urban Property Intelligence and GIS platform designed for the City of Cape Town and Western Cape region. It provides professionals with an AI-assisted environment for urban analysis, property monitoring, and spatial insights. The application integrates statutory municipal valuation rolls, real-time spatial buffer computation, zoning registries, and advanced comparable sales models.
@@ -8,7 +15,7 @@ To empower urban analysts, developers, and government agencies with comprehensiv
 
 ## 2. Technical Stack
 
--   **Frontend**: React 19, TypeScript, Vite 6, React Router 7, Tailwind CSS v4, Radix UI, Framer Motion/Motion, Lucide icons.
+-   **Frontend**: React 19, TypeScript, Vite ^8.3.5, React Router 7, Tailwind CSS v4, Radix UI, Framer Motion/Motion, Lucide icons.
 -   **Mapping & GIS**: MapLibre GL 5, react-map-gl, deck.gl 9, @vis.gl/react-google-maps (for Google Maps Platform integration), Turf.js 7 (client-side geoprocessing), supercluster (point aggregation), geojson-vt (local vector tiling), vt-pbf.
 -   **Backend**: Node.js 22+, Express 5, Firebase (Authentication, Firestore, Storage, Cloud Functions v2), Firebase Admin, Drizzle ORM (for PostgreSQL), Algolia.
 -   **AI**: Google Gemini API (@google/genai), Algolia.
@@ -21,7 +28,7 @@ To empower urban analysts, developers, and government agencies with comprehensiv
 CapeWise employs a full-stack architecture with a React-based frontend, an Express.js backend for API proxying and data enrichment, and Firebase for authentication, database services (Firestore), serverless functions (Cloud Functions), and file storage. PostgreSQL (Cloud SQL) is used for relational data via Drizzle ORM.
 
 ```mermaid
-graph TD
+flowchart TD
     Client[React SPA Frontend] -->|Browser Router| AppRouter[App.tsx]
     AppRouter -->|Data & Auth Contexts| AuthProvider[Firebase Auth]
     AppRouter -->|UI Components| Pages[src/pages]
@@ -40,6 +47,22 @@ graph TD
     MapLibreGL --> GoogleMaps
     MapLibreGL --> TurfJS[Turf.js]
 ```
+
+### Backend Route Modularization
+
+The Express backend (`server.ts`, ~9,025 lines) has been progressively modularized by extracting route handler families into dedicated modules under `src/server/routes/`. Each extraction preserves the original URL, method, middleware order, `requireAuth()` guard placement, rate limiter, and response contract. Handler factories use explicit typed dependencies (no DI container) and are registered inline in `server.ts` at their original positions.
+
+| Route Family | Extracted Module | Routes | Auth |
+|--------------|-----------------|--------|------|
+| Health | `src/server/routes/healthRoute.ts` | `GET /api/health` | Public |
+| Cadastre tiles health | `src/server/routes/cadastreTilesHealthRoute.ts` | `GET /api/tiles/cadastre/health` | Public + rate limit |
+| Places | `src/server/routes/placesRoutes.ts` | `GET/POST /api/places/nearby*`, `GET /api/places/details/:placeId` | Public |
+| NDVI raster | `src/server/routes/ndviRoutes.ts` | `GET /api/raster/ndvi/*` | Public |
+| Context | `src/server/routes/contextRoutes.ts` | `GET/POST /api/context/*` | Public |
+| Geocoding | `src/server/routes/geocodeRoutes.ts` | `POST /api/geocode/forward`, `POST /api/geocode/reverse` | requireAuth() + limiter |
+| Import | `src/server/routes/importRoutes.ts` | `POST /api/import/csv`, `GET /api/import/:jobId/status` | requireAuth() + limiter |
+
+Each extracted module has characterization tests pinning the pre-extraction HTTP contract (status codes, headers, response shapes, fail-closed behavior, auth posture). Remaining inline route families (`/api/earth-engine/*`, `/api/db/property-notes/*`, `/api/db/field-observations/*`) are scheduled for extraction in subsequent slices.
 
 ## 4. Pages & Routes
 

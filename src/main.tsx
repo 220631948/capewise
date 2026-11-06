@@ -3,34 +3,30 @@
  * FILE: src/main.tsx
  * PURPOSE:
  *   React entry point. Mounts the App into the DOM root, registers
- *   the service worker, installs a top-level error boundary, and
- *   surfaces environment warnings (e.g. missing Google Maps key).
+ *   the service worker, installs a top-level error boundary.
  *
  * RESPONSIBILITIES:
  *   - createRoot + StrictMode render of <App />
  *   - Register the /sw.js service worker
  *   - Global ErrorBoundary (swallows benign HMR websocket errors)
- *   - Render an EnvWarningBanner when the Google Maps API key is missing
  *
  * ARCHITECTURE ROLE:
  *   Bootstrap layer between the browser and the React application.
  *
  * KEY ELEMENTS:
  *   - MainRenderer
- *   - ErrorBoundary
- *   - EnvWarningBanner
+   - ErrorBoundary
  *   - reRender helper
  *
  * DEPENDENCIES:
  *   - react-dom/client, react
  *   - ./App
- *   - env: VITE_GOOGLE_MAPS_API_KEY
  *
  * DATA FLOW:
  *   Input:
- *     DOM element (#root), env configuration
+ *     DOM element (#root)
  *   Output:
- *     Mounted React tree, service worker registration, warning banner
+ *     Mounted React tree, service worker registration
  *
  * CHANGE NOTES:
  *   - Installed cross-origin API fetch interceptor from @/utils/apiConfig
@@ -42,6 +38,8 @@
  *   - 2026-09-20 bootstrap: initAnalytics() runs right after the API fetch
  *     interceptor; no-op unless VITE_GA4_MEASUREMENT_ID is configured, and
  *     defaults to denied consent until a user opts in via Tenant Settings.
+ *   - Removed VITE_GOOGLE_MAPS_PLATFORM_KEY from client bundle; all map
+ *     routes now proxy through server-side Express endpoints.
  *
  * AI AGENT NOTES:
  *   - Keep the error boundary from breaking Vite HMR in development
@@ -159,39 +157,6 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-function EnvWarningBanner({ onDismiss }: { onDismiss: () => void }) {
-  return (
-    <div className="fixed inset-0 z-[99999] flex items-center justify-center bg-surface-950 p-6 font-sans">
-      <div className="w-full max-w-lg bg-surface-900 border border-amber-500/20 rounded-xl p-6 shadow-2xl text-surface-100">
-        <div className="flex items-center gap-3 mb-4">
-          <span className="text-3xl text-amber-500">⚠️</span>
-          <h2 className="text-xl font-bold tracking-tight text-amber-500">Google Maps Platform Key Required</h2>
-        </div>
-        <p className="text-sm text-surface-300 leading-relaxed mb-4">
-          The critical environment variable <code className="bg-surface-950 px-1.5 py-0.5 rounded text-amber-400 text-xs font-mono font-bold">VITE_GOOGLE_MAPS_PLATFORM_KEY</code> is missing or placeholder. This key is required to load interactive maps, geocode property Erfs, and calculate municipal GIS overlays.
-        </p>
-        <p className="text-sm text-surface-400 mb-6">
-          Add your Google Maps API Key to the application settings or the local environment file to run these components successfully.
-        </p>
-        <div className="flex gap-3">
-          <button 
-            onClick={() => window.location.reload()} 
-            className="flex-1 bg-amber-600 hover:bg-amber-500 text-surface-950 py-2 px-4 rounded-lg font-bold text-sm transition-colors cursor-pointer text-center"
-          >
-            Check Configuration & Reload
-          </button>
-          <button 
-            onClick={onDismiss} 
-            className="bg-surface-800 hover:bg-surface-700 text-surface-300 py-2 px-4 rounded-lg font-medium text-sm transition-colors border border-surface-700 cursor-pointer text-center"
-          >
-            Bypass Warning
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 const container = document.getElementById('root')!;
 const rootInstance = createRoot(container);
 
@@ -203,4 +168,3 @@ rootInstance.render(
     </ErrorBoundary>
   </StrictMode>
 );
-

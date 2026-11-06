@@ -65,6 +65,8 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 
 export interface RequesterIdentity {
   role: string | null;
+  uid: string | null;
+  email: string | null;
   isSuperAdmin: boolean;
   tenantId?: string | null;
 }

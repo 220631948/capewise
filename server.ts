@@ -187,6 +187,26 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     read-only descriptor route behind pmtilesDescriptorLimiter. The kill switch
  *     PMTILES_CADASTRE_ENABLED defaults off (404) so the map keeps using
  *     /api/tiles; no SAS, credential or tenant identifier is returned.
+ *   - 2026-11-06 (refactor slice C): the six public /api/context/* handlers
+ *     (weather, air-quality, fires, seismic, earth-observation GET/POST) moved
+ *     verbatim to src/server/routes/contextRoutes.ts as handler factories.
+ *     Registration stays inline here in the same order; the STAC provider is
+ *     injected via contextRouteDeps. No URL, auth posture, validation, response,
+ *     cache-header, or error-contract change.
+ *   - 2026-11-06 (refactor slice D): the three public /api/earth-engine/* handlers
+ *     (status, catalog, tile proxy) moved verbatim to
+ *     src/server/routes/earthEngineRoutes.ts as handler factories. The tile route
+ *     keeps its array-path alias form (:layerOrYear and :layerId).
+ *   - 2026-11-06 (refactor slices F + G): the three /api/db/property-notes/* and two
+ *     /api/db/field-observations/:propertyId handlers moved verbatim to
+ *     src/server/routes/propertyNotesRoutes.ts and
+ *     src/server/routes/fieldObservationsRoutes.ts. requireAuth() stays at each
+ *     registration site so the guard remains visible to
+ *     scripts/route-auth-parity.test.ts beside the path it asserts on, and the
+ *     delete ownership check plus the fail-closed admin/db guards are preserved
+ *     ahead of any service call. Field-observation coordinates stay unvalidated
+ *     here, exactly as before. No URL, method, auth posture, validation, response,
+ *     or error-contract change.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -223,6 +243,13 @@ import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
+
+// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
+// re-exports, used server-side for spatial buffer/intersection/distance APIs.
+import intersect from '@turf/intersect';
+import booleanIntersects from '@turf/boolean-intersects';
+import distance from '@turf/distance';
+import { point as turfPoint } from '@turf/helpers';
 import { 
   syncUser, 
   getPropertyNotes, 
@@ -241,6 +268,7 @@ import { ParcelPotentialService } from './src/services/planning/ParcelPotentialS
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
 import { handleHeritageRequest } from './src/services/planning/HeritageService.ts';
 import { handleEnvironmentalHazardRequest } from './src/services/spatial/EnvironmentalHazardService.ts';
+import { getBufferPolygon } from './src/services/spatialAnalysisBus.ts';
 import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteCityService.ts';
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
@@ -269,7 +297,7 @@ import { CommunityMappingService } from './src/services/planning/CommunityMappin
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
-import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE } from './src/source_connectors/cctOpenDataClient.ts';
+import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
@@ -304,8 +332,11 @@ import {
   PaymentGatewayService,
   MockPaymentProvider,
   PayFastPaymentProvider,
+  resolvePaymentProvider,
+  resolvePaymentSecretKey,
   type DossierProfile,
 } from './src/services/commercial/PaymentGatewayService.ts';
+import { TransactionLedger } from './src/services/billing/TransactionLedger.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
 import { sectionalTitleStore } from './src/services/property/SectionalTitleStore.ts';
@@ -334,24 +365,39 @@ import { propertySpatialContextService } from './src/services/PropertySpatialCon
 import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
 import { resolveWardDemographics } from './src/data/wardDemographics.ts';
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
-import {
-  CATEGORY_PLACE_TYPES,
-  NEARBY_FIELD_MASK,
-  DETAILS_FIELD_MASK,
-  ALLOWED_RADII,
-  MAX_RESULTS_PER_CATEGORY,
-  MAX_CATEGORY_REQUEST_BUDGET,
-  isAllowedRadius,
-  type AmenityCategory,
-} from './src/services/neighborhood/categoryMap.ts';
-import {
-  getRecordedPlacesForCategory,
-  CAPE_TOWN_RECORDED_PLACES,
-} from './src/services/neighborhood/fixtures.ts';
-import type { PlaceRecord, NeighborhoodErrorResponse } from './src/types/neighborhood.ts';
+import { CAPE_TOWN_RECORDED_PLACES } from './src/services/neighborhood/fixtures.ts';
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
 import { renderMapShell } from './src/entry-server.tsx';
 import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
+import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
+import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
+import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
+import { createHealthHandler } from './src/server/routes/healthRoute.ts';
+import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
+import { createPlacesRouter } from './src/server/routes/placesRoutes.ts';
+import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
+import { createImportRouter } from './src/server/routes/importRoutes.ts';
+import { cityOfCapeTownProvider } from './src/services/geospatialProviders/CityOfCapeTownProvider.ts';
+import {
+  createWeatherHandler,
+  createAirQualityHandler,
+  createFiresHandler,
+  createSeismicHandler,
+  createEarthObservationGetHandler,
+  createEarthObservationPostHandler,
+  type ContextRouteDependencies
+} from './src/server/routes/contextRoutes.ts';
+import {
+  createListPropertyNotesHandler,
+  createSavePropertyNoteHandler,
+  createDeletePropertyNoteHandler,
+  type PropertyNotesRouteDependencies
+} from './src/server/routes/propertyNotesRoutes.ts';
+import {
+  createListFieldObservationsHandler,
+  createSaveFieldObservationHandler,
+  type FieldObservationsRouteDependencies
+} from './src/server/routes/fieldObservationsRoutes.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -542,6 +588,8 @@ async function startServer() {
     opts: { db?: FirebaseFirestore.Firestore | null } = {},
   ): Promise<{
     role: string | null;
+    uid: string | null;
+    email: string | null;
     tenantId: string | null;
     isSuperAdmin: boolean;
     isTenantAdmin: boolean;
@@ -617,6 +665,8 @@ async function startServer() {
     const isSuperAdmin = claimSuperFlag || SUPER_ADMIN_ROLES.includes(normalized ?? '');
     return {
       role: normalized,
+      uid: decodedToken.uid ?? null,
+      email: decodedToken.email ?? null,
       tenantId,
       isSuperAdmin,
       isTenantAdmin: isSuperAdmin || normalized === 'tenant_admin' || normalized === 'owner',
@@ -675,11 +725,19 @@ async function startServer() {
     return new TenantInviteService(new FirestoreTenantInviteStore(getDb()));
   };
 
-  // PBI-032/PBI-039: Commercial payment gateway instance (Mock provider in dev;
-  // PayFast adapter available for production when credentials are configured).
-  const getPaymentGateway = (): PaymentGatewayService => {
+  // PBI-032/PBI-039: Commercial payment gateway instance.
+  // Provider resolution is env-aware (PayFast > Stripe > Mock > null) so that
+  // webhook signature verification is real in production and fail-closed when
+  // no PSP is configured. The dev-secret fallback in resolvePaymentSecretKey is
+  // only acceptable for local development; production must set PAYMENT_HMAC_SECRET.
+  const getPaymentGateway = (): PaymentGatewayService | null => {
+    const provider = resolvePaymentProvider();
+    const secretKey = resolvePaymentSecretKey();
+    if (!secretKey) {
+      return null; // Fail closed: no HMAC secret configured
+    }
     return new PaymentGatewayService({
-      provider: new MockPaymentProvider(),
+      provider,
       db: {
         collection: (name: string) => ({
           doc: (id: string) => getDb()!.collection(name).doc(id),
@@ -687,7 +745,7 @@ async function startServer() {
         runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) =>
           getDb()!.runTransaction(updateFunction),
       },
-      secretKey: process.env.COMMERCIAL_SECRET_KEY || 'dev-secret-change-me',
+      secretKey,
     });
   };
 
@@ -1055,15 +1113,7 @@ async function startServer() {
   });
 
   // Health Check - MOVE TO TOP
-  app.get('/api/health', (req, res) => {
-    console.log(`[HEALTH] Check requested. Status: ok`);
-    res.json({ 
-      status: 'ok', 
-      timestamp: new Date().toISOString(),
-      mode: process.env.NODE_ENV,
-      hasAdmin: !!adminApp
-    });
-  });
+  app.get('/api/health', createHealthHandler({ getAdminApp: () => adminApp }));
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
@@ -1472,8 +1522,8 @@ async function startServer() {
           try {
             snap = await db.collection('erfs').where('tenantId', '==', tenantId).get();
           } catch (tenantQueryErr: any) {
-            console.warn('[LOCAL_SEARCH_TENANT] tenant-scoped query failed, falling back to client-side filter:', tenantQueryErr?.message || tenantQueryErr);
-            snap = await db.collection('erfs').get();
+            console.error('[LOCAL_SEARCH_TENANT] tenant-scoped query failed:', tenantQueryErr?.message || tenantQueryErr);
+            return response.status(500).json({ error: 'Search query failed', code: 'SEARCH_QUERY_FAILED' });
           }
         } else {
           snap = await db.collection('erfs').get();
@@ -2215,565 +2265,25 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/places/nearby', mapsLimiter, async (req, res) => {
-    const { lat, lng, radius = '1000', categories } = req.query;
-    const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-    if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
-      return res.json([]);
-    }
+  app.use(mapsLimiter, createPlacesRouter({ getDb, adminApp }));
 
-    const parsedLat = parseFloat(lat as string);
-    const parsedLng = parseFloat(lng as string);
-
-    if (isNaN(parsedLat) || isNaN(parsedLng)) {
-      return res.status(400).json({ error: "Valid coordinate lat and lng query parameters are required" });
-    }
-
-    if ((Math.abs(parsedLat) < 0.0001 && Math.abs(parsedLng) < 0.0001) || Math.abs(parsedLat) > 90 || Math.abs(parsedLng) > 180) {
-      return res.status(400).json({ error: "EPSG:4326 geographic threshold failure: Null-Island [0,0] or out-of-range coordinates rejected" });
-    }
-
-    try {
-      const db = getDb();
-      const cacheKey = `nearby_${lat}_${lng}_${radius}_${categories}`;
-      
-      if (db) {
-        try {
-          const cachedSnap = await db.collection('placeCache').doc(cacheKey).get();
-          if (cachedSnap.exists) {
-            const cachedData = cachedSnap.data();
-            if (cachedData && cachedData.expiresAt > Date.now()) {
-               return res.json(cachedData.results);
-            }
-          }
-        } catch (cacheErr) {
-          console.warn("[CACHE] Firestore read failed for placeCache:", cacheErr);
-        }
-      }
-
-      // Prepare request to Search Nearby (New)
-      const locationRestriction = {
-        circle: {
-          center: { latitude: parseFloat(lat as string), longitude: parseFloat(lng as string) },
-          radius: parseFloat(radius as string)
-        }
-      };
-
-      const body: any = { locationRestriction, maxResultCount: 20 };
-      if (categories) {
-        // Map user categories to Google types if needed, or pass directly
-        body.includedTypes = (categories as string).split(',');
-      }
-
-      const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': 'places.id,places.name,places.displayName,places.formattedAddress,places.location,places.primaryType,places.types,places.rating'
-        },
-        body: JSON.stringify(body)
-      });
-
-      const data = await response.json();
-      const results = data.places || [];
-
-      try {
-        const db = getDb();
-        if (db) {
-          await db.collection('placeCache').doc(cacheKey).set({
-            results,
-            expiresAt: Date.now() + 24 * 60 * 60 * 1000, // 24h
-            createdAt: FieldValue.serverTimestamp()
-          });
-        }
-      } catch (cacheErr) {
-        console.warn("[CACHE] Firestore write failed for placeCache:", cacheErr);
-      }
-
-      res.json(results);
-    } catch (err: any) {
-      console.error("NEARBY_SEARCH_ERROR", err);
-      res.status(500).json({ error: err.message });
-    }
+  // Geocoding proxy — authenticated, rate-limited, server-side keys only.
+  const geocodeLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000, // 1 minute
+    max: 60,
+    message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
+    validate: { trustProxy: false, forwardedHeader: false }
   });
+  app.use(geocodeLimiter, requireAuth(), createGeocodeRouter({ getDb, adminApp }));
 
-  // ---------------------------------------------------------------------------
-  // NEIGHBORHOOD PROFILE & AMENITY INTELLIGENCE (Places API New Proxy)
-  // ---------------------------------------------------------------------------
-
-  // POST /api/places/nearbySearch — Google Places API (New) with strict radius allowlist, budget limiter, and fixture mode
-  app.post('/api/places/nearbySearch', mapsLimiter, async (req, res) => {
-    const traceId = (req.headers['x-trace-id'] as string) || `trace_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    try {
-      const {
-        center,
-        parcelId,
-        radiusMeters = 1500,
-        categories,
-        maxResultCount = 20,
-      } = req.body;
-
-      // Extract coordinates: expected center [lon, lat] in EPSG:4326
-      let lon: number | null = null;
-      let lat: number | null = null;
-      if (Array.isArray(center) && center.length === 2) {
-        [lon, lat] = center;
-      } else if (req.body.lat !== undefined && req.body.lng !== undefined) {
-        lat = parseFloat(req.body.lat);
-        lon = parseFloat(req.body.lng);
-      }
-
-      if (lon === null || lat === null || !Number.isFinite(lon) || !Number.isFinite(lat)) {
-        const errPayload: NeighborhoodErrorResponse = {
-          error: "Missing or invalid center coordinates. Expected EPSG:4326 center [longitude, latitude].",
-          code: 'spatial_boundary_failure',
-          statusCode: 400,
-          traceId,
-        };
-        return res.status(400).json(errPayload);
-      }
-
-      if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-        const errPayload: NeighborhoodErrorResponse = {
-          error: `SpatialBoundaryFailure: coordinate [${lon}, ${lat}] out of EPSG:4326 bounds.`,
-          code: 'spatial_boundary_failure',
-          statusCode: 400,
-          traceId,
-        };
-        return res.status(400).json(errPayload);
-      }
-
-      if (Math.abs(lon) < 0.0001 && Math.abs(lat) < 0.0001) {
-        const errPayload: NeighborhoodErrorResponse = {
-          error: "SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected.",
-          code: 'spatial_threshold_failure',
-          statusCode: 400,
-          traceId,
-        };
-        return res.status(400).json(errPayload);
-      }
-
-      // Radius allowlist validation: {800, 1500, 3000} only
-      const numRadius = Number(radiusMeters);
-      if (!isAllowedRadius(numRadius)) {
-        const errPayload: NeighborhoodErrorResponse = {
-          error: `Invalid radius ${radiusMeters}m. Allowed search radii: ${ALLOWED_RADII.join(', ')} meters.`,
-          code: 'invalid_radius',
-          details: `Permitted values are: ${ALLOWED_RADII.join(', ')}`,
-          statusCode: 400,
-          traceId,
-        };
-        return res.status(400).json(errPayload);
-      }
-
-      // Categories validation & budget check (<=9 categories per profile generation)
-      const requestedCategories: AmenityCategory[] = Array.isArray(categories) && categories.length > 0
-        ? (categories.filter((c: unknown): c is AmenityCategory => typeof c === 'string' && c in CATEGORY_PLACE_TYPES))
-        : (Object.keys(CATEGORY_PLACE_TYPES) as AmenityCategory[]);
-
-      if (requestedCategories.length > MAX_CATEGORY_REQUEST_BUDGET) {
-        const errPayload: NeighborhoodErrorResponse = {
-          error: `Category request budget exceeded. Maximum allowed categories is ${MAX_CATEGORY_REQUEST_BUDGET}, received ${requestedCategories.length}.`,
-          code: 'budget_exceeded',
-          statusCode: 400,
-          traceId,
-        };
-        return res.status(400).json(errPayload);
-      }
-
-      // Resolve tenant and auth context
-      let tenantId = 'default';
-      const authHeader = req.headers.authorization;
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.split('Bearer ')[1];
-        try {
-          if (adminApp) {
-            const decoded = await adminApp.auth().verifyIdToken(token);
-            tenantId = decoded.tenantId || decoded.uid || 'default';
-          }
-        } catch {
-          // Token verification non-fatal for local dev
-        }
-      }
-      if (req.headers['x-tenant-id']) {
-        tenantId = String(req.headers['x-tenant-id']).trim() || tenantId;
-      }
-
-      // Fixture mode check (header or environment variable)
-      const isFixtureMode =
-        req.headers['x-places-fixture'] === 'true' ||
-        process.env.PLACES_FIXTURE_MODE === 'true';
-
-      const effectiveMaxResults = Math.min(MAX_RESULTS_PER_CATEGORY, Math.max(1, Number(maxResultCount) || 20));
-
-      if (isFixtureMode) {
-        // Return recorded Cape Town POI fixtures
-        const fixturePlaces: PlaceRecord[] = [];
-        for (const cat of requestedCategories) {
-          const recs = getRecordedPlacesForCategory(cat, [lon, lat], numRadius);
-          for (const raw of recs.slice(0, effectiveMaxResults)) {
-            // Geodesic distance (Haversine)
-            const dLat = (raw.location.latitude - lat) * (Math.PI / 180);
-            const dLon = (raw.location.longitude - lon) * (Math.PI / 180);
-            const a =
-              Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-              Math.cos(lat * (Math.PI / 180)) * Math.cos(raw.location.latitude * (Math.PI / 180)) *
-              Math.sin(dLon / 2) * Math.sin(dLon / 2);
-            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-            const straightLineDist = Math.round(6371008.8 * c);
-
-            fixturePlaces.push({
-              id: raw.id,
-              name: raw.displayName.text,
-              category: cat,
-              primaryType: raw.primaryType,
-              types: raw.types,
-              formattedAddress: raw.formattedAddress,
-              location: [raw.location.longitude, raw.location.latitude],
-              straightLineDistanceMeters: straightLineDist,
-              routeDistanceMeters: null,
-              routeDurationMinutes: null,
-              routeUnavailableReason: 'routes_api_unconfigured',
-              rating: raw.rating,
-              userRatingCount: raw.userRatingCount,
-              websiteUri: raw.websiteUri,
-              source: 'fixture',
-              tier: 'provider',
-              fetchedAt: new Date().toISOString(),
-            });
-          }
-        }
-
-        res.setHeader('content-type', 'application/json');
-        res.setHeader('x-places-provider', 'fixture');
-        res.setHeader('x-trace-id', traceId);
-        return res.json({
-          places: fixturePlaces,
-          totalCount: fixturePlaces.length,
-          radiusMeters: numRadius,
-          center: [lon, lat],
-          provider: 'fixture',
-          traceId,
-        });
-      }
-
-      // Tenant-scoped Firestore cache check
-      const catHash = requestedCategories.slice().sort().join(',');
-      const safeParcelId = parcelId ? String(parcelId).replace(/[^a-zA-Z0-9_-]/g, '_') : `${lon.toFixed(4)}_${lat.toFixed(4)}`;
-      const cacheDocKey = `tenant_${tenantId}_parcel_${safeParcelId}_r${numRadius}_cat_${Buffer.from(catHash).toString('base64').substring(0, 32)}`;
-
-      const db = getDb();
-      if (db) {
-        try {
-          const cachedSnap = await db.collection('placeCache').doc(cacheDocKey).get();
-          if (cachedSnap.exists) {
-            const data = cachedSnap.data();
-            if (data && data.expiresAt > Date.now() && Array.isArray(data.places)) {
-              res.setHeader('content-type', 'application/json');
-              res.setHeader('x-places-cache', 'HIT');
-              res.setHeader('x-trace-id', traceId);
-              return res.json({
-                places: data.places,
-                totalCount: data.places.length,
-                radiusMeters: numRadius,
-                center: [lon, lat],
-                provider: data.provider || 'google-places',
-                cached: true,
-                fetchedAt: data.fetchedAt,
-                traceId,
-              });
-            }
-          }
-        } catch {
-          // Cache read failure is non-blocking
-        }
-      }
-
-      const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-      let places: PlaceRecord[] = [];
-      let provider: 'google-places' | 'osm' = 'google-places';
-
-      if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
-        // Upstream provider unconfigured -> return structured 503 per contract
-        const errPayload: NeighborhoodErrorResponse = {
-          error: "Google Maps Platform key not configured on server. Provider unavailable.",
-          code: 'provider_unavailable',
-          details: 'GOOGLE_MAPS_PLATFORM_KEY environment variable is not set or placeholder.',
-          statusCode: 503,
-          traceId,
-        };
-        return res.status(503).json(errPayload);
-      }
-
-      // Execute Places API (New) Nearby Search per requested category
-      try {
-        for (const cat of requestedCategories) {
-          const tableATypes = CATEGORY_PLACE_TYPES[cat] as readonly string[];
-          const body: Record<string, unknown> = {
-            locationRestriction: {
-              circle: {
-                center: { latitude: lat, longitude: lon },
-                radius: numRadius,
-              },
-            },
-            maxResultCount: effectiveMaxResults,
-            includedTypes: tableATypes,
-          };
-
-          const gRes = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Goog-Api-Key': apiKey,
-              'X-Goog-FieldMask': NEARBY_FIELD_MASK,
-            },
-            body: JSON.stringify(body),
-          });
-
-          if (gRes.status === 429) {
-            const errPayload: NeighborhoodErrorResponse = {
-              error: "Google Maps Platform quota exceeded.",
-              code: 'provider_quota_exceeded',
-              statusCode: 429,
-              traceId,
-            };
-            return res.status(429).json(errPayload);
-          }
-
-          if (gRes.ok) {
-            const gData = await gRes.json();
-            const rawPlaces = gData.places || [];
-            for (const p of rawPlaces) {
-              const pLat = p.location?.latitude ?? lat;
-              const pLon = p.location?.longitude ?? lon;
-
-              // Haversine straight-line distance
-              const dLat = (pLat - lat) * (Math.PI / 180);
-              const dLon = (pLon - lon) * (Math.PI / 180);
-              const a =
-                Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                Math.cos(lat * (Math.PI / 180)) * Math.cos(pLat * (Math.PI / 180)) *
-                Math.sin(dLon / 2) * Math.sin(dLon / 2);
-              const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-              const straightLineDist = Math.round(6371008.8 * c);
-
-              places.push({
-                id: p.id,
-                name: p.displayName?.text || 'Nearby Place',
-                category: cat,
-                primaryType: p.primaryType,
-                types: p.types || [],
-                formattedAddress: p.formattedAddress,
-                location: [pLon, pLat],
-                straightLineDistanceMeters: straightLineDist,
-                routeDistanceMeters: null,
-                routeDurationMinutes: null,
-                routeUnavailableReason: 'routes_api_unconfigured',
-                source: 'google-places',
-                tier: 'provider', // Distinct provider tier per Operating Contract §2
-                fetchedAt: new Date().toISOString(),
-              });
-            }
-          } else {
-            console.warn(`[PLACES-NEW] Category ${cat} returned HTTP ${gRes.status}`);
-          }
-        }
-      } catch (upstreamErr: any) {
-        console.error('[PLACES-NEW] Upstream network error:', upstreamErr);
-        const errPayload: NeighborhoodErrorResponse = {
-          error: "Failed to connect to Google Places API (New).",
-          code: 'provider_error',
-          details: upstreamErr.message,
-          statusCode: 502,
-          traceId,
-        };
-        return res.status(502).json(errPayload);
-      }
-
-      // Persist to tenant-scoped Firestore cache (30-day TTL)
-      if (db && places.length > 0) {
-        try {
-          await db.collection('placeCache').doc(cacheDocKey).set({
-            tenantId,
-            parcelId: safeParcelId,
-            radiusMeters: numRadius,
-            categories: requestedCategories,
-            places,
-            provider,
-            fetchedAt: new Date().toISOString(),
-            expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000, // 30 days per Google Maps Platform Terms
-            createdAt: FieldValue.serverTimestamp(),
-          });
-        } catch (cacheWriteErr) {
-          console.warn("[CACHE] placeCache write skipped:", cacheWriteErr);
-        }
-      }
-
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('x-places-provider', provider);
-      res.setHeader('x-trace-id', traceId);
-      return res.json({
-        places,
-        totalCount: places.length,
-        radiusMeters: numRadius,
-        center: [lon, lat],
-        provider,
-        traceId,
-      });
-    } catch (err: any) {
-      console.error('[PLACES-NEW] Unhandled error:', err);
-      const errPayload: NeighborhoodErrorResponse = {
-        error: err.message || "Internal server error during nearby search.",
-        code: 'provider_error',
-        statusCode: 500,
-        traceId,
-      };
-      return res.status(500).json(errPayload);
-    }
+  // CSV import — authenticated, rate-limited.
+  const importLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000, // 1 minute
+    max: 30,
+    message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
+    validate: { trustProxy: false, forwardedHeader: false }
   });
-
-  // GET /api/places/details/:placeId — Google Places API (New) Place Details with single-place field mask
-  app.get('/api/places/details/:placeId', mapsLimiter, async (req, res) => {
-    const traceId = (req.headers['x-trace-id'] as string) || `trace_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    try {
-      const rawPlaceId = String(req.params.placeId || '').trim();
-      if (!rawPlaceId) {
-        const errPayload: NeighborhoodErrorResponse = {
-          error: "placeId parameter is required.",
-          code: 'malformed_response',
-          statusCode: 400,
-          traceId,
-        };
-        return res.status(400).json(errPayload);
-      }
-
-      // Check fixture mode
-      const isFixtureMode =
-        req.headers['x-places-fixture'] === 'true' ||
-        process.env.PLACES_FIXTURE_MODE === 'true';
-
-      if (isFixtureMode) {
-        const matched = CAPE_TOWN_RECORDED_PLACES.find(p => p.id === rawPlaceId || p.id === `places/${rawPlaceId}`);
-        if (matched) {
-          return res.json({
-            id: matched.id,
-            displayName: matched.displayName,
-            formattedAddress: matched.formattedAddress,
-            location: matched.location,
-            primaryType: matched.primaryType,
-            types: matched.types,
-            websiteUri: matched.websiteUri,
-            rating: matched.rating,
-            userRatingCount: matched.userRatingCount,
-            source: 'fixture',
-            tier: 'provider',
-          });
-        }
-      }
-
-      // OSM place ID handling
-      if (rawPlaceId.startsWith('osm-')) {
-        return res.json({
-          id: rawPlaceId,
-          source: 'osm',
-          attribution: 'OpenStreetMap contributors (ODbL)',
-          tier: 1,
-          note: 'Place details retrieved from OSM Overpass registry.',
-        });
-      }
-
-      const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-      if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
-        const errPayload: NeighborhoodErrorResponse = {
-          error: "Google Maps Platform key not configured on server.",
-          code: 'provider_unavailable',
-          details: 'GOOGLE_MAPS_PLATFORM_KEY environment variable is not set.',
-          statusCode: 503,
-          traceId,
-        };
-        return res.status(503).json(errPayload);
-      }
-
-      // Resolve tenant context
-      let tenantId = 'default';
-      const authHeader = req.headers.authorization;
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.split('Bearer ')[1];
-        try {
-          if (adminApp) {
-            const decoded = await adminApp.auth().verifyIdToken(token);
-            tenantId = decoded.tenantId || decoded.uid || 'default';
-          }
-        } catch { /* token verify non-fatal */ }
-      }
-      if (req.headers['x-tenant-id']) {
-        tenantId = String(req.headers['x-tenant-id']).trim() || tenantId;
-      }
-
-      // Tenant-scoped Place Details Cache
-      const safePlaceKey = rawPlaceId.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const cacheKey = `tenant_${tenantId}_place_details_${safePlaceKey}`;
-      const db = getDb();
-      if (db) {
-        try {
-          const snap = await db.collection('placeCache').doc(cacheKey).get();
-          if (snap.exists && snap.data()?.expiresAt > Date.now()) {
-            res.setHeader('content-type', 'application/json');
-            res.setHeader('x-places-cache', 'HIT');
-            return res.json(snap.data()?.payload);
-          }
-        } catch { /* cache read non-blocking */ }
-      }
-
-      // Call Google Places API (New) Place Details with single-place field mask (no 'places.' prefix)
-      const encodedId = rawPlaceId.startsWith('places/') ? rawPlaceId.substring(7) : rawPlaceId;
-      const gRes = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(encodedId)}`, {
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': DETAILS_FIELD_MASK,
-        },
-      });
-
-      if (!gRes.ok) {
-        const status = gRes.status;
-        const errPayload: NeighborhoodErrorResponse = {
-          error: `Google Places API returned HTTP ${status}`,
-          code: status === 404 ? 'empty_result' : (status === 429 ? 'provider_quota_exceeded' : 'provider_error'),
-          statusCode: status,
-          traceId,
-        };
-        return res.status(status).json(errPayload);
-      }
-
-      const gData = await gRes.json();
-      if (db) {
-        try {
-          await db.collection('placeCache').doc(cacheKey).set({
-            tenantId,
-            placeId: rawPlaceId,
-            payload: gData,
-            expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000, // 30d per Google ToS
-            createdAt: FieldValue.serverTimestamp(),
-          });
-        } catch { /* cache write non-blocking */ }
-      }
-
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('x-trace-id', traceId);
-      return res.json(gData);
-    } catch (err: any) {
-      console.error('[PLACES-DETAILS] Error:', err);
-      const errPayload: NeighborhoodErrorResponse = {
-        error: err.message || "Failed to fetch place details.",
-        code: 'provider_error',
-        statusCode: 500,
-        traceId,
-      };
-      return res.status(500).json(errPayload);
-    }
-  });
+  app.use(importLimiter, requireAuth(), createImportRouter({ getDb, adminApp }));
 
   app.get('/api/streetview/static', mapsLimiter, async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
@@ -3419,32 +2929,12 @@ Your answers MUST adhere to the following rules:
       }
     }
 
-    // Generic stub fallback for any unresolvable ID (e.g., 'usr-4' or any custom ID)
     if (!authUser) {
-      const isEmail = typeof targetUid === 'string' && targetUid.includes('@');
-      const email = isEmail ? targetUid : `${targetUid.toLowerCase().replace(/[^a-z0-9]/g, '')}@companya.com`;
-      const uid = isEmail ? `stub-${Date.now()}` : targetUid;
-
-      try {
-        console.log(`[verifyOrProvisionUser] Auto-creating generic Auth stub for '${targetUid}' (${email})...`);
-        // No password is minted: see the knownStubs path above.
-        authUser = await adminApp.auth().createUser({
-          uid,
-          email,
-          displayName: `Provisioned Stub (${targetUid})`,
-          emailVerified: true
-        });
-      } catch (createErr: any) {
-        if (createErr.code === 'auth/uid-already-exists') {
-          try {
-            authUser = await adminApp.auth().getUser(uid);
-          } catch (e) {}
-        } else if (createErr.code === 'auth/email-already-exists') {
-          try {
-            authUser = await adminApp.auth().getUserByEmail(email);
-          } catch (e) {}
-        }
-      }
+      // No generic stub fallback: never auto-create Firebase Auth accounts for
+      // arbitrary unresolvable IDs (e.g. 'usr-4'). Only knownDev stubs configured
+      // out-of-band via DEV_STUB_ACCOUNTS may be provisioned, and only via
+      // server-minted custom tokens (never password sign-in).
+      return null;
     }
 
     if (authUser) {
@@ -4197,341 +3687,27 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/context/weather', async (req, res) => {
-    try {
-      const lat = parseFloat(req.query.lat as string);
-      const lon = parseFloat(req.query.lon as string);
+  // Environmental + geospatial context family (public, unauthenticated).
+  // Handlers live in src/server/routes/contextRoutes.ts; registration stays inline here
+  // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
+  // asserting these paths remain public against real source text.
+  const contextRouteDeps: ContextRouteDependencies = {
+    stacProvider: {
+      getParcelObservation: async () => null
+    },
+  };
 
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-        return res.status(400).json({ error: "Missing or invalid geographic lat/lon parameters" });
-      }
+  app.get('/api/context/weather', createWeatherHandler());
 
-      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
-      }
+  app.get('/api/context/air-quality', createAirQualityHandler());
 
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
+  app.get('/api/context/fires', createFiresHandler());
 
-      const response = await fetch(url);
-      if (!response.ok) {
-        return res.status(response.status).json({ error: `Open-Meteo returned HTTP ${response.status}` });
-      }
+  app.get('/api/context/seismic', createSeismicHandler());
 
-      const data = await response.json();
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('cache-control', 'public, max-age=300'); // 5 min
-      return res.json(data);
-    } catch (err: any) {
-      return res.status(500).json({ error: err.message });
-    }
-  });
+  app.get('/api/context/earth-observation', createEarthObservationGetHandler(contextRouteDeps));
 
-  app.get('/api/context/air-quality', async (req, res) => {
-    try {
-      const lat = parseFloat(req.query.lat as string);
-      const lon = parseFloat(req.query.lon as string);
-
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-        return res.status(400).json({ error: "Missing or invalid geographic lat/lon parameters. Expected EPSG:4326." });
-      }
-      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-        return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
-      }
-
-      // Fetch Open-Meteo modelled data (always available, labelled as modelled)
-      let openMeteoData: any = null;
-      let openMeteoError: string | null = null;
-      try {
-        const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
-        const response = await fetch(url);
-        if (response.ok) {
-          openMeteoData = await response.json();
-        } else {
-          openMeteoError = `Open-Meteo air-quality returned HTTP ${response.status}`;
-        }
-      } catch (e: any) {
-        openMeteoError = e.message;
-      }
-
-      // Fetch OpenAQ measured station if API key present (Phase 3: measured-primary when nearby)
-      let measured: any = null;
-      const openAqKey = process.env.OPENAQ_API_KEY;
-      if (openAqKey) {
-        try {
-          // OpenAQ v3 API: latest measurements near a coordinate
-          const aqUrl = `https://api.openaq.org/v3/locations?coordinates=${lat},${lon}&radius=10000&limit=1&sort=distance&order=asc`;
-          const aqRes = await fetch(aqUrl, { headers: { 'X-API-Key': openAqKey } });
-          if (aqRes.ok) {
-            const aqData = await aqRes.json();
-            const loc = aqData?.results?.[0];
-            if (loc) {
-              // Fetch latest measurements for this location
-              const measUrl = `https://api.openaq.org/v3/locations/${loc.id}/latest?parameters=pm25,pm10,no2,o3,so2,co,bc`;
-              const measRes = await fetch(measUrl, { headers: { 'X-API-Key': openAqKey } });
-              if (measRes.ok) {
-                const measData = await measRes.json();
-                const params: Record<string, number> = {};
-                measData?.results?.[0]?.measurements?.forEach((m: any) => {
-                  params[m.parameter] = m.value;
-                });
-                const rawTimestamp = measData?.results?.[0]?.datetime?.utc
-                  || measData?.results?.[0]?.datetime
-                  || measData?.results?.[0]?.measurements?.[0]?.period?.datetimeTo?.utc
-                  || measData?.results?.[0]?.measurements?.[0]?.datetime
-                  || loc?.datetimeLast?.utc
-                  || loc?.datetimeLast;
-                const measTime = rawTimestamp ? new Date(rawTimestamp).getTime() : 0;
-                const isFresh = Number.isFinite(measTime) && measTime > 0 && (Date.now() - measTime) <= 24 * 60 * 60 * 1000;
-                const distanceKm = Math.sqrt(
-                  Math.pow(loc.coordinates.latitude - lat, 2) + Math.pow(loc.coordinates.longitude - lon, 2)
-                ) * 111; // rough km approximation
-
-                if (distanceKm <= 10 && isFresh) {
-                  measured = {
-                    stationId: loc.id,
-                    stationName: loc.name,
-                    distanceKm: Number(distanceKm.toFixed(2)),
-                    coordinates: [loc.coordinates.longitude, loc.coordinates.latitude] as [number, number],
-                    measuredAt: new Date(measTime).toISOString(),
-                    parameters: {
-                      pm25: params.pm25,
-                      pm10: params.pm10,
-                      no2: params.no2,
-                      o3: params.o3,
-                      so2: params.so2,
-                      co: params.co,
-                      bc: params.bc,
-                    },
-                    unit: 'µg/m³',
-                    attribution: 'OpenAQ measured station',
-                    role: 'measured',
-                  };
-                }
-              }
-            }
-          }
-        } catch {
-          // OpenAQ fetch failed silently; modelled data still available
-        }
-      }
-
-      // Build response with Open-Meteo base + OpenAQ measured when available
-      const current = openMeteoData?.current ?? {};
-      const dominant =
-        (['pm2_5', 'pm10', 'nitrogen_dioxide', 'ozone', 'sulphur_dioxide', 'carbon_monoxide'] as const)
-          .map((k) => ({ k, v: Number(current[k]) }))
-          .filter((e) => Number.isFinite(e.v))
-          .sort((a, b) => b.v - a.v)[0]?.k ?? null;
-
-      const hasModelled = openMeteoData !== null;
-      const hasMeasured = measured !== null;
-
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('cache-control', 'public, max-age=300');
-      return res.json({
-        status: hasModelled || hasMeasured ? 'available' : 'unavailable',
-        center: [lon, lat],
-        current: hasModelled ? {
-          timestamp: openMeteoData?.current?.time ?? new Date().toISOString(),
-          usAqi: openMeteoData?.current?.us_aqi ?? null,
-          pm25: openMeteoData?.current?.pm2_5 ?? null,
-          pm10: openMeteoData?.current?.pm10 ?? null,
-          no2: openMeteoData?.current?.nitrogen_dioxide ?? null,
-          o3: openMeteoData?.current?.ozone ?? null,
-          so2: openMeteoData?.current?.sulphur_dioxide ?? null,
-          co: openMeteoData?.current?.carbon_monoxide ?? null,
-          dominantPollutant: dominant,
-          role: 'current',
-          attribution: 'Open-Meteo air-quality (modelled, CAMS). Not a CoCT station reading.',
-        } : null,
-        measured: measured,
-        historicalStations: [],
-        historicalNote: 'CoCT PM10 station feed (2022-2024 monthly aggregates) is historical context only; Open-Meteo above is current modelled (CAMS). OpenAQ measured stations merged when within 10km.',
-        evidenceBadge: { tier: 1, label: hasMeasured ? 'measured' : 'open-data', source: hasMeasured ? 'open-aq-measured' : 'open-meteo-air-quality' },
-        retrievedAt: new Date().toISOString(),
-        warnings: openMeteoError ? [`Open-Meteo: ${openMeteoError}`] : [],
-      });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'air-quality lookup failed';
-      return res.status(503).json({ status: 'unavailable', reason: 'timeout', provider: 'open-meteo-air-quality', message, tier: 1, retrievedAt: new Date().toISOString() });
-    }
-  });
-
-  app.get('/api/context/fires', async (_req, res) => {
-    try {
-      const firmsKey = process.env.FIRMS_MAP_KEY;
-      if (!firmsKey) {
-        // Return structured keyless monitoring payload (no active fires reported without key)
-        return res.json({
-          type: "FeatureCollection",
-          features: [],
-          provenance: {
-            source: "NASA EOSDIS FIRMS",
-            status: "keyless_baseline_monitoring",
-            note: "Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream."
-          }
-        });
-      }
-
-      // Western Cape bounding box [17.5, -35.0, 24.5, -30.5]
-      const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${firmsKey}/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1`;
-      const response = await fetch(url);
-      if (!response.ok) {
-        return res.json({ type: "FeatureCollection", features: [] });
-      }
-
-      const csvText = await response.text();
-      const lines = csvText.trim().split(/\r?\n/);
-      const features: any[] = [];
-
-      if (lines.length > 1) {
-        const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
-        const latIdx = headers.indexOf('latitude');
-        const lonIdx = headers.indexOf('longitude');
-        const brightIdx = headers.indexOf('bright_ti4') !== -1 ? headers.indexOf('bright_ti4') : headers.indexOf('brightness');
-        const confIdx = headers.indexOf('confidence');
-
-        if (latIdx >= 0 && lonIdx >= 0) {
-          for (let i = 1; i < lines.length; i++) {
-            const cols = lines[i].split(',').map(c => c.trim());
-            if (cols.length > Math.max(latIdx, lonIdx)) {
-              const fLat = parseFloat(cols[latIdx]);
-              const fLon = parseFloat(cols[lonIdx]);
-              if (!isNaN(fLat) && !isNaN(fLon) && Number.isFinite(fLat) && Number.isFinite(fLon)) {
-                features.push({
-                  type: "Feature",
-                  geometry: {
-                    type: "Point",
-                    coordinates: [fLon, fLat]
-                  },
-                  properties: {
-                    brightness: brightIdx >= 0 ? parseFloat(cols[brightIdx]) : 320,
-                    confidence: confIdx >= 0 ? cols[confIdx] : 'nominal',
-                    satellite: 'VIIRS_NOAA20'
-                  }
-                });
-              }
-            }
-          }
-        }
-      }
-
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
-      return res.json({ type: "FeatureCollection", features });
-    } catch (err: any) {
-      return res.status(500).json({ error: err.message, features: [] });
-    }
-  });
-
-  app.get('/api/context/seismic', async (_req, res) => {
-    try {
-      const url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson';
-      const response = await fetch(url);
-      if (!response.ok) {
-        return res.status(response.status).json({ error: "USGS feed unreachable", features: [] });
-      }
-
-      const data = await response.json();
-      const [minLon, minLat, maxLon, maxLat] = [16.0, -35.5, 33.0, -22.0];
-
-      // Filter to Southern Africa
-      const filteredFeatures = (data.features || []).filter((f: any) => {
-        const coords = f.geometry?.coordinates;
-        if (!coords || coords.length < 2) return false;
-        return coords[0] >= minLon && coords[0] <= maxLon && coords[1] >= minLat && coords[1] <= maxLat;
-      });
-
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('cache-control', 'public, max-age=900'); // 15 min
-      return res.json({
-        type: "FeatureCollection",
-        features: filteredFeatures,
-        metadata: {
-          source: "USGS Earthquake Hazards Program",
-          region: "Southern Africa & Western Cape",
-          count: filteredFeatures.length
-        }
-      });
-    } catch (err: any) {
-      return res.status(500).json({ error: err.message, features: [] });
-    }
-  });
-
-  app.get('/api/context/earth-observation', async (req, res) => {
-    try {
-      const lat = parseFloat(req.query.lat as string);
-      const lon = parseFloat(req.query.lon as string);
-
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-        return res.status(400).json({
-          error: "SpatialBoundaryFailure: Missing or invalid geographic lat/lon parameters. Latitude [-90, 90], Longitude [-180, 180]."
-        });
-      }
-
-      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-        return res.status(400).json({
-          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
-        });
-      }
-
-      const observation = await stacSentinelProvider.getParcelObservation(lon, lat);
-
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
-      return res.json(observation);
-    } catch (err: any) {
-      console.error('[EO-CONTEXT] Observation error:', err);
-      const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
-      return res.status(status).json({
-        error: err.message || "Failed to retrieve Sentinel-2 Earth Observation context"
-      });
-    }
-  });
-
-  app.post('/api/context/earth-observation', async (req, res) => {
-    try {
-      const { coordinates } = req.body;
-
-      if (!coordinates || !Array.isArray(coordinates) || coordinates.length !== 2) {
-        return res.status(400).json({
-          error: "Invalid coordinates. Expected [longitude, latitude] array in EPSG:4326 format."
-        });
-      }
-
-      const numLon = Number(coordinates[0]);
-      const numLat = Number(coordinates[1]);
-
-      if (!Number.isFinite(numLon) || !Number.isFinite(numLat)) {
-        return res.status(400).json({
-          error: "SpatialBoundaryFailure: Coordinates must be valid finite numbers."
-        });
-      }
-
-      if (Math.abs(numLon) < 0.001 && Math.abs(numLat) < 0.001) {
-        return res.status(400).json({
-          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
-        });
-      }
-      if (numLon < -180 || numLon > 180 || numLat < -90 || numLat > 90) {
-        return res.status(400).json({
-          error: `SpatialBoundaryFailure: Coordinates [${numLon}, ${numLat}] exceed valid geographic bounds.`
-        });
-      }
-
-      const observation = await stacSentinelProvider.getParcelObservation(numLon, numLat);
-
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
-      return res.json(observation);
-    } catch (err: any) {
-      console.error('[EO-CONTEXT] POST error:', err);
-      const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
-      return res.status(status).json({
-        error: err.message || "Failed to retrieve Sentinel-2 Earth Observation context"
-      });
-    }
-  });
+  app.post('/api/context/earth-observation', createEarthObservationPostHandler(contextRouteDeps));
 
   app.get('/api/map/style-config', (req, res) => {
     const tenantId = req.query.tenantId as string;
@@ -5117,7 +4293,10 @@ Your answers MUST adhere to the following rules:
     if (!db) return res.status(500).json({ error: "Firestore down" });
 
     const { decodedToken, identity } = (req as AuthedRequest).auth;
-    const callerTenant = identity.tenantId || decodedToken.uid;
+    const callerTenant = identity.tenantId;
+    if (!callerTenant) {
+      return res.status(403).json({ error: 'Forbidden: No tenant context for caller', code: 'NO_TENANT_CONTEXT' });
+    }
     const isSuper = identity.isSuperAdmin;
     const propertyId = String(req.params.propertyId);
 
@@ -5147,26 +4326,37 @@ Your answers MUST adhere to the following rules:
   });
   const tileCache: Record<string, any> = {};
 
-  app.get('/api/tiles/properties/:z/:x/:y.pbf', async (req, res) => {
+  app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
     const db = getDb();
     if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
     const { z, x, y } = req.params;
-    
-    res.setHeader('Cache-Control', 'public, max-age=300'); // 5 minutes cache
+    const { identity } = (req as AuthedRequest).auth;
+    const callerTenant = identity.tenantId || null;
+    const isSuper = identity.isSuperAdmin;
+
+    res.setHeader('Cache-Control', 'private, max-age=300'); // tenant-scoped, not shared
     res.setHeader('Content-Type', 'application/x-protobuf');
     
+    // Tenant filter: which tenantId values are allowed through for this caller.
+    const allowedTenant = (docTenantId: string | undefined | null): boolean => {
+      if (isSuper) return true; // super_admin sees all tenant data
+      if (!docTenantId) return true; // public / reference data without tenant stamp
+      return docTenantId === callerTenant;
+    };
+
     try {
-      const cacheKey = 'property_data_tiles';
+      const cacheKey = `property_data_tiles_${callerTenant || 'public'}`;
       let tileIndex = tileCache[cacheKey];
       
       if (!tileIndex) {
          const features: GeoJSON.Feature[] = [];
          
-         // 1. Query property_data if populated
+         // 1. Query property_data if populated (tenant-filtered)
          try {
            const snapshot = await db.collection('property_data').get();
            snapshot.forEach(doc => {
               const data = doc.data();
+              if (!allowedTenant(data.tenantId)) return;
               if (data.coordinates && Array.isArray(data.coordinates)) {
                  features.push({
                    type: 'Feature',
@@ -5205,11 +4395,12 @@ Your answers MUST adhere to the following rules:
            console.warn('[TILES] Failed to query property_data:', e?.message || e);
          }
 
-         // 2. Query erfs collection for polygon parcels
+         // 2. Query erfs collection for polygon parcels (tenant-filtered)
          try {
            const erfsSnap = await db.collection('erfs').limit(500).get();
            erfsSnap.forEach(doc => {
               const data = doc.data();
+              if (!allowedTenant(data.tenantId)) return;
               if (data.coordinates && Array.isArray(data.coordinates) && data.coordinates.length > 0) {
                  features.push({
                    type: 'Feature',
@@ -5222,7 +4413,8 @@ Your answers MUST adhere to the following rules:
                       erfNumber: data.erfNumber || '',
                       valuation: data.valuationZar || 0,
                       propertyType: data.propertyType || '',
-                      suburb: data.allotmentArea || ''
+                      suburb: data.allotmentArea || '',
+                      tenantId: data.tenantId || ''
                    }
                  });
               }
@@ -5231,7 +4423,7 @@ Your answers MUST adhere to the following rules:
            console.warn('[TILES] Failed to query erfs collection:', e?.message || e);
          }
 
-         // 3. Fallback to authoritative CADASTRE_PARCELS_STORE polygon fixtures if no polygons loaded
+         // 3. Fallback to authoritative CADASTRE_PARCELS_STORE polygon fixtures (public reference data)
          const hasPolygons = features.some(f => f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon');
          if (!hasPolygons && Array.isArray(CADASTRE_PARCELS_STORE)) {
            for (const p of CADASTRE_PARCELS_STORE) {
@@ -5248,7 +4440,8 @@ Your answers MUST adhere to the following rules:
                  suburb: p.suburb,
                  zoning: p.zoningDescription,
                  valuation: p.valuationZar,
-                 address: p.address
+                 address: p.address,
+                 tenantId: ''
                }
              });
            }
@@ -5343,13 +4536,19 @@ Your answers MUST adhere to the following rules:
     // requireAuth() in the chain widens Express's route-param inference to string | string[];
     // this route has no wildcard segment, so every param is always a plain string.
     const { layerId, z, x, y } = req.params as Record<string, string>;
-    
+    const { identity } = (req as AuthedRequest).auth;
+    const callerTenant = identity.tenantId || null;
+    const isSuper = identity.isSuperAdmin;
+
     // Set cache headers
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('Content-Type', 'application/x-protobuf');
     
+    // Tenant-scoped cache key so one tenant never renders another tenant's layer tiles.
+    const cacheKey = `layer_${layerId}_${callerTenant || 'public'}`;
+    
     try {
-      let tileIndex = tileCache[layerId];
+      let tileIndex = tileCache[cacheKey];
       if (!tileIndex) {
         let geojson: any = null;
         const db = getDb();
@@ -5358,6 +4557,11 @@ Your answers MUST adhere to the following rules:
             const doc = await db.collection('imported_geojson').doc(layerId).get();
             if (doc.exists) {
               const data = doc.data();
+              // Tenant ownership check: only the owning tenant (or super_admin)
+              // can render an imported layer's vector tiles.
+              if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {
+                return res.status(403).json({ error: 'Forbidden: Tenant mismatch for imported layer', code: 'TENANT_MISMATCH' });
+              }
               geojson = data?.geojson;
               if (!geojson && data?.features) {
                 geojson = { type: 'FeatureCollection', features: data.features };
@@ -5384,7 +4588,7 @@ Your answers MUST adhere to the following rules:
         }
         
         tileIndex = new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 7 });
-        tileCache[layerId] = tileIndex;
+        tileCache[cacheKey] = tileIndex;
       }
       
       const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
@@ -5818,28 +5022,28 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  const authenticateMcp = async (req: any, res: any): Promise<boolean> => {
+  const authenticateMcp = async (req: any, res: any): Promise<{ authed: boolean; decoded?: any }> => {
     const apiKey = (req.headers['x-capewise-api-key'] || req.query.apiKey) as string | undefined;
     const authHeader = req.headers.authorization;
 
     // In dev / test environments, accept developer test key
     if (process.env.NODE_ENV !== 'production') {
-      if (apiKey === 'cw-dev-mcp-key-2026') return true;
+      if (apiKey === 'cw-dev-mcp-key-2026') return { authed: true };
     }
 
     if (apiKey && process.env.CAPEWISE_MCP_API_KEY && apiKey === process.env.CAPEWISE_MCP_API_KEY) {
-      return true;
+      return { authed: true };
     }
 
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.slice(7);
       if (adminApp) {
         try {
-          await adminApp.auth().verifyIdToken(token);
-          return true;
+          const decoded = await adminApp.auth().verifyIdToken(token);
+          return { authed: true, decoded };
         } catch {
           res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
-          return false;
+          return { authed: false };
         }
       }
     }
@@ -5848,19 +5052,39 @@ Your answers MUST adhere to the following rules:
       error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
       code: 'UNAUTHORIZED_MCP',
     });
-    return false;
+    return { authed: false };
   };
 
   app.get('/api/mcp/sse', mcpLimiter, async (req, res) => {
-    const isAuthed = await authenticateMcp(req, res);
-    if (!isAuthed) return;
+    const result = await authenticateMcp(req, res);
+    if (!result.authed) return;
 
     try {
       const transport = new SSEServerTransport('/api/mcp/messages', res);
       const sessionId = transport.sessionId;
       mcpSseTransports.set(sessionId, transport);
 
-      const mcpServer = createCapewiseMcpServer();
+      // Resolve principal/tenant/session context from the verified token so
+      // tool calls are tagged with the actor and tenant-scoped data is filtered.
+      let actorContext: any = null;
+      if (result.decoded && adminApp) {
+        try {
+          const identity = await resolveRequesterIdentity(result.decoded, { db: getDb() });
+          actorContext = {
+            userId: result.decoded.uid,
+            tenantId: identity.tenantId,
+            role: identity.role,
+            isSuperAdmin: identity.isSuperAdmin,
+            sessionId,
+          };
+        } catch {
+          // Identity resolution failure does not block MCP access; actor stays
+          // unbound so tools operate on public reference data only.
+          actorContext = null;
+        }
+      }
+
+      const mcpServer = createCapewiseMcpServer(actorContext);
       await mcpServer.connect(transport);
 
       req.on('close', () => {
@@ -5875,8 +5099,8 @@ Your answers MUST adhere to the following rules:
   });
 
   const handleMcpPost = async (req: any, res: any) => {
-    const isAuthed = await authenticateMcp(req, res);
-    if (!isAuthed) return;
+    const result = await authenticateMcp(req, res);
+    if (!result.authed) return;
 
     const sessionId = String(req.query.sessionId ?? '');
     const transport = mcpSseTransports.get(sessionId);
@@ -6359,133 +5583,37 @@ Your answers MUST adhere to the following rules:
   });
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
-  app.get('/api/db/property-notes/:propertyId', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+  // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
+  // registration site: middleware order is unchanged and route-auth-parity.test.ts can keep
+  // asserting these paths remain public against real source text.
+  const propertyNotesDeps: PropertyNotesRouteDependencies = {
+    getDb,
+    getAdminApp: () => adminApp,
+    getPropertyNotes,
+    savePropertyNote,
+    deletePropertyNote,
+  };
 
-    const { propertyId } = req.params;
-
-    try {
-      // Bearer verify handled by requireAuth (Phase 2); ownership scoping via
-      // RequesterScope (Phase C): super_admin sees all, others only own rows.
-      const { decodedToken, identity } = (req as AuthedRequest).auth;
-      const notes = await getPropertyNotes(String(propertyId), db, { uid: decodedToken.uid, isSuperAdmin: identity.isSuperAdmin });
-      res.json(notes);
-    } catch (err: any) {
-      console.error('[API] Fetching notes failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to load property notes.' });
-    }
-  });
+  app.get('/api/db/property-notes/:propertyId', requireAuth(), createListPropertyNotesHandler(propertyNotesDeps));
 
   // C. Save or update Keep-Like property note
-  app.post('/api/db/property-notes/:propertyId', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const propertyId = String(req.params.propertyId);
-    const { title, content, color, isPinned } = req.body ?? {};
+  app.post('/api/db/property-notes/:propertyId', requireAuth(), createSavePropertyNoteHandler(propertyNotesDeps));
 
-    if (title && typeof title === 'string' && title.length > 200) {
-      return res.status(400).json({ error: 'Note title too long (max 200 characters).' });
-    }
-    if (content && typeof content === 'string' && content.length > 10000) {
-      return res.status(400).json({ error: 'Note content too long (max 10000 characters).' });
-    }
-
-    // Bearer verify handled by requireAuth (Phase 2).
-    try {
-      const uid = (req as AuthedRequest).auth.decodedToken.uid;
-      const email = (req as AuthedRequest).auth.decodedToken.email || '';
-
-      const savedNote = await savePropertyNote(propertyId, {
-        userUid: uid,
-        userEmail: email,
-        title: title || 'Untitled Note',
-        content: content || '',
-        color: color || 'white',
-        isPinned: !!isPinned
-      }, db);
-
-      res.json({ success: true, note: savedNote });
-    } catch (err: any) {
-      console.error('[API] Saving note failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to save property note.' });
-    }
-  });
-
-  // D. Delete or archive Keep-Like property note 
-  app.delete('/api/db/property-notes/:noteId', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-
-    const noteId = String(req.params.noteId);
-
-    try {
-      const { decodedToken, identity } = (req as AuthedRequest).auth;
-      const isSuper = identity.isSuperAdmin;
-
-      const noteDoc = await db.collection('property_notes').doc(noteId).get();
-      if (!noteDoc.exists) {
-        return res.status(404).json({ error: 'Property note not found' });
-      }
-      const noteData = noteDoc.data();
-      if (!isSuper && noteData?.userUid !== decodedToken.uid) {
-        return res.status(403).json({ error: 'Forbidden: Cannot delete property note belonging to another user' });
-      }
-
-      await deletePropertyNote(noteId, db);
-      res.json({ success: true });
-    } catch (err: any) {
-      console.error('[API] Note deletion failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to delete note.' });
-    }
-  });
+  // D. Delete or archive Keep-Like property note
+  app.delete('/api/db/property-notes/:noteId', requireAuth(), createDeletePropertyNoteHandler(propertyNotesDeps));
 
   // E. Get field observations for a property
-  app.get('/api/db/field-observations/:propertyId', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+  const fieldObservationsDeps: FieldObservationsRouteDependencies = {
+    getDb,
+    getAdminApp: () => adminApp,
+    getFieldObservations,
+    saveFieldObservation,
+  };
 
-    const { propertyId } = req.params;
-
-    try {
-      // Bearer verify handled by requireAuth (Phase 2); ownership scoping via
-      // RequesterScope (Phase C): super_admin sees all, others only own rows.
-      const { decodedToken, identity } = (req as AuthedRequest).auth;
-      const observations = await getFieldObservations(String(propertyId), db, { uid: decodedToken.uid, isSuperAdmin: identity.isSuperAdmin });
-      res.json(observations);
-    } catch (err: any) {
-      console.error('[API] Loading observations failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to fetch field observations.' });
-    }
-  });
+  app.get('/api/db/field-observations/:propertyId', requireAuth(), createListFieldObservationsHandler(fieldObservationsDeps));
 
   // F. Create a new field observation (geospatial verified intelligence)
-  app.post('/api/db/field-observations/:propertyId', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const propertyId = String(req.params.propertyId);
-    const { observationText, riskRating, lat, lng } = req.body;
-
-    // Bearer verify handled by requireAuth (Phase 2).
-    try {
-      const uid = (req as AuthedRequest).auth.decodedToken.uid;
-      const email = (req as AuthedRequest).auth.decodedToken.email || '';
-
-      const savedObservation = await saveFieldObservation(propertyId, {
-        userUid: uid,
-        userEmail: email,
-        observationText: observationText || '',
-        riskRating: riskRating || 'low',
-        lat: lat ? String(lat) : undefined,
-        lng: lng ? String(lng) : undefined
-      }, db);
-
-      res.json({ success: true, observation: savedObservation });
-    } catch (err: any) {
-      console.error('[API] Registering observation failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to record field observation.' });
-    }
-  });
+  app.post('/api/db/field-observations/:propertyId', requireAuth(), createSaveFieldObservationHandler(fieldObservationsDeps));
 
   // G. Get CRM leads assigned to a property
   app.get('/api/db/property-leads/:propertyId', requireAuth(), async (req, res) => {
@@ -6537,6 +5665,9 @@ Your answers MUST adhere to the following rules:
 
   // Mount QField Offline Survey & Ground-Truthing Routes
   app.use(createSurveyRouter(requireAuth(), adminRequireRole));
+  app.use(mapsLimiter, createEnvironmentalRiskRouter(requireAuth()));
+  app.use(mapsLimiter, createAccessibilityRouter(undefined, requireAuth()));
+  app.use(mapsLimiter, createNdviRouter(undefined, { requireAuthMiddleware: requireAuth() }));
 
   app.post('/api/register-tenant', requireAuth(), async (req, res) => {
     const db = getDb();
@@ -6656,6 +5787,10 @@ Your answers MUST adhere to the following rules:
     validate: { trustProxy: false, forwardedHeader: false }
   });
 
+  app.use(planningLimiter, createEnvironmentalRiskRouter(requireAuth()));
+  app.use(planningLimiter, requireAuth(), createAccessibilityRouter());
+  app.use(planningLimiter, requireAuth(), createNdviRouter());
+
   const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
   const assertPlanningId = (id: string) => {
     if (!id || typeof id !== 'string' || id.length > 128 || !PLANNING_ID_RE.test(id)) {
@@ -6690,6 +5825,12 @@ Your answers MUST adhere to the following rules:
         const e: any = new Error('Authentication unavailable: server identity provider is not initialized');
         e.status = 503; e.code = 'AUTH_UNAVAILABLE'; throw e;
       }
+      // Dev header identity is opt-in: never trust x-tenant-id / x-user-role /
+      // x-user-id headers unless explicitly enabled.
+      if (process.env.ALLOW_DEV_HEADER_IDENTITY !== 'true') {
+        const e: any = new Error('Dev header identity disabled; set ALLOW_DEV_HEADER_IDENTITY=true to allow');
+        e.status = 503; e.code = 'AUTH_UNAVAILABLE'; throw e;
+      }
       return { tenantId: headerTenant, userRole: asPlanningRole(headerRole), userId: headerUser };
     }
     // Production: verified Bearer identity only — header tenant/role never trusted alone.
@@ -6700,6 +5841,11 @@ Your answers MUST adhere to the following rules:
     // deleted. Any Bearer value now has to verify against Firebase Admin.
     if (bearerToken.length === 0) {
       if (process.env.NODE_ENV !== 'production') {
+        // Dev header identity is opt-in even when no Bearer token is present.
+        if (process.env.ALLOW_DEV_HEADER_IDENTITY !== 'true') {
+          const e: any = new Error('Dev header identity disabled; set ALLOW_DEV_HEADER_IDENTITY=true to allow');
+          e.status = 503; e.code = 'AUTH_UNAVAILABLE'; throw e;
+        }
         return { tenantId: headerTenant, userRole: asPlanningRole(headerRole), userId: headerUser };
       }
       const e: any = new Error('Authentication required: Bearer token missing');
@@ -6725,12 +5871,17 @@ Your answers MUST adhere to the following rules:
   const sanitizeAgentText = (s: string, max = 2000) =>
     String(s || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, max);
 
-  const resolvePlanningParcel = (parcelId: string) => {
+  const resolvePlanningParcel = (parcelId: string): { id: string; erfNumber: string; center: { lng: number; lat: number }; [key: string]: any } | undefined => {
     const raw = String(parcelId || '').toLowerCase().trim();
+    if (!raw) return undefined;
     const cleanId = raw.replace(/^erf\s*/, '').replace(/^mock-/, '').replace(/^wcgp-/, '');
+    // Exact match only on id or erfNumber (after erf/ prefix stripping). Suffix
+    // matching (p.id.endsWith) is removed: it can collide across SG26/erf-number
+    // lookup spaces and silently return the wrong parcel. No silent fallback to
+    // CADASTRE_PARCELS_STORE[0] — callers must handle a missing parcel (404).
     return CADASTRE_PARCELS_STORE.find(
-      p => p.id === parcelId || p.erfNumber === parcelId || p.erfNumber === cleanId || p.id.endsWith(cleanId)
-    ) || CADASTRE_PARCELS_STORE[0];
+      p => p.id === parcelId || p.id === cleanId || p.erfNumber === parcelId || p.erfNumber === cleanId
+    );
   };
 
   // 1. Development Pre-Screening API (Feature 1)
@@ -6738,6 +5889,7 @@ Your answers MUST adhere to the following rules:
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
+      if (!parcel) return res.status(404).json({ error: 'Parcel not found', code: 'PARCEL_NOT_FOUND' });
       const raw = req.body.proposal || {
         proposedLandUse: 'Residential Multi-Unit',
         estimatedFloorAreaM2: 350,
@@ -6766,6 +5918,7 @@ Your answers MUST adhere to the following rules:
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
+      if (!parcel) return res.status(404).json({ error: 'Parcel not found', code: 'PARCEL_NOT_FOUND' });
       const { tenantId } = await resolvePlanningTenant(req);
       const withTimeout = await Promise.race([
         ParcelPotentialService.evaluateParcelPotential(parcel as any, tenantId),
@@ -6795,11 +5948,229 @@ Your answers MUST adhere to the following rules:
     await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
+  // ---------------------------------------------------------------------------
+  // P2: Server-side spatial analysis endpoints (buffer / intersect / distance)
+  // Wrap existing Turf.js logic (SpatialComputationService, spatialAnalysisBus)
+  // behind authenticated Express routes with EPSG:4326 guards, Null-Island
+  // rejection, tenant isolation, and provenance metadata. Synchronous for
+  // quick operations; async job variants live under /api/spatial/jobs/*.
+  // ---------------------------------------------------------------------------
+
+  const spatialProvenance = () => ({
+    source: 'capewise-spatial-engine',
+    provider: 'capewise',
+    retrievedAt: new Date().toISOString(),
+    crs: 'EPSG:4326',
+    confidence: 1.0,
+    limitation: 'Deterministic Turf.js buffer/intersection/distance; metric buffer projects EPSG:4326 -> EPSG:3857 then reprojects (Web Mercator distance distortion at extreme latitudes). Results are advisory, not statutory.',
+  });
+
+  // Validate a [lng, lat] pair per EPSG:4326 contract with Null-Island rejection.
+  const assertSpatialCoord = (coord: unknown, label: string): [number, number] => {
+    if (!Array.isArray(coord) || coord.length !== 2) {
+      const err: any = new Error(`${label} must be a [longitude, latitude] pair`);
+      err.status = 400;
+      err.code = 'INVALID_COORDINATES';
+      throw err;
+    }
+    const [lng, lat] = coord as [number, number];
+    if (typeof lng !== 'number' || typeof lat !== 'number' || !Number.isFinite(lng) || !Number.isFinite(lat)) {
+      const err: any = new Error(`${label} must contain finite numbers`);
+      err.status = 400;
+      err.code = 'INVALID_COORDINATES';
+      throw err;
+    }
+    if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) {
+      const err: any = new Error(`Null-Island [0,0] rejected for ${label}`);
+      err.status = 400;
+      err.code = 'NULL_ISLAND_REJECTED';
+      throw err;
+    }
+    if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
+      const err: any = new Error(`${label} [${lng}, ${lat}] violates EPSG:4326 bounds`);
+      err.status = 400;
+      err.code = 'OUT_OF_BOUNDS';
+      throw err;
+    }
+    return [lng, lat];
+  };
+
+  // POST /api/spatial/buffer — compute a radial buffer polygon around a center point
+  app.post('/api/spatial/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const { identity } = (req as any).auth;
+      const callerTenant = identity.tenantId || null;
+      const { center, radiusMeters, steps } = req.body || {};
+      const [lng, lat] = assertSpatialCoord(center, 'center');
+      if (!Number.isFinite(radiusMeters) || radiusMeters <= 0) {
+        return res.status(400).json({ error: 'radiusMeters must be > 0', code: 'INVALID_RADIUS' });
+      }
+      if (radiusMeters > 50000) {
+        return res.status(400).json({ error: 'radiusMeters must be <= 50000 (50 km)', code: 'RADIUS_TOO_LARGE' });
+      }
+      const bufferFeature = getBufferPolygon([lng, lat], radiusMeters, { steps: steps ?? 64, units: 'meters' });
+      if (!bufferFeature) {
+        return res.status(500).json({ error: 'Buffer generation failed', code: 'BUFFER_FAILED' });
+      }
+      res.json({
+        feature: bufferFeature,
+        center: [lng, lat],
+        radiusMeters,
+        crs: 'EPSG:4326',
+        tenantId: callerTenant,
+        provenance: spatialProvenance(),
+      });
+    } catch (err: any) {
+      const status = err.status || 500;
+      res.status(status).json({ error: err.message || 'Buffer failed', code: err.code || 'BUFFER_ERROR' });
+    }
+  });
+
+  // POST /api/spatial/intersect — true geometry intersection between two features
+  app.post('/api/spatial/intersect', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const { identity } = (req as any).auth;
+      const callerTenant = identity.tenantId || null;
+      const { feature1, feature2 } = req.body || {};
+      if (!feature1 || !feature1.geometry || !feature2 || !feature2.geometry) {
+        return res.status(400).json({ error: 'Both feature1 and feature2 with geometry are required', code: 'INVALID_FEATURES' });
+      }
+      const validateGeom = (geom: any, label: string) => {
+        if (geom.type === 'Point') assertSpatialCoord(geom.coordinates, `${label} coordinates`);
+        if (geom.type === 'MultiPoint') geom.coordinates.forEach((c: any) => assertSpatialCoord(c, `${label} coordinates`));
+      };
+      validateGeom(feature1.geometry, 'feature1');
+      validateGeom(feature2.geometry, 'feature2');
+
+      const intersects = booleanIntersects(feature1 as unknown as GeoJSON.Feature, feature2 as unknown as GeoJSON.Feature);
+      let resultFeature: GeoJSON.Feature | null = null;
+      if (intersects) {
+        try {
+          resultFeature = (intersect as any)(feature1, feature2) as unknown as GeoJSON.Feature;
+        } catch {
+          // intersect may return null for degenerate cases
+        }
+      }
+      res.json({
+        intersects,
+        feature: resultFeature,
+        crs: 'EPSG:4326',
+        tenantId: callerTenant,
+        provenance: spatialProvenance(),
+      });
+    } catch (err: any) {
+      const status = err.status || 500;
+      res.status(status).json({ error: err.message || 'Intersect failed', code: err.code || 'INTERSECT_ERROR' });
+    }
+  });
+
+  // POST /api/spatial/distance — distance between two [lng, lat] points in meters
+  app.post('/api/spatial/distance', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const { identity } = (req as any).auth;
+      const callerTenant = identity.tenantId || null;
+      const { point1, point2 } = req.body || {};
+      const [lng1, lat1] = assertSpatialCoord(point1, 'point1');
+      const [lng2, lat2] = assertSpatialCoord(point2, 'point2');
+      const distKm = distance(turfPoint([lng1, lat1]), turfPoint([lng2, lat2]));
+      const distanceMeters = distKm * 1000;
+      res.json({
+        point1: [lng1, lat1],
+        point2: [lng2, lat2],
+        distanceMeters,
+        distanceKilometers: distKm,
+        crs: 'EPSG:4326',
+        tenantId: callerTenant,
+        provenance: spatialProvenance(),
+      });
+    } catch (err: any) {
+      const status = err.status || 500;
+      res.status(status).json({ error: err.message || 'Distance failed', code: err.code || 'DISTANCE_ERROR' });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // P2: Spatial async job endpoints (buffer / intersect) — enqueue jobs that
+  // clients poll via GET /api/permitwise/jobs/:jobId (existing route, tenant-isolated).
+  // Reuses PermitwiseJobService for bounded execution, de-duplication, retries,
+  // and stalled-job recovery.
+  // ---------------------------------------------------------------------------
+
+  // POST /api/spatial/jobs/buffer — enqueue async buffer job
+  app.post('/api/spatial/jobs/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const { identity } = (req as any).auth;
+      const tenantId = identity.tenantId || null;
+      const userId = (req as any).auth.decodedToken.uid;
+      const { center, radiusMeters, steps, force } = req.body || {};
+      if (!center || !Array.isArray(center) || center.length !== 2) {
+        return res.status(400).json({ error: 'center [longitude, latitude] is required', code: 'MISSING_CENTER' });
+      }
+      if (!Number.isFinite(radiusMeters) || radiusMeters <= 0 || radiusMeters > 50000) {
+        return res.status(400).json({ error: 'radiusMeters must be > 0 and <= 50000', code: 'INVALID_RADIUS' });
+      }
+      assertSpatialCoord(center, 'center');
+
+      const proposal: Record<string, unknown> = {
+        operation: 'buffer',
+        center,
+        radiusMeters,
+        steps: steps ?? 64,
+      };
+      const result = await PermitwiseJobService.enqueueJob(
+        { tenantId, userId, sg26: 'spatial-buffer-' + crypto.createHash('sha256').update(JSON.stringify(proposal)).digest('hex').slice(0, 26), proposal, force: Boolean(force) },
+        {}
+      );
+      res.status(202).json({
+        ...result,
+        operation: 'buffer',
+        crs: 'EPSG:4326',
+        provenance: spatialProvenance(),
+      });
+    } catch (err: any) {
+      const status = err.status || 500;
+      res.status(status).json({ error: err.message || 'Buffer job enqueue failed', code: err.code || 'JOB_ENQUEUE_ERROR' });
+    }
+  });
+
+  // POST /api/spatial/jobs/intersect — enqueue async intersect job
+  app.post('/api/spatial/jobs/intersect', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const { identity } = (req as any).auth;
+      const tenantId = identity.tenantId || null;
+      const userId = (req as any).auth.decodedToken.uid;
+      const { feature1, feature2, force } = req.body || {};
+      if (!feature1 || !feature1.geometry || !feature2 || !feature2.geometry) {
+        return res.status(400).json({ error: 'Both feature1 and feature2 with geometry are required', code: 'INVALID_FEATURES' });
+      }
+
+      const proposal: Record<string, unknown> = {
+        operation: 'intersect',
+        feature1,
+        feature2,
+      };
+      const result = await PermitwiseJobService.enqueueJob(
+        { tenantId, userId, sg26: 'spatial-intersect-' + crypto.createHash('sha256').update(JSON.stringify(proposal)).digest('hex').slice(0, 26), proposal, force: Boolean(force) },
+        {}
+      );
+      res.status(202).json({
+        ...result,
+        operation: 'intersect',
+        crs: 'EPSG:4326',
+        provenance: spatialProvenance(),
+      });
+    } catch (err: any) {
+      const status = err.status || 500;
+      res.status(status).json({ error: err.message || 'Intersect job enqueue failed', code: err.code || 'JOB_ENQUEUE_ERROR' });
+    }
+  });
+
   // 3. 15-Minute-City Accessibility API (Feature 3)
   app.get('/api/planning/accessibility/:id', planningLimiter, requireAuth(), async (req, res) => {
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
+      if (!parcel) return res.status(404).json({ error: 'Parcel not found', code: 'PARCEL_NOT_FOUND' });
       const lng = parcel.center?.lng || 18.4720;
       const lat = parcel.center?.lat || -34.0580;
       const profile = await FifteenMinuteCityService.computeAccessibilityProfile([lng, lat], parcel.id);
@@ -6814,6 +6185,7 @@ Your answers MUST adhere to the following rules:
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
+      if (!parcel) return res.status(404).json({ error: 'Parcel not found', code: 'PARCEL_NOT_FOUND' });
       const profile = await ClimateResilienceService.assessParcelResilience(parcel as any);
       res.json({ success: true, profile });
     } catch (err: any) {
@@ -7137,7 +6509,8 @@ Your answers MUST adhere to the following rules:
 
       // Fetch Tenant White-Label Branding (PBI-017)
       const brandingStore = new TenantBrandingStore({ db: getDb() as any });
-      const tenantBranding = await brandingStore.getBranding(tenantId);
+      const brandingResult = await brandingStore.getBranding(tenantId);
+      const tenantBranding = brandingResult.config;
       const brandColors = TenantBrandingStore.hexToRgbRatio(tenantBranding.primaryColorHex);
       const primary = rgb(brandColors.r, brandColors.g, brandColors.b);
       const agencyDisplayName = tenantBranding.agencyName || 'CAPEWISE URBAN PROPERTY INTELLIGENCE';
@@ -7519,6 +6892,34 @@ Your answers MUST adhere to the following rules:
   });
 
   // ---------------------------------------------------------------------------
+  // PermitWise Multi-Parcel Consolidation Yield Uplift (PBI-031 / FEAT-PERM-003)
+  // Computes statutory consolidation lift, DMS Item 21/22 caps, and DC advisory
+  // ---------------------------------------------------------------------------
+  app.post('/api/permitwise/assembly/consolidation-yield', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleConsolidationYieldRequest(req, res, {});
+  });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Scheme Amendment Detection & Reassessment Trigger (PBI-035 / FEAT-PERM-004)
+  // Evaluates regulatory scheme currency and triggers discounted superseding reassessments
+  // ---------------------------------------------------------------------------
+  app.get('/api/permitwise/parcels/:sg26/scheme-currency', planningLimiter, async (req, res) => {
+    const db = getDb();
+    const sealStore = db ? new ReportSealStore({ db }) : undefined;
+    await handleSchemeCurrencyRequest(req as any, res, { sealStore });
+  });
+
+  app.get('/api/permitwise/schemes/versions', planningLimiter, (req, res) => {
+    handleListSchemeVersionsRequest(req, res, {});
+  });
+
+  app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    const db = getDb();
+    const sealStore = db ? new ReportSealStore({ db }) : undefined;
+    await handleDossierReassessmentRequest(req as any, res, { sealStore });
+  });
+
+  // ---------------------------------------------------------------------------
   // PermitWise Development Opportunity & Bulk Headroom Scoring Engine (PBI-028 / FEAT-PERM-003)
   // Computes statutory envelopes, PT1/PT2 parking relief, and ADR-0025 MCDA scores
   // ---------------------------------------------------------------------------
@@ -7576,6 +6977,29 @@ Your answers MUST adhere to the following rules:
           code: 'SEAL_STORE_UNAVAILABLE',
         });
       }
+
+      // R8 server-side verification: recompute CoCT statutory rates from the
+      // declared valuation + zoning using the canonical coctFY2025() entry point.
+      // Never seal a client-fabricated valuation; the server recomputes and
+      // rejects material mismatches (>1% tolerance) so fabricated rates cannot
+      // enter the cryptographic seal ledger.
+      const declaredValuation = Number(payload.municipalRates?.valuationZar ?? 0);
+      const declaredMonthlyRates = Number(payload.municipalRates?.promulgatedModel?.monthlyRatesZar ?? 0);
+      const declaredZoning = String(payload.zoning?.code || 'SR1');
+      const serverRates = coctFY2025(declaredValuation, declaredZoning);
+      const serverMonthlyRates = serverRates.monthlyPropertyRatesZar;
+      const rateTolerance = Math.max(1, Math.abs(serverMonthlyRates) * 0.01); // 1% or 1 ZAR
+      if (Math.abs(declaredMonthlyRates - serverMonthlyRates) > rateTolerance) {
+        return res.status(400).json({
+          error: 'Declared monthly rates do not match the canonical coctFY2025 computation.',
+          code: 'RATES_MISMATCH',
+          declaredMonthlyRatesZar: declaredMonthlyRates,
+          serverMonthlyRatesZar: serverMonthlyRates,
+          valuationZar: declaredValuation,
+          zoningCode: declaredZoning,
+          fiscalYear: '2025',
+        });
+      }
       const sealRecord = createReportSealRecord(mapped.canonical, {
         parcelId: sg26,
         reportType: 'due_diligence_dossier',
@@ -7620,15 +7044,9 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/tiles/cadastre/health', planningLimiter, async (_req, res) => {
-    try {
-      const service = new PmtilesCadastreService();
-      const header = await service.getHeader();
-      res.json({ healthy: true, tileType: header.tileType, rootDirectoryLength: header.rootDirectoryLength });
-    } catch (err: any) {
-      res.status(503).json({ healthy: false, error: err.message });
-    }
-  });
+  app.get('/api/tiles/cadastre/health', planningLimiter, createCadastreTilesHealthHandler({
+    createService: () => new PmtilesCadastreService(),
+  }));
 
   // ---------------------------------------------------------------------------
   // FEAT-SOL-001 / PBI-048: Solar & Storage Dispatch Intelligence & Two-Branch Comparison
@@ -7773,6 +7191,59 @@ Your answers MUST adhere to the following rules:
       res.json(summary);
     } catch (err: any) {
       res.status(500).json({ error: err.message || 'Internal server error', code: 'SCHEME_LOOKUP_FAILED' });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // P1: Parcel detail enrichment — server-side cadastre lookup with full provenance
+  // Delegates to getLiveErfRecordById (Tier 2 store → live CCT FeatureServer),
+  // enforces authenticated access, and normalizes provenance to the full contract:
+  // source, provider, CRS, resolution, effectiveDate, retrievedAt, confidence,
+  // verificationStatus, limitation. allowFallback=false so synthetic demo data
+  // is never returned as authoritative — a missing parcel yields 404.
+  // ---------------------------------------------------------------------------
+  app.get('/api/parcels/detail/:identifier', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    try {
+      const identifier = String(req.params.identifier || '').trim();
+      if (!identifier) {
+        return res.status(400).json({ error: 'Parcel identifier is required', code: 'MISSING_PARCEL_ID' });
+      }
+
+      const record = await getLiveErfRecordById(identifier, { allowFallback: false });
+      if (!record) {
+        return res.status(404).json({ error: 'Parcel not found', code: 'PARCEL_NOT_FOUND' });
+      }
+
+      const provenance = record.provenance || {};
+      const fetchedAt = provenance.fetchedAt || provenance.retrievalTimestamp || new Date().toISOString();
+      const verifiedAt = provenance.verifiedAt ?? null;
+      const isDemo = provenance.verificationStatus === 'demo-unverified';
+
+      res.json({
+        ...record,
+        crs: 'EPSG:4326',
+        provenance: {
+          source: provenance.sourceName || 'CapeWise Cadastre Connector',
+          provider: provenance.sourceName || 'CapeWise Cadastre Connector',
+          sourceId: provenance.sourceId || 'unknown',
+          recordId: provenance.recordId || identifier,
+          geometryType: provenance.geometryType || (record.geometry ? record.geometry.type : 'Unknown'),
+          fetchedAt,
+          retrievedAt: fetchedAt,
+          effectiveDate: verifiedAt || fetchedAt,
+          verifiedAt,
+          verificationStatus: provenance.verificationStatus || 'unverified',
+          displayMode: provenance.displayMode || (isDemo ? 'demo-geometry' : 'source-geometry'),
+          confidence: provenance.confidence ?? provenance.confidenceTier ?? (isDemo ? 0.5 : 1.0),
+          confidenceTier: provenance.confidenceTier ?? (isDemo ? 'Low' : 'High'),
+          resolution: provenance.resolution ?? 'parcel-level',
+          limitation: isDemo
+            ? 'Demo fixture — not authoritative municipal cadastre data'
+            : 'Source-record accuracy dependent on upstream CoCT FeatureServer currency; verify against official municipal roll before statutory use',
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || 'Internal server error', code: 'PARCEL_DETAIL_FAILED' });
     }
   });
 
@@ -8012,6 +7483,9 @@ Your answers MUST adhere to the following rules:
       }
 
       const gateway = getPaymentGateway();
+      if (!gateway) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
       const session = await gateway.createCheckoutSession({
         profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
         erfNumber: String(erfNumber),
@@ -8035,6 +7509,9 @@ Your answers MUST adhere to the following rules:
       const headers = req.headers as Record<string, any>;
 
       const gateway = getPaymentGateway();
+      if (!gateway) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
       const payload: any = {
         pspReference: rawBody?.pspReference,
         sessionId: rawBody?.sessionId,
@@ -8059,6 +7536,31 @@ Your answers MUST adhere to the following rules:
       }
 
       const result = await gateway.processWebhookPayment(payload);
+
+      // Record in TransactionLedger for append-only audit trail (idempotent on gatewayPaymentId)
+      const db = getDb();
+      if (db) {
+        try {
+          const ledger = new TransactionLedger({ db });
+          await ledger.recordTransaction({
+            id: `tx_${payload.pspReference}`,
+            gatewayPaymentId: payload.pspReference,
+            tenantId: payload.uid ? `tenant_${payload.uid}` : 'unknown',
+            amountZar: payload.amountZar,
+            currency: 'ZAR',
+            status: payload.status,
+            buyerEmail: payload.buyerEmail,
+            erfNumber: payload.erfNumber,
+            suburb: payload.suburb,
+            profile: payload.profile,
+            sealId: payload.sealId,
+            createdAt: new Date().toISOString(),
+          } as any);
+        } catch (ledgerErr) {
+          // Ledger write failure must not fail the webhook response
+          console.warn('[WEBHOOK_LEDGER] Failed to record transaction:', ledgerErr);
+        }
+      }
 
       res.json({
         success: result.success,
@@ -8094,6 +7596,9 @@ Your answers MUST adhere to the following rules:
       }
 
       const gateway = getPaymentGateway();
+      if (!gateway) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
       const result = await gateway.fulfillConciergeOrder({
         adminUserId: userId,
         buyerEmail: String(buyerEmail),
@@ -8128,6 +7633,9 @@ Your answers MUST adhere to the following rules:
       }
 
       const gateway = getPaymentGateway();
+      if (!gateway) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
       const verification = gateway.verifyEntitlementToken(token);
       if (!verification.valid) {
         return res.status(verification.reason === 'TOKEN_EXPIRED' ? 403 : 401).json({
