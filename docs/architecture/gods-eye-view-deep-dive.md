@@ -18,7 +18,7 @@ God's Eye View (GEV) is an MIT-licensed, **vanilla-JS + CesiumJS + Vite** 3D glo
 | Concern | Finding | Source |
 |---|---|---|
 | License | **MIT covers source code only.** Third-party data/assets explicitly excluded; carve-outs documented. | `LICENSE`, `DATA_SOURCES.md` |
-| Stack | Vanilla JS ESM, CesiumJS ^1.124, Vite 6, satellite.js, mgrs, egm96-universal, pbf/@mapbox/vector-tile. **No React/framework.** | `package.json` |
+| Stack | Vanilla JS ESM, CesiumJS ^1.124, Vite ^8.3.5, satellite.js, mgrs, egm96-universal, pbf/@mapbox/vector-tile. **No React/framework.** | `package.json` |
 | Engine | Node >=24.14.0 <25 or >=26 (Node 25 EOL-flagged). | `package.json` |
 | Entry | `src/main.js` bootstrap + layer registration; `index.html` (55KB); `style.css` (256KB). | root listing |
 | Basemap ladder | None→Esri satellite (keyless) / Google Photorealistic 3D via Cesium ion / direct Google; OSM fallback. | `README` |

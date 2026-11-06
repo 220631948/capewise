@@ -3,7 +3,7 @@
 **CapeWise Urban Property Intelligence — Frontend Architecture Spec**
 
 - **Last Verified:** 2026-09-22 (repo inspection on `feat/property-decision-coherence-sdd`, HEAD `e399056`; `origin/main` merged in)
-- **Target Framework:** Vite 6 + React 19 + TypeScript ~5.8 + Tailwind CSS v4
+- **Target Framework:** Vite ^8.3.5 + React 19 + TypeScript ~5.8 + Tailwind CSS v4
 - **Audience:** Tool-agnostic (agents and humans). Where a fact is inferred rather than confirmed by direct source inspection it is labelled `(Inferred)`; everything else is `(Confirmed)` via a `src/` reference below.
 - All paths are repo-relative.
 
@@ -465,7 +465,7 @@ Evidence-based (no invented numbers):
 ### 28.1 Navigation graph
 
 ```mermaid
-graph TD
+flowchart TD
     Pub["PublicLayout"] --> L["Landing /"]
     Pub --> SI["Sign-in /sign-in"]
     Pub --> SU["Sign-up /sign-up"]
@@ -489,7 +489,7 @@ graph TD
 ### 28.2 Component / state-flow graph
 
 ```mermaid
-graph LR
+flowchart LR
     Auth[AuthContext] --> AppShell[AppLayout]
     AppShell --> Side[Sidebar]
     AppShell --> OMN[OmniSearchPalette]

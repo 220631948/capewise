@@ -2,7 +2,7 @@
 
 ## Current architecture (proven from code, 2026-09-05)
 
-- Frontend: Vite 6 + React 19 SPA, Firebase Hosting (`dist/`), live at
+- Frontend: Vite ^8.3.5 + React 19 SPA, Firebase Hosting (`dist/`), live at
   `https://capewise-fd-dev.web.app`. Firebase project `capewise-fd-dev`.
 - Auth: Firebase Auth (Google provider) via `src/lib/firebase.ts`. Unchanged.
 - Storage (before): client-direct Firebase Storage SDK calls through ONE choke

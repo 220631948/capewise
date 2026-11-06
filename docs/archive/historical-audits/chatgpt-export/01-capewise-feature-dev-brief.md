@@ -1,7 +1,7 @@
 # 01 — CapeWise Feature-Dev Brief, Stack, Repo Map + Decisions/ADRs
 
 > ChatGPT Project Source 1/5 — authoritative onboarding for feature development.
-> Trust `package.json` + `README.md HEAD 90d283a (2026-09-28)` over stale mentions (Vite 6/MapLibre 5 in overview.md, Next.js/Laravel in system-overview.md, FastAPI/Ollama in docs/ai/gemini-integration.md, studio-776* in HANDOVER.md).
+> Trust `package.json` + `README.md HEAD 90d283a (2026-09-28)` over stale mentions (Vite ^8.3.5/MapLibre 5 in overview.md, Next.js/Laravel in system-overview.md, FastAPI/Ollama in docs/ai/gemini-integration.md, studio-776* in HANDOVER.md).
 > Live: SPA https://capewise-fd-dev.web.app + API https://capewise-fd-dev-api.azurewebsites.net/api/health
 
 ## 1. Vision + Success Criteria S1-S7
