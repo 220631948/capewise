@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/05-PRODUCT-BACKLOG.md
 PURPOSE: Actionable, multi-dimensionally scored product backlog items (PBIs) for engineering and autonomous agent intake.
-LAST-VERIFIED: 2026-11-01 (PBI-029 set to `CURRENT` after reconciliation; PBI-034 implemented and verified locally — SPEC-UPDATE-077; PBI-033 implemented and verified locally — SPEC-UPDATE-074)
+LAST-VERIFIED: 2026-11-06 (reconciliation pass, docs-only: PBI-050 marked IMPLEMENTED on master; PBI-052-054 stale `PBI-051` prerequisite labels corrected and landing status recorded)
 AUTHORITY: High (Actionable Work Queue)
 CHANGE NOTES:
+  - 2026-11-06 (reconciliation pass, docs-only; no scoring or wave change): PBI-050 §2 cell set to `IMPLEMENTED` on master with deployment approval outstanding (plan records `Mode: IMPLEMENTED`; pilot suite inside `test:quality`; stale PR #558 must be closed, not merged). §3 PBI-052/053/054: the `PBI-051` prerequisite label was false for all three (none reads PMTiles) — replaced with each item's genuine blocker (pgRouting unprovisioned; TiTiler host absent + `stacSentinelNdvi` owner conflict; boundary-data owner decision), and 2026-11-05 landing status recorded.
   - 2026-11-01 (PBI-029 reconciliation & count correction): `PBI-029` set to `CURRENT` in §1. `StatutoryHardBlockerService` now matches its own plan (QDR-087-retired `CLEAR_OF_IDENTIFIED_BLOCKERS` replaced by a fail-closed `INSUFFICIENT_EVIDENCE` verdict; sub-screener ingestion; NHRA §34 advisory always attached; non-authoritative parcel records graded `DEMO_FIXTURE_SPATIAL`), and `DepartureDeltaService` delegates to it with `effectiveRiskScore`. The `152/152` and `165/165` `test:quality` figures in the 2026-10-31 entries are superseded by **179/179** (134 baseline + 18 PBI-029 + 13 PBI-033 + 14 PBI-034) and are retained unrewritten as dated claims. Two UI-integration claims remain false and are recorded as open gaps in `15-NEXT-WORK-QUEUE.md` change notes, not as delivered.
   - 2026-10-31 (PBI-034 implementation & verification, SPEC-UPDATE-077): `PBI-034` set to `CURRENT`. Canonical `PermitwiseJobService.ts` implemented with deterministic in-flight de-duplication, in-memory & Firestore job persistence (`IPermitwiseJobStore`), 5-stage progress pipeline (`CADASTRE_LOOKUP` -> `ZONING_RULES` -> `STATUTORY_BLOCKERS` -> `DEPARTURE_EVAL` -> `SYNTHESIS`), strict cross-tenant 404 isolation, and stalled job recovery. Mounted `POST /api/permitwise/feasibility/assess` (`202 Accepted`) and `GET /api/permitwise/jobs/:jobId` (`Retry-After: 2`) in `server.ts` with `planningLimiter` and `requireAuth()`. Authored client React hook `usePermitwiseJob.ts` and `AssessmentJobProgressCard.tsx` using `surface-50..900` tokens and WCAG AA contrast. Authored test suites `scripts/pbi034.feasibility_job_queue.test.ts` (9/9 PASS) and `AssessmentJobProgressCard.unit.test.ts` (5/5 PASS) wired into `test:quality` (161/161 PASS). All quality gates passing.
   - 2026-10-31 (PBI-034 PRAR-X plan authoring, SPEC-UPDATE-075): Updated `PBI-034` status and scope in §1 and §3. Backed by authoritative PRAR-X Level A TDD plan `docs/plans/2026-10-31-pbi-034-feasibility-assessment-job-queue.md` under QDR-101..107. Asynchronous dispatch route `POST /api/permitwise/feasibility/assess` returning `202 Accepted` with `jobId` and `pollUrl`; polling `GET /api/permitwise/jobs/:jobId` returning `Retry-After: 2`; Firestore `jobs/{jobId}` worker with concurrency control (`maxConcurrency: 4`); 5-stage progress telemetry; deterministic in-flight deduplication; strict cross-tenant 404 isolation; and client `usePermitwiseJob` hook with `AssessmentJobProgressCard`. Implementation remains BLOCKED pending explicit implementation intake authorization.
@@ -121,7 +122,7 @@ To compare candidates using explicit estimates and evidence confidence, each ite
 | `PBI-047` | **PVGIS TMY adapter, parameter-hash cache and model oracles** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `L` | **unscored** (Tier 5 seed only) | Unassigned — plan S2 | `PROPOSED` — `BLOCKED` on `PBI-041`..`045`, `PBI-046` | `ADR-0027` A2/A3; plan D-16..D-21 |
 | `PBI-048` | **Dispatch engine, tariff plan store and two-branch comparison** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `L` | **unscored** (Tier 5 seed only) | Unassigned — plan S3 | `PROPOSED` — `BLOCKED` on `PBI-047`, measured compute benchmark | `ADR-0027` A5; plan D-22..D-25, D-35 |
 | `PBI-049` | **Load import (derived intervals only) and financing model** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `M` | **unscored** (Tier 5 seed only) | Unassigned — plan S4 | `PROPOSED` — `BLOCKED` on `PBI-048` | Plan D-12, D-26 |
-| `PBI-050` | **Evidence manifest, sealed screening report and three-property pilot** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `L` | **unscored** (Tier 5 seed only) | Unassigned — plan S5–S6 | `PROPOSED` — `BLOCKED` on `PBI-042`, `PBI-049`, pilot consents | `ADR-0027` A6/A7; plan §7 acceptance gates |
+| `PBI-050` | **Evidence manifest, sealed screening report and three-property pilot** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `L` | **unscored** (Tier 5 seed only) | Unassigned — plan S5–S6 | `IMPLEMENTED` on master (plan `Mode: IMPLEMENTED`; pilot suite wired in `test:quality`) — deployment approval outstanding | `ADR-0027` A6/A7; plan §7 acceptance gates |
 
 > **Scoring note for `PBI-021`…`PBI-025` (added 2026-10-08, Task #27):** these five rows are the promotion of
 > commercial-import items that previously existed only inside PDF mirrors — `PBI-021`←`RET-02`, `PBI-022`←`RET-03`,
@@ -653,27 +654,30 @@ dispatch boundary.
 
 ### `PBI-052`: Wildfire Exposure & Fynbos WUI Screener
 - **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
-- **Parent Feature:** `FEAT-ENV-001` | **Prerequisites:** `PBI-051`
+- **Parent Feature:** `FEAT-ENV-001` | **Prerequisites:** none for the landed service — the earlier `PBI-051` label was stale (no PMTiles dependency)
 - **Problem Statement:** Properties on Table Mountain and Cape Peninsula slopes face severe unquantified wildfire risk along the Urban-Wildland Interface (WUI).
 - **Scope:** NASA FIRMS NRT active fire feed ingestion, geodesic buffer calculations to Fynbos biomes, Sentinel-2 NBR burn scar severity scoring.
 - **Acceptance Criteria:** Parcel environmental due diligence returns 0-100 wildfire risk score and active thermal anomalies within 10km within preceding 72 hours.
 - **Evidence:** [Feature spec](../plans/features/environmental-intelligence.md), [research](research/earth-observation-research.md).
+- **Status (2026-11-06):** bounded core landed on master (`fa48a423`); owner plan [`2026-11-06-pbi-052-wildfire-exposure-fynbos-wui-screener-tdd-plan.md`](../plans/2026-11-06-pbi-052-wildfire-exposure-fynbos-wui-screener-tdd-plan.md) governs the residual owner-gated scope.
 
 ### `PBI-053`: 15-Minute City & Transit Accessibility Engine
 - **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
-- **Parent Feature:** `FEAT-URB-001` | **Prerequisites:** `PBI-051`, pgRouting
+- **Parent Feature:** `FEAT-URB-001` | **Prerequisites:** pgRouting (not `PBI-051` — no PMTiles dependency; pgRouting is provisioned nowhere in the repo)
 - **Problem Statement:** Property investors lack multi-modal travel time isochrones (walking, cycling, transit) to MyCiTi stops, schools, and civic amenities.
 - **Scope:** Deploy pgRouting topology graph, calculate 5/10/15-minute isochrones, count intersected amenities.
 - **Acceptance Criteria:** Sub-250ms isochrone polygon generation emitted as EPSG:4326 GeoJSON contours with amenity scorecards.
 - **Evidence:** [Feature spec](../plans/features/property-and-urban-intelligence.md), [research](research/open-source-tool-catalog.md).
+- **Status (2026-11-06):** bounded core landed on master (`fa48a423`); `<250ms` acceptance unprovable until pgRouting is provisioned (owner decision).
 
 ### `PBI-054`: Sentinel-2 STAC Raster & Dynamic NDVI Engine
 - **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
-- **Parent Feature:** `FEAT-EO-001` | **Prerequisites:** `PBI-051`, TiTiler
+- **Parent Feature:** `FEAT-EO-001` | **Prerequisites:** TiTiler (not `PBI-051` — no PMTiles dependency; no TiTiler host is configured)
 - **Problem Statement:** Historical and current satellite vegetation health and urban heat island overlays require expensive local raster storage.
 - **Scope:** Microsoft Planetary Computer STAC query integration, TiTiler on-the-fly band math proxy (`/api/raster/stac/*`), MapLibre dynamic tile layer.
 - **Acceptance Criteria:** Dynamic Sentinel-2 NDVI and Landsat LST tiles render in MapLibre GL with `< 250ms` cached tile latency.
 - **Evidence:** [Feature spec](../plans/features/earth-observation-integration.md), `ADR-0028`.
+- **Status (2026-11-06):** bounded core landed on master (`fa48a423`); TiTiler provisioning and the canonical-owner decision vs `stacSentinelNdvi` are owner-gated.
 
 ### `PBI-055`: Real-Time Urban Incident & Alert Rail
 - **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
