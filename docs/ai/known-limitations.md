@@ -1,3 +1,10 @@
+<!--
+FILE: docs/ai/known-limitations.md
+PURPOSE: AI / Gemini integration report, plan, or capability matrix.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Platform Known Limitations & Operational Boundaries
 
 - **Document ID**: CW-SPEC-LIMITATIONS-001

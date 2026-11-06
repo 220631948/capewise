@@ -1,3 +1,10 @@
+<!--
+FILE: docs/architecture/deep-init.md
+PURPOSE: System or integration architecture document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Deep Init Summary — CapeWise Urban Property Intelligence
 
 Repository: `/home/mr/Desktop/firebase-project`.

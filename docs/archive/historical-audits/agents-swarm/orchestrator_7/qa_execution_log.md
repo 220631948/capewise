@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/agents-swarm/orchestrator_7/qa_execution_log.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise App-Wide QA Execution Log — Multi-Viewport Verification
 
 ## Mission Executive Summary

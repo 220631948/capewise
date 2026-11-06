@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/stale-root-docs/CAPWISE_MULTI_FEATURE_IMPLEMENTATION_PLAN.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Urban Property Intelligence
 ## Multi-Feature Expansion & System Improvement Implementation Plan
 **Artifact Document:** `CAPWISE_MULTI_FEATURE_IMPLEMENTATION_PLAN.md`  

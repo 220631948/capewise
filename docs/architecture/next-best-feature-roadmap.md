@@ -1,3 +1,10 @@
+<!--
+FILE: docs/architecture/next-best-feature-roadmap.md
+PURPOSE: System or integration architecture document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Architectural Assessment & Implementation Roadmap: Next Best Feature
 
 ## Executive Summary & "Next Best Feature" Selection

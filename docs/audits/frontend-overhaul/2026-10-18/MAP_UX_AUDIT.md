@@ -1,3 +1,10 @@
+<!--
+FILE: docs/audits/frontend-overhaul/2026-10-18/MAP_UX_AUDIT.md
+PURPOSE: Documentation under audits/frontend-overhaul/2026-10-18.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Map Workstation UX & Accessibility Audit
 
 **Audit Date:** 2026-10-18  

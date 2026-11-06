@@ -1,3 +1,10 @@
+<!--
+FILE: docs/gis/gee-architecture.md
+PURPOSE: GIS or spatial reference document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Google Earth Engine Architecture — CapeWise
 
 > **Generated:** 2026-09-06 | **GEE status:** GCP project exists, EE API NOT enabled, commercial registration required for production

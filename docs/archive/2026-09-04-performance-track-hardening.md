@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/2026-09-04-performance-track-hardening.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # PERF TRACK — Performance + Architecture Hardening (2026-09-03)
 
 Additive-only track. Preserve + add-only, no deletions, no behavior changes.

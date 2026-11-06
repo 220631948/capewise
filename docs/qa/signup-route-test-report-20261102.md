@@ -1,3 +1,10 @@
+<!--
+FILE: docs/qa/signup-route-test-report-20261102.md
+PURPOSE: QA audit, test report, or quality-evidence document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # /signup Route Test Report
 
 **Date:** 2026-11-02  

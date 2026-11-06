@@ -1,3 +1,10 @@
+<!--
+FILE: docs/product/features/CW-PAR-003-statutory-badge-bar.md
+PURPOSE: Product feature definition (CW-*).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 ---
 id: CW-PAR-003
 title: Parcel Statutory Badge Bar

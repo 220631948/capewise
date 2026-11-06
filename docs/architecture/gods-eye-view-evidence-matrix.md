@@ -1,3 +1,10 @@
+<!--
+FILE: docs/architecture/gods-eye-view-evidence-matrix.md
+PURPOSE: System or integration architecture document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # God's Eye View — Evidence Matrix
 
 | Finding | Source | URL/File | Evidence | Confidence | CapeWise Impact |

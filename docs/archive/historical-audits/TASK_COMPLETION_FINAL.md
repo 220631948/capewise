@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/TASK_COMPLETION_FINAL.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Landing Page 3D Spatial Intelligence Redesign - COMPLETED
 
 ## Task Overview

@@ -1,3 +1,10 @@
+<!--
+FILE: docs/superpowers/specs/2026-10-02-instruction-system-architecture-upgrade-design.md
+PURPOSE: Superpowers campaign spec, plan, or state document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Design Specification: AI-Agent Instruction Architecture & Engineering Governance Upgrade
 
 **Date:** 2026-10-02  

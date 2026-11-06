@@ -1,3 +1,10 @@
+<!--
+FILE: docs/ai/test-report.md
+PURPOSE: AI / Gemini integration report, plan, or capability matrix.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Full-Stack Quality & Test Verification Report
 
 - **Document ID**: CW-QA-TEST-001

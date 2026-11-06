@@ -1,3 +1,10 @@
+<!--
+FILE: docs/research/carto-capability-map.md
+PURPOSE: Research or feasibility document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CARTO Capability Map — CapeWise Integration
 
 > **Generated:** 2026-09-06 | **CARTO subscription:** ~9 months remaining

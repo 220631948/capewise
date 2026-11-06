@@ -1,3 +1,10 @@
+<!--
+FILE: docs/superpowers/specs/2026-09-05-capewise-landing-3d-design.md
+PURPOSE: Superpowers campaign spec, plan, or state document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Landing — 3D "Urban Intelligence Terrain" Design Spec
 
 Date: 2026-09-05

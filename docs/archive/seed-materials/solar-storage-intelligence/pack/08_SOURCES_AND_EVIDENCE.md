@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/seed-materials/solar-storage-intelligence/pack/08_SOURCES_AND_EVIDENCE.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # 08 | Official-source evidence ledger and freshness rules
 
 **Checked:** 2026-10-20, Africa/Johannesburg.  

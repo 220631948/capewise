@@ -1,3 +1,10 @@
+<!--
+FILE: docs/operations/planning-runbook.md
+PURPOSE: Operations or runbook document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Urban Planning Intelligence — Operations Runbook
 
 **Scope:** `/app/planning` studios, `/api/planning/*`, jobs, datasets, agent runtime.
