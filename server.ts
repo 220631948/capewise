@@ -193,6 +193,20 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     Registration stays inline here in the same order; the STAC provider is
  *     injected via contextRouteDeps. No URL, auth posture, validation, response,
  *     cache-header, or error-contract change.
+ *   - 2026-11-06 (refactor slice D): the three public /api/earth-engine/* handlers
+ *     (status, catalog, tile proxy) moved verbatim to
+ *     src/server/routes/earthEngineRoutes.ts as handler factories. The tile route
+ *     keeps its array-path alias form (:layerOrYear and :layerId).
+ *   - 2026-11-06 (refactor slices F + G): the three /api/db/property-notes/* and two
+ *     /api/db/field-observations/:propertyId handlers moved verbatim to
+ *     src/server/routes/propertyNotesRoutes.ts and
+ *     src/server/routes/fieldObservationsRoutes.ts. requireAuth() stays at each
+ *     registration site so the guard remains visible to
+ *     scripts/route-auth-parity.test.ts beside the path it asserts on, and the
+ *     delete ownership check plus the fail-closed admin/db guards are preserved
+ *     ahead of any service call. Field-observation coordinates stay unvalidated
+ *     here, exactly as before. No URL, method, auth posture, validation, response,
+ *     or error-contract change.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
