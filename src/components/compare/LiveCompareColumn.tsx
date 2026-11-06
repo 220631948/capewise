@@ -103,7 +103,7 @@ export const LiveCompareColumn = ({ item, getIcon, getProjectName, onRemove }: a
          <ComparisonCard>
             {isLoading ? <Skeleton className="h-20 w-full" /> : (
               <>
-               <DataRow label="Identifier" value={liveData ? liveData.id : "Not available from source"} />
+               <DataRow label="Identifier" value={liveData ? (liveData.erfNumber || liveData.id) : "Not available from source"} />
                <DataRow label="Location Context" value={liveData ? (liveData.address || liveData.allotmentArea) : "Not available from source"} />
                <DataRow label="Project" value={getProjectName(item.projectId)} />
               </>
@@ -137,7 +137,7 @@ export const LiveCompareColumn = ({ item, getIcon, getProjectName, onRemove }: a
               <>
                 <DataRow 
                   label="Official Valuation" 
-                  value={liveData.valuationZar ? `R ${Number(liveData.valuationZar).toLocaleString()}` : "Not available"} 
+                  value={liveData.marketValuation != null ? `R ${Number(liveData.marketValuation).toLocaleString()}` : "Not available"} 
                 />
                 {(() => {
                   if (!liveData.valuationZar) return null;
@@ -175,6 +175,9 @@ export const LiveCompareColumn = ({ item, getIcon, getProjectName, onRemove }: a
                     label="Coordinates (EPSG:4326)" 
                     value={`[${Number(liveData.center.lng).toFixed(4)}, ${Number(liveData.center.lat).toFixed(4)}]`} 
                   />
+                )}
+                {liveData.extentM2 != null && (
+                  <DataRow label="Area (m²)" value={Number(liveData.extentM2).toLocaleString()} />
                 )}
               </>
             ) : (
