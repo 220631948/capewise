@@ -7,7 +7,7 @@ Ownership: `vite.config.ts` (manualChunks only), `src/components/map/workspace/*
 MapPage logic, DealsPage, ParcelDetailPage, server.ts, registry, and
 valuation math are NOT touched by this track.
 
-## 1. Vite build chunk verification (fresh `npx vite build`, Vite 6.4.3)
+## 1. Vite build chunk verification (fresh `npx vite build`, Vite ^8.3.5)
 
 | Chunk | Size (min) | Gzip | Status |
 | --- | --- | --- | --- |
@@ -20,7 +20,7 @@ valuation math are NOT touched by this track.
 | `LandingMiniMap-*.js` (lazy) | 4.8 kB | 2.0 kB | Lazy via `CustomerSolutionsSection` |
 | `CadastreDataTableModal-*.js` (lazy) | 38 kB | 9.4 kB | Lazy via `MapPage` line 169 |
 
-`manualChunks` function form is the supported Vite 6 API. The
+`manualChunks` function form is the supported Vite ^8.3.5 API. The
 `advancedChunks` object form is Rolldown/Vite-7 era and NOT applicable;
 no migration without a Vite major bump.
 

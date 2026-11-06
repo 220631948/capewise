@@ -632,7 +632,7 @@ export const MapPage = () => {
   const { profile, isSuperAdmin, browseMode } = useProfile();
   const { isImpersonating } = useImpersonation();
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
-  const { compareItems } = useCompareState();
+  const { compareItems, addToCompare } = useCompareState();
 
   // Global Escape Key Hierarchy (INV-07/08)
   useWorkspaceEscape(true);
@@ -1620,6 +1620,55 @@ export const MapPage = () => {
   const [isBufferPanelOpen, setIsBufferPanelOpen] = useState(false);
   const [intersectionError, setIntersectionError] = useState<string | null>(null);
   const [lassoFeedback, setLassoFeedback] = useState<string | null>(null);
+
+  // === Compare tray <-> map highlight wiring ===
+  // Keeps compare-tray parcels highlighted on the map via the spatial
+  // selection layer, without disturbing manual (click/lasso/box) selection.
+  const compareHighlightedIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const currentCompareIds = new Set(
+      compareItems
+        .filter((ci) => ci.type === 'parcel' && ci.data?.geometry)
+        .map((ci) => ci.id)
+    );
+
+    // Remove compare parcels no longer in the tray.
+    compareHighlightedIdsRef.current.forEach((id) => {
+      if (!currentCompareIds.has(id)) {
+        spatialSelection.removeOne(id);
+      }
+    });
+
+    // Add newly compared parcels that have geometry.
+    const parcelFeatures = compareItems
+      .filter(
+        (ci) =>
+          ci.type === 'parcel' &&
+          ci.data?.geometry &&
+          !compareHighlightedIdsRef.current.has(ci.id)
+      )
+      .map((ci) => {
+        const data = ci.data as any;
+        return (
+          data.parcelFeature || {
+            type: 'Feature' as const,
+            id: data.id,
+            geometry: data.geometry,
+            properties: {
+              ...(data.properties ?? {}),
+              erfNumber: data.erfNumber,
+              id: data.id,
+            },
+          }
+        );
+      });
+
+    if (parcelFeatures.length > 0) {
+      spatialSelection.addMany(parcelFeatures);
+    }
+
+    compareHighlightedIdsRef.current = currentCompareIds;
+  }, [compareItems, spatialSelection]);
 
   // Ensure mutual exclusion between ArcGis Spatial Geoprocessing studio and side drawers/panels
   useEffect(() => {
@@ -2846,6 +2895,32 @@ export const MapPage = () => {
             }
           } catch (err) {
             void err;
+          }
+          // Restore workspace context: selected parcel + compare tray
+          if (sm.selectedParcelId) {
+            (async () => {
+              const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
+              const { db } = await import('@/lib/firebase');
+              try {
+                const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
+                const snap = await getDocs(q);
+                if (!snap.empty) {
+                  setSelectedErf(snap.docs[0].data() as ErfRecord);
+                } else {
+                  const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
+                  if (match) setSelectedErf(match as unknown as ErfRecord);
+                }
+              } catch {
+                // ignore lookup errors
+              }
+            })();
+          }
+          if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
+            sm.compareTrayIds.slice(0, 4).forEach(cid => {
+              if (!compareItems.find(ci => ci.id === cid)) {
+                addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
+              }
+            });
           }
         }
       }
@@ -7072,6 +7147,8 @@ export const MapPage = () => {
             onClose={() => setSaveMapDialogOpen(false)}
             viewport={buildSaveViewViewport(viewState, { baseMap: baseMap as string, mapTheme, layerOpacities })}
             visibleLayers={activeLayers}
+            selectedParcelId={selectedErf ? String(selectedErf.id) : null}
+            compareTrayIds={compareItems.map(ci => ci.id)}
           />
         </Suspense>
       )}

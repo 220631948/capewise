@@ -1,6 +1,6 @@
 # Project Map — CapeWise Urban Property Intelligence
 
-Last verified: `2026-09-04` (Vite 6, Express `server.ts` route scan, `src/` listing).
+Last verified: `2026-09-04` (Vite ^8.3.5, Express `server.ts` route scan, `src/` listing).
 
 ## Module Tree (Top-Level, verified on disk)
 
@@ -8,7 +8,7 @@ Last verified: `2026-09-04` (Vite 6, Express `server.ts` route scan, `src/` list
 /
 ├── server.ts                          # Express API proxy (port 3000) + prod SPA server
 ├── package.json                       # Scripts: dev (tsx), build (vite+esbuild), start, lint
-├── vite.config.ts                     # Vite 6 SPA config (React + Tailwind v4, vendor chunking)
+├── vite.config.ts                     # Vite ^8.3.5 SPA config (React + Tailwind v4, vendor chunking)
 ├── eslint.config.js / eslint.config.ts  # Duplicate lint configs (reconcile to one)
 ├── tsconfig.json                      # TS 5.8 (`@/*` → `src/*`)
 ├── index.html                         # Vite root HTML

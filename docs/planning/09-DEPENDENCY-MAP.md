@@ -28,7 +28,7 @@ CHANGE NOTES:
 The inherited graph below describes the automated subscription/payment/report platform proposal. It is not the mandatory path to the first paying customer and does not establish implemented integration. The candidate concierge path in the current portfolio reconciliation later in this document has its own source/privacy/review/payment/refund/operating approvals; it does not require subscription or public-seal automation. Both buyer groups remain research candidates and QDR-052/053 retain the expansion evidence gate.
 
 ```mermaid
-graph TD
+flowchart TD
     classDef foundation fill:#ef4444,stroke:#991b1b,color:#ffffff,font-weight:bold;
     classDef billing fill:#f59e0b,stroke:#b45309,color:#ffffff,font-weight:bold;
     classDef report fill:#10b981,stroke:#047857,color:#ffffff,font-weight:bold;
@@ -109,7 +109,7 @@ The matrix below describes broader dependencies; for PBI-014, apply this gate ta
 Features that do **NOT** lie on the critical revenue path and can proceed in parallel without blocking core monetization:
 
 ```mermaid
-graph LR
+flowchart LR
     subgraph "GIS & Spatial Tools Track"
         CAP007["CAP-007 Site Assembly"] --> FSPAT01["FEAT-SPAT-001 Assembly Studio UI"]
         CAP006["CAP-006 3D Massing Engine"] --> FPLAN01["FEAT-PLAN-001 3D Massing UI Polish"]
@@ -158,7 +158,7 @@ retention items existed only inside `docs/specifications/07-COMMERCIAL-FEATURE-B
    rejected on evidence. `MS-08` is therefore mapped, not scheduled.
 
 ```mermaid
-graph LR
+flowchart LR
     E003["ENAB-003 Tenant Rules"] --> P021["PBI-021 Evidence Timeline"]
     P019["PBI-019 Multi-Seat Invites"] --> P021
     P021 --> P022["PBI-022 Analysis Templates"]
@@ -205,7 +205,7 @@ PermitWise capabilities depend on CapeWise's core spatial cadastre (`CAP-001`), 
 ### 6.1 Critical Path & Dependency Graph
 
 ```mermaid
-graph TD
+flowchart TD
     classDef enabler fill:#f59e0b,stroke:#b45309,color:#ffffff,font-weight:bold;
     classDef feature fill:#10b981,stroke:#047857,color:#ffffff,font-weight:bold;
     classDef research fill:#8b5cf6,stroke:#6d28d9,color:#ffffff,font-weight:bold;

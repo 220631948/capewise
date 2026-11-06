@@ -67,6 +67,8 @@ export interface SavedMap {
   viewport: ViewportState;
   visibleLayers: string[];
   activeFilters: any; // e.g. zoning filters
+  selectedParcelId: string | null;
+  compareTrayIds: string[];
   createdAt: any;
   updatedAt: any;
 }

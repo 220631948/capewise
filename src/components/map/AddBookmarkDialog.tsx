@@ -51,6 +51,7 @@ import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useEnvironmentalContext } from '@/contexts/EnvironmentalContext';
 import { ALL_SOURCES } from '@/sources';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { useToast } from '@/components/ui/useToast';
 
 interface AddBookmarkDialogProps {
   isOpen: boolean;
@@ -70,6 +71,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
   const { createBookmark } = useBookmarks();
   const { projects } = useProjects();
   const { activeLayers } = useEnvironmentalContext();
+  const { toast } = useToast();
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -121,7 +123,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
       setNotes('');
       setProjectId('');
     } catch (err) {
-      console.error(err);
+      toast({ title: "Bookmark Failed", description: "Failed to save bookmark.", variant: "destructive" });
     } finally {
       setIsSubmitting(false);
     }
