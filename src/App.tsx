@@ -113,6 +113,7 @@ const ProjectsPage = lazy(() => import('@/pages/app/ProjectsPage').then(m => ({ 
 const SavedMapsPage = lazy(() => import('@/pages/app/SavedMapsPage').then(m => ({ default: m.SavedMapsPage })));
 const BookmarksPage = lazy(() => import('@/pages/app/BookmarksPage').then(m => ({ default: m.BookmarksPage })));
 const WatchlistsPage = lazy(() => import('@/pages/app/WatchlistsPage').then(m => ({ default: m.WatchlistsPage })));
+const ImportPage = lazy(() => import('@/pages/app/ImportPage').then(m => ({ default: m.ImportPage })));
 const DrawingsPage = lazy(() => import('@/pages/app/DrawingsPage').then(m => ({ default: m.DrawingsPage })));
 const AnnotationsPage = lazy(() => import('@/pages/app/AnnotationsPage').then(m => ({ default: m.AnnotationsPage })));
 const Map3DPage = lazy(() => import('@/pages/app/Map3DPage').then(m => ({ default: m.default || m.Map3DPage })));
@@ -293,6 +294,7 @@ export default function App() {
                         <Route path="annotations" element={<RequireAuth><AnnotationsPage /></RequireAuth>} />
                         <Route path="bookmarks" element={<RequireAuth><BookmarksPage /></RequireAuth>} />
                         <Route path="watchlists" element={<RequireAuth><WatchlistsPage /></RequireAuth>} />
+                        <Route path="import" element={<RequireAuth><ImportPage /></RequireAuth>} />
                         <Route path="saved-maps" element={<RequireAuth><SavedMapsPage /></RequireAuth>} />
                         <Route path="parcel/:parcelId" element={<RequireAuth><ParcelDetailPage /></RequireAuth>} />
                         <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />
