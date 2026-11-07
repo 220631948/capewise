@@ -40,7 +40,6 @@ import {
   ShoppingBag,
   Trees,
   AlertCircle,
-  Clock,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
