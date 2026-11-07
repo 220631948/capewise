@@ -38,13 +38,16 @@
  * ============================================================
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { PropertySpatialContextCard } from '@/components/map/PropertySpatialContextCard';
 import { EnvironmentalHazardCard } from '@/components/planning/EnvironmentalHazardCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
+import { WildfireRiskCard } from '@/components/environmental/WildfireRiskCard';
+import { NdviVegetationCard } from '@/components/environmental/NdviVegetationCard';
+import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
 import { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
@@ -87,6 +90,43 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
 
   const sg26Code = feature.sg26 || (feature.properties as any)?.sg26 || feature.id;
 
+  const [wildfireAssessment, setWildfireAssessment] = useState<EnvironmentalRiskResult | null>(null);
+  const [isWildfireLoading, setIsWildfireLoading] = useState(false);
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchWildfire = async () => {
+      const coords: [number, number] | null = feature?.center
+        ? (Array.isArray(feature.center)
+            ? [feature.center[0], feature.center[1]]
+            : [feature.center.lng, feature.center.lat])
+        : (feature as any)?.centroidLng && (feature as any)?.centroidLat
+        ? [(feature as any).centroidLng, (feature as any).centroidLat]
+        : null;
+
+      if (!coords || !sg26Code) return;
+      setIsWildfireLoading(true);
+      try {
+        const res = await fetch('/api/environmental/risk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ parcelSg26: String(sg26Code), coordinates: coords }),
+        });
+        if (res.ok && isMounted) {
+          const data = await res.json();
+          setWildfireAssessment(data);
+        }
+      } catch {
+        // Fallback or offline graceful handling
+      } finally {
+        if (isMounted) setIsWildfireLoading(false);
+      }
+    };
+
+    fetchWildfire();
+    return () => { isMounted = false; };
+  }, [sg26Code, feature?.center]);
+
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
@@ -97,6 +137,15 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
         assessment={hazardAssessment}
         parcelSg26={sg26Code}
       />
+
+      {/* PBI-052: Wildfire Exposure & Fynbos WUI Screener */}
+      <WildfireRiskCard
+        assessment={wildfireAssessment}
+        isLoading={isWildfireLoading}
+      />
+
+      {/* PBI-054: Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
+      <NdviVegetationCard />
 
       {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
       <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />
@@ -191,10 +240,12 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
                   {bufferResults.map((group, idx) => (
                     <div
                       key={idx}
-                      className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between text-xs"
+                      className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between text-xs min-w-0"
                     >
-                      <span className="font-semibold text-surface-800 dark:text-surface-200">{group.category}</span>
-                      <span className="font-mono text-primary-600 dark:text-primary-400 font-bold">
+                      <span className="font-semibold text-surface-800 dark:text-surface-200 truncate max-w-[120px]" title={group.category}>
+                        {group.category}
+                      </span>
+                      <span className="font-mono text-primary-600 dark:text-primary-400 font-bold shrink-0">
                         {group.count} features
                       </span>
                     </div>

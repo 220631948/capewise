@@ -183,7 +183,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               aria-selected={isSelected}
               onClick={() => setActiveSubSection(sub.id)}
               className={cn(
-                "px-2.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-md transition-all whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                "px-2.5 py-1.5 min-h-[44px] text-xs font-semibold rounded-md transition-all whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                 isSelected
                   ? "bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 shadow-2xs"
                   : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
