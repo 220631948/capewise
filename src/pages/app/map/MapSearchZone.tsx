@@ -92,7 +92,6 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
                 )
               }
               className="flex items-center gap-2.5 text-xs text-surface-500 dark:text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer group"
-              aria-label="Universal GIS Command Search (⌘K)"
               title="Search addresses, Erven, or prompt AI (⌘K)"
             >
               <Search className="w-4 h-4 text-primary-500 group-hover:scale-110 transition-transform" />
@@ -117,7 +116,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
                   ? "bg-primary-600 text-white shadow-sm"
                   : "text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-900",
               )}
-              aria-label="Toggle AI Spatial Query"
+              aria-label={showSpatialBuilder ? "AI Query — Close spatial builder" : "AI Query — Toggle AI Spatial Filter"}
               title="AI Spatial Filter & Natural Query Builder"
             >
               <Sparkles className="w-3.5 h-3.5 text-amber-500" />

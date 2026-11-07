@@ -1,7 +1,7 @@
 {
- "url": "http://localhost:4232/app/map",
- "at": "2026-10-09T09:11:19.904Z",
- "settleMs": 9000,
+ "url": "http://localhost:5173/app/map",
+ "at": "2026-11-07T11:41:10.414Z",
+ "settleMs": 2500,
  "tags": [
   "wcag2a",
   "wcag2aa",
@@ -13,24 +13,34 @@
  "theme": "unset",
  "viewports": {
   "mobile": {
-   "landed": "http://localhost:4232/app/map",
-   "axeVersion": "4.13.0",
+   "landed": "http://localhost:5173/app/map",
+   "axeVersion": "4.14.0",
    "violationRules": 0,
    "violationNodes": 0,
    "byRule": [],
+   "renderSanity": {
+    "buttons": 29,
+    "nodes": 246,
+    "title": "CapeWise GIS — Urban Property Intelligence"
+   },
    "appliedTheme": "light",
-   "eligibleRuleCount": 90,
+   "eligibleRuleCount": 91,
    "forbiddenHits": 0,
    "forbiddenRules": []
   },
   "desktop": {
-   "landed": "http://localhost:4232/app/map",
-   "axeVersion": "4.13.0",
+   "landed": "http://localhost:5173/app/map",
+   "axeVersion": "4.14.0",
    "violationRules": 0,
    "violationNodes": 0,
    "byRule": [],
+   "renderSanity": {
+    "buttons": 47,
+    "nodes": 401,
+    "title": "CapeWise GIS — Urban Property Intelligence"
+   },
    "appliedTheme": "light",
-   "eligibleRuleCount": 90,
+   "eligibleRuleCount": 91,
    "forbiddenHits": 0,
    "forbiddenRules": []
   }
