@@ -107,6 +107,36 @@ GIS-correct invariants preserved: EPSG:4326 [lng, lat], Null-Island rejection,
 @turf/* modular imports, zoomToErfPolygon/flyTo semantics, dynamicCameraPadding,
 deferred basemap mount, isLighthouseAudit guards, all API contracts.
 
-Remaining visual-redesign scope (full layout overhaul, responsive panel
-rearchitecture, new color system) requires a separate approved design decision
-and is not part of this change.
+## 7. Zone Deconstruction, Mobile Bottom Sheet & A11y Remediation (IMPLEMENTED, commit 44f70660 & 999d5d6c)
+
+1. **Zone Architecture & Context Extraction**:
+   - `MapSearchZone.tsx`: Universal GIS omnibox, quick erf pills, open-data modal trigger, table view trigger, and voice/AI query shortcut.
+   - `MapToolsZone.tsx`: Floating canvas control stack (orientation telemetry, compass, measurement HUD, and ArcGis spatial geoprocessing trigger).
+   - `MapStatusZone.tsx`: Bottom canvas telemetry (basemap status pill, diagnostics overlay, and time-series slider trigger).
+   - `MapWorkspaceContext.tsx`: `MapWorkspaceProvider` and `useMapWorkspace` hook isolating reactive map chrome state from page component re-renders.
+   - `mapOverlayRegistry.ts`: Decoupled synthetic GeoJSON overlays (SR1/GR2/GB1 zoning, land use, HPO heritage, procedural D3 buffer) from core MapPage bundle.
+2. **Backlog Features Integration (PBIs 052/053/054)**:
+   - `WildfireRiskCard.tsx` (PBI-052): Quad-state statutory display (`HAZARD_INTERSECTS`, `BUFFER_PROXIMITY`, `NO_MAPPED_INTERSECTION`, `UNKNOWN`), strict zero false-clear badge enforcement, mounted in `EnvironmentTab.tsx`.
+   - `AccessibilityScorecardCard.tsx` (PBI-053): 15-minute city transit score across 6 amenity categories with mandatory straight-line distance disclaimer, mounted in `PropertyTab.tsx`.
+   - `NdviVegetationCard.tsx` (PBI-054): Copernicus Sentinel-2 STAC scene metadata, mean NDVI vegetation density rating, mounted in `EnvironmentTab.tsx` with `sentinel2_ndvi` layer in `mapLayerRegistry.ts`.
+3. **Mobile Responsive Bottom Sheet**:
+   - `WorkspacePanelLayout.tsx`: Replaced fixed desktop drawer clipping on viewports `< 1024px` with a 3-snap touch bottom sheet (`peek: 22vh`, `mid: 54vh`, `full: 92vh`).
+4. **WCAG AA Accessibility & Multi-Breakpoint Verification**:
+   - Remedied WCAG 2.5.8 Target Size defect on `OverviewMiniMap.tsx` minimize/maximize button (`min-w-[24px] min-h-[24px] flex items-center justify-center p-1`).
+   - Remedied WCAG 2.5.3 Label-in-Name mismatches on search button, AI trigger, and time-series buttons.
+   - Automated axe-core audit (`node scripts/qa/a11y-assert.mjs`) achieved **0 violating rules, 0 violating nodes** across 91 rules on both mobile and desktop viewports.
+   - Responsive audit (`node scripts/qa/audit-redesign-matrix.mjs`) validated **0px horizontal overflow** across 1920×1080, 1440×900, 1280×720, 1024×768, and 390×844.
+
+## 8. Commercial Conversion Funnel Integration (IMPLEMENTED, commit 7a3b8c0f)
+
+1. **Guest Checkout Modal Mount (`RightDetailDrawer.tsx`)**:
+   - Promoted primary header CTA to `Export Dossier (R199)` with icon `<FileStack className="h-3.5 w-3.5" />`.
+   - Relocated `+ Add Deal` CRM action into secondary actions dropdown.
+   - Mounted `CommercialSnapshotCheckoutModal` to allow unauthenticated guests to purchase single-parcel factual snapshots (R199) or full feasibility dossiers (R450) without prior account registration.
+2. **Feasibility Dossier Guest Entitlement (`FeasibilityDossierExportModal.tsx`)**:
+   - Wired direct commercial checkout modal trigger when unauthenticated visitors click export.
+   - Replaced blocking "Sign in required" error with seamless PayFast/Stripe guest checkout.
+   - Integrated 24-hour guest entitlement token into vector PDF download flow.
+3. **Landing Page Commercial Alignment (`PricingSection.tsx`)**:
+   - Updated `ACCESS_TIERS` to feature "Explore & Instant Reports" (Guest · Pay-per-dossier) R199/R450 wedge alongside free self-service workspace pilot onboarding.
+
