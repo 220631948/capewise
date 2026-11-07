@@ -32,6 +32,8 @@
  * CHANGE NOTES:
  *   - 2026-09-07: Initial implementation using gemini-3-flash-preview per
  *     GEMINI.md §2 and Decision D17.
+ *   - 2026-11-07: `stac_sentinel_ndvi` prompt line no longer claims NDVI
+ *     computation; the tool returns scene metadata and band asset URLs only.
  *
  * AI AGENT NOTES:
  *   - Always validate output with validateDagPlan before returning.
@@ -62,7 +64,7 @@ Available tools in the registry:
    Input: { overpassQl: string }
 7. osm_geocoder: Geocodes an address or landmark in Cape Town to coordinates [lng, lat].
    Input: { mode: 'search' | 'reverse', query?: string, lat?: number, lon?: number }
-8. stac_sentinel_ndvi: Computes 10m Sentinel-2 NDVI vegetative health over a bbox or point.
+8. stac_sentinel_ndvi: Retrieves Sentinel-2 L2A scene metadata and NDVI band asset URLs over a bbox (the index is not computed).
    Input: { bbox?: [minLng, minLat, maxLng, maxLat], center?: [lng, lat], maxCloudCoverPercent?: number }
 9. evidence_compile: Terminal step that synthesizes and cross-references all evidence items.
    Input: { query: string }
