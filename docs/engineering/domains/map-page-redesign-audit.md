@@ -74,3 +74,39 @@ deferred basemap mount, isLighthouseAudit guards, all API contracts.
 Further visual-redesign work (new layout, responsive panels, etc.) is scoped out
 of this change per AGENTS.md §19.10 — it requires its own approved plan and does
 not alter existing behavior.
+
+## 6. Redesign step 2 — Visual redesign (IMPLEMENTED, commit 57c19051)
+
+Approved plan: `docs/planning/2026-11-07-map-page-visual-redesign-plan.md`.
+Scope: §3 IN-scope visual improvements only.
+
+Changes made:
+1. **`src/pages/app/map/MapWorkspacePanels.tsx`** — Fixed a behavior regression
+   introduced during extraction: the Quick Canvas Tools drawing buttons
+   (Distance / Area Poly / Radius / Point Note) previously all closed the filter
+   panel and never showed active state. Restored correct `drawMode` activation
+   (`setDrawMode("line"|"polygon"|"radius"|"point")` + `setIsToolsOpen(true)` +
+   `setIsMeasuringMode(true)` where applicable) and added active-state visual
+   highlighting via ring-2 + colored badge so the active tool is visually
+   distinct. Added `drawMode` prop + 4 `onSelect*` callbacks to the component
+   interface.
+2. **`src/pages/app/MapPage.tsx`** — Wired the new props through, mapping each
+   callback to the existing MapPage `setDrawMode`/`setIsToolsOpen`/
+   `setIsMeasuringMode` state setters. Zero behavior change vs. the pre-extraction
+   original; active tools now render with a visible active state.
+
+Acceptance criteria (all met):
+- `npx tsc --noEmit` → 0 errors
+- `npx eslint` → 0 errors
+- `npm run build` → PASS
+- `MapPageEagerImports.test.tsx` → 15/15 PASS
+- `npm run ui:tokens` → all checks pass
+- `npm run docs:links` → PASS
+
+GIS-correct invariants preserved: EPSG:4326 [lng, lat], Null-Island rejection,
+@turf/* modular imports, zoomToErfPolygon/flyTo semantics, dynamicCameraPadding,
+deferred basemap mount, isLighthouseAudit guards, all API contracts.
+
+Remaining visual-redesign scope (full layout overhaul, responsive panel
+rearchitecture, new color system) requires a separate approved design decision
+and is not part of this change.
