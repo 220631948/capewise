@@ -84,8 +84,8 @@ export interface MapStatusZoneProps {
   isTimeSeriesActive: boolean;
   onToggleTimeSeries: () => void;
   isTrafficActive: boolean;
-  currentBaseMap: UnifiedBaseStyle;
-  onSelectBaseMap: (id: UnifiedBaseStyle) => void;
+  currentBaseMap: UnifiedBaseStyle | string;
+  onSelectBaseMap: (id: any) => void;
   activeHeatmap: HeatmapMode;
   onSelectHeatmap: (hm: HeatmapMode) => void;
   mapRef: RefObject<MapRef | null>;
@@ -94,8 +94,8 @@ export interface MapStatusZoneProps {
   onUpdateInjectedLayerOpacity: (id: string, opacity: number) => void;
   viewportBBox: [number, number, number, number] | null;
   mapTheme: string;
-  getMapStyle: () => any;
-  handleMiniMapClick: (center: [number, number]) => void;
+  getMapStyle: (theme: string) => any;
+  handleMiniMapClick: (lng: number, lat: number) => void;
   isMapReady: boolean;
   isPanelExpanded: boolean;
   showGeoprocessing?: boolean;
@@ -254,7 +254,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
               viewportBBox={viewportBBox}
               mapTheme={mapTheme}
               getMapStyle={getMapStyle}
-              onMiniMapClick={(lng, lat) => handleMiniMapClick([lng, lat])}
+              onMiniMapClick={handleMiniMapClick}
             />
           </Suspense>
         )}
