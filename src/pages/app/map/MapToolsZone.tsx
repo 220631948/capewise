@@ -37,6 +37,7 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Added responsive top margin and padding to spatial action pill to prevent notch collision.
  *   - 2026-11-07: Converted ParametricBufferPanel and IntersectionResultsPanel to React.lazy() to resolve [INEFFECTIVE_DYNAMIC_IMPORT] warnings.
  *   - 2026-11-01 (PERF-005): `bbox` imported from `@turf/bbox` instead of the
  *     `@turf/turf` barrel. NOTE: this component still has zero importers — it is
@@ -147,7 +148,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       className="absolute inset-0 pointer-events-none isolate z-[var(--z-tool-strip,30)]"
     >
       {/* Top-Center Spatial Action Pill */}
-      <div className="absolute top-[calc(env(safe-area-inset-top,0px)+4rem)] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto w-[calc(100%-1rem)] sm:w-auto max-w-[calc(100vw-1rem)]">
+      <div className="absolute top-[calc(env(safe-area-inset-top,0px)+4rem)] sm:top-[calc(env(safe-area-inset-top,0px)+4.25rem)] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto w-[calc(100%-0.75rem)] sm:w-auto max-w-[calc(100vw-0.75rem)] px-1 sm:px-0">
         <SpatialActionPill
           selectionMode={spatialSelection.mode}
           onSelectionModeChange={handleSelectionModeChange}
