@@ -27,7 +27,7 @@
  *   - @/components/map/MapCanvas (MapCanvasControls, MapCanvasStatusOverlay)
  *   - @/components/map/FeaturePopup
  *   - @/components/map/CoreMapViewer
- *   - @/utils/maplibreConfig (maplibregl, maplibreWorkerUrl)
+ *   - @/utils/maplibreConfig (maplibregl, maplibreWorkerUrl, defaultTransformRequest)
  *
  * DATA FLOW:
  *   Input: Map state, layer styles, layer sources, viewport event handlers
@@ -57,7 +57,7 @@ import {
   MapCanvasControls,
   MapCanvasStatusOverlay,
 } from "@/components/map/MapCanvas";
-import { maplibregl, maplibreWorkerUrl } from "@/utils/maplibreConfig";
+import { maplibregl, maplibreWorkerUrl, defaultTransformRequest } from "@/utils/maplibreConfig";
 
 export interface MapCanvasZoneProps {
   mapRef: RefObject<MapRef | null>;
@@ -218,6 +218,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
                   id="map-canvas"
                   mapLib={maplibregl}
                   workerUrl={maplibreWorkerUrl}
+                  transformRequest={defaultTransformRequest}
                   attributionControl={false}
                   /* Zero double-padding: let physical Panel shrinkage center the map */
                   padding={undefined}

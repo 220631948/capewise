@@ -174,6 +174,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
   *     super_admin identity; every Bearer value must now verify via Firebase Admin.
   *     A missing Admin app fails CLOSED in production (503 AUTH_UNAVAILABLE) instead
   *     of trusting the caller-supplied x-user-role header.
+ *   - 2026-11-07: Added Firebase Hosting preview-channel regex pattern (/^https:\/\/capewise-fd-dev(--[a-zA-Z0-9-]+)?\.(web\.app|firebaseapp\.com)$/) to allowed CORS origins.
  *   - 2026-10-15 (PBI-036): Mounted requireAuth() on departure-eval with
  *     opt-in structured errors and credential checks before provider readiness.
  *     Enforces authenticated principal parity with protected planning routes.
@@ -870,8 +871,11 @@ async function startServer() {
   ];
   app.use('/api', cors({
     origin: (origin, callback) => {
-      if (!origin || allowedCorsOrigins.includes(origin)) callback(null, true);
-      else callback(new Error(`CORS origin blocked: ${origin}`));
+      if (!origin || allowedCorsOrigins.includes(origin) || /^https:\/\/capewise-fd-dev(--[a-zA-Z0-9-]+)?\.(web\.app|firebaseapp\.com)$/.test(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error(`CORS origin blocked: ${origin}`));
+      }
     },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
     allowedHeaders: ['Content-Type', 'Authorization', 'x-tenant-id', 'x-user-role', 'x-user-id', 'x-requested-with'],

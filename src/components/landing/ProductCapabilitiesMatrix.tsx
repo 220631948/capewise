@@ -487,13 +487,13 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
                       </div>
 
                       {/* Title */}
-                      <h4 className="mb-2 font-display text-lg font-bold text-white tracking-tight">
+                      <h3 className="mb-2 font-display text-lg font-bold text-white tracking-tight">
                         {spec.title}
-                      </h4>
+                      </h3>
 
                       {/* Technical Basis Pill */}
-                      <div className="mb-3 text-[11px] font-mono text-surface-400 bg-surface-950/80 rounded-lg px-2.5 py-1.5 border border-surface-50/10 truncate">
-                        <span className="text-surface-500 font-sans mr-1">Basis:</span>
+                      <div className="mb-3 text-[11px] font-mono text-surface-200 bg-surface-950/80 rounded-lg px-2.5 py-1.5 border border-surface-50/10 truncate">
+                        <span className="text-surface-400 font-sans mr-1">Basis:</span>
                         {spec.technicalBasis}
                       </div>
 
