@@ -79,8 +79,12 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
 });
 
 test('PBI-001: Public endpoints must remain accessible without requireAuth()', () => {
+  // NOTE: GET /api/health was extracted to src/server/routes/healthRoute.ts
+  // (registerHealthRoute). Its public/no-auth contract is covered by the
+  // behavioral characterization test in src/server/routes/healthRoute.test.ts,
+  // so it is intentionally absent from this source-text scanner which can only
+  // see registrations still inline in server.ts.
   const publicEndpoints = [
-    { method: 'get', path: '/api/health' },
     { method: 'get', path: '/api/search' },
     { method: 'get', path: '/api/reports/verify/:sealId' },
     { method: 'get', path: '/api/planning/dossier/verify/:sha256' },
