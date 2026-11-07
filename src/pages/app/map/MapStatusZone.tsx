@@ -40,6 +40,7 @@
  *   Output: Camera resets, style toggles, layer attribution removals
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Converted MapLegend and UnifiedMapControlStack to React.lazy() with Suspense to resolve [INEFFECTIVE_DYNAMIC_IMPORT] warnings and isolate bundle chunks.
  *   - 2026-10-04: Extracted from MapPage.tsx monolith per Phase 2 Decomposition.
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
@@ -51,12 +52,12 @@
  * ============================================================
  */
 
-import React, { Suspense, type RefObject } from "react";
+import React, { Suspense, lazy, type RefObject } from "react";
 import type { MapRef } from "react-map-gl/maplibre";
 import { Car, Compass, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { MapLegend } from "@/components/map/MapLegend";
-import { UnifiedMapControlStack } from "@/components/map/controls/UnifiedMapControlStack";
+const MapLegend = lazy(() => import("@/components/map/MapLegend").then(m => ({ default: m.MapLegend })));
+const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
 import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
 import { LayerAttributionBar } from "@/components/map/LayerAttributionBar";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
@@ -231,7 +232,9 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       {/* Collapsible Active Layers Map Legend (Bottom-Left) */}
       {!showGeoprocessing && (
         <div className="absolute bottom-28 left-4 pointer-events-auto">
-          <MapLegend activeLayers={activeLayers} />
+          <Suspense fallback={null}>
+            <MapLegend activeLayers={activeLayers} />
+          </Suspense>
         </div>
       )}
 
@@ -262,35 +265,37 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
       {/* Unified Map Control Stack (Bottom-Right: camera/nav/layers only — Slice 1) */}
       <div className="absolute bottom-6 right-4 pointer-events-auto">
-        <UnifiedMapControlStack
-          currentViewport={viewState}
-          is3D={is3D}
-          onToggle3D={onToggle3D}
-          onResetNorth={onResetNorth}
-          onZoomIn={() => mapRef.current?.zoomIn()}
-          onZoomOut={() => mapRef.current?.zoomOut()}
-          currentBaseMap={currentBaseMap}
-          onSelectBaseMap={onSelectBaseMap}
-          activeHeatmap={activeHeatmap}
-          onToggleHeatmap={onSelectHeatmap}
-          isMapFullscreen={isMapFullscreen}
-          onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
-          showCrosshair={showCrosshair}
-          onToggleCrosshair={onToggleCrosshair}
-          isTrafficActive={isTrafficActive}
-          onToggleTraffic={() => {
-            if (activeLayers.includes("google-traffic")) {
-              setActiveLayers(
-                activeLayers.filter((l) => l !== "google-traffic"),
-              );
-            } else {
-              setActiveLayers([...activeLayers, "google-traffic"]);
-            }
-          }}
-          mapRef={mapRef}
-          activeLayers={activeLayers}
-          setActiveLayers={setActiveLayers}
-        />
+        <Suspense fallback={null}>
+          <UnifiedMapControlStack
+            currentViewport={viewState}
+            is3D={is3D}
+            onToggle3D={onToggle3D}
+            onResetNorth={onResetNorth}
+            onZoomIn={() => mapRef.current?.zoomIn()}
+            onZoomOut={() => mapRef.current?.zoomOut()}
+            currentBaseMap={currentBaseMap}
+            onSelectBaseMap={onSelectBaseMap}
+            activeHeatmap={activeHeatmap}
+            onToggleHeatmap={onSelectHeatmap}
+            isMapFullscreen={isMapFullscreen}
+            onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
+            showCrosshair={showCrosshair}
+            onToggleCrosshair={onToggleCrosshair}
+            isTrafficActive={isTrafficActive}
+            onToggleTraffic={() => {
+              if (activeLayers.includes("google-traffic")) {
+                setActiveLayers(
+                  activeLayers.filter((l) => l !== "google-traffic"),
+                );
+              } else {
+                setActiveLayers([...activeLayers, "google-traffic"]);
+              }
+            }}
+            mapRef={mapRef}
+            activeLayers={activeLayers}
+            setActiveLayers={setActiveLayers}
+          />
+        </Suspense>
         {/* Canonical time-series utility trigger (Slice 1: owned by status zone, not Unified stack) */}
         <button
           type="button"

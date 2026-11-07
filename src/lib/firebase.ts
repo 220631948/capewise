@@ -25,6 +25,7 @@
  *   - signInWithGoogle, signOutUser, onAuthUserChanged, ensureUserDocuments
  *   - getCurrentUserProfile, updateCurrentUserProfile, getCurrentLayerPreferences, updateCurrentLayerPreferences
  *   - resetFirestorePersistence, clearFirestoreCache
+ *   - getCurrentIdToken, setCurrentIdToken, getCachedGoogleAccessToken
  *   - AppUserProfile, AppUserMirror, LayerPreferences (types)
  *
  * DEPENDENCIES:
@@ -193,6 +194,7 @@ googleProvider.setCustomParameters({
 });
 
 let cachedGoogleAccessToken: string | null = null;
+let cachedFirebaseIdToken: string | null = null;
 
 export function getCachedGoogleAccessToken() {
   return cachedGoogleAccessToken;
@@ -200,6 +202,32 @@ export function getCachedGoogleAccessToken() {
 
 export function setCachedGoogleAccessToken(token: string | null) {
   cachedGoogleAccessToken = token;
+}
+
+export function getCurrentIdToken(): string | null {
+  return cachedFirebaseIdToken;
+}
+
+export function setCurrentIdToken(token: string | null) {
+  cachedFirebaseIdToken = token;
+}
+
+if (isBrowser) {
+  try {
+    auth.onIdTokenChanged(async (user) => {
+      if (user) {
+        try {
+          cachedFirebaseIdToken = await user.getIdToken();
+        } catch {
+          cachedFirebaseIdToken = null;
+        }
+      } else {
+        cachedFirebaseIdToken = null;
+      }
+    });
+  } catch (e) {
+    console.warn('[Firebase] onIdTokenChanged hook warning:', e);
+  }
 }
 
 auth.useDeviceLanguage();

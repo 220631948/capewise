@@ -17,6 +17,9 @@
  *   - Display ADR-0022 statutory scheme amendment currency warnings
  *   - Provide client-side WebCrypto drag-and-drop PDF hash verification
  *   - Strict POPIA zero-PII presentation
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-07: Added id/name attributes to seal query and file upload inputs to satisfy accessibility standards.
  * ============================================================
  */
 
@@ -223,12 +226,14 @@ export const VerifyReportPage: React.FC = () => {
                 <Search className="w-5 h-5" />
               </div>
               <input
+                id="seal-identifier"
+                name="sealId"
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Enter 8-digit shortcode (e.g. CW-A1B2C3D4) or 64-char SHA-256 hash"
                 aria-label="Seal identifier"
-                className="w-full pl-10 pr-4 py-2.5 bg-surface-950 border border-surface-700 rounded-lg text-surface-100 placeholder-surface-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
+                className="w-full pl-10 pr-4 py-2.5 bg-surface-950 border border-surface-700 rounded-lg text-surface-100 placeholder-surface-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
               />
             </div>
             <button
@@ -442,16 +447,17 @@ export const VerifyReportPage: React.FC = () => {
               >
                 <input
                   id="file-upload-input"
+                  name="reportFile"
                   type="file"
                   accept="application/pdf"
                   onChange={handleFileSelect}
                   className="hidden"
                 />
-                <UploadCloud className="w-8 h-8 text-surface-400 mx-auto mb-2" />
+                <UploadCloud className="w-8 h-8 text-surface-300 mx-auto mb-2" />
                 <span className="text-xs font-medium text-surface-200 block">
                   {fileComputing ? 'Computing cryptographic SHA-256...' : fileName ? fileName : 'Click to select or drag PDF file here'}
                 </span>
-                <span className="text-xs text-surface-500 block pt-1">
+                <span className="text-xs text-surface-300 block pt-1">
                   Files are hashed privately in your browser and never transmitted unencrypted.
                 </span>
               </div>

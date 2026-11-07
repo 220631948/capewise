@@ -263,7 +263,7 @@ export const SectionDivider: React.FC<SectionDividerProps> = ({
     <div className="h-px flex-1 bg-gradient-to-r from-transparent via-surface-700/60 to-surface-700/60" />
     <div className="flex shrink-0 items-center gap-2 rounded-full border border-surface-700/50 bg-surface-900/70 px-3 py-1 backdrop-blur-sm">
       <MapPin className="h-3 w-3 text-primary-500" />
-      <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-surface-400">
+      <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-surface-200">
         {label ?? coord}
       </span>
     </div>

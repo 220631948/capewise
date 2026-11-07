@@ -32,6 +32,7 @@
  *   Output: JSX only; no map instance access, no event listeners
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Converted LayerPanel and FilterPanel to React.lazy() to resolve [INEFFECTIVE_DYNAMIC_IMPORT] warnings.
  *   - Created 2026-11-07 from MapPage.tsx inline accordion block
  *     (MapPage.tsx:4165-4706). State and callbacks remain in MapPage.
  * AI AGENT NOTES:
@@ -41,7 +42,7 @@
  * ============================================================
  */
 
-import React, { Suspense, type Dispatch, type SetStateAction } from "react";
+import React, { Suspense, lazy, type Dispatch, type SetStateAction } from "react";
 import { type Annotation } from "@/hooks/useAnnotations";
 import { type DrawMode } from "@/components/map/DrawToolbar";
 import {
@@ -69,8 +70,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
-import { LayerPanel } from "@/components/map/LayerPanel";
-import { FilterPanel } from "@/components/map/FilterPanel";
+const LayerPanel = lazy(() => import("@/components/map/LayerPanel").then(m => ({ default: m.LayerPanel })));
+const FilterPanel = lazy(() => import("@/components/map/FilterPanel").then(m => ({ default: m.FilterPanel })));
 
 export interface MapWorkspacePanelsProps {
   isExpanded: boolean;

@@ -37,6 +37,7 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Converted ParametricBufferPanel and IntersectionResultsPanel to React.lazy() to resolve [INEFFECTIVE_DYNAMIC_IMPORT] warnings.
  *   - 2026-11-01 (PERF-005): `bbox` imported from `@turf/bbox` instead of the
  *     `@turf/turf` barrel. NOTE: this component still has zero importers — it is
  *     converted for bundle hygiene only; deletion is a separate owner decision.
@@ -51,13 +52,13 @@
  * ============================================================
  */
 
-import React, { Suspense, type RefObject } from "react";
+import React, { Suspense, lazy, type RefObject } from "react";
 import type { MapRef } from "react-map-gl/maplibre";
 import { Ruler, Sparkles, X } from "lucide-react";
 import bbox from "@turf/bbox";
 import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
-import { ParametricBufferPanel } from "@/components/map/buffer/ParametricBufferPanel";
-import { IntersectionResultsPanel } from "@/components/map/intersection/IntersectionResultsPanel";
+const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
+const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
 import { SiteMeasurementHUD } from "@/components/map/SiteMeasurementHUD";
 import { ArcGisSpatialGeoprocessingHUD } from "@/components/map/ArcGisSpatialGeoprocessingHUD";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
