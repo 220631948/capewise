@@ -19,6 +19,7 @@ import {
   NdviQueryValidationError,
   NdviStacService,
   normalizeStacScene,
+  validateNdviAssetUrl,
   validateNdviQuery,
   validateNdviTileQuery
 } from '../src/services/earthObservation/ndviService.ts';
@@ -85,6 +86,7 @@ test('returns structured unavailable tile response without PNG bytes', async () 
   const response = {
     status(code: number) { responses[0].statusCode = code; return this; },
     json(body: unknown) { responses[0].body = body; },
+    setHeader() { return this; },
     type() { return this; },
     send() { throw new Error('PNG must not be sent'); }
   } as never;
@@ -97,4 +99,90 @@ test('returns structured unavailable tile response without PNG bytes', async () 
     available: false,
     provenance: { evidenceTier: 1, provider: 'Element84 Earth Search' }
   });
+});
+
+function fakeResponse(state: { statusCode?: number; body?: unknown; headers: Record<string, string>; sent?: Buffer }) {
+  return {
+    status(code: number) { state.statusCode = code; return this; },
+    json(body: unknown) { state.body = body; },
+    setHeader(name: string, value: string) { state.headers[name.toLowerCase()] = value; return this; },
+    type() { return this; },
+    send(body: Buffer) { state.sent = body; }
+  } as never;
+}
+
+const ALLOWED_ASSET = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/collection/S2A/B08.tif';
+
+test('confines assetUrl to allowlisted https STAC asset hosts', () => {
+  assert.equal(validateNdviAssetUrl(ALLOWED_ASSET), ALLOWED_ASSET);
+  assert.doesNotThrow(() => validateNdviTileQuery({ assetUrl: ALLOWED_ASSET }));
+
+  const rejected = [
+    'http://sentinel-cogs.s3.us-west-2.amazonaws.com/B08.tif',
+    'https://169.254.169.254/latest/meta-data/',
+    'https://sentinel-cogs.s3.us-west-2.amazonaws.com.evil.test/B08.tif',
+    'https://evil.test/sentinel-cogs.s3.us-west-2.amazonaws.com/B08.tif',
+    'https://user:pass@sentinel-cogs.s3.us-west-2.amazonaws.com/B08.tif',
+    'https://sentinel-cogs.s3.us-west-2.amazonaws.com:8443/B08.tif',
+    'file:///etc/passwd'
+  ];
+  for (const candidate of rejected) {
+    assert.throws(() => validateNdviAssetUrl(candidate), NdviQueryValidationError, candidate);
+    assert.throws(() => validateNdviTileQuery({ assetUrl: candidate }), NdviQueryValidationError, candidate);
+  }
+});
+
+test('refuses to proxy a non-allowlisted assetUrl without calling upstream', async () => {
+  const state = { headers: {} as Record<string, string> };
+  let fetched = false;
+  const handler = createTileProxyHandler({
+    titilerUrl: 'https://titiler.invalid',
+    fetchImpl: (async () => { fetched = true; throw new Error('must not fetch'); }) as typeof fetch
+  });
+
+  await handler({ z: '1', x: '2', y: '3', query: { assetUrl: 'https://evil.test/B08.tif' } }, fakeResponse(state));
+  assert.equal(fetched, false);
+  assert.equal(state.statusCode, 400);
+  assert.match(String((state.body as { code?: string }).code), /INVALID_NDVI_QUERY/);
+  assert.equal(state.headers['cache-control'], 'no-store');
+});
+
+test('requires an assetUrl when TiTiler is configured', async () => {
+  const state = { headers: {} as Record<string, string> };
+  let fetched = false;
+  await createTileProxyHandler({
+    titilerUrl: 'https://titiler.invalid',
+    fetchImpl: (async () => { fetched = true; throw new Error('must not fetch'); }) as typeof fetch
+  })({ z: '1', x: '2', y: '3', query: {} }, fakeResponse(state));
+
+  assert.equal(fetched, false);
+  assert.equal(state.statusCode, 400);
+  assert.equal(state.headers['cache-control'], 'no-store');
+});
+
+test('emits the seven-day public caching contract on success and no-store on failure', async () => {
+  let requested: string | undefined;
+  const okHandler = createTileProxyHandler({
+    titilerUrl: 'https://titiler.invalid',
+    fetchImpl: (async (input: RequestInfo | URL) => {
+      requested = String(input);
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    }) as typeof fetch
+  });
+  const okState = { headers: {} as Record<string, string> };
+  await okHandler({ z: '1', x: '2', y: '3', query: { assetUrl: ALLOWED_ASSET } }, fakeResponse(okState));
+
+  assert.equal(okState.statusCode, 200);
+  assert.equal(okState.headers['cache-control'], 'public, max-age=604800');
+  assert.match(String(requested), /url=https%3A%2F%2Fsentinel-cogs/);
+
+  const failHandler = createTileProxyHandler({
+    titilerUrl: 'https://titiler.invalid',
+    fetchImpl: (async () => new Response('nope', { status: 500 })) as typeof fetch
+  });
+  const failState = { headers: {} as Record<string, string> };
+  await failHandler({ z: '1', x: '2', y: '3', query: { assetUrl: ALLOWED_ASSET } }, fakeResponse(failState));
+
+  assert.equal(failState.statusCode, 502);
+  assert.equal(failState.headers['cache-control'], 'no-store');
 });

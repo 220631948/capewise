@@ -23,6 +23,7 @@ import {
   AccessibilityScorecardService,
   countAmenitiesWithinContour
 } from '../src/services/urban/AccessibilityScorecardService.ts';
+import { FifteenMinuteCityService } from '../src/services/planning/FifteenMinuteCityService.ts';
 
 const origin: [number, number] = [18.4241, -33.9249];
 
@@ -129,5 +130,16 @@ describe('PBI-053 accessibility scorecard', () => {
     }).computeScorecard('SG26-1', origin);
     assert.equal(scorecard.status, 'timeout');
     assert.match(scorecard.unavailableReason ?? '', /bound/);
+  });
+
+  test('labels radial accessibility geometry as a straight-line estimate', () => {
+    const geojson = FifteenMinuteCityService.getIsochronesGeoJSON([18.4735, -34.0583]);
+    assert.equal(geojson.type, 'FeatureCollection');
+    assert.equal(geojson.features.length, 3);
+    for (const feature of geojson.features) {
+      const properties = feature.properties as Record<string, unknown>;
+      assert.equal(properties.geometryKind, 'straight-line-estimate');
+      assert.equal(properties.type, 'straight_line_estimate_band');
+    }
   });
 });

@@ -14,11 +14,16 @@ CHANGE NOTES:
     eligibility audit. Records the unvalidated `assetUrl` proxy surface and the
     estimated-NDVI evidence defect found during authoring. No product code, route,
     migration, test, or queue row changed.
+  - 2026-11-07 (implementation, SPEC-UPDATE-087): Phase 1 (assetUrl allowlist),
+    Phase 2 (estimated index removed, `indexComputed: false`), and Phase 3
+    (`Cache-Control` contract + `TITILER_URL` env documentation) landed. Phase 4
+    (client tile layer/fallback) did not: no TiTiler host is provisioned and AC-1
+    remains unprovable. §4.2 and §4.4 stay open.
 -->
 
 # PBI-054 — Sentinel-2 STAC Raster & Dynamic NDVI Engine: PRAR-X TDD Implementation Plan
 
-> **Status:** `PLAN_DRAFT` — residual scope only; bounded core landed on `master` (`fa48a423`, 2026-11-05)
+> **Status:** `PARTIALLY IMPLEMENTED` (Phases 1–3) — raster hosting and the client surface remain open
 > **Planning authority:** feature spec [`FEAT-EO-001`](features/earth-observation-integration.md); [ADR-0028](../decisions/ADR-0028-cloud-native-geoint-and-raster-architecture.md) D3 (Accepted 2026-11-04) settles the TiTiler/STAC architecture, not its host; no PBI-054-specific QDR exists
 > **Backlog:** `PBI-054`, `P1`, registered in [`05-PRODUCT-BACKLOG.md`](../planning/05-PRODUCT-BACKLOG.md) and [`15-NEXT-WORK-QUEUE.md`](../planning/15-NEXT-WORK-QUEUE.md) §1.B `NEXT` #12
 > **Queue status:** `NEXT` — not dispatchable. A NEXT row is not implementation authorization ([root `AGENTS.md`](../../AGENTS.md) §21.1).

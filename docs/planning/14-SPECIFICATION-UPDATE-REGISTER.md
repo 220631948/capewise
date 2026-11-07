@@ -1162,5 +1162,23 @@ unchanged-code checks cover the edited surface. No legal/source or runtime gate 
 | `docs/planning/15-NEXT-WORK-QUEUE.md` | Updated §1.B and §1.D rows for `PBI-035` status `BLOCKED` → `CURRENT / VERIFIED`. |
 | `docs/planning/05-PRODUCT-BACKLOG.md` | Updated `PBI-035` row status `BLOCKED` → `CURRENT` (verified locally; `SPEC-UPDATE-084`). |
 
+### `SPEC-UPDATE-087` — PBI-053/054 Residual Truth-Model and Security Hardening (2026-11-07)
+
+**Status:** IMPLEMENTED & VERIFIED LOCALLY. Branch `docs/pbi-053-054-055-plans-20261107`. This entry records only the residual scope that does not require the §4 owner gates in either plan; it ratifies no architecture or provisioning decision, and no acceptance criterion for AC-1 (routed contours / rendered tiles) is claimed as met.
+
+| Target | Scoped amendment |
+|---|---|
+| `src/services/earthObservation/ndviService.ts` | Added `validateNdviAssetUrl()` with an exact-host https allowlist (`sentinel-cogs.s3.us-west-2.amazonaws.com`, `ai4edataeuwest.blob.core.windows.net`), rejecting non-https schemes, embedded credentials, non-standard ports, and suffix-spoof hosts. `validateNdviTileQuery()` now applies it when `assetUrl` is present. |
+| `src/server/routes/ndviRoutes.ts` | Removed the free-form `assetUrl` pass-through. A configured TiTiler without a validated asset URL now returns `400 INVALID_NDVI_QUERY` instead of proxying. Added `Cache-Control: public, max-age=604800` on success and `no-store` on 400/502/503. |
+| `src/agent-core/tools/stacSentinelNdvi.ts` | Deleted the sun-elevation/cloud-cover `estimatedMeanNdvi` derivation and its `vegetationIndex` payload/assertions. The tool now returns `indexComputed: false` with an explicit reason and band asset URLs. No Tier-1 assertion claims a measured index. |
+| `src/agent-core/planner/llmPlanner.ts` | Tool description no longer claims NDVI computation. |
+| `.env.example` | Documents `TITILER_URL` as empty with no placeholder host. |
+| `src/types/planning.ts`, `src/services/planning/FifteenMinuteCityService.ts` | Added `AccessibilityGeometryKind = 'straight-line-estimate'`; every band and GeoJSON feature carries the discriminator, and the feature `type` is `straight_line_estimate_band`. |
+| `scripts/pbi053.accessibility.test.ts`, `scripts/pbi054.ndvi.test.ts` | Added 5 cases (discriminator labelling; asset-host allowlist accept/reject matrix; upstream-not-called on rejection; required assetUrl; caching contract). Suites now 6 and 10 cases respectively. |
+| `docs/plans/2026-11-07-pbi-053-…`, `…-pbi-054-…` | Status `PLAN_DRAFT` → `PARTIALLY IMPLEMENTED`; §4 gates unchanged and still open. |
+| `docs/planning/15-NEXT-WORK-QUEUE.md` | §1.B #11/#12 cells updated; membership, priority, and promotion unchanged. PBI-054 pointer corrected `:94` → `:31`. |
+
+**Verified:** `npx tsc --noEmit` 0 errors; `npx eslint "src/" --quiet` 0 errors; `npm run test:quality` **423/423 PASS** (16 in the two touched suites). **NOT RUN:** any live TiTiler or STAC call, and any pgRouting benchmark — neither provider exists in this environment.
+
 *End of Document 14 — Specification Update Register*
 

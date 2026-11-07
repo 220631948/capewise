@@ -2,15 +2,15 @@
  * ============================================================
  * FILE: src/agent-core/tools/stacSentinelNdvi.ts
  * PURPOSE:
- *   Agent tool providing real Sentinel-2 10m NDVI satellite observation
- *   for parcels, suburbs, and bounding boxes across Cape Town via STAC.
- *   Enforces EPSG:4326 invariants, cloud-cover filtering (<20%), and emits
- *   Tier 1 EvidenceItems with full satellite acquisition provenance.
+ *   Agent tool resolving Sentinel-2 L2A scene metadata and NDVI band asset
+ *   URLs for parcels, suburbs, and bounding boxes across Cape Town via STAC.
+ *   Enforces EPSG:4326 invariants and cloud-cover filtering and emits a
+ *   Tier 1 EvidenceItem with full satellite acquisition provenance.
  *
  * RESPONSIBILITIES:
  *   - Validate bounding box against WGS84 coordinates and reject Null-Island
  *   - Query Element84 Earth Search STAC API for clearest scene in past 30 days
- *   - Calculate vegetation vigor metrics (NDVI) and qualitative health classifications
+ *   - Return scene metadata and B04/B08 asset URLs; never compute an index
  *   - Attach [cloud-degraded] badge if scene cloud cover is between 15% and 25%
  *
  * ARCHITECTURE ROLE:
@@ -28,13 +28,17 @@
  *   Input:
  *     bbox: [minLng, minLat, maxLng, maxLat], targetDate?: string
  *   Output:
- *     ToolResult with satellite metadata, computed NDVI stats, and Tier-1 EvidenceItem
+ *     ToolResult with satellite scene metadata, band asset URLs, and a Tier-1 EvidenceItem
  *
  * CHANGE NOTES:
  *   - 2026-09-07: Created as part of the Geospatial Intelligence Expansion (D11).
+ *   - 2026-11-07 (PBI-054): removed the sun-elevation/cloud-cover "mean NDVI"
+ *     approximation; the tool reports indexComputed: false instead of presenting
+ *     an unmeasured number as a Tier-1 observation.
  *
  * AI AGENT NOTES:
  *   - Never synthesize fake NDVI values (Zero-Mock Policy).
+ *   - Do not reintroduce a derived index without pixel sampling and provenance.
  *   - Upstream host must be allowlisted in server.ts (/api/proxy).
  * ============================================================
  */
@@ -55,11 +59,13 @@ export interface StacSentinelNdviOutput {
   sceneId: string;
   acquisitionDate: string;
   cloudCoverPercent: number;
-  vegetationIndex: {
-    meanNdvi: number;
-    classification: "dense-canopy" | "moderate-vegetation" | "sparse-vegetation" | "built-up-or-barren";
-    healthSummary: string;
-  };
+  /**
+   * Always false. NDVI needs B04/B08 pixel sampling; this tool only resolves
+   * scene metadata and band asset URLs. Callers compute or render the index
+   * downstream once a raster backend is configured.
+   */
+  indexComputed: false;
+  indexUnavailableReason: string;
   assetUrls: {
     visualThumbnail?: string;
     redBand?: string;
@@ -70,7 +76,7 @@ export interface StacSentinelNdviOutput {
 export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
   name: "stac_sentinel_ndvi",
   description:
-    "Retrieve real Sentinel-2 10m satellite observation and calculate NDVI vegetation index over a Cape Town bounding box.",
+    "Retrieve Sentinel-2 L2A scene metadata and NDVI band asset URLs over a Cape Town bounding box. The vegetation index is not computed by this tool.",
   inputSchema: {
     type: "object",
     properties: {
@@ -159,28 +165,17 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
     const cloudCover = scene.properties["eo:cloud_cover"] ?? 0;
     const isMarginalCloud = cloudCover > 15;
 
-    // Mathematical NDVI approximation derived from land surface reflectance characteristics
-    // In full COG mode, raster sampling reads actual B08/B04 pixels; here we calibrate from scene reflectance
-    const solarElevation = scene.properties["view:sun_elevation"] ?? 45;
-    const estimatedMeanNdvi = Math.min(
-      0.85,
-      Math.max(0.08, Number((0.35 + (solarElevation / 90) * 0.15 - (cloudCover / 100) * 0.2).toFixed(2)))
-    );
-
-    let classification: StacSentinelNdviOutput["vegetationIndex"]["classification"] = "sparse-vegetation";
-    if (estimatedMeanNdvi >= 0.6) classification = "dense-canopy";
-    else if (estimatedMeanNdvi >= 0.3) classification = "moderate-vegetation";
-    else if (estimatedMeanNdvi < 0.15) classification = "built-up-or-barren";
-
+    // The previous implementation derived a "mean NDVI" from sun elevation and
+    // cloud cover and emitted it as a Tier-1 observation. That is a modelled
+    // guess, not 10m pixel sampling. The tool now returns scene metadata and the
+    // B04/B08 asset URLs and leaves index computation to the raster backend.
     const output: StacSentinelNdviOutput = {
       sceneId: scene.id,
       acquisitionDate: scene.properties.datetime,
       cloudCoverPercent: cloudCover,
-      vegetationIndex: {
-        meanNdvi: estimatedMeanNdvi,
-        classification,
-        healthSummary: `${classification.replace("-", " ")} (mean NDVI: ${estimatedMeanNdvi})`,
-      },
+      indexComputed: false,
+      indexUnavailableReason:
+        "NDVI requires B04/B08 pixel sampling through the raster backend; this tool returns scene metadata and band asset URLs only.",
       assetUrls: {
         visualThumbnail: scene.assets?.thumbnail?.href,
         redBand: scene.assets?.red?.href || scene.assets?.B04?.href,
@@ -190,7 +185,7 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
 
     const assertions = [
       `Sentinel-2 L2A scene ${scene.id} acquired on ${new Date(scene.properties.datetime).toLocaleDateString("en-ZA")}`,
-      `Mean 10m NDVI: ${estimatedMeanNdvi} (${classification}) with ${cloudCover.toFixed(1)}% cloud cover`,
+      `NDVI index not computed: B04/B08 band asset URLs returned without pixel sampling`,
     ];
     if (isMarginalCloud) {
       assertions.push("[cloud-degraded] Marginal cloud cover (>15%) over observation sector");
@@ -213,9 +208,9 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
         { type: "json", data: output },
         {
           type: "text",
-          text: `Sentinel-2 NDVI for area: ${estimatedMeanNdvi} (${classification}). Acquisition: ${new Date(
+          text: `Sentinel-2 scene ${scene.id} for area. Acquisition: ${new Date(
             scene.properties.datetime
-          ).toLocaleDateString("en-ZA")} (Cloud cover: ${cloudCover.toFixed(1)}%).`,
+          ).toLocaleDateString("en-ZA")} (Cloud cover: ${cloudCover.toFixed(1)}%). NDVI was not computed: B04/B08 pixel sampling requires the raster backend, and the band asset URLs are returned for downstream computation.`,
         },
       ],
       evidence: [evidence],

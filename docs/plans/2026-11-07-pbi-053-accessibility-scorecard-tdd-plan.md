@@ -12,11 +12,16 @@ CHANGE NOTES:
   - 2026-11-07: Plan authored, closing the plan-coverage gap flagged by the 2026-11-06
     eligibility audit (code landed with no dedicated docs/plans/ plan). No product code,
     route, migration, test, or queue row changed.
+  - 2026-11-07 (implementation, SPEC-UPDATE-087): Phase 1 truth-model labelling only.
+    `FifteenMinuteCityService` bands and GeoJSON features now carry
+    `geometryKind: 'straight-line-estimate'` and `type: 'straight_line_estimate_band'`.
+    No routed provider, amenity ingestion, or canonical-owner consolidation landed;
+    §4.1–§4.5 remain open.
 -->
 
 # PBI-053 — 15-Minute City & Transit Accessibility Engine: PRAR-X TDD Implementation Plan
 
-> **Status:** `PLAN_DRAFT` — residual scope only; bounded core landed on `master` (`fa48a423`, 2026-11-05)
+> **Status:** `PARTIALLY IMPLEMENTED` (Phase 1 labelling only) — routed contours, amenity ingestion, and canonical-owner consolidation remain open
 > **Planning authority:** feature spec [`FEAT-URB-001`](features/property-and-urban-intelligence.md); no PBI-053-specific QDR exists
 > **Backlog:** `PBI-053`, `P1`, registered in [`05-PRODUCT-BACKLOG.md`](../planning/05-PRODUCT-BACKLOG.md#L664) and [`15-NEXT-WORK-QUEUE.md`](../planning/15-NEXT-WORK-QUEUE.md#L164) §1.B `NEXT` #11
 > **Queue status:** `NEXT` — not dispatchable. A NEXT row is not implementation authorization ([root `AGENTS.md`](../../AGENTS.md) §21.1).

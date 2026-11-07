@@ -51,6 +51,8 @@
  * CHANGE NOTES:
  *   - Initialized 2026-09-03 for CapeWise Urban Planning Intelligence multi-agent mission.
  *   - Complies with EPSG:4326 spatial invariants and CoCT statutory schemas.
+ *   - 2026-11-07: `AccessibilityIsochroneBand` gained a required
+ *     `geometryKind: 'straight-line-estimate'` discriminator (PBI-053).
  *
  * AI AGENT NOTES:
  *   - All geographic coordinates MUST strictly follow [lng, lat] (EPSG:4326).
@@ -170,9 +172,16 @@ export interface DestinationPoint {
   mode: TravelMode;
 }
 
+export type AccessibilityGeometryKind = 'straight-line-estimate';
+
 export interface AccessibilityIsochroneBand {
   timeMinutes: number; // e.g. 5, 10, 15
   mode: TravelMode;
+  /**
+   * The band is a radial straight-line distance estimate, not a routed
+   * network isochrone. Consumers must label it accordingly.
+   */
+  geometryKind: AccessibilityGeometryKind;
   polygon: [number, number][][];
   destinationsCovered: DestinationPoint[];
   categoryCoverage: Record<DestinationCategory, number>;
