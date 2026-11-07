@@ -72,6 +72,16 @@ export interface Drawing {
   order?: number;
   createdAt: any;
   updatedAt: any;
+  // Provenance contract (P1): source, provider, retrieval timestamp, CRS,
+  // confidence, and limitation — matches source-style parcel/detail provenance.
+  provenance?: {
+    source?: string;
+    provider?: string;
+    retrievedAt?: string;
+    crs?: string;
+    confidence?: number;
+    limitation?: string;
+  };
 }
 
 

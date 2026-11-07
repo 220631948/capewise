@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/chatgpt-export/04-contracts-valuation-design.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # 04 — Spatial + Tenancy + Valuation + Design Tokens (Elaborate Contracts)
 
 > Source 4/5 — non-negotiable invariants + math + tokens. All code EPSG:4326 [lon,lat]; render EPSG:3857; rates ONLY coctFY2025(); surfaces surface-* only.

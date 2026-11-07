@@ -53,14 +53,18 @@ import {
   Tag, 
   Mountain, 
   FileStack, 
-  ChevronRight
+  ChevronRight,
+  ShieldCheck,
+  Compass
 } from 'lucide-react';
 import { PropertyOverviewCard } from '@/components/property/PropertyOverviewCard';
+import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
 import { AddressValidationPanel } from '@/components/map/AddressValidationPanel';
 import { OwnershipChangeAlert } from '@/components/ownership/OwnershipChangeAlert';
 import { ParcelOverlaysList } from '@/components/property/ParcelOverlaysList';
 import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';
 import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
+import { AccessibilityScorecardCard } from '@/components/property/AccessibilityScorecardCard';
 import { detectOwnershipChange } from '@/services/ownershipService';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
@@ -113,14 +117,18 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-4">
         <div className="space-y-1">
           <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Allotment Area</span>
-          <p className="text-sm font-medium text-surface-900 dark:text-surface-100">{feature.allotmentArea || 'Cape Town Metro'}</p>
+          <p className="text-sm font-medium text-surface-900 dark:text-surface-100 truncate" title={feature.allotmentArea || 'Cape Town Metro'}>
+            {feature.allotmentArea || 'Cape Town Metro'}
+          </p>
         </div>
 
         {feature.address && (
           <div className="space-y-3">
             <div className="space-y-1">
               <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Site Address</span>
-              <p className="text-sm font-medium text-surface-900 dark:text-surface-100">{feature.address}</p>
+              <p className="text-sm font-medium text-surface-900 dark:text-surface-100 truncate" title={feature.address}>
+                {feature.address}
+              </p>
             </div>
             <AddressValidationPanel address={feature.address} />
           </div>
@@ -146,7 +154,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
               <p className="text-sm font-medium text-surface-900 dark:text-surface-100 truncate" title={scrubPopiaData(feature.ownerName) || ''}>
                 {scrubPopiaData(feature.ownerName)}
               </p>
-              <div className="text-[10px] text-surface-500 font-medium">
+              <div className="text-[10px] text-surface-500 font-medium truncate max-w-[200px]" title={`Record type: ${feature.ownerType || 'Individual/Entity'}${feature.ownershipCategory ? ` • ${feature.ownershipCategory}` : ''}`}>
                 Record type: {feature.ownerType || 'Individual/Entity'} {feature.ownershipCategory ? `• ${feature.ownershipCategory}` : ''}
               </div>
             </div>
@@ -204,6 +212,9 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       <ParcelNextActionPanel parcel={feature as unknown as Record<string, unknown>} onCreateDeal={() => setIsAddDealOpen(true)} className="mt-3" />
       <ParcelNotesPanel parcel={feature as unknown as Record<string, unknown>} className="mt-3" />
 
+      {/* PBI-053: 15-Minute City & Transit Accessibility Scorecard */}
+      <AccessibilityScorecardCard scorecard={null} className="mt-3" />
+
       {/* Raw Source Attributes Expander */}
       <details className="group">
         <summary className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 flex items-center justify-between cursor-pointer list-none hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors">
@@ -215,11 +226,58 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
         </summary>
         <div className="mt-2 p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg max-h-60 overflow-y-auto space-y-2">
           {Object.entries(feature.properties || {}).map(([key, value]) => (
-            <div key={key} className="flex flex-col border-b border-surface-100 dark:border-surface-800 pb-1.5 last:border-0 last:pb-0">
-              <span className="text-[10px] uppercase font-bold text-surface-400 tracking-tight leading-none mb-1">{key}</span>
+            <div key={key} className="flex flex-col border-b border-surface-100 dark:border-surface-800 pb-1.5 last:border-0 last:pb-0 min-w-0">
+              <span className="text-[10px] uppercase font-bold text-surface-400 tracking-tight leading-none mb-1 truncate" title={key}>
+                {key}
+              </span>
               <span className="text-[11px] font-mono text-surface-900 dark:text-surface-100 break-all">{String(value)}</span>
             </div>
           ))}
+        </div>
+      </details>
+
+      {/* Amenities & Neighborhood Profile */}
+      <details className="group">
+        <summary className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 flex items-center justify-between cursor-pointer list-none hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors">
+          <div className="flex items-center gap-2">
+            <Compass className="h-3.5 w-3.5 text-primary-500" />
+            <span className="text-xs font-semibold text-surface-700 dark:text-surface-300 uppercase tracking-tight">Amenities & Neighborhood Profile</span>
+          </div>
+          <ChevronRight className="h-4 w-4 text-surface-400 transition-transform group-open:rotate-90" />
+        </summary>
+        <div className="mt-2 pt-2 border-t border-surface-200 dark:border-surface-800">
+          <NeighborhoodProfile feature={feature} />
+        </div>
+      </details>
+
+      {/* Cadastral Lineage & Data Provenance */}
+      <details className="group">
+        <summary className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 flex items-center justify-between cursor-pointer list-none hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
+            <span className="text-xs font-semibold text-surface-700 dark:text-surface-300 uppercase tracking-tight">Cadastral Lineage & Provenance</span>
+          </div>
+          <ChevronRight className="h-4 w-4 text-surface-400 transition-transform group-open:rotate-90" />
+        </summary>
+        <div className="mt-2 p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-[11px] space-y-2">
+          <div className="flex justify-between border-b border-surface-100 dark:border-surface-800 pb-1">
+            <span className="text-surface-500">Source Name</span>
+            <span className="font-semibold text-surface-900 dark:text-surface-100">{feature.provenance?.sourceName || 'City of Cape Town Open Data Portal (ODP)'}</span>
+          </div>
+          <div className="flex justify-between border-b border-surface-100 dark:border-surface-800 pb-1">
+            <span className="text-surface-500">Record ID</span>
+            <span className="font-mono text-surface-900 dark:text-surface-100">{feature.provenance?.recordId || feature.id}</span>
+          </div>
+          <div className="flex justify-between border-b border-surface-100 dark:border-surface-800 pb-1">
+            <span className="text-surface-500">Verification Status</span>
+            <span className={cn("font-bold uppercase text-[9px] px-1.5 py-0.5 rounded", feature.provenance?.verificationStatus === 'verified-source-record' ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300")}>
+              {feature.provenance?.verificationStatus === 'verified-source-record' ? 'VERIFIED SOURCE' : 'OFFICIAL CADASTRE'}
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-surface-500">Fetched Timestamp</span>
+            <span className="text-surface-700 dark:text-surface-300">{feature.provenance?.fetchedAt ? new Date(feature.provenance.fetchedAt).toLocaleString() : 'Live Cache Sync'}</span>
+          </div>
         </div>
       </details>
     </div>

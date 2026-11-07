@@ -1,3 +1,10 @@
+<!--
+FILE: docs/agent/agent-architecture.md
+PURPOSE: Agent capability, contract, or tool-inventory reference.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Agent Architecture — CapeWise Spatial Intelligence
 
 > **Generated:** 2026-09-06 | **Purpose:** 4-role agent design + plan→execute→observe→reflect loop, evidence-grounded and budget-governed (D2, D11, D12, D13, D14).

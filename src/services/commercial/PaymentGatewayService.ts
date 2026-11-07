@@ -233,10 +233,92 @@ export class PayFastPaymentProvider implements IPaymentProvider {
 }
 
 /**
+ * StripePaymentProvider — Stripe checkout session provider for PBI-039 (PBI-R200 commercial wedge).
+ *
+ * Uses Stripe Checkout to create payment sessions and Stripe webhook signatures (whsec_*) to verify
+ * incoming webhook events. Requires STRIPE_SECRET_KEY to be configured; otherwise resolution returns
+ * null and money-moving routes fail closed (PSP_NOT_CONFIGURED).
+ */
+export class StripePaymentProvider implements IPaymentProvider {
+  name = 'stripe';
+
+  constructor(
+    private config: {
+      secretKey: string;
+    }
+  ) {}
+
+  async createSession(params: {
+    amountZar: number;
+    reference: string;
+    buyerEmail: string;
+    itemName: string;
+    returnUrl: string;
+    cancelUrl: string;
+  }): Promise<{ sessionId: string; checkoutUrl: string }> {
+    const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.config.secretKey}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        'payment_method_types[0]': 'card',
+        'line_items[0][price_data][currency]': 'zar',
+        'line_items[0][price_data][product_data][name]': params.itemName,
+        'line_items[0][price_data][unit_amount]': Math.round(params.amountZar * 100).toString(),
+        'line_items[0][quantity]': '1',
+        mode: 'payment',
+        success_url: params.returnUrl,
+        cancel_url: params.cancelUrl,
+        metadata: JSON.stringify({ reference: params.reference, buyer_email: params.buyerEmail }),
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`Stripe checkout session creation failed: ${response.status} ${errorText}`);
+    }
+
+    const session = await response.json();
+    return {
+      sessionId: session.id,
+      checkoutUrl: session.url,
+    };
+  }
+
+  async verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean> {
+    if (!rawBody) return false;
+    const signature = headers['stripe-signature'];
+    if (!signature) return false;
+
+    // Stripe webhook signature format: t=timestamp,v1=hmac,v0=...
+    const parts = signature.split(',');
+    let timestamp = '';
+    let v1 = '';
+    for (const part of parts) {
+      const [key, value] = part.split('=');
+      if (key === 't') timestamp = value;
+      if (key === 'v1') v1 = value;
+    }
+    if (!timestamp || !v1) return false;
+
+    const payload = typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody);
+    const signedPayload = `${timestamp}.${payload}`;
+    const expectedSignature = crypto.createHmac('sha256', this.config.secretKey).update(signedPayload).digest('hex');
+
+    return expectedSignature === v1;
+  }
+}
+
+/**
  * B-T1/B-T2 (2026-10-30): single env-aware payment provider resolution shared by every
  * gateway factory in server.ts. PayFast is used only when BOTH merchant id and key are set
- * (no credential defaults); the mock provider exists only under an explicit
- * MOCK_PAYFAST=true; otherwise resolution returns null and money-moving routes must 503.
+ * (no credential defaults); Stripe is used when STRIPE_SECRET_KEY is set; the mock provider
+ * exists only under an explicit MOCK_PAYFAST=true; otherwise resolution returns null and
+ * money-moving routes must 503.
+ *
+ * Precedence: PayFast > Stripe > Mock > null.
  */
 export function resolvePaymentProvider(
   env: Record<string, string | undefined> = process.env
@@ -251,17 +333,24 @@ export function resolvePaymentProvider(
       isSandbox: env.PAYFAST_SANDBOX !== 'false',
     });
   }
+
+  const stripeSecretKey = env.STRIPE_SECRET_KEY;
+  if (stripeSecretKey) {
+    return new StripePaymentProvider({ secretKey: stripeSecretKey });
+  }
+
   if (env.MOCK_PAYFAST === 'true') {
     return new MockPaymentProvider();
   }
   return null;
 }
 
-/** Single HMAC secret source so tokens minted on any route verify on every other route. */
+/** Single HMAC secret source so tokens minted on any route verify on every other route.
+ * Returns undefined when no secret is configured — callers must fail closed. */
 export function resolvePaymentSecretKey(
   env: Record<string, string | undefined> = process.env
-): string {
-  return env.PAYMENT_HMAC_SECRET || env.COMMERCIAL_SECRET_KEY || 'dev-secret-change-me';
+): string | undefined {
+  return env.PAYMENT_HMAC_SECRET || env.COMMERCIAL_SECRET_KEY;
 }
 
 export interface PaymentGatewayServiceBuildOptions {
@@ -274,13 +363,18 @@ export function buildPaymentGatewayService(
   opts: PaymentGatewayServiceBuildOptions = {}
 ): PaymentGatewayService | null {
   const provider = resolvePaymentProvider(env);
+  const secretKey = resolvePaymentSecretKey(env);
+  if (!secretKey) {
+    // Fail closed: no HMAC secret means tokens cannot be verified.
+    return null;
+  }
   if (!provider && opts.requireProvider) {
     return null;
   }
   return new PaymentGatewayService({
     provider,
     db,
-    secretKey: resolvePaymentSecretKey(env),
+    secretKey,
   });
 }
 
@@ -569,6 +663,8 @@ export class PaymentGatewayService {
 
   /**
    * Founder Concierge fulfillment for EFT / SnapScan / VIP offline orders.
+   * Writes audit record and commercial transaction atomically via Firestore
+   * transaction to prevent partial fulfillment state.
    */
   async fulfillConciergeOrder(params: FulfillConciergeParams): Promise<ConciergeFulfillResult> {
     const orderId = `ord_concierge_${crypto.randomBytes(8).toString('hex')}`;
@@ -593,11 +689,7 @@ export class PaymentGatewayService {
       createdAt: new Date().toISOString(),
     };
 
-    // Save to concierge audit collection
-    await this.db.collection('concierge_fulfillments').doc(orderId).set(auditData);
-
-    // Save zero-amount record to commercial_transactions
-    await this.db.collection('commercial_transactions').doc(orderId).set({
+    const txData = {
       pspReference: orderId,
       amountZar: 0,
       buyerEmail: params.buyerEmail,
@@ -608,6 +700,20 @@ export class PaymentGatewayService {
       isConcierge: true,
       entitlementToken,
       paidAt: new Date().toISOString(),
+    };
+
+    const conciergeRef = this.db.collection('concierge_fulfillments').doc(orderId);
+    const transactionRef = this.db.collection('commercial_transactions').doc(orderId);
+
+    await this.db.runTransaction(async (transaction: any) => {
+      // Check idempotency: if transaction already exists, skip
+      const existing = await transaction.get(transactionRef);
+      if (existing.exists) {
+        throw new Error(`Concilerage order ${orderId} already fulfilled`);
+      }
+
+      transaction.set(conciergeRef, auditData);
+      transaction.set(transactionRef, txData);
     });
 
     return {

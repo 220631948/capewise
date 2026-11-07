@@ -332,6 +332,14 @@ export function queryIntersectingFeatures(
 
 /**
  * Generates a GeoJSON buffer polygon with EPSG and radius guards.
+ *
+ * Metric correctness: the center is projected from EPSG:4326 (WGS84 degrees)
+ * to EPSG:3857 (Web Mercator meters), buffered in true meter space, then the
+ * result is reprojected back to EPSG:4326 for storage/rendering. Buffering
+ * directly in EPSG:4326 degree space (turf `units:'meters'` on lng/lat) is
+ * not metric-accurate — especially at Cape Town's latitude (~−33.9°) where
+ * degree-based buffering overstates distance by up to ~20%.
+ *
  * Uses steps:64 for smoothness per spec.
  */
 export function getBufferPolygon(
@@ -349,16 +357,84 @@ export function getBufferPolygon(
     throw new Error(`[Buffer] radius ${radiusInMeters}m invalid — ${radiusCheck.reason}`);
   }
   const steps = opts?.steps ?? 64;
-  const units = (opts?.units as 'meters' | 'kilometers') ?? 'meters';
-  // Turf buffer validates geometry internally; we guard self-intersection via validateGeometry
-  const buffered = turf.buffer(turf.point(center), radiusInMeters, { units, steps });
-  if (!buffered) return null;
-  const geom = buffered.geometry as unknown as Record<string, unknown>;
-  const topo = SpatialComputationService.validateGeometry(geom);
-  if (!topo.isValid && topo.hasSelfIntersection) {
-    throw new Error(`[Buffer] generated geometry self-intersects — topology integrity check failed.`);
+
+  try {
+    // 1. Project center from WGS84 (EPSG:4326 degrees) to Web Mercator (EPSG:3857 meters).
+    const projected = SpatialComputationService.toEPSG3857(center[0], center[1]);
+
+    // 2. Buffer in true meter space at the projected center.
+    const buffered = turf.buffer(
+      turf.point([projected[0], projected[1]] as [number, number]),
+      radiusInMeters,
+      { units: 'meters', steps }
+    );
+    if (!buffered) return null;
+
+    // 3. Reproject every coordinate of the result back to EPSG:4326 [lng, lat].
+    const reprojected = turf.feature(
+      transformGeometryCoords(buffered.geometry as GeoJSON.Geometry, ([x, y]: [number, number]) => {
+        const [lng, lat] = SpatialComputationService.toEPSG4326(x, y);
+        return [lng, lat];
+      }),
+      buffered.properties
+    ) as GeoJSON.Feature<GeoJSON.Polygon>;
+
+    // 4. Topology integrity check on the reprojected geometry.
+    const geom = reprojected.geometry as unknown as Record<string, unknown>;
+    const topo = SpatialComputationService.validateGeometry(geom);
+    if (!topo.isValid && topo.hasSelfIntersection) {
+      throw new Error(`[Buffer] generated geometry self-intersects — topology integrity check failed.`);
+    }
+    return reprojected;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new Error(`[Buffer] ${msg}`, { cause: e });
   }
-  return buffered as GeoJSON.Feature<GeoJSON.Polygon>;
+}
+
+/**
+ * Walks every coordinate position in a GeoJSON geometry and applies a
+ * [x, y] -> [x, y] transform, returning a new geometry with the same type
+ * and structure. Supports Point, MultiPoint, LineString, MultiLineString,
+ * Polygon, MultiPolygon, and GeometryCollection.
+ */
+function transformGeometryCoords(
+  geom: GeoJSON.Geometry,
+  fn: (coord: [number, number]) => [number, number]
+): GeoJSON.Geometry {
+  const type = geom.type;
+  const coords = (geom as any).coordinates;
+
+  const transformPoint = (p: number[]): [number, number] => fn(p as [number, number]);
+
+  if (type === 'Point') {
+    return { ...geom, coordinates: transformPoint(coords) };
+  }
+  if (type === 'MultiPoint') {
+    return { ...geom, coordinates: coords.map(transformPoint) };
+  }
+  if (type === 'LineString') {
+    return { ...geom, coordinates: coords.map(transformPoint) };
+  }
+  if (type === 'MultiLineString') {
+    return { ...geom, coordinates: coords.map((line: number[][]) => line.map(transformPoint)) };
+  }
+  if (type === 'Polygon') {
+    return { ...geom, coordinates: coords.map((ring: number[][]) => ring.map(transformPoint)) };
+  }
+  if (type === 'MultiPolygon') {
+    return {
+      ...geom,
+      coordinates: coords.map((poly) => poly.map((ring) => ring.map(transformPoint))),
+    };
+  }
+  if (type === 'GeometryCollection') {
+    return {
+      ...geom,
+      geometries: (geom.geometries as GeoJSON.Geometry[]).map((g) => transformGeometryCoords(g, fn)),
+    };
+  }
+  return geom;
 }
 
 export interface ParametricBufferResult {

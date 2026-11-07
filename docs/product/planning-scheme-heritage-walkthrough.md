@@ -1,3 +1,10 @@
+<!--
+FILE: docs/product/planning-scheme-heritage-walkthrough.md
+PURPOSE: Product planning or feature document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Product Walkthrough — Planning Scheme & Heritage Spatial Register Package
 
 **CapeWise Urban Property Intelligence**  

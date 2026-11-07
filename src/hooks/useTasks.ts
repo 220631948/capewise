@@ -60,6 +60,16 @@ export interface Task {
   order: number;
   createdAt: unknown;
   updatedAt: unknown;
+  // Provenance contract (P1): source, provider, retrieval timestamp, CRS,
+  // confidence, and limitation.
+  provenance?: {
+    source?: string;
+    provider?: string;
+    retrievedAt?: string;
+    crs?: string;
+    confidence?: number;
+    limitation?: string;
+  };
 }
 
 export function useTasks() {

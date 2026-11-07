@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/2026-09-13-neighborhood-profile-progress.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Neighborhood Profile & Accessibility Intelligence — Progress Tracker
 
 **Updated:** 2026-09-13T11:06:00+02:00  

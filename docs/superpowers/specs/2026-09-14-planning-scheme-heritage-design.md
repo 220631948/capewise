@@ -1,3 +1,10 @@
+<!--
+FILE: docs/superpowers/specs/2026-09-14-planning-scheme-heritage-design.md
+PURPOSE: Superpowers campaign spec, plan, or state document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise — Planning Scheme & Heritage Spatial Register Design Specification
 
 **Date:** 2026-09-14  

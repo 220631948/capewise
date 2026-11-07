@@ -1,3 +1,10 @@
+<!--
+FILE: docs/agent/mcp-tool-inventory.md
+PURPOSE: Agent capability, contract, or tool-inventory reference.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # MCP Tool Inventory — CapeWise Codebase
 
 > **Generated:** 2026-09-06 | **Baseline:** No MCP integration exists yet

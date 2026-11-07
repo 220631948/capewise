@@ -1,7 +1,9 @@
 <!--
   FILE: docs/product/README.md
   PURPOSE: Product documentation index and governance guide for CapeWise.
-  Last verified: 2026-09-21
+  LAST-VERIFIED: 2026-11-06
+  CHANGE NOTES:
+    - 2026-11-06: Modernized FILE header fields per §8; added CHANGE NOTES.
 -->
 
 # CapeWise Product Documentation

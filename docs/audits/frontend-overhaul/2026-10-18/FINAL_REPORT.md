@@ -1,3 +1,10 @@
+<!--
+FILE: docs/audits/frontend-overhaul/2026-10-18/FINAL_REPORT.md
+PURPOSE: Documentation under audits/frontend-overhaul/2026-10-18.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Frontend Overhaul Final Engineering Dossier
 
 **Author:** Principal Frontend Architect & Autonomous Remediation Lead  

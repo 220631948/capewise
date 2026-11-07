@@ -1,3 +1,10 @@
+<!--
+FILE: docs/qa/gods-eye-view-integration-qa.md
+PURPOSE: QA audit, test report, or quality-evidence document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # God's Eye View & Spatial Intelligence Integration QA Matrix
 
 **Target:** CapeWise Urban Property Intelligence  

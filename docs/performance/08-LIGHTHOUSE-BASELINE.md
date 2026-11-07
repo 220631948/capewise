@@ -33,7 +33,7 @@ CHANGE NOTES:
 | Browser | Google Chrome (headless=new), `/usr/bin/google-chrome`, driven by chrome-launcher | Lighthouse `channel: "node"` |
 | Lighthouse | **13.5.0** | `lighthouseVersion` in every report |
 | Node / npm | Node v24.15.0, npm 11.14.1 (repo targets Node 22; **CI installs 22** — a real divergence) | `node -v`, `.github/workflows/ci.yml` |
-| Application build | **Production** — `vite build` (Vite ^8.3.1, rolldown), never the dev server for scoring | build command |
+| Application build | **Production** — `vite build` (Vite ^8.3.5, rolldown), never the dev server for scoring | build command |
 | Target | deployed Firebase Hosting SPA `https://capewise-fd-dev.web.app` (primary), local `vite preview` on `127.0.0.1:4173` from `dist-perf` (secondary reference) | report `requestedUrl` |
 | Build identity | **not recorded for §2** — the omission that made "is this the same subject?" unanswerable (§7.2). Recorded as of 2026-10-08 12:49: deployed entry JS `index-OTJhu-kH.js`, deployed CSS `index-BTkAmk6g.css`; the working-tree build emits `index-ClF1zG3Y.js` with the **same** CSS hash, which is how the §2 build was shown to have moved | `curl https://capewise-fd-dev.web.app/`, `dist/index.html` |
 | Categories | performance, accessibility, best-practices, seo | `configSettings.onlyCategories` |

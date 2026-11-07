@@ -1,3 +1,10 @@
+<!--
+FILE: docs/audits/frontend-overhaul/2026-10-23-overhaul/SESSION_STATUS.md
+PURPOSE: Documentation under audits/frontend-overhaul/2026-10-23-overhaul.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Frontend Overhaul Session Status — 2026-10-23
 
 - **Current Phase:** Batch 1 (Map Core & Mobile Sheet Coordination)

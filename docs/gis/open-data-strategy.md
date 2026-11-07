@@ -1,3 +1,10 @@
+<!--
+FILE: docs/gis/open-data-strategy.md
+PURPOSE: GIS or spatial reference document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Open Data Strategy — CapeWise
 
 > **Generated:** 2026-09-06 | **Purpose:** Multi-source open data strategy aligned to D5 (CARTO = engine, CapeWise = record), D11 (STAC-first), D14 (evidence discipline).

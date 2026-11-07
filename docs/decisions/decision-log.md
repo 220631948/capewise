@@ -1,3 +1,10 @@
+<!--
+FILE: docs/decisions/decision-log.md
+PURPOSE: Architecture decision record (cite by full path; IDs collide across sequences).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # GeoVerity / CapeWise — Architecture Decision Log
 
 This log indexes all formal Architecture Decision Records (ADRs) governing the GeoVerity Spatial Intelligence Platform.

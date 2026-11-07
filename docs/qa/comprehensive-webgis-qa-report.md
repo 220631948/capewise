@@ -23,7 +23,7 @@
 **Target URL:** `/app/map`  
 **Execution Environment:** Local Vite/Express (Port 3000) & Azure App Service Proxy  
 **Audit Timestamp:** 2026-09-07T14:51:23Z  
-**Platform Version:** CapeWise 2.0 (Vite 6, React 19, Tailwind CSS 4, MapLibre GL 4)  
+**Platform Version:** CapeWise 2.0 (Vite ^8.3.5, React 19, Tailwind CSS 4, MapLibre GL 4)  
 **Status:** ✅ **CERTIFIED PRODUCTION-READY**
 
 ---
