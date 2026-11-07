@@ -4190,6 +4190,11 @@ export const MapPage = () => {
                 setFilterPanelOpen={setFilterPanelOpen}
                 setFilterAccordion={() => setAccordionOpen(prev => ({ ...prev, filters: !prev.filters }))}
                 onZoomToFitFilters={handleZoomToFitFilters}
+                drawMode={drawMode}
+                onSelectDistance={() => { setDrawMode("line"); setIsToolsOpen(true); }}
+                onSelectArea={() => { setDrawMode("polygon"); setIsMeasuringMode(true); setIsToolsOpen(true); }}
+                onSelectRadius={() => { setDrawMode("radius"); setIsToolsOpen(true); }}
+                onSelectPoint={() => { setDrawMode("point"); setIsToolsOpen(true); }}
                 projects={projects}
                 annotations={annotations}
                 selectedDrawingId={selectedDrawingId}

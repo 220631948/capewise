@@ -43,6 +43,7 @@
 
 import React, { Suspense, type Dispatch, type SetStateAction } from "react";
 import { type Annotation } from "@/hooks/useAnnotations";
+import { type DrawMode } from "@/components/map/DrawToolbar";
 import {
   Building2,
   ChevronDown,
@@ -123,6 +124,11 @@ export interface MapWorkspacePanelsProps {
   setFilterPanelOpen: (open: boolean) => void;
   setFilterAccordion: (open: boolean) => void;
   onZoomToFitFilters: () => void;
+  drawMode?: DrawMode;
+  onSelectDistance?: () => void;
+  onSelectArea?: () => void;
+  onSelectRadius?: () => void;
+  onSelectPoint?: () => void;
   projects: Array<{ id: string; title: string }>;
   annotations: Array<{ id: string; projectId: string | null; title: string; body?: string; imageUrl?: string; targetType: string; targetId: string; geometry?: any }>;
   selectedDrawingId: string | null;
@@ -178,6 +184,11 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
   setFilterPanelOpen,
   setFilterAccordion,
   onZoomToFitFilters,
+  drawMode,
+  onSelectDistance,
+  onSelectArea,
+  onSelectRadius,
+  onSelectPoint,
   projects,
   annotations,
   selectedDrawingId,
@@ -546,40 +557,48 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
               </span>
               <div className="grid grid-cols-2 gap-2">
                 <button
-                  onClick={() => setFilterPanelOpen(false)}
+                  onClick={onSelectDistance}
                   className={cn(
                     "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                    "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
+                    drawMode === "line"
+                      ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
+                      : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
                   )}
                 >
                   <Ruler className="w-3.5 h-3.5 text-primary-500" />
                   <span>Distance</span>
                 </button>
                 <button
-                  onClick={() => setFilterPanelOpen(false)}
+                  onClick={onSelectArea}
                   className={cn(
                     "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                    "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
+                    drawMode === "polygon"
+                      ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
+                      : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
                   )}
                 >
                   <Box className="w-3.5 h-3.5 text-primary-500" />
                   <span>Area Poly</span>
                 </button>
                 <button
-                  onClick={() => setFilterPanelOpen(false)}
+                  onClick={onSelectRadius}
                   className={cn(
                     "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                    "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
+                    drawMode === "radius"
+                      ? "bg-amber-50 text-amber-700 border-amber-300 ring-2 ring-amber-500/20"
+                      : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
                   )}
                 >
                   <Target className="w-3.5 h-3.5 text-amber-500" />
                   <span>Radius</span>
                 </button>
                 <button
-                  onClick={() => setFilterPanelOpen(false)}
+                  onClick={onSelectPoint}
                   className={cn(
                     "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                    "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
+                    drawMode === "point"
+                      ? "bg-rose-50 text-rose-700 border-rose-300 ring-2 ring-rose-500/20"
+                      : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
                   )}
                 >
                   <MapPin className="w-3.5 h-3.5 text-rose-500" />
