@@ -40,6 +40,7 @@
  *   Output: Camera resets, style toggles, layer attribution removals
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Added safe-area-inset and max-viewport bounds on mobile controls to prevent notch and edge overflows.
  *   - 2026-11-07: Converted MapLegend and UnifiedMapControlStack to React.lazy() with Suspense to resolve [INEFFECTIVE_DYNAMIC_IMPORT] warnings and isolate bundle chunks.
  *   - 2026-10-04: Extracted from MapPage.tsx monolith per Phase 2 Decomposition.
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
@@ -231,7 +232,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
       {/* Collapsible Active Layers Map Legend (Bottom-Left) */}
       {!showGeoprocessing && (
-        <div className="absolute bottom-28 left-4 pointer-events-auto">
+        <div className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+7rem)] left-2 sm:left-4 pointer-events-auto max-w-[calc(100vw-1rem)]">
           <Suspense fallback={null}>
             <MapLegend activeLayers={activeLayers} />
           </Suspense>
@@ -244,12 +245,12 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           activeLayers={injectedOpenDataLayers}
           onRemoveLayer={onRemoveInjectedLayer}
           onUpdateOpacity={onUpdateInjectedLayerOpacity}
-          className="bottom-14 left-4 md:left-56 pointer-events-auto"
+          className="bottom-[calc(env(safe-area-inset-bottom,0px)+3.5rem)] left-2 sm:left-4 md:left-56 pointer-events-auto max-w-[calc(100vw-1rem)]"
         />
       )}
 
       {/* Overview Mini-Map (Bottom-Right, above control stack) */}
-      <div className="absolute bottom-32 right-4 pointer-events-auto hidden md:block">
+      <div className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+8rem)] right-2 sm:right-4 pointer-events-auto hidden lg:block">
         {isMapReady && (
           <Suspense fallback={null}>
             <OverviewMiniMap
@@ -264,7 +265,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       </div>
 
       {/* Unified Map Control Stack (Bottom-Right: camera/nav/layers only — Slice 1) */}
-      <div className="absolute bottom-6 right-4 pointer-events-auto">
+      <div className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] right-2 sm:right-4 pointer-events-auto">
         <Suspense fallback={null}>
           <UnifiedMapControlStack
             currentViewport={viewState}
@@ -310,7 +311,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       </div>
 
       {/* Spatial Diagnostics Overlay */}
-      <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 pointer-events-auto" />
+      <SpatialDiagnosticsOverlay className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+0.375rem)] left-2 sm:left-4 pointer-events-auto max-w-[calc(100vw-1rem)]" />
     </div>
   );
 };
