@@ -421,7 +421,7 @@ export const deferredMapChrome = {
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
 
-import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe, Bookmark } from "lucide-react";
+import { X, AlertTriangle, Sparkles, ShieldAlert, Video, Compass, Copy, FileText, Disc3, Car, Ruler, Bookmark } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
 import bbox from '@turf/bbox';
@@ -540,6 +540,7 @@ export function loadPlanningOverlayServices(): Promise<PlanningOverlayServices> 
  */
 import { buildDrawingAnnotationMarkers } from './map/drawingAnnotationMarkers';
 import { detectLighthouseAudit } from './map/isLighthouseAudit';
+import { MapWorkspacePanels } from './map/MapWorkspacePanels';
 
 export {
   buildDrawingAnnotationMarkers,
@@ -4138,572 +4139,67 @@ export const MapPage = () => {
               </div>
             }
             layerPanelContent={
-              <div className="w-full h-full flex flex-col bg-surface-50 dark:bg-surface-100 overflow-hidden">
-            {/* Header */}
-            <div className={cn(
-              "px-4 py-1 border-b border-surface-100 dark:border-surface-300 flex items-center bg-surface-50 dark:bg-surface-100 shrink-0 h-14 transition-all",
-              isPanelExpanded ? "justify-between" : "justify-center"
-            )}>
-              {isPanelExpanded && (
-                <div className="flex items-center gap-1.5 overflow-hidden">
-                  <Layers className="w-4.5 h-4.5 text-primary-600 shrink-0" />
-                  <h2 className="text-xs font-bold text-surface-900 tracking-tight font-display uppercase truncate">Property Intelligence</h2>
-                </div>
-              )}
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                className="hidden lg:inline-flex min-h-[44px] min-w-[44px] text-surface-500 hover:text-surface-800 rounded-lg cursor-pointer shrink-0" 
-                onClick={() => setIsPanelExpanded(!isPanelExpanded)}
-                title={isPanelExpanded ? "Collapse Panel" : "Expand Panel"}
-                aria-label={isPanelExpanded ? "Collapse Panel" : "Expand Panel"}
-              >
-                {isPanelExpanded ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-              </Button>
-            </div>
-
-            {!isPanelExpanded ? (
-              <div className="flex-1 flex flex-col items-center py-4 gap-6 bg-surface-50">
-                <button
-                  onClick={() => {
-                    setIsPanelExpanded(true);
-                    setAccordionOpen(prev => ({ ...prev, layers: true }));
-                  }}
-                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  title="Active Layers & Stylers"
-                  aria-label="Expand and show layers"
-                >
-                  <Layers className="w-5 h-5" />
-                </button>
-                <button
-                  onClick={() => {
-                    setIsPanelExpanded(true);
-                    setAccordionOpen(prev => ({ ...prev, algoliaSearch: true }));
-                  }}
-                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  title="Algolia Parcel Search"
-                  aria-label="Expand and search parcels"
-                >
-                  <MapIcon className="w-5 h-5" />
-                </button>
-                <button
-                  onClick={() => {
-                    setIsPanelExpanded(true);
-                    setAccordionOpen(prev => ({ ...prev, municipality: true }));
-                  }}
-                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  title="Municipal Valuation Filters"
-                  aria-label="Expand municipal filters"
-                >
-                  <Building2 className="w-5 h-5" />
-                </button>
-              </div>
-            ) : (
-              <>
-                {/* Universal Search & Cadastre Data Workbench */}
-                <div className="p-4 border-b border-surface-200 bg-surface-50 shrink-0 z-30 relative space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-extrabold tracking-wider uppercase text-primary-600 dark:text-primary-400">
-                      Universal GIS Lookup
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setIsOpenDataModalOpen(true)}
-                        title="Open City of Cape Town & Western Cape Open Data Portal Explorer"
-                        aria-label="Open Data — Open Data Portal Explorer"
-                        className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 dark:hover:text-emerald-200 flex items-center gap-1 cursor-pointer bg-emerald-500/10 dark:bg-emerald-500/20 px-2 py-0.5 rounded-lg border border-emerald-500/30 transition-all hover:scale-105"
-                      >
-                        <Globe className="w-3.5 h-3.5" />
-                        <span>Open Data</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsSpreadsheetOpen(true)}
-                        title="Open Cadastre Spreadsheet (Excel View)"
-                        aria-label="Table View — Open Cadastre Spreadsheet"
-                        className="text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:text-primary-800 dark:hover:text-primary-200 flex items-center gap-1 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 px-2 py-0.5 rounded-lg border border-primary-500/30 transition-all hover:scale-105"
-                      >
-                        <FileSpreadsheet className="w-3.5 h-3.5" />
-                        <span>Table View</span>
-                      </button>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}
-                    aria-label="Search addresses, erven, layers... ⌘K"
-                    className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-surface-600 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  >
-                    <span className="flex items-center gap-3 flex-1 min-w-0 text-left">
-                      <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" />
-                      <span className="flex-1 text-left text-surface-600 font-medium">Search addresses, erven, layers...</span>
-                    </span>
-                    <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded border border-surface-200 bg-surface-200/50 text-[10px] font-mono font-medium text-surface-600 shadow-2xs pointer-events-none shrink-0">⌘K</kbd>
-                  </button>
-                </div>
-
-                {/* Collapsible Accordion Components */}
-                <div className="flex-1 overflow-y-auto divide-y divide-surface-200 bg-surface-50 dark:bg-surface-100 text-sm [&_*]:text-sm">
-                  {/* Accordion 1: Layers Content */}
-                  <div className="border-b border-surface-100">
-                    <button
-                      onClick={() => setAccordionOpen(prev => ({ ...prev, layers: !prev.layers }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Layers className="w-4 h-4 text-surface-500" />
-                        Active Layers & Stylers
-                      </span>
-                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.layers && "rotate-180")} />
-                    </button>
-                    {accordionOpen.layers && (
-                      <div className="p-3 bg-surface-50 border-t border-surface-100">
-                        <Suspense fallback={null}>
-                          <LayerPanel
-                            activeLayers={activeLayers}
-                            selectedLayerId={selectedLayerId}
-                            onSelectLayer={handleSelectLayer}
-                            onToggleLayer={handleToggleLayer}
-                            onReorderActiveLayers={setActiveLayers}
-                            baseMap={baseMap}
-                            setBaseMap={setBaseMap}
-                            is3DMap={is3DMap}
-                            setIs3DMap={setIs3DMap}
-                            mapTheme={mapTheme}
-                            setMapTheme={setMapTheme}
-                            showHillshade={showHillshade}
-                            setShowHillshade={setShowHillshade}
-                            showProjectPulse={showProjectPulse}
-                            setShowProjectPulse={setShowProjectPulse}
-                            historicalYear={historicalYear}
-                            setHistoricalYear={setHistoricalYear}
-                            layerOpacities={layerOpacities}
-                            onOpacityChange={handleOpacityChange}
-                          />
-                        </Suspense>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Accordion 2: Advanced GIS Filters */}
-                  <div className="border-b border-surface-100">
-                    <button
-                      onClick={() => setAccordionOpen(prev => ({ ...prev, filters: !prev.filters }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Filter className="w-4 h-4 text-surface-500" />
-                        Advanced GIS Filters
-                      </span>
-                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.filters && "rotate-180")} />
-                    </button>
-                    {accordionOpen.filters && (
-                      <div className="p-3 bg-surface-50 border-t border-surface-100">
-                        <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
-                          <FilterPanel onClose={() => setAccordionOpen(prev => ({ ...prev, filters: false }))} onZoomToFit={handleZoomToFitFilters} />
-                        </Suspense>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Accordion 3: Interactive SAPS Crime Selectors */}
-                  {activeLayers.includes('crime_heatmap') && (
-                    <div className="border-b border-surface-100">
-                      <button
-                        onClick={() => setAccordionOpen(prev => ({ ...prev, crime: !prev.crime }))}
-                        className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
-                      >
-                        <span className="flex items-center gap-2 text-surface-800">
-                          <ShieldAlert className="w-4 h-4 text-rose-500" />
-                          SAPS Crime Category
-                        </span>
-                        <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.crime && "rotate-180")} />
-                      </button>
-                      {accordionOpen.crime && (
-                        <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-2">
-                          <span className="text-[10px] uppercase font-mono tracking-wider text-surface-500 font-semibold px-1">
-                            Select Stat Profile:
-                          </span>
-                          <div className="grid grid-cols-1 gap-1.5">
-                            <button
-                              onClick={() => setCrimeCategory('burglary')}
-                              className={cn(
-                                "w-full text-left text-xs font-semibold px-3 py-2.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
-                                crimeCategory === 'burglary' 
-                                  ? 'bg-rose-50/80 text-rose-800 border-rose-300 ring-2 ring-rose-500/20 shadow-sm' 
-                                  : 'bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900'
-                              )}
-                            >
-                              <span className="flex items-center gap-2">
-                                <span className="h-2 w-2 rounded-full bg-rose-500" />
-                                Residential Burglary
-                              </span>
-                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold font-mono border border-rose-200">HIGH (HOTSPOT)</span>
-                            </button>
-                            <button
-                              onClick={() => setCrimeCategory('contact')}
-                              className={cn(
-                                "w-full text-left text-xs font-semibold px-3 py-2.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
-                                crimeCategory === 'contact' 
-                                  ? 'bg-amber-50/80 text-amber-800 border-amber-300 ring-2 ring-amber-500/20 shadow-sm' 
-                                  : 'bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900'
-                              )}
-                            >
-                              <span className="flex items-center gap-2">
-                                <span className="h-2 w-2 rounded-full bg-amber-500" />
-                                Contact Crimes (SAPS)
-                              </span>
-                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold font-mono border border-amber-200">MODERATE</span>
-                            </button>
-                            <button
-                              onClick={() => setCrimeCategory('theft')}
-                              className={cn(
-                                "w-full text-left text-xs font-semibold px-3 py-2.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
-                                crimeCategory === 'theft' 
-                                  ? 'bg-emerald-50/80 text-emerald-800 border-emerald-300 ring-2 ring-emerald-500/20 shadow-sm' 
-                                  : 'bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900'
-                              )}
-                            >
-                              <span className="flex items-center gap-2">
-                                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                                Common Theft (SAPS)
-                              </span>
-                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold font-mono border border-emerald-200">LOW</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Accordion 4: System Actions & Intelligence */}
-                  <div className="border-b border-surface-100">
-                    <button
-                      onClick={() => setAccordionOpen(prev => ({ ...prev, system: !prev.system }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
-                    >
-                      <span className="flex items-center gap-2 text-primary-600">
-                        <Sparkles className="w-4 h-4" />
-                        System & Intelligence
-                      </span>
-                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.system && "rotate-180")} />
-                    </button>
-                    {accordionOpen.system && (
-                      <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-2.5">
-                        <div className="grid grid-cols-2 gap-2">
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            onClick={() => setShowSpatialBuilder(!showSpatialBuilder)}
-                            className={cn(
-                              "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
-                              showSpatialBuilder 
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20" 
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-primary-600"
-                            )}
-                          >
-                            <Sparkles className="w-3.5 h-3.5 text-primary-500 shrink-0" />
-                            <span className="truncate">AI Command</span>
-                          </Button>
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            onClick={() => { const next = !showGisAgent; setShowGisAgent(next); if (next) { setRightRailTab('agent'); window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'gis-agent' } })); } }}
-                            className={cn(
-                              "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
-                              showGisAgent 
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20" 
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-primary-600"
-                            )}
-                          >
-                            <Bot className="w-3.5 h-3.5 text-primary-500 shrink-0" />
-                            <span className="truncate">Agent Studio</span>
-                          </Button>
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            onClick={handleCaptureView}
-                            className="justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 text-surface-700 hover:bg-surface-100 hover:text-primary-600 shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer"
-                          >
-                            <Camera className="w-3.5 h-3.5 text-primary-500 shrink-0" />
-                            <span className="truncate">Capture View</span>
-                          </Button>
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            onClick={() => setShowExportDialog(true)}
-                            className="justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 text-surface-700 hover:bg-surface-100 hover:text-emerald-600 shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                            <span className="truncate">Export Data</span>
-                          </Button>
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            onClick={() => setShowCollaborationPanel(!showCollaborationPanel)}
-                            className={cn(
-                              "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
-                              showCollaborationPanel 
-                                ? "bg-rose-50 text-rose-700 border-rose-300 ring-2 ring-rose-500/20" 
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-rose-600"
-                            )}
-                          >
-                            <Video className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                            <span className="truncate">Spatial Meet</span>
-                          </Button>
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            onClick={() => { const next = !showMarketChat; setShowMarketChat(next); if (next) { setRightRailTab('chat'); window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'market-chat' } })); } }}
-                            className={cn(
-                              "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
-                              showMarketChat 
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20" 
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-primary-600"
-                            )}
-                          >
-                            <MessageSquare className="w-3.5 h-3.5 text-primary-500 shrink-0" />
-                            <span className="truncate">Market Chat</span>
-                          </Button>
-                        </div>
-                        
-                        <div className="h-px bg-surface-200 mx-1 my-0.5" />
-
-                        <button 
-                          onClick={() => setShowPriceHeatmap(!showPriceHeatmap)}
-                          className={cn(
-                            "w-full text-xs font-semibold px-3 py-2 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
-                            showPriceHeatmap 
-                              ? 'border-amber-400 text-amber-800 bg-amber-50 shadow-xs' 
-                              : 'bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900'
-                          )}
-                        >
-                          <span className="flex items-center gap-2">
-                            <Layers className="w-4 h-4 text-amber-500" />
-                            Price Valuation Heatmap
-                          </span>
-                          <span className={cn(
-                            "text-[11px] px-2 py-0.5 rounded-full font-mono font-bold uppercase",
-                            showPriceHeatmap ? "bg-amber-200 text-amber-900" : "bg-surface-200 text-surface-600"
-                          )}>
-                            {showPriceHeatmap ? "ON" : "OFF"}
-                          </span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Accordion 5: Drawing & Measurement Tools */}
-                  <div className="border-b border-surface-100">
-                    <button
-                      onClick={() => setAccordionOpen(prev => ({ ...prev, drawing: !prev.drawing }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
-                    >
-                      <span className="flex items-center gap-2">
-                        <PenTool className="w-4 h-4 text-surface-500" />
-                        Drawing & Measurement
-                      </span>
-                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.drawing && "rotate-180")} />
-                    </button>
-                    {accordionOpen.drawing && (
-                      <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-3">
-                        <span className="text-[10px] uppercase font-mono tracking-wider text-surface-500 font-semibold px-1">
-                          Quick Canvas Tools:
-                        </span>
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            onClick={() => {
-                              setDrawMode('line');
-                              setIsMeasuringMode(true);
-                              setIsToolsOpen(true);
-                            }}
-                            className={cn(
-                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                              drawMode === 'line'
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
-                            )}
-                          >
-                            <Ruler className="w-3.5 h-3.5 text-primary-500" />
-                            <span>Distance</span>
-                          </button>
-                          <button
-                            onClick={() => {
-                              setDrawMode('polygon');
-                              setIsMeasuringMode(true);
-                              setIsToolsOpen(true);
-                            }}
-                            className={cn(
-                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                              drawMode === 'polygon'
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
-                            )}
-                          >
-                            <Box className="w-3.5 h-3.5 text-primary-500" />
-                            <span>Area Poly</span>
-                          </button>
-                          <button
-                            onClick={() => {
-                              setDrawMode('radius');
-                              setIsToolsOpen(true);
-                            }}
-                            className={cn(
-                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                              drawMode === 'radius'
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
-                            )}
-                          >
-                            <Target className="w-3.5 h-3.5 text-amber-500" />
-                            <span>Radius</span>
-                          </button>
-                          <button
-                            onClick={() => {
-                              setDrawMode('point');
-                              setIsToolsOpen(true);
-                            }}
-                            className={cn(
-                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                              drawMode === 'point'
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
-                            )}
-                          >
-                            <MapPin className="w-3.5 h-3.5 text-rose-500" />
-                            <span>Point Note</span>
-                          </button>
-                        </div>
-                        
-                        {/* Inline Real-time Dimensions & Measurement Ruler */}
-                        {liveMeasurement && (
-                          <div className="bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-surface-900 rounded-xl p-3.5 space-y-2 w-full shadow-sm animate-in fade-in">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[11px] uppercase font-bold tracking-widest text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
-                                <Compass className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                                Live GIS Ruler
-                              </span>
-                              <button 
-                                onClick={() => setLiveMeasurement(null)}
-                                aria-label="Clear live measurement"
-                                className="text-surface-400 hover:text-white transition-colors"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                            
-                            <div className="space-y-1.5 text-xs">
-                              {liveMeasurement.length !== undefined && (
-                                <div className="bg-surface-800 rounded-lg p-2 flex justify-between items-center text-surface-100 bg-surface-800">
-                                  <span>Length / Perimeter:</span>
-                                  <span className="font-mono font-bold text-emerald-300">
-                                    {liveMeasurement.length >= 1000 
-                                      ? `${(liveMeasurement.length / 1000).toFixed(3)} km`
-                                      : `${liveMeasurement.length.toFixed(1)} m`}
-                                  </span>
-                                </div>
-                              )}
-                              {liveMeasurement.area !== undefined && (
-                                <div className="bg-surface-800 rounded-lg p-2 flex justify-between items-center text-surface-100 bg-surface-800">
-                                  <span>Land Area:</span>
-                                  <span className="font-mono font-bold text-primary-300">
-                                    {liveMeasurement.area >= 10000 
-                                      ? `${(liveMeasurement.area / 10000).toFixed(3)} ha`
-                                      : `${liveMeasurement.area.toFixed(1)} m²`}
-                                  </span>
-                                </div>
-                              )}
-                              {liveMeasurement.area !== undefined && (selectedErf as any)?.area && (
-                                <div className="bg-surface-800 rounded-lg p-2 flex justify-between items-center text-surface-100 bg-surface-800 border-t border-surface-700/50 mt-1">
-                                  <span className="flex items-center gap-1.5"><Layers className="h-3.5 w-3.5 text-amber-400" /> Coverage (vs Erf):</span>
-                                  <span className="font-mono font-bold text-amber-300">
-                                    {((liveMeasurement.area / (selectedErf as any).area) * 100).toFixed(1)}%
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Inline Style & Annotation Editors for Drawings */}
-                        {selectedDrawingId && editingDrawing && (
-                          <div className="flex flex-col gap-2.5 bg-surface-50 border border-surface-200 rounded-xl p-3 shadow-inner">
-                            {showStyleEditor && (
-                              <Suspense fallback={null}>
-                                <DrawingStyleEditor
-                                  title={editingDrawing.title}
-                                  style={editingDrawing.style}
-                                  projectId={editingDrawing.projectId}
-                                  imageUrl={editingDrawing.imageUrl}
-                                  onTitleChange={(t) =>
-                                    setEditingDrawing({ ...editingDrawing, title: t })
-                                  }
-                                  onStyleChange={(s) =>
-                                    setEditingDrawing({ ...editingDrawing, style: s })
-                                  }
-                                  onProjectChange={(pid) => 
-                                    setEditingDrawing({ ...editingDrawing, projectId: pid })
-                                  }
-                                  onImageUrlChange={(url) =>
-                                    setEditingDrawing({ ...editingDrawing, imageUrl: url })
-                                  }
-                                  onSave={handleSaveDrawingProps}
-                                  onClose={() => setShowStyleEditor(false)}
-                                />
-                              </Suspense>
-                            )}
-                            {showAnnotationEditor && (
-                              <Suspense fallback={null}>
-                                <AnnotationEditor
-                                  targetType="drawing"
-                                  targetId={selectedDrawingId}
-                                  initialTitle={editingNote?.title}
-                                  initialBody={editingNote?.body}
-                                  initialImageUrl={editingNote?.imageUrl}
-                                  projectId={editingNote?.projectId}
-                                  sourceRefs={editingNote?.sourceRefs}
-                                  onSave={handleSaveAnnotation}
-                                  onClose={() => {
-                                    setShowAnnotationEditor(false);
-                                    setEditingNote(null);
-                                  }}
-                                />
-                              </Suspense>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Inline list of existing annotations for this drawing */}
-                        {selectedDrawingId && drawingAnnotations.length > 0 && !showAnnotationEditor && (
-                          <div className="w-full max-h-[40vh] overflow-y-auto space-y-2 pb-2 scrollbar-hide border-t border-surface-100 pt-2.5">
-                            <h4 className="text-[10px] font-bold uppercase tracking-widest text-surface-500 px-1 py-0.5">
-                              Linked Notes ({drawingAnnotations.length})
-                            </h4>
-                            <Suspense fallback={null}>
-                            {drawingAnnotations.map(anno => (
-                              <AnnotationCard 
-                                key={anno.id}
-                                annotation={anno}
-                                onEdit={(a) => {
-                                  setEditingNote(a);
-                                  setShowAnnotationEditor(true);
-                                }}
-                                onDelete={deleteAnnotation}
-                                onView={() => {}} 
-                                projectName={projects.find(p => p.id === anno.projectId)?.title}
-                              />
-                            ))}
-                            </Suspense>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
+              <MapWorkspacePanels
+                isExpanded={isPanelExpanded}
+                accordionOpen={accordionOpen}
+                setAccordionOpen={setAccordionOpen}
+                activeLayers={activeLayers}
+                selectedLayerId={selectedLayerId}
+                onSelectLayer={handleSelectLayer}
+                onToggleLayer={handleToggleLayer}
+                onReorderActiveLayers={setActiveLayers}
+                baseMap={baseMap}
+                setBaseMap={setBaseMap}
+                is3DMap={is3DMap}
+                setIs3DMap={setIs3DMap}
+                mapTheme={mapTheme}
+                setMapTheme={setMapTheme}
+                showHillshade={showHillshade}
+                setShowHillshade={setShowHillshade}
+                showProjectPulse={showProjectPulse}
+                setShowProjectPulse={setShowProjectPulse}
+                historicalYear={historicalYear}
+                setHistoricalYear={setHistoricalYear}
+                layerOpacities={layerOpacities}
+                onOpacityChange={handleOpacityChange}
+                crimeCategory={crimeCategory}
+                setCrimeCategory={setCrimeCategory}
+                onToggleSpatialBuilder={() => setShowSpatialBuilder(!showSpatialBuilder)}
+                showSpatialBuilder={showSpatialBuilder}
+                onToggleGisAgent={() => {
+                  const next = !showGisAgent;
+                  setShowGisAgent(next);
+                  if (next) {
+                    setRightRailTab("agent");
+                    window.dispatchEvent(new CustomEvent("capewise:hud:exclusive-expand", { detail: { source: "gis-agent" } }));
+                  }
+                }}
+                showGisAgent={showGisAgent}
+                onCaptureView={handleCaptureView}
+                onToggleExportDialog={() => setShowExportDialog(!showExportDialog)}
+                onToggleCollaborationPanel={() => setShowCollaborationPanel(!showCollaborationPanel)}
+                showCollaborationPanel={showCollaborationPanel}
+                showMarketChat={showMarketChat}
+                onToggleMarketChat={() => setShowMarketChat(!showMarketChat)}
+                showPriceHeatmap={showPriceHeatmap}
+                onTogglePriceHeatmap={() => setShowPriceHeatmap(!showPriceHeatmap)}
+                setIsOpenDataModalOpen={setIsOpenDataModalOpen}
+                setIsSpreadsheetOpen={setIsSpreadsheetOpen}
+                setBookmarkDialogOpen={setBookmarkDialogOpen}
+                setIsPanelExpanded={setIsPanelExpanded}
+                setFilterPanelOpen={setFilterPanelOpen}
+                setFilterAccordion={() => setAccordionOpen(prev => ({ ...prev, filters: !prev.filters }))}
+                onZoomToFitFilters={handleZoomToFitFilters}
+                projects={projects}
+                annotations={annotations}
+                selectedDrawingId={selectedDrawingId}
+                editingNote={editingNote}
+                drawingAnnotations={drawingAnnotations}
+                setEditingNote={setEditingNote}
+                setShowAnnotationEditor={setShowAnnotationEditor}
+                onSaveAnnotation={handleSaveAnnotation}
+                onDeleteAnnotation={deleteAnnotation}
+              />
             }
           />
         </Suspense>
