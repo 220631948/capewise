@@ -2287,7 +2287,8 @@ Your answers MUST adhere to the following rules:
     message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
     validate: { trustProxy: false, forwardedHeader: false }
   });
-  app.use(geocodeLimiter, requireAuth(), createGeocodeRouter({ getDb, adminApp }));
+  app.use('/api/geocode', geocodeLimiter, requireAuth());
+  app.use(createGeocodeRouter({ getDb, adminApp }));
 
   // CSV import — authenticated, rate-limited.
   const importLimiter = rateLimit({
@@ -2296,7 +2297,8 @@ Your answers MUST adhere to the following rules:
     message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
     validate: { trustProxy: false, forwardedHeader: false }
   });
-  app.use(importLimiter, requireAuth(), createImportRouter({ getDb, adminApp }));
+  app.use('/api/import', importLimiter, requireAuth());
+  app.use(createImportRouter({ getDb, adminApp }));
 
   app.get('/api/streetview/static', mapsLimiter, async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
