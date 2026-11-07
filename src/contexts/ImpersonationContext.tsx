@@ -33,6 +33,7 @@
  *
  * CHANGE NOTES:
  *   - Read-only mode applies when impersonator role is super_admin.
+ *   - 2026-11-07: Added 30-minute inactivity auto-timeout on active impersonation sessions.
  *
  * AI AGENT NOTES:
  *   - Server must return strict JSON; HTML responses are rejected.
@@ -104,6 +105,44 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
     });
     return () => unsubscribe();
   }, []);
+
+  // 30-minute inactivity auto-timeout for active impersonation sessions
+  useEffect(() => {
+    if (!isImpersonating) return;
+
+    let lastActivity = Date.now();
+    const INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
+
+    const updateActivity = () => {
+      lastActivity = Date.now();
+    };
+
+    window.addEventListener('mousemove', updateActivity, { passive: true });
+    window.addEventListener('keydown', updateActivity, { passive: true });
+    window.addEventListener('click', updateActivity, { passive: true });
+    window.addEventListener('touchstart', updateActivity, { passive: true });
+
+    const interval = setInterval(() => {
+      if (Date.now() - lastActivity > INACTIVITY_TIMEOUT_MS) {
+        console.warn('[ImpersonationContext] Active impersonation session timed out due to 30m inactivity.');
+        setToast({
+          message: 'Impersonation session timed out after 30 minutes of inactivity for security compliance.',
+          type: 'error'
+        });
+        stopImpersonation().catch((err) => {
+          console.error('[ImpersonationContext] Error during auto-timeout stopImpersonation:', err);
+        });
+      }
+    }, 30000);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('mousemove', updateActivity);
+      window.removeEventListener('keydown', updateActivity);
+      window.removeEventListener('click', updateActivity);
+      window.removeEventListener('touchstart', updateActivity);
+    };
+  }, [isImpersonating]);
 
   const fetchSecureJson = async (url: string, options: RequestInit) => {
     const res = await fetch(url, options);
