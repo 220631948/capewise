@@ -26,6 +26,7 @@
  *   - maplibregl (named and default export)
  *   - maplibreWorkerUrl (resolved worker asset URL string)
  *   - pmtilesProtocol (Protocol instance handling pmtiles:// range requests)
+ *   - defaultTransformRequest (request transform for authenticated & guest tile calls)
  *
  * DEPENDENCIES:
  *   - maplibre-gl
@@ -56,6 +57,7 @@
  */
 import * as maplibregl from 'maplibre-gl';
 import { PMTiles, Protocol } from 'pmtiles';
+import { getCurrentIdToken } from '@/lib/firebase';
 
 const maplibreWorkerUrl = '/maplibre-gl-worker.mjs';
 
@@ -101,6 +103,33 @@ async function addPmtilesArchive(archiveUrl: string, archiveName?: string): Prom
     console.error(`[PMTiles] Failed to add archive '${archiveName || archiveUrl}':`, err);
     throw err;
   }
+}
+
+/**
+ * Standard MapLibre request transform for CapeWise GIS.
+ * Injects Authorization Bearer token when an authenticated session is active.
+ * For unauthenticated sessions, replaces /api/tiles requests with an empty
+ * protobuf vector tile to cleanly prevent 401 Unauthorized console errors.
+ */
+export function defaultTransformRequest(url: string): { url: string; headers?: Record<string, string> } {
+  if (url.includes('/api/tiles') || url.includes('/api/')) {
+    const token = getCurrentIdToken();
+    if (token) {
+      return {
+        url,
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      };
+    }
+    // For unauthenticated sessions, suppress 401 console errors on vector tiles
+    if (url.includes('/api/tiles')) {
+      return {
+        url: 'data:application/x-protobuf;base64,'
+      };
+    }
+  }
+  return { url };
 }
 
 export { maplibregl, maplibreWorkerUrl, pmtilesProtocol, pmtilesArchiveConfigured };

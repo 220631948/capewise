@@ -35,6 +35,10 @@
  *     without an AlertDialogTrigger; existing consumers retain default behavior.
  *   - All props are fully controlled via open/onOpenChange
  *   - Destructive variant overrides the action button to red
+ *   - 2026-11-07: Destructive variant changed from bg-red-600 / text-white /
+ *     hover:bg-red-500 (raw red, not in the token system) to bg-state-error /
+ *     text-surface-50 / hover:bg-state-error/90 so it uses only sanctioned
+ *     design tokens and flips correctly in dark mode.
  *
  * AI AGENT NOTES:
  *   - Prefer this component over window.confirm() in new code
@@ -119,7 +123,7 @@ export function ConfirmDialog({
           </AlertDialogCancel>
           <AlertDialogAction
             disabled={isLoading}
-            className={variant === "destructive" ? "bg-red-600 text-white hover:bg-red-500" : undefined}
+            className={variant === "destructive" ? "bg-state-error text-surface-50 hover:bg-state-error/90" : undefined}
             onClick={(e) => {
               if (isLoading) {
                 e.preventDefault();

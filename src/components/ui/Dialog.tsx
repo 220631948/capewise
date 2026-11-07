@@ -42,6 +42,9 @@
  *   - 2026-10-13 (S3): the hand-rolled close button is now <DialogPrimitive.Close asChild>
  *     wrapping the shared IconButton, so the accessible name ("Close dialog") and the
  *     44px target come from one primitive instead of being restated per overlay component.
+ *   - 2026-11-07: DialogOverlay changed from bg-surface-950/50 to bg-surface-900/50;
+ *     surface-950 is sanctioned only inside .public-editorial (LPD-005) and must never
+ *     appear in authenticated app surfaces such as modals.
  *
  * AI AGENT NOTES:
  *   - Keep Radix subcomponents re-exported alongside styled wrappers
@@ -66,7 +69,7 @@ export const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-surface-950/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-50 bg-surface-900/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className
     )}
     {...props}

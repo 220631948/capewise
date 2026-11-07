@@ -3,6 +3,7 @@
  * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
  * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
+ *   - 2026-11-07: getApiBaseUrl dynamically derives origin and port from window.location in local dev/testing instead of hardcoding port 5000.
  *   - 2026-10-31: Optimized interceptor (OPT-035) - hoisted base URL, early returns
  *   - 2026-11-02: Production now returns VITE_API_BASE_URL (Azure backend) instead of '' so the
  *     fetch interceptor rewrites /api/* to capewise-fd-dev-api.azurewebsites.net; previously
@@ -16,15 +17,14 @@ export function getApiBaseUrl(): string {
   if (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && !window.location.hostname.match(/^\d+\.\d+\.\d+\.\d+$/)) {
     return (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL || 'https://capewise-fd-dev-api.azurewebsites.net';
   }
-  // For local dev or IP access, use the backend server
+  // For local dev or IP access, use the server origin and port that served the client
   if (typeof window !== 'undefined') {
-    const hostname = window.location.hostname;
-    if (hostname === 'localhost' || hostname === '127.0.0.1') {
-      return 'http://localhost:5000';
-    }
-    // For network access (e.g., 192.168.x.x), use same hostname with port 5000
-    if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname)) {
-      return `http://${hostname}:5000`;
+    const { protocol, hostname, port } = window.location;
+    if (hostname === 'localhost' || hostname === '127.0.0.1' || /^\d+\.\d+\.\d+\.\d+$/.test(hostname)) {
+      if (port) {
+        return `${protocol}//${hostname}:${port}`;
+      }
+      return `${protocol}//${hostname}`;
     }
   }
   // Default for SSR or other environments

@@ -32,6 +32,7 @@
  *     Sanitized, anonymized Sentry error and transaction payloads
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Gated envelope transmission on localhost/127.0.0.1 or VITE_DISABLE_SENTRY=true to prevent net::ERR_INTERNET_DISCONNECTED in offline sandbox audits.
  *   - 2026-11-01: Initial implementation with POPIA scrubbing and React 19 support
  *
  * AI AGENT NOTES:
@@ -134,6 +135,21 @@ export function initSentry(): void {
 
   if (!dsn) {
     console.warn('[Sentry] No DSN provided, telemetry disabled');
+    return;
+  }
+
+  const isLocal =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      Boolean(window.location.hostname.match(/^\d+\.\d+\.\d+\.\d+$/)));
+  const isExplicitlyDisabled =
+    typeof import.meta !== 'undefined' &&
+    import.meta.env?.VITE_DISABLE_SENTRY === 'true';
+
+  if (isLocal || isExplicitlyDisabled) {
+    // Sentry active telemetry is gated to remote production hosts (web.app / azure)
+    // to prevent net::ERR_INTERNET_DISCONNECTED and console errors during local test runs
     return;
   }
 

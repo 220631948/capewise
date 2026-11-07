@@ -28,6 +28,7 @@
  *   - ErfRecord from '@/hooks/useErfSearch'
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Added dynamic rightOffset telemetry for HUD collision avoidance and drawer offset.
  *   - 2026-11-07: Authored as part of MapPage Phase 2 Full Zone Deconstruction
  *     (DEC-ARCH-01 and DEC-STATE-02).
  * ============================================================
@@ -127,6 +128,7 @@ export interface MapWorkspaceContextValue {
   // Panels & Workspace UI
   drawerOpen: boolean;
   setDrawerOpen: (open: boolean) => void;
+  rightOffset: number;
   rightDrawerTab: string;
   setRightDrawerTab: (tab: string) => void;
   isPanelExpanded: boolean;
@@ -254,6 +256,12 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
 
   // Panels
   const [drawerOpen, setDrawerOpen] = useState<boolean>(initialState?.drawerOpen ?? false);
+  const rightOffset = useMemo<number>(() => {
+    if (!drawerOpen) return 0;
+    if (typeof window !== "undefined" && window.innerWidth < 1024) return 0;
+    if (typeof window !== "undefined" && window.innerWidth >= 1536) return 540;
+    return 480;
+  }, [drawerOpen]);
   const [rightDrawerTab, setRightDrawerTab] = useState<string>(
     initialState?.rightDrawerTab || "overview"
   );
@@ -350,6 +358,7 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
       setShowGeoprocessing,
       drawerOpen,
       setDrawerOpen,
+      rightOffset,
       rightDrawerTab,
       setRightDrawerTab,
       isPanelExpanded,

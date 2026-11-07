@@ -174,6 +174,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
   *     super_admin identity; every Bearer value must now verify via Firebase Admin.
   *     A missing Admin app fails CLOSED in production (503 AUTH_UNAVAILABLE) instead
   *     of trusting the caller-supplied x-user-role header.
+ *   - 2026-11-07: Added Firebase Hosting preview-channel regex pattern (/^https:\/\/capewise-fd-dev(--[a-zA-Z0-9-]+)?\.(web\.app|firebaseapp\.com)$/) to allowed CORS origins.
  *   - 2026-10-15 (PBI-036): Mounted requireAuth() on departure-eval with
  *     opt-in structured errors and credential checks before provider readiness.
  *     Enforces authenticated principal parity with protected planning routes.
@@ -296,10 +297,6 @@ import {
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
-import { generateManifest } from './src/services/solar/solarManifestGenerator.ts';
-import { assessPermissions } from './src/services/solar/solarPermissionsService.ts';
-import { checkTariffStaleness } from './src/services/solar/tariffStalenessMonitor.ts';
-import { generateDossierPdf } from './src/services/solar/solarDossierPdfService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
@@ -370,7 +367,6 @@ import {
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
-import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
 import { resolveWardDemographics } from './src/data/wardDemographics.ts';
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import { CAPE_TOWN_RECORDED_PLACES } from './src/services/neighborhood/fixtures.ts';
@@ -385,7 +381,6 @@ import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
 import { createImportRouter } from './src/server/routes/importRoutes.ts';
-import { cityOfCapeTownProvider } from './src/services/geospatialProviders/CityOfCapeTownProvider.ts';
 import {
   createWeatherHandler,
   createAirQualityHandler,
@@ -876,8 +871,11 @@ async function startServer() {
   ];
   app.use('/api', cors({
     origin: (origin, callback) => {
-      if (!origin || allowedCorsOrigins.includes(origin)) callback(null, true);
-      else callback(new Error(`CORS origin blocked: ${origin}`));
+      if (!origin || allowedCorsOrigins.includes(origin) || /^https:\/\/capewise-fd-dev(--[a-zA-Z0-9-]+)?\.(web\.app|firebaseapp\.com)$/.test(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error(`CORS origin blocked: ${origin}`));
+      }
     },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
     allowedHeaders: ['Content-Type', 'Authorization', 'x-tenant-id', 'x-user-role', 'x-user-id', 'x-requested-with'],
@@ -5650,8 +5648,12 @@ Your answers MUST adhere to the following rules:
 
   // Mount QField Offline Survey & Ground-Truthing Routes
   app.use(createSurveyRouter(requireAuth(), adminRequireRole));
-  app.use(mapsLimiter, createEnvironmentalRiskRouter(requireAuth()));
-  app.use(mapsLimiter, createAccessibilityRouter(undefined, requireAuth()));
+  app.use('/api/environmental/risk', mapsLimiter);
+  app.use(createEnvironmentalRiskRouter(requireAuth()));
+  app.use('/api/accessibility/scorecard', mapsLimiter);
+  app.use(createAccessibilityRouter(undefined, requireAuth()));
+  app.use('/api/raster/stac', mapsLimiter);
+  app.use(createNdviRouter());
 
   app.post('/api/register-tenant', requireAuth(), async (req, res) => {
     const db = getDb();
@@ -5770,10 +5772,6 @@ Your answers MUST adhere to the following rules:
     message: { success: false, error: "Too many planning requests, try again later.", code: "RATE_LIMITED" },
     validate: { trustProxy: false, forwardedHeader: false }
   });
-
-  app.use(planningLimiter, createEnvironmentalRiskRouter(requireAuth()));
-  app.use(planningLimiter, requireAuth(), createAccessibilityRouter());
-  app.use(planningLimiter, requireAuth(), createNdviRouter());
 
   const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
   const assertPlanningId = (id: string) => {

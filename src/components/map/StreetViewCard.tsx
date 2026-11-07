@@ -40,6 +40,7 @@
  *     image; renders img + optional lightbox. No DB writes.
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Refined Spatial Studio refactor: eliminated dark:bg-surface-100 bright inversion, applied adaptive glassmorphism, 44px min touch targets on expand and close controls, tabular-nums mono coordinate telemetry, and token safety.
  *   - The availability check runs on every deps change (lat/lng/heading/
  *     pitch/fov/propertyId).
  *   - Image load/error handlers drive the available-state transitions.
@@ -59,7 +60,6 @@
  */
 import React, { useState, useEffect } from 'react';
 import { Loader2, Camera, MapPin, Maximize2 } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -186,24 +186,23 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             onLoad={handleImageLoad}
             onError={handleImageError}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-4">
+          <div className="absolute inset-0 bg-gradient-to-t from-surface-950/85 via-surface-950/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-4">
              <div className="flex items-center justify-between w-full">
                 <div className="flex items-center gap-2">
-                   <div className="p-1.5 bg-white/20 backdrop-blur-md rounded border border-white/30">
-                      <MapPin className="w-3.5 h-3.5 text-white" />
+                   <div className="p-1.5 bg-surface-900/80 backdrop-blur-md rounded-lg border border-surface-700/60 shadow-sm">
+                      <MapPin className="w-3.5 h-3.5 text-primary-400" />
                    </div>
-                   <span className="text-[10px] font-bold text-white uppercase tracking-wider">Property POV (Click to Expand)</span>
+                   <span className="text-[10px] font-bold text-surface-100 uppercase tracking-wider">Property POV (Click to Expand)</span>
                 </div>
-                <Button 
-                  size="icon" 
-                  variant="ghost" 
+                <button 
+                  type="button"
                   aria-label="Expand Street View preview"
                   title="Expand Street View preview"
-                  className="h-8 w-8 text-white hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center bg-surface-900/60 hover:bg-surface-900/80 text-surface-100 border border-surface-700/60 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer transition-colors"
                   onClick={(e) => { e.stopPropagation(); setExpanded(true); }}
                 >
                    <Maximize2 className="h-4 w-4" />
-                </Button>
+                </button>
              </div>
           </div>
         </>
@@ -218,46 +217,48 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-modal flex items-center justify-center bg-black/95 backdrop-blur-md p-6 pointer-events-auto cursor-default"
+          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-950/80 backdrop-blur-md p-4 sm:p-6 pointer-events-auto cursor-default"
           onClick={() => setExpanded(false)}
         >
           <motion.div 
             initial={{ scale: 0.95, y: 15 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.95, y: 15 }}
-            className="relative max-w-4xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl overflow-hidden shadow-2xl p-2"
+            className="relative max-w-4xl w-full bg-surface-50 dark:bg-surface-900 border border-surface-200/70 dark:border-surface-700/60 rounded-2xl overflow-hidden shadow-2xl p-2.5"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-center justify-between p-4 border-b border-surface-200 dark:border-surface-300 text-white">
-              <div className="flex items-center gap-2">
-                <Camera className="w-5 h-5 text-primary-400" />
+            <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-surface-200/70 dark:border-surface-700/60 text-surface-900 dark:text-surface-100">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-primary-500/10 border border-primary-500/30 rounded-xl">
+                  <Camera className="w-5 h-5 text-primary-600 dark:text-primary-400" />
+                </div>
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-widest text-surface-100">Ground-Level Visual Reference</h3>
-                  <p className="text-[10.5px] text-surface-400 font-mono">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Ground-Level Visual Reference</h3>
+                  <p className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
                 </div>
               </div>
               <button 
                 type="button"
                 aria-label="Close Street View preview"
                 onClick={() => setExpanded(false)}
-                className="px-3 py-1 bg-surface-800 hover:bg-surface-700 hover:text-white rounded-lg transition-colors text-xs font-bold text-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="min-h-[44px] px-4 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-200 border border-surface-200/70 dark:border-surface-700/60 rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 ✕ Close Preview
               </button>
             </div>
 
             {/* Img Body */}
-            <div className="aspect-video relative bg-black flex items-center justify-center overflow-hidden">
+            <div className="aspect-video relative bg-surface-950 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">
               <img 
                 src={`${src}&size=1024x768`} // Upgrade size for maximum detail
                 alt="Expanded Street View" 
-                className="w-full h-full object-contain rounded"
+                className="w-full h-full object-contain"
               />
             </div>
 
             {/* Footer detail */}
-            <div className="p-3 bg-surface-900 text-center text-[10px] text-surface-500 border-t border-surface-800 uppercase tracking-wider font-semibold">
+            <div className="p-3 bg-surface-100/70 dark:bg-surface-900/90 text-center text-[10px] text-surface-500 border-t border-surface-200/70 dark:border-surface-700/60 uppercase tracking-wider font-semibold font-mono">
               🛰️ Authorized static panoramas proxied securely via CoCT municipal registries
             </div>
           </motion.div>

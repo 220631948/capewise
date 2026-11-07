@@ -32,6 +32,9 @@
  *   Output: JSX only; no map instance access, no event listeners
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (adaptive glassmorphism, micro-labels, section titles), harmonized all 5 accordions with badge counters and chevron rotations, enhanced quick canvas tools with active state highlighting and 44px min targets, eliminated dark:bg-surface-100 inversions.
+ *   - 2026-11-07: Added min-44px touch targets, aria-expanded, and focus-visible rings for WCAG 2.2 AA mobile accessibility.
+ *   - 2026-11-07: Converted LayerPanel and FilterPanel to React.lazy() to resolve [INEFFECTIVE_DYNAMIC_IMPORT] warnings.
  *   - Created 2026-11-07 from MapPage.tsx inline accordion block
  *     (MapPage.tsx:4165-4706). State and callbacks remain in MapPage.
  * AI AGENT NOTES:
@@ -41,7 +44,7 @@
  * ============================================================
  */
 
-import React, { Suspense, type Dispatch, type SetStateAction } from "react";
+import React, { Suspense, lazy, type Dispatch, type SetStateAction } from "react";
 import { type Annotation } from "@/hooks/useAnnotations";
 import { type DrawMode } from "@/components/map/DrawToolbar";
 import {
@@ -69,8 +72,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
-import { LayerPanel } from "@/components/map/LayerPanel";
-import { FilterPanel } from "@/components/map/FilterPanel";
+const LayerPanel = lazy(() => import("@/components/map/LayerPanel").then(m => ({ default: m.LayerPanel })));
+const FilterPanel = lazy(() => import("@/components/map/FilterPanel").then(m => ({ default: m.FilterPanel })));
 
 export interface MapWorkspacePanelsProps {
   isExpanded: boolean;
@@ -205,13 +208,13 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
 
   if (!isExpanded) {
     return (
-      <div className="flex-1 flex flex-col items-center py-4 gap-6 bg-surface-50">
+      <div className="flex-1 flex flex-col items-center py-4 gap-4 bg-surface-50 dark:bg-surface-900 border-r border-surface-200/70 dark:border-surface-700/60">
         <button
           onClick={() => {
             setIsPanelExpanded(true);
             toggleAccordion("layers");
           }}
-          className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center"
           title="Active Layers & Stylers"
           aria-label="Expand and show layers"
         >
@@ -222,7 +225,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
             setIsPanelExpanded(true);
             toggleAccordion("algoliaSearch");
           }}
-          className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center"
           title="Algolia Parcel Search"
           aria-label="Expand and search parcels"
         >
@@ -232,7 +235,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
           onClick={() => {
             setIsPanelExpanded(true);
           }}
-          className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center"
           title="Municipal Valuation Filters"
           aria-label="Expand municipal filters"
         >
@@ -245,9 +248,9 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
   return (
     <>
       {/* Universal Search & Cadastre Data Workbench */}
-      <div className="p-4 border-b border-surface-200 bg-surface-50 shrink-0 z-30 relative space-y-2.5">
+      <div className="p-3.5 border-b border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md shrink-0 z-30 relative space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-extrabold tracking-wider uppercase text-primary-600 dark:text-primary-400">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400 font-mono">
             Universal GIS Lookup
           </span>
           <div className="flex items-center gap-1.5">
@@ -256,7 +259,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
               onClick={() => setIsOpenDataModalOpen(true)}
               title="Open City of Cape Town & Western Cape Open Data Portal Explorer"
               aria-label="Open Data — Open Data Portal Explorer"
-              className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 dark:hover:text-emerald-200 flex items-center gap-1 cursor-pointer bg-emerald-500/10 dark:bg-emerald-500/20 px-2 py-0.5 rounded-lg border border-emerald-500/30 transition-all hover:scale-105"
+              className="min-h-[44px] text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 dark:hover:text-emerald-200 flex items-center gap-1.5 cursor-pointer bg-emerald-500/10 dark:bg-emerald-500/20 px-2.5 py-1.5 rounded-xl border border-emerald-500/30 transition-all hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Globe className="w-3.5 h-3.5" />
               <span>Open Data</span>
@@ -266,7 +269,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
               onClick={() => setIsSpreadsheetOpen(true)}
               title="Open Cadastre Spreadsheet (Excel View)"
               aria-label="Table View — Open Cadastre Spreadsheet"
-              className="text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:text-primary-800 dark:hover:text-primary-200 flex items-center gap-1 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 px-2 py-0.5 rounded-lg border border-primary-500/30 transition-all hover:scale-105"
+              className="min-h-[44px] text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:text-primary-800 dark:hover:text-primary-200 flex items-center gap-1.5 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 px-2.5 py-1.5 rounded-xl border border-primary-500/30 transition-all hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
               <span>Table View</span>
@@ -276,33 +279,39 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
         <button
           type="button"
           onClick={() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }))}
-          aria-label="Search addresses, erven, layers... ⌘K"
-          className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-surface-600 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          aria-label="Search addresses, erven, layers... Command K"
+          className="w-full flex items-center gap-3 px-3 min-h-[44px] py-2.5 bg-surface-100/80 dark:bg-surface-800/80 border border-surface-200/70 dark:border-surface-700/60 rounded-xl text-surface-600 dark:text-surface-400 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <span className="flex items-center gap-3 flex-1 min-w-0 text-left">
-            <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" />
-            <span className="flex-1 text-left text-surface-600 font-medium">Search addresses, erven, layers...</span>
+            <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" aria-hidden="true" />
+            <span className="flex-1 text-left text-surface-600 dark:text-surface-300 font-medium truncate">Search addresses, erven, layers...</span>
           </span>
-          <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded border border-surface-200 bg-surface-200/50 text-[10px] font-mono font-medium text-surface-600 shadow-2xs pointer-events-none shrink-0">⌘K</kbd>
+          <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded border border-surface-200/80 dark:border-surface-700/80 bg-surface-200/50 dark:bg-surface-800/50 text-[10px] font-mono font-medium text-surface-600 dark:text-surface-400 shadow-2xs pointer-events-none shrink-0 tabular-nums">⌘K</kbd>
         </button>
       </div>
 
       {/* Collapsible Accordion Components */}
-      <div className="flex-1 overflow-y-auto divide-y divide-surface-200 bg-surface-50 dark:bg-surface-100 text-sm [&_*]:text-sm">
+      <div className="flex-1 overflow-y-auto divide-y divide-surface-200/70 dark:divide-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md text-sm [&_*]:text-sm">
         {/* Accordion 1: Layers Content */}
-        <div className="border-b border-surface-100">
+        <div className="border-b border-surface-200/60 dark:border-surface-800/60">
           <button
             onClick={() => toggleAccordion("layers")}
-            className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+            className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-all font-semibold text-xs text-surface-900 dark:text-surface-100 uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
+            aria-expanded={accordionOpen.layers}
           >
-            <span className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-surface-500" />
-              Active Layers & Stylers
+            <span className="flex items-center gap-2 truncate">
+              <Layers className="w-4 h-4 text-primary-500 shrink-0" />
+              <span>Active Layers & Stylers</span>
             </span>
-            <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.layers && "rotate-180")} />
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="px-1.5 py-0.5 rounded-full bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 font-mono text-[10px] tabular-nums font-semibold">
+                {activeLayers.length}
+              </span>
+              <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.layers && "rotate-180")} />
+            </div>
           </button>
           {accordionOpen.layers && (
-            <div className="p-3 bg-surface-50 border-t border-surface-100">
+            <div className="p-3 bg-surface-50/50 dark:bg-surface-900/50 border-t border-surface-200/60 dark:border-surface-800/60">
               <Suspense fallback={null}>
                 <LayerPanel
                   activeLayers={activeLayers}
@@ -331,19 +340,25 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
         </div>
 
         {/* Accordion 2: Advanced GIS Filters */}
-        <div className="border-b border-surface-100">
+        <div className="border-b border-surface-200/60 dark:border-surface-800/60">
           <button
             onClick={() => toggleAccordion("filters")}
-            className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+            className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-all font-semibold text-xs text-surface-900 dark:text-surface-100 uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
+            aria-expanded={accordionOpen.filters}
           >
-            <span className="flex items-center gap-2">
-              <Filter className="w-4 h-4 text-surface-500" />
-              Advanced GIS Filters
+            <span className="flex items-center gap-2 truncate">
+              <Filter className="w-4 h-4 text-primary-500 shrink-0" />
+              <span>Advanced GIS Filters</span>
             </span>
-            <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.filters && "rotate-180")} />
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="px-1.5 py-0.5 rounded-full bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 font-mono text-[10px] font-semibold">
+                CADASTRE
+              </span>
+              <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.filters && "rotate-180")} />
+            </div>
           </button>
           {accordionOpen.filters && (
-            <div className="p-3 bg-surface-50 border-t border-surface-100">
+            <div className="p-3 bg-surface-50/50 dark:bg-surface-900/50 border-t border-surface-200/60 dark:border-surface-800/60">
               <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
                 <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={onZoomToFitFilters} />
               </Suspense>
@@ -353,45 +368,51 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
 
         {/* Accordion 3: Interactive SAPS Crime Selectors */}
         {activeLayers.includes("crime_heatmap") && (
-          <div className="border-b border-surface-100">
+          <div className="border-b border-surface-200/60 dark:border-surface-800/60">
             <button
               onClick={() => toggleAccordion("crime")}
-              className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+              className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-all font-semibold text-xs text-surface-900 dark:text-surface-100 uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
+              aria-expanded={accordionOpen.crime}
             >
-              <span className="flex items-center gap-2 text-surface-800">
-                <ShieldAlert className="w-4 h-4 text-rose-500" />
-                SAPS Crime Category
+              <span className="flex items-center gap-2 truncate">
+                <ShieldAlert className="w-4 h-4 text-state-error shrink-0" />
+                <span>SAPS Crime Category</span>
               </span>
-              <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.crime && "rotate-180")} />
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 font-mono text-[10px] uppercase font-bold tracking-wider">
+                  {crimeCategory}
+                </span>
+                <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.crime && "rotate-180")} />
+              </div>
             </button>
             {accordionOpen.crime && (
-              <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-2">
-                <span className="text-[10px] uppercase font-mono tracking-wider text-surface-500 font-semibold px-1">
+              <div className="p-3 bg-surface-50/50 dark:bg-surface-900/50 border-t border-surface-200/60 dark:border-surface-800/60 flex flex-col gap-2">
+                <span className="text-[10px] uppercase font-mono tracking-wider text-surface-500 font-bold px-1">
                   Select Stat Profile:
                 </span>
                 <div className="grid grid-cols-1 gap-1.5">
                   <button
                     onClick={() => setCrimeCategory("burglary")}
                     className={cn(
-                      "w-full text-left text-xs font-semibold px-3 py-2.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
+                      "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-all flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                       crimeCategory === "burglary"
-                        ? "bg-rose-50/80 text-rose-800 border-rose-300 ring-2 ring-rose-500/20 shadow-sm"
-                        : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900"
+                        ? "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/40 ring-1 ring-rose-500/30 shadow-xs"
+                        : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                     )}
                   >
                     <span className="flex items-center gap-2">
                       <span className="h-2 w-2 rounded-full bg-rose-500" />
                       Residential Burglary
                     </span>
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold font-mono border border-rose-200">HIGH (HOTSPOT)</span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold font-mono border border-rose-500/30 tabular-nums">HIGH (HOTSPOT)</span>
                   </button>
                   <button
                     onClick={() => setCrimeCategory("contact")}
                     className={cn(
-                      "w-full text-left text-xs font-semibold px-3 py-2.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
+                      "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-all flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                       crimeCategory === "contact"
-                        ? "bg-amber-50/80 text-amber-800 border-amber-300 ring-2 ring-amber-500/20 shadow-sm"
-                        : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900"
+                        ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/40 ring-1 ring-amber-500/30 shadow-xs"
+                        : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                     )}
                   >
                     <span className="flex items-center gap-2">
@@ -402,10 +423,10 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                   <button
                     onClick={() => setCrimeCategory("theft")}
                     className={cn(
-                      "w-full text-left text-xs font-semibold px-3 py-2.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
+                      "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-all flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                       crimeCategory === "theft"
-                        ? "bg-emerald-50/80 text-emerald-800 border-emerald-300 ring-2 ring-emerald-500/20 shadow-sm"
-                        : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900"
+                        ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/40 ring-1 ring-emerald-500/30 shadow-xs"
+                        : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                     )}
                   >
                     <span className="flex items-center gap-2">
@@ -420,29 +441,35 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
         )}
 
         {/* Accordion 4: System & Intelligence */}
-        <div className="border-b border-surface-100">
+        <div className="border-b border-surface-200/60 dark:border-surface-800/60">
           <button
             onClick={() => toggleAccordion("system")}
-            className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+            className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-all font-semibold text-xs text-surface-900 dark:text-surface-100 uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
+            aria-expanded={accordionOpen.system}
           >
-            <span className="flex items-center gap-2 text-primary-600">
-              <Sparkles className="w-4 h-4" />
-              System & Intelligence
+            <span className="flex items-center gap-2 truncate">
+              <Sparkles className="w-4 h-4 text-primary-500 shrink-0" />
+              <span>System & Intelligence</span>
             </span>
-            <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.system && "rotate-180")} />
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="px-1.5 py-0.5 rounded-full bg-primary-500/10 text-primary-600 dark:text-primary-400 font-mono text-[10px] uppercase font-semibold">
+                AI STUDIO
+              </span>
+              <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.system && "rotate-180")} />
+            </div>
           </button>
           {accordionOpen.system && (
-            <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-2.5">
+            <div className="p-3 bg-surface-50/50 dark:bg-surface-900/50 border-t border-surface-200/60 dark:border-surface-800/60 flex flex-col gap-2.5">
               <div className="grid grid-cols-2 gap-2">
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={onToggleSpatialBuilder}
                   className={cn(
-                    "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
+                    "justify-start rounded-xl min-h-[44px] h-11 px-3.5 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     showSpatialBuilder
-                      ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
-                      : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-primary-600"
+                      ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30"
+                      : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400"
                   )}
                 >
                   <Sparkles className="w-3.5 h-3.5 text-primary-500 shrink-0" />
@@ -453,10 +480,10 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                   size="sm"
                   onClick={onToggleGisAgent}
                   className={cn(
-                    "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
+                    "justify-start rounded-xl min-h-[44px] h-11 px-3.5 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     showGisAgent
-                      ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
-                      : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-primary-600"
+                      ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30"
+                      : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400"
                   )}
                 >
                   <Bot className="w-3.5 h-3.5 text-primary-500 shrink-0" />
@@ -466,7 +493,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                   variant="outline"
                   size="sm"
                   onClick={onCaptureView}
-                  className="justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 text-surface-700 hover:bg-surface-100 hover:text-primary-600 shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer"
+                  className="justify-start rounded-xl min-h-[44px] h-11 px-3.5 bg-surface-50 dark:bg-surface-800/60 border-surface-200/70 dark:border-surface-700/60 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400 shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <Camera className="w-3.5 h-3.5 text-primary-500 shrink-0" />
                   <span className="truncate">Capture View</span>
@@ -475,7 +502,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                   variant="outline"
                   size="sm"
                   onClick={onToggleExportDialog}
-                  className="justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 text-surface-700 hover:bg-surface-100 hover:text-emerald-600 shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer"
+                  className="justify-start rounded-xl min-h-[44px] h-11 px-3.5 bg-surface-50 dark:bg-surface-800/60 border-surface-200/70 dark:border-surface-700/60 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-emerald-600 dark:hover:text-emerald-400 shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <Download className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                   <span className="truncate">Export Data</span>
@@ -485,10 +512,10 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                   size="sm"
                   onClick={onToggleCollaborationPanel}
                   className={cn(
-                    "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
+                    "justify-start rounded-xl min-h-[44px] h-11 px-3.5 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     showCollaborationPanel
-                      ? "bg-rose-50 text-rose-700 border-rose-300 ring-2 ring-rose-500/20"
-                      : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-rose-600"
+                      ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/40 ring-1 ring-rose-500/30"
+                      : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-rose-600 dark:hover:text-rose-400"
                   )}
                 >
                   <Video className="w-3.5 h-3.5 text-rose-500 shrink-0" />
@@ -501,10 +528,10 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                     onToggleMarketChat();
                   }}
                   className={cn(
-                    "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
+                    "justify-start rounded-xl min-h-[44px] h-11 px-3.5 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     showMarketChat
-                      ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
-                      : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-primary-600"
+                      ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30"
+                      : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400"
                   )}
                 >
                   <MessageSquare className="w-3.5 h-3.5 text-primary-500 shrink-0" />
@@ -512,24 +539,25 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                 </Button>
               </div>
 
-              <div className="h-px bg-surface-200 mx-1 my-0.5" />
+              <div className="h-px bg-surface-200/70 dark:bg-surface-700/60 mx-1 my-0.5" />
 
               <button
+                type="button"
                 onClick={onTogglePriceHeatmap}
                 className={cn(
-                  "w-full text-xs font-semibold px-3 py-2 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
+                  "w-full text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-all flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                   showPriceHeatmap
-                    ? "border-amber-400 text-amber-800 bg-amber-50 shadow-xs"
-                    : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900"
+                    ? "border-amber-400/60 text-amber-800 dark:text-amber-300 bg-amber-500/10 shadow-xs ring-1 ring-amber-500/30"
+                    : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                 )}
               >
                 <span className="flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-amber-500" />
-                  Price Valuation Heatmap
+                  <Layers className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span>Price Valuation Heatmap</span>
                 </span>
                 <span className={cn(
-                  "text-[11px] px-2 py-0.5 rounded-full font-mono font-bold uppercase",
-                  showPriceHeatmap ? "bg-amber-200 text-amber-900" : "bg-surface-200 text-surface-600"
+                  "text-[10px] px-2 py-0.5 rounded-full font-mono font-bold uppercase",
+                  showPriceHeatmap ? "bg-amber-500/20 text-amber-800 dark:text-amber-300" : "bg-surface-200/80 dark:bg-surface-800 text-surface-600 dark:text-surface-400"
                 )}>
                   {showPriceHeatmap ? "ON" : "OFF"}
                 </span>
@@ -539,82 +567,106 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
         </div>
 
         {/* Accordion 5: Drawing & Measurement Tools */}
-        <div className="border-b border-surface-100">
+        <div className="border-b border-surface-200/60 dark:border-surface-800/60">
           <button
             onClick={() => toggleAccordion("drawing")}
-            className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+            className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-all font-semibold text-xs text-surface-900 dark:text-surface-100 uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
+            aria-expanded={accordionOpen.drawing}
           >
-            <span className="flex items-center gap-2">
-              <PenTool className="w-4 h-4 text-surface-500" />
-              Drawing & Measurement
+            <span className="flex items-center gap-2 truncate">
+              <PenTool className="w-4 h-4 text-primary-500 shrink-0" />
+              <span>Drawing & Measurement</span>
             </span>
-            <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.drawing && "rotate-180")} />
+            <div className="flex items-center gap-2 shrink-0">
+              {drawMode ? (
+                <span className="px-1.5 py-0.5 rounded-full bg-primary-500/15 text-primary-600 dark:text-primary-400 font-mono text-[10px] uppercase font-bold tracking-wider">
+                  {drawMode}
+                </span>
+              ) : (
+                <span className="px-1.5 py-0.5 rounded-full bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 font-mono text-[10px] tabular-nums font-semibold">
+                  {drawingAnnotations.length}
+                </span>
+              )}
+              <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.drawing && "rotate-180")} />
+            </div>
           </button>
           {accordionOpen.drawing && (
-            <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-3">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-surface-500 font-semibold px-1">
+            <div className="p-3 bg-surface-50/50 dark:bg-surface-900/50 border-t border-surface-200/60 dark:border-surface-800/60 flex flex-col gap-3">
+              <span className="text-[10px] uppercase font-mono tracking-wider text-surface-500 font-bold px-1">
                 Quick Canvas Tools:
               </span>
               <div className="grid grid-cols-2 gap-2">
                 <button
+                  type="button"
                   onClick={onSelectDistance}
+                  aria-pressed={drawMode === "line"}
+                  aria-label="Draw distance measurement line"
                   className={cn(
-                    "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    "flex items-center gap-2 px-3 py-2.5 min-h-[44px] min-w-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     drawMode === "line"
-                      ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
-                      : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
+                      ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30 shadow-xs"
+                      : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                   )}
                 >
-                  <Ruler className="w-3.5 h-3.5 text-primary-500" />
+                  <Ruler className="w-4 h-4 text-primary-500 shrink-0" />
                   <span>Distance</span>
                 </button>
                 <button
+                  type="button"
                   onClick={onSelectArea}
+                  aria-pressed={drawMode === "polygon"}
+                  aria-label="Draw polygon area"
                   className={cn(
-                    "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    "flex items-center gap-2 px-3 py-2.5 min-h-[44px] min-w-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     drawMode === "polygon"
-                      ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
-                      : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
+                      ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30 shadow-xs"
+                      : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                   )}
                 >
-                  <Box className="w-3.5 h-3.5 text-primary-500" />
+                  <Box className="w-4 h-4 text-primary-500 shrink-0" />
                   <span>Area Poly</span>
                 </button>
                 <button
+                  type="button"
                   onClick={onSelectRadius}
+                  aria-pressed={drawMode === "radius"}
+                  aria-label="Draw radius buffer circle"
                   className={cn(
-                    "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    "flex items-center gap-2 px-3 py-2.5 min-h-[44px] min-w-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     drawMode === "radius"
-                      ? "bg-amber-50 text-amber-700 border-amber-300 ring-2 ring-amber-500/20"
-                      : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
+                      ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/40 ring-1 ring-amber-500/30 shadow-xs"
+                      : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                   )}
                 >
-                  <Target className="w-3.5 h-3.5 text-amber-500" />
+                  <Target className="w-4 h-4 text-amber-500 shrink-0" />
                   <span>Radius</span>
                 </button>
                 <button
+                  type="button"
                   onClick={onSelectPoint}
+                  aria-pressed={drawMode === "point"}
+                  aria-label="Drop point note marker"
                   className={cn(
-                    "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    "flex items-center gap-2 px-3 py-2.5 min-h-[44px] min-w-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     drawMode === "point"
-                      ? "bg-rose-50 text-rose-700 border-rose-300 ring-2 ring-rose-500/20"
-                      : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
+                      ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/40 ring-1 ring-rose-500/30 shadow-xs"
+                      : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                   )}
                 >
-                  <MapPin className="w-3.5 h-3.5 text-rose-500" />
+                  <MapPin className="w-4 h-4 text-rose-500 shrink-0" />
                   <span>Point Note</span>
                 </button>
               </div>
 
               {/* Inline Style & Annotation Editors for Drawings */}
               {selectedDrawingId && editingNote && (
-                <div className="flex flex-col gap-2.5 bg-surface-50 border border-surface-200 rounded-xl p-3 shadow-inner">
+                <div className="flex flex-col gap-2.5 bg-surface-50/80 dark:bg-surface-800/80 border border-surface-200/70 dark:border-surface-700/60 rounded-xl p-3 shadow-inner">
                   {editingNote && (
                     <Suspense fallback={null}>
                       <button
                         type="button"
                         onClick={() => setShowAnnotationEditor(true)}
-                        className="w-full text-left py-2 text-xs font-medium text-surface-600 hover:text-primary-600 hover:bg-surface-100 rounded-lg transition-colors cursor-pointer"
+                        className="w-full text-left py-2 px-3 min-h-[44px] flex items-center text-xs font-medium text-surface-700 dark:text-surface-300 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-surface-100 dark:hover:bg-surface-700/60 rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         <Compass className="w-3.5 h-3.5 mr-1.5" />
                         Edit Annotation
@@ -626,8 +678,8 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
 
               {/* Inline list of existing annotations for this drawing */}
               {selectedDrawingId && drawingAnnotations.length > 0 && (
-                <div className="w-full max-h-[40vh] overflow-y-auto space-y-2 pb-2 scrollbar-hide border-t border-surface-100 pt-2.5">
-                  <h4 className="text-[10px] font-bold uppercase tracking-widest text-surface-500 px-1 py-0.5">
+                <div className="w-full max-h-[40vh] overflow-y-auto space-y-2 pb-2 scrollbar-hide border-t border-surface-200/60 dark:border-surface-800/60 pt-2.5">
+                  <h4 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 px-1 py-0.5 font-mono">
                     Linked Notes ({drawingAnnotations.length})
                   </h4>
                   <Suspense fallback={null}>
@@ -639,7 +691,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                           setEditingNote(anno);
                           setShowAnnotationEditor(true);
                         }}
-                        className="w-full text-left py-1.5 px-2 rounded-lg text-xs text-surface-600 hover:bg-surface-100 transition-colors cursor-pointer border border-transparent hover:border-surface-200"
+                        className="w-full text-left py-2 px-3 min-h-[44px] flex items-center rounded-xl text-xs text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer border border-transparent hover:border-surface-200/70 dark:border-surface-700/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         {anno.title || "Untitled note"}
                       </button>
