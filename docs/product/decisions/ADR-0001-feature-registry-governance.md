@@ -1,3 +1,10 @@
+<!--
+FILE: docs/product/decisions/ADR-0001-feature-registry-governance.md
+PURPOSE: Product architecture decision record (cite by full path; IDs collide across sequences).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 ---
 id: ADR-0001
 title: Feature Registry Governance and Lifecycle Architecture

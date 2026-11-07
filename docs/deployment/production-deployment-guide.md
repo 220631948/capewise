@@ -82,7 +82,7 @@ CapeWise utilizes an enterprise split-cloud architecture designed for zero cross
 
 | Service | Host URL | Tech Stack | Purpose |
 |---|---|---|---|
-| **Client Frontend** | `https://capewise-fd-dev.web.app` | Vite 6 + React 19 SPA (Firebase Hosting) | User interface, MapLibre GL map canvas, property valuation tools. |
+| **Client Frontend** | `https://capewise-fd-dev.web.app` | Vite ^8.3.5 + React 19 SPA (Firebase Hosting) | User interface, MapLibre GL map canvas, property valuation tools. |
 | **Backend API** | `https://capewise-fd-dev-api.azurewebsites.net` | Express 5 bundled to `dist/server.cjs` (Azure App Service) | Full-stack REST API, Places proxy, vector tile server (`/api/tiles/*`), autonomous agent core (`/api/agent/run`). |
 | **Blob Storage** | `https://capewisefddev.blob.core.windows.net` | Azure Storage Account (`capewisefddev`, East US) | Direct-to-blob file uploads, master cadastre PMTiles, raster solar tiles. |
 | **Health Probe** | `https://capewise-fd-dev-api.azurewebsites.net/api/health` | Express route | Production uptime monitoring and post-deploy health validation. |

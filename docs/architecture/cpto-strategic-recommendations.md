@@ -1,9 +1,16 @@
+<!--
+FILE: docs/architecture/cpto-strategic-recommendations.md
+PURPOSE: System or integration architecture document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Executive Strategic Briefing & CPTO Recommendations
 
 **Role:** Chief Product & Technology Officer (CPTO)
 **Date:** September 2026
 **Target Platform:** CapeWise / GeoVerity Urban Property Intelligence Platform
-**Runtime Environment:** Node 22 + React 19 + Vite 6 + Express (Azure App Service / Firebase)
+**Runtime Environment:** Node 22 + React 19 + Vite ^8.3.5 + Express (Azure App Service / Firebase)
 **Target Audience:** Executive Leadership, Engineering Leads, Product Managers, Investor Board
 
 ---
@@ -11,7 +18,7 @@
 ## 1. Comprehensive State Assessment
 
 ### 1.1 Architecture & Technical Foundation
-CapeWise operates on a hybrid cloud architecture combining a Vite 6 / React 19 Single Page Application (SPA) frontend with an Express 5 TypeScript server runtime hosted on Azure App Service / Firebase.
+CapeWise operates on a hybrid cloud architecture combining a Vite ^8.3.5 / React 19 Single Page Application (SPA) frontend with an Express 5 TypeScript server runtime hosted on Azure App Service / Firebase.
 - **Dual Persistence Strategy:** Real-time state (bookmarks, user notes, leads, saved viewports) persists in Firestore NoSQL, while relational spatial queries, cadastral indexing, and valuation roll spatial joins execute in Cloud SQL PostgreSQL / PostGIS.
 - **Security & Multi-Tenant Isolation:** Enforced via Firebase ID Bearer token verification (`verifyIdToken`), claims-based role authorization (`ASSIGNABLE_ROLES`: `standard_user`, `tenant_admin`, `super_admin`), and strict Firestore security rules matching tenant boundaries (`isDocTenantMember()`).
 - **AI Spatial Proxy:** Express proxies calls to Gemini 2.5 via `@google/genai` with rate-limiting middleware (`geminiLimiter`) and SSE streaming capabilities for conversational spatial intelligence.

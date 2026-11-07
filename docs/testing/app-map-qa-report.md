@@ -46,7 +46,7 @@ This report delivers the verified findings from the exhaustive browser QA, compo
 | ----------------------- | -------------------------------------------------------------------------------- |
 | **Operating System**    | Linux (Ubuntu/Debian x86_64)                                                     |
 | **Node.js Version**     | Node v24.15.0                                                                    |
-| **Frontend Framework**  | React 19.0.0 + Vite 8.2.2 + Tailwind CSS v4.3.3                                  |
+| **Frontend Framework**  | React 19.0.0 + Vite ^8.3.5 + Tailwind CSS v4.3.3                                 |
 | **Mapping Engine**      | MapLibre GL v5.1.0 + `@turf/turf` v7.4.0 + `geojson-vt` v5                       |
 | **Browser Runner**      | Chromium / Google Chrome 140.0.7339.207 Headless                                 |
 | **Target Endpoints**    | Development: `http://localhost:3000` · Production Build: `http://localhost:3008` |

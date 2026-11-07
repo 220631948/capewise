@@ -60,7 +60,7 @@ Core (all read):
 | `implementation-roadmap.md` (145 L, 2026-09-06) | Phases 0→5+ with task status, dependency graph, risks | **S/X** — internal contradiction Cloud Run vs Azure (§7 D15) |
 | `next-best-feature-recommendation.md` (155 L) | Selected "Enhanced Property Search Autocomplete with Instant SG26 Canonical Keys", dependency map, acceptance criteria, risk matrix, test strategy, rollout/rollback | **X** — recommends and defends synthetic SG26 generation (§7 D12) |
 | `open-questions.md` (85 L, 2026-09-22) | `OQ-001`…`OQ-007` registry with owners, required evidence, target dates | V |
-| `PROJECT_CONTEXT.md` (149 L, 2026-09-22) | "Operating brain": audience, core value, primary loop, 3 deployed surfaces, stack table | **S** — "Vite 6", HEAD `e399056` |
+| `PROJECT_CONTEXT.md` (149 L, 2026-09-22) | "Operating brain": audience, core value, primary loop, 3 deployed surfaces, stack table | **S** — "Vite ^8.3.5", HEAD `e399056` |
 | `CAPEWISE_PROJECT_DOCUMENTATION.md` (254 L) | Legacy comprehensive project doc (labelled Legacy in product/README) | S |
 | `planning-scheme-heritage-*`, `property-intelligence-*` (4 files) | Campaign learnings + walkthroughs | S (2026-09-14 era) |
 | `decisions/README.md` + 5 ADRs | Current/product ADR sequence (`ADR-0001..0004`, `ADR-0016`) with explicit ID-collision warning | V |
@@ -78,7 +78,7 @@ Core (all read):
 | `open-data-strategy.md`, `data-fabric.md`, `earth-engine-strategy.md`, `carto-strategy.md`, `mcp-spatial-tools.md`, `osint-strategy.md`, `agent-architecture.md` | Expansion strategies keyed to D11/D18/D19/D3/D5/D14 | V as intent; several are unexecuted (CARTO, PMTiles bake = pilot) |
 | `hero-unified-canvas.md` | Unified landing canvas spec, incl. "AnalyticsPreview deleted or grounded in real derived stats — no mock KPI data" | V/partial |
 | `gods-eye-view-*` (3 files), `cpto-strategic-recommendations.md`, `capewise-gev-integration.md` | Cross-repo "God's Eye View" capability/evidence matrices + CPTO briefing + GEV reuse decisions (REUSE/ADAPT/REIMPLEMENT/INSPIRE/DEFER/REJECT) | S — research artefacts, Sep 2026 |
-| `deep-init.md`, `project-map.md` (Last verified 2026-09-04, "Vite 6"), `data-source-inventory.md` (2026-09-06), `library-registry.yaml`, `technology-registry.yaml` | Repo maps / registries | S |
+| `deep-init.md`, `project-map.md` (Last verified 2026-09-04, "Vite ^8.3.5"), `data-source-inventory.md` (2026-09-06), `library-registry.yaml`, `technology-registry.yaml` | Repo maps / registries | S |
 
 ### 2.5 `docs/ai/` (6 md) — the current program
 
@@ -231,7 +231,7 @@ Branch topology (VERIFIED): `git rev-parse --abbrev-ref origin/HEAD` → `origin
 
 | # | Claim | Location | Reality (VERIFIED) |
 |---|---|---|---|
-| D1 | "React 19 with **Vite 6** build tool" | `README.md:102`; also `docs/product/overview.md` §2 "Vite 6, React Router 7, **MapLibre GL 5**, **deck.gl 9**", `PROJECT_CONTEXT.md:8/57` "Vite 6", `project-map.md` "Vite 6", `next-best-feature-recommendation.md:38` "MapLibre GL JS 6.6" | `package.json` → `vite ^8.3.1`, `maplibre-gl ^6.11.2`, `react-router ^8.4.0` + `react-router-dom ^7.18.4`, **no deck.gl** |
+| D1 | "React 19 with **Vite ^8.3.5** build tool" | `README.md:102`; also `docs/product/overview.md` §2 "Vite 6, React Router 7, **MapLibre GL 5**, **deck.gl 9**", `PROJECT_CONTEXT.md:8/57` "Vite 6", `project-map.md` "Vite 6", `next-best-feature-recommendation.md:38` "MapLibre GL JS 6.6" | `package.json` → `vite ^8.3.5`, `maplibre-gl ^6.11.2`, `react-router ^8.4.0` + `react-router-dom ^7.18.4`, **no deck.gl** |
 | D2 | "`POSTGRES_URL` … configured through `POSTGRES_URL`" (README:129, env row README:178, README:374) | `README.md:129,178,374` | `src/db/index.ts:49-52` reads `SQL_HOST/SQL_USER/SQL_PASSWORD/SQL_DB_NAME`. `POSTGRES_URL` appears in **0 code files** (Grep: only docs/adapters/AGENTS). Already self-declared as a gap in `technical-debt-audit.md:59` and AGENTS §15 — README still unfixed |
 | D3 | "`resolveStorageProviderId()` falls back to Azure, so Azure is the only working upload path" | `README.md:126-127` | `src/types/storage.ts:86-88` returns `'azure'` **only if** `VITE_STORAGE_PROVIDER==='azure'`, else `'firebase'`. The code fallback is Firebase; README inverts it |
 | D4 | "All API routes require Firebase ID token verification unless noted" | `README.md:299` | Not true as written; `/api/health`, `/api/places/nearby`, `/api/proxy`, `seed-if-empty`, `/api/mcp/*` and others differ; recent commits were specifically about *adding* auth (`17dee8f`, `a6a909c`). `docs/ai/…plan` boundary table says "Private requests return 401 … 403" as a *PROPOSED* requirement |

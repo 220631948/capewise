@@ -56,16 +56,16 @@ External wire data is always Tier 1, never Tier 0. Label answers as evidence-bac
 ## Tool registry
 
 `src/agent-core/tools/registry.ts` is the canonical and complete list of registered tools
-(`createDefaultRegistry(deps)`, `findTool(registry, name)`). **Count as of 2026-10-06: 15**,
+(`createDefaultRegistry(deps)`, `findTool(registry, name)`). **Count as of 2026-11-06: 17**,
 established by constructing the registry at runtime rather than by reading prose:
 
 ```bash
 npx tsx -e "import {createDefaultRegistry} from './src/agent-core/tools/registry.ts';
   const r = createDefaultRegistry({fetch: globalThis.fetch, now: () => 0, newId: () => 'x'});
   console.log(r.length, r.map(t => t.name).join(','));"
-# 15 spatial_buffer,spatial_intersection,cct_parcels,cct_zoning,cct_valuations,parcel_lookup,
+# 17 spatial_buffer,spatial_intersection,cct_parcels,cct_zoning,cct_valuations,parcel_lookup,
 #    osm_query,osm_geocoder,stac_sentinel_ndvi,env_solar,env_airquality,gemini_area_summary,
-#    neighborhood_profile,tax_udz_simulator,evidence_compile
+#    neighborhood_profile,tax_udz_simulator,evidence_compile,cct_comparables,flood_risk
 ```
 
 `cct_parcels`/`cct_zoning`/`cct_valuations` arrive via a spread (`...createCctFeatureTools()`), so

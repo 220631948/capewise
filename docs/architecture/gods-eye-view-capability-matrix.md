@@ -1,3 +1,10 @@
+<!--
+FILE: docs/architecture/gods-eye-view-capability-matrix.md
+PURPOSE: System or integration architecture document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # God's Eye View — Capability Matrix (Cross-Repository Architectural Assessment)
 
 **Target System:** CapeWise Urban Property Intelligence (`/home/mr/Desktop/firebase-project`)  

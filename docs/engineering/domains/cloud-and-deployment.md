@@ -33,7 +33,7 @@ Local default project is `capewise-fd-dev` (`.firebaserc`), Firestore Database I
 Hosting is a static SPA. `firebase.json` serves `dist/` with a `**` to `/index.html` fallback
 and marks `/assets/**` `public, max-age=31536000, immutable`.
 
-Deploy hosting with `npm run build` (Vite `^8.2.2`), then `firebase deploy --only hosting`.
+Deploy hosting with `npm run build` (Vite `^8.3.5`), then `firebase deploy --only hosting`.
 Releases are versioned; roll back from the Firebase console. Convenience wrappers live in
 `scripts/`: `npm run deploy:hosting`, `npm run deploy:azure`, `npm run deploy:all`.
 

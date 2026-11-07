@@ -1,3 +1,10 @@
+<!--
+FILE: docs/decisions/research-decisions.md
+PURPOSE: Architecture decision record (cite by full path; IDs collide across sequences).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Research Decision Register — CapeWise Spatial Intelligence
 
 Mandate section 29 register. Each entry: Decision / Evidence / Alternatives / Reason / Confidence / Date / Revisit condition.

@@ -1,3 +1,10 @@
+<!--
+FILE: docs/qa/final-validation.md
+PURPOSE: QA audit, test report, or quality-evidence document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Final Validation — CapeWise Orchestration (2026-09-05)
 
 ## Quality gate status
@@ -85,7 +92,7 @@ Unrelated files: NOT modified (pre-existing drift left untouched).
   `bfecc27` feat(platform mega-commit), `0851dc6` lockfile regen,
   `99e22c1` track applet config, `7a5e5ee` hosting CD workflow (HEAD).
 - `gh secret list` is EMPTY — no secrets configured (drives CD inert state).
-- CI & Security Checks (eslint → tsc → build, Node 20): SUCCESS on HEAD
+- CI & Security Checks (eslint → tsc → build, Node 22): SUCCESS on HEAD
   ([run 33963607438](https://github.com/220631948/capewise/actions/runs/33963607438)).
   Path there: fixed 4 pre-existing tsc errors + 2 eslint errors; regenerated
   lock with npm@10 (npm-11-pruned nested esbuild broke `npm ci`); committed

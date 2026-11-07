@@ -1,3 +1,10 @@
+<!--
+FILE: docs/audits/frontend-overhaul/2026-10-18/SESSION_STATUS.md
+PURPOSE: Documentation under audits/frontend-overhaul/2026-10-18.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Frontend Overhaul Session Status Checkpoint
 
 **Audit Date:** 2026-10-18  

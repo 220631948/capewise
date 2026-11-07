@@ -1,3 +1,10 @@
+<!--
+FILE: docs/product/decisions/ADR-0002-map-interaction-mode-ownership.md
+PURPOSE: Product architecture decision record (cite by full path; IDs collide across sequences).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 ---
 id: ADR-0002
 title: Unified Map Interaction Mode Ownership

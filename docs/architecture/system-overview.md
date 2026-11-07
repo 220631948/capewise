@@ -11,7 +11,7 @@ CANONICAL-PRODUCTION-STACK: ARCHITECTURE.md (React 19 + Vite + Express + Drizzle
 > [!WARNING]
 > **HISTORICAL / CONCEPTUAL ARCHITECTURE PROPOSAL**
 > This document describes an unadopted, conceptual microservices topology proposal (Next.js App Router, Laravel 11, FastAPI, Celery, Redis).
-> **Ground Truth Production Stack:** The actual repository implements **React 19 + Vite 6 SPA**, **Express 5 (`server.ts`)**, **Drizzle ORM (`pg`) + PostGIS**, and **Firebase Auth / Firestore**.
+> **Ground Truth Production Stack:** The actual repository implements **React 19 + Vite ^8.3.5 SPA**, **Express 5 (`server.ts`)**, **Drizzle ORM (`pg`) + PostGIS**, and **Firebase Auth / Firestore**.
 > Consult root [`ARCHITECTURE.md`](../../ARCHITECTURE.md) and [`docs/DOCUMENTATION_MAP.md`](../DOCUMENTATION_MAP.md) for the authoritative system baseline.
 
 ## 1. Overview

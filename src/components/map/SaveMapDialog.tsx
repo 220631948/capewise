@@ -70,9 +70,11 @@ interface SaveMapDialogProps {
   onClose: () => void;
   viewport: any;
   visibleLayers: string[];
+  selectedParcelId: string | null;
+  compareTrayIds: string[];
 }
 
-export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, viewport, visibleLayers }) => {
+export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, viewport, visibleLayers, selectedParcelId, compareTrayIds }) => {
   const { activeProject } = useWorkspace();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -116,7 +118,9 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
         projectId: projectId || undefined,
         viewport,
         visibleLayers,
-        activeFilters: {}
+        activeFilters: {},
+        selectedParcelId,
+        compareTrayIds,
       });
       // Record recent activity
       recordMapActivity('snapshot', title, {

@@ -93,6 +93,10 @@ export interface MapToolsZoneProps {
   setShowGeoprocessing: (show: boolean) => void;
   centerCoordinate?: [number, number];
   onSelectParcelsFromGeoprocessing?: (parcels: any[]) => void;
+  activePolygon?: any;
+  onBufferGenerated?: (buffer: any) => void;
+  onOpenSpreadsheet?: (parcels: any[]) => void;
+  onCreateDeal?: (dealData: any) => Promise<void> | void;
 }
 
 export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
@@ -125,6 +129,10 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   setShowGeoprocessing,
   centerCoordinate,
   onSelectParcelsFromGeoprocessing,
+  activePolygon,
+  onBufferGenerated,
+  onOpenSpreadsheet,
+  onCreateDeal,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
 
@@ -389,13 +397,22 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       )}
 
       {/* ArcGIS Spatial Geoprocessing HUD */}
-      {showGeoprocessing && centerCoordinate && (
+      {showGeoprocessing && (
         <Suspense fallback={null}>
           <ArcGisSpatialGeoprocessingHUD
             isOpen={showGeoprocessing}
             onClose={() => setShowGeoprocessing(false)}
-            center={centerCoordinate}
+            center={
+              centerCoordinate ||
+              (mapRef.current?.getCenter()
+                ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]
+                : [18.4241, -33.9249])
+            }
+            activePolygon={activePolygon}
             onSelectParcels={onSelectParcelsFromGeoprocessing}
+            onBufferGenerated={onBufferGenerated}
+            onOpenSpreadsheet={onOpenSpreadsheet}
+            onCreateDeal={onCreateDeal}
           />
         </Suspense>
       )}

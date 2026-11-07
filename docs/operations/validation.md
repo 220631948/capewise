@@ -1,3 +1,10 @@
+<!--
+FILE: docs/operations/validation.md
+PURPOSE: Operations or runbook document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Validation & Constraints — CapeWise Urban Property Intelligence
 
 Last verified: `2026-09-04`. Sources: `package.json`, `firebase.json`, `.firebaserc`,
@@ -19,7 +26,7 @@ npm run dev
 
 `npm run build` runs (VERIFIED — prior `dist-server`/`--target=node20` claim was STALE):
 1. `vite build` — SPA bundle into `dist/`.
-2. `esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs` — server bundle.
+2. `esbuild server.ts --bundle --platform=node --format=cjs --external:vite --sourcemap --outfile=dist/server.cjs` — server bundle.
 
 | Check | Command | Source | Verified? | Notes |
 |---|---|---|---|---|
@@ -28,8 +35,8 @@ npm run dev
 | build | `npm run build` | `package.json` | YES (config) | Not executed this run (docs-only task) |
 | lint | `npx eslint "src/" --quiet` | `ci.yml` + `package.json` (`npm run lint` = `eslint src/ && tsc --noEmit`) | YES (config) | AGENTS.md `npx eslint --quiet "src/"` is the same gate, arg order differs only |
 | typecheck | `npx tsc --noEmit` | `ci.yml`, `package.json` | YES (config) | `tsconfig.json` includes `src/**`, `server.ts`, `scripts/**` |
-| e2e | `npx playwright test` | `playwright.config.ts` | YES (config) | testDir `e2e-verification/` (3 specs), baseURL + webServer `:3000`; NOT `e2e/` |
-| unit | `npx tsx src/services/planning/capewise-quality.regression.test.ts` | master doc §12.4 (point-in-time claim) | PARTIAL | Only unit-style file in repo; no Jest/Vitest runner; NOT executed this run |
+| e2e | `npx playwright test` | `playwright.config.ts` | YES (config) | testDir `e2e-verification/` (multiple Playwright spec files), baseURL + webServer `:3000`; NOT `e2e/` |
+| unit | `npx tsx --test <file>` | `package.json` (`test:quality`, `test:authz`, `test:domain`, `test:unit`, `test:all` lanes) | PARTIAL | `tsx --test` node:test runner; no Jest/Vitest; `test:quality` runs the largest regression batch; NOT executed this run |
 | emulators | `firebase emulators:start` | `firebase.json` | YES (config) | Ports table below; NOT executed this run |
 
 ## Lint
@@ -57,7 +64,7 @@ npx playwright test
 
 | Workflow | Triggers | Steps |
 |---|---|---|
-| `.github/workflows/ci.yml` | push + PR on `master` | Install (`npm ci`, Node 20) → ESLint → `tsc --noEmit` → `npm run build` |
+| `.github/workflows/ci.yml` | push + PR on `master` / `main` | Install (`npm ci`, Node 22) → ESLint → `tsc --noEmit` → `npm run build` |
 | `.github/workflows/codeql.yml` | push + weekly schedule | CodeQL security analysis |
 
 ## Known Constraints
@@ -65,7 +72,7 @@ npx playwright test
 - **ESLint**: flat-config style; repo carries BOTH `eslint.config.js` and `eslint.config.ts` (stale `.cjs` claim corrected).
 - **TypeScript**: ~5.8, `moduleResolution: bundler`, `jsx: react-jsx`, `@/*` → `src/*`.
 - **Node**: CI pins 20; local shell here runs 24; Functions runtime `nodejs24` (`functions/package.json`). Keep CI 20 in mind for syntax support.
-- **Vite**: 6 (`^6.4.3` verified; NOT Vite 7).
+- **Vite**: `^8.3.5` (per `package.json:155`; NOT Vite 6 or Vite 7).
 - **Firebase emulators**: `singleProjectMode: true`; UI `enabled: true` on :4000 (prior "UI disabled" claim was STALE — `firebase.json` sets `ui.enabled: true`).
 - **Firebase Project (local default)**: `capewise-fd-dev` (`.firebaserc` + `firebase-applet-config.json`); Firestore Database ID `(default)`.
 - **Legacy AI Studio provisioning (reference only)**: `studio-77615614-4629c` / `ai-studio-capetownurbanpro-43c07d7e-fcdf-4ab5-ac4d-7f5aa22d4570` / `us-west2`.

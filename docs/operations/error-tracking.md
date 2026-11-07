@@ -1,3 +1,10 @@
+<!--
+FILE: docs/operations/error-tracking.md
+PURPOSE: Operations or runbook document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Front-End Error Interception & Centralized Logging Specification
 
 ## 1. Overview

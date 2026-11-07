@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/seed-materials/solar-storage-intelligence/pack/05_REGULATORY_HUB.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # 05 | Central policy, regulatory, tariff and tax knowledge base
 
 ## Product purpose

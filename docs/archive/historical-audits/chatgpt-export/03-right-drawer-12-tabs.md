@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/chatgpt-export/03-right-drawer-12-tabs.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # 03 — RightDetailDrawer 12 Tabs (Feature-Dev Focus)
 
 > Source 3/5 — DETAILED drawer reference. Component src/components/map/RightDetailDrawer.tsx (lazy in MapPage, Suspense). Guest-accessible /app/map (no RequireAuth). Verification hooks: localStorage.capewise_cached_claims, capwise_browse_mode, #impersonation-notification-bar. Branch fix/app-map-zero-fiction-audit touches RightDetailDrawer.tsx + OmniSearchPalette + useErfSearch + cctOpenDataClient.

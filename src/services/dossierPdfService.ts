@@ -263,7 +263,23 @@ export async function buildDossierPdfFromPayload(
     color: textMuted,
   });
 
-  currentY -= 70;
+  page1.drawText(`CADASTRE: ${payload.legalAndProvenance.cadastralSource}`, {
+    x: 280,
+    y: currentY - 58,
+    size: 7,
+    font: fontRegular,
+    color: textMuted,
+  });
+
+  page1.drawText(`LICENSE: ${payload.legalAndProvenance.dataLicenseAttribution}`, {
+    x: 280,
+    y: currentY - 70,
+    size: 7,
+    font: fontRegular,
+    color: textMuted,
+  });
+
+  currentY -= 95;
 
   // 2. Spatial Map Plate (Dual-Mode: Embedded image or Vector Frame)
   const mapPlateHeight = 110;

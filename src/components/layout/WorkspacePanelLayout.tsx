@@ -408,6 +408,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // Responsive breakpoint tracking (desktop: >=1024px; mobile/tablet: <1024px)
   const [isDesktop, setIsDesktop] = useState(true);
 
+  // Mobile multi-snap point state for RightDetailDrawer (DEC-UX-03)
+  const [mobileSnap, setMobileSnap] = useState<'peek' | 'mid' | 'full'>('mid');
+
   // Active dragging state across any resize handle (used to shield map canvas)
   const [isDraggingHandle, setIsDraggingHandle] = useState(false);
 
@@ -694,16 +697,38 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           </div>
         )}
 
-        {/* Right Detail Drawer Slide-over Sheet */}
+        {/* Mobile Multi-Snap Bottom Sheet for RightDetailDrawer (DEC-UX-03) */}
         {isDetailOpen && (
-          <div className="fixed inset-0 z-50 flex">
+          <div className="fixed inset-0 z-50 pointer-events-none flex flex-col justify-end">
+            {/* Backdrop active in mid/full mode to allow map interaction in peek mode */}
+            {mobileSnap !== 'peek' && (
+              <div
+                className="fixed inset-0 bg-surface-950/40 backdrop-blur-xs transition-opacity pointer-events-auto"
+                onClick={() => onToggleDetail?.(false)}
+                aria-hidden="true"
+              />
+            )}
             <div
-              className="fixed inset-0 bg-surface-950/60 backdrop-blur-xs transition-opacity"
-              onClick={() => onToggleDetail?.(false)}
-              aria-hidden="true"
-            />
-            <div data-panel-id="detail-drawer" className="relative ml-auto flex flex-col h-full w-full sm:max-w-md bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-l border-surface-200 dark:border-surface-800 animate-in slide-in-from-right duration-200">
-              <div className="flex-1 overflow-y-auto overscroll-contain">
+              data-panel-id="detail-drawer"
+              data-snap={mobileSnap}
+              className={cn(
+                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-950 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
+                mobileSnap === 'peek' && "h-[22vh]",
+                mobileSnap === 'mid' && "h-[54vh]",
+                mobileSnap === 'full' && "h-[92vh]"
+              )}
+            >
+              {/* Drag Handle & Multi-Snap Cycle Affordance */}
+              <div
+                className="w-full flex items-center justify-center pt-2.5 pb-1 cursor-grab active:cursor-grabbing shrink-0"
+                onClick={() => {
+                  setMobileSnap(prev => prev === 'peek' ? 'mid' : prev === 'mid' ? 'full' : 'peek');
+                }}
+                title="Tap to resize drawer sheet (peek / mid / full)"
+              >
+                <div className="w-12 h-1.5 rounded-full bg-surface-300 dark:bg-surface-600 hover:bg-surface-400 transition-colors" />
+              </div>
+              <div className="flex-1 overflow-hidden">
                 {detailDrawerContent}
               </div>
             </div>

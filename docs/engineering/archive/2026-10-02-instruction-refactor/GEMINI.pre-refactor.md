@@ -1,3 +1,10 @@
+<!--
+FILE: docs/engineering/archive/2026-10-02-instruction-refactor/GEMINI.pre-refactor.md
+PURPOSE: Engineering baseline, checklist, or governance document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Urban Property Intelligence — Gemini AI Integration Guide (`GEMINI.md`)
 
 This guide outlines developer directives and design patterns for implementing Generative AI capabilities on the CapeWise platform.

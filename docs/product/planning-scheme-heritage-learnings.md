@@ -1,3 +1,10 @@
+<!--
+FILE: docs/product/planning-scheme-heritage-learnings.md
+PURPOSE: Product planning or feature document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Engineering Learnings — Planning Scheme & Heritage Spatial Register Package
 
 **Date:** 2026-09-14  

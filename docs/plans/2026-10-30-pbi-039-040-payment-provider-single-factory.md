@@ -11,7 +11,6 @@ CHANGE NOTES:
 **Plan Status: `PLAN_DRAFT`**
 
 **Execution note (2026-10-30, additive):** T1+T2 implemented on branch `verification-honesty` under owner instruction naming B-T1 (delivered together with T2 per the owner's confirmed scope decision): single `resolvePaymentProvider`/`buildPaymentGatewayService` + `resolvePaymentSecretKey` in `PaymentGatewayService.ts`, `503 PSP_NOT_CONFIGURED` at all money-moving sites, legacy `?? true` fail-open removed, service-level non-COMPLETE refusal, sandbox credential defaults eliminated, contract suite `scripts/pbi039_040.payment_factory_failclosed.test.ts` wired into `test:domain`. **Residual, still unapproved/unapplied:** T4 remainder — `PayFastPaymentProvider.verifyWebhook` still returns `true` when no `PAYFAST_PASSPHRASE` is set (`PaymentGatewayService.ts` ~`:211`); T5 — `/api/billing/mock-complete` remains callable by any authenticated user whenever a provider is configured (now requires *some* provider, previously required none); T6 ledger deltas unchanged (handoff lane).
-
 > Per [`../planning/AGENT_TASK_PROTOCOL.md`](../planning/AGENT_TASK_PROTOCOL.md) and `AGENTS.md` §21.2, `PLAN_DRAFT` is **not implementation
 > authorization**. Authoring this plan grants nothing. **Implementation approval: NOT GRANTED.** The next permitted
 > action for any session is listed per-task in §D and the single permitted action taken by this document is the

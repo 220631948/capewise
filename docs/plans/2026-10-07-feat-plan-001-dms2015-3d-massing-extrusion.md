@@ -1,3 +1,10 @@
+<!--
+FILE: docs/plans/2026-10-07-feat-plan-001-dms2015-3d-massing-extrusion.md
+PURPOSE: TDD implementation plan.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # FEAT-PLAN-001 DMS 2015 3D Building Envelope & Massing Extrusion Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

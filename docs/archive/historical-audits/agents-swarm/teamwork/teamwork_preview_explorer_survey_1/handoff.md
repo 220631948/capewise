@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/agents-swarm/teamwork/teamwork_preview_explorer_survey_1/handoff.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Handoff Report: R1 & A1 Property-Centric Spatial Context Assembler & Unified Evidence Dossier Survey
 
 **Agent**: `teamwork_preview_explorer_survey_1`  
