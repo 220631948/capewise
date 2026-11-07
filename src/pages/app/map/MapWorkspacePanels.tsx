@@ -337,7 +337,8 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
         <div className="border-b border-surface-100">
           <button
             onClick={() => toggleAccordion("filters")}
-            className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+            className="w-full flex items-center justify-between px-3 sm:px-4 py-3 sm:py-4 min-h-[44px] hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset"
+            aria-expanded={accordionOpen.filters}
           >
             <span className="flex items-center gap-2">
               <Filter className="w-4 h-4 text-surface-500" />
@@ -359,7 +360,8 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
           <div className="border-b border-surface-100">
             <button
               onClick={() => toggleAccordion("crime")}
-              className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+              className="w-full flex items-center justify-between px-3 sm:px-4 py-3 sm:py-4 min-h-[44px] hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset"
+              aria-expanded={accordionOpen.crime}
             >
               <span className="flex items-center gap-2 text-surface-800">
                 <ShieldAlert className="w-4 h-4 text-rose-500" />
@@ -426,7 +428,8 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
         <div className="border-b border-surface-100">
           <button
             onClick={() => toggleAccordion("system")}
-            className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+            className="w-full flex items-center justify-between px-3 sm:px-4 py-3 sm:py-4 min-h-[44px] hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset"
+            aria-expanded={accordionOpen.system}
           >
             <span className="flex items-center gap-2 text-primary-600">
               <Sparkles className="w-4 h-4" />
@@ -545,7 +548,8 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
         <div className="border-b border-surface-100">
           <button
             onClick={() => toggleAccordion("drawing")}
-            className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+            className="w-full flex items-center justify-between px-3 sm:px-4 py-3 sm:py-4 min-h-[44px] hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset"
+            aria-expanded={accordionOpen.drawing}
           >
             <span className="flex items-center gap-2">
               <PenTool className="w-4 h-4 text-surface-500" />
