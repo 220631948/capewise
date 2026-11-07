@@ -243,7 +243,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           <button 
             onClick={() => setIsOpen(!isOpen)}
             aria-label={isOpen ? "Minimize mini-map" : "Maximize mini-map"}
-            className="p-1 hover:bg-surface-200/50 rounded text-surface-500 hover:text-surface-800 transition"
+            className="min-w-[24px] min-h-[24px] flex items-center justify-center p-1 hover:bg-surface-200/50 rounded text-surface-500 hover:text-surface-800 transition"
           >
             {isOpen ? <Minimize2 className="h-2.5 w-2.5" /> : <Maximize2 className="h-2.5 w-2.5" />}
           </button>
