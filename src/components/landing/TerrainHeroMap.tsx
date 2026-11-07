@@ -482,7 +482,7 @@ export const TerrainHeroMap = forwardRef<HeroCanvasBridge, TerrainHeroMapProps>(
         zoom: INITIAL_CAMERA.zoom,
         pitch: INITIAL_CAMERA.pitch,
         bearing: INITIAL_CAMERA.bearing,
-        attributionControl: { compact: true },
+        attributionControl: false,
       });
 
       // a11y: this canvas is decorative and its container carries aria-hidden="true", so nothing

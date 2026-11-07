@@ -34,6 +34,7 @@
  *   Input: none (static copy). Output: rendered policy page.
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Elevated text-surface-500/400 to text-surface-300/200 to meet WCAG 2.2 AA contrast requirements on dark backgrounds.
  *   - 2026-11-04: Created to satisfy visitor job "read the privacy policy
  *     with confidence." Retention/deletion periods added per user decision.
  *
@@ -59,7 +60,7 @@ export const PrivacyPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
-      <nav className="mb-8 flex items-center gap-2 text-xs font-mono text-surface-400 uppercase tracking-wider">
+      <nav className="mb-8 flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider">
         <Link
           to="/"
           className="inline-flex items-center gap-1 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -101,7 +102,7 @@ export const PrivacyPage: React.FC = () => {
                   <p className="text-sm text-surface-300">
                     Email address, display name, and role claim (super_admin, tenant_admin, or standard_user). Collected when you sign in.
                   </p>
-                  <p className="text-xs text-surface-500 mt-1">
+                  <p className="text-xs text-surface-300 mt-1">
                     <strong>Retained:</strong> Until you delete your account.{' '}
                     <strong>Deleted:</strong> via account deletion (see below).
                   </p>
@@ -117,9 +118,9 @@ export const PrivacyPage: React.FC = () => {
                 <div>
                   <h3 className="font-semibold text-surface-200">Map &amp; view preferences</h3>
                   <p className="text-sm text-surface-300">
-                    View state (latitude, longitude, zoom), base map, theme, layer opacities. Stored in Firestore under <code className="font-mono text-surface-400">userPreferences/{'uid'}</code>.
+                    View state (latitude, longitude, zoom), base map, theme, layer opacities. Stored in Firestore under <code className="font-mono text-surface-200">userPreferences/{'uid'}</code>.
                   </p>
-                  <p className="text-xs text-surface-500 mt-1">
+                  <p className="text-xs text-surface-300 mt-1">
                     <strong>Retained:</strong> Until you delete your account or clear preferences.{' '}
                     <strong>Deleted:</strong> via account deletion or sign-out.
                   </p>
@@ -137,7 +138,7 @@ export const PrivacyPage: React.FC = () => {
                   <p className="text-sm text-surface-300">
                     Erf numbers and parcel queries you look up on the map. Used only to render your results; not shared with third parties.
                   </p>
-                  <p className="text-xs text-surface-500 mt-1">
+                  <p className="text-xs text-surface-300 mt-1">
                     <strong>Retained:</strong> Session only unless saved to a project or bookmark.{' '}
                     <strong>Deleted:</strong> on sign-out or project removal.
                   </p>
@@ -155,7 +156,7 @@ export const PrivacyPage: React.FC = () => {
                   <p className="text-sm text-surface-300">
                     Custom spatial files you upload via the data import flow. Stored in your private Azure Blob container path ({'users/{uid}/'}), accessed via short-lived SAS tokens.
                   </p>
-                  <p className="text-xs text-surface-500 mt-1">
+                  <p className="text-xs text-surface-300 mt-1">
                     <strong>Retained:</strong> Until you delete the file or your account.{' '}
                     <strong>Deleted:</strong> via the upload manager or account deletion.
                   </p>
@@ -176,8 +177,8 @@ export const PrivacyPage: React.FC = () => {
               <p className="text-sm text-surface-300">
                 You can delete your account at any time from your profile settings. Account deletion removes your Firebase Auth profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. Parcel search history is session-only and does not survive sign-out.
               </p>
-              <p className="text-xs text-surface-400 mt-2">
-                If you need help deleting data, contact support or see <Link to="/support">Support &amp; FAQ</Link>.
+              <p className="text-xs text-surface-300 mt-2">
+                If you need help deleting data, contact support or see <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">Support &amp; FAQ</Link>.
               </p>
             </div>
           </div>
@@ -190,9 +191,9 @@ export const PrivacyPage: React.FC = () => {
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-surface-800">
-                  <th className="pb-2 text-surface-400 font-mono">Recipient</th>
-                  <th className="pb-2 text-surface-400 font-mono">What is shared</th>
-                  <th className="pb-2 text-surface-400 font-mono">Purpose</th>
+                  <th className="pb-2 text-surface-200 font-mono">Recipient</th>
+                  <th className="pb-2 text-surface-200 font-mono">What is shared</th>
+                  <th className="pb-2 text-surface-200 font-mono">Purpose</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-800">
@@ -204,7 +205,7 @@ export const PrivacyPage: React.FC = () => {
                 <tr>
                   <td className="py-3 text-surface-200 font-mono">Azure Blob Storage</td>
                   <td className="py-3 text-surface-300">Only datasets you choose to upload</td>
-                  <td className="py-3 text-surface-300">Private storage under <code className="font-mono text-surface-400">users/{'uid'}/</code>; accessed via short-lived SAS tokens.</td>
+                  <td className="py-3 text-surface-300">Private storage under <code className="font-mono text-surface-200">users/{'uid'}/</code>; accessed via short-lived SAS tokens.</td>
                 </tr>
                 <tr>
                   <td className="py-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
@@ -240,13 +241,13 @@ export const PrivacyPage: React.FC = () => {
               If anything here is unclear, or you want to exercise a deletion or access request, visit{' '}
               <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
                 Support &amp; FAQ
-              </Link>
+              </Link>{' '}
               or contact us directly.
             </p>
           </div>
         </section>
 
-        <p className="text-xs text-surface-500 font-mono text-center">
+        <p className="text-xs text-surface-300 font-mono text-center">
           CapeWise Urban Property Intelligence &middot; Effective date: 4 November 2026
         </p>
       </main>

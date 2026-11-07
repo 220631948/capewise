@@ -140,7 +140,7 @@ export const RegisterTenantPage: React.FC = () => {
               <Link to="/sign-in">Sign In Instead</Link>
             </Button>
           </div>
-          <p className="mt-6 text-[10px] text-surface-400 uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
+          <p className="mt-6 text-[10px] text-surface-200 uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
         </motion.div>
       </div>
     );
@@ -221,7 +221,7 @@ export const RegisterTenantPage: React.FC = () => {
         </div>
         
         <div className="p-5 bg-surface-950/60 border-t border-surface-800 text-center">
-          <p className="text-[11px] text-surface-400 font-bold uppercase tracking-[0.3em] font-mono">
+          <p className="text-[11px] text-surface-200 font-bold uppercase tracking-[0.3em] font-mono">
             Encrypted Relay Network Active • City of Cape Town
           </p>
         </div>

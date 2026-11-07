@@ -1,0 +1,21 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "CapeWise Geospatial Technologies",
+    "identifier": "did:web:capewise.co.za"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:capewise.co.za:webgis:property-intelligence",
+      "displayName": "CapeWise Urban Property Intelligence",
+      "type": "application/json",
+      "url": "https://capewise.co.za/llms.txt",
+      "description": "Advisory WebGIS for Cape Town property due diligence, cadastral parcels, DMS 2015 zoning envelopes, and municipal valuation tiers.",
+      "representativeQueries": [
+        "Look up Cape Town erf cadastre and zoning",
+        "Calculate municipal valuation property rates",
+        "Perform geodesic buffer and spatial setback analysis"
+      ]
+    }
+  ]
+}

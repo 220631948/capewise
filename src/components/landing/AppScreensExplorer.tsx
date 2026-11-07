@@ -397,13 +397,13 @@ export const AppScreensExplorer: React.FC = () => {
                 className={`inline-flex min-h-[44px] items-center gap-2.5 rounded-xl px-4 py-2.5 text-xs font-semibold tracking-wide transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                   isActive
                     ? "bg-primary-600 text-white shadow-lg shadow-primary-600/30 font-bold"
-                    : "text-surface-300 hover:bg-surface-800/80 hover:text-white"
+                    : "text-surface-200 hover:bg-surface-800/80 hover:text-white"
                 }`}
               >
-                <Icon className={`h-4 w-4 ${isActive ? "text-white" : "text-surface-400"}`} aria-hidden="true" />
+                <Icon className={`h-4 w-4 ${isActive ? "text-white" : "text-surface-300"}`} aria-hidden="true" />
                 <span>{workstation.name}</span>
                 {workstation.isAuthGated && (
-                  <span className="hidden sm:inline-block rounded-full bg-surface-800/90 px-1.5 py-0.5 text-[9px] font-medium text-surface-400">
+                  <span className="hidden sm:inline-block rounded-full bg-surface-800 px-1.5 py-0.5 text-[9px] font-medium text-surface-200 border border-surface-700/60">
                     Pro
                   </span>
                 )}
