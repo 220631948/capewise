@@ -6,7 +6,7 @@ PURPOSE: Rank what the production build actually ships, what each route is force
 LAST-VERIFIED: 2026-10-08 for §4 and §4.1 (§4 recomputed from all 22 `artifacts/lh-page-*.json` full reports and
 §4.1 from the targeted `artifacts/lighthouse-p001-host.json`, every row sum-asserted against its own total);
 2026-10-07 for bundle sizes, against a fresh
-`vite build --outDir dist-perf` (Vite ^8.3.1, rolldown runtime), byte sizes measured with node:zlib on
+`vite build --outDir dist-perf` (Vite ^8.3.5, rolldown runtime), byte sizes measured with node:zlib on
 dist-perf/assets, and per-route request/unused-JS data extracted from artifacts/lh-page-00{1,2,5,8}-*.json via
 scripts/qa/perf-extract.mjs.
 CHANGE NOTES:

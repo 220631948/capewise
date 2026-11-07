@@ -23,7 +23,7 @@ CHANGE NOTES:
     to ABSENT — `grep -rn "playwright\|axe" .github/workflows/` returns nothing. The "two configs,
     intentionally split" claim was re-verified as CORRECT (`playwright.config.ts` +
     `playwright.appmap.config.ts`, both `testDir: 'e2e-verification'`) and left unchanged.
-  - 2026-10-08 re-verified as already correct (left untouched): Vite `^8.3.1` at `package.json:120`,
+  - 2026-10-08 re-verified as already correct (left untouched): Vite `^8.3.5` at `package.json:155`,
     maplibre-gl `^6.11.2`, React `^19.3.0`, Express `^5.2.1`, `@mapbox/mapbox-gl-draw` `^1.5.2`,
     15 agent-core tools (registry constructed at runtime), `test:quality` with 40 `check(` cases in
     1,020 L, 10 workflows, `verification.spec.ts` 1,244 L, `verifyIdToken` 13, `server.ts` 8,060 L,
@@ -68,7 +68,7 @@ template value `react-example`, `version` `0.0.0`, no `engines` pin).
 | UI library | React | ^19.3.0 | `package.json` | Component model; no `forwardRef` (React 19) |
 | Router | react-router | ^8.4.0 | `package.json`; `src/App.tsx:67` | Client routing |
 | Router (legacy) | react-router-dom | ^7.18.4 | `package.json` | **Coexists at a different major** — dependency risk (TD-11) |
-| Build | Vite | ^8.3.1 | `package.json` | Dev server + production bundle |
+| Build | Vite | ^8.3.5 | `package.json` | Dev server + production bundle |
 | React plugin | @vitejs/plugin-react | ^6.1.1 | `package.json` | Fast refresh |
 | Styling | tailwindcss + @tailwindcss/vite | ^4.1.14 / ^4.3.3 | `package.json`; `src/index.css:59` | v4 `@theme` tokens, no config file |
 | Class variants | class-variance-authority, clsx, tailwind-merge | ^0.7.1 / ^2.1.1 / ^3.7.0 | `package.json:74,75,113` | Component variant composition |

@@ -49,7 +49,7 @@ Steps that must be green in `validate`:
 | ---- | ------- | ------- |
 | ESLint | `npx eslint "src/" --quiet` | Zero unused/stale imports are compile failures |
 | TypeScript | `npx tsc --noEmit` | Must emit zero errors |
-| Build | `npm run build` | `vite build` succeeds (Vite `^8.2.2`) |
+| Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
 | Quality regression | `npm run test:quality` | Runs `src/services/planning/capewise-quality.regression.test.ts`, pinning FY band outputs and planning quality baselines |
 
 **Composite action note:** `.github/actions/run-gates/action.yml` bundles eslint + tsc so

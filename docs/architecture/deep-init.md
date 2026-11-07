@@ -80,9 +80,9 @@ runtime from `firebase-applet-config.json`, so the local file wins for dev.
 
 - `npm run lint` (= `eslint src/ && tsc --noEmit`) or `npx eslint --quiet "src/"` — zero unused imports rule (treated as build failure).
 - `npx tsc --noEmit` — type-check gate.
-- `npm run build` — `vite build` (→ `dist/`) + `esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs`.
+- `npm run build` — `vite build` (→ `dist/`) + `esbuild server.ts --bundle --platform=node --format=cjs --external:vite --sourcemap --outfile=dist/server.cjs`.
 - `npx playwright test` — E2E gate (config `playwright.config.ts`: testDir `e2e-verification/`, baseURL + webServer `http://localhost:3000` via `tsx server.ts`).
-- CI (`.github/workflows/ci.yml`, push/PR on `master`): ESLint → tsc → build (Node 20). `codeql.yml`: CodeQL security analysis.
+- CI (`.github/workflows/ci.yml`, push/PR on `master` / `main`): ESLint → tsc → build (Node 22). `codeql.yml`: CodeQL security analysis.
 
 ## Documentation Inconsistencies Found (2026-09-04 run)
 

@@ -8,7 +8,7 @@
 technologies:
   frontend_framework:
     name: "React 19 / Vite SPA"
-    version: "19.2.8 / Vite 6.4.3"
+    version: "19.3.0 / Vite ^8.3.5"
     role: "Client presentation layer, reactive state, and vector canvas orchestration"
     status: "ACTIVE"
 
