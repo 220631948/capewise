@@ -84,8 +84,8 @@ export interface MapStatusZoneProps {
   isTimeSeriesActive: boolean;
   onToggleTimeSeries: () => void;
   isTrafficActive: boolean;
-  currentBaseMap: UnifiedBaseStyle | string;
-  onSelectBaseMap: (id: any) => void;
+  currentBaseMap: UnifiedBaseStyle;
+  onSelectBaseMap: (id: UnifiedBaseStyle) => void;
   activeHeatmap: HeatmapMode;
   onSelectHeatmap: (hm: HeatmapMode) => void;
   mapRef: RefObject<MapRef | null>;
@@ -296,7 +296,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           type="button"
           onClick={onToggleTimeSeries}
           aria-pressed={isTimeSeriesActive}
-          aria-label={isTimeSeriesActive ? 'Close time-series slider' : 'Open spatial time-series slider'}
+          aria-label={isTimeSeriesActive ? 'Yr — Close time-series slider' : 'Yr — Open spatial time-series slider'}
           title={isTimeSeriesActive ? 'Hide timeline' : 'Spatial timeline'}
           className="pointer-events-auto mt-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-200/90 bg-surface-50/95 text-surface-700 shadow-elevation-2 backdrop-blur-md transition-colors hover:bg-surface-200/60 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-300/90 dark:bg-surface-100/95 dark:text-surface-600 dark:hover:bg-surface-200/60 dark:hover:text-surface-900"
         >

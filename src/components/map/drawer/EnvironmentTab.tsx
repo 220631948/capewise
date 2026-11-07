@@ -115,9 +115,11 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
         if (res.ok && isMounted) {
           const data = await res.json();
           setWildfireAssessment(data);
+        } else if (isMounted) {
+          setWildfireAssessment(null);
         }
       } catch {
-        // Fallback or offline graceful handling
+        if (isMounted) setWildfireAssessment(null);
       } finally {
         if (isMounted) setIsWildfireLoading(false);
       }
