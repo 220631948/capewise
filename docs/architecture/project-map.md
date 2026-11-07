@@ -46,7 +46,7 @@ Last verified: `2026-09-04` (Vite ^8.3.5, Express `server.ts` route scan, `src/`
 │   ├── types/                         # 22 type modules (spatial.ts canonical for spatial/valuation)
 │   ├── contracts/ fixtures/ jobs/ layouts/ registry/ server/ sources/ utils/  # Support areas
 │   └── (NO src/config/, NO src/workers/ — prior claims STALE)
-└── .github/workflows/                 # ci.yml (lint→tsc→build, Node 20), codeql.yml
+└── .github/workflows/                 # ci.yml (lint→tsc→build, Node 22), codeql.yml
 ```
 
 ## Key Modules

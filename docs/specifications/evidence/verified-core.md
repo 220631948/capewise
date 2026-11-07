@@ -35,7 +35,7 @@ prepare=`git config core.hooksPath .githooks` · deploy:hosting/deploy:azure/dep
 `name` is still the template value `react-example`, `version` 0.0.0, no `engines` field.
 
 ## Stack versions (FACT from package.json, 100 deps + 20 devDeps)
-react ^19.3.0 · react-dom ^19.3.0 · react-router ^8.4.0 · vite ^8.3.1 ·
+react ^19.3.0 · react-dom ^19.3.0 · react-router ^8.4.0 · vite ^8.3.5 ·
 @vitejs/plugin-react ^6.1.1 · tailwindcss ^4.1.14 · @tailwindcss/vite ^4.3.3 ·
 express ^5.2.1 · firebase ^12.19.0 · firebase-admin ^14.5.0 · drizzle-orm ^0.45.3 ·
 drizzle-kit ^0.31.11 · pg ^8.23.0 · @google/genai ^2.24.0 · @google/generative-ai ^0.24.1 ·
