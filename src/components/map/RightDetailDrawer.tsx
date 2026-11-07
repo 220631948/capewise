@@ -109,6 +109,7 @@ export interface RightDetailDrawerProps {
   selectedParcels?: ErfRecord[];
   onClearSelection?: () => void;
   onSelectSingleParcel?: (parcel: ErfRecord) => void;
+  onRemoveParcel?: (id: string) => void;
   onBulkExport?: () => void;
   onBulkAddDeal?: () => void;
   showBuffer?: boolean;
@@ -1012,6 +1013,7 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
             <MultiParcelPortfolioSummary
               selectedParcels={props.selectedParcels}
               onSelectParcel={props.onSelectSingleParcel}
+              onRemoveParcel={props.onRemoveParcel}
               onClearAll={props.onClearSelection}
               onBulkExport={props.onBulkExport}
               onBulkAddDeal={props.onBulkAddDeal}

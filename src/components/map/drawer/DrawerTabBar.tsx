@@ -69,7 +69,7 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
   return (
     <div
       className={cn(
-        "flex px-2 pt-2 gap-1 border-b border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 overflow-x-auto min-w-[0] scrollbar-thin scrollbar-thin-surface-200 scrollbar-thumb-surface-400 dark:scrollbar-thin-surface-800 dark:scrollbar-thumb-surface-600",
+        "flex px-2 pt-2 gap-1 border-b border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 overflow-x-auto min-w-0 scrollbar-thin scrollbar-thin-surface-200 scrollbar-thumb-surface-400 dark:scrollbar-thin-surface-800 dark:scrollbar-thumb-surface-600",
         className
       )}
       role="tablist"

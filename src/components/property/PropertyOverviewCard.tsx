@@ -286,7 +286,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
                 )}
                 title={
                   udzEligibility.isEligible
-                    ? `UDZ Qualified (${udzEligibility.zoneName}): SARS Section 13quad accelerated tax depreciation`
+                    ? `UDZ Qualified (${udzEligibility.zoneName}): SARS Section 13quat accelerated tax depreciation`
                     : `Outside Promulgated UDZ (${udzEligibility.distanceMeters > 1000 ? `${(udzEligibility.distanceMeters / 1000).toFixed(1)} km` : `${udzEligibility.distanceMeters}m`} to ${udzEligibility.nearestZoneName})`
                 }
               >

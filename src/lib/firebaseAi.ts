@@ -425,13 +425,13 @@ export class FirebaseAiLogic {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const defaultProvider = (
-  import.meta.env.VITE_FIREBASE_AI_PROVIDER || 'Gemini Developer API'
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_AI_PROVIDER) || 'Gemini Developer API'
 ) as 'Gemini Developer API';
 const defaultMode = (
-  import.meta.env.VITE_FIREBASE_AI_INITIALIZATION_MODE || 'prefer_on_device'
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_AI_INITIALIZATION_MODE) || 'prefer_on_device'
 ) as 'prefer_on_device' | 'cloud_only';
 const defaultModel = (
-  import.meta.env.VITE_FIREBASE_AI_DEFAULT_MODEL || 'gemini-2.5-flash'
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_AI_DEFAULT_MODEL) || 'gemini-2.5-flash'
 ) as 'gemini-2.5-flash' | 'gemini-2.5-flash-lite';
 
 export const firebaseAi = new FirebaseAiLogic({

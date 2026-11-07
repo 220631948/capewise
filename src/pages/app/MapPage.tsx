@@ -7132,7 +7132,23 @@ export const MapPage = () => {
                 feature={selectedErf}
                 selectedParcels={selectedParcelsList}
                 onClearSelection={() => spatialSelection.clear()}
-                onSelectSingleParcel={(p) => setSelectedErf(p)}
+                onSelectSingleParcel={(p) => {
+                  setSelectedErf(p);
+                  zoomToErfPolygon(p);
+                }}
+                onRemoveParcel={(idOrErf) => {
+                  const match = spatialSelection.selectedFeatures.find(
+                    (f) =>
+                      String(f.id) === idOrErf ||
+                      String((f.properties as Record<string, unknown>)?.ERF_NO) === idOrErf ||
+                      String((f.properties as Record<string, unknown>)?.erfNumber) === idOrErf
+                  );
+                  if (match) {
+                    spatialSelection.removeOne(match.id);
+                  } else {
+                    spatialSelection.removeOne(idOrErf);
+                  }
+                }}
                 onBulkExport={() => setShowExportDialog(true)}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
