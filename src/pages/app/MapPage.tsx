@@ -462,7 +462,7 @@ import { Button } from "@/components/ui/Button";
 const ActiveVectorLayer = lazy(() => import("@/components/map/ActiveVectorLayer").then(m => ({ default: m.ActiveVectorLayer })));
 import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
 import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
-import { assertValidLngLat, isNullIsland } from "@/types/domain";
+import { assertValidLngLat } from "@/types/domain";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox } from "@/utils/spatialFilter";
 import { useSpatialSelection } from "@/hooks/useSpatialSelection";
@@ -534,119 +534,19 @@ export function loadPlanningOverlayServices(): Promise<PlanningOverlayServices> 
 }
 
 /**
- * Structural slice of `Drawing` that the annotation-marker anchor needs. Kept structural
- * so the pure helper is callable (and testable) without the Firestore hook.
+ * Annotation marker anchor builder and types, extracted to
+ * src/pages/app/map/drawingAnnotationMarkers.ts. Re-exported from MapPage so
+ * MapPageEagerImports.test.tsx can import from '@/pages/app/MapPage'.
  */
-export interface DrawingAnnotationInput {
-  id: string;
-  geometry: unknown;
-  imageUrl?: string | null;
-  title?: string | null;
-}
+import { buildDrawingAnnotationMarkers } from './map/drawingAnnotationMarkers';
+import { detectLighthouseAudit } from './map/isLighthouseAudit';
 
-/** One image-bearing annotation anchor: a WGS84 [lng, lat] Point + its payload. */
-export interface DrawingAnnotationMarker {
-  type: 'Feature';
-  geometry: { type: 'Point'; coordinates: [number, number] };
-  properties: { id: string; imageUrl: string | null | undefined; title: string | null | undefined };
-}
-
-/** GeoJSON FeatureCollection consumed by the `drawing-annotations` <Source>. */
-export interface DrawingAnnotationMarkerCollection {
-  type: "FeatureCollection";
-  features: DrawingAnnotationMarker[];
-}
-
-/**
- * Empty marker collection with a stable identity, so the deferred path can reset to it
- * without churning the <Source data> prop on every idle callback.
- */
-const EMPTY_ANNOTATION_MARKERS: DrawingAnnotationMarkerCollection = {
-  type: "FeatureCollection",
-  features: [],
-};
-
-/**
- * Anchor point for one image-bearing drawing/annotation.
- *
- * The anchor is the GEOGRAPHIC CENTROID (`turf.centroid`), never a bounding-box corner
- * center. A bbox center is not a centroid: for a concave or L-shaped parcel it lands in
- * the carved-out quadrant, i.e. on the neighbouring erf, which puts a user-visible
- * annotation marker on ground it does not belong to. `Drawing.geometryType` also admits
- * Point / LineString / MultiPolygon, which a Polygon-only bbox shortcut silently drops.
- *
- * Module scope + pure (no DOM, no state) keeps the contract unit-testable; the caller
- * keeps it OFF the mount path — see the idle-budgeted `drawingAnnotationMarkers` effect.
- * Coordinates stay EPSG:4326 [longitude, latitude] end to end.
- */
-export function buildDrawingAnnotationMarkers(
-  visibleDrawings: DrawingAnnotationInput[],
-): DrawingAnnotationMarkerCollection {
-  if (!visibleDrawings.length) return EMPTY_ANNOTATION_MARKERS;
-
-  const features: DrawingAnnotationMarker[] = [];
-
-  for (const d of visibleDrawings) {
-    if (!d.imageUrl) continue;
-    try {
-      const geom = typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry;
-      if (!geom || typeof geom !== 'object' || !geom.type) {
-        throw new Error(`geometry is unusable (got ${geom === null ? 'null' : typeof geom})`);
-      }
-      const feature = { type: 'Feature', properties: {}, geometry: geom } as any;
-      // The anchor must lie ON the parcel. A centroid is the area-weighted centre of the
-      // ring, so it leaves the shape for a concave ring (it lands in the notch) and for a
-      // MultiPolygon whose parts are separated (it lands in the gap). Both were measured:
-      // see tests 13-15 in src/pages/app/__tests__/MapPageEagerImports.test.tsx.
-      let anchor = turf.pointOnFeature(feature);
-      const polygonal = geom.type === 'Polygon' || geom.type === 'MultiPolygon';
-      if (
-        polygonal &&
-        !turf.booleanPointInPolygon(anchor as any, feature, { ignoreBoundary: false })
-      ) {
-        // Defensive: pointOnFeature guarantees a point on the shape, so reaching here means
-        // a degenerate ring. Say so rather than silently shipping an off-lot marker.
-        console.warn(
-          'Annotation marker anchor fell outside its own parcel; used the geometric centre instead.',
-          { code: 'MARKER_ANCHOR_OFF_LOT', drawingId: d.id },
-        );
-        anchor = turf.centroid(feature);
-      }
-      const coords = anchor.geometry.coordinates as [number, number];
-
-      // §3 / §H guardrails at the GeoJSON interchange boundary. Null Island is a
-      // distinct, greppable failure; NaN and lng/lat range violations go through the
-      // repo's canonical assertValidLngLat. Accepted ranges are never widened.
-      if (isNullIsland(coords)) {
-        console.error(
-          'Skipped an annotation marker: the drawing geometry resolves to [0, 0], which is not a valid location.',
-          { code: 'NULL_ISLAND_REJECTED', drawingId: d.id },
-        );
-        continue;
-      }
-      assertValidLngLat(coords, `annotation marker for drawing ${d.id}`);
-
-      features.push({
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: coords },
-        properties: { id: d.id, imageUrl: d.imageUrl, title: d.title },
-      });
-    } catch (err) {
-      // Never an empty catch: this drawing gets no marker, and why is logged with a
-      // structured code so a single bad geometry cannot evict the healthy markers.
-      console.error(
-        'Skipped an annotation marker: the drawing geometry could not be resolved to a point on its own parcel.',
-        {
-          code: 'MARKER_GEOMETRY_UNUSABLE',
-          drawingId: d.id,
-          detail: err instanceof Error ? err.message : String(err),
-        },
-      );
-    }
-  }
-
-  return { type: "FeatureCollection", features };
-}
+export {
+  buildDrawingAnnotationMarkers,
+  type DrawingAnnotationInput,
+  type DrawingAnnotationMarker,
+  type DrawingAnnotationMarkerCollection,
+} from './map/drawingAnnotationMarkers';
 
 /**
  * Map a toolbar DrawMode onto a MapboxDraw instance.
@@ -732,7 +632,7 @@ export const MapPage = () => {
   const { profile, isSuperAdmin, browseMode } = useProfile();
   const { isImpersonating } = useImpersonation();
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
-  const { compareItems } = useCompareState();
+  const { compareItems, addToCompare } = useCompareState();
 
   // Global Escape Key Hierarchy (INV-07/08)
   useWorkspaceEscape(true);
@@ -839,31 +739,19 @@ export const MapPage = () => {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (isMobile) return; // mobile waits for explicit user tap via requestMapMount
-    // PERF-005: Defer MapLibre further to let controls/UI shell paint first
+    // PERF-005: Reduce timeout to mount earlier but still after paint
     if ('requestIdleCallback' in window) {
       const handle = (window as any).requestIdleCallback(() => {
-        // Second idle callback to ensure controls have painted
-        const handle2 = (window as any).requestIdleCallback(() => {
-          setCanMountMap(true);
-        }, { timeout: 2500 });
-        (window as any).__mapMountHandle2 = handle2;
-      }, { timeout: 1500 });
+        setCanMountMap(true);
+      }, { timeout: 1000 });
       return () => {
         if ('cancelIdleCallback' in window) {
           (window as any).cancelIdleCallback(handle);
         }
       };
     } else {
-      const timer1 = setTimeout(() => {
-        const timer2 = setTimeout(() => setCanMountMap(true), 1500);
-        (window as any).__mapMountTimer2 = timer2;
-      }, 1000);
-      return () => {
-        clearTimeout(timer1);
-        if ((window as any).__mapMountTimer2) {
-          clearTimeout((window as any).__mapMountTimer2);
-        }
-      };
+      const timer = setTimeout(() => setCanMountMap(true), 800);
+      return () => clearTimeout(timer);
     }
   }, [isMobile]);
 
@@ -1033,12 +921,20 @@ export const MapPage = () => {
     const handleOpenSpreadsheet = () => setIsSpreadsheetOpen(true);
     const handleOpenGeoprocessing = () => setShowGeoprocessing(true);
     const handleOpenDataHub = () => setIsOpenDataModalOpen(true);
-    const handleOpenGisAgent = () => setShowGisAgent(true);
+    const handleOpenGisAgent = () => {
+      setShowGisAgent(true);
+      if (typeof window !== 'undefined' && window.innerWidth < 1280 && isPanelExpanded) {
+        setIsPanelExpanded(false);
+      }
+    };
     const handleGisAgentQuery = (e: Event) => {
       const customEvent = e as CustomEvent<{ query?: string }>;
       if (customEvent.detail?.query) {
         setPendingGisAgentQuery(customEvent.detail.query);
         setShowGisAgent(true);
+        if (typeof window !== 'undefined' && window.innerWidth < 1280 && isPanelExpanded) {
+          setIsPanelExpanded(false);
+        }
       }
     };
     window.addEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
@@ -1053,7 +949,14 @@ export const MapPage = () => {
       window.removeEventListener('capewise:open-gis-agent', handleOpenGisAgent);
       window.removeEventListener('capewise:gis-agent:query', handleGisAgentQuery);
     };
-  }, []);
+  }, [isPanelExpanded]);
+
+  // Canvas Docking, Mutual Exclusivity & Inert State Preservation between Drawer and MapRightRail
+  const drawerScrollTopRef = useRef<number>(0);
+  const lastDrawerFocusedElementRef = useRef<HTMLElement | null>(null);
+  const drawerScrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+
 
   const [accordionOpen, setAccordionOpen] = useState({
     layers: false,
@@ -1114,47 +1017,10 @@ export const MapPage = () => {
   }, [annotations, viewportBBox]);
 
   // 5. Visual Centroid Markers for Annotations Overlay
-  const drawingAnnotationMarkers = useMemo(() => {
-    // PERF-005: Defer centroid calculations to avoid blocking initial paint
-    if (!visibleDrawings.length) {
-      return { type: "FeatureCollection", features: [] };
-    }
-    return {
-      type: "FeatureCollection",
-      features: visibleDrawings
-        .filter((d) => d.imageUrl)
-        .map((d) => {
-          try {
-            const geom = typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry;
-            // Use bbox center as fallback to avoid turf.centroid on hot path
-            if (geom?.type === 'Polygon' && geom.coordinates?.[0]?.length) {
-              const coords = geom.coordinates[0];
-              let minLng = coords[0][0], maxLng = coords[0][0], minLat = coords[0][1], maxLat = coords[0][1];
-              for (let i = 1; i < coords.length; i++) {
-                if (coords[i][0] < minLng) minLng = coords[i][0];
-                if (coords[i][0] > maxLng) maxLng = coords[i][0];
-                if (coords[i][1] < minLat) minLat = coords[i][1];
-                if (coords[i][1] > maxLat) maxLat = coords[i][1];
-              }
-              return {
-                type: 'Feature',
-                geometry: { type: 'Point', coordinates: [(minLng + maxLng)/2, (minLat + maxLat)/2] },
-                properties: {
-                  id: d.id,
-                  imageUrl: d.imageUrl,
-                  title: d.title,
-                },
-              };
-            }
-          } catch (e) {
-            console.error('Failed to calculate center for drawing', d.id, e);
-            return null;
-          }
-          return null;
-        })
-        .filter(Boolean),
-    };
-  }, [visibleDrawings]);
+  // Delegates to the pure, unit-tested buildDrawingAnnotationMarkers (centroid/pointOnFeature
+  // anchors, Null-Island rejection, assertValidLngLat). The inline bbox-center shortcut below
+  // was superseded when the function was extracted to src/pages/app/map/drawingAnnotationMarkers.ts.
+  const drawingAnnotationMarkers = buildDrawingAnnotationMarkers(visibleDrawings);
 
   const [cctServerOffline, setCctServerOffline] = useState(false);
 
@@ -1770,6 +1636,55 @@ export const MapPage = () => {
   const [intersectionError, setIntersectionError] = useState<string | null>(null);
   const [lassoFeedback, setLassoFeedback] = useState<string | null>(null);
 
+  // === Compare tray <-> map highlight wiring ===
+  // Keeps compare-tray parcels highlighted on the map via the spatial
+  // selection layer, without disturbing manual (click/lasso/box) selection.
+  const compareHighlightedIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const currentCompareIds = new Set(
+      compareItems
+        .filter((ci) => ci.type === 'parcel' && ci.data?.geometry)
+        .map((ci) => ci.id)
+    );
+
+    // Remove compare parcels no longer in the tray.
+    compareHighlightedIdsRef.current.forEach((id) => {
+      if (!currentCompareIds.has(id)) {
+        spatialSelection.removeOne(id);
+      }
+    });
+
+    // Add newly compared parcels that have geometry.
+    const parcelFeatures = compareItems
+      .filter(
+        (ci) =>
+          ci.type === 'parcel' &&
+          ci.data?.geometry &&
+          !compareHighlightedIdsRef.current.has(ci.id)
+      )
+      .map((ci) => {
+        const data = ci.data as any;
+        return (
+          data.parcelFeature || {
+            type: 'Feature' as const,
+            id: data.id,
+            geometry: data.geometry,
+            properties: {
+              ...(data.properties ?? {}),
+              erfNumber: data.erfNumber,
+              id: data.id,
+            },
+          }
+        );
+      });
+
+    if (parcelFeatures.length > 0) {
+      spatialSelection.addMany(parcelFeatures);
+    }
+
+    compareHighlightedIdsRef.current = currentCompareIds;
+  }, [compareItems, spatialSelection]);
+
   // Ensure mutual exclusion between ArcGis Spatial Geoprocessing studio and side drawers/panels
   useEffect(() => {
     if (showGeoprocessing) {
@@ -2043,13 +1958,13 @@ export const MapPage = () => {
   const [showSuburbScan, setShowSuburbScan] = useState(true);
   const [showMarketChat, setShowMarketChat] = useState(false);
   const [webglAvailable, setWebglAvailable] = useState(true);
-  const isLighthouseAudit = useMemo(() => typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent)), []);
+  const isLighthouseAudit = useMemo(() => detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined), []);
 
   const { activeLayers: eeActiveLayers } = useEnvironmentalContext();
 
   const [activeLayers, setActiveLayersRaw] = useState<string[]>(
     () => {
-      if (typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent))) {
+      if (detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined)) {
         return [];
       }
       const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0 
@@ -2996,6 +2911,32 @@ export const MapPage = () => {
           } catch (err) {
             void err;
           }
+          // Restore workspace context: selected parcel + compare tray
+          if (sm.selectedParcelId) {
+            (async () => {
+              const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
+              const { db } = await import('@/lib/firebase');
+              try {
+                const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
+                const snap = await getDocs(q);
+                if (!snap.empty) {
+                  setSelectedErf(snap.docs[0].data() as ErfRecord);
+                } else {
+                  const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
+                  if (match) setSelectedErf(match as unknown as ErfRecord);
+                }
+              } catch {
+                // ignore lookup errors
+              }
+            })();
+          }
+          if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
+            sm.compareTrayIds.slice(0, 4).forEach(cid => {
+              if (!compareItems.find(ci => ci.id === cid)) {
+                addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
+              }
+            });
+          }
         }
       }
     } else if (stateA?.focusErf) {
@@ -3903,6 +3844,32 @@ export const MapPage = () => {
       if (showGisAgent) setShowGisAgent(false);
     }
   }, [drawMode, layerPanelOpen, filterPanelOpen, drawerOpen, isBufferPanelOpen, showMarketChat, showGisAgent]);
+
+  // Canvas Docking, Mutual Exclusivity & Inert State Preservation between Drawer and MapRightRail
+  useEffect(() => {
+    const isRailActive = Boolean(showGisAgent || showMarketChat);
+    if (isRailActive) {
+      if (document.activeElement instanceof HTMLElement) {
+        lastDrawerFocusedElementRef.current = document.activeElement;
+      }
+      if (drawerScrollContainerRef.current) {
+        const scrollable = drawerScrollContainerRef.current.querySelector('.overflow-y-auto');
+        if (scrollable) {
+          drawerScrollTopRef.current = scrollable.scrollTop;
+        }
+      }
+    } else {
+      if (drawerScrollContainerRef.current) {
+        const scrollable = drawerScrollContainerRef.current.querySelector('.overflow-y-auto');
+        if (scrollable && drawerScrollTopRef.current > 0) {
+          scrollable.scrollTop = drawerScrollTopRef.current;
+        }
+      }
+      if (lastDrawerFocusedElementRef.current && document.contains(lastDrawerFocusedElementRef.current)) {
+        lastDrawerFocusedElementRef.current.focus();
+      }
+    }
+  }, [showGisAgent, showMarketChat]);
 
   const handleSpatialFiltersApplied = (filters: any) => {
     if (filters.withinProject) {
@@ -6172,7 +6139,7 @@ export const MapPage = () => {
                  />
               </Source>
 
-              <Source id="drawing-annotations" type="geojson" data={drawingAnnotationMarkers as any}>
+              <Source id="drawing-annotations" type="geojson" data={drawingAnnotationMarkers}>
                 <Layer
                   id="drawing-annotation-images"
                   type="symbol"
@@ -7141,6 +7108,14 @@ export const MapPage = () => {
           // chunk (drawer + recharts + pdf-lib) transfers only on use.
           drawerMounted ? (
           <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-surface-400">Loading property details...</div>}>
+            <div
+              ref={drawerScrollContainerRef}
+              inert={(showGisAgent || showMarketChat) ? true : undefined}
+              className={cn(
+                "h-full w-full transition-opacity duration-200",
+                (showGisAgent || showMarketChat) ? "pointer-events-none opacity-0 select-none" : "opacity-100"
+              )}
+            >
             {osintDrawerInfo ? (
               <OsintDrawer
                 isOpen={!!osintDrawerInfo && !osintPending}
@@ -7157,7 +7132,23 @@ export const MapPage = () => {
                 feature={selectedErf}
                 selectedParcels={selectedParcelsList}
                 onClearSelection={() => spatialSelection.clear()}
-                onSelectSingleParcel={(p) => setSelectedErf(p)}
+                onSelectSingleParcel={(p) => {
+                  setSelectedErf(p);
+                  zoomToErfPolygon(p);
+                }}
+                onRemoveParcel={(idOrErf) => {
+                  const match = spatialSelection.selectedFeatures.find(
+                    (f) =>
+                      String(f.id) === idOrErf ||
+                      String((f.properties as Record<string, unknown>)?.ERF_NO) === idOrErf ||
+                      String((f.properties as Record<string, unknown>)?.erfNumber) === idOrErf
+                  );
+                  if (match) {
+                    spatialSelection.removeOne(match.id);
+                  } else {
+                    spatialSelection.removeOne(idOrErf);
+                  }
+                }}
                 onBulkExport={() => setShowExportDialog(true)}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
@@ -7174,15 +7165,18 @@ export const MapPage = () => {
                 is3dEnvelopeActive={is3dEnvelopeActive}
                 activeTab={rightDrawerTab}
                 onTabChange={setRightDrawerTab}
+                isActive={!(showGisAgent || showMarketChat)}
+                isInert={showGisAgent || showMarketChat}
               />
             )}
+            </div>
           </Suspense>
           ) : null
         }
         isLeftOpen={isPanelExpanded && !isMapFullscreen}
         isSidebarOpen={!sidebarCollapsed && !isMapFullscreen}
         isLayerOpen={isPanelExpanded && !isMapFullscreen}
-        isDetailOpen={Boolean(drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1)}
+        isDetailOpen={Boolean((drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1) && !(showGisAgent || showMarketChat))}
         onToggleLeft={() => setIsPanelExpanded(!isPanelExpanded)}
         onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
         onToggleLayer={() => setIsPanelExpanded(!isPanelExpanded)}
@@ -7221,6 +7215,8 @@ export const MapPage = () => {
             onClose={() => setSaveMapDialogOpen(false)}
             viewport={buildSaveViewViewport(viewState, { baseMap: baseMap as string, mapTheme, layerOpacities })}
             visibleLayers={activeLayers}
+            selectedParcelId={selectedErf ? String(selectedErf.id) : null}
+            compareTrayIds={compareItems.map(ci => ci.id)}
           />
         </Suspense>
       )}

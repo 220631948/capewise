@@ -1,3 +1,10 @@
+<!--
+FILE: docs/qa/walkthrough.md
+PURPOSE: QA audit, test report, or quality-evidence document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise GIS — Remediation Walkthrough & Verification Report
 
 ## Executive Summary

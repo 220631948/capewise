@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/agents-swarm/orchestrator_7/tasks.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise GIS — Verification & Task Register (Orchestrator 7)
 
 ## Workstream 1: Autonomous Multi-Viewport Browser Audits

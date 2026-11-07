@@ -1,3 +1,10 @@
+<!--
+FILE: docs/engineering/archive/2026-10-02-instruction-refactor/git-and-ci.pre-refactor-rules.md
+PURPOSE: Engineering baseline, checklist, or governance document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 ---
 description: Trunk protection invariant, branch naming, and the mandatory lint/typecheck/build/secret-scan merge gate
 paths:

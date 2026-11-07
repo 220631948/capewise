@@ -1,3 +1,10 @@
+<!--
+FILE: docs/engineering/archive/2026-10-02-instruction-refactor/gemini-integration.fastapi-stack.pre-refactor.md
+PURPOSE: Engineering baseline, checklist, or governance document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # AI Integrations & Intelligence Layer
 
 ## 1. Overview

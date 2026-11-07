@@ -1,3 +1,10 @@
+<!--
+FILE: docs/ui-ux/modernization-roadmap.md
+PURPOSE: UI/UX design document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise — Phased Modernization Roadmap
 
 Date: 2026-08-04 · Companion doc: `audit.md` in the same folder (all findings + evidence).

@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/chatgpt-export/05-agent-api-cloud-gemini.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # 05 — Agent-Core + API + Cloud + Gemini + Audit Asks (Elaborate)
 
 > Source 5/5 — runtime + deployment + AI + how to ask. Pure TS agent shared server.ts + scripts/poc6-demo.ts.

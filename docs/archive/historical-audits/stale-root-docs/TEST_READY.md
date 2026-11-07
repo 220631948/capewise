@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/stale-root-docs/TEST_READY.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Urban Property Intelligence Platform — Test Readiness Report (`TEST_READY.md`)
 
 > **Document Version:** 1.0.0  

@@ -156,7 +156,7 @@ Historical CURRENT qualifiers and commit/test references retain earlier ledger a
 ## 3. Enabler-to-Feature Unlocking Graph
 
 ```mermaid
-graph TD
+flowchart TD
     ENAB001["ENAB-001 Route Auth Parity"] --> ENAB005["ENAB-005 Entitlement Guard"]
     ENAB002["ENAB-002 Privilege Closure"] --> ENAB003["ENAB-003 Firestore Rules"]
     ENAB004["ENAB-004 Payment Engine"] --> ENAB005

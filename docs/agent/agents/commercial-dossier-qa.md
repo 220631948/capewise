@@ -1,3 +1,10 @@
+<!--
+FILE: docs/agent/agents/commercial-dossier-qa.md
+PURPOSE: Agent capability, contract, or tool-inventory reference.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 ---
 name: commercial-dossier-qa
 description: Specialist QA subagent for vetting, auditing, and certifying single-erf Property & Zoning Snapshot Dossiers (PBI-R200) and commercial deliverables before delivery. Enforces statutory rates accuracy (coctFY2025), DMS 2015 zoning consistency, SHA-256 seal integrity, and legal disclaimer compliance.

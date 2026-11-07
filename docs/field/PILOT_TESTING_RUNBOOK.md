@@ -1,3 +1,10 @@
+<!--
+FILE: docs/field/PILOT_TESTING_RUNBOOK.md
+PURPOSE: Field testing or pilot runbook document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise QField Pilot Testing Runbook (Retreat / Cafda Village)
 
 > **Document Version:** 1.0.0 | **Date:** 2026-11-01  

@@ -34,7 +34,7 @@ The propagation lifecycle behaves as an asynchronous, state-guarded pipeline:
          +-------------------------------+-------------------------------+
          |                                                               |
          v                                                               v
-  [ Firestore Queries ]                                         [ External FastAPI Proxy ]
+  [ Firestore Queries ]                                         [ External Express API (Azure App Service) ]
   - Injects `where('tenantId', '==', tenantId)`                 - Passes `Authorization: Bearer <JWT>`
   - Satisfies `firestore.rules` checks                          - Validates Tenant scope server-side
 ```

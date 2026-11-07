@@ -50,12 +50,18 @@ import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import type { Annotation } from '@/hooks/useAnnotations';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 
-/** All possible tab identifiers in the RightDetailDrawer */
-export type RightDetailDrawerTab =
+/** Canonical 5-category information architecture for RightDetailDrawer */
+export type CanonicalDrawerTab =
   | 'overview'
+  | 'planning'
+  | 'valuation'
+  | 'environment'
+  | 'deals';
+
+/** Legacy 14 flat tab identifiers maintained for backward compatibility */
+export type LegacyDrawerTab =
   | 'ai'
   | 'massing3d'
-  | 'planning'
   | 'tax'
   | 'assembly'
   | 'market'
@@ -65,12 +71,54 @@ export type RightDetailDrawerTab =
   | 'compare'
   | 'amenities'
   | 'comparables'
-  | 'chronology';
+  | 'chronology'
+  | 'zoning'
+  | 'intelligence';
+
+/** All possible tab identifiers in the RightDetailDrawer */
+export type RightDetailDrawerTab = CanonicalDrawerTab | LegacyDrawerTab;
+
+/**
+ * Normalizes any tab identifier (including legacy flat tabs)
+ * into one of the 5 canonical category tabs.
+ */
+export function normalizeDrawerTab(tab?: string | null): CanonicalDrawerTab {
+  if (!tab) return 'overview';
+  switch (tab) {
+    case 'overview':
+    case 'amenities':
+    case 'provenance':
+    case 'ai':
+    case 'intelligence':
+      return 'overview';
+    case 'planning':
+    case 'massing3d':
+    case 'zoning':
+      return 'planning';
+    case 'valuation':
+    case 'market':
+    case 'comparables':
+    case 'chronology':
+      return 'valuation';
+    case 'environment':
+    case 'env':
+      return 'environment';
+    case 'deals':
+    case 'notes':
+    case 'tax':
+    case 'assembly':
+    case 'compare':
+      return 'deals';
+    default:
+      return 'overview';
+  }
+}
 
 /** Tab definition for the tab bar */
 export interface DrawerTab {
-  id: RightDetailDrawerTab;
+  id: CanonicalDrawerTab;
   label: string;
+  badge?: string | number;
 }
 
 /**
@@ -83,8 +131,12 @@ export interface DrawerTabContext {
   feature: ErfRecord;
 
   /** Active tab and setter */
-  activeTab: RightDetailDrawerTab;
-  setActiveTab: (tab: RightDetailDrawerTab) => void;
+  activeTab: CanonicalDrawerTab;
+  setActiveTab: (tab: CanonicalDrawerTab | RightDetailDrawerTab) => void;
+
+  /** Active / inert state for pausing expensive subscribers when drawer is in background */
+  isActive?: boolean;
+  isInert?: boolean;
 
   /** Elevation data */
   elevation: number | null;

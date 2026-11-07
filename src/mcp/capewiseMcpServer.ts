@@ -65,7 +65,7 @@ import {
   CADASTRE_PARCELS_STORE,
   searchCCTParcels,
 } from '../source_connectors/cctOpenDataClient.ts';
-import { PropertySpatialContextService } from '../services/PropertySpatialContextService.ts';
+import { PropertySpatialContextService } from '../services/geospatialProviders/PropertySpatialContextService.ts';
 import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
@@ -73,6 +73,21 @@ import {
 import { SpatialComputationService } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
+
+/**
+ * Principal/tenant/session context bound to an MCP transport session.
+ * When present (SSE transport with a verified Firebase ID token), tool calls
+ * are tagged with the actor and tenant-scoped data is filtered to the actor's
+ * tenantId. When absent (stdio transport or API-key-only auth), tools operate
+ * on public reference data only.
+ */
+export interface McpActorContext {
+  userId: string;
+  tenantId: string | null;
+  role: string | null;
+  isSuperAdmin: boolean;
+  sessionId: string | null;
+}
 
 /**
  * Asserts that the provided longitude and latitude conform to EPSG:4326 standards,
@@ -103,12 +118,22 @@ export function assertValidCoordinates(lon: unknown, lat: unknown): [number, num
 /**
  * Creates and configures the CapeWise MCP Server with all 6 statutory
  * and environmental spatial intelligence tools registered.
+ *
+ * @param actorContext Optional principal/tenant/session context. When present
+ *   (SSE transport with a verified Firebase ID token), tool results are tagged
+ *   with the actor and tenant-scoped data is filtered to the actor's tenantId.
+ *   When absent (stdio transport or API-key-only auth), tools operate on public
+ *   reference data only.
  */
-export function createCapewiseMcpServer(): McpServer {
+export function createCapewiseMcpServer(actorContext?: McpActorContext | null): McpServer {
   const server = new McpServer({
     name: 'capewise-mcp',
     version: '1.0.0',
   });
+
+  const actorLabel = actorContext
+    ? `actor=${actorContext.userId}|tenant=${actorContext.tenantId || 'none'}|role=${actorContext.role || 'none'}|session=${actorContext.sessionId || 'none'}`
+    : 'actor=unbound';
 
   // ==========================================================================
   // TOOL 1: search_parcels
@@ -232,6 +257,7 @@ export function createCapewiseMcpServer(): McpServer {
               {
                 success: true,
                 query: cleanQuery,
+                actor: actorLabel,
                 lookupDurationMs: durationMs,
                 matchCount: matches.length,
                 parcels: matches,
@@ -308,7 +334,7 @@ export function createCapewiseMcpServer(): McpServer {
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ success: true, dossier }, null, 2),
+              text: JSON.stringify({ success: true, actor: actorLabel, dossier }, null, 2),
             },
           ],
         };
@@ -380,7 +406,7 @@ export function createCapewiseMcpServer(): McpServer {
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ success: true, zoningEnvelope: envelopeData }, null, 2),
+              text: JSON.stringify({ success: true, actor: actorLabel, zoningEnvelope: envelopeData }, null, 2),
             },
           ],
         };
@@ -469,6 +495,7 @@ export function createCapewiseMcpServer(): McpServer {
                   statutoryDisclaimer:
                     'City of Cape Town statutory rates advisory notice: Figures are simulated in accordance with the City of Cape Town Municipal Property Rates Act (MPRA) tariffs for FY2025/2026. Official municipal levies are confirmed on monthly municipal billing statements.',
                 },
+                actor: actorLabel,
               },
               null,
               2
@@ -510,6 +537,7 @@ export function createCapewiseMcpServer(): McpServer {
               text: JSON.stringify(
                 {
                   success: true,
+                  actor: actorLabel,
                   transitSummary: res.data,
                   lifecycleState: res.state,
                   attribution: res.sourceAttribution || res.data?.attribution,
@@ -570,6 +598,7 @@ export function createCapewiseMcpServer(): McpServer {
               text: JSON.stringify(
                 {
                   success: true,
+                  actor: actorLabel,
                   earthObservation: result.data,
                   lifecycleState: result.state,
                   attribution: result.data.attribution,

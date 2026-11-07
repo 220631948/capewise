@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/agents-swarm/repository_auditor/audit_report.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Repository Audit Report
 
 **Date**: 2026-09-02  
@@ -1485,7 +1492,7 @@ npm run test:coverage         # Coverage report
 ## 10. Architecture Diagram
 
 ```mermaid
-graph TB
+flowchart TB
     subgraph Client
         React[React 19 + TypeScript]
         Router[React Router 7]

@@ -75,7 +75,7 @@ client boot/import graph, (2) Firestore access patterns inside hooks, (3) shared
 (4) the static document head that Hosting serves, and (5) QA tooling under `scripts/qa/`. No backend
 schema, no dependency additions, no infrastructure changes.
 
-**Tech Stack:** React 19.3, Vite ^8.3.1 (rolldown), Tailwind v4 (tokens in `src/index.css` only), MapLibre
+**Tech Stack:** React 19.3, Vite ^8.3.5 (rolldown), Tailwind v4 (tokens in `src/index.css` only), MapLibre
 GL 6.11, `@turf/*` 7.4, Firebase Web SDK, `@tanstack/react-query`, Express 5 (`server.ts`), TypeScript,
 npm + `package-lock.json` **only**. Test/benchmark tooling already in `devDependencies`:
 `@playwright/test`, `@axe-core/playwright`, `lighthouse` 13.5, `chrome-launcher`. **Nothing new is to be
@@ -1033,7 +1033,7 @@ Leaving the pointer missing made the gap invisible to anyone scanning the plan b
    never applied. Same edit, opposite risk verdict: it is only approvable because the `finally` exists.
 2. **Magnitude: first attempt failed rather than returning zero; the gate is now cleared with a measured
    count.** A counter probe (`.qa/render-read-count.mjs`, gitignored) wrapped `Storage.prototype.getItem`, seeded
-   a session value, opened `http://localhost:5199/app/map` on `vite@8.3.1` dev, waited 9 s, then fired 10 resize
+   a session value, opened `http://localhost:5199/app/map` on `vite@8.3.5` dev, waited 9 s, then fired 10 resize
    events. Output: `map canvas count: 0`, `session-key reads at load: 0`, `+0` after the resizes, `pageerrors: 0`.
    The shell was served (`GET /app/map → 200`, 7,448 B) and `.env` carries 32 `VITE_` keys, so this is not a
    missing-config error — the workstation simply never mounted within the window, so the probe measured nothing.

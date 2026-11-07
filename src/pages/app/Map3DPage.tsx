@@ -2,15 +2,14 @@
  * ============================================================
  * FILE: src/pages/app/Map3DPage.tsx
  * PURPOSE:
- *   Photorealistic 3D map view of Cape Town built on the Google Maps
- *   Platform 3D renderer. Provides curated viewpoints, camera controls,
- *   WebGL2 gating, and a super-admin restriction barrier.
+ *   Photorealistic 3D map view of Cape Town built on MapLibre GL. Provides
+ *   curated viewpoints, camera controls, WebGL2 gating, and a super-admin
+ *   restriction barrier.
  *
  * RESPONSIBILITIES:
- *   - Render Google Maps 3D canvas with camera state management
+ *   - Render MapLibre GL 3D canvas with camera state management
  *   - Provide predefined Cape Town viewpoints and manual navigation controls
- *   - Detect WebGL2 availability and maps auth failures
- *   - Enforce a super-admin 3D restriction screen
+ *   - Detect WebGL2 availability and enforce super-admin restriction barrier
  *
  * ARCHITECTURE ROLE:
  *   Route-level page under /app; standalone 3D visualization distinct from
@@ -19,11 +18,11 @@
  * KEY ELEMENTS:
  *   - Map3DPage component (named export + default export)
  *   - CAPE_TOWN_VIEWPOINTS constant
- *   - API_KEY gating from VITE_GOOGLE_MAPS_PLATFORM_KEY
+ *   - WebGL2 gating
  *   - SuperAdmin barrier screen
  *
  * DEPENDENCIES:
- *   - @vis.gl/react-google-maps (Map3D)
+ *   - react-map-gl/maplibre (Map, NavigationControl)
  *   - @/contexts/WorkspaceContext, ThemeContext, useProfile
  *   - @/utils/webgl (isWebGL2Available)
  *   - lucide-react icons
@@ -32,20 +31,20 @@
  *   Input:
  *     User camera/navigation input; workspace project context
  *   Output:
- *     Google Maps 3D canvas render; restriction/auth error states
+ *     MapLibre GL 3D canvas render; restriction/auth error states
  *
  * CHANGE NOTES:
- *   - Requires a valid Google Maps Platform key; super_admin role blocked by design
+ *   - Migrated from @vis.gl/react-google-maps to react-map-gl/maplibre
  *   - Migrated fallback labels raster source from Carto to Esri World Reference to eliminate watermark.
  *   - 2026-09-14 landing perf: imports @/utils/maplibreConfig so worker URL
  *     + pmtiles protocol init in this lazy route chunk (entry is config-free).
  *   - 2026-10-26: Replaced surface-950 with neutral tokens to prevent dark mode white inversion and enforce WCAG contrast.
  *
  * AI AGENT NOTES:
- *   - google-maps-auth-failure window event drives the auth error state
+ *   - Uses MapLibre GL map instance; no Google Maps dependency.
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Map, { NavigationControl } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/utils/maplibreConfig';
@@ -119,8 +118,6 @@ export const Map3DPage: React.FC = () => {
   const [webglAvailable] = useState(() => isWebGL2Available());
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
   const { isSuperAdmin, browseMode, setBrowseMode } = useProfile();
-  
-  const [mapsAuthError, setMapsAuthError] = useState(() => Boolean((window as any).googleMapsAuthFailed));
 
   if (isSuperAdmin && browseMode !== 'general') {
     return (
@@ -161,16 +158,6 @@ export const Map3DPage: React.FC = () => {
       </div>
     );
   }
-
-  useEffect(() => {
-    const handleMapsFailure = () => {
-      setMapsAuthError(true);
-    };
-    window.addEventListener('google-maps-auth-failure', handleMapsFailure);
-    return () => {
-      window.removeEventListener('google-maps-auth-failure', handleMapsFailure);
-    };
-  }, []);
 
   // High-performance 3D Camera State
   const [camera, setCamera] = useState({
@@ -436,37 +423,6 @@ export const Map3DPage: React.FC = () => {
 
         <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
 
-        {mapsAuthError && (
-          <div className="absolute bottom-6 left-6 z-50 max-w-sm w-full bg-red-950/95 border border-red-900 rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 text-white">
-            <div className="flex gap-3">
-              <AlertTriangle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <h4 className="text-xs font-bold text-red-200">Google Maps 3D Authorization Failed</h4>
-                <p className="text-[10px] text-red-300 mt-1 leading-relaxed">
-                  The Google Maps key failed to validate as expected (<strong>RefererNotAllowedMapError</strong>). 
-                  Photorealistic 3D rendering elements or tiles might be restricted.
-                </p>
-                <p className="text-[9px] text-red-400 mt-1.5 font-mono">
-                  Sandbox Origin: {window.location.origin}
-                </p>
-                <div className="flex gap-2 mt-3">
-                  <button 
-                    onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
-                    className="px-2.5 py-1 bg-red-900 hover:bg-red-800 text-[10px] font-bold text-red-200 rounded transition-colors"
-                  >
-                    Configure Referrer Allowlist
-                  </button>
-                  <button
-                    onClick={() => setMapsAuthError(false)}
-                    className="px-2 py-1 text-[10px] font-bold text-red-300 hover:text-white transition-colors"
-                  >
-                    Dismiss
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

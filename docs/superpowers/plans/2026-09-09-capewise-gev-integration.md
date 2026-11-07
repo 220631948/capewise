@@ -1,3 +1,10 @@
+<!--
+FILE: docs/superpowers/plans/2026-09-09-capewise-gev-integration.md
+PURPOSE: Superpowers campaign spec, plan, or state document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Implementation Plan — CapeWise Spatial Intelligence & GEV Federation
 
 **Date:** 2026-09-09  

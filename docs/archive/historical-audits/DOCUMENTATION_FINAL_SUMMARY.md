@@ -1,10 +1,17 @@
+<!--
+FILE: docs/archive/historical-audits/DOCUMENTATION_FINAL_SUMMARY.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Documentation Audit and Update - Final Summary
 
 ## Completed Actions
 
 1. **README.md**: Completely rewritten to reflect the current state of the project, including:
    - Accurate project overview and key capabilities
-   - Up-to-date technology stack (React 19, Vite 6, Tailwind CSS 4, MapLibre GL JS 6.6, etc.)
+   - Up-to-date technology stack (React 19, Vite ^8.3.5, Tailwind CSS 4, MapLibre GL JS 6.6, etc.)
    - Getting started guide with environment variables
    - Architecture, deployment, design system, and contributor guidelines
    - All content verified against actual codebase

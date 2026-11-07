@@ -53,9 +53,12 @@ import {
   Tag, 
   Mountain, 
   FileStack, 
-  ChevronRight
+  ChevronRight,
+  ShieldCheck,
+  Compass
 } from 'lucide-react';
 import { PropertyOverviewCard } from '@/components/property/PropertyOverviewCard';
+import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
 import { AddressValidationPanel } from '@/components/map/AddressValidationPanel';
 import { OwnershipChangeAlert } from '@/components/ownership/OwnershipChangeAlert';
 import { ParcelOverlaysList } from '@/components/property/ParcelOverlaysList';
@@ -220,6 +223,51 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
               <span className="text-[11px] font-mono text-surface-900 dark:text-surface-100 break-all">{String(value)}</span>
             </div>
           ))}
+        </div>
+      </details>
+
+      {/* Amenities & Neighborhood Profile */}
+      <details className="group">
+        <summary className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 flex items-center justify-between cursor-pointer list-none hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors">
+          <div className="flex items-center gap-2">
+            <Compass className="h-3.5 w-3.5 text-primary-500" />
+            <span className="text-xs font-semibold text-surface-700 dark:text-surface-300 uppercase tracking-tight">Amenities & Neighborhood Profile</span>
+          </div>
+          <ChevronRight className="h-4 w-4 text-surface-400 transition-transform group-open:rotate-90" />
+        </summary>
+        <div className="mt-2 pt-2 border-t border-surface-200 dark:border-surface-800">
+          <NeighborhoodProfile feature={feature} />
+        </div>
+      </details>
+
+      {/* Cadastral Lineage & Data Provenance */}
+      <details className="group">
+        <summary className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 flex items-center justify-between cursor-pointer list-none hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
+            <span className="text-xs font-semibold text-surface-700 dark:text-surface-300 uppercase tracking-tight">Cadastral Lineage & Provenance</span>
+          </div>
+          <ChevronRight className="h-4 w-4 text-surface-400 transition-transform group-open:rotate-90" />
+        </summary>
+        <div className="mt-2 p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg text-[11px] space-y-2">
+          <div className="flex justify-between border-b border-surface-100 dark:border-surface-800 pb-1">
+            <span className="text-surface-500">Source Name</span>
+            <span className="font-semibold text-surface-900 dark:text-surface-100">{feature.provenance?.sourceName || 'City of Cape Town Open Data Portal (ODP)'}</span>
+          </div>
+          <div className="flex justify-between border-b border-surface-100 dark:border-surface-800 pb-1">
+            <span className="text-surface-500">Record ID</span>
+            <span className="font-mono text-surface-900 dark:text-surface-100">{feature.provenance?.recordId || feature.id}</span>
+          </div>
+          <div className="flex justify-between border-b border-surface-100 dark:border-surface-800 pb-1">
+            <span className="text-surface-500">Verification Status</span>
+            <span className={cn("font-bold uppercase text-[9px] px-1.5 py-0.5 rounded", feature.provenance?.verificationStatus === 'verified-source-record' ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300")}>
+              {feature.provenance?.verificationStatus === 'verified-source-record' ? 'VERIFIED SOURCE' : 'OFFICIAL CADASTRE'}
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-surface-500">Fetched Timestamp</span>
+            <span className="text-surface-700 dark:text-surface-300">{feature.provenance?.fetchedAt ? new Date(feature.provenance.fetchedAt).toLocaleString() : 'Live Cache Sync'}</span>
+          </div>
         </div>
       </details>
     </div>

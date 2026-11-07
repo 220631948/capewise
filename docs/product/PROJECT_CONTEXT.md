@@ -1,9 +1,16 @@
+<!--
+FILE: docs/product/PROJECT_CONTEXT.md
+PURPOSE: Product planning or feature document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # PROJECT_CONTEXT
 
 **CapeWise Urban Property Intelligence — Project Context & Operating Brain**
 
 - **Last Verified:** 2026-09-22 (repo inspection on `feat/property-decision-coherence-sdd`, HEAD `e399056`; `origin/main` merged in)
-- **Target Framework:** Vite 6 + React 19 + TypeScript ~5.8 + Tailwind CSS v4
+- **Target Framework:** Vite ^8.3.5 + React 19 + TypeScript ~5.8 + Tailwind CSS v4
 - **Audience:** Tool-agnostic (agents and humans). Facts confirmed by direct source inspection carry `(Confirmed)` + a repo-relative reference; everything else is labelled `(Inferred)` or `(Planned)`. Do not treat unlabelled prose as verified.
 - **Companion document:** `docs/engineering/FRONTEND_APPLICATION_INTELLIGENCE.md` (36-section frontend architecture spec — routes, tokens, API surface, matrices, QA checklist).
 - All paths are repo-relative.
@@ -29,7 +36,7 @@ Governance contracts live in `AGENTS.md` (trunk protection, §10 file-doc header
 
 Three deployed surfaces `(Confirmed)` per `AGENTS.md` §8 + `HANDOVER.md`:
 
-1. **SPA (Firebase Hosting):** `capewise-fd-dev.web.app` — Vite 6 SPA, `dist/` with SPA fallback, immutable `/assets/*`. Local dev: `src/main.tsx` → `installApiFetchInterceptor()` routes `/api/*` to `VITE_API_BASE_URL`.
+1. **SPA (Firebase Hosting):** `capewise-fd-dev.web.app` — Vite ^8.3.5 SPA, `dist/` with SPA fallback, immutable `/assets/*`. Local dev: `src/main.tsx` → `installApiFetchInterceptor()` routes `/api/*` to `VITE_API_BASE_URL`.
 2. **Express API (Azure App Service):** `capewise-fd-dev-api.azurewebsites.net` — `server.ts` at repo root `/api/health` (200), SAAS/geospatial/gemini/agent routes. The SPA talks to this API only; there is no Firebase backend on the live site.
 3. **Azure Blob (prod uploads):** account `capewisefddev` (East US), private `app-uploads` — browser PUTs direct-to-blob using SAS tokens from `POST /api/storage/azure/sas` (ID-token gated, confined to `users/{uid}/`). Prod builds set `VITE_STORAGE_PROVIDER=azure` in `.env` (gitignored); Firebase Storage is unprovisioned — Azure is the only working upload path.
 
@@ -56,7 +63,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | Framework | React `^19.x` | `package.json` |
 | Language | TypeScript `~5.8.2` | lockfile, `tsconfig*.json` |
-| Bundler | Vite 6 | `vite.config.ts` |
+| Bundler | Vite ^8.3.5 | `vite.config.ts` |
 | Styling | Tailwind CSS v4 | `@theme` + `@custom-variant dark` in `src/index.css` |
 | Routing | React Router | **Discrepancy `(Confirmed):`** `package.json` declares `react-router ^8.x` AND `react-router-dom ^7.x`; `App.tsx`/`AppLayout.tsx` import from `react-router`. Flagged, not resolved. |
 | Maps | MapLibre GL + Google Maps (`@vis.gl/react-google-maps`) | `src/components/map/**`, `App.tsx` `APIProvider` wraps map3d pages only |

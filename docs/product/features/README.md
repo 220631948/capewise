@@ -1,3 +1,10 @@
+<!--
+FILE: docs/product/features/README.md
+PURPOSE: Index of all CapeWise feature specifications (CW-<DOMAIN>-<NNN>-<slug>.md), status definitions, and delivery tracking.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES:
+  - 2026-11-06: Added FILE header per §8.
+-->
 # CapeWise Feature Specifications
 
 This directory houses the dedicated, evidence-backed feature specification documents for CapeWise capabilities.

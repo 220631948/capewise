@@ -50,6 +50,8 @@
  *   - 2026-09-12 (Phase 3): Registered env_solar, env_airquality (Tier-1,
  *     zero-cent), gemini_area_summary (Tier-2, zero-cent, auth-gated).
  *   - 2026-09-14: Registered tax_udz_simulator (Tier-0, zero-cent, statutory SARS 13quad).
+ *   - 2026-11-06: Registered cct_comparables (CoCT Property FeatureServer neighbour
+ *     lookup, Tier-1) and flood_risk (local flood/coastal pre-screen, Tier-0).
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -74,6 +76,8 @@ import { envAirQualityTool } from './envAirQuality';
 import { geminiAreaSummaryTool } from './geminiAreaSummary';
 import { createNeighborhoodProfileTool } from './neighborhoodProfile';
 import { createTaxUdzSimulatorTool } from './taxUdzSimulator';
+import { createCctComparablesTool } from './cctComparables';
+import { floodRiskTool } from './floodRisk';
 
 export type {
   CapeWiseTool,
@@ -103,6 +107,8 @@ export function createDefaultRegistry(
     widen(createNeighborhoodProfileTool(deps)),
     widen(createTaxUdzSimulatorTool(deps)),
     widen(evidenceCompileTool),
+    widen(createCctComparablesTool(deps.fetch)),
+    widen(floodRiskTool),
   ];
 }
 
