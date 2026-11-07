@@ -33,6 +33,7 @@
  *     opens Google Maps in a new tab.
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Refined Spatial Studio refactor: 44px touch targets on all triggers, state-success tokens, tabular mono coordinates, and surface-50 tokens.
  *   - StreetViewCard internally calls the streetview proxy endpoints.
  *   - address is optional; header falls back to coordinates.
  *   - 2026-09-08 (Decision D-02): Added on-demand "Check Street View Coverage" toggle with 44px touch targets to prevent unnecessary quota usage and avoid viewport obstruction.
@@ -99,14 +100,14 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
               <p className="text-[10px] text-surface-500 mt-0.5">Google Street View coverage check</p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 px-2 py-0.5 bg-surface-200/50 dark:bg-surface-800 rounded-full text-[9px] font-mono text-surface-600 dark:text-surface-400">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-surface-200/50 dark:bg-surface-800 rounded-full text-[10px] font-mono tabular-nums text-surface-600 dark:text-surface-400">
             {lat.toFixed(4)}, {lng.toFixed(4)}
           </div>
         </div>
 
         <button
           onClick={() => setIsActive(true)}
-          className="w-full min-h-[44px] py-2.5 px-4 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="w-full min-h-[44px] py-2.5 px-4 bg-primary-600 hover:bg-primary-500 text-surface-50 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           aria-label="Check Street View Coverage"
         >
           <Camera className="w-4 h-4" />
@@ -120,7 +121,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
     <div className={cn("space-y-3", className)}>
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center gap-2">
-          <div className="p-1.5 bg-primary-50 dark:bg-primary-950/60 rounded-lg">
+          <div className="p-1.5 bg-primary-500/10 dark:bg-primary-500/20 rounded-lg">
             <Camera className="w-4 h-4 text-primary-600 dark:text-primary-400" />
           </div>
           <div>
@@ -129,13 +130,13 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 px-2 py-1 bg-emerald-50 dark:bg-emerald-950/40 rounded-full border border-emerald-100 dark:border-emerald-800">
-            <ShieldCheck className="w-3 h-3 text-emerald-500" />
-            <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-300 uppercase">Static Proxy Secure</span>
+          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-state-success/10 dark:bg-state-success/15 rounded-full border border-state-success/30">
+            <ShieldCheck className="w-3.5 h-3.5 text-state-success" />
+            <span className="text-[9px] font-bold text-state-success uppercase">Static Proxy Secure</span>
           </div>
           <button
             onClick={() => setIsActive(false)}
-            className="text-[10px] text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 p-1 rounded-md transition-colors"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-xs text-surface-500 hover:text-surface-800 dark:hover:text-surface-200 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             title="Hide Frontage"
             aria-label="Hide Frontage"
           >
