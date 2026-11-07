@@ -2,53 +2,49 @@
  * ============================================================
  * FILE: src/components/map/drawer/EnvironmentTab.tsx
  * PURPOSE:
- *   Environmental risk intelligence, atmospheric monitoring, wildfire,
+ *   Environmental risk intelligence, statutory floodline & coastal setback
+ *   screening (PBI-016), groundwater table analysis, atmospheric monitoring,
  *   solar potential, and 500m catchment buffer analysis tab for RightDetailDrawer.
  *
  * RESPONSIBILITIES:
  *   - Render PropertySpatialContextCard (atmosphere, fire, seismic, NDVI)
- *   - Host EnvironmentalSummaryCard, AirQualityPanel, and SolarPotentialPanel
- *   - Render NeighborhoodProfile
- *   - Provide 500m walking catchment buffer trigger and results inspection
+ *   - Render EnvironmentalHazardCard (PBI-016 quad-state flood & coastal setback screener)
+ *     Strictly enforces no false "clear" badge claims under PRAR-X Pattern 2
+ *   - Render FloodWaterTableRiskCard (Cape Flats aquifer, groundwater depth)
+ *   - Provide 500m walking catchment buffer trigger and vector results inspection
+ *   - Host SolarPotentialPanel, AirQualityPanel, EnvironmentalSummaryCard, and NeighborhoodProfile
  *
  * ARCHITECTURE ROLE:
- *   Environmental and climate risk tab inside RightDetailDrawer. Extracted in Phase 3.
- *
- * KEY ELEMENTS:
- *   - EnvironmentTab (exported React.FC component)
- *   - PropertySpatialContextCard integration
- *   - SolarPotentialPanel & AirQualityPanel
- *   - 500m Catchment buffer scanner
+ *   Environmental and climate risk category tab inside RightDetailDrawer.
  *
  * DEPENDENCIES:
- *   - react, lucide-react (Layers, CircleDashed, Activity, Check, X)
+ *   - react, lucide-react (Layers, Activity, Check, X)
  *   - @/components/ui/Button
+ *   - @/components/planning/EnvironmentalHazardCard
+ *   - @/services/spatial/EnvironmentalHazardService
  *   - @/components/map/PropertySpatialContextCard
  *   - @/components/map/EnvironmentalSummaryCard
  *   - @/components/env/SolarPotentialPanel
  *   - @/components/env/AirQualityPanel
  *   - @/components/neighborhood/NeighborhoodProfile
+ *   - ./FloodWaterTableRiskCard
  *   - @/lib/utils (cn)
  *   - ./types (DrawerTabComponentProps)
  *
- * DATA FLOW:
- *   Input: DrawerTabComponentProps (feature, buffer states, callbacks)
- *   Output: Buffer trigger events and save to drawings
- *
  * CHANGE NOTES:
- *   - 2026-09-22: Integrated FloodWaterTableRiskCard for statutory flood plain & groundwater depth visibility.
- *   - 2026-09-16: Extracted from RightDetailDrawer.tsx (Phase 3 decomposition).
- *
- * AI AGENT NOTES:
- *   - Design tokens: surface-*, primary-*, state-* scales only
- *   - 44px min-height for action buttons
+ *   - 2026-11-07: Wired PBI-016 EnvironmentalHazardCard with quad-state
+ *     statutory screening (NWA §144, NEM:ICMA §15, CoCT Coastal By-Law 2020)
+ *     and safe-harbor disclosures.
  * ============================================================
  */
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { PropertySpatialContextCard } from '@/components/map/PropertySpatialContextCard';
+import { EnvironmentalHazardCard } from '@/components/planning/EnvironmentalHazardCard';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
+import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
@@ -68,10 +64,39 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   isSavingBuffer,
   className,
 }) => {
+  // PBI-016: Quad-state environmental hazard evaluation (Floodlines & Coastal Setback)
+  const hazardAssessment = useMemo<EnvironmentalHazardResult>(() => {
+    if (feature?.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')) {
+      try {
+        return EnvironmentalHazardService.evaluateParcelGeometry(feature as any);
+      } catch {
+        // Fall back to coordinate evaluation
+      }
+    }
+
+    const coords: [number, number] | null = feature?.center
+      ? (Array.isArray(feature.center)
+          ? [feature.center[0], feature.center[1]]
+          : [feature.center.lng, feature.center.lat])
+      : (feature as any)?.centroidLng && (feature as any)?.centroidLat
+      ? [(feature as any).centroidLng, (feature as any).centroidLat]
+      : null;
+
+    return EnvironmentalHazardService.evaluateCoordinate(coords);
+  }, [feature]);
+
+  const sg26Code = feature.sg26 || (feature.properties as any)?.sg26 || feature.id;
+
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
       <PropertySpatialContextCard feature={feature} />
+
+      {/* PBI-016: Statutory Flood & Coastal Setback Screener */}
+      <EnvironmentalHazardCard
+        assessment={hazardAssessment}
+        parcelSg26={sg26Code}
+      />
 
       {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
       <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />

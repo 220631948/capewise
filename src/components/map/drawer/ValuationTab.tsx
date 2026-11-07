@@ -132,6 +132,17 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
             </div>
           </div>
         )}
+
+        {/* Statutory MPRA Lifecycle & Rates Policy Disclosure */}
+        <div className="mt-2 pt-2 border-t border-primary-500/15 text-[11px] text-surface-600 dark:text-surface-400 space-y-1">
+          <div className="flex items-center justify-between font-mono text-[10px]">
+            <span>Valuation Date: <strong>1 July 2025 (GV2025)</strong></span>
+            <span>Rates Period: <strong>1 July 2026 – 30 June 2027</strong></span>
+          </div>
+          <p className="text-[10px] text-surface-500 leading-relaxed">
+            <strong>MPRA Statutory Lifecycle (Act 6 of 2004):</strong> Under s49/50, objections are submitted to the municipal valuer. Under s53, owners have <strong>30 days</strong> to request written reasons. Under s54, appeals to the Valuation Appeal Board (VAB) must be lodged within <strong>30 days</strong> of decision, or <strong>21 days</strong> of receipt of written reasons.
+          </p>
+        </div>
       </div>
 
       {/* Valuation Explain Panel */}
@@ -220,13 +231,13 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
         </div>
       </div>
 
-      {/* SARS Section 13quad UDZ Tax Depreciation Studio */}
+      {/* SARS Section 13quat UDZ Tax Depreciation Studio */}
       {udzEligibility && (
         <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-purple-600 dark:text-purple-400" />
             <h4 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">
-              SARS Section 13quad UDZ Tax Studio
+              SARS Section 13quat UDZ Tax Studio
             </h4>
           </div>
           <UdzTaxSimulatorStudio

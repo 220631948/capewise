@@ -76,6 +76,8 @@ export interface MultiParcelPortfolioSummaryProps {
   onBulkExport?: () => void;
   /** Bulk add to CRM deals callback */
   onBulkAddDeal?: () => void;
+  /** Launch site assembly studio for selected parcels */
+  onLaunchSiteAssembly?: () => void;
   className?: string;
 }
 
@@ -86,6 +88,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
   onClearAll,
   onBulkExport,
   onBulkAddDeal,
+  onLaunchSiteAssembly,
   className,
 }) => {
   // Aggregate Metrics Memoization
@@ -288,6 +291,18 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
           >
             <Plus className="w-4 h-4" />
             <span>Create Portfolio Deal</span>
+          </button>
+        )}
+
+        {onLaunchSiteAssembly && (
+          <button
+            type="button"
+            onClick={onLaunchSiteAssembly}
+            className="flex min-h-[44px] items-center justify-center gap-1.5 px-3 rounded-xl border border-primary-500/30 bg-primary-500/10 hover:bg-primary-500/20 text-primary-700 dark:text-primary-300 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            title="Launch Site Assembly Studio for selected parcels"
+          >
+            <Layers className="w-4 h-4" />
+            <span>Site Assembly</span>
           </button>
         )}
 

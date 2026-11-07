@@ -921,12 +921,20 @@ export const MapPage = () => {
     const handleOpenSpreadsheet = () => setIsSpreadsheetOpen(true);
     const handleOpenGeoprocessing = () => setShowGeoprocessing(true);
     const handleOpenDataHub = () => setIsOpenDataModalOpen(true);
-    const handleOpenGisAgent = () => setShowGisAgent(true);
+    const handleOpenGisAgent = () => {
+      setShowGisAgent(true);
+      if (typeof window !== 'undefined' && window.innerWidth < 1280 && isPanelExpanded) {
+        setIsPanelExpanded(false);
+      }
+    };
     const handleGisAgentQuery = (e: Event) => {
       const customEvent = e as CustomEvent<{ query?: string }>;
       if (customEvent.detail?.query) {
         setPendingGisAgentQuery(customEvent.detail.query);
         setShowGisAgent(true);
+        if (typeof window !== 'undefined' && window.innerWidth < 1280 && isPanelExpanded) {
+          setIsPanelExpanded(false);
+        }
       }
     };
     window.addEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
@@ -941,7 +949,14 @@ export const MapPage = () => {
       window.removeEventListener('capewise:open-gis-agent', handleOpenGisAgent);
       window.removeEventListener('capewise:gis-agent:query', handleGisAgentQuery);
     };
-  }, []);
+  }, [isPanelExpanded]);
+
+  // Canvas Docking, Mutual Exclusivity & Inert State Preservation between Drawer and MapRightRail
+  const drawerScrollTopRef = useRef<number>(0);
+  const lastDrawerFocusedElementRef = useRef<HTMLElement | null>(null);
+  const drawerScrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+
 
   const [accordionOpen, setAccordionOpen] = useState({
     layers: false,
@@ -3829,6 +3844,32 @@ export const MapPage = () => {
       if (showGisAgent) setShowGisAgent(false);
     }
   }, [drawMode, layerPanelOpen, filterPanelOpen, drawerOpen, isBufferPanelOpen, showMarketChat, showGisAgent]);
+
+  // Canvas Docking, Mutual Exclusivity & Inert State Preservation between Drawer and MapRightRail
+  useEffect(() => {
+    const isRailActive = Boolean(showGisAgent || showMarketChat);
+    if (isRailActive) {
+      if (document.activeElement instanceof HTMLElement) {
+        lastDrawerFocusedElementRef.current = document.activeElement;
+      }
+      if (drawerScrollContainerRef.current) {
+        const scrollable = drawerScrollContainerRef.current.querySelector('.overflow-y-auto');
+        if (scrollable) {
+          drawerScrollTopRef.current = scrollable.scrollTop;
+        }
+      }
+    } else {
+      if (drawerScrollContainerRef.current) {
+        const scrollable = drawerScrollContainerRef.current.querySelector('.overflow-y-auto');
+        if (scrollable && drawerScrollTopRef.current > 0) {
+          scrollable.scrollTop = drawerScrollTopRef.current;
+        }
+      }
+      if (lastDrawerFocusedElementRef.current && document.contains(lastDrawerFocusedElementRef.current)) {
+        lastDrawerFocusedElementRef.current.focus();
+      }
+    }
+  }, [showGisAgent, showMarketChat]);
 
   const handleSpatialFiltersApplied = (filters: any) => {
     if (filters.withinProject) {
@@ -7067,6 +7108,14 @@ export const MapPage = () => {
           // chunk (drawer + recharts + pdf-lib) transfers only on use.
           drawerMounted ? (
           <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-surface-400">Loading property details...</div>}>
+            <div
+              ref={drawerScrollContainerRef}
+              inert={(showGisAgent || showMarketChat) ? true : undefined}
+              className={cn(
+                "h-full w-full transition-opacity duration-200",
+                (showGisAgent || showMarketChat) ? "pointer-events-none opacity-0 select-none" : "opacity-100"
+              )}
+            >
             {osintDrawerInfo ? (
               <OsintDrawer
                 isOpen={!!osintDrawerInfo && !osintPending}
@@ -7100,15 +7149,18 @@ export const MapPage = () => {
                 is3dEnvelopeActive={is3dEnvelopeActive}
                 activeTab={rightDrawerTab}
                 onTabChange={setRightDrawerTab}
+                isActive={!(showGisAgent || showMarketChat)}
+                isInert={showGisAgent || showMarketChat}
               />
             )}
+            </div>
           </Suspense>
           ) : null
         }
         isLeftOpen={isPanelExpanded && !isMapFullscreen}
         isSidebarOpen={!sidebarCollapsed && !isMapFullscreen}
         isLayerOpen={isPanelExpanded && !isMapFullscreen}
-        isDetailOpen={Boolean(drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1)}
+        isDetailOpen={Boolean((drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1) && !(showGisAgent || showMarketChat))}
         onToggleLeft={() => setIsPanelExpanded(!isPanelExpanded)}
         onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
         onToggleLayer={() => setIsPanelExpanded(!isPanelExpanded)}
