@@ -223,6 +223,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       {/* Fullscreen Telemetry HUD */}
       {isMapFullscreen && (
         <MapStatusHUD
+          className="bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] left-1/2 -translate-x-1/2 max-w-[calc(100vw-5rem)] sm:max-w-none"
           latitude={viewState.latitude}
           longitude={viewState.longitude}
           zoom={viewState.zoom}
