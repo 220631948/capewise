@@ -207,6 +207,14 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     ahead of any service call. Field-observation coordinates stay unvalidated
  *     here, exactly as before. No URL, method, auth posture, validation, response,
  *     or error-contract change.
+ *   - 2026-11-06 (refactor slice J): GET /api/admin/auth-diagnostics and GET
+ *     /api/auth/status moved verbatim to src/server/routes/authDiagnosticsRoutes.ts.
+ *     adminRequireRole(['super_admin']) stays adjacent to the admin path literal,
+ *     because endpoints.tsv classifies that row as guard-class and
+ *     route-auth-parity.test.ts asserts the text pairing. parseJsonArrayEnv is
+ *     closure-scoped here, so it is injected rather than imported. The two routes
+ *     keep their DIFFERENT fail-closed contracts on purpose: 'Firebase Admin not
+ *     initialized' (adminApp only) and 'Firestore down' (db only).
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -398,6 +406,11 @@ import {
   createSaveFieldObservationHandler,
   type FieldObservationsRouteDependencies
 } from './src/server/routes/fieldObservationsRoutes.ts';
+import {
+  createAuthDiagnosticsHandler,
+  createAuthStatusHandler,
+  type AuthDiagnosticsRouteDependencies,
+} from './src/server/routes/authDiagnosticsRoutes.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -2816,44 +2829,14 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/admin/auth-diagnostics', adminRequireRole(['super_admin']), async (req, res) => {
-    if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+  const authDiagnosticsDeps: AuthDiagnosticsRouteDependencies = {
+    getDb,
+    getAdminApp: () => adminApp,
+    parseJsonArrayEnv,
+  };
+  app.get('/api/admin/auth-diagnostics', adminRequireRole(['super_admin']), createAuthDiagnosticsHandler(authDiagnosticsDeps));
 
-    // Guard enforces Bearer verification via verifyIdToken.
-    // Rejection contract: Unauthorized: Missing authorization header.
-    // RBAC: Only administrators can view auth diagnostics.
-    try {
-      // Dev/test expected users configured out of band via DIAGNOSTIC_EXPECTED_USERS
-      // JSON array. Defaults to none — no hardcoded credentials in source.
-      const expectedUsers = parseJsonArrayEnv<{ email: string; uid: string }>(
-        'DIAGNOSTIC_EXPECTED_USERS'
-      );
-
-      const diagnostics = await Promise.all(expectedUsers.map(async (u) => {
-        try {
-          const authUser = await adminApp.auth().getUser(u.uid);
-          return { email: u.email, uid: u.uid, authExists: true, match: authUser.email === u.email };
-        } catch (e) {
-          return { email: u.email, uid: u.uid, authExists: false, error: e };
-        }
-      }));
-
-      res.json({ diagnostics });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-
-  app.get('/api/auth/status', async (req, res) => {
-      const db = getDb();
-      if (!db) return res.status(500).json({ error: 'Firestore down' });
-      try {
-        const usersSnap = await db.collection('users').limit(1).get();
-        return res.json({ exists: !usersSnap.empty });
-      } catch (err: any) {
-        return res.status(500).json({ error: err.message });
-      }
-  });
+  app.get('/api/auth/status', createAuthStatusHandler(authDiagnosticsDeps));
 
   // Core helper function: verifyOrProvisionUser
   // Checks for existence of user IDs (like 'usr-3') in both SQL user table, Firebase Auth, and Firestore before proceeding with impersonation, auto-creating a stub if missing.
