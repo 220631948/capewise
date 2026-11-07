@@ -5650,7 +5650,6 @@ Your answers MUST adhere to the following rules:
   app.use(createSurveyRouter(requireAuth(), adminRequireRole));
   app.use(mapsLimiter, createEnvironmentalRiskRouter(requireAuth()));
   app.use(mapsLimiter, createAccessibilityRouter(undefined, requireAuth()));
-  app.use(mapsLimiter, createNdviRouter(undefined, { requireAuthMiddleware: requireAuth() }));
 
   app.post('/api/register-tenant', requireAuth(), async (req, res) => {
     const db = getDb();
