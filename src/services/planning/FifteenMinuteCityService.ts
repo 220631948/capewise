@@ -38,9 +38,15 @@
  * CHANGE NOTES:
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
  *   - Uses Cape Town walking (4.5 km/h) and cycling (15 km/h) speed profiles.
+ *   - 2026-11-07 (PBI-053): geometry is radial straight-line distance, not a
+ *     routed network isochrone. Every band and GeoJSON feature now carries
+ *     geometryKind: 'straight-line-estimate' so no surface can present it as
+ *     a routed contour.
  *
  * AI AGENT NOTES:
  *   - Strictly enforce EPSG:4326 coordinate order [longitude, latitude].
+ *   - Never drop the geometryKind discriminator or rename it back to an
+ *     unqualified "isochrone" until a routed provider exists.
  * ============================================================
  */
 
@@ -110,6 +116,7 @@ export class FifteenMinuteCityService {
       return {
         timeMinutes: minutes,
         mode: 'walking',
+        geometryKind: 'straight-line-estimate',
         polygon,
         destinationsCovered: covered,
         categoryCoverage
@@ -197,7 +204,8 @@ export class FifteenMinuteCityService {
           distanceM: b.distanceM,
           color: b.color,
           label: b.label,
-          type: 'isochrone_band'
+          type: 'straight_line_estimate_band',
+          geometryKind: 'straight-line-estimate'
         },
         geometry: {
           type: 'Polygon',

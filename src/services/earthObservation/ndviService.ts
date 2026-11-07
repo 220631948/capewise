@@ -4,12 +4,16 @@
  * PURPOSE:   Validate NDVI requests and query Sentinel-2 STAC scenes.
  * RESPONSIBILITIES:   - Enforce bounded bbox/date/cloud/expression inputs.
  *   - Apply a timeout to every STAC search and normalize scene provenance.
+ *   - Confine caller-supplied raster URLs to allowlisted STAC asset hosts.
  * ARCHITECTURE ROLE:  Framework-independent Earth Observation service used by API routes.
- * KEY ELEMENTS:       - validateNdviQuery, NdviStacService, normalizeStacScene
+ * KEY ELEMENTS:       - validateNdviQuery, validateNdviAssetUrl, NdviStacService, normalizeStacScene
  * DEPENDENCIES:       - StacSentinelProvider.
  * DATA FLOW:  Input: validated NDVI query. Output: normalized Tier 1 STAC scenes.
  * CHANGE NOTES:  - The provider's existing bounded search is wrapped with a hard timeout.
+ *   - assetUrl is allowlisted (host/protocol/port/credentials) to keep the TiTiler
+ *     proxy from becoming an SSRF hop into the raster worker's network position.
  * AI AGENT NOTES:  - Never synthesize scene pixels or PNG bytes when TiTiler is unavailable.
+ *   - Never widen the asset-host allowlist without a licence and security review.
  * ============================================================
  */
 
@@ -25,6 +29,39 @@ const CANONICAL_NDVI = '(B08-B04)/(B08+B04)' as const;
 const DEFAULT_TIMEOUT_MS = 8_000;
 const MAX_TIMEOUT_MS = 10_000;
 const MAX_RESULTS = 20;
+
+/**
+ * Raster COG hosts that Sentinel-2 L2A assets legitimately resolve to.
+ * Exact hosts only: a suffix match would accept `…amazonaws.com.evil.test`.
+ */
+const NDVI_ASSET_HOST_ALLOWLIST: ReadonlySet<string> = new Set([
+  'sentinel-cogs.s3.us-west-2.amazonaws.com',
+  'ai4edataeuwest.blob.core.windows.net'
+]);
+
+export function validateNdviAssetUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new NdviQueryValidationError('assetUrl is not a valid absolute URL');
+  }
+
+  if (parsed.protocol !== 'https:') {
+    throw new NdviQueryValidationError('assetUrl must use https');
+  }
+  if (parsed.username || parsed.password) {
+    throw new NdviQueryValidationError('assetUrl must not embed credentials');
+  }
+  if (parsed.port && parsed.port !== '443') {
+    throw new NdviQueryValidationError('assetUrl must not use a non-standard port');
+  }
+  if (!NDVI_ASSET_HOST_ALLOWLIST.has(parsed.hostname.toLowerCase())) {
+    throw new NdviQueryValidationError('assetUrl host is not an allowlisted STAC asset host');
+  }
+
+  return parsed.toString();
+}
 
 export class NdviQueryValidationError extends Error {
   public readonly code = 'INVALID_NDVI_QUERY' as const;
@@ -104,6 +141,10 @@ export function validateNdviTileQuery(input: Record<string, unknown>): void {
 
   if (input.date !== undefined) {
     parseDate(input.date);
+  }
+
+  if (input.assetUrl !== undefined) {
+    validateNdviAssetUrl(String(input.assetUrl));
   }
 }
 
