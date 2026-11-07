@@ -80,6 +80,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from '@/components/ui/DropdownMenu';
+import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 
 // Modular drawer tab components & types
 import {
@@ -217,6 +218,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [editingNote, setEditingNote] = useState<Annotation | null>(null);
   const [isAddDealOpen, setIsAddDealOpen] = useState(false);
+  const [isCommercialModalOpen, setIsCommercialModalOpen] = useState(false);
   const { deals } = useDeals();
   const { toast } = useToast();
   const [compRadiusKm, setCompRadiusKm] = useState<number>(1.0);
@@ -662,16 +664,16 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           {!isDrawing && feature && (
             <>
-              {/* Primary CTA */}
+              {/* Primary CTA: Commercial Snapshot / Dossier Export */}
               <Button
                 type="button"
                 size="sm"
-                onClick={() => setIsAddDealOpen(true)}
-                className="min-h-[44px] text-xs bg-primary-600 hover:bg-primary-500 text-white font-semibold flex items-center gap-1.5 px-3 rounded-lg shadow-2xs cursor-pointer whitespace-nowrap"
-                title="Convert property into CRM acquisition deal opportunity"
+                onClick={() => setIsCommercialModalOpen(true)}
+                className="min-h-[44px] text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-2xs cursor-pointer whitespace-nowrap"
+                title="Get statutory property feasibility dossier and cryptographic verification seal"
               >
-                <Building2 className="h-3.5 w-3.5" />
-                <span>+ Add Deal</span>
+                <FileStack className="h-3.5 w-3.5" />
+                <span>Export Dossier (R199)</span>
               </Button>
 
               {/* Accessible Secondary Actions Dropdown */}
@@ -687,9 +689,13 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuItem onClick={() => setIsAddDealOpen(true)} className="cursor-pointer gap-2">
+                    <Building2 className="h-4 w-4 text-primary-600" />
+                    <span>+ Add Acquisition Deal</span>
+                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={handleDownloadPdf} className="cursor-pointer gap-2">
-                    <FileStack className="h-4 w-4 text-emerald-600" />
-                    <span>Download PDF Dossier</span>
+                    <Download className="h-4 w-4 text-surface-600" />
+                    <span>Quick Preview PDF</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => navigate(`/app/parcel/${feature.id}`)} className="cursor-pointer gap-2">
                     <ExternalLink className="h-4 w-4 text-primary-600" />
@@ -983,6 +989,25 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
             }m²`,
             stage: 'lead',
             priority: 'Medium',
+          }}
+        />
+      )}
+
+      {/* Commercial Pay-Per-Dossier Checkout Modal */}
+      {isCommercialModalOpen && feature && (
+        <CommercialSnapshotCheckoutModal
+          isOpen={isCommercialModalOpen}
+          onClose={() => setIsCommercialModalOpen(false)}
+          erfNumber={String(feature.erfNumber || feature.id || '')}
+          suburb={String((feature as any).suburb || feature.allotmentArea || 'Cape Town')}
+          initialProfile="TIER_1_FACTUAL"
+          onComplete={(result) => {
+            setIsCommercialModalOpen(false);
+            toast({
+              title: "Dossier Unlocked",
+              description: `Verification Seal #${result.sealId.slice(0, 8)} issued. Vector PDF download ready.`,
+              variant: "default",
+            });
           }}
         />
       )}
