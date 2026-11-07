@@ -35,6 +35,9 @@
  *   - Close button 44px + focus-ring; Title/Description dark variants AA (2026-09)
  *   - 2026-10-13 (S3): close affordance composed from the shared IconButton (label
  *     "Close panel") instead of a duplicated inline class list.
+ *   - 2026-11-07: SheetTitle changed from text-surface-950 to text-surface-900;
+ *     surface-950 is sanctioned only inside .public-editorial (LPD-005) and must
+ *     never appear in authenticated app surfaces.
  *
  * AI AGENT NOTES:
  *   - Keep per-side slide classes in sideClasses map
@@ -122,7 +125,7 @@ export const SheetTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title ref={ref} className={cn("text-lg font-semibold text-surface-950 dark:text-surface-50", className)} {...props} />
+  <DialogPrimitive.Title ref={ref} className={cn("text-lg font-semibold text-surface-900 dark:text-surface-50", className)} {...props} />
 ));
 SheetTitle.displayName = DialogPrimitive.Title.displayName;
 

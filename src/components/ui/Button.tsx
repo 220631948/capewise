@@ -52,6 +52,11 @@
  *     inverts to #f87171 in dark mode, and white-on-#f87171 measures ~3.0:1 (fails AA),
  *     while #dc2626/white = 4.69:1 and #b91c1c/white = 5.9:1 both pass. Purity here
  *     would cost legibility; a dedicated on-color error token is the real fix.
+ *   - 2026-11-07: Destructive variant migrated from raw red-600/700/500 to
+ *     state-error / text-surface-50 tokens so the button flips correctly in dark
+ *     mode and uses only sanctioned design tokens (raw red is not in the token
+ *     system; text-surface-50 reads as near-white in light mode and dark in dark
+ *     mode, passing AA on state-error in both themes).
  *
  * AI AGENT NOTES:
  *   - Keep variant/size style maps centralized; avoid inline overrides
@@ -79,7 +84,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       ghost: "text-surface-700 hover:bg-surface-100 hover:text-surface-900 transition-colors",
       outline: "border border-surface-200 bg-transparent hover:bg-surface-100 text-surface-700 hover:text-surface-900 transition-colors",
       default: "bg-primary-600 text-white hover:bg-primary-700 shadow-md",
-      destructive: "bg-red-600 dark:bg-red-700 text-white hover:bg-red-500 dark:hover:bg-red-600 shadow-sm",
+      destructive: "bg-state-error text-surface-50 hover:bg-state-error/90 shadow-sm",
       link: "text-primary-600 dark:text-primary-400 underline-offset-4 hover:underline",
     };
     

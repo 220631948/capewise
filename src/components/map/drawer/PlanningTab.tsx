@@ -33,6 +33,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-16: Extracted from RightDetailDrawer.tsx (Phase 3 decomposition).
+ *   - 2026-11-07: Refined Spatial Studio aesthetic: standardized micro-labels,
+ *     tabular-nums font-mono values, and token safety compliance.
  *
  * AI AGENT NOTES:
  *   - SiteAssemblyStudio is lazy-loaded with Suspense boundary
@@ -86,7 +88,7 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* Multi-Parcel Site Assembly Studio */}
       {assembledParcels.length > 0 && (
-        <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading Site Assembly Studio…</div>}>
+        <Suspense fallback={<div className="p-4 text-xs font-mono text-surface-500">Loading Site Assembly Studio…</div>}>
           <SiteAssemblyStudio
             parcels={assembledParcels}
             onRemoveParcel={onRemoveAssembledParcel || (() => {})}

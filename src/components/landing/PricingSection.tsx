@@ -87,48 +87,49 @@ interface AccessTier {
 const ACCESS_TIERS: AccessTier[] = [
   {
     id: "guest",
-    name: "Explore the map",
-    tag: "Guest · no account",
+    name: "Explore & Instant Reports",
+    tag: "Guest · Pay-per-dossier",
     description:
-      "Open the Cape Town map in your browser and inspect parcels right away.",
+      "Open the Cape Town map in your browser and purchase statutory reports on demand.",
     features: [
-      "Cadastral and zoning layers for the City of Cape Town, with rate figures computed from this product's FY2025 band table",
-      "Illustrative figures from this product's own FY2025 rate band table — not retrieved from the City valuation roll",
-      "Pan, zoom and read parcel detail without signing up",
-      "Sources: CoCT Open Data and ArcGIS FeatureServer",
+      "Cadastral and zoning layers for the City of Cape Town with FY2025 rates scorecard",
+      "Pay-Per-Export Feasibility Dossiers (R199 Factual Snapshot / R450 Full Feasibility)",
+      "Cryptographic SHA-256 tamper-evident seal and 24-hour verification token",
+      "No account or subscription required to purchase single-parcel reports",
     ],
     ctaText: "Open the live map",
     ctaLink: "/app/map",
-    featured: false,
+    ctaNote: "Instant report checkout available on any parcel.",
+    featured: true,
   },
   {
     id: "workspace",
     name: "Create your workspace",
-    tag: "Free self-service",
+    tag: "Free pilot onboarding",
     description:
       "Provision a private tenant for your firm and invite your team.",
     features: [
       "A private CapeWise tenant workspace you own",
-      "Invite colleagues with role-based access",
-      "Save your own drawings, uploaded layers and annotations",
-      "Export due-diligence reports stamped with a SHA-256 content fingerprint",
+      "Invite colleagues with role-based member management (Admin / Analyst / Viewer)",
+      "Save custom spatial drawings, uploaded CAD/GeoJSON layers, and site annotations",
+      "Bulk parcel screening, 500m urban catchment analysis & site assemblage",
     ],
     ctaText: "Create a workspace",
     ctaLink: "/register-tenant",
-    ctaNote: "Self-service setup. Billing is not enabled yet.",
-    featured: true,
+    ctaNote: "Free self-service pilot onboarding for property firms.",
+    featured: false,
   },
   {
     id: "organisation",
     name: "Teams and municipalities",
     tag: "Managed accounts",
     description:
-      "Multi-seat billing and enterprise provisioning are not sold online yet.",
+      "High-volume programmatic API access and spatial vector tile syndication.",
     features: [
-      "No published team pricing at this time",
-      "No self-serve enterprise setup today",
-      "Accounts are issued by your organisation's administrator",
-      "SSO, dedicated data partitions and service-level terms are outside this release",
+      "Dedicated Firestore partition and custom municipal scheme rule configuration",
+      "Audit logging, SSO federation, and tenant boundary enforcement",
+      "Conveyancer, valuer, and developer platform integration",
+      "Service-level guarantees and priority data refresh",
     ],
     ctaText: "Existing members: sign in",
     ctaLink: "/sign-in",
@@ -155,7 +156,7 @@ export const PricingSection: React.FC = () => {
               <span className="text-primary-400">fit your firm.</span>
             </>
           }
-          subtitle="Explore Cape Town freely as a guest or provision a private tenant workspace with role-based member management and tamper-evident dossier exports. Team plans and online self-service billing are planned for upcoming releases."
+          subtitle="Explore Cape Town freely as a guest, purchase single-parcel statutory feasibility dossiers on demand (from R199), or provision a dedicated tenant workspace with team collaboration and tamper-evident exports."
         >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />

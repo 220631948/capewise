@@ -23,7 +23,7 @@
  *   - ValuationExplainPanel & CMA studio
  *
  * DEPENDENCIES:
- *   - react, lucide-react (Info, Sparkles, Filter, SlidersHorizontal, ArrowRight)
+ *   - react, lucide-react (Info, Sparkles, Filter)
  *   - @/components/ui/Button
  *   - @/components/valuation/ValuationExplainPanel
  *   - @/components/valuation/EstimatedValuePanel
@@ -43,6 +43,10 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-16: Extracted from RightDetailDrawer.tsx (Phase 3 decomposition).
+ *   - 2026-11-07: Refined Spatial Studio aesthetic: replaced non-compliant emerald/purple
+ *     tokens with state-success and primary-*; formatted currency and figures with
+ *     tabular-nums font-mono text-xs font-semibold; applied text-[10px] font-bold uppercase
+ *     tracking-wider micro-labels; ensured min-44px touch targets on CMA select dropdowns with focus-ring.
  *
  * AI AGENT NOTES:
  *   - Respect coctFY2025() rules from AGENTS.md §5: never hardcode rate factors!
@@ -83,32 +87,29 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
   setCompDateWindowMonths,
   className,
 }) => {
-  const formatZarValue = (val: number) =>
-    new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(val);
-
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
       {/* Statutory Valuation & Rates Summary Banner */}
-      <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4 dark:bg-primary-500/10 space-y-3">
+      <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4 dark:bg-primary-500/10 space-y-3 shadow-xs">
         <div className="flex items-center justify-between">
-          <p className="text-xs font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300 flex items-center gap-1.5">
-            <Info className="h-4 w-4" aria-hidden /> Valuation & Statutory Rates
+          <p className="text-xs font-bold uppercase tracking-wider text-primary-700 dark:text-primary-300 flex items-center gap-1.5">
+            <Info className="h-4 w-4 shrink-0" aria-hidden /> Valuation & Statutory Rates
           </p>
-          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[9px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
+          <span className="rounded-full border border-state-success/30 bg-state-success/10 px-2.5 py-0.5 text-[9px] font-bold uppercase text-state-success">
             GV2025 Roll
           </span>
         </div>
 
         <div className="flex flex-wrap items-baseline gap-2 pt-1">
-          <span className="font-mono text-base font-bold text-surface-900 dark:text-surface-50">
+          <span className="tabular-nums font-mono text-base font-bold text-surface-900 dark:text-surface-50">
             Municipal: {feature.lastValuation || feature.landValue ? `R ${(feature.lastValuation ?? feature.landValue ?? 0).toLocaleString()}` : '—'}
           </span>
           <span className="text-surface-400">·</span>
-          <span className="font-mono text-base font-bold text-emerald-700 dark:text-emerald-300">
+          <span className="tabular-nums font-mono text-base font-bold text-state-success">
             AVM: {valuationResult.estimatedValue != null ? `R ${valuationResult.estimatedValue.toLocaleString()}` : '—'}
           </span>
           {valuationResult.confidenceCategory && (
-            <span className="text-xs text-surface-500">
+            <span className="text-xs text-surface-500 tabular-nums">
               ({valuationResult.confidenceCategory} · {valuationResult.confidenceScore}%)
             </span>
           )}
@@ -117,15 +118,15 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
         {coctRatesResult && (
           <div className="pt-2 border-t border-primary-500/15 grid grid-cols-2 gap-3 text-xs">
             <div>
-              <span className="text-surface-500 block text-[10px] font-semibold uppercase">Est. Monthly Rates:</span>
-              <span className="font-mono font-bold text-primary-700 dark:text-primary-300 text-sm">
+              <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">Est. Monthly Rates:</span>
+              <span className="tabular-nums font-mono font-bold text-primary-700 dark:text-primary-300 text-sm">
                 R {Math.round(coctRatesResult.monthlyPropertyRatesZar).toLocaleString()} / mo
               </span>
               <span className="text-[10px] text-surface-400 block">coctFY2025() · R300k statutory rebate</span>
             </div>
             <div>
-              <span className="text-surface-500 block text-[10px] font-semibold uppercase">Total Utilities Est.:</span>
-              <span className="font-mono font-bold text-surface-800 dark:text-surface-200 text-sm">
+              <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">Total Utilities Est.:</span>
+              <span className="tabular-nums font-mono font-bold text-surface-800 dark:text-surface-200 text-sm">
                 R {Math.round(coctRatesResult.totalMonthlyUtilityEstimateZar).toLocaleString()} / mo
               </span>
               <span className="text-[10px] text-surface-400 block">Water / grid / refuse fixed tariffs</span>
@@ -135,7 +136,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
         {/* Statutory MPRA Lifecycle & Rates Policy Disclosure */}
         <div className="mt-2 pt-2 border-t border-primary-500/15 text-[11px] text-surface-600 dark:text-surface-400 space-y-1">
-          <div className="flex items-center justify-between font-mono text-[10px]">
+          <div className="flex items-center justify-between font-mono text-[10px] tabular-nums">
             <span>Valuation Date: <strong>1 July 2025 (GV2025)</strong></span>
             <span>Rates Period: <strong>1 July 2026 – 30 June 2027</strong></span>
           </div>
@@ -156,7 +157,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* Historical Valuation Trend Chart */}
       {memoizedValuationTrends && memoizedValuationTrends.length > 0 && (
-        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-2">
+        <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-2 shadow-xs">
           <h4 className="text-xs font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
             Valuation History & Trends
           </h4>
@@ -166,7 +167,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* Transaction Timeline & Anomalies */}
       {memoizedTransactionHistory && memoizedTransactionHistory.length > 0 && (
-        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+        <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
           <h4 className="text-xs font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300">
             Transaction History
           </h4>
@@ -180,22 +181,23 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
       {priceForecast && <ForecastPanel forecast={priceForecast} />}
 
       {/* Comparable Sales CMA Filter Toolbar */}
-      <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+      <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
         <div className="flex items-center justify-between">
           <h4 className="text-xs font-bold uppercase tracking-wider text-surface-700 dark:text-surface-300 flex items-center gap-1.5">
             <Filter className="h-3.5 w-3.5 text-primary-500" />
             Comparable Sales (CMA Studio)
           </h4>
-          <span className="text-[10px] font-mono text-surface-400">Radius: {compRadiusKm} km</span>
+          <span className="text-[10px] tabular-nums font-mono text-surface-500 font-semibold">Radius: {compRadiusKm} km</span>
         </div>
 
         <div className="grid grid-cols-3 gap-2 pt-1">
           <div>
-            <label className="text-[10px] uppercase font-bold text-surface-500 block mb-1">Radius (km)</label>
+            <label className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Radius (km)</label>
             <select
               value={compRadiusKm}
               onChange={(e) => setCompRadiusKm(Number(e.target.value))}
-              className="w-full text-xs font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded p-1.5 min-h-[44px]"
+              aria-label="Comparable sales radius in kilometers"
+              className="w-full text-xs tabular-nums font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <option value={0.5}>0.5 km</option>
               <option value={1.0}>1.0 km</option>
@@ -205,11 +207,12 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
           </div>
 
           <div>
-            <label className="text-[10px] uppercase font-bold text-surface-500 block mb-1">Zoning Match</label>
+            <label className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Zoning Match</label>
             <select
               value={compZoningMatchOnly ? 'exact' : 'any'}
               onChange={(e) => setCompZoningMatchOnly(e.target.value === 'exact')}
-              className="w-full text-xs bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded p-1.5 min-h-[44px]"
+              aria-label="Filter comparables by zoning match"
+              className="w-full text-xs font-sans bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <option value="any">Any Zoning</option>
               <option value="exact">Exact Zoning</option>
@@ -217,11 +220,12 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
           </div>
 
           <div>
-            <label className="text-[10px] uppercase font-bold text-surface-500 block mb-1">Window</label>
+            <label className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Window</label>
             <select
               value={compDateWindowMonths}
               onChange={(e) => setCompDateWindowMonths(Number(e.target.value))}
-              className="w-full text-xs font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded p-1.5 min-h-[44px]"
+              aria-label="Filter comparables by transaction time window"
+              className="w-full text-xs tabular-nums font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <option value={12}>12 Months</option>
               <option value={24}>24 Months</option>
@@ -233,9 +237,9 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* SARS Section 13quat UDZ Tax Depreciation Studio */}
       {udzEligibility && (
-        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+        <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-purple-600 dark:text-purple-400" />
+            <Sparkles className="h-4 w-4 text-primary-600 dark:text-primary-400" />
             <h4 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">
               SARS Section 13quat UDZ Tax Studio
             </h4>

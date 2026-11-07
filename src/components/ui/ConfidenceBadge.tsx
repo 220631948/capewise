@@ -3,6 +3,43 @@
  * FILE: src/components/ui/ConfidenceBadge.tsx
  * PURPOSE: Render data confidence provenance badge with visual tier icons,
  *          accessible screen reader labels, and WCAG AA contrast.
+ *
+ * RESPONSIBILITIES:
+ *   - Render a pill-shaped badge per confidence tier (VERIFIED / COMPUTED /
+ *     ESTIMATED / UNAVAILABLE) with icon, accessible name, and tooltip
+ *   - Use semantic state-* / surface-* design tokens only; never raw accent
+ *     colors (emerald / blue / amber) which are landing-only (LPD-010)
+ *
+ * ARCHITECTURE ROLE:
+ *   Shared provenance UI primitive; consumed by property detail panels and
+ *   map feature popups to communicate data confidence at a glance.
+ *
+ * KEY ELEMENTS:
+ *   - ConfidenceBadge component
+ *   - ConfidenceBadgeProps interface (tier, source, size, showIcon, className)
+ *
+ * DEPENDENCIES:
+ *   - @/types/confidence (DataConfidenceTier)
+ *   - lucide-react (ShieldCheck, Cpu, AlertTriangle, HelpCircle)
+ *   - cn from @/lib/utils
+ *
+ * DATA FLOW:
+ *   Input:
+ *     tier (DataConfidenceTier | string), optional source, size, showIcon
+ *   Output:
+ *     <span role="status"> with tier-styled border/background/text and icon
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-07: Migrated all tier styles from raw accent colors
+ *     (emerald-500/blue-500/amber-500) to semantic state-* tokens
+ *     (state-success / state-info / state-warning) so the badge flips
+ *     correctly in dark mode and complies with the sanctioned token set.
+ *     UNAVAILABLE tier already used surface tokens and is unchanged.
+ *
+ * AI AGENT NOTES:
+ *   - state-warning text on light backgrounds is close to the AA small-text
+ *     threshold; verify ESTIMATED tier contrast if badge text shrinks below
+ *     text-xs.
  * ============================================================
  */
 import React from 'react';
@@ -32,19 +69,19 @@ export const ConfidenceBadge: React.FC<ConfidenceBadgeProps> = ({
       case DataConfidenceTier.VERIFIED:
       case 'VERIFIED':
         return {
-          styles: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
+          styles: 'border-state-success/30 bg-state-success/10 text-state-success dark:text-state-success',
           icon: ShieldCheck,
         };
       case DataConfidenceTier.COMPUTED:
       case 'COMPUTED':
         return {
-          styles: 'border-blue-500/30 bg-blue-500/10 text-blue-800 dark:text-blue-300',
+          styles: 'border-state-info/30 bg-state-info/10 text-state-info dark:text-state-info',
           icon: Cpu,
         };
       case DataConfidenceTier.ESTIMATED:
       case 'ESTIMATED':
         return {
-          styles: 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300',
+          styles: 'border-state-warning/30 bg-state-warning/10 text-state-warning dark:text-state-warning',
           icon: AlertTriangle,
         };
       case DataConfidenceTier.UNAVAILABLE:

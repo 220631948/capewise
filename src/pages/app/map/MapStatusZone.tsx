@@ -40,6 +40,9 @@
  *   Output: Camera resets, style toggles, layer attribution removals
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets), dynamic rightOffset integration via useMapWorkspace for drawer collision avoidance, and font-mono tabular-nums telemetry readouts.
+ *   - 2026-11-07: Added safe-area-inset and max-viewport bounds on mobile controls to prevent notch and edge overflows.
+ *   - 2026-11-07: Converted MapLegend and UnifiedMapControlStack to React.lazy() with Suspense to resolve [INEFFECTIVE_DYNAMIC_IMPORT] warnings and isolate bundle chunks.
  *   - 2026-10-04: Extracted from MapPage.tsx monolith per Phase 2 Decomposition.
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
@@ -51,17 +54,18 @@
  * ============================================================
  */
 
-import React, { Suspense, type RefObject } from "react";
+import React, { Suspense, lazy, type RefObject } from "react";
 import type { MapRef } from "react-map-gl/maplibre";
 import { Car, Compass, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { MapLegend } from "@/components/map/MapLegend";
-import { UnifiedMapControlStack } from "@/components/map/controls/UnifiedMapControlStack";
+const MapLegend = lazy(() => import("@/components/map/MapLegend").then(m => ({ default: m.MapLegend })));
+const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
 import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
 import { LayerAttributionBar } from "@/components/map/LayerAttributionBar";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
 import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOverlay";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import { useMapWorkspace } from "./MapWorkspaceContext";
 import type { UnifiedBaseStyle, HeatmapMode } from "@/types/spatial";
 
 export interface MapStatusZoneProps {
@@ -132,6 +136,14 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   showGeoprocessing = false,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
+  const workspace = (() => {
+    try {
+      return useMapWorkspace();
+    } catch {
+      return null;
+    }
+  })();
+  const rightOffset = workspace?.rightOffset ?? 0;
 
   // If mobile sheet is open (<1024px), hide floating HUDs per INV-04 mobile policy
   if (isMobileSheetOpen) {
@@ -153,7 +165,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       >
         <div
           data-overlay-id="map-orientation-telemetry"
-          className="flex items-center gap-2.5 rounded-2xl border border-surface-200/80 dark:border-surface-300/80 bg-surface-50/90 dark:bg-surface-100/90 px-3 py-2 text-surface-900 shadow-2xl backdrop-blur-md"
+          className="flex items-center gap-2.5 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 px-3 py-2 text-surface-900 dark:text-surface-100 shadow-xl backdrop-blur-md"
           aria-label="Spatial orientation telemetry"
         >
           <Compass
@@ -162,10 +174,10 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             aria-hidden="true"
           />
           <div className="flex flex-col leading-tight">
-            <span className="font-mono text-xs font-bold tracking-tight text-surface-900">
+            <span className="font-mono tabular-nums text-xs font-bold tracking-tight text-surface-900 dark:text-surface-100">
               {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
             </span>
-            <span className="text-[11px] text-surface-600">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
               {(() => {
                 const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
                 if (deg >= 337.5 || deg < 22.5) return 'North';
@@ -180,7 +192,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             </span>
           </div>
           {(viewState.pitch || 0) > 0 && (
-            <span className="rounded border border-primary-500/40 bg-primary-500/20 px-1 py-0.5 font-mono text-[9px] font-bold text-primary-300">
+            <span className="rounded border border-primary-500/40 bg-primary-500/20 px-1 py-0.5 font-mono tabular-nums text-[10px] font-bold text-primary-700 dark:text-primary-300">
               {Math.round(viewState.pitch || 0)}° 3D
             </span>
           )}
@@ -188,17 +200,17 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
         {/* Live Traffic Overlay Status Pill */}
         {activeLayers.includes("google-traffic") && (
-          <div className="flex items-center gap-2 bg-surface-50/90 dark:bg-surface-100/90 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
+          <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
             <span className="relative flex h-2.5 w-2.5 shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
             </span>
             <Car className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <div className="flex flex-col min-w-0">
-              <span className="text-[11px] font-bold text-surface-900 leading-none truncate">
+              <span className="text-[11px] font-bold text-surface-900 dark:text-surface-100 leading-none truncate">
                 Google Live Traffic
               </span>
-              <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono mt-0.5 truncate">
+              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono tabular-nums mt-0.5 truncate">
                 Real-Time Flow Active
               </span>
             </div>
@@ -208,7 +220,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
                   activeLayers.filter((l) => l !== "google-traffic"),
                 )
               }
-              className="text-surface-500 hover:text-surface-900 ml-2 p-1 rounded-md hover:bg-surface-100 dark:hover:bg-surface-200 transition-colors shrink-0 cursor-pointer"
+              className="text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 ml-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Disable Traffic Overlay"
               aria-label="Disable Traffic Overlay"
             >
@@ -221,6 +233,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       {/* Fullscreen Telemetry HUD */}
       {isMapFullscreen && (
         <MapStatusHUD
+          className="bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] left-1/2 -translate-x-1/2 max-w-[calc(100vw-5rem)] sm:max-w-none"
           latitude={viewState.latitude}
           longitude={viewState.longitude}
           zoom={viewState.zoom}
@@ -230,8 +243,10 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
       {/* Collapsible Active Layers Map Legend (Bottom-Left) */}
       {!showGeoprocessing && (
-        <div className="absolute bottom-28 left-4 pointer-events-auto">
-          <MapLegend activeLayers={activeLayers} />
+        <div className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+7rem)] left-2 sm:left-4 pointer-events-auto max-w-[calc(100vw-1rem)]">
+          <Suspense fallback={null}>
+            <MapLegend activeLayers={activeLayers} />
+          </Suspense>
         </div>
       )}
 
@@ -241,12 +256,15 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           activeLayers={injectedOpenDataLayers}
           onRemoveLayer={onRemoveInjectedLayer}
           onUpdateOpacity={onUpdateInjectedLayerOpacity}
-          className="bottom-14 left-4 md:left-56 pointer-events-auto"
+          className="bottom-[calc(env(safe-area-inset-bottom,0px)+3.5rem)] left-2 sm:left-4 md:left-56 pointer-events-auto max-w-[calc(100vw-1rem)]"
         />
       )}
 
       {/* Overview Mini-Map (Bottom-Right, above control stack) */}
-      <div className="absolute bottom-32 right-4 pointer-events-auto hidden md:block">
+      <div
+        style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
+        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+8rem)] right-2 sm:right-4 pointer-events-auto hidden lg:block transition-all duration-300"
+      >
         {isMapReady && (
           <Suspense fallback={null}>
             <OverviewMiniMap
@@ -261,36 +279,41 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       </div>
 
       {/* Unified Map Control Stack (Bottom-Right: camera/nav/layers only — Slice 1) */}
-      <div className="absolute bottom-6 right-4 pointer-events-auto">
-        <UnifiedMapControlStack
-          currentViewport={viewState}
-          is3D={is3D}
-          onToggle3D={onToggle3D}
-          onResetNorth={onResetNorth}
-          onZoomIn={() => mapRef.current?.zoomIn()}
-          onZoomOut={() => mapRef.current?.zoomOut()}
-          currentBaseMap={currentBaseMap}
-          onSelectBaseMap={onSelectBaseMap}
-          activeHeatmap={activeHeatmap}
-          onToggleHeatmap={onSelectHeatmap}
-          isMapFullscreen={isMapFullscreen}
-          onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
-          showCrosshair={showCrosshair}
-          onToggleCrosshair={onToggleCrosshair}
-          isTrafficActive={isTrafficActive}
-          onToggleTraffic={() => {
-            if (activeLayers.includes("google-traffic")) {
-              setActiveLayers(
-                activeLayers.filter((l) => l !== "google-traffic"),
-              );
-            } else {
-              setActiveLayers([...activeLayers, "google-traffic"]);
-            }
-          }}
-          mapRef={mapRef}
-          activeLayers={activeLayers}
-          setActiveLayers={setActiveLayers}
-        />
+      <div
+        style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
+        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] right-2 sm:right-4 pointer-events-auto transition-all duration-300"
+      >
+        <Suspense fallback={null}>
+          <UnifiedMapControlStack
+            currentViewport={viewState}
+            is3D={is3D}
+            onToggle3D={onToggle3D}
+            onResetNorth={onResetNorth}
+            onZoomIn={() => mapRef.current?.zoomIn()}
+            onZoomOut={() => mapRef.current?.zoomOut()}
+            currentBaseMap={currentBaseMap}
+            onSelectBaseMap={onSelectBaseMap}
+            activeHeatmap={activeHeatmap}
+            onToggleHeatmap={onSelectHeatmap}
+            isMapFullscreen={isMapFullscreen}
+            onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
+            showCrosshair={showCrosshair}
+            onToggleCrosshair={onToggleCrosshair}
+            isTrafficActive={isTrafficActive}
+            onToggleTraffic={() => {
+              if (activeLayers.includes("google-traffic")) {
+                setActiveLayers(
+                  activeLayers.filter((l) => l !== "google-traffic"),
+                );
+              } else {
+                setActiveLayers([...activeLayers, "google-traffic"]);
+              }
+            }}
+            mapRef={mapRef}
+            activeLayers={activeLayers}
+            setActiveLayers={setActiveLayers}
+          />
+        </Suspense>
         {/* Canonical time-series utility trigger (Slice 1: owned by status zone, not Unified stack) */}
         <button
           type="button"
@@ -298,14 +321,14 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           aria-pressed={isTimeSeriesActive}
           aria-label={isTimeSeriesActive ? 'Yr — Close time-series slider' : 'Yr — Open spatial time-series slider'}
           title={isTimeSeriesActive ? 'Hide timeline' : 'Spatial timeline'}
-          className="pointer-events-auto mt-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-200/90 bg-surface-50/95 text-surface-700 shadow-elevation-2 backdrop-blur-md transition-colors hover:bg-surface-200/60 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-300/90 dark:bg-surface-100/95 dark:text-surface-600 dark:hover:bg-surface-200/60 dark:hover:text-surface-900"
+          className="pointer-events-auto mt-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 text-surface-700 dark:text-surface-300 shadow-xl backdrop-blur-md transition-colors hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
         >
-          <span className="text-xs font-mono font-bold" aria-hidden="true">Yr</span>
+          <span className="text-xs font-mono tabular-nums font-bold" aria-hidden="true">Yr</span>
         </button>
       </div>
 
       {/* Spatial Diagnostics Overlay */}
-      <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 pointer-events-auto" />
+      <SpatialDiagnosticsOverlay className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+0.375rem)] left-2 sm:left-4 pointer-events-auto max-w-[calc(100vw-1rem)]" />
     </div>
   );
 };

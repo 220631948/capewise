@@ -35,6 +35,9 @@
  *   - 2026-11-07: Wired PBI-016 EnvironmentalHazardCard with quad-state
  *     statutory screening (NWA §144, NEM:ICMA §15, CoCT Coastal By-Law 2020)
  *     and safe-harbor disclosures.
+ *   - 2026-11-07: Refined Spatial Studio aesthetic: replaced non-compliant violet
+ *     classes with canonical primary-* tokens; applied text-[10px] font-bold uppercase
+ *     tracking-wider micro-labels; tabular-nums font-mono metrics; min-44px touch targets.
  * ============================================================
  */
 
@@ -154,10 +157,10 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
 
       {/* 500m Geodesic Catchment Walking Buffer Scanner */}
       {setShowBuffer && (
-        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+        <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3">
-              <div className="h-9 w-9 rounded-lg bg-violet-100 dark:bg-violet-950 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+              <div className="h-9 w-9 rounded-lg bg-primary-100 dark:bg-primary-950 text-primary-600 dark:text-primary-400 flex items-center justify-center shrink-0 border border-primary-200/50 dark:border-primary-800/50">
                 <Layers className="h-5 w-5" />
               </div>
               <div>
@@ -165,7 +168,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
                   <h5 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
                     500m Catchment Buffer
                   </h5>
-                  <span className="text-[10px] font-bold uppercase tracking-wider bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 px-2 py-0.5 rounded-full">
+                  <span className="text-[10px] font-bold uppercase tracking-wider bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 px-2 py-0.5 rounded-full border border-primary-200/50 dark:border-primary-800/50">
                     ~6 min walk
                   </span>
                 </div>
@@ -180,7 +183,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
             <Button
               variant={showBuffer ? "secondary" : "primary"}
               size="sm"
-              className="flex-1 min-h-[44px] text-xs font-semibold cursor-pointer"
+              className="flex-1 min-h-[44px] text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               onClick={() => setShowBuffer(!showBuffer)}
             >
               {showBuffer ? (
@@ -201,7 +204,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
                 variant="outline"
                 size="sm"
                 disabled={isSavingBuffer || isAnalyzingBuffer}
-                className="min-h-[44px] text-xs font-medium border-violet-500/30 text-violet-600 dark:text-violet-400 hover:bg-violet-500/10 cursor-pointer shrink-0"
+                className="min-h-[44px] text-xs font-semibold border-primary-500/30 text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 onClick={() => onSaveBufferToDrawings()}
               >
                 {isSavingBuffer ? (
@@ -215,9 +218,9 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
           </div>
 
           {showBuffer && (
-            <div className="pt-2 border-t border-surface-200 dark:border-surface-800 space-y-2.5">
+            <div className="pt-2 border-t border-surface-200/80 dark:border-surface-800 space-y-2.5">
               <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest font-mono">
+                <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider font-mono">
                   Catchment Intelligence
                 </span>
                 {isAnalyzingBuffer && (
@@ -229,11 +232,11 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
               </div>
 
               {bufferResults.length === 0 && !isAnalyzingBuffer ? (
-                <div className="p-3 bg-surface-100 dark:bg-surface-800/50 border border-surface-200 dark:border-surface-700/50 rounded-lg text-center space-y-1">
+                <div className="p-3 bg-surface-100/70 dark:bg-surface-800/50 border border-surface-200/70 dark:border-surface-700/50 rounded-lg text-center space-y-1">
                   <p className="text-xs font-medium text-surface-700 dark:text-surface-300">
                     No intersecting features detected in active layers.
                   </p>
-                  <p className="text-[11px] text-surface-400">
+                  <p className="text-[11px] text-surface-500 dark:text-surface-400">
                     Tip: Enable Infrastructure (Clinics, Schools) or Transport overlays in the left panel to detect specific amenities.
                   </p>
                 </div>
@@ -242,12 +245,12 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
                   {bufferResults.map((group, idx) => (
                     <div
                       key={idx}
-                      className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between text-xs min-w-0"
+                      className="p-2.5 rounded-lg border border-surface-200/70 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between text-xs min-w-0"
                     >
-                      <span className="font-semibold text-surface-800 dark:text-surface-200 truncate max-w-[120px]" title={group.category}>
+                      <span className="font-semibold text-surface-800 dark:text-surface-200 truncate max-w-[140px]" title={group.category}>
                         {group.category}
                       </span>
-                      <span className="font-mono text-primary-600 dark:text-primary-400 font-bold shrink-0">
+                      <span className="tabular-nums font-mono text-primary-600 dark:text-primary-400 font-bold shrink-0">
                         {group.count} features
                       </span>
                     </div>

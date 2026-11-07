@@ -35,7 +35,7 @@
 import React, { useCallback } from "react";
 import Map, { AttributionControl } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { maplibregl, maplibreWorkerUrl } from "@/utils/maplibreConfig";
+import { maplibregl, maplibreWorkerUrl, defaultTransformRequest } from "@/utils/maplibreConfig";
 import { cn } from "@/lib/utils";
 import type { MapRefBridge } from "./mapRefBridge";
 
@@ -99,6 +99,7 @@ function MapViewportModule({
           id={id}
           mapLib={maplibregl}
           workerUrl={maplibreWorkerUrl}
+          transformRequest={defaultTransformRequest}
           attributionControl={false}
           padding={padding as never}
           {...(preserveDrawingBuffer ? { preserveDrawingBuffer: true } : {})}

@@ -165,7 +165,7 @@ export const SignUpPage = () => {
             <UserPlus className="h-8 w-8 text-white opacity-80" />
           </div>
           <h1 className="text-4xl font-bold tracking-tight text-white mb-3 font-display">Create Credentials</h1>
-          <p className="text-surface-400 font-light tracking-wide italic">Join the secure spatial intelligence network</p>
+          <p className="text-surface-200 font-light tracking-wide italic">Join the secure spatial intelligence network</p>
         </div>
 
         <Card 
@@ -178,7 +178,7 @@ export const SignUpPage = () => {
             <form onSubmit={handleEmailSignUp} className="space-y-6">
               <div className="space-y-4">
                 <div className="space-y-1.5">
-                  <label htmlFor="email" className="text-xs font-medium text-surface-400 pl-1">Email Address</label>
+                  <label htmlFor="email" className="text-xs font-medium text-surface-200 pl-1">Email Address</label>
                   <Input 
                     id="email"
                     name="email"
@@ -195,7 +195,7 @@ export const SignUpPage = () => {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="password" className="text-xs font-medium text-surface-400 pl-1">Password</label>
+                  <label htmlFor="password" className="text-xs font-medium text-surface-200 pl-1">Password</label>
                   <Input 
                     id="password"
                     name="password"
@@ -210,7 +210,7 @@ export const SignUpPage = () => {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="confirmPassword" className="text-xs font-medium text-surface-400 pl-1">Confirm Password</label>
+                  <label htmlFor="confirmPassword" className="text-xs font-medium text-surface-200 pl-1">Confirm Password</label>
                   <Input 
                     id="confirmPassword"
                     name="confirmPassword"
@@ -238,7 +238,7 @@ export const SignUpPage = () => {
                 <span className="w-full border-t border-white/5" />
               </div>
               <div className="relative flex justify-center text-[10px] uppercase tracking-[0.3em] font-bold">
-                <span className="bg-surface-900/80 px-4 text-surface-400 backdrop-blur-sm rounded-full border border-white/5">Identity Sync</span>
+                <span className="bg-surface-900/80 px-4 text-surface-200 backdrop-blur-sm rounded-full border border-white/5">Identity Sync</span>
               </div>
             </div>
 
@@ -274,10 +274,10 @@ export const SignUpPage = () => {
           </CardContent>
           <CardFooter className="flex flex-col gap-6 bg-surface-50/[0.02] p-10 pt-8 border-t border-white/5">
             <div className="flex w-full items-center justify-between gap-4">
-              <Button variant="ghost" className="text-surface-500 hover:text-primary-400 min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
+              <Button variant="ghost" className="text-surface-300 hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
                 <Link to="/sign-in">Existing Account</Link>
               </Button>
-              <div className="flex items-center gap-2 text-[11px] text-surface-400 uppercase tracking-[0.3em] font-mono font-bold">
+              <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.3em] font-mono font-bold">
                 <ShieldCheck className="h-3 w-3 text-emerald-500/50" />
                 <span>Verified Endpoints</span>
               </div>

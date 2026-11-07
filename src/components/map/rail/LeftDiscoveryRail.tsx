@@ -39,6 +39,7 @@
  *     Tool activations, route navigation, panel expansion toggles.
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (adaptive glassmorphism, 48px square touch targets, cleaned dark:bg-surface-100 inversions, active border-l-2/ring tokens, token safety removing raw text-white).
  *   - 2026-10-28: Normalized expandable drawer tokens to canonical surface-50/200/900 per AGENTS.md §7
  *     to prevent dark mode surface inversion and guarantee >=4.5:1 WCAG AA contrast.
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
@@ -156,11 +157,11 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
       case 'search':
         return (
           searchContent || (
-            <div className="p-4 space-y-2 bg-surface-50">
-              <p className="text-xs font-semibold text-surface-700">
+            <div className="p-4 space-y-2 bg-surface-50 dark:bg-surface-900">
+              <p className="text-xs font-semibold text-surface-900 dark:text-surface-100">
                 Universal search lives in the command palette.
               </p>
-              <p className="text-xs text-surface-600">
+              <p className="text-xs text-surface-600 dark:text-surface-400">
                 Press ⌘K (Ctrl+K) or use the top search bar for addresses,
                 erven, places, AI queries, and layer filtering.
               </p>
@@ -174,11 +175,11 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
       case 'projects':
         return (
           projectsContent || (
-            <div className="p-4 space-y-2 bg-surface-50">
-              <p className="text-xs font-semibold text-surface-700">
+            <div className="p-4 space-y-2 bg-surface-50 dark:bg-surface-900">
+              <p className="text-xs font-semibold text-surface-900 dark:text-surface-100">
                 No project drawings yet.
               </p>
-              <p className="text-xs text-surface-600">
+              <p className="text-xs text-surface-600 dark:text-surface-400">
                 Use the Draw tools on the map toolbar to create parcels,
                 buffers, and annotations for your projects.
               </p>
@@ -210,18 +211,19 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
   };
 
   return (
-    <div className={cn('flex h-full w-full overflow-hidden bg-surface-50 select-none', className)}>
+    <div className={cn('flex h-full w-full overflow-hidden bg-surface-50 dark:bg-surface-900 select-none', className)}>
       {/* 48px Ultra-Slim Discovery Rail */}
-      <div className="w-12 h-full flex flex-col items-center justify-between py-2.5 bg-surface-50 dark:bg-surface-100 border-r border-surface-200 dark:border-surface-300 shrink-0 z-20 text-surface-900">
+      <div className="w-12 h-full flex flex-col items-center justify-between py-2.5 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border-r border-surface-200/70 dark:border-surface-700/60 shrink-0 z-20 text-surface-900 dark:text-surface-100">
         {/* Top: Logo & Tool Switchers */}
         <div className="flex flex-col items-center gap-1 w-full">
           {/* Brand Logo Mark */}
           <Link
             to="/app/map"
-            className="flex items-center justify-center w-8 h-8 mb-2 rounded-xl bg-primary-500/20 text-primary-400 hover:bg-primary-500/30 transition-colors"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center mb-1 rounded-xl bg-primary-500/15 text-primary-600 dark:text-primary-400 hover:bg-primary-500/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             title="CapeWise Map"
+            aria-label="CapeWise Map"
           >
-            <Compass className="w-5 h-5 text-primary-400" />
+            <Compass className="w-5 h-5 text-primary-500 dark:text-primary-400" />
           </Link>
 
           {/* Tool Switcher Buttons */}
@@ -229,83 +231,88 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             type="button"
             onClick={() => handleToolClick('layers')}
             aria-pressed={activeTool === 'layers' && isExpanded}
+            aria-label="Layers & Cadastre"
             title="Layers & Cadastre"
             className={cn(
-              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTool === 'layers' && isExpanded
-                ? 'bg-primary-500/20 text-primary-400 font-bold'
-                : 'text-surface-400 hover:bg-surface-900 hover:text-white'
+                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
             )}
           >
-            <Layers className="w-4.5 h-4.5" />
+            <Layers className="w-5 h-5" />
           </button>
 
           <button
             type="button"
             onClick={() => handleToolClick('search')}
             aria-pressed={activeTool === 'search' && isExpanded}
+            aria-label="Universal Search"
             title="Universal Search"
             className={cn(
-              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTool === 'search' && isExpanded
-                ? 'bg-primary-500/20 text-primary-400 font-bold'
-                : 'text-surface-400 hover:bg-surface-900 hover:text-white'
+                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
             )}
           >
-            <Search className="w-4.5 h-4.5" />
+            <Search className="w-5 h-5" />
           </button>
 
           <button
             type="button"
             onClick={() => handleToolClick('filters')}
             aria-pressed={activeTool === 'filters' && isExpanded}
+            aria-label="Analytical Filters"
             title="Analytical Filters"
             className={cn(
-              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTool === 'filters' && isExpanded
-                ? 'bg-primary-500/20 text-primary-400 font-bold'
-                : 'text-surface-400 hover:bg-surface-900 hover:text-white'
+                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
             )}
           >
-            <SlidersHorizontal className="w-4.5 h-4.5" />
+            <SlidersHorizontal className="w-5 h-5" />
           </button>
 
           <button
             type="button"
             onClick={() => handleToolClick('bookmarks')}
             aria-pressed={activeTool === 'bookmarks' && isExpanded}
+            aria-label="Saved Bookmarks"
             title="Saved Bookmarks"
             className={cn(
-              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTool === 'bookmarks' && isExpanded
-                ? 'bg-primary-500/20 text-primary-400 font-bold'
-                : 'text-surface-400 hover:bg-surface-900 hover:text-white'
+                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
             )}
           >
-            <Bookmark className="w-4.5 h-4.5" />
+            <Bookmark className="w-5 h-5" />
           </button>
 
           <button
             type="button"
             onClick={() => handleToolClick('projects')}
             aria-pressed={activeTool === 'projects' && isExpanded}
+            aria-label="Projects & Drawings"
             title="Projects & Drawings"
             className={cn(
-              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTool === 'projects' && isExpanded
-                ? 'bg-primary-500/20 text-primary-400 font-bold'
-                : 'text-surface-400 hover:bg-surface-900 hover:text-white'
+                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
             )}
           >
-            <FolderKanban className="w-4.5 h-4.5" />
+            <FolderKanban className="w-5 h-5" />
           </button>
 
-          <div className="w-6 h-px bg-surface-900 my-1" aria-hidden="true" />
+          <div className="w-6 h-px bg-surface-200 dark:bg-surface-700 my-1" aria-hidden="true" />
 
           {/* App Route Quick Jumps */}
           <Link
@@ -313,14 +320,14 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             title="Command Center Dashboard"
             aria-label="Command Center Dashboard"
             className={cn(
-              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               location.pathname.startsWith('/app/dashboard')
-                ? 'bg-primary-500/20 text-primary-400'
-                : 'text-surface-500 hover:bg-surface-900 hover:text-surface-200'
+                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
             )}
           >
-            <LayoutDashboard className="w-4.5 h-4.5" />
+            <LayoutDashboard className="w-5 h-5" />
           </Link>
 
           <Link
@@ -328,14 +335,14 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             title="Urban Planning & Zoning Studio"
             aria-label="Urban Planning & Zoning Studio"
             className={cn(
-              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               location.pathname.startsWith('/app/planning')
-                ? 'bg-primary-500/20 text-primary-400'
-                : 'text-surface-500 hover:bg-surface-900 hover:text-surface-200'
+                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
             )}
           >
-            <Building2 className="w-4.5 h-4.5" />
+            <Building2 className="w-5 h-5" />
           </Link>
 
           <Link
@@ -343,14 +350,14 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             title="MPRA Section 49 Valuation Appeals"
             aria-label="MPRA Section 49 Valuation Appeals"
             className={cn(
-              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               location.pathname.startsWith('/app/appeals')
-                ? 'bg-primary-500/20 text-primary-400'
-                : 'text-surface-500 hover:bg-surface-900 hover:text-surface-200'
+                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
             )}
           >
-            <Scale className="w-4.5 h-4.5" />
+            <Scale className="w-5 h-5" />
           </Link>
 
           <Link
@@ -358,14 +365,14 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             title="Workspace Library"
             aria-label="Workspace Library"
             className={cn(
-              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               location.pathname.startsWith('/app/library')
-                ? 'bg-primary-500/20 text-primary-400'
-                : 'text-surface-500 hover:bg-surface-900 hover:text-surface-200'
+                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
             )}
           >
-            <Library className="w-4.5 h-4.5" />
+            <Library className="w-5 h-5" />
           </Link>
         </div>
 
@@ -382,19 +389,19 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             }}
             title={isExpanded ? 'Collapse Panel' : 'Expand Panel'}
             aria-label={isExpanded ? 'Collapse Discovery Panel' : 'Expand Discovery Panel'}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-400 hover:bg-surface-900 hover:text-white cursor-pointer transition-colors"
+            className="flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
-            {isExpanded ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+            {isExpanded ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
           </button>
         </div>
       </div>
 
       {/* Expandable Tool Content Drawer */}
       {isExpanded && (
-        <div className="flex-1 h-full flex flex-col min-w-0 bg-surface-50 border-r border-surface-200 overflow-hidden">
+        <div className="flex-1 h-full flex flex-col min-w-0 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border-r border-surface-200/70 dark:border-surface-700/60 shadow-xl overflow-hidden">
           {/* Header */}
-          <div className="px-3.5 py-2 border-b border-surface-200 flex items-center justify-between bg-surface-50 shrink-0 h-13">
-            <h2 className="text-xs font-bold text-surface-900 uppercase tracking-wide font-display truncate">
+          <div className="px-3.5 py-2 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center justify-between bg-surface-50/90 dark:bg-surface-900/90 shrink-0 h-13">
+            <h2 className="text-xs font-semibold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display truncate">
               {getToolTitle()}
             </h2>
             <button
@@ -406,8 +413,9 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
                   setInternalExpanded(false);
                 }
               }}
-              className="p-1.5 rounded-lg text-surface-500 hover:text-surface-900 hover:bg-surface-100 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100 dark:hover:bg-surface-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
               aria-label="Close pane"
+              title="Close pane"
             >
               <X className="w-4 h-4" />
             </button>

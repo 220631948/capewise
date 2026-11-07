@@ -56,6 +56,7 @@
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized telemetry trigger button and panel container to neutral-900/95 to prevent dark-mode white inversion.
+ *   - 2026-11-07 (Workstream 3): Applied Refined Spatial Studio aesthetic (adaptive glassmorphic shell bg-surface-50/90 dark:bg-surface-900/90, text-[10px] uppercase micro-labels, tabular-nums font-mono text-xs font-semibold spatial metrics, min-44px touch targets with focus-ring, full token safety eliminating raw text-white).
  *
  * AI AGENT NOTES:
  *   - Do not put secret checks here; it renders in the client.
@@ -378,13 +379,13 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           }
         }}
         className={cn(
-          "w-auto max-w-max flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-xs font-semibold text-surface-600 hover:text-emerald-700 dark:hover:text-emerald-400 shadow-lg cursor-pointer transition-all active:scale-95 duration-200 pointer-events-auto",
+          "w-auto max-w-max min-h-[44px] px-3.5 flex items-center gap-2 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-emerald-700 dark:hover:text-emerald-400 shadow-2xl cursor-pointer transition-all active:scale-95 duration-200 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
           className ? className : "absolute bottom-1 left-4 z-30"
         )}
         title="Telemetry & GIS Performance Logs"
       >
-        <Gauge className="w-3.5 h-3.5 shrink-0 animate-pulse text-rose-500" />
-        <span className="font-mono text-[10px] tracking-wide whitespace-nowrap">
+        <Gauge className="w-4 h-4 shrink-0 animate-pulse text-rose-500" />
+        <span className="tabular-nums font-mono text-xs font-semibold tracking-wide whitespace-nowrap">
           {fps} FPS | Avg: {averageLatency > 0 ? `${averageLatency}ms` : '0ms'} | {user ? 'AUTH' : 'ANON'}
         </span>
       </button>
@@ -394,20 +395,20 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
   return (
     <div
       id="spatial-diagnostics-hud-panel"
-      className="absolute bottom-12 left-4 z-50 w-80 max-h-[480px] flex flex-col rounded-xl bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 shadow-2xl p-4 overflow-hidden text-[11px] font-sans text-surface-600 select-none animate-fade-in pointer-events-auto"
+      className="absolute bottom-12 left-4 z-50 w-80 max-h-[480px] flex flex-col rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 shadow-2xl p-4 overflow-hidden text-xs font-sans text-surface-700 dark:text-surface-300 select-none animate-fade-in pointer-events-auto"
     >
       {/* Header */}
-      <div className="flex items-center justify-between pb-2 shrink-0 border-b border-surface-200 dark:border-surface-300">
+      <div className="flex items-center justify-between pb-2 shrink-0 border-b border-surface-200/70 dark:border-surface-700/60">
         <div className="flex items-center gap-1.5">
           <span className={`w-2 h-2 rounded-full ${getStatusBlfColor()} animate-pulse`} />
-          <h4 className="font-bold tracking-tight text-surface-900 flex items-center gap-1">
-            <Gauge className="w-3.5 h-3.5 text-emerald-400" />
+          <h4 className="font-bold tracking-tight text-surface-900 dark:text-surface-100 flex items-center gap-1 text-xs">
+            <Gauge className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
             GIS & Security HUD
           </h4>
         </div>
         <button
           onClick={() => setIsOpen(false)}
-          className="text-surface-500 hover:text-surface-900 cursor-pointer"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
           title="Close telemetry overlay"
           aria-label="Close telemetry overlay"
         >
@@ -416,27 +417,27 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-surface-900 text-[10px] font-mono tracking-wider shrink-0 bg-surface-900/30">
+      <div className="flex border-b border-surface-200/70 dark:border-surface-700/60 text-[10px] font-mono tracking-wider shrink-0 bg-surface-100/50 dark:bg-surface-800/50 rounded-xl p-0.5 my-2">
         <button
           onClick={() => setActiveTab('perf')}
-          className={`flex-1 py-1.5 border-b-2 text-center transition-colors font-bold uppercase ${
-            activeTab === 'perf' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-surface-500 hover:text-surface-300'
+          className={`flex-1 min-h-[44px] px-2 rounded-lg text-center transition-colors font-bold uppercase cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+            activeTab === 'perf' ? 'bg-surface-50 dark:bg-surface-700 text-emerald-600 dark:text-emerald-400 shadow-2xs' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
           }`}
         >
           Performance
         </button>
         <button
           onClick={() => setActiveTab('auth')}
-          className={`flex-1 py-1.5 border-b-2 text-center transition-colors font-bold uppercase ${
-            activeTab === 'auth' ? 'border-rose-500 text-rose-400' : 'border-transparent text-surface-500 hover:text-surface-300'
+          className={`flex-1 min-h-[44px] px-2 rounded-lg text-center transition-colors font-bold uppercase cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+            activeTab === 'auth' ? 'bg-surface-50 dark:bg-surface-700 text-rose-600 dark:text-rose-400 shadow-2xs' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
           }`}
         >
           Identity & DB
         </button>
         <button
           onClick={() => setActiveTab('services')}
-          className={`flex-1 py-1.5 border-b-2 text-center transition-colors font-bold uppercase ${
-            activeTab === 'services' ? 'border-cyan-500 text-cyan-400' : 'border-transparent text-surface-500 hover:text-surface-300'
+          className={`flex-1 min-h-[44px] px-2 rounded-lg text-center transition-colors font-bold uppercase cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+            activeTab === 'services' ? 'bg-surface-50 dark:bg-surface-700 text-primary-600 dark:text-primary-400 shadow-2xs' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-200'
           }`}
         >
           Services
@@ -447,37 +448,37 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       {activeTab === 'perf' && (
         <>
           {/* Main Stats Row */}
-          <div className="grid grid-cols-2 gap-2 py-3 shrink-0 border-b border-surface-900">
-            <div className="bg-surface-900/40 border border-surface-800/40 rounded-lg p-2.5 space-y-1">
-              <span className="text-[9px] uppercase tracking-wider text-surface-500 font-mono block">Render Speed</span>
+          <div className="grid grid-cols-2 gap-2 py-3 shrink-0 border-b border-surface-200/70 dark:border-surface-700/60">
+            <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-1">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500 font-mono block">Render Speed</span>
               <div className="flex items-baseline gap-1">
-                <span className={`text-lg font-bold font-mono ${getFpsColor(fps)}`}>{fps}</span>
+                <span className={`tabular-nums font-mono text-xs font-semibold ${getFpsColor(fps)}`}>{fps}</span>
                 <span className="text-[10px] text-surface-500 uppercase font-mono">fps</span>
               </div>
-              <span className="text-[9px] text-surface-500 block truncate">Viewport refresh timing</span>
+              <span className="text-[10px] text-surface-500 block truncate">Viewport refresh timing</span>
             </div>
 
-            <div className="bg-surface-900/40 border border-surface-800/40 rounded-lg p-2.5 space-y-1">
-              <span className="text-[9px] uppercase tracking-wider text-surface-500 font-mono block">Sync Latency</span>
+            <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-1">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500 font-mono block">Sync Latency</span>
               <div className="flex items-baseline gap-1">
-                <span className={`text-lg font-bold font-mono ${getLatencyColor(averageLatency)}`}>
+                <span className={`tabular-nums font-mono text-xs font-semibold ${getLatencyColor(averageLatency)}`}>
                   {averageLatency > 0 ? `${averageLatency}` : '0'}
                 </span>
                 <span className="text-[10px] text-surface-500 uppercase font-mono">ms</span>
               </div>
-              <span className="text-[9px] text-surface-500 block truncate">Mean spatial asset pull</span>
+              <span className="text-[10px] text-surface-500 block truncate">Mean spatial asset pull</span>
             </div>
           </div>
 
           {/* Live Data Latencies & Tiles */}
-          <div className="py-2.5 flex-1 overflow-y-auto space-y-2 max-h-36 border-b border-surface-900">
+          <div className="py-2.5 flex-1 overflow-y-auto space-y-2 max-h-36 border-b border-surface-200/70 dark:border-surface-700/60">
             <div className="flex items-center justify-between">
-              <span className="text-[9px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
+              <span className="text-[10px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
                 Data Load Chronology (CCT GIS)
               </span>
               <Wifi className="w-3 h-3 text-surface-500" />
             </div>
-            <div className="space-y-1.5 font-mono text-[9px] text-surface-400">
+            <div className="space-y-1.5 font-mono text-xs text-surface-600 dark:text-surface-400">
               {logs.length === 0 ? (
                 <div className="text-center py-4 text-surface-500 italic">No network streams captured yet.</div>
               ) : (
@@ -486,16 +487,16 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                   const fileRef = urlParts[urlParts.length - 1] || urlParts[urlParts.length - 2] || 'Resource';
                   const isError = log.status === 0 || log.status >= 400;
                   return (
-                    <div key={`log-${index}-${log.timestamp}`} className="flex justify-between items-center gap-2 bg-surface-900/20 p-1 rounded-sm border border-surface-900">
-                      <span className="text-surface-400 truncate max-w-[170px]" title={log.url}>
+                    <div key={`log-${index}-${log.timestamp}`} className="flex justify-between items-center gap-2 bg-surface-100/80 dark:bg-surface-800/80 p-1.5 rounded-lg border border-surface-200/80 dark:border-surface-700/60">
+                      <span className="text-surface-700 dark:text-surface-300 truncate max-w-[170px]" title={log.url}>
                         {log.method} .../{fileRef.substring(0, 24)}
                       </span>
-                      <div className="flex items-center gap-1.5 font-mono">
-                        <span className={log.latency < 200 ? 'text-emerald-400' : 'text-amber-400'}>
+                      <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
+                        <span className={log.latency < 200 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
                           {Math.round(log.latency)}ms
                         </span>
                         <span className={`px-1 rounded-xs text-[8px] font-bold ${
-                          isError ? 'bg-rose-500/10 text-rose-500 border border-rose-500/20' : 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
+                          isError ? 'bg-state-error/10 text-state-error border border-state-error/20' : 'bg-state-success/10 text-state-success border border-state-success/20'
                         }`}>
                           {log.status === 0 ? 'FAIL' : log.status}
                         </span>
@@ -509,12 +510,12 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
 
           {/* Diagnostics Events & System Console Warnings */}
           <div className="pt-2.5 space-y-1.5 shrink-0">
-            <span className="text-[9px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
+            <span className="text-[10px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
               System Verification Event Log
             </span>
             <div className="space-y-1 h-16 overflow-y-auto pr-1">
               {events.length === 0 ? (
-                <div className="text-[9px] italic text-surface-600 flex items-center gap-1">
+                <div className="text-xs italic text-surface-500 flex items-center gap-1">
                   <Terminal className="w-3 h-3 shrink-0" />
                   <span>Verifying system protocols green...</span>
                 </div>
@@ -522,23 +523,23 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                 events.map((evt, idx) => (
                   <div 
                     key={evt.id || `evt-${idx}-${evt.timestamp || Date.now()}`} 
-                    className={`p-1 rounded text-[9px] flex items-start gap-1 font-mono border ${
+                    className={`p-1.5 rounded-lg text-xs flex items-start gap-1 font-mono border ${
                       evt.type === 'error' 
-                        ? 'bg-rose-950/20 border-rose-900/30 text-rose-400' 
+                        ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-400' 
                         : evt.type === 'warning'
-                        ? 'bg-amber-950/20 border-amber-900/30 text-amber-400'
-                        : 'bg-surface-900/50 border-surface-800 text-surface-400'
+                        ? 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400'
+                        : 'bg-surface-100/80 dark:bg-surface-800/80 border-surface-200/80 dark:border-surface-700/60 text-surface-700 dark:text-surface-300'
                     }`}
                   >
                     {evt.type === 'error' ? (
-                      <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5 text-rose-500" />
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-500" />
                     ) : evt.type === 'warning' ? (
-                      <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5 text-amber-500" />
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-500" />
                     ) : (
-                      <Terminal className="w-3 h-3 shrink-0 mt-0.5 text-surface-500" />
+                      <Terminal className="w-3.5 h-3.5 shrink-0 mt-0.5 text-surface-500" />
                     )}
                     <div>
-                      <span className="font-bold underline uppercase mr-1 text-[8px]">{evt.code}:</span>
+                      <span className="font-bold underline uppercase mr-1 text-[9px]">{evt.code}:</span>
                       {evt.message}
                     </div>
                   </div>
@@ -554,15 +555,15 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
         <div className="py-3 flex-1 overflow-y-auto space-y-4 max-h-[400px]">
           {/* User Session Info */}
           <div className="space-y-2">
-            <span className="text-[9px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
+            <span className="text-[10px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
               User Identity Claims
             </span>
-            <div className="bg-surface-900/40 border border-surface-800 rounded-lg p-2.5 space-y-2 text-surface-300">
+            <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2 text-surface-700 dark:text-surface-300">
               <div className="flex items-center gap-2">
-                <User className="w-4 h-4 text-emerald-400 shrink-0" />
+                <User className="w-4 h-4 text-emerald-500 dark:text-emerald-400 shrink-0" />
                 <div className="truncate font-mono">
-                  <p className="text-[9px] text-surface-500 leading-none">AUTH STATUS</p>
-                  <p className="text-[10px] font-semibold text-white leading-normal">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">AUTH STATUS</p>
+                  <p className="text-xs font-semibold text-surface-900 dark:text-surface-100 leading-normal">
                     {authLoading ? 'Loading auth...' : user ? 'AUTHENTICATED' : 'ANONYMOUS'}
                   </p>
                 </div>
@@ -570,22 +571,22 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
 
               {user && (
                 <>
-                  <div className="border-t border-surface-900 pt-1.5 flex flex-col gap-1.5 text-[10px] font-mono">
+                  <div className="border-t border-surface-200/70 dark:border-surface-700/60 pt-1.5 flex flex-col gap-1.5 text-xs font-mono">
                     <div className="flex justify-between">
                       <span className="text-surface-500">UID:</span>
-                      <span className="text-surface-300 truncate max-w-[190px]" title={user.uid}>{user.uid}</span>
+                      <span className="text-surface-700 dark:text-surface-300 truncate max-w-[190px]" title={user.uid}>{user.uid}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-surface-500">EMAIL:</span>
-                      <span className="text-surface-300 truncate max-w-[190px]" title={user.email || ''}>{user.email || 'N/A'}</span>
+                      <span className="text-surface-700 dark:text-surface-300 truncate max-w-[190px]" title={user.email || ''}>{user.email || 'N/A'}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-surface-500">TENANT CLAIM:</span>
-                      <span className="text-white font-bold">{claims?.tenantId || (user as any).tenantId || 'None'}</span>
+                      <span className="text-surface-900 dark:text-surface-100 font-bold">{claims?.tenantId || (user as any).tenantId || 'None'}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-surface-500">ROLE:</span>
-                      <span className="text-cyan-400 uppercase font-bold">{role || claims?.role || 'viewer'}</span>
+                      <span className="text-primary-600 dark:text-primary-400 uppercase font-bold">{role || claims?.role || 'viewer'}</span>
                     </div>
                   </div>
                 </>
@@ -594,53 +595,53 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           </div>
 
           {/* Firestore Safe Trace Section */}
-          <div className="space-y-2 border-t border-surface-900 pt-3">
-            <span className="text-[9px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
+          <div className="space-y-2 border-t border-surface-200/70 dark:border-surface-700/60 pt-3">
+            <span className="text-[10px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
               Firestore Trace Engine
             </span>
-            <div className="bg-surface-900/40 border border-surface-800 rounded-lg p-2.5 space-y-2">
+            <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
               <div className="flex items-center gap-2">
-                <Database className="w-4 h-4 text-rose-400 shrink-0" />
+                <Database className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
                 <div className="truncate">
-                  <p className="text-[9px] text-surface-500 leading-none">LAST SECURE ACCESS</p>
-                  <p className="text-[10px] font-semibold text-white leading-normal uppercase">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">LAST SECURE ACCESS</p>
+                  <p className="text-xs font-semibold text-surface-900 dark:text-surface-100 leading-normal uppercase">
                     {lastFsOp ? `${lastFsOp.operationType} Operation` : 'No operations trace'}
                   </p>
                 </div>
               </div>
 
               {lastFsOp ? (
-                <div className="border-t border-surface-900 pt-2 space-y-1.5 text-[10px] font-mono">
+                <div className="border-t border-surface-200/70 dark:border-surface-700/60 pt-2 space-y-1.5 text-xs font-mono">
                   <div className="flex justify-between">
                     <span className="text-surface-500">PATH:</span>
-                    <span className="text-surface-200 font-bold truncate max-w-[180px]" title={lastFsOp.path}>{lastFsOp.path}</span>
+                    <span className="text-surface-700 dark:text-surface-200 font-bold truncate max-w-[180px]" title={lastFsOp.path}>{lastFsOp.path}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-surface-500">TIME:</span>
-                    <span className="text-surface-400">{lastFsOp.timestamp}</span>
+                    <span className="text-surface-500">{lastFsOp.timestamp}</span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-surface-500">RESULT:</span>
-                    <span className={`px-1 rounded-sm text-[8px] font-bold ${
+                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
                       lastFsOp.status === 'success' 
-                        ? 'bg-emerald-950 text-emerald-400 border border-emerald-900/50' 
-                        : 'bg-rose-950 text-rose-400 border border-rose-900/50'
+                        ? 'bg-state-success/10 text-state-success border border-state-success/20' 
+                        : 'bg-state-error/10 text-state-error border border-state-error/20'
                     }`}>
                       {lastFsOp.status === 'success' ? 'ALLOWED' : 'DENIED'}
                     </span>
                   </div>
                   
                   {lastFsOp.status !== 'success' && lastFsOp.error && (
-                    <div className="bg-rose-950/20 border border-rose-900/20 p-2 rounded text-[9px] text-rose-400 mt-2 whitespace-pre-wrap font-mono leading-relaxed">
-                      <div className="font-bold flex items-center gap-1 mb-1 text-[8px]">
-                        <Shield className="w-3 h-3 text-rose-500" /> REASON FOR ACCESS REJECTION:
+                    <div className="bg-rose-500/10 border border-rose-500/20 p-2 rounded-lg text-xs text-state-error mt-2 whitespace-pre-wrap font-mono leading-relaxed">
+                      <div className="font-bold flex items-center gap-1 mb-1 text-[10px] uppercase">
+                        <Shield className="w-3 h-3 text-state-error" /> REASON FOR ACCESS REJECTION:
                       </div>
                       {lastFsOp.error}
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="text-center py-4 text-surface-600 italic font-mono text-[10px]">
+                <div className="text-center py-4 text-surface-500 italic font-mono text-xs">
                   Perform a write, drawing, or workspace save to record dynamic authorization logs.
                 </div>
               )}
@@ -652,80 +653,81 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       {activeTab === 'services' && (
         /* CRITICAL SERVICES TAB */
         <div className="py-3 flex-1 overflow-y-auto space-y-4 max-h-[400px]">
-          <div className="flex items-center justify-between border-b border-surface-900 pb-2">
-            <span className="text-[9px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
+          <div className="flex items-center justify-between border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
+            <span className="text-[10px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
               Real-Time Service Diagnostics
             </span>
             <button
               onClick={checkServicesHealth}
               disabled={isCheckingServices}
-              className="text-surface-500 hover:text-cyan-400 p-1 rounded transition-all cursor-pointer disabled:opacity-50"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 p-1 rounded-xl transition-all cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Refresh Services Health"
+              aria-label="Refresh Services Health"
             >
-              <RefreshCw className={`w-3 h-3 ${isCheckingServices ? 'animate-spin text-cyan-400' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${isCheckingServices ? 'animate-spin text-primary-500' : ''}`} />
             </button>
           </div>
 
           <div className="space-y-3">
             {/* 1. Firebase Service */}
-            <div className="bg-surface-900/40 border border-surface-800 rounded-lg p-2.5 space-y-2">
+            <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Database className={`w-4 h-4 shrink-0 ${serviceStatus.firebase.status === 'healthy' ? 'text-emerald-400' : serviceStatus.firebase.status === 'degraded' ? 'text-amber-400' : 'text-rose-400'}`} />
+                  <Database className={`w-4 h-4 shrink-0 ${serviceStatus.firebase.status === 'healthy' ? 'text-emerald-500 dark:text-emerald-400' : serviceStatus.firebase.status === 'degraded' ? 'text-amber-500 dark:text-amber-400' : 'text-rose-500 dark:text-rose-400'}`} />
                   <div className="font-mono">
-                    <p className="text-[10px] font-bold text-white">Firebase Connection</p>
-                    <p className="text-[9px] text-surface-400 leading-normal">{serviceStatus.firebase.message}</p>
+                    <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Firebase Connection</p>
+                    <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.firebase.message}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 font-mono text-[9px]">
+                <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
                   {serviceStatus.firebase.latency > 0 && (
                     <span className="text-surface-500">{serviceStatus.firebase.latency}ms</span>
                   )}
-                  <span className={`w-2 h-2 rounded-full ${serviceStatus.firebase.status === 'healthy' ? 'bg-emerald-500' : serviceStatus.firebase.status === 'degraded' ? 'bg-amber-500' : 'bg-rose-500'}`} />
+                  <span className={`w-2 h-2 rounded-full ${serviceStatus.firebase.status === 'healthy' ? 'bg-state-success' : serviceStatus.firebase.status === 'degraded' ? 'bg-state-warning' : 'bg-state-error'}`} />
                 </div>
               </div>
             </div>
 
             {/* 2. Google Maps Service */}
-            <div className="bg-surface-900/40 border border-surface-800 rounded-lg p-2.5 space-y-2">
+            <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Activity className={`w-4 h-4 shrink-0 ${serviceStatus.maps.status === 'healthy' ? 'text-emerald-400' : serviceStatus.maps.status === 'checking' ? 'text-amber-400 font-bold' : 'text-rose-400'}`} />
+                  <Activity className={`w-4 h-4 shrink-0 ${serviceStatus.maps.status === 'healthy' ? 'text-emerald-500 dark:text-emerald-400' : serviceStatus.maps.status === 'checking' ? 'text-amber-500 dark:text-amber-400 font-bold' : 'text-rose-500 dark:text-rose-400'}`} />
                   <div className="font-mono">
-                    <p className="text-[10px] font-bold text-white">Google Maps JS API</p>
-                    <p className="text-[9px] text-surface-400 leading-normal">{serviceStatus.maps.message}</p>
+                    <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Google Maps JS API</p>
+                    <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.maps.message}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 font-mono text-[9px]">
+                <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
                   {serviceStatus.maps.latency > 0 && (
                     <span className="text-surface-500">{serviceStatus.maps.latency}ms</span>
                   )}
-                  <span className={`w-2 h-2 rounded-full ${serviceStatus.maps.status === 'healthy' ? 'bg-emerald-500' : serviceStatus.maps.status === 'checking' ? 'bg-amber-500 animate-pulse' : 'bg-rose-500'}`} />
+                  <span className={`w-2 h-2 rounded-full ${serviceStatus.maps.status === 'healthy' ? 'bg-state-success' : serviceStatus.maps.status === 'checking' ? 'bg-state-warning animate-pulse' : 'bg-state-error'}`} />
                 </div>
               </div>
             </div>
 
             {/* 3. Algolia Search Service */}
-            <div className="bg-surface-900/40 border border-surface-800 rounded-lg p-2.5 space-y-2">
+            <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Terminal className={`w-4 h-4 shrink-0 ${serviceStatus.algolia.status === 'healthy' ? 'text-emerald-400' : serviceStatus.algolia.status === 'degraded' ? 'text-amber-400 font-bold' : 'text-rose-400'}`} />
+                  <Terminal className={`w-4 h-4 shrink-0 ${serviceStatus.algolia.status === 'healthy' ? 'text-emerald-500 dark:text-emerald-400' : serviceStatus.algolia.status === 'degraded' ? 'text-amber-500 dark:text-amber-400 font-bold' : 'text-rose-500 dark:text-rose-400'}`} />
                   <div className="font-mono">
-                    <p className="text-[10px] font-bold text-white">Algolia Property Index</p>
-                    <p className="text-[9px] text-surface-400 leading-normal">{serviceStatus.algolia.message}</p>
+                    <p className="text-xs font-bold text-surface-900 dark:text-surface-100">Algolia Property Index</p>
+                    <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.algolia.message}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 font-mono text-[9px]">
+                <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
                   {serviceStatus.algolia.latency > 0 && (
                     <span className="text-surface-500">{serviceStatus.algolia.latency}ms</span>
                   )}
-                  <span className={`w-2 h-2 rounded-full ${serviceStatus.algolia.status === 'healthy' ? 'bg-emerald-500' : serviceStatus.algolia.status === 'degraded' ? 'bg-amber-500' : 'bg-rose-500'}`} />
+                  <span className={`w-2 h-2 rounded-full ${serviceStatus.algolia.status === 'healthy' ? 'bg-state-success' : serviceStatus.algolia.status === 'degraded' ? 'bg-state-warning' : 'bg-state-error'}`} />
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="text-[9px] font-mono text-surface-500 border-t border-surface-900 pt-2 flex items-start gap-1">
+          <div className="text-xs font-mono text-surface-500 border-t border-surface-200/70 dark:border-surface-700/60 pt-2 flex items-start gap-1">
             <Shield className="w-3.5 h-3.5 shrink-0 mt-0.5 text-surface-500" />
             <span>
               Real-time telemetry queries check direct API responsiveness and cache sync status. Use these indicators to verify local tenant credentials.

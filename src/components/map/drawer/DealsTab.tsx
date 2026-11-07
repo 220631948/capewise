@@ -20,6 +20,12 @@
  *
  * ARCHITECTURE ROLE:
  *   Modular tab component for the RightDetailDrawer. Consumes DrawerTabComponentProps.
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-07: Refined Spatial Studio aesthetic: replaced non-compliant emerald/purple/rose
+ *     utilities with state-success, state-warning, and primary-* tokens; ensured min-44px
+ *     touch targets on all sub-pills, buttons, and select dropdowns with focus-ring;
+ *     formatted metrics, variances, and values with tabular-nums font-mono.
  * ============================================================
  */
 
@@ -170,7 +176,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
     <div className={cn("space-y-4 animate-in fade-in", className)}>
       {/* Sub-section Navigation Bar */}
       <div
-        className="flex items-center gap-1.5 p-1 bg-surface-100 dark:bg-surface-800 rounded-lg overflow-x-auto scrollbar-hide shrink-0"
+        className="flex items-center gap-1 p-1 bg-surface-100/80 dark:bg-surface-800/80 rounded-xl overflow-x-auto scrollbar-none shrink-0 border border-surface-200/60 dark:border-surface-700/60"
         role="tablist"
         aria-label="Deals and collaboration sub-modules"
       >
@@ -183,15 +189,15 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               aria-selected={isSelected}
               onClick={() => setActiveSubSection(sub.id)}
               className={cn(
-                "px-2.5 py-1.5 min-h-[44px] text-xs font-semibold rounded-md transition-all whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                "px-3 py-2 min-h-[44px] text-xs font-semibold rounded-lg transition-all whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring select-none",
                 isSelected
-                  ? "bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 shadow-2xs"
-                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
+                  ? "bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 shadow-2xs border border-surface-200/80 dark:border-surface-700"
+                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/50 dark:hover:bg-surface-700/50 border border-transparent"
               )}
             >
               <span>{sub.label}</span>
               {sub.badge !== undefined && (
-                <span className="text-[10px] font-bold rounded-full bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 px-1.5 py-0.2">
+                <span className="tabular-nums font-mono text-[10px] font-bold rounded-full bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 px-1.5 py-0.5 border border-primary-200/60 dark:border-primary-800/60">
                   {sub.badge}
                 </span>
               )}
@@ -213,7 +219,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <Button
               size="sm"
               variant="outline"
-              className="min-h-[44px] text-xs font-bold cursor-pointer"
+              className="min-h-[44px] text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               onClick={() => setIsEditingNote(true)}
             >
               <Plus className="h-3.5 w-3.5 mr-1" /> CREATE ENTRY
@@ -263,7 +269,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
       {/* 2. CRM Acquisition Deals Sub-module */}
       {activeSubSection === 'crm' && (
         <div className="space-y-4">
-          <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+          <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-primary-600 dark:text-primary-400" />
@@ -271,7 +277,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                   CRM Acquisition Pipeline
                 </h4>
               </div>
-              <span className="text-[10px] font-mono uppercase bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded-full font-bold">
+              <span className="text-[10px] font-mono uppercase bg-state-success/15 text-state-success px-2 py-0.5 rounded-full font-bold border border-state-success/30">
                 10-Stage Pipeline
               </span>
             </div>
@@ -285,7 +291,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               type="button"
               size="sm"
               onClick={() => setIsAddDealOpen(true)}
-              className="w-full min-h-[44px] text-xs bg-primary-600 hover:bg-primary-500 text-white font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+              className="w-full min-h-[44px] text-xs bg-primary-600 hover:bg-primary-700 text-surface-50 font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Plus className="h-4 w-4" />
               <span>+ Add Acquisition Deal</span>
@@ -303,7 +309,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
       {/* 3. Site Assembly Studio Sub-module */}
       {activeSubSection === 'assembly' && (
         <div className="space-y-4">
-          <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+          <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-primary-600 dark:text-primary-400" />
@@ -311,7 +317,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                   Site Assembly & Cadastral Union
                 </h4>
               </div>
-              <span className="text-[10px] font-mono text-surface-500">
+              <span className="tabular-nums font-mono text-[10px] text-surface-500 font-semibold">
                 {assembledParcels.length} Parcels Assembled
               </span>
             </div>
@@ -327,7 +333,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                 variant="outline"
                 size="sm"
                 onClick={onAddCurrentFeatureToAssembly}
-                className="w-full min-h-[44px] text-xs font-semibold flex items-center justify-center gap-1.5 border-primary-500/30 text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 cursor-pointer"
+                className="w-full min-h-[44px] text-xs font-semibold flex items-center justify-center gap-1.5 border-primary-500/30 text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Add Current ERF {feature.erfNumber || feature.id} to Assembly</span>
@@ -362,23 +368,23 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
       {/* 4. SARS Section 13quat UDZ Tax Studio Sub-module */}
       {activeSubSection === 'tax' && (
         <div className="space-y-4">
-          <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-2">
+          <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-2 shadow-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-purple-600 dark:text-purple-400" />
+                <Sparkles className="h-4 w-4 text-primary-600 dark:text-primary-400" />
                 <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
                   SARS Section 13quat UDZ Tax Incentive
                 </h4>
               </div>
-              <span className="text-[9px] font-mono uppercase bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300 px-2 py-0.5 rounded-full font-bold">
+              <span className="text-[9px] tabular-nums font-mono uppercase bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 px-2 py-0.5 rounded-full font-bold border border-primary-200/50 dark:border-primary-800/50">
                 Sunset: 31 Mar 2030
               </span>
             </div>
 
             {/* Statutory Precision Advisory */}
-            <div className="rounded-lg bg-surface-100 dark:bg-surface-800/80 p-3 text-[11px] text-surface-600 dark:text-surface-300 space-y-1.5 border border-surface-200/60 dark:border-surface-700/50">
+            <div className="rounded-lg bg-surface-100/70 dark:bg-surface-800/80 p-3 text-[11px] text-surface-600 dark:text-surface-300 space-y-1.5 border border-surface-200/60 dark:border-surface-700/50">
               <div className="flex items-center gap-1.5 font-semibold text-surface-800 dark:text-surface-200">
-                <Info className="h-3.5 w-3.5 text-purple-600" />
+                <Info className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" />
                 <span>Statutory Allowances & Deemed Capex Limits:</span>
               </div>
               <ul className="list-disc pl-4 space-y-0.5 text-[10px] leading-relaxed">
@@ -424,20 +430,20 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
       {/* 5. Side-by-Side Comparison Sub-module */}
       {activeSubSection === 'compare' && (
         <div className="space-y-4">
-          <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 flex flex-col gap-3">
+          <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 flex flex-col gap-3 shadow-xs">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5 uppercase font-mono">
                 <Scale className="w-4 h-4 text-primary-500" />
                 Compare Session
               </span>
-              <span className="text-[10px] text-surface-500 bg-surface-200/60 dark:bg-surface-800 px-2 py-0.5 rounded-full font-semibold font-mono">
+              <span className="text-[10px] text-surface-500 bg-surface-200/60 dark:bg-surface-800 px-2 py-0.5 rounded-full font-semibold tabular-nums font-mono">
                 {compareItems.length} Saved in List
               </span>
             </div>
             <Button
               onClick={handleCompareClick}
               variant={isComparing(feature.id) ? "secondary" : "primary"}
-              className="w-full text-xs min-h-[44px] justify-center cursor-pointer font-mono font-semibold"
+              className="w-full text-xs min-h-[44px] justify-center cursor-pointer font-mono font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               {isComparing(feature.id) ? 'Remove Current from Compare' : '+ Add Current to Compare'}
             </Button>
@@ -445,15 +451,15 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
           {/* Secondary compare target selector when multiple parcels are compared */}
           {otherCompareParcels.length > 1 && (
-            <div className="flex items-center justify-between p-3 rounded-xl bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 text-xs">
-              <span className="text-[11px] font-semibold text-surface-600 dark:text-surface-300">
+            <div className="flex items-center justify-between p-3 rounded-xl bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/60 dark:border-surface-700 text-xs">
+              <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
                 Compare Target:
               </span>
               <select
                 value={selectedCompIndex}
                 onChange={(e) => setSelectedCompIndex(Number(e.target.value))}
                 aria-label="Select property to compare against"
-                className="text-xs bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 font-mono font-medium min-h-[36px] text-surface-900 dark:text-surface-100"
+                className="text-xs bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 font-mono font-medium min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 {otherCompareParcels.map((p, idx) => (
                   <option key={p.id || idx} value={idx}>
@@ -469,31 +475,31 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
               Side-By-Side Property Audit
             </h4>
-            <div className="border border-surface-200 dark:border-surface-800 rounded-xl overflow-hidden shadow-sm bg-surface-50 dark:bg-surface-900">
+            <div className="border border-surface-200/80 dark:border-surface-800 rounded-xl overflow-hidden shadow-xs bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-surface-100/60 dark:bg-surface-800/60 border-b border-surface-200 dark:border-surface-800 text-surface-500 font-semibold uppercase tracking-wider text-[10px] font-mono">
+                  <tr className="bg-surface-100/60 dark:bg-surface-800/60 border-b border-surface-200/80 dark:border-surface-800 text-surface-500 font-semibold uppercase tracking-wider text-[10px] font-mono">
                     <th className="p-2.5">Attribute</th>
                     <th className="p-2.5 text-primary-600 dark:text-primary-400 bg-primary-500/10">
                       {currentKey}
                     </th>
-                    <th className="p-2.5 text-rose-600 dark:text-rose-400">{compKey}</th>
+                    <th className="p-2.5 text-surface-700 dark:text-surface-300">{compKey}</th>
                     <th className="p-2.5 text-right">Variance</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-800 font-medium text-surface-700 dark:text-surface-300">
                   <tr>
-                    <td className="p-2.5 text-surface-500 font-semibold">Valuation</td>
-                    <td className="p-2.5 bg-primary-500/5 text-surface-900 dark:text-surface-100 font-bold font-mono">
+                    <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Valuation</td>
+                    <td className="p-2.5 bg-primary-500/5 text-surface-900 dark:text-surface-100 font-bold tabular-nums font-mono">
                       R {(currentVal / 1000000).toFixed(2)}M
                     </td>
-                    <td className="p-2.5 text-rose-950 dark:text-rose-200 font-bold font-mono">
+                    <td className="p-2.5 text-surface-900 dark:text-surface-100 font-bold tabular-nums font-mono">
                       R {(compVal / 1000000).toFixed(2)}M
                     </td>
                     <td
                       className={cn(
-                        "p-2.5 text-right font-bold font-mono",
-                        currentVal >= compVal ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+                        "p-2.5 text-right font-bold tabular-nums font-mono",
+                        currentVal >= compVal ? "text-state-success" : "text-state-warning"
                       )}
                     >
                       {currentVal >= compVal ? '+' : ''}
@@ -501,15 +507,15 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                     </td>
                   </tr>
                   <tr>
-                    <td className="p-2.5 text-surface-500 font-semibold">Land Area</td>
-                    <td className="p-2.5 bg-primary-500/5 font-mono">
+                    <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Land Area</td>
+                    <td className="p-2.5 bg-primary-500/5 tabular-nums font-mono">
                       {Math.round(currentArea).toLocaleString()} m²
                     </td>
-                    <td className="p-2.5 font-mono">{Math.round(compArea).toLocaleString()} m²</td>
+                    <td className="p-2.5 tabular-nums font-mono">{Math.round(compArea).toLocaleString()} m²</td>
                     <td
                       className={cn(
-                        "p-2.5 text-right font-mono font-bold",
-                        currentArea >= compArea ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+                        "p-2.5 text-right tabular-nums font-mono font-bold",
+                        currentArea >= compArea ? "text-state-success" : "text-state-warning"
                       )}
                     >
                       {currentArea >= compArea ? '+' : ''}
@@ -517,14 +523,14 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                     </td>
                   </tr>
                   <tr>
-                    <td className="p-2.5 text-surface-500 font-semibold">Zoning Code</td>
+                    <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Zoning Code</td>
                     <td className="p-2.5 bg-primary-500/5">
-                      <span className="bg-primary-500/10 text-primary-700 dark:text-primary-300 px-1.5 py-0.5 rounded font-mono text-[9px] font-bold">
+                      <span className="bg-primary-500/10 text-primary-700 dark:text-primary-300 px-1.5 py-0.5 rounded font-mono text-[9px] font-bold border border-primary-500/20">
                         {feature.zoning || 'SR1'}
                       </span>
                     </td>
                     <td className="p-2.5">
-                      <span className="bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 px-1.5 py-0.5 rounded font-mono text-[9px] font-bold">
+                      <span className="bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 px-1.5 py-0.5 rounded font-mono text-[9px] font-bold border border-surface-300/40 dark:border-surface-700">
                         {compItem.zoning || 'SR1'}
                       </span>
                     </td>
@@ -533,17 +539,17 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                     </td>
                   </tr>
                   <tr>
-                    <td className="p-2.5 text-surface-500 font-semibold">Valuation/m²</td>
-                    <td className="p-2.5 bg-primary-500/5 font-bold text-primary-700 dark:text-primary-300 font-mono">
+                    <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Valuation/m²</td>
+                    <td className="p-2.5 bg-primary-500/5 font-bold text-primary-700 dark:text-primary-300 tabular-nums font-mono">
                       R {currentPsm.toLocaleString()}
                     </td>
-                    <td className="p-2.5 font-bold text-rose-900 dark:text-rose-300 font-mono">
+                    <td className="p-2.5 font-bold text-surface-900 dark:text-surface-100 tabular-nums font-mono">
                       R {compPsm.toLocaleString()}
                     </td>
                     <td
                       className={cn(
-                        "p-2.5 text-right font-bold font-mono",
-                        currentPsm >= compPsm ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+                        "p-2.5 text-right font-bold tabular-nums font-mono",
+                        currentPsm >= compPsm ? "text-state-success" : "text-state-warning"
                       )}
                     >
                       {currentPsm >= compPsm ? '+' : ''}
@@ -560,30 +566,31 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
               Visual Variance Analysis
             </h4>
-            <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-xl p-3 relative h-[220px] w-full shadow-inner">
+            <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs border border-surface-200/80 dark:border-surface-800 rounded-xl p-3 relative h-[220px] w-full shadow-xs">
               <ResponsiveContainer width="100%" height={196} minHeight={180} minWidth={1} initialDimension={{ width: 320, height: 196 }}>
                 <BarChart data={compareChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#64748b" opacity={0.2} />
-                  <XAxis dataKey="metric" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} />
-                  <YAxis tick={{ fontSize: 9, fill: '#64748b' }} />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--surface-300)" opacity={0.25} />
+                  <XAxis dataKey="metric" tick={{ fontSize: 10, fill: 'var(--surface-500)', fontWeight: 'bold' }} />
+                  <YAxis tick={{ fontSize: 9, fill: 'var(--surface-500)' }} />
                   <RechartsTooltip
                     contentStyle={{
-                      background: '#0f172a',
-                      border: 'none',
+                      background: 'var(--surface-900)',
+                      border: '1px solid var(--surface-700)',
                       borderRadius: '8px',
-                      color: '#fff',
-                      fontSize: '10px',
+                      color: 'var(--surface-50)',
+                      fontSize: '11px',
+                      fontFamily: 'monospace',
                     }}
                   />
-                  <Legend wrapperStyle={{ fontSize: '9px', paddingTop: '5px' }} />
-                  <Bar dataKey={currentKey} fill="#0e98d9" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                  <Bar dataKey={compKey} fill="#f43f5e" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                  <Legend wrapperStyle={{ fontSize: '10px', paddingTop: '5px' }} />
+                  <Bar dataKey={currentKey} fill="var(--color-primary-500, #0e98d9)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                  <Bar dataKey={compKey} fill="var(--state-warning, #d97706)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </div>
 
-          <p className="text-[10px] text-surface-400 italic text-center">
+          <p className="text-[10px] text-surface-500 italic text-center">
             {otherCompareParcels.length > 0
               ? `Comparing active selection against custom compared Erf ${compItem.erfNumber}.`
               : `No secondary parcel added to comparison list. Comparing against regional zoning model default.`}

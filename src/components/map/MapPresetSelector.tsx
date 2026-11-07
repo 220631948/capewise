@@ -34,6 +34,7 @@
  *     View state applied to map; Firestore write + audit record.
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (adaptive glassmorphism dropdown rounded-xl, 44px min touch targets, eliminated dark:bg-surface-100 inversion, cleaned prohibited text-white tokens, tabular-nums index badges).
  *   - Shortcuts registered globally; avoid conflicts with inputs.
  *   - Firestore writes are debounced to limit churn.
  *   - 2026-10-03: WCAG 2.2 AA color contrast hardening: index badge updated to text-surface-300 bg-surface-800.
@@ -226,10 +227,13 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
         variant="outline"
         size="sm"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 bg-surface-50/90 dark:bg-surface-100/90 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 hover:text-surface-900"
+        className="flex items-center gap-2 min-h-[44px] px-3.5 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 rounded-xl text-surface-900 dark:text-surface-100 hover:bg-surface-100 dark:hover:bg-surface-800 shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         id="preset-selector-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-label="Open map presets"
       >
-        <Sliders className="w-3.5 h-3.5 text-teal-400" />
+        <Sliders className="w-3.5 h-3.5 text-primary-500" />
         <span className="font-semibold text-xs leading-none">Map Presets</span>
       </Button>
 
@@ -242,54 +246,55 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
             className="fixed inset-0 z-40 focus:outline-none"
             onClick={() => setIsOpen(false)}
           />
-          <div className="absolute right-0 bottom-full mb-3 w-80 bg-surface-50 dark:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 rounded-xl shadow-2xl p-4 z-50 text-surface-900 flex flex-col gap-3 font-sans">
-            <div className="flex items-center justify-between border-b border-surface-900 pb-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-surface-400 flex items-center gap-1.5 font-mono">
-                <Bookmark className="w-4 h-4 text-teal-400" /> Layer Presets Config
+          <div className="absolute right-0 bottom-full mb-3 w-80 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 rounded-xl shadow-2xl p-4 z-50 text-surface-900 dark:text-surface-100 flex flex-col gap-3 font-sans">
+            <div className="flex items-center justify-between border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-mono">
+                <Bookmark className="w-4 h-4 text-primary-500" /> Layer Presets Config
               </span>
-              <span className="text-[10px] text-surface-500 font-mono">Cmd+1 to Cmd+5</span>
+              <span className="text-[10px] text-surface-500 font-mono tabular-nums">Cmd+1 to Cmd+5</span>
             </div>
 
             {/* Standard System Presets */}
             <div className="flex flex-col gap-1 max-h-48 overflow-y-auto pr-1">
-              <span className="text-[9px] uppercase font-bold tracking-widest text-surface-500 font-mono mb-1">Standard Presets</span>
+              <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500 font-mono mb-1">Standard Presets</span>
               {SYSTEM_PRESETS.map((preset, idx) => {
                 const isActive = isPresetMatching(preset);
                 return (
                   <button
                     key={preset.id}
+                    type="button"
                     onClick={() => {
                       onSelectPreset(preset.layers, preset.viewport);
                       setIsOpen(false);
                     }}
                     className={cn(
-                      "w-full text-left p-2 rounded-lg text-xs flex items-center justify-between transition-colors border border-transparent cursor-pointer",
+                      "w-full text-left p-2.5 min-h-[44px] rounded-xl text-xs flex items-center justify-between transition-colors border border-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                       isActive
-                        ? "bg-teal-500/10 border-teal-500/20 text-surface-900 font-medium"
-                        : "hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-600 hover:text-surface-900"
+                        ? "bg-primary-500/10 border-primary-500/30 text-surface-900 dark:text-surface-100 font-medium"
+                        : "hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100"
                     )}
                   >
                     <div className="flex flex-col min-w-0 pr-2">
-                      <span className="font-semibold truncate text-[11px] flex items-center gap-1">
-                        <span className="text-[10px] uppercase font-mono text-surface-300 bg-surface-800 px-1 py-0.5 rounded shrink-0">
+                      <span className="font-semibold truncate text-[11px] flex items-center gap-1.5">
+                        <span className="text-[10px] uppercase font-mono text-surface-700 dark:text-surface-300 bg-surface-200/80 dark:bg-surface-800 px-1.5 py-0.5 rounded shrink-0 tabular-nums font-bold">
                           {idx + 1}
                         </span>
-                        {preset.name}
+                        <span>{preset.name}</span>
                       </span>
                       <span className="text-[9px] text-surface-500 truncate mt-0.5">{preset.description}</span>
                     </div>
-                    {isActive && <Check className="w-3.5 h-3.5 text-teal-400 shrink-0" />}
+                    {isActive && <Check className="w-3.5 h-3.5 text-primary-500 shrink-0" />}
                   </button>
                 );
               })}
             </div>
 
             {/* Custom User Presets */}
-            <div className="flex flex-col gap-1 border-t border-surface-900 pt-2 max-h-40 overflow-y-auto">
-              <span className="text-[9px] uppercase font-bold tracking-widest text-fynbos-gold font-mono mb-1">My Saved Layouts</span>
+            <div className="flex flex-col gap-1 border-t border-surface-200/70 dark:border-surface-700/60 pt-2 max-h-40 overflow-y-auto">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-fynbos-gold font-mono mb-1">My Saved Layouts</span>
               {loading ? (
                 <div className="flex items-center justify-center p-3">
-                  <Loader2 className="w-4 h-4 animate-spin text-teal-500" />
+                  <Loader2 className="w-4 h-4 animate-spin text-primary-500" />
                 </div>
               ) : customPresets.length === 0 ? (
                 <div className="p-3 text-center text-[10px] text-surface-500 flex items-center justify-center gap-1">
@@ -301,15 +306,16 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                   return (
                     <button
                       key={preset.id}
+                      type="button"
                       onClick={() => {
                         onSelectPreset(preset.layers, preset.viewport);
                         setIsOpen(false);
                       }}
                       className={cn(
-                        "w-full text-left p-2 rounded-lg text-xs flex items-center justify-between transition-colors border border-transparent cursor-pointer",
+                        "w-full text-left p-2.5 min-h-[44px] rounded-xl text-xs flex items-center justify-between transition-colors border border-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         isActive
-                          ? "bg-amber-500/10 border-amber-500/20 text-surface-900 font-medium"
-                          : "hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-600 hover:text-surface-900"
+                          ? "bg-amber-500/10 border-amber-500/30 text-surface-900 dark:text-surface-100 font-medium"
+                          : "hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100"
                       )}
                     >
                       <div className="flex flex-col min-w-0">
@@ -324,21 +330,21 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
             </div>
 
             {/* Save Current Layout */}
-            <form onSubmit={handleSavePreset} className="flex gap-2 border-t border-surface-900 pt-3">
+            <form onSubmit={handleSavePreset} className="flex gap-2 border-t border-surface-200/70 dark:border-surface-700/60 pt-3">
               <Input
                 type="text"
                 placeholder="Preset Name..."
                 value={newPresetName}
                 onChange={(e) => setNewPresetName(e.target.value)}
-                className="flex-1 bg-surface-900/60 border-surface-800 text-[11px] py-1 px-2.5 h-8 placeholder:text-surface-600 focus:ring-1 focus:ring-teal-500 focus:border-teal-500"
+                className="flex-1 min-h-[44px] bg-surface-100/80 dark:bg-surface-800/80 border border-surface-200/70 dark:border-surface-700/60 text-surface-900 dark:text-surface-100 rounded-xl text-xs py-2 px-3 placeholder:text-surface-400 focus:ring-2 focus:ring-focus-ring focus:border-primary-500"
               />
               <Button
                 type="submit"
                 size="sm"
-                className="bg-teal-600 hover:bg-teal-500 p-2 h-8 flex items-center justify-center"
+                className="bg-primary-600 hover:bg-primary-700 text-surface-50 min-h-[44px] min-w-[44px] p-2.5 rounded-xl flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 disabled={isSaving || !newPresetName.trim()}
               >
-                {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-4 h-4 text-white" />}
+                {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-4 h-4 text-surface-50" />}
               </Button>
             </form>
           </div>
