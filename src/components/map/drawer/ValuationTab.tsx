@@ -10,7 +10,7 @@
  *   - Host ValuationExplainPanel with AVM confidence tiers
  *   - Render ValuationTrendChart and TransactionTimeline
  *   - Render RentalEstimatePanel, MarketSegmentsPanel, and ForecastPanel
- *   - Integrate UdzTaxSimulatorStudio (SARS Section 13quad tax depreciation)
+ *   - Integrate UdzTaxSimulatorStudio (SARS Section 13quat tax depreciation)
  *   - Provide interactive Comparable Sales CMA filter controls
  *
  * ARCHITECTURE ROLE:

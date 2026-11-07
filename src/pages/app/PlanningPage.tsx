@@ -1193,14 +1193,14 @@ export const PlanningPage: React.FC = () => {
           </div>
         )}
 
-        {/* STUDIO 11: SARS SECTION 13QUAD UDZ TAX STUDIO */}
+        {/* STUDIO 11: SARS SECTION 13QUAT UDZ TAX STUDIO */}
         {activeTab === 'tax_udz' && (
           <div id="studio-panel-tax_udz" role="tabpanel" aria-labelledby="studio-tab-tax_udz" className="space-y-6 animate-in fade-in">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
                   <Percent className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                  SARS Section 13quad UDZ Tax Incentive Studio
+                  SARS Section 13quat UDZ Tax Incentive Studio
                 </h2>
                 <p className="text-xs text-surface-500 mt-0.5">
                   Simulate accelerated depreciation write-offs, tax cash flow savings, and spatial eligibility across Cape Town's 3 promulgated Urban Development Zones.

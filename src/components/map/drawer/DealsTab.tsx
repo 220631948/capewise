@@ -106,31 +106,43 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
   ];
 
   // Side-by-side comparison calculations
+  const [selectedCompIndex, setSelectedCompIndex] = useState<number>(0);
+
   const otherCompareParcels = useMemo(() => {
     return compareItems.filter((item) => item.id !== feature.id && item.type === 'parcel');
   }, [compareItems, feature.id]);
 
-  const compItem = useMemo(() => {
-    return (
-      otherCompareParcels[0]?.data || {
-        id: 'comp-mock-1',
-        erfNumber: String(parseInt(feature.erfNumber || '29381', 10) + 42),
-        allotmentArea: feature.allotmentArea || 'Claremont',
-        zoning: feature.zoning === 'SR1' ? 'GR2' : 'SR1',
-        lastValuation: Math.round((feature.lastValuation || 1850000) * 1.15),
-        properties: {
-          'SHAPE.STArea()': Math.round(
-            (((feature.properties?.['SHAPE.STArea()'] as number | undefined) || 500) * 0.9)
-          ),
-        },
-      }
-    );
-  }, [otherCompareParcels, feature]);
+  const activeCompareTarget = otherCompareParcels[selectedCompIndex] || otherCompareParcels[0];
 
-  const currentArea = (feature.properties?.['SHAPE.STArea()'] as number | undefined) || feature.areaSqm || 500;
-  const compArea = (compItem.properties?.['SHAPE.STArea()'] as number | undefined) || compItem.areaSqm || 450;
-  const currentVal = feature.lastValuation || 1850000;
-  const compVal = compItem.lastValuation || 2127500;
+  const compItem = useMemo(() => {
+    if (activeCompareTarget?.data) {
+      return activeCompareTarget.data;
+    }
+
+    const rawErf = feature.erfNumber ? String(feature.erfNumber).replace(/\D+/g, '') : '';
+    const parsedErf = rawErf ? parseInt(rawErf, 10) : 29381;
+    const fallbackErf = Number.isNaN(parsedErf) ? '29423' : String(parsedErf + 42);
+
+    return {
+      id: 'comp-mock-1',
+      erfNumber: fallbackErf,
+      allotmentArea: feature.allotmentArea || (feature as any).suburb || 'Claremont',
+      zoning: feature.zoning === 'SR1' ? 'GR2' : 'SR1',
+      lastValuation: Math.round(
+        (feature.lastValuation || (feature as any).valuationZar || (feature as any).valuation || (feature as any).landValue || 1850000) * 1.15
+      ),
+      properties: {
+        'SHAPE.STArea()': Math.round(
+          (((feature.properties?.['SHAPE.STArea()'] as number | undefined) || feature.areaSqm || (feature as any).extentSqm || 500) * 0.9)
+        ),
+      },
+    };
+  }, [activeCompareTarget, feature]);
+
+  const currentArea = (feature.properties?.['SHAPE.STArea()'] as number | undefined) || feature.areaSqm || (feature as any).extentSqm || 500;
+  const compArea = (compItem.properties?.['SHAPE.STArea()'] as number | undefined) || compItem.areaSqm || compItem.extentSqm || 450;
+  const currentVal = feature.lastValuation || (feature as any).valuation || (feature as any).valuationZar || (feature as any).landValue || 1850000;
+  const compVal = compItem.lastValuation || compItem.valuation || compItem.valuationZar || compItem.landValue || 2127500;
   const currentPsm = currentArea > 0 ? Math.round(currentVal / currentArea) : 0;
   const compPsm = compArea > 0 ? Math.round(compVal / compArea) : 0;
 
@@ -430,6 +442,27 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               {isComparing(feature.id) ? 'Remove Current from Compare' : '+ Add Current to Compare'}
             </Button>
           </div>
+
+          {/* Secondary compare target selector when multiple parcels are compared */}
+          {otherCompareParcels.length > 1 && (
+            <div className="flex items-center justify-between p-3 rounded-xl bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 text-xs">
+              <span className="text-[11px] font-semibold text-surface-600 dark:text-surface-300">
+                Compare Target:
+              </span>
+              <select
+                value={selectedCompIndex}
+                onChange={(e) => setSelectedCompIndex(Number(e.target.value))}
+                aria-label="Select property to compare against"
+                className="text-xs bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 font-mono font-medium min-h-[36px] text-surface-900 dark:text-surface-100"
+              >
+                {otherCompareParcels.map((p, idx) => (
+                  <option key={p.id || idx} value={idx}>
+                    {p.title || `Parcel ${idx + 1}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Side-by-Side Variance Table */}
           <div className="space-y-2">

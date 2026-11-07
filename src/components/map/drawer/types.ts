@@ -71,13 +71,15 @@ export type LegacyDrawerTab =
   | 'compare'
   | 'amenities'
   | 'comparables'
-  | 'chronology';
+  | 'chronology'
+  | 'zoning'
+  | 'intelligence';
 
 /** All possible tab identifiers in the RightDetailDrawer */
 export type RightDetailDrawerTab = CanonicalDrawerTab | LegacyDrawerTab;
 
 /**
- * Normalizes any tab identifier (including legacy 14 flat tabs)
+ * Normalizes any tab identifier (including legacy flat tabs)
  * into one of the 5 canonical category tabs.
  */
 export function normalizeDrawerTab(tab?: string | null): CanonicalDrawerTab {
@@ -87,9 +89,11 @@ export function normalizeDrawerTab(tab?: string | null): CanonicalDrawerTab {
     case 'amenities':
     case 'provenance':
     case 'ai':
+    case 'intelligence':
       return 'overview';
     case 'planning':
     case 'massing3d':
+    case 'zoning':
       return 'planning';
     case 'valuation':
     case 'market':
