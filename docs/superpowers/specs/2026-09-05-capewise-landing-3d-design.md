@@ -1,3 +1,10 @@
+<!--
+FILE: docs/superpowers/specs/2026-09-05-capewise-landing-3d-design.md
+PURPOSE: Superpowers campaign spec, plan, or state document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Landing — 3D "Urban Intelligence Terrain" Design Spec
 
 Date: 2026-09-05
@@ -113,5 +120,4 @@ New components:
   glyphs remains follow-up work (already noted in LandingMiniMap).
 - Mobile Lighthouse numbers remain proxy/profile-bound; hard-100 claim
   applies to A11y/BP/SEO only, honest Perf otherwise.
-- package.json/lockfile drift (maplibre ^6.6.0 vs installed 5.24.0; vite
-  ^8.2.2 vs 6.4.3) is external-actor state; not silently "fixed" here.
+- package.json/lockfile drift (maplibre ^6.6.0 vs installed 5.24.0; vite ^8.3.5 vs 6.4.3) is external-actor state; not silently "fixed" here.

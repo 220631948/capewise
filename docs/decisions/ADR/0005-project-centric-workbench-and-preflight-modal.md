@@ -1,3 +1,10 @@
+<!--
+FILE: docs/decisions/ADR/0005-project-centric-workbench-and-preflight-modal.md
+PURPOSE: Architecture decision record (cite by full path; IDs collide across sequences).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # ADR 0005: Project-Centric Spatial Workbench & Publication Preflight Modal Architecture
 
 ## Status

@@ -133,6 +133,12 @@ CHANGE NOTES:
 > locally under `SPEC-UPDATE-048`. This row is retained for traceability only and is **not dispatchable**;
 > do not start it again from this queue position.
 
+> **PBI-032 delivery annotation (2026-10-29 — annotation only; the row is NOT relocated).**
+> No implementation work remains: the TDD plan records `Implementation Complete & Verified Locally`,
+> PR #495 (`e1583a8`) merged the dossier/seal surface, and Phase 2 UI + vector PDF work was verified
+> locally under `SPEC-UPDATE-048`. This row is retained for traceability only and is **not dispatchable**;
+> do not start it again from this queue position.
+
 > **PBI-032 / PBI-039 merge status annotation (2026-10-27/28 — annotation only; the row is NOT relocated).**
 > PR #495 (`e1583a8`) merged the PBI-032 dual-profile dossier + seal-registration surface **and** the PBI-039
 > payment surface (`src/services/commercial/PaymentGatewayService.ts`, `scripts/pbi039.payment_gateway.test.ts`)

@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/seed-materials/solar-storage-intelligence/pack/02_DATA_AND_LICENSING.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # 02 | Data acquisition, permissions, provenance
 
 **Core distinction:** `public_access=true` is not `commercial_redistribution_permitted=true`. A source available without login can still prohibit commercial copying, re-hosting, bulk retrieval or use outside a defined scope. CapeWise is commercial-facing, so data must pass the **commercial-compatible licence gate**, not just be OSINT.

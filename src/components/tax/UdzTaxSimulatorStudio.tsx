@@ -184,7 +184,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-50 text-primary-700 dark:bg-primary-950/60 dark:text-primary-300 border border-primary-200 dark:border-primary-800">
               <Sparkles className="w-3.5 h-3.5 text-primary-500" />
-              SARS Section 13quad
+              SARS Section 13quat
             </span>
             <span className="text-xs text-surface-500 font-medium">Urban Development Zone</span>
           </div>
@@ -223,7 +223,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                     ? 'bg-emerald-600 text-surface-50'
                     : 'bg-amber-600 text-surface-50'
                 }`}>
-                  {eligibility.isEligible ? 'Eligible for Section 13quad' : 'Outside UDZ Boundary'}
+                  {eligibility.isEligible ? 'Eligible for Section 13quat' : 'Outside UDZ Boundary'}
                 </span>
                 {feature?.erfNumber && (
                   <span className="text-xs font-medium text-surface-600 dark:text-surface-400">
@@ -239,7 +239,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               <p className="text-xs text-surface-600 dark:text-surface-400 mt-1 leading-relaxed">
                 {eligibility.isEligible
                   ? 'This property is located inside the promulgated CoCT Urban Development Zone. Qualifying capital expenditure qualifies for accelerated tax write-offs.'
-                  : 'Section 13quad tax allowances apply strictly within gazetted UDZ nodes. Developments at this location do not qualify under standard SARS rules.'}
+                  : 'Section 13quat tax allowances apply strictly within gazetted UDZ nodes. Developments at this location do not qualify under standard SARS rules.'}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-surface-200 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border border-surface-300 dark:border-surface-700">
@@ -269,7 +269,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
         <div className="lg:col-span-3 bg-surface-50 dark:bg-surface-900/60 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-4">
           <div>
             <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-2">
-              1. Development Project Classification (§13quad)
+              1. Development Project Classification (Section 13quat)
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <button
@@ -343,10 +343,10 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             </div>
           </div>
 
-          {/* Acquisition Method & Deemed Costs (§13quad(3)) */}
+          {/* Acquisition Method & Deemed Costs (§13quat(3)) */}
           <div className="pt-2 border-t border-surface-200 dark:border-surface-800">
             <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
-              Acquisition Structure & Deemed Expenditure Ratio (§13quad(3))
+              Acquisition Structure & Deemed Expenditure Ratio (Section 13quat(3))
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
@@ -378,7 +378,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   <span>Bought New from Dev</span>
                   <span className="font-bold text-primary-600 dark:text-primary-400">55% Deemed</span>
                 </div>
-                <p className="text-[10px] text-surface-500 mt-0.5">Section 13quad(3)(a): 55% of acquisition price deemed erection capex.</p>
+                <p className="text-[10px] text-surface-500 mt-0.5">Section 13quat(3)(a): 55% of acquisition price deemed erection capex.</p>
               </button>
 
               <button
@@ -394,7 +394,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   <span>Bought Refurbished</span>
                   <span className="font-bold text-primary-600 dark:text-primary-400">30% Deemed</span>
                 </div>
-                <p className="text-[10px] text-surface-500 mt-0.5">Section 13quad(3)(b): 30% of acquisition price deemed refurb capex.</p>
+                <p className="text-[10px] text-surface-500 mt-0.5">Section 13quat(3)(b): 30% of acquisition price deemed refurb capex.</p>
               </button>
             </div>
           </div>
@@ -602,12 +602,12 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
         </div>
       </div>
 
-      {/* Statutory Land Cost Warning Banner (§13quad(1)) */}
+      {/* Statutory Land Cost Warning Banner (§13quat(1)) */}
       <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs flex items-start gap-2.5">
         <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
         <div className="text-surface-700 dark:text-surface-300 leading-relaxed">
-          <strong className="text-amber-900 dark:text-amber-200">Statutory Land Cost Exclusion (§13quad(1)):</strong>{' '}
-          Section 13quad accelerated allowances apply solely to the cost of erecting, extending, or refurbishing a building.
+          <strong className="text-amber-900 dark:text-amber-200">Statutory Land Cost Exclusion (Section 13quat(1)):</strong>{' '}
+          Section 13quat accelerated allowances apply solely to the cost of erecting, extending, or refurbishing a building.
           The cost of acquiring the underlying land is <em>strictly non-qualifying</em> and cannot be amortized for tax write-offs.
         </div>
       </div>
@@ -620,7 +620,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             Annual Depreciation Amortization Schedule ({amortization.annualSchedule.length} Years)
           </h3>
           <span className="text-xs text-surface-500 font-medium">
-            Section 13quad Schedule
+            Section 13quat Schedule
           </span>
         </div>
         <div className="overflow-x-auto">
@@ -679,7 +679,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
-              SARS Statutory Compliance Requirements (§13quad Verification)
+              SARS Statutory Compliance Requirements (Section 13quat Verification)
             </span>
           </div>
           <Button

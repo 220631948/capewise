@@ -40,7 +40,7 @@ CapeWise is a map-centric Urban Property Intelligence and Spatial Decision Platf
 ## 2. Capability Domains Matrix
 
 ```mermaid
-graph TD
+flowchart TD
     PAR["Property & Parcel (PAR)"] --> PLN["Planning & Zoning (PLN)"]
     PLN --> VAL["Valuation & Rates (VAL)"]
     VAL --> ENV["Environmental & Risk (ENV)"]

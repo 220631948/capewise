@@ -1,3 +1,10 @@
+<!--
+FILE: docs/decisions/ADR/0010-neighborhood-profile-accessibility.md
+PURPOSE: Architecture decision record (cite by full path; IDs collide across sequences).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # ADR-0010 — Neighborhood Profile & Accessibility Intelligence
 
 Status: ACCEPTED (2026-09-13, branch `feat/neighborhood-accessibility-profile`)  

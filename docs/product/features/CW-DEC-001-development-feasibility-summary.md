@@ -1,3 +1,10 @@
+<!--
+FILE: docs/product/features/CW-DEC-001-development-feasibility-summary.md
+PURPOSE: Product feature definition (CW-*).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 ---
 id: CW-DEC-001
 title: Development Feasibility Summary & Multi-Criteria Assessment

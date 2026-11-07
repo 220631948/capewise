@@ -1,3 +1,10 @@
+<!--
+FILE: docs/operations/diagnostic-panel.md
+PURPOSE: Operations or runbook document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Real-Time Spatial Diagnostics & Health Checker Panel
 
 ## 1. Overview

@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/seed-materials/solar-storage-intelligence/pack/04_MODELS_AND_ACCEPTANCE.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # 04 | Scientific models, tariff logic and numerical verification
 
 ## A. Provenance and numerical precision first

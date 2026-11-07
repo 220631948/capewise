@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/agents-swarm/teamwork/teamwork_preview_explorer_survey_3/handoff.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Handoff Report: Survey of R3 & A3 (Hybrid DAG Spatial Intelligence), R4 (Contextual UI/UX Integration), and R5 (Zoom-Gated Performance & LRU Caching)
 
 ## 1. Observation

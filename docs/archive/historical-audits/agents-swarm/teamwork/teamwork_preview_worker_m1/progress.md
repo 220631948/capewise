@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/agents-swarm/teamwork/teamwork_preview_worker_m1/progress.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Progress Log — Milestone 1 (teamwork_preview_worker_m1)
 
 Last visited: 2026-09-28T13:42:00Z

@@ -1,3 +1,10 @@
+<!--
+FILE: docs/gis/map-centric-workflow-audit.md
+PURPOSE: GIS or spatial reference document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Map-Centric GIS Workflow Audit & Strategic Roadmap
 
 > **Document Version:** 1.2.0

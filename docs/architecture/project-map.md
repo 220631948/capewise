@@ -1,6 +1,13 @@
+<!--
+FILE: docs/architecture/project-map.md
+PURPOSE: System or integration architecture document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Project Map — CapeWise Urban Property Intelligence
 
-Last verified: `2026-09-04` (Vite 6, Express `server.ts` route scan, `src/` listing).
+Last verified: `2026-09-04` (Vite ^8.3.5, Express `server.ts` route scan, `src/` listing).
 
 ## Module Tree (Top-Level, verified on disk)
 
@@ -8,7 +15,7 @@ Last verified: `2026-09-04` (Vite 6, Express `server.ts` route scan, `src/` list
 /
 ├── server.ts                          # Express API proxy (port 3000) + prod SPA server
 ├── package.json                       # Scripts: dev (tsx), build (vite+esbuild), start, lint
-├── vite.config.ts                     # Vite 6 SPA config (React + Tailwind v4, vendor chunking)
+├── vite.config.ts                     # Vite ^8.3.5 SPA config (React + Tailwind v4, vendor chunking)
 ├── eslint.config.js / eslint.config.ts  # Duplicate lint configs (reconcile to one)
 ├── tsconfig.json                      # TS 5.8 (`@/*` → `src/*`)
 ├── index.html                         # Vite root HTML
@@ -39,7 +46,7 @@ Last verified: `2026-09-04` (Vite 6, Express `server.ts` route scan, `src/` list
 │   ├── types/                         # 22 type modules (spatial.ts canonical for spatial/valuation)
 │   ├── contracts/ fixtures/ jobs/ layouts/ registry/ server/ sources/ utils/  # Support areas
 │   └── (NO src/config/, NO src/workers/ — prior claims STALE)
-└── .github/workflows/                 # ci.yml (lint→tsc→build, Node 20), codeql.yml
+└── .github/workflows/                 # ci.yml (lint→tsc→build, Node 22), codeql.yml
 ```
 
 ## Key Modules

@@ -81,7 +81,7 @@ import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 import {
   PropertySpatialDossier,
   propertySpatialContextService
-} from '@/services/PropertySpatialContextService';
+} from '@/services/geospatialProviders/PropertySpatialContextService';
 import { ErfRecord } from '@/types/spatial';
 import { auth } from '@/lib/firebase';
 import { cn } from '@/lib/utils';

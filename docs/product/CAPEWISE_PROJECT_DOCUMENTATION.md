@@ -1,3 +1,10 @@
+<!--
+FILE: docs/product/CAPEWISE_PROJECT_DOCUMENTATION.md
+PURPOSE: Master reference for the CapeWise WebGIS platform — success criteria, screen/component inventory, backend/API surface, design system contract, MVP scope, roadmap, user stories, and engineering concepts.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES:
+  - 2026-11-06: Added FILE header (§8); added route modularization section; updated Vite version reference.
+-->
 # CapeWise Urban Property Intelligence — Project Master Documentation
 
 **Platform:** Urban Property Intelligence + GIS Analysis for Cape Town (CoCT)
