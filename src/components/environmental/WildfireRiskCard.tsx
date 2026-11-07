@@ -31,7 +31,7 @@
  */
 
 import React from 'react';
-import { Flame, ShieldAlert, AlertTriangle, Info, Clock, MapPin } from 'lucide-react';
+import { Flame, ShieldAlert, AlertTriangle, Info, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
 
