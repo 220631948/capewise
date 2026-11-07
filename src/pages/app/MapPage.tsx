@@ -421,7 +421,7 @@ export const deferredMapChrome = {
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
 
-import { X, AlertTriangle, Sparkles, ShieldAlert, Video, Compass, Copy, FileText, Disc3, Car, Ruler, Bookmark } from "lucide-react";
+import { X, AlertTriangle, Sparkles, ShieldAlert, Compass, Copy, FileText, Disc3, Bookmark } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
 import bbox from '@turf/bbox';
@@ -543,7 +543,6 @@ import { detectLighthouseAudit } from './map/isLighthouseAudit';
 import { MapWorkspacePanels } from './map/MapWorkspacePanels';
 import {
   zonationOverlayGeoJson,
-  landUseOverlayGeoJson,
   heritageOverlayGeoJson,
   d3ZoningIntensityGeoJson,
 } from './map/mapOverlayRegistry';
@@ -4091,6 +4090,27 @@ export const MapPage = () => {
                 showGeoprocessing={showGeoprocessing}
                 setShowGeoprocessing={setShowGeoprocessing}
                 centerCoordinate={selectedParcelCenter ?? undefined}
+                activePolygon={drawings.find(d => d.id === selectedDrawingId)?.geometry ? { geometry: drawings.find(d => d.id === selectedDrawingId)?.geometry } : null}
+                onBufferGenerated={(buf) => setGeoprocessingBuffer(buf)}
+                onOpenSpreadsheet={(parcels) => {
+                  setSpreadsheetParcels(parcels);
+                  setIsSpreadsheetOpen(true);
+                }}
+                onCreateDeal={async (dealData) => {
+                  try {
+                    await createDeal(dealData as any);
+                    toast({
+                      title: "Deal Saved to Pipeline",
+                      description: `Successfully registered "${dealData.projectName}" in acquisition CRM.`
+                    });
+                  } catch {
+                    window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealData }));
+                    toast({
+                      title: "Deal Created From Intersect",
+                      description: `Dispatched "${dealData.projectName}" to CRM pipeline.`
+                    });
+                  }
+                }}
               />
             
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
@@ -5569,7 +5589,7 @@ export const MapPage = () => {
               isTimeSeriesActive={isTimeSeriesOpen}
               onToggleTimeSeries={() => setIsTimeSeriesOpen(!isTimeSeriesOpen)}
               isTrafficActive={activeLayers.includes('google-traffic')}
-              currentBaseMap={baseMap as UnifiedBaseStyle}
+              currentBaseMap={baseMap}
               onSelectBaseMap={setBaseMap}
               activeHeatmap={activeHeatmapMode}
               onSelectHeatmap={setActiveHeatmapMode}
@@ -5702,43 +5722,7 @@ export const MapPage = () => {
               </Suspense>
             )}
 
-            {showGeoprocessing && (
-              <Suspense fallback={null}>
-                <ArcGisSpatialGeoprocessingHUD
-                  center={
-                    selectedErf?.center && selectedErf.center.lng && selectedErf.center.lat
-                      ? [selectedErf.center.lng, selectedErf.center.lat]
-                      : (mapRef.current?.getCenter() ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat] : [18.4241, -33.9249])
-                  }
-                  activePolygon={drawings.find(d => d.id === selectedDrawingId)?.geometry ? { geometry: drawings.find(d => d.id === selectedDrawingId)?.geometry } : null}
-                  isOpen={showGeoprocessing}
-                  onClose={() => {
-                    setShowGeoprocessing(false);
-                    setGeoprocessingBuffer(null);
-                  }}
-                  onBufferGenerated={(buf) => setGeoprocessingBuffer(buf)}
-                  onOpenSpreadsheet={(parcels) => {
-                    setSpreadsheetParcels(parcels);
-                    setIsSpreadsheetOpen(true);
-                  }}
-                  onCreateDeal={async (dealData) => {
-                    try {
-                      await createDeal(dealData as any);
-                      toast({
-                        title: "Deal Saved to Pipeline",
-                        description: `Successfully registered "${dealData.projectName}" in acquisition CRM.`
-                      });
-                    } catch {
-                      window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealData }));
-                      toast({
-                        title: "Deal Created From Intersect",
-                        description: `Dispatched "${dealData.projectName}" to CRM pipeline.`
-                      });
-                    }
-                  }}
-                />
-              </Suspense>
-            )}
+
 
             {isOpenDataModalOpen && (
               <Suspense fallback={null}>
