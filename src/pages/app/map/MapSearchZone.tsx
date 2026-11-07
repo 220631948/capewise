@@ -35,6 +35,7 @@
  * CHANGE NOTES:
  *   - 2026-10-04: Initial implementation per Phase 2 Decomposition.
  *   - 2026-10-26: Normalized search container to dark:bg-surface-100/95 to prevent dark-mode white inversion.
+ *   - 2026-11-07: Safe-area insets, mobile max-width clamping, 44px minimum touch targets, and focus-visible rings for WCAG 2.2 AA compliance.
  *
  * AI AGENT NOTES:
  *   - Must avoid colliding with the north map orientation or top controls.
@@ -77,10 +78,10 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
   return (
     <div
       data-zone="map-search"
-      className="absolute top-3 left-1/2 -translate-x-1/2 isolate z-[var(--z-tool-strip,30)] pointer-events-auto flex flex-col items-center gap-2 max-w-2xl w-[92%] sm:w-auto"
+      className="absolute top-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 isolate z-[var(--z-tool-strip,30)] pointer-events-auto flex flex-col items-center gap-2 max-w-[calc(100vw-1rem)] w-[calc(100vw-1rem)] sm:max-w-2xl sm:w-auto px-2 sm:px-0"
     >
       {/* Dynamic Morphing Strip Container */}
-      <div className="flex items-center gap-2 bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 shadow-xl rounded-2xl p-1.5 transition-all duration-300">
+      <div className="flex items-center gap-2 bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 shadow-xl rounded-2xl p-1.5 transition-all duration-300 w-full sm:w-auto overflow-x-auto sm:overflow-visible scrollbar-none">
         {!isToolActive ? (
           /* Mode A: Idle Global Command Bar */
           <div className="flex items-center gap-2 px-2 py-1">
@@ -91,10 +92,11 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
                   new KeyboardEvent("keydown", { key: "k", metaKey: true }),
                 )
               }
-              className="flex items-center gap-2.5 text-xs text-surface-500 dark:text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer group"
+              className="flex items-center gap-2.5 min-h-[44px] px-1 text-xs text-surface-500 dark:text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-xl"
               title="Search addresses, Erven, or prompt AI (⌘K)"
+              aria-label="Search addresses, Erven, or prompt AI (Command K)"
             >
-              <Search className="w-4 h-4 text-primary-500 group-hover:scale-110 transition-transform" />
+              <Search className="w-4 h-4 text-primary-500 group-hover:scale-110 transition-transform" aria-hidden="true" />
               <span className="font-medium hidden sm:inline">
                 Search Erf, Address, or Natural Query...
               </span>
@@ -111,7 +113,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
               type="button"
               onClick={() => setShowSpatialBuilder(!showSpatialBuilder)}
               className={cn(
-                "flex items-center gap-1.5 px-2 py-1 rounded-xl text-xs font-semibold transition-all cursor-pointer",
+                "flex items-center gap-1.5 min-h-[44px] px-2.5 py-1 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                 showSpatialBuilder
                   ? "bg-primary-600 text-white shadow-sm"
                   : "text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-900",
