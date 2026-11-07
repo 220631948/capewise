@@ -32,6 +32,7 @@
  *   Output: JSX only; no map instance access, no event listeners
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Added min-44px touch targets, aria-expanded, and focus-visible rings for WCAG 2.2 AA mobile accessibility.
  *   - 2026-11-07: Converted LayerPanel and FilterPanel to React.lazy() to resolve [INEFFECTIVE_DYNAMIC_IMPORT] warnings.
  *   - Created 2026-11-07 from MapPage.tsx inline accordion block
  *     (MapPage.tsx:4165-4706). State and callbacks remain in MapPage.
@@ -277,12 +278,12 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
         <button
           type="button"
           onClick={() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }))}
-          aria-label="Search addresses, erven, layers... ⌘K"
-          className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-surface-600 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          aria-label="Search addresses, erven, layers... Command K"
+          className="w-full flex items-center gap-3 px-3 min-h-[44px] py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-surface-600 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <span className="flex items-center gap-3 flex-1 min-w-0 text-left">
-            <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" />
-            <span className="flex-1 text-left text-surface-600 font-medium">Search addresses, erven, layers...</span>
+            <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" aria-hidden="true" />
+            <span className="flex-1 text-left text-surface-600 font-medium truncate">Search addresses, erven, layers...</span>
           </span>
           <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded border border-surface-200 bg-surface-200/50 text-[10px] font-mono font-medium text-surface-600 shadow-2xs pointer-events-none shrink-0">⌘K</kbd>
         </button>
@@ -294,7 +295,8 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
         <div className="border-b border-surface-100">
           <button
             onClick={() => toggleAccordion("layers")}
-            className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
+            className="w-full flex items-center justify-between px-3 sm:px-4 py-3 sm:py-4 min-h-[44px] hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset"
+            aria-expanded={accordionOpen.layers}
           >
             <span className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-surface-500" />
