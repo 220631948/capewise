@@ -541,6 +541,16 @@ export function loadPlanningOverlayServices(): Promise<PlanningOverlayServices> 
 import { buildDrawingAnnotationMarkers } from './map/drawingAnnotationMarkers';
 import { detectLighthouseAudit } from './map/isLighthouseAudit';
 import { MapWorkspacePanels } from './map/MapWorkspacePanels';
+import {
+  zonationOverlayGeoJson,
+  landUseOverlayGeoJson,
+  heritageOverlayGeoJson,
+  d3ZoningIntensityGeoJson,
+} from './map/mapOverlayRegistry';
+import { MapWorkspaceProvider } from './map/MapWorkspaceContext';
+import { MapSearchZone } from './map/MapSearchZone';
+import { MapToolsZone } from './map/MapToolsZone';
+import { MapStatusZone } from './map/MapStatusZone';
 
 export {
   buildDrawingAnnotationMarkers,
@@ -1372,179 +1382,8 @@ export const MapPage = () => {
     }
   }, [drawerOpen, rightDrawerTab, selectedErf?.id, isMapReady]);
 
-  // 1. Zonation Overlay GeoJSON
-  const zonationOverlayGeoJson = useMemo(() => {
-    return {
-      type: "FeatureCollection" as const,
-      features: [
-        {
-          type: "Feature" as const,
-          id: "zone-1",
-          properties: { zone: "Single Residential 1 (SR1)", color: "#eab308", label: "SR1" },
-          geometry: {
-            type: "Polygon" as const,
-            coordinates: [[
-              [18.450, -33.980],
-              [18.465, -33.980],
-              [18.465, -33.965],
-              [18.450, -33.965],
-              [18.450, -33.980]
-            ]]
-          }
-        },
-        {
-          type: "Feature" as const,
-          id: "zone-2",
-          properties: { zone: "General Residential 2 (GR2)", color: "#f97316", label: "GR2" },
-          geometry: {
-            type: "Polygon" as const,
-            coordinates: [[
-              [18.465, -33.980],
-              [18.480, -33.980],
-              [18.480, -33.965],
-              [18.465, -33.965],
-              [18.465, -33.980]
-            ]]
-          }
-        },
-        {
-          type: "Feature" as const,
-          id: "zone-3",
-          properties: { zone: "General Business 1 (GB1)", color: "#ef4444", label: "GB1" },
-          geometry: {
-            type: "Polygon" as const,
-            coordinates: [[
-              [18.455, -33.999],
-              [18.470, -33.999],
-              [18.470, -33.980],
-              [18.455, -33.980],
-              [18.455, -33.999]
-            ]]
-          }
-        }
-      ]
-    };
-  }, []);
-
-  // 2. Land Use Overlay GeoJSON
-  const landUseOverlayGeoJson = useMemo(() => {
-    return {
-      type: "FeatureCollection" as const,
-      features: [
-        {
-          type: "Feature" as const,
-          id: "lu-1",
-          properties: { use: "Mixed Use Priority (MU)", color: "#a855f7", label: "MU" },
-          geometry: {
-            type: "Polygon" as const,
-            coordinates: [[
-              [18.445, -33.965],
-              [18.455, -33.965],
-              [18.455, -33.950],
-              [18.445, -33.950],
-              [18.445, -33.965]
-            ]]
-          }
-        },
-        {
-          type: "Feature" as const,
-          id: "lu-2",
-          properties: { use: "Educational Campus (ED)", color: "#0ea5e9", label: "ED" },
-          geometry: {
-            type: "Polygon" as const,
-            coordinates: [[
-              [18.465, -33.970],
-              [18.485, -33.970],
-              [18.485, -33.950],
-              [18.465, -33.950],
-              [18.465, -33.970]
-            ]]
-          }
-        }
-      ]
-    };
-  }, []);
-
-  // 3. Heritage Protection Overlay GeoJSON
-  const heritageOverlayGeoJson = useMemo(() => {
-    return {
-      type: "FeatureCollection" as const,
-      features: [
-        {
-          type: "Feature" as const,
-          id: "heritage-1",
-          properties: { status: "Table Mountain Heritage Overlay Zone (HPO)", color: "#16a34a", label: "HPO" },
-          geometry: {
-            type: "Polygon" as const,
-            coordinates: [[
-              [18.410, -33.950],
-              [18.440, -33.950],
-              [18.440, -33.925],
-              [18.410, -33.925],
-              [18.410, -33.950]
-            ]]
-          }
-        }
-      ]
-    };
-  }, []);
-
-  // 4. Zoning Intensity (D3 Heatmap) GeoJSON
-  const d3ZoningIntensityGeoJson = useMemo(() => {
-    const points = [
-      { name: "Claremont GB1 Density Hub", coords: [18.4610, -33.9806], intensity: 85 },
-      { name: "Green Point MU2 Density Hub", coords: [18.4050, -33.9055], intensity: 92 },
-      { name: "Gardens GR4 Density Hub", coords: [18.4110, -33.9325], intensity: 78 },
-      { name: "Sea Point GR5 Density Hub", coords: [18.3840, -33.9215], intensity: 95 },
-      { name: "Rondebosch GB2 Density Hub", coords: [18.4720, -33.9650], intensity: 70 },
-      { name: "Bellville MU1 Density Hub", coords: [18.6290, -33.8940], intensity: 88 },
-      { name: "Wynberg GR2 Density Hub", coords: [18.4680, -34.0080], intensity: 65 },
-      { name: "Constantia SR1 Density Hub", coords: [18.4230, -34.0220], intensity: 30 }
-    ];
-
-    // Zero-dependency YlOrRd color interpolation (eliminates eager d3 chunk parsing)
-    const getColor = (intensity: number) => {
-      const t = Math.max(0, Math.min(1, intensity / 100));
-      if (t < 0.5) {
-        const k = t * 2;
-        const r = Math.round(255 + (253 - 255) * k);
-        const g = Math.round(255 + (141 - 255) * k);
-        const b = Math.round(178 + (60 - 178) * k);
-        return `rgb(${r}, ${g}, ${b})`;
-      } else {
-        const k = (t - 0.5) * 2;
-        const r = Math.round(253 + (189 - 253) * k);
-        const g = Math.round(141 + (0 - 141) * k);
-        const b = Math.round(60 + (38 - 60) * k);
-        return `rgb(${r}, ${g}, ${b})`;
-      }
-    };
-    const getRadiusMeters = (intensity: number) => {
-      const clamped = Math.max(0, Math.min(100, intensity));
-      return 150 + (clamped / 100) * (400 - 150);
-    };
-
-    return {
-      type: "FeatureCollection" as const,
-      features: points.map((p, idx) => {
-        const color = getColor(p.intensity);
-        const radiusMeters = getRadiusMeters(p.intensity);
-        const pt = turf.point(p.coords);
-        const buffered = turf.buffer(pt, radiusMeters, { units: "meters" });
-        
-        return {
-          ...buffered,
-          id: `d3-heat-${idx}`,
-          properties: {
-            name: p.name,
-            intensity: p.intensity,
-            color: color,
-            opacity: 0.55
-          }
-        };
-      })
-    };
-  }, []);
+  // Synthetic planning overlays (zonation, landUse, heritage, d3ZoningIntensity)
+  // are imported from ./map/mapOverlayRegistry to preserve modularity and bundle hygiene (Phase 3.3).
 
   // Proximity Alert state for user drawing vs critical utility POIs
   const [proximityAlert, setProximityAlert] = useState<{
@@ -4104,7 +3943,8 @@ export const MapPage = () => {
   }
 
   return (
-    <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
+    <MapWorkspaceProvider>
+      <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
@@ -4214,52 +4054,44 @@ export const MapPage = () => {
             {/* Dynamic Right Offset Helper for Drawer Layering */}
             {(() => null)()}
             <div className="flex-1 relative w-full h-full">
-              {/* Top-Center Docked Primary GIS HUD Toolbar (INV-01 Canonical Overlay Architecture) */}
-              <Suspense fallback={<div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto shadow-md max-w-[calc(100vw-1rem)] h-10 w-48 bg-surface-100 dark:bg-surface-200 rounded-full animate-pulse flex items-center justify-center" />}>
-                <DockedHUDToolbar
-                className="flex absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto shadow-md max-w-[calc(100vw-1rem)]"
-                is3dActive={is3DMap}
-                onToggle3d={() => {
-                  const next3D = !is3DMap;
-                  setIs3DMap(next3D);
-                  setViewState(prev => ({
-                    ...prev,
-                    pitch: next3D ? 60 : 0,
-                    bearing: next3D ? -20 : 0,
-                  }));
-                }}
-                selectionMode={spatialSelection.mode}
-                onSelectionModeChange={handleSelectionModeChange}
-                selectedCount={spatialSelection.selectedCount}
-                onClearSelection={() => {
-                  spatialSelection.clear();
-                  setIntersectionError(null);
-                  toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
-                }}
+              {/* Top Dynamic Morphing Search Zone (idle command bar + tool parameter morphing) */}
+              <MapSearchZone
+                showSpatialBuilder={showSpatialBuilder}
+                setShowSpatialBuilder={setShowSpatialBuilder}
+                onSpatialFiltersApplied={handleSpatialFiltersApplied}
+              />
+
+              {/* Spatial GIS Action Pill & Tool Parameter Zone */}
+              <MapToolsZone
+                spatialSelection={spatialSelection}
+                handleSelectionModeChange={handleSelectionModeChange}
                 drawMode={drawMode}
-                onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
-                isBufferActive={showBuffer}
-                onToggleBuffer={() => setShowBuffer(prev => !prev)}
-                isMeasuring={isMeasuringMode}
-                onToggleMeasure={() => setIsMeasuringMode(prev => !prev)}
-                />
-              </Suspense>
-
-              {/* Redundant #floating-gis-controls retired in favor of DockedHUDToolbar to eliminate overlay collisions */}
-
-            {showSpatialBuilder && (
-              <div 
-                className="pointer-events-auto absolute top-4 left-1/2 -translate-x-1/2 z-30 w-full max-w-2xl px-4"
-              >
-                <Suspense fallback={null}>
-                  <SpatialCommandBar 
-                    onFiltersApplied={handleSpatialFiltersApplied} 
-                    onClose={() => setShowSpatialBuilder(false)}
-                    className="w-full" 
-                  />
-                </Suspense>
-              </div>
-            )}
+                setDrawMode={setDrawMode}
+                showBuffer={showBuffer}
+                setShowBuffer={setShowBuffer}
+                isMeasuringMode={isMeasuringMode}
+                setIsMeasuringMode={setIsMeasuringMode}
+                lassoFeedback={lassoFeedback}
+                isBufferPicking={isBufferPicking}
+                setIsBufferPicking={setIsBufferPicking}
+                isBufferPanelOpen={isBufferPanelOpen}
+                setIsBufferPanelOpen={setIsBufferPanelOpen}
+                parametricBuffer={parametricBuffer}
+                selectedParcelCenter={selectedParcelCenter}
+                intersectionError={intersectionError}
+                setIntersectionError={setIntersectionError}
+                toast={toast}
+                mapRef={mapRef}
+                setIsSpreadsheetOpen={setIsSpreadsheetOpen}
+                similarParcelsState={similarParcelsState}
+                setSimilarParcelsState={setSimilarParcelsState}
+                liveMeasurement={liveMeasurement}
+                setLiveMeasurement={setLiveMeasurement}
+                selectedErf={selectedErf}
+                showGeoprocessing={showGeoprocessing}
+                setShowGeoprocessing={setShowGeoprocessing}
+                centerCoordinate={selectedParcelCenter ?? undefined}
+              />
             
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
             <div className="w-full h-full">
@@ -5689,177 +5521,6 @@ export const MapPage = () => {
             <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
           </Suspense>
 
-            {/* === Top HUD Feedback Badges (Lasso & Buffer Picking) === */}
-            {(lassoFeedback || isBufferPicking) && (
-              <div className="absolute top-16 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 pointer-events-auto">
-                {lassoFeedback && (
-                  <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300">
-                    {lassoFeedback}
-                  </div>
-                )}
-                {isBufferPicking && (
-                  <div className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 shadow-sm backdrop-blur-md dark:text-amber-300">
-                    Buffer picking: click the map to set center • EPSG:4326 [lng, lat]
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* === Parametric Buffer + Intersection Stack (right dock, avoids RightDetailDrawer) === */}
-            {!isToolsOpen && (
-              <div
-                className="absolute top-28 right-4 z-30 flex max-h-[calc(100vh-8rem)] flex-col gap-6 overflow-y-auto pointer-events-auto transition-all duration-300"
-              >
-                <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsBufferPanelOpen((v) => !v)}
-                  aria-pressed={isBufferPanelOpen}
-                  aria-label={isBufferPanelOpen ? 'Hide parametric buffer tools' : 'Show parametric buffer tools'}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-300 dark:bg-surface-100/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  <Ruler className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden />
-                  {isBufferPanelOpen ? 'Hide Buffer' : 'Buffer Tools'}
-                </button>
-                {parametricBuffer.bufferFeature && (
-                  <span className="rounded-full bg-primary-600 px-2.5 py-1 font-mono text-[11px] font-bold text-white shadow-sm">
-                    {parametricBuffer.intersectingFlat.length} intersecting
-                  </span>
-                )}
-              </div>
-
-              {isBufferPanelOpen && (
-                <Suspense fallback={null}>
-                  <ParametricBufferPanel
-                    hook={parametricBuffer}
-                    selectedCenter={selectedParcelCenter}
-                    onUseSelectedCenter={() => {
-                      if (selectedParcelCenter) {
-                        parametricBuffer.setCenter(selectedParcelCenter);
-                        toast({ title: 'Center set to selection', description: `[${selectedParcelCenter[0].toFixed(5)}, ${selectedParcelCenter[1].toFixed(5)}] EPSG:4326` });
-                      } else {
-                        toast({ title: 'No selection', description: 'Select a parcel first or pick on map.', variant: 'destructive' });
-                      }
-                    }}
-                    onPickOnMap={() => setIsBufferPicking((v) => !v)}
-                    isPicking={isBufferPicking}
-                    onGenerateWithFeatures={() => {
-                      let centerToUse: [number, number] | null = parametricBuffer.center ?? selectedParcelCenter;
-                      if (!centerToUse && selectedParcelCenter) {
-                        parametricBuffer.setCenter(selectedParcelCenter);
-                        centerToUse = selectedParcelCenter;
-                      }
-                      if (!centerToUse) {
-                        toast({ title: 'No center', description: 'Pick a center via selected parcel or map click.', variant: 'destructive' });
-                        return;
-                      }
-                      const allFeatures = collectAllVectorFeatures({ importedLayers, drawings } as unknown as Parameters<typeof collectAllVectorFeatures>[0]);
-                      try {
-                        const result = parametricBuffer.generate({ center: centerToUse, distance: parametricBuffer.distance, unit: parametricBuffer.unit, allFeatures: allFeatures as unknown[] });
-                        if (result) {
-                          setIntersectionError(null);
-                          toast({ title: 'Buffer generated', description: `Turf buffer steps 64 • ${parametricBuffer.distance} ${parametricBuffer.unit} • EPSG:4326` });
-                        } else if (parametricBuffer.error) {
-                          setIntersectionError(parametricBuffer.error);
-                        }
-                      } catch (e) {
-                        const msg = e instanceof Error ? e.message : String(e);
-                        setIntersectionError(msg);
-                      }
-                    }}
-                    onClose={() => setIsBufferPanelOpen(false)}
-                  />
-                </Suspense>
-              )}
-
-              {(parametricBuffer.bufferFeature || intersectionError) && (
-                <Suspense fallback={null}>
-                  <IntersectionResultsPanel
-                    grouped={parametricBuffer.intersectingGrouped as any}
-                    flat={parametricBuffer.intersectingFlat as any}
-                    bufferPresent={!!parametricBuffer.bufferFeature}
-                    error={intersectionError ?? parametricBuffer.error}
-                    onRowClick={(feature) => {
-                      const f = feature as GeoJSON.Feature;
-                      try {
-                        const bbox = turf.bbox(f as any);
-                        mapRef.current?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 80, duration: 900, maxZoom: 18 });
-                      } catch {
-                        const lngLat = (f.geometry as GeoJSON.Point)?.coordinates as [number, number] | undefined;
-                        if (lngLat) mapRef.current?.flyTo({ center: lngLat, zoom: 17, duration: 900 });
-                      }
-                      // Also add to selection so table reflects
-                      try { spatialSelection.toggleOne(f); } catch (err) { void err; }
-                    }}
-                    onShowInTable={() => setIsSpreadsheetOpen(true)}
-                    onClear={() => {
-                      parametricBuffer.clear();
-                      setIntersectionError(null);
-                    }}
-                  />
-                </Suspense>
-              )}
-            </div>
-            )}
-            
-            {/* Similar Parcels Floating Intelligence HUD */}
-            {similarParcelsState && (
-              <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-surface-900 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
-                <div className="flex items-center justify-between gap-4 border-b border-surface-200 dark:border-surface-300 pb-2">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/40">
-                      <Sparkles className="w-4 h-4 animate-pulse" />
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-xs text-amber-300 flex items-center gap-1.5">
-                        Similar Parcels Highlighted ({similarParcelsState.matches.length} Matches Found)
-                      </h4>
-                      <p className="text-[10px] text-surface-500">
-                        Anchor: <span className="text-surface-900 font-semibold">ERF {similarParcelsState.anchor.erfNo}</span> ({similarParcelsState.anchor.suburb}) • Zoning: <span className="text-amber-400 font-mono font-bold">{similarParcelsState.anchor.zoning}</span>
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSimilarParcelsState(null)}
-                    aria-label="Clear similar parcel highlights"
-                    className="text-surface-500 hover:text-surface-900 min-h-[44px] min-w-[44px] flex items-center justify-center p-1 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-200 transition-colors text-xs shrink-0 gap-1 border border-surface-200 dark:border-surface-300 hover:border-surface-200 dark:hover:border-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                    title="Clear highlights"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex gap-2 mt-2.5 overflow-x-auto pb-1 custom-scrollbar max-w-full">
-                  {similarParcelsState.matches.map(m => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
-                      }}
-                      className="shrink-0 bg-surface-50/90 dark:bg-surface-100/90 hover:bg-surface-100 dark:hover:bg-surface-200 border border-amber-500/30 hover:border-amber-400 p-2 rounded-xl text-left transition-all group min-w-[140px]"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-bold text-xs text-surface-900 group-hover:text-amber-300">ERF {m.erfNo}</span>
-                        <span className="text-[11px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded font-bold font-mono">
-                          {m.similarityScore}% Match
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-surface-500 mt-0.5 truncate">
-                        Zoning: <span className="text-surface-900 font-medium">{m.zoning}</span>
-                      </p>
-                      {m.areaSqm ? (
-                        <p className="text-[11px] text-surface-500">
-                          Extent: <span className="text-surface-600">{m.areaSqm.toLocaleString()} m²</span>
-                        </p>
-                      ) : null}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            
             {/* Crosshair Overlay */}
             {showCrosshair && (
               <div id="map-crosshair" className="absolute inset-0 pointer-events-none flex items-center justify-center z-20">
@@ -5893,151 +5554,37 @@ export const MapPage = () => {
             )}
             </div>
 
-            {/* Top-Left Orientation Telemetry & Traffic Container (Slice 1: MapCompass retired;
-                reset-north lives in UnifiedMapControlStack — this is read-only telemetry) */}
-            <div className={cn(
-              "hidden sm:flex absolute top-4 z-30 flex-col gap-2.5 pointer-events-auto max-w-xs transition-all duration-300",
-              (!isPanelExpanded || isMapFullscreen) ? "left-16" : "left-4"
-            )}>
-              <div
-                data-overlay-id="map-orientation-telemetry"
-                className="flex items-center gap-2.5 rounded-2xl border border-surface-200 dark:border-surface-300 bg-surface-50/95 dark:bg-surface-100/95 px-3 py-2 text-surface-900 shadow-2xl backdrop-blur-md"
-                aria-label="Spatial orientation telemetry"
-              >
-                <Compass
-                  className="h-4 w-4 shrink-0 text-primary-500 dark:text-primary-400 transition-transform duration-300"
-                  style={{ transform: `rotate(${-(viewState.bearing || 0)}deg)` }}
-                  aria-hidden="true"
-                />
-                <div className="flex flex-col leading-tight">
-                  <span className="font-mono text-xs font-bold tracking-tight text-surface-900">
-                    {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
-                  </span>
-                  <span className="text-[11px] text-surface-600">
-                    {(() => {
-                      const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
-                      if (deg >= 337.5 || deg < 22.5) return 'North';
-                      if (deg < 67.5) return 'North-East';
-                      if (deg < 112.5) return 'East';
-                      if (deg < 157.5) return 'South-East';
-                      if (deg < 202.5) return 'South';
-                      if (deg < 247.5) return 'South-West';
-                      if (deg < 292.5) return 'West';
-                      return 'North-West';
-                    })()}
-                  </span>
-                </div>
-                {(viewState.pitch || 0) > 0 && (
-                  <span className="rounded border border-primary-500/40 bg-primary-500/20 px-1 py-0.5 font-mono text-[9px] font-bold text-primary-300">
-                    {Math.round(viewState.pitch || 0)}° 3D
-                  </span>
-                )}
-              </div>
-
-              {/* Live Traffic Overlay Status Pill */}
-              {activeLayers.includes('google-traffic') && (
-                <div className="flex items-center gap-2 bg-surface-50/95 dark:bg-surface-100/95 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
-                  <span className="relative flex h-2.5 w-2.5 shrink-0">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-                  </span>
-                  <Car className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <div className="flex flex-col min-w-0">
-                    <span className="text-[11px] font-bold text-surface-900 leading-none truncate">Google Live Traffic</span>
-                    <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono mt-0.5 truncate">Real-Time Flow Active</span>
-                  </div>
-                  <button 
-                    onClick={() => setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'))}
-                    className="text-surface-500 hover:text-surface-900 ml-2 p-1 rounded-md hover:bg-surface-100 dark:hover:bg-surface-200 transition-colors shrink-0 cursor-pointer"
-                    title="Disable Traffic Overlay"
-                    aria-label="Disable Traffic Overlay"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Site Dimension & Measurement HUD Overlay */}
-            {(isMeasuringMode || liveMeasurement) && (
-              <div 
-                className="absolute top-16 right-4 z-30 transition-all duration-300 pointer-events-auto"
-              >
-                <Suspense fallback={null}>
-                  <SiteMeasurementHUD
-                    activeMode={drawMode}
-                    onModeChange={(mode) => setDrawMode(mode)}
-                    measurement={liveMeasurement}
-                    selectedErfArea={selectedErf?.areaSqm}
-                    onClear={() => setLiveMeasurement(null)}
-                    onClose={() => setIsMeasuringMode(false)}
-                  />
-                </Suspense>
-              </div>
-            )}
-
-            {/* Phase 3 Bottom-Left Map Status HUD (CRS EPSG:4326, live telemetry, mini legend; visible in fullscreen map mode).
-                bottom-12 stacks it above the diagnostics pill (bottom-1.5 left-4) so the two z-20 widgets never share a box. */}
-            {isMapFullscreen && (
-              <Suspense fallback={null}>
-                <MapStatusHUD
-                  className="bottom-12"
-                  latitude={viewState.latitude}
-                  longitude={viewState.longitude}
-                  zoom={viewState.zoom}
-                  activeLayers={activeLayers}
-                />
-              </Suspense>
-            )}
-
-            {/* Collapsible active layers map legend overlay (Docked cleanly above bottom status bar and scalebar) */}
-            {!showGeoprocessing && (
-              <div className="absolute bottom-28 left-4 z-30 pointer-events-auto">
-                <Suspense
-                  fallback={
-                    // Matches MapLegend's collapsed footprint (w-[130px] max-h-[44px], rounded-2xl)
-                    // so the dock does not jump when the chunk lands.
-                    <div
-                      role="status"
-                      aria-live="polite"
-                      aria-label="Loading map legend"
-                      className="h-11 w-[130px] rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse"
-                    />
-                  }
-                >
-                  <MapLegend activeLayers={activeLayers} />
-                </Suspense>
-              </div>
-            )}
-
-            {/* Dynamic Open Geospatial Data & External Provider Attribution Bar */}
-            {injectedOpenDataLayers.length > 0 && (
-              <Suspense fallback={null}>
-                <LayerAttributionBar
-                  activeLayers={injectedOpenDataLayers}
-                  onRemoveLayer={handleRemoveInjectedLayer}
-                  onUpdateOpacity={handleUpdateInjectedLayerOpacity}
-                  className="bottom-14 left-4 md:left-56"
-                />
-              </Suspense>
-            )}
-
-            {/* Resizable overview mini-map overlay (positioned cleanly above MapController on right rail) */}
-            <div 
-              className="absolute bottom-32 right-4 z-20 transition-all duration-300 pointer-events-auto hidden md:block"
-            >
-              {isMapReady && !isLighthouseAudit && (
-                <Suspense fallback={null}>
-                  <OverviewMiniMap
-                    mainViewState={viewState}
-                    viewportBBox={viewportBBox}
-                    mapTheme={mapTheme}
-                    getMapStyle={getMapStyle}
-                    onMiniMapClick={handleMiniMapClick}
-                  />
-                </Suspense>
-              )}
-            </div>
+            {/* Phase 2 Extracted Zone: Map Status, Legend, Attribution, MiniMap, Controls */}
+            <MapStatusZone
+              viewState={viewState}
+              activeLayers={activeLayers}
+              setActiveLayers={setActiveLayers}
+              is3D={is3DMap}
+              onToggle3D={handleToggle3D}
+              onResetNorth={handleResetNorth}
+              isMapFullscreen={isMapFullscreen}
+              setIsMapFullscreen={setIsMapFullscreen}
+              showCrosshair={showCrosshair}
+              onToggleCrosshair={() => setShowCrosshair(!showCrosshair)}
+              isTimeSeriesActive={isTimeSeriesOpen}
+              onToggleTimeSeries={() => setIsTimeSeriesOpen(!isTimeSeriesOpen)}
+              isTrafficActive={activeLayers.includes('google-traffic')}
+              currentBaseMap={baseMap as UnifiedBaseStyle}
+              onSelectBaseMap={setBaseMap}
+              activeHeatmap={activeHeatmapMode}
+              onSelectHeatmap={setActiveHeatmapMode}
+              mapRef={mapRef}
+              injectedOpenDataLayers={injectedOpenDataLayers}
+              onRemoveInjectedLayer={handleRemoveInjectedLayer}
+              onUpdateInjectedLayerOpacity={handleUpdateInjectedLayerOpacity}
+              viewportBBox={viewportBBox}
+              mapTheme={mapTheme}
+              getMapStyle={getMapStyle}
+              handleMiniMapClick={handleMiniMapClick}
+              isMapReady={isMapReady}
+              isPanelExpanded={isPanelExpanded}
+              showGeoprocessing={showGeoprocessing}
+            />
 
 
             {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
@@ -6300,74 +5847,6 @@ export const MapPage = () => {
                 />
               </Suspense>
             )}
-
-            {/* Unified Map Control Stack — Slice 1: camera/nav/layers only (measure via Pill, hover always-on, time-series via status zone) */}
-            {/* PERF-005: Defer non-essential controls until map idle with skeleton fallback */}
-            <Suspense fallback={
-              <div className="absolute right-4 top-20 z-20 flex flex-col gap-2">
-                <div className="h-10 w-10 rounded-xl bg-surface-200/60 dark:bg-surface-300/60 animate-pulse" />
-                <div className="h-10 w-10 rounded-xl bg-surface-200/60 dark:bg-surface-300/60 animate-pulse" />
-                <div className="h-10 w-10 rounded-xl bg-surface-200/60 dark:bg-surface-300/60 animate-pulse" />
-              </div>
-            }>
-              <UnifiedMapControlStack
-                mapRef={mapRef}
-                onZoomIn={handleZoomIn}
-                onZoomOut={handleZoomOut}
-                is3D={is3DMap}
-                onToggle3D={handleToggle3D}
-                onResetNorth={handleResetNorth}
-                bearing={viewState.bearing || 0}
-                currentBaseMap={baseMap}
-                onSelectBaseMap={setBaseMap}
-                activeHeatmap={activeHeatmapMode}
-                onToggleHeatmap={setActiveHeatmapMode}
-                isMapFullscreen={isMapFullscreen}
-                onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
-                showCrosshair={showCrosshair}
-                onToggleCrosshair={() => setShowCrosshair(!showCrosshair)}
-                isTrafficActive={activeLayers.includes('google-traffic')}
-                onToggleTraffic={() => {
-                  if (activeLayers.includes('google-traffic')) {
-                    setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'));
-                  } else {
-                    setActiveLayers([...activeLayers, 'google-traffic']);
-                  }
-                }}
-                onJumpToLocation={handleJumpToLocation}
-                activeLayers={activeLayers}
-                setActiveLayers={setActiveLayers}
-                currentViewport={{
-                  latitude: viewState.latitude,
-                  longitude: viewState.longitude,
-                  zoom: viewState.zoom,
-                }}
-              />
-            </Suspense>
-
-            {/* Time-Series utility trigger (Slice 1: canonical owner after Unified stack
-                lost its GIS toggles; same trigger mirrored in MapStatusZone for when
-                the Phase 2 zone mount lands). Sits directly under the control stack. */}
-            <div
-              className="hidden sm:block absolute bottom-6 right-16 z-30 pointer-events-auto"
-            >
-              <button
-                type="button"
-                onClick={() => setIsTimeSeriesOpen(!isTimeSeriesOpen)}
-                aria-pressed={isTimeSeriesOpen}
-                aria-label={isTimeSeriesOpen ? 'Close time-series slider' : 'Open spatial time-series slider'}
-                title={isTimeSeriesOpen ? 'Hide timeline' : 'Spatial timeline'}
-                className={cn(
-                  'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border shadow-elevation-2 backdrop-blur-md transition-colors cursor-pointer',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  isTimeSeriesOpen
-                    ? 'border-primary-500/40 bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-                    : 'border-surface-200/90 bg-surface-50/95 text-surface-700 hover:bg-surface-200/60 hover:text-surface-900 dark:border-surface-300/90 dark:bg-surface-100/95 dark:text-surface-600 dark:hover:bg-surface-200/60 dark:hover:text-surface-900'
-                )}
-              >
-                <Video className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
 
             {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
                <div 
@@ -6910,6 +6389,7 @@ export const MapPage = () => {
         variant="destructive"
         onConfirm={confirmDialog.onConfirm}
       />
-    </div>
+      </div>
+    </MapWorkspaceProvider>
   );
 };
