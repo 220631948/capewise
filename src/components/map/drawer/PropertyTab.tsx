@@ -64,6 +64,7 @@ import { OwnershipChangeAlert } from '@/components/ownership/OwnershipChangeAler
 import { ParcelOverlaysList } from '@/components/property/ParcelOverlaysList';
 import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';
 import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
+import { AccessibilityScorecardCard } from '@/components/property/AccessibilityScorecardCard';
 import { detectOwnershipChange } from '@/services/ownershipService';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
@@ -116,14 +117,18 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-4">
         <div className="space-y-1">
           <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Allotment Area</span>
-          <p className="text-sm font-medium text-surface-900 dark:text-surface-100">{feature.allotmentArea || 'Cape Town Metro'}</p>
+          <p className="text-sm font-medium text-surface-900 dark:text-surface-100 truncate" title={feature.allotmentArea || 'Cape Town Metro'}>
+            {feature.allotmentArea || 'Cape Town Metro'}
+          </p>
         </div>
 
         {feature.address && (
           <div className="space-y-3">
             <div className="space-y-1">
               <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">Site Address</span>
-              <p className="text-sm font-medium text-surface-900 dark:text-surface-100">{feature.address}</p>
+              <p className="text-sm font-medium text-surface-900 dark:text-surface-100 truncate" title={feature.address}>
+                {feature.address}
+              </p>
             </div>
             <AddressValidationPanel address={feature.address} />
           </div>
@@ -149,7 +154,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
               <p className="text-sm font-medium text-surface-900 dark:text-surface-100 truncate" title={scrubPopiaData(feature.ownerName) || ''}>
                 {scrubPopiaData(feature.ownerName)}
               </p>
-              <div className="text-[10px] text-surface-500 font-medium">
+              <div className="text-[10px] text-surface-500 font-medium truncate max-w-[200px]" title={`Record type: ${feature.ownerType || 'Individual/Entity'}${feature.ownershipCategory ? ` • ${feature.ownershipCategory}` : ''}`}>
                 Record type: {feature.ownerType || 'Individual/Entity'} {feature.ownershipCategory ? `• ${feature.ownershipCategory}` : ''}
               </div>
             </div>
@@ -207,6 +212,9 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       <ParcelNextActionPanel parcel={feature as unknown as Record<string, unknown>} onCreateDeal={() => setIsAddDealOpen(true)} className="mt-3" />
       <ParcelNotesPanel parcel={feature as unknown as Record<string, unknown>} className="mt-3" />
 
+      {/* PBI-053: 15-Minute City & Transit Accessibility Scorecard */}
+      <AccessibilityScorecardCard scorecard={null} className="mt-3" />
+
       {/* Raw Source Attributes Expander */}
       <details className="group">
         <summary className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 flex items-center justify-between cursor-pointer list-none hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors">
@@ -218,8 +226,10 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
         </summary>
         <div className="mt-2 p-3 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-lg max-h-60 overflow-y-auto space-y-2">
           {Object.entries(feature.properties || {}).map(([key, value]) => (
-            <div key={key} className="flex flex-col border-b border-surface-100 dark:border-surface-800 pb-1.5 last:border-0 last:pb-0">
-              <span className="text-[10px] uppercase font-bold text-surface-400 tracking-tight leading-none mb-1">{key}</span>
+            <div key={key} className="flex flex-col border-b border-surface-100 dark:border-surface-800 pb-1.5 last:border-0 last:pb-0 min-w-0">
+              <span className="text-[10px] uppercase font-bold text-surface-400 tracking-tight leading-none mb-1 truncate" title={key}>
+                {key}
+              </span>
               <span className="text-[11px] font-mono text-surface-900 dark:text-surface-100 break-all">{String(value)}</span>
             </div>
           ))}

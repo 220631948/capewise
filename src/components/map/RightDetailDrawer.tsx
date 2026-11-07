@@ -631,7 +631,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   return (
     <div
       className={cn(
-        "fixed inset-y-0 right-0 w-full md:relative md:w-full bg-surface-50 dark:bg-surface-900 flex flex-col h-full z-20 outline-none shadow-xl md:shadow-none overflow-hidden",
+        "relative w-full min-w-0 bg-surface-50 dark:bg-surface-900 flex flex-col h-full outline-none overflow-hidden",
         className
       )}
     >
@@ -646,7 +646,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       </div>
 
       {/* Header Action Bar */}
-      <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 dark:border-surface-800 shrink-0 bg-surface-50 dark:bg-surface-900">
+      <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 dark:border-surface-800 shrink-0 bg-surface-50 dark:bg-surface-900 min-w-0">
         <h2 className="font-semibold text-surface-900 dark:text-surface-100 text-sm flex items-center gap-2 min-w-0 pr-2">
           {isDrawing ? (
             <Layers className="h-4 w-4 text-primary-500 shrink-0" />
@@ -722,39 +722,42 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         </div>
       </div>
 
-      {/* Statutory Sticky Badge Bar (Single Erf Mode Only) */}
-      {!isDrawing && feature && (
-        <ParcelStatutoryBadgeBar
-          zoningCode={feature.zoning}
-          areaSqm={feature.areaSqm ?? (feature?.properties as Record<string, unknown>)?.['SHAPE.STArea()'] as number | undefined}
-          monthlyRatesZar={coctRatesResult?.monthlyPropertyRatesZar}
-          far={zoningEnvelope?.floorFactor}
-          buildingHeightM={zoningEnvelope?.maxHeightM}
-          floodRiskTier={floodWaterRisk?.floodRiskTier}
-          className="px-4 pb-2"
-        />
-      )}
-
-      {/* Drawer Tab Bar */}
+      {/* Sticky Nav Strip: Statutory Badge Bar + Tab Bar */}
       {feature && (
-        <DrawerTabBar
-          tabs={
-            isDrawing
-              ? [
-                  { id: 'overview' as const, label: 'Drawing Details' },
-                  { id: 'deals' as const, label: 'Annotations' },
-                ]
-              : CANONICAL_DRAWER_TABS
-          }
-          activeTab={normalizedActiveTab}
-          onTabChange={setActiveTab}
-          annotationCount={featureAnnotations.length}
-          assembledParcelsCount={assembledParcels.length}
-        />
+        <div className="sticky top-[3.5rem] z-20 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-xs border-b border-surface-200 dark:border-surface-800 min-w-0">
+          {/* Statutory Sticky Badge Bar (Single Erf Mode Only) */}
+          {!isDrawing && (
+            <ParcelStatutoryBadgeBar
+              zoningCode={feature.zoning}
+              areaSqm={feature.areaSqm ?? (feature?.properties as Record<string, unknown>)?.['SHAPE.STArea()'] as number | undefined}
+              monthlyRatesZar={coctRatesResult?.monthlyPropertyRatesZar}
+              far={zoningEnvelope?.floorFactor}
+              buildingHeightM={zoningEnvelope?.maxHeightM}
+              floodRiskTier={floodWaterRisk?.floodRiskTier}
+              className="px-4 pb-2 pt-1 border-b border-surface-200 dark:border-surface-800"
+            />
+          )}
+
+          {/* Drawer Tab Bar */}
+          <DrawerTabBar
+            tabs={
+              isDrawing
+                ? [
+                    { id: 'overview' as const, label: 'Drawing Details' },
+                    { id: 'deals' as const, label: 'Annotations' },
+                  ]
+                : CANONICAL_DRAWER_TABS
+            }
+            activeTab={normalizedActiveTab}
+            onTabChange={setActiveTab}
+            annotationCount={featureAnnotations.length}
+            assembledParcelsCount={assembledParcels.length}
+          />
+        </div>
       )}
 
       {/* Main Tab Content Area */}
-      <div className="flex-1 overflow-y-auto overscroll-contain p-4 flex flex-col gap-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 flex flex-col gap-4">
         <DrawerErrorBoundary>
           {!feature ? (
             <div className="flex flex-col items-center justify-center text-center py-8 px-4 flex-1">
