@@ -60,7 +60,6 @@
  */
 import React, { useState, useEffect } from 'react';
 import { Loader2, Camera, MapPin, Maximize2 } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 
