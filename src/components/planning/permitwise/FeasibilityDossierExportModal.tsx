@@ -58,6 +58,7 @@ import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
+import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import {
   X,
   Printer,
@@ -103,6 +104,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [sealState, setSealState] = useState<'idle' | 'registering' | 'registered' | 'error'>('idle');
   const [sealInfo, setSealInfo] = useState<{ shortCode: string; verificationPath: string } | null>(null);
   const [sealError, setSealError] = useState<string | null>(null);
+  const [isCommercialCheckoutOpen, setIsCommercialCheckoutOpen] = useState(false);
+  const [guestEntitledToken, setGuestEntitledToken] = useState<string | null>(null);
 
   const sg26Code = feature.propertyId || dossier?.property?.sg26Code || '';
   const erfLabel = dossier?.property?.erfNumber || feature.erfNumber || 'Parcel';
@@ -122,6 +125,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     erfNumber: erfLabel,
     suburb: suburbLabel,
   });
+
+  const effectiveIsEntitled = isEntitled || Boolean(guestEntitledToken);
+  const effectiveToken = entitlementToken || guestEntitledToken;
 
   // Generate / refresh dossier when parcel or profile changes
   useEffect(() => {
@@ -222,12 +228,16 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const handleDownloadVectorPdf = async () => {
     if (!dossier) return;
 
-    if (!auth.currentUser) {
-      setPdfError('Sign in is required to anchor seal on server ledger and export institutional PDF.');
+    if (!auth.currentUser && !effectiveToken) {
+      setIsCommercialCheckoutOpen(true);
       return;
     }
 
-    if (!isEntitled) {
+    if (!effectiveIsEntitled) {
+      if (!auth.currentUser) {
+        setIsCommercialCheckoutOpen(true);
+        return;
+      }
       const unlocked = await startCheckout();
       if (!unlocked) return;
     }
@@ -367,57 +377,55 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               `}</style>
 
               {/* Commercial Entitlement Status Banner */}
-              {isAuthenticated && (
-                isEntitled ? (
-                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 flex items-center justify-between text-xs">
+              {effectiveIsEntitled ? (
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <div>
+                      <span className="font-bold">24-Hour Parcel Access Active</span>
+                      <span className="text-[10px] block text-emerald-700/80 dark:text-emerald-400/80">
+                        Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({selectedProfile === 'TIER_1_FACTUAL' ? 'Profile A' : 'Profile B'})
+                      </span>
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white shadow-xs">
+                    UNLOCKED
+                  </span>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-xl bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 space-y-2">
+                  <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2.5">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <Lock className="w-4 h-4" />
+                      </div>
                       <div>
-                        <span className="font-bold">24-Hour Parcel Access Active</span>
-                        <span className="text-[10px] block text-emerald-700/80 dark:text-emerald-400/80">
-                          Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({selectedProfile === 'TIER_1_FACTUAL' ? 'Profile A' : 'Profile B'})
+                        <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
+                          {selectedProfile === 'TIER_1_FACTUAL'
+                            ? 'Profile A: Single-Erf Factual Snapshot'
+                            : 'Profile B: Feasibility Dossier & 3D Massing'}
                         </span>
+                        <p className="text-[10px] text-surface-500">
+                          {selectedProfile === 'TIER_1_FACTUAL'
+                            ? 'Statutory cadastre, municipal rates & Act 36 of 2002 safe harbor. Includes 24h access.'
+                            : 'Full 3D massing envelope, departure variance deltas & opportunity score. Includes 24h access.'}
+                        </p>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white shadow-xs">
-                      UNLOCKED
-                    </span>
-                  </div>
-                ) : (
-                  <div className="p-3.5 rounded-xl bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 space-y-2">
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-primary-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                          <Lock className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
-                            {selectedProfile === 'TIER_1_FACTUAL'
-                              ? 'Profile A: Single-Erf Factual Snapshot'
-                              : 'Profile B: Feasibility Dossier & 3D Massing'}
-                          </span>
-                          <p className="text-[10px] text-surface-500">
-                            {selectedProfile === 'TIER_1_FACTUAL'
-                              ? 'Statutory cadastre, municipal rates & Act 36 of 2002 safe harbor. Includes 24h access.'
-                              : 'Full 3D massing envelope, departure variance deltas & opportunity score. Includes 24h access.'}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <span className="text-sm font-black text-primary-600 dark:text-primary-400">
-                          {selectedProfile === 'TIER_1_FACTUAL' ? 'R199' : 'R450'}
-                        </span>
-                        <span className="text-[9px] text-surface-400 block font-mono">one-time</span>
-                      </div>
+                    <div className="text-right">
+                      <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">
+                        {selectedProfile === 'TIER_1_FACTUAL' ? 'R199' : 'R450'}
+                      </span>
+                      <span className="text-[9px] text-surface-400 block font-mono">one-time</span>
                     </div>
-                    {checkoutError && (
-                      <div className="p-2 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 text-[10px] flex items-center gap-1.5" role="alert">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                        <span>{checkoutError}</span>
-                      </div>
-                    )}
                   </div>
-                )
+                  {checkoutError && (
+                    <div className="p-2 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 text-[10px] flex items-center gap-1.5" role="alert">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{checkoutError}</span>
+                    </div>
+                  )}
+                </div>
               )}
 
               {/* Dossier Header Card */}
@@ -745,13 +753,19 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               <span>Print Dossier</span>
             </Button>
 
-            {isAuthenticated && !isEntitled ? (
+            {!effectiveIsEntitled ? (
               <Button
                 variant="primary"
                 size="sm"
-                onClick={startCheckout}
+                onClick={() => {
+                  if (!auth.currentUser) {
+                    setIsCommercialCheckoutOpen(true);
+                  } else {
+                    startCheckout();
+                  }
+                }}
                 disabled={isGenerating || !dossier || isCheckingOut}
-                className="min-h-[40px] text-xs flex items-center gap-1.5 bg-primary-600 hover:bg-primary-500 text-white font-bold cursor-pointer"
+                className="min-h-[40px] text-xs flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
               >
                 {isCheckingOut ? (
                   <>
@@ -799,6 +813,26 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
           </div>
         </div>
       </div>
+
+      {/* Commercial Pay-Per-Dossier Guest Checkout Modal */}
+      {isCommercialCheckoutOpen && dossier && (
+        <CommercialSnapshotCheckoutModal
+          isOpen={isCommercialCheckoutOpen}
+          onClose={() => setIsCommercialCheckoutOpen(false)}
+          erfNumber={String(dossier.property.erfNumber || feature.erfNumber || '')}
+          suburb={String(dossier.property.suburb || (feature as any).suburb || 'Cape Town')}
+          initialProfile={selectedProfile}
+          onComplete={async (result) => {
+            setIsCommercialCheckoutOpen(false);
+            setGuestEntitledToken(result.entitlementToken);
+            setSealState('registered');
+            setSealInfo({ shortCode: result.shortCode, verificationPath: `/verify/${result.sealId}` });
+            if (result.downloadUrl) {
+              window.open(result.downloadUrl, '_blank');
+            }
+          }}
+        />
+      )}
     </div>
   );
 };
