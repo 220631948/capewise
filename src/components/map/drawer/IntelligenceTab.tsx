@@ -37,6 +37,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-16: Extracted from RightDetailDrawer.tsx (Phase 3 decomposition).
+ *   - 2026-11-07: Refined Spatial Studio aesthetic: purged purple utilities,
+ *     ensured min-44px touch targets with focus-ring, and aligned surface styling.
  *
  * AI AGENT NOTES:
  *   - Follow GEMINI.md directives for AI disclosures and POPIA scrubbing
@@ -63,7 +65,7 @@ export const IntelligenceTab: React.FC<DrawerTabComponentProps> = ({
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
       {/* 1-Click CapeWise AI Assistant Prompt Bridge */}
-      <div className="bg-gradient-to-r from-primary-500/10 via-purple-500/10 to-primary-500/10 p-4 rounded-xl border border-primary-500/20 space-y-2">
+      <div className="bg-gradient-to-r from-primary-500/10 via-primary-500/15 to-primary-500/5 p-4 rounded-xl border border-primary-500/20 space-y-2 shadow-xs">
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           <h4 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">
@@ -84,7 +86,7 @@ export const IntelligenceTab: React.FC<DrawerTabComponentProps> = ({
               }
             }));
           }}
-          className="w-full min-h-[44px] text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+          className="w-full min-h-[44px] text-xs font-semibold bg-primary-600 hover:bg-primary-700 text-surface-50 flex items-center justify-center gap-2 cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <Bot className="h-4 w-4" />
           <span>Launch AI Feasibility Review</span>

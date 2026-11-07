@@ -58,6 +58,7 @@
  *   - 2026-10-28 (DEFECT-M2-002): Added isMountedRef cancellation guards to buffer sync
  *     and parcel intersection effects to prevent post-unmount state updates during route transitions.
  *   - 2026-10-26: Normalized HUD container and metric cards to dark technical tokens (neutral-900/950) to prevent dark-mode white inversion.
+ *   - 2026-11-07 (Workstream 3): Applied Refined Spatial Studio aesthetic (adaptive glassmorphic shell bg-surface-50/90 dark:bg-surface-900/90, text-[10px] uppercase micro-labels, tabular-nums font-mono text-xs font-semibold spatial metrics, min-44px touch targets with focus-ring, full token safety eliminating raw text-white).
  *
  * AI AGENT NOTES:
  *   - Center coordinates must always be [longitude, latitude] EPSG:4326
@@ -538,30 +539,30 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     <div 
       data-overlay-id="geoprocessing-hud"
       className={cn(
-        "fixed z-tool-strip transition-all duration-300 shadow-2xl backdrop-blur-xl border border-surface-200/80 dark:border-surface-300/80 bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 flex flex-col font-sans",
+        "fixed z-tool-strip transition-all duration-300 shadow-2xl backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 text-surface-900 dark:text-surface-100 flex flex-col font-sans",
         isMinimized 
           ? "bottom-6 left-6 w-80 rounded-2xl p-4" 
-          : "bottom-6 left-6 md:left-24 w-[92vw] sm:w-[520px] max-h-[85vh] rounded-3xl overflow-hidden"
+          : "bottom-6 left-6 md:left-24 w-[92vw] sm:w-[520px] max-h-[85vh] rounded-2xl overflow-hidden"
       )}
       role="region"
       aria-label="ArcGIS Pro Spatial Selection and Geoprocessing Engine"
     >
       {/* HUD Header */}
-      <div className="p-4 border-b border-surface-800 bg-surface-900/90 flex items-center justify-between shrink-0">
+      <div className="p-4 border-b border-surface-200/70 dark:border-surface-700/60 bg-surface-100/80 dark:bg-surface-800/80 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-xl bg-primary-500/10 border border-primary-500/30 text-primary-400">
+          <div className="p-2 rounded-xl bg-primary-500/10 border border-primary-500/30 text-primary-600 dark:text-primary-400">
             <Compass className="w-5 h-5 animate-spin-slow" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-bold text-white font-display">
+              <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100 font-display">
                 ArcGIS Pro Geoprocessing Engine
               </h2>
-              <span className="text-[10px] font-mono font-bold bg-primary-500/20 text-primary-300 border border-primary-500/40 px-1.5 py-0.2 rounded">
+              <span className="text-[10px] font-mono font-bold bg-primary-500/20 text-primary-700 dark:text-primary-300 border border-primary-500/40 px-1.5 py-0.2 rounded">
                 Turf.js Geodesic
               </span>
             </div>
-            <p className="text-[11px] text-surface-400 font-mono">
+            <p className="text-[10px] text-surface-500 tabular-nums font-mono font-semibold">
               Center: [{center[0].toFixed(4)}, {center[1].toFixed(4)}] • WGS84
             </p>
           </div>
@@ -571,14 +572,14 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
           <button
             onClick={() => setIsMinimized(!isMinimized)}
             aria-label={isMinimized ? "Expand Geoprocessing Engine" : "Minimize Geoprocessing Engine"}
-            className="p-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white transition-colors cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             {isMinimized ? <Maximize2 className="w-4 h-4" /> : <Minimize2 className="w-4 h-4" />}
           </button>
           <button
             onClick={onClose}
             aria-label="Close Geoprocessing Engine"
-            className="p-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white transition-colors cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-100 hover:bg-surface-200 dark:bg-surface-800 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 hover:text-state-error transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <X className="w-4 h-4" />
           </button>
@@ -588,14 +589,14 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       {!isMinimized && (
         <>
           {/* Navigation Tabs */}
-          <div className="flex items-center border-b border-surface-800 bg-surface-900/40 px-3 py-1.5 gap-1 shrink-0 text-xs">
+          <div className="flex items-center border-b border-surface-200/70 dark:border-surface-700/60 bg-surface-100/50 dark:bg-surface-800/50 px-3 py-1.5 gap-1 shrink-0 text-xs">
             <button
               onClick={() => setActiveTab('geoprocess')}
               className={cn(
-                "px-3 py-1.5 rounded-xl font-medium transition-all flex items-center gap-1.5 cursor-pointer",
+                "min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                 activeTab === 'geoprocess'
-                  ? "bg-primary-600 text-white font-bold shadow-sm"
-                  : "text-surface-400 hover:text-surface-200"
+                  ? "bg-primary-600 text-surface-50 font-bold shadow-sm"
+                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
               )}
             >
               <Sliders className="w-3.5 h-3.5" />
@@ -604,22 +605,22 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             <button
               onClick={() => setActiveTab('amenity')}
               className={cn(
-                "px-3 py-1.5 rounded-xl font-medium transition-all flex items-center gap-1.5 cursor-pointer",
+                "min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                 activeTab === 'amenity'
-                  ? "bg-primary-600 text-white font-bold shadow-sm"
-                  : "text-surface-400 hover:text-surface-200"
+                  ? "bg-primary-600 text-surface-50 font-bold shadow-sm"
+                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
               )}
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
               <span>Amenity Scoring Matrix</span>
             </button>
             <button
               onClick={() => setActiveTab('parcels')}
               className={cn(
-                "px-3 py-1.5 rounded-xl font-medium transition-all flex items-center gap-1.5 cursor-pointer",
+                "min-h-[44px] px-3 py-1.5 rounded-xl font-semibold transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                 activeTab === 'parcels'
-                  ? "bg-primary-600 text-white font-bold shadow-sm"
-                  : "text-surface-400 hover:text-surface-200"
+                  ? "bg-primary-600 text-surface-50 font-bold shadow-sm"
+                  : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
               )}
             >
               <Building2 className="w-3.5 h-3.5" />
@@ -635,10 +636,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                 {/* Distance Presets */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <label className="font-semibold text-surface-300 uppercase font-mono tracking-wider text-[10px]">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
                       Geodesic Catchment Radius
                     </label>
-                    <span className="font-mono font-bold text-primary-400 bg-primary-500/10 px-2 py-0.5 rounded border border-primary-500/30">
+                    <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-2 py-0.5 rounded border border-primary-500/30">
                       {bufferRadiusMeters >= 1000 ? `${(bufferRadiusMeters / 1000).toFixed(1)} km` : `${bufferRadiusMeters} m`}
                     </span>
                   </div>
@@ -649,10 +650,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                         key={preset}
                         onClick={() => setBufferRadiusMeters(preset)}
                         className={cn(
-                          "py-1.5 rounded-xl text-xs font-mono font-bold transition-all border cursor-pointer",
+                          "min-h-[44px] px-1.5 rounded-xl text-xs tabular-nums font-mono font-bold transition-all border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center",
                           bufferRadiusMeters === preset
-                            ? "bg-primary-600 text-white border-primary-400 shadow-md shadow-primary-600/30"
-                            : "bg-surface-900 text-surface-300 border-surface-800 hover:bg-surface-800 hover:border-surface-700"
+                            ? "bg-primary-600 text-surface-50 border-primary-400 shadow-md shadow-primary-600/30"
+                            : "bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-700 hover:bg-surface-200 dark:hover:bg-surface-700"
                         )}
                       >
                         {preset >= 1000 ? `${preset / 1000}k` : `${preset}m`}
@@ -661,7 +662,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                   </div>
 
                   {/* Interactive Slider */}
-                  <div className="pt-2">
+                  <div className="pt-2 min-h-[44px] flex flex-col justify-center">
                     <input
                       type="range"
                       min="50"
@@ -670,9 +671,9 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                       value={bufferRadiusMeters}
                       onChange={(e) => setBufferRadiusMeters(Number(e.target.value))}
                       aria-label="Geodesic Buffer Radius Slider"
-                      className="w-full h-2 bg-surface-800 rounded-lg appearance-none cursor-pointer accent-primary-500"
+                      className="w-full h-2 bg-surface-200 dark:bg-surface-700 rounded-lg appearance-none cursor-pointer accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     />
-                    <div className="flex justify-between text-[10px] font-mono text-surface-500 mt-1">
+                    <div className="flex justify-between text-[10px] tabular-nums font-mono text-surface-500 mt-1">
                       <span>50m (Immediate)</span>
                       <span>500m (Walkable)</span>
                       <span>1km (Neighborhood)</span>
@@ -682,44 +683,44 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                 </div>
 
                 {/* Real-time Feature Intersection Summary */}
-                <div className="bg-surface-900/80 border border-surface-800 rounded-2xl p-3.5 space-y-3">
-                  <div className="flex items-center justify-between text-xs font-mono border-b border-surface-800 pb-2">
-                    <span className="text-surface-400">Intersected Parcels</span>
-                    <span className="font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-2xl p-3.5 space-y-3">
+                  <div className="flex items-center justify-between text-xs border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Intersected Parcels</span>
+                    <span className="tabular-nums font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
                       {intersectedParcels.length} Cadastral Erven
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-                    <div className="bg-surface-50 dark:bg-surface-100 p-2.5 rounded-xl border border-surface-200 dark:border-surface-300">
-                      <span className="text-[10px] text-surface-400 block mb-0.5 font-sans">Total Roll Valuation</span>
-                      <span className="font-bold text-white text-sm">{formatZar(aggregateMetrics.totalValuation)}</span>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-0.5">Total Roll Valuation</span>
+                      <span className="tabular-nums font-mono text-xs font-semibold text-surface-900 dark:text-surface-100">{formatZar(aggregateMetrics.totalValuation)}</span>
                     </div>
-                    <div className="bg-surface-50 dark:bg-surface-100 p-2.5 rounded-xl border border-surface-200 dark:border-surface-300">
-                      <span className="text-[10px] text-surface-400 block mb-0.5 font-sans">Total Cadastral Extent</span>
-                      <span className="font-bold text-sky-400 text-sm">{(aggregateMetrics.totalExtentM2 / 10000).toFixed(2)} Ha</span>
+                    <div className="bg-surface-50 dark:bg-surface-900 p-2.5 rounded-xl border border-surface-200 dark:border-surface-700">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-0.5">Total Cadastral Extent</span>
+                      <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400">{(aggregateMetrics.totalExtentM2 / 10000).toFixed(2)} Ha</span>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] font-mono text-surface-400 pt-1">
-                    <span>Est. Monthly Rates Overhead:</span>
-                    <span className="font-bold text-amber-300">{formatZar(aggregateMetrics.totalMonthlyRates)} / mo</span>
+                  <div className="flex items-center justify-between text-xs pt-1">
+                    <span className="text-surface-500">Est. Monthly Rates Overhead:</span>
+                    <span className="tabular-nums font-mono text-xs font-semibold text-amber-600 dark:text-amber-400">{formatZar(aggregateMetrics.totalMonthlyRates)} / mo</span>
                   </div>
                 </div>
 
                 {/* Zoning Breakdown Chips */}
                 <div className="space-y-1.5">
-                  <span className="text-[10px] font-mono font-semibold text-surface-400 uppercase tracking-wider block">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block">
                     Zoning Distribution Within Intersect
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {Object.entries(aggregateMetrics.zoningCounts).map(([zoning, count]) => (
                       <span
                         key={zoning}
-                        className="text-[11px] font-mono font-bold bg-surface-900 text-surface-200 border border-surface-800 px-2 py-0.5 rounded-lg flex items-center gap-1.5"
+                        className="text-xs tabular-nums font-mono font-semibold bg-surface-100 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border border-surface-200 dark:border-surface-700 px-2 py-1 rounded-lg flex items-center gap-1.5"
                       >
-                        <span className="text-primary-400">{zoning}</span>
-                        <span className="text-surface-400 text-[10px]">({count})</span>
+                        <span className="text-primary-600 dark:text-primary-400">{zoning}</span>
+                        <span className="text-surface-500 text-[10px]">({count})</span>
                       </span>
                     ))}
                   </div>
@@ -731,36 +732,36 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             {activeTab === 'amenity' && (
               <div className="space-y-4">
                 {/* Composite Walkability & Infrastructure Gauge */}
-                <div className="bg-gradient-to-br from-primary-950/40 via-surface-50/80 dark:via-surface-100/80 to-surface-50 dark:to-surface-100 border border-primary-500/30 rounded-2xl p-4 flex items-center justify-between">
+                <div className="bg-gradient-to-br from-primary-950/20 via-surface-100/80 dark:via-surface-800/80 to-surface-50 dark:to-surface-900 border border-primary-500/30 rounded-2xl p-4 flex items-center justify-between">
                   <div>
-                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-primary-400 block mb-1">
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 block mb-1">
                       Composite Urban Amenity Index
                     </span>
                     <div className="flex items-baseline gap-2">
-                      <span className="text-3xl font-black font-display text-white">
+                      <span className="tabular-nums font-mono text-3xl font-black font-display text-surface-900 dark:text-surface-100">
                         {amenityMatrix.overallScore}
                       </span>
-                      <span className="text-xs font-mono text-surface-400">/ 100</span>
+                      <span className="text-xs font-mono text-surface-500">/ 100</span>
                       <span className={cn(
-                        "text-xs font-bold font-mono px-2 py-0.5 rounded-full ml-2",
-                        amenityMatrix.overallScore >= 80 ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30" :
-                        amenityMatrix.overallScore >= 60 ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" :
-                        "bg-rose-500/20 text-rose-300 border border-rose-500/30"
+                        "tabular-nums font-mono text-xs font-semibold px-2 py-0.5 rounded-full ml-2",
+                        amenityMatrix.overallScore >= 80 ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30" :
+                        amenityMatrix.overallScore >= 60 ? "bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30" :
+                        "bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/30"
                       )}>
                         {amenityMatrix.overallScore >= 80 ? 'Highly Accessible' : amenityMatrix.overallScore >= 60 ? 'Moderate Proximity' : 'Transit Deficient'}
                       </span>
                     </div>
                   </div>
 
-                  <div className="text-right space-y-1 text-[11px] font-mono">
-                    <div className="text-surface-300">
-                      Walk: <span className="font-bold text-emerald-400">{amenityMatrix.walkabilityIndex}/100</span>
+                  <div className="text-right space-y-1 text-xs tabular-nums font-mono font-semibold">
+                    <div className="text-surface-600 dark:text-surface-300">
+                      Walk: <span className="font-bold text-emerald-600 dark:text-emerald-400">{amenityMatrix.walkabilityIndex}/100</span>
                     </div>
-                    <div className="text-surface-300">
-                      Transit: <span className="font-bold text-sky-400">{amenityMatrix.transitIndex}/100</span>
+                    <div className="text-surface-600 dark:text-surface-300">
+                      Transit: <span className="font-bold text-sky-600 dark:text-sky-400">{amenityMatrix.transitIndex}/100</span>
                     </div>
-                    <div className="text-surface-300">
-                      Civic: <span className="font-bold text-purple-400">{amenityMatrix.socialIndex}/100</span>
+                    <div className="text-surface-600 dark:text-surface-300">
+                      Civic: <span className="font-bold text-purple-600 dark:text-purple-400">{amenityMatrix.socialIndex}/100</span>
                     </div>
                   </div>
                 </div>
@@ -777,35 +778,35 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                     return (
                       <div
                         key={cat.category}
-                        className="bg-surface-900/70 border border-surface-800 rounded-xl p-3 flex items-center justify-between gap-3 text-xs"
+                        className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-3 flex items-center justify-between gap-3 text-xs"
                       >
                         <div className="flex items-center gap-2.5">
                           <div className={cn(
                             "p-2 rounded-xl border",
-                            cat.category === 'school' ? "bg-sky-500/10 text-sky-400 border-sky-500/30" :
-                            cat.category === 'hospital' ? "bg-rose-500/10 text-rose-400 border-rose-500/30" :
-                            cat.category === 'police' ? "bg-amber-500/10 text-amber-400 border-amber-500/30" :
-                            cat.category === 'transit' ? "bg-purple-500/10 text-purple-400 border-purple-500/30" :
-                            "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                            cat.category === 'school' ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30" :
+                            cat.category === 'hospital' ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30" :
+                            cat.category === 'police' ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30" :
+                            cat.category === 'transit' ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30" :
+                            "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
                           )}>
                             <IconComponent className="w-4 h-4" />
                           </div>
                           <div>
-                            <div className="font-semibold text-white">{cat.name}</div>
-                            <div className="text-[11px] text-surface-400 font-mono">
-                              Nearest: <span className="text-surface-200 font-bold">{cat.nearestDistanceMeters}m</span> (~{cat.walkingMinutes} min walk)
+                            <div className="font-semibold text-surface-900 dark:text-surface-100">{cat.name}</div>
+                            <div className="text-xs text-surface-500 tabular-nums font-mono font-semibold">
+                              Nearest: <span className="text-surface-700 dark:text-surface-200 font-bold">{cat.nearestDistanceMeters}m</span> (~{cat.walkingMinutes} min walk)
                             </div>
                           </div>
                         </div>
 
                         <div className="text-right shrink-0">
-                          <div className="font-mono font-bold text-sm text-white">
+                          <div className="tabular-nums font-mono font-bold text-xs text-surface-900 dark:text-surface-100">
                             {cat.score} <span className="text-[10px] text-surface-500">/ 100</span>
                           </div>
                           <span className={cn(
-                            "text-[10px] font-mono uppercase font-bold",
-                            cat.status === 'optimal' ? "text-emerald-400" :
-                            cat.status === 'adequate' ? "text-amber-400" : "text-rose-400"
+                            "text-[10px] tabular-nums font-mono uppercase font-bold",
+                            cat.status === 'optimal' ? "text-emerald-600 dark:text-emerald-400" :
+                            cat.status === 'adequate' ? "text-amber-600 dark:text-amber-400" : "text-rose-600 dark:text-rose-400"
                           )}>
                             {cat.count} in Catchment
                           </span>
@@ -820,16 +821,16 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             {/* TAB 3: SELECTED PARCELS LIST */}
             {activeTab === 'parcels' && (
               <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs border-b border-surface-800 pb-2">
+                <div className="flex items-center justify-between text-xs border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
                   <div className="flex items-center gap-2">
                     <button
                       onClick={toggleSelectAll}
-                      className="text-[11px] font-mono text-primary-400 hover:text-primary-300 font-semibold cursor-pointer"
+                      className="min-h-[44px] px-3 flex items-center text-xs font-semibold text-primary-600 dark:text-primary-400 hover:text-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       {selectedParcelIds.length === intersectedParcels.length ? 'Deselect All' : 'Select All'}
                     </button>
                   </div>
-                  <span className="text-[11px] font-mono text-surface-400">
+                  <span className="tabular-nums font-mono text-xs font-semibold text-surface-500">
                     {selectedParcelIds.length} of {intersectedParcels.length} selected
                   </span>
                 </div>
@@ -847,30 +848,30 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                           key={p.id}
                           onClick={() => toggleParcelSelection(p.id)}
                           className={cn(
-                            "p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between text-xs",
+                            "min-h-[44px] p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                             isChecked 
-                              ? "bg-surface-100 dark:bg-surface-200 border-primary-500/50 text-surface-900" 
-                              : "bg-surface-50/60 dark:bg-surface-100/60 border-surface-200/60 dark:border-surface-300/60 text-surface-500 opacity-60"
+                              ? "bg-surface-100 dark:bg-surface-800 border-primary-500/50 text-surface-900 dark:text-surface-100" 
+                              : "bg-surface-50/60 dark:bg-surface-900/60 border-surface-200/60 dark:border-surface-700/60 text-surface-500 opacity-70"
                           )}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className={cn(
                               "w-4 h-4 rounded border flex items-center justify-center shrink-0",
-                              isChecked ? "bg-primary-600 border-primary-500 text-white" : "border-surface-700 bg-surface-900"
+                              isChecked ? "bg-primary-600 border-primary-500 text-surface-50" : "border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800"
                             )}>
                               {isChecked && <Check className="w-3 h-3" />}
                             </div>
                             <div className="truncate">
-                              <div className="font-bold text-white font-mono truncate">
+                              <div className="font-bold text-surface-900 dark:text-surface-100 tabular-nums font-mono text-xs truncate">
                                 Erf {p.erfNumber} • {p.address}
                               </div>
-                              <div className="text-[11px] text-surface-400 font-mono">
+                              <div className="text-xs text-surface-500 tabular-nums font-mono">
                                 {p.suburb} • {p.zoningCode} • {p.extentM2 || Math.round(p.valuationZar / 2800) || 500} m²
                               </div>
                             </div>
                           </div>
 
-                          <div className="text-right font-mono font-bold text-emerald-400 shrink-0 ml-2">
+                          <div className="text-right tabular-nums font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs shrink-0 ml-2">
                             {formatZar(p.valuationZar)}
                           </div>
                         </div>
@@ -883,13 +884,13 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
           </div>
 
           {/* Action Footer */}
-          <div className="p-4 border-t border-surface-800 bg-surface-900/90 flex flex-col sm:flex-row items-center justify-between gap-2.5 shrink-0">
+          <div className="p-4 border-t border-surface-200/70 dark:border-surface-700/60 bg-surface-100/80 dark:bg-surface-800/80 flex flex-col sm:flex-row items-center justify-between gap-2.5 shrink-0">
             <div className="flex items-center gap-2 w-full sm:w-auto">
               <Button
                 variant="outline"
                 onClick={handleExportCsv}
                 disabled={aggregateMetrics.count === 0}
-                className="border-surface-700 bg-surface-900 text-surface-200 hover:bg-surface-800 text-xs h-9 px-3 rounded-xl flex-1 sm:flex-initial"
+                className="min-h-[44px] border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-700 text-xs font-semibold h-11 px-3.5 rounded-xl flex-1 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 mr-1" />
                 CSV
@@ -899,7 +900,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                 variant="outline"
                 onClick={handleExportGeoJson}
                 disabled={aggregateMetrics.count === 0}
-                className="border-surface-700 bg-surface-900 text-surface-200 hover:bg-surface-800 text-xs h-9 px-3 rounded-xl flex-1 sm:flex-initial"
+                className="min-h-[44px] border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-700 text-xs font-semibold h-11 px-3.5 rounded-xl flex-1 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
                 <Layers className="w-3.5 h-3.5 mr-1" />
                 GeoJSON
@@ -912,9 +913,9 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                     const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
                     onOpenSpreadsheet(active.length > 0 ? active : intersectedParcels);
                   }}
-                  className="border-surface-700 bg-surface-900 text-surface-200 hover:bg-surface-800 text-xs h-9 px-3 rounded-xl flex-1 sm:flex-initial"
+                  className="min-h-[44px] border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-700 text-xs font-semibold h-11 px-3.5 rounded-xl flex-1 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5 mr-1 text-emerald-400" />
+                  <FileSpreadsheet className="w-3.5 h-3.5 mr-1 text-emerald-500" />
                   Spreadsheet
                 </Button>
               )}
@@ -923,7 +924,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             <Button
               onClick={handleCreateDealFromSelection}
               disabled={aggregateMetrics.count === 0}
-              className="bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs h-9 px-4 rounded-xl shadow-lg shadow-primary-600/30 w-full sm:w-auto cursor-pointer border-0"
+              className="min-h-[44px] bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs h-11 px-4 rounded-xl shadow-lg shadow-primary-600/30 w-full sm:w-auto cursor-pointer border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Briefcase className="w-3.5 h-3.5 mr-1.5" />
               + Create Deal ({aggregateMetrics.count})

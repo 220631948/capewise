@@ -32,6 +32,7 @@
  *     <img> with src=/api/streetview/static?lat&lng&size=600x400.
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Refined Spatial Studio refactor: adaptive glassmorphism container, 44px touch targets on expand button, eliminated raw text-white/bg-white classes, uppercase micro-labels and tabular mono coordinates.
  *   - referrerPolicy="no-referrer" on the image.
  *   - 2026-09-09: Replaced external placehold.co fallback with self-contained unavailable UI state; added EPSG:4326/Null-Island coordinate validation and location change state reset to prevent stuck error states.
  *   - The expand (Maximize2) button is presentational - no handler.
@@ -69,10 +70,10 @@ export const StreetViewPanel: React.FC<StreetViewPanelProps> = ({ location }) =>
 
   if (isInvalid || hasError) {
     return (
-      <Card className="overflow-hidden bg-surface-900 border border-surface-800 p-6 flex flex-col items-center justify-center text-center aspect-[3/2]">
-        <Camera className="h-8 w-8 text-surface-600 mb-2" />
-        <span className="text-xs font-semibold text-surface-300 uppercase tracking-wide">Street View Unavailable</span>
-        <span className="text-[10px] text-surface-500 mt-1">
+      <Card className="overflow-hidden bg-surface-50/90 dark:bg-surface-900/90 border border-surface-200/70 dark:border-surface-700/60 p-6 flex flex-col items-center justify-center text-center aspect-[3/2] rounded-2xl shadow-xl">
+        <Camera className="h-8 w-8 text-surface-400 mb-2" />
+        <span className="text-xs font-semibold text-surface-700 dark:text-surface-300 uppercase tracking-wider">Street View Unavailable</span>
+        <span className="text-[10px] text-surface-500 mt-1 font-mono">
           {isInvalid ? 'Invalid geographic coordinates' : 'No street-level imagery coverage for this coordinate'}
         </span>
       </Card>
@@ -82,7 +83,7 @@ export const StreetViewPanel: React.FC<StreetViewPanelProps> = ({ location }) =>
   const imageUrl = `/api/streetview/static?lat=${location.lat}&lng=${location.lng}&size=600x400`;
 
   return (
-    <Card className="overflow-hidden bg-surface-900 border-none group relative">
+    <Card className="overflow-hidden bg-surface-50/90 dark:bg-surface-900/90 border border-surface-200/70 dark:border-surface-700/60 rounded-2xl shadow-xl group relative">
       <div className="aspect-[3/2] w-full relative">
         <img 
           src={imageUrl} 
@@ -93,14 +94,18 @@ export const StreetViewPanel: React.FC<StreetViewPanelProps> = ({ location }) =>
         />
         
         {/* Overlay */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent flex flex-col justify-end p-3">
-          <div className="flex items-center justify-between text-white">
+        <div className="absolute inset-0 bg-gradient-to-t from-surface-950/85 via-surface-950/30 to-transparent flex flex-col justify-end p-3">
+          <div className="flex items-center justify-between text-surface-50">
             <div className="flex items-center gap-2">
               <Camera className="h-4 w-4 text-primary-400" />
-              <span className="text-xs font-semibold tracking-wide uppercase">Street View Preview</span>
+              <span className="text-xs font-semibold tracking-wider uppercase text-surface-100">Street View Preview</span>
             </div>
-            <button type="button" aria-label="Open street view" className="p-1.5 bg-white/10 hover:bg-white/20 rounded-full transition-colors backdrop-blur-md">
-              <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
+            <button 
+              type="button" 
+              aria-label="Open street view" 
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-surface-900/60 hover:bg-surface-900/80 rounded-xl transition-colors backdrop-blur-md border border-surface-700/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+            >
+              <Maximize2 aria-hidden="true" className="h-3.5 w-3.5 text-surface-100" />
             </button>
           </div>
         </div>
