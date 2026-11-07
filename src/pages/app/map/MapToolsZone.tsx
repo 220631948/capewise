@@ -147,7 +147,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       className="absolute inset-0 pointer-events-none isolate z-[var(--z-tool-strip,30)]"
     >
       {/* Top-Center Spatial Action Pill */}
-      <div className="absolute top-16 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto">
+      <div className="absolute top-[calc(env(safe-area-inset-top,0px)+4rem)] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto w-[calc(100%-1rem)] sm:w-auto max-w-[calc(100vw-1rem)]">
         <SpatialActionPill
           selectionMode={spatialSelection.mode}
           onSelectionModeChange={handleSelectionModeChange}
@@ -168,12 +168,12 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           onToggleMeasure={() => setIsMeasuringMode((prev) => !prev)}
         />
         {lassoFeedback && (
-          <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300">
+          <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300 max-w-full text-center">
             {lassoFeedback}
           </div>
         )}
         {isBufferPicking && (
-          <div className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 shadow-sm backdrop-blur-md dark:text-amber-300">
+          <div className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 shadow-sm backdrop-blur-md dark:text-amber-300 max-w-full text-center">
             Buffer picking: click map to set center • EPSG:4326 [lng, lat]
           </div>
         )}
@@ -181,8 +181,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 
       {/* Parametric Buffer Panel & Intersection Results (Right Dock offset) */}
       <div
-        style={{ right: "16px" }}
-        className="absolute top-28 flex max-h-[calc(100vh-8rem)] flex-col gap-6 overflow-y-auto pointer-events-auto transition-all duration-300"
+        className="absolute top-[calc(env(safe-area-inset-top,0px)+7rem)] flex max-h-[calc(100vh-10rem)] sm:max-h-[calc(100vh-8rem)] flex-col gap-4 sm:gap-6 overflow-y-auto pointer-events-auto transition-all duration-300 w-[calc(100vw-1rem)] sm:w-auto right-2 sm:right-4 max-w-[calc(100vw-1rem)] sm:max-w-[min(45vw,26rem)]"
       >
         {showBuffer && (
           <div className="flex items-center gap-2">
