@@ -29,6 +29,9 @@
  *   - Variant palette uses surface/state design tokens
  *   - Added dark variants for outline/secondary; focus-visible ring (2026-09)
  *   - 2026-10-28: Enhanced secondary and outline variant borders and text contrast to guarantee WCAG AA >= 4.5:1 (DEFECT-A11Y-002)
+ *   - 2026-11-07: destructive and success variants changed dark-mode text from
+ *     rose-300 / emerald-300 (landing-only accent colors, LPD-010) to state-error /
+ *     state-success so they use sanctioned tokens in authenticated app surfaces.
  *
  * AI AGENT NOTES:
  *   - Add new variants to the variant record, not bespoke overrides
@@ -54,8 +57,8 @@ export function Badge({ className, variant = 'default', children, ...props }: Ba
           "border-transparent bg-surface-900 dark:bg-surface-800 text-surface-50 hover:bg-surface-900/80 dark:hover:bg-surface-700": variant === 'default',
           "border-transparent bg-surface-200/90 dark:bg-surface-800 text-surface-900 dark:text-surface-100 font-semibold hover:bg-surface-200": variant === 'secondary',
           "border-surface-300 dark:border-surface-700 text-surface-900 dark:text-surface-100 font-medium": variant === 'outline',
-          "border-transparent bg-state-error/15 text-state-error dark:text-rose-300 hover:bg-state-error/20": variant === 'destructive',
-          "border-transparent bg-state-success/15 text-state-success dark:text-emerald-300 hover:bg-state-success/20": variant === 'success',
+          "border-transparent bg-state-error/15 text-state-error dark:text-state-error hover:bg-state-error/20": variant === 'destructive',
+          "border-transparent bg-state-success/15 text-state-success dark:text-state-success hover:bg-state-success/20": variant === 'success',
         },
         className
       )}
