@@ -33,6 +33,7 @@
  *     Rendered dashboard view and navigation events
  *
  * CHANGE NOTES:
+ *   - 2026-11-08: Deep linked Needs Attention work queue items directly to /app/map?erf={erf} for instant parcel context inspection (FUNC-006).
  *   - 2026-10-28: Upgraded "New Project" CTA to bg-primary-600 (4.68:1 AA contrast per user choice A1).
  *     Removed inline text-surface-700 from Explore Map to allow Button outline variant to invert cleanly.
  *     Upgraded status and urgency badge texts to emerald-700, red-700, and amber-800 for >=4.5:1 contrast.
@@ -114,7 +115,8 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       type: 'Publication Preflight Pending',
       urgency: 'HIGH',
       description: '4 spatial findings verified; ready for final SHA-256 snapshot seal.',
-      projectId: projects[0]?.id || 'proj-default'
+      projectId: projects[0]?.id || 'proj-default',
+      erf: '1029'
     },
     {
       id: 'wq-02',
@@ -122,7 +124,8 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       type: 'Research Brief Probe',
       urgency: 'MEDIUM',
       description: 'High-water coastal buffer calculated; pending surveyor field check.',
-      projectId: projects[0]?.id || 'proj-default'
+      projectId: projects[0]?.id || 'proj-default',
+      erf: '842'
     }
   ];
 
@@ -212,10 +215,10 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
               </div>
 
               <Button
-                onClick={() => navigate(`/app/projects/${item.projectId}`)}
-                className="bg-surface-200 hover:bg-primary-500 hover:text-white text-surface-900 text-xs flex items-center gap-1.5 shrink-0 transition-colors"
+                onClick={() => navigate(`/app/map?erf=${item.erf}`)}
+                className="bg-surface-200 hover:bg-primary-500 hover:text-white text-surface-900 text-xs flex items-center gap-1.5 shrink-0 transition-colors font-semibold"
               >
-                Resolve in Project <ArrowRight className="w-3.5 h-3.5" />
+                Inspect on Map <ArrowRight className="w-3.5 h-3.5" />
               </Button>
             </Card>
           ))}
