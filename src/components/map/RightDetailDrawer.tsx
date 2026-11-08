@@ -36,7 +36,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, Suspense } from 'react';
 import { useNavigate } from 'react-router';
 import {
   X,
@@ -92,23 +92,37 @@ import { CommercialSnapshotCheckoutModal } from '@/components/commercial/Commerc
 
 // Modular drawer tab components & types
 import {
-  PropertyTab,
-  PlanningTab,
-  ValuationTab,
-  EnvironmentTab,
-  DealsTab,
+  DrawerProvider,
   DrawerShell,
   CANONICAL_DRAWER_TABS,
   ParcelStatutoryBadgeBar,
   normalizeDrawerTab,
   type RightDetailDrawerTab,
   type CanonicalDrawerTab,
-  type DrawerTabComponentProps,
+  type DrawerContextValue,
 } from '@/components/map/drawer';
 
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
 
 const EMPTY_ARRAY = Object.freeze([]) as unknown as any[];
+
+// Lazy-loaded drawer sections — each section module is only fetched when its
+// tab becomes active, keeping the initial drawer chunk small.
+const LazyOverviewSection = React.lazy(() =>
+  import('./drawer/OverviewSection').then((m) => ({ default: m.OverviewSection as React.ComponentType<{ className?: string }> })),
+);
+const LazyPlanningSection = React.lazy(() =>
+  import('./drawer/PlanningSection').then((m) => ({ default: m.PlanningSection as React.ComponentType<{ className?: string }> })),
+);
+const LazyValuationSection = React.lazy(() =>
+  import('./drawer/ValuationSection').then((m) => ({ default: m.ValuationSection as React.ComponentType<{ className?: string }> })),
+);
+const LazyEnvironmentSection = React.lazy(() =>
+  import('./drawer/EnvironmentSection').then((m) => ({ default: m.EnvironmentSection as React.ComponentType<{ className?: string }> })),
+);
+const LazyDealsSection = React.lazy(() =>
+  import('./drawer/DealsSection').then((m) => ({ default: m.DealsSection as React.ComponentType<{ className?: string }> })),
+);
 
 export interface RightDetailDrawerProps {
   className?: string;
@@ -581,11 +595,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     downloadAnchor.remove();
   };
 
-  // Shared Tab Component Props Bundle
-  const tabContext: DrawerTabComponentProps = {
+  // Shared Tab Component Context Value — assembled once and provided to
+  // section components via DrawerProvider/useDrawerTab, eliminating
+  // ~30-prop drilling across every section.
+  const drawerValue: DrawerContextValue = {
     feature,
-    activeTab: normalizedActiveTab,
-    setActiveTab,
     elevation,
     isElevationLoading,
     featureAnnotations,
@@ -636,10 +650,13 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     setCompDateWindowMonths,
     isActive,
     isInert,
+    activeTab: normalizedActiveTab,
+    setActiveTab,
   };
 
   return (
-    <DrawerShell
+    <DrawerProvider value={drawerValue}>
+      <DrawerShell
       isOpen={isOpen}
       setIsOpen={setIsOpen}
       title={
@@ -894,13 +911,13 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
             </div>
           ) : (
             /* Mode 1: Single Erf Mode (5 Modular Canonical Categories) */
-            <>
-              {normalizedActiveTab === 'overview' && <PropertyTab {...tabContext} />}
-              {normalizedActiveTab === 'planning' && <PlanningTab {...tabContext} />}
-              {normalizedActiveTab === 'valuation' && <ValuationTab {...tabContext} />}
-              {normalizedActiveTab === 'environment' && <EnvironmentTab {...tabContext} />}
-              {normalizedActiveTab === 'deals' && <DealsTab {...tabContext} />}
-            </>
+            <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading section…</div>}>
+              {normalizedActiveTab === 'overview' && <LazyOverviewSection className="" />}
+              {normalizedActiveTab === 'planning' && <LazyPlanningSection className="" />}
+              {normalizedActiveTab === 'valuation' && <LazyValuationSection className="" />}
+              {normalizedActiveTab === 'environment' && <LazyEnvironmentSection className="" />}
+              {normalizedActiveTab === 'deals' && <LazyDealsSection className="" />}
+            </Suspense>
           )}
         </DrawerErrorBoundary>
       </div>
@@ -989,6 +1006,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         />
       )}
   </DrawerShell>
+  </DrawerProvider>
   );
 };
 

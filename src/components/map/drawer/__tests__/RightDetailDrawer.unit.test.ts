@@ -14,14 +14,15 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import {
   DrawerTabBar,
-  PropertyTab,
-  PlanningTab,
-  ValuationTab,
-  EnvironmentTab,
-  DealsTab,
+  OverviewSection as PropertyTab,
+  PlanningSection as PlanningTab,
+  ValuationSection as ValuationTab,
+  EnvironmentSection as EnvironmentTab,
+  DealsSection as DealsTab,
   CANONICAL_DRAWER_TABS,
   normalizeDrawerTab,
 } from '../index';
+import { DrawerProvider, type DrawerContextValue } from '../DrawerContext';
 import { RightDetailDrawer } from '@/components/map/RightDetailDrawer';
 import type { CanonicalDrawerTab, LegacyDrawerTab } from '../types';
 
@@ -135,7 +136,7 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
   // 3. Statutory Precision & Regulatory Accuracy
   // -------------------------------------------------------------
   test('8. Statutory MPRA citations contract: ss 49, 50, 51, 53, 54 & 30-day/21-day deadlines', () => {
-    const element = React.createElement(ValuationTab, {
+    const contextValue: DrawerContextValue = {
       feature: {
         id: 'erf-1029',
         erfNumber: '1029',
@@ -165,12 +166,10 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
       setCompZoningMatchOnly: () => {},
       compDateWindowMonths: 24,
       setCompDateWindowMonths: () => {},
-      activeTab: 'valuation',
-      setActiveTab: () => {},
       elevation: 45,
       isElevationLoading: false,
-      featureAnnotations: [],
       isEditingNote: false,
+      featureAnnotations: [],
       setIsEditingNote: () => {},
       editingNote: null,
       setEditingNote: () => {},
@@ -193,14 +192,25 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
       isSavingBuffer: false,
       assembledParcels: [],
       is3dEnvelopeActive: false,
-    });
+      activeTab: 'valuation',
+      setActiveTab: () => {},
+      showBuffer: false,
+      setShowBuffer: () => {},
+      onSaveBufferToDrawings: undefined,
+    };
+
+    const element = React.createElement(
+      DrawerProvider,
+      { value: contextValue },
+      React.createElement(ValuationTab)
+    );
 
     assert.ok(React.isValidElement(element));
-    assert.strictEqual(element.type, ValuationTab);
+    assert.strictEqual(element.type, DrawerProvider);
   });
 
   test('9. DealsTab renders valid React element with SARS Section 13quat statutory accuracy', () => {
-    const element = React.createElement(DealsTab, {
+    const contextValue: DrawerContextValue = {
       feature: {
         id: 'erf-1029',
         erfNumber: '1029',
@@ -209,26 +219,6 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
         areaSqm: 800,
         zoning: 'GB5',
       } as any,
-      activeTab: 'deals',
-      setActiveTab: () => {},
-      featureAnnotations: [],
-      isEditingNote: false,
-      setIsEditingNote: () => {},
-      startEditNote: () => {},
-      deleteAnnotation: async () => {},
-      getProjectName: () => null,
-      assembledParcels: [],
-      isAddDealOpen: false,
-      setIsAddDealOpen: () => {},
-      handleCompareClick: () => {},
-      isComparing: () => false,
-      compareItems: [],
-      is3dEnvelopeActive: false,
-      elevation: 15,
-      isElevationLoading: false,
-      editingNote: null,
-      setEditingNote: () => {},
-      handleSaveNote: async () => {},
       valuationResult: {},
       coctRatesResult: null,
       udzEligibility: { isEligible: true, zoneName: 'Inner City & Foreshore' },
@@ -246,16 +236,45 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
       isAnalyzingBuffer: false,
       bufferFeature: null,
       isSavingBuffer: false,
+      assembledParcels: [],
+      is3dEnvelopeActive: false,
+      activeTab: 'deals',
+      setActiveTab: () => {},
+      elevation: 15,
+      isElevationLoading: false,
+      isEditingNote: false,
+      editingNote: null,
+      setEditingNote: () => {},
+      startEditNote: () => {},
+      deleteAnnotation: async () => {},
+      getProjectName: () => null,
+      setIsEditingNote: () => {},
+      handleSaveNote: async () => {},
+      featureAnnotations: [],
+      isAddDealOpen: false,
+      setIsAddDealOpen: () => {},
+      handleCompareClick: () => {},
+      isComparing: () => false,
+      compareItems: [],
       compRadiusKm: 1,
       setCompRadiusKm: () => {},
       compZoningMatchOnly: false,
       setCompZoningMatchOnly: () => {},
       compDateWindowMonths: 24,
       setCompDateWindowMonths: () => {},
-    });
+      showBuffer: false,
+      setShowBuffer: () => {},
+      onSaveBufferToDrawings: undefined,
+    };
+
+    const element = React.createElement(
+      DrawerProvider,
+      { value: contextValue },
+      React.createElement(DealsTab)
+    );
 
     assert.ok(React.isValidElement(element));
-    assert.strictEqual(element.type, DealsTab);
+    assert.strictEqual(element.type, DrawerProvider);
   });
 
   // -------------------------------------------------------------

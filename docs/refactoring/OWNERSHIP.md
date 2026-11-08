@@ -17,8 +17,8 @@
 
 - `docs/refactoring/OWNERSHIP.md` (this file)
 - `e2e-verification/ux-baseline.spec.ts` (browser baseline capture — complete, 37 captures)
-- `src/components/map/RightDetailDrawer.tsx` (P2 drawer dedup + typography — committed c2259621)
-- `src/components/map/drawer/*` (P2 tabs/badge bar — read-only audit so far)
+- `src/components/map/drawer/RightDetailDrawer.tsx` (P2 drawer dedup + typography — committed c2259621)
+- `src/components/map/drawer/*` (P2 drawer section split — committed: DrawerContext, Overview/Planning/Valuation/Environment/DealsSection, lazy loading, RightDetailDrawer thin composition root; tab aliases preserved)
 - `src/components/ui/MapErrorBoundary.tsx` (P0 DEF-01 — new, committed 86d47c25)
 - `src/pages/Landing.tsx` (P0 DEF-01 — wrap canvas in boundary, committed 86d47c25)
 - `src/components/landing/cinematic/CinematicMapCanvas.tsx` (P0 DEF-01 — WebGL2 probe, committed 86d47c25)
