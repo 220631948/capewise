@@ -16,8 +16,9 @@
 ## Claimed by this mission
 
 - `docs/refactoring/OWNERSHIP.md` (this file)
-- `e2e-verification/ux-baseline.spec.ts` (browser baseline capture — in progress)
-- (updated as phases claim files)
+- `e2e-verification/ux-baseline.spec.ts` (browser baseline capture — complete, 37 captures)
+- `src/components/map/RightDetailDrawer.tsx` (P2 drawer dedup + typography)
+- `src/components/map/drawer/*` (P2 tabs/badge bar — read-only audit so far)
 
 ## Held by other sessions (DO NOT TOUCH)
 
