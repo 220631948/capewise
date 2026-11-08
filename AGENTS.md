@@ -256,4 +256,4 @@ Personas influence tone and framing only — they never change factual standards
 
 ## Map refactor note (current work)
 
-Branch `feat/map-page-visual-redesign` is active. Map redesign work spans `src/pages/app/map/*` and `src/components/map/*` (color tokens → state-*/surface-*/primary-*, accessibility, touch targets). Worktrees u1 (tokens), u2 (ui primitives), u3 (map surface) hold isolated subagent work awaiting integration. Do not assume map work is finished; re-verify gates from the last green point before resuming.
+Branch `feat/security-token-compliance` is active. Map redesign work spans `src/pages/app/map/*` and `src/components/map/*` (color tokens → state-*/surface-*/primary-*, accessibility, touch targets). Worktrees u1 (tokens), u2 (ui primitives), u3 (map surface) hold isolated subagent work awaiting integration. Do not assume map work is finished; re-verify gates from the last green point before resuming.
