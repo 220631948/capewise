@@ -96,10 +96,8 @@ import {
   ValuationTab,
   EnvironmentTab,
   DealsTab,
-  DrawerTabBar,
   DrawerShell,
   CANONICAL_DRAWER_TABS,
-  ParcelStatutoryBadgeBar,
   normalizeDrawerTab,
   type RightDetailDrawerTab,
   type CanonicalDrawerTab,
@@ -186,6 +184,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   isOpen,
   setIsOpen,
   feature,
+  selectedParcels,
   showBuffer,
   setShowBuffer,
   bufferResults = [],
@@ -660,7 +659,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               { id: 'overview' as const, label: 'Drawing Details' },
               { id: 'deals' as const, label: 'Annotations' },
             ]
-          : CANONICAL_DRAWER_TABS
+          : selectedParcels && selectedParcels.length > 1
+            ? CANONICAL_DRAWER_TABS.filter(
+                (t) => t.id === 'overview' || t.id === 'valuation' || t.id === 'deals'
+              )
+            : CANONICAL_DRAWER_TABS
       }
       activeTab={normalizedActiveTab}
       onTabChange={setActiveTab}
@@ -721,131 +724,6 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         </>
       }
     >
-      {/* Mobile Top Drag Indicator */}
-      <button
-        type="button"
-        aria-label="Close feature details"
-        onClick={() => setIsOpen(false)}
-        className="md:hidden w-full min-h-[44px] flex items-center justify-center shrink-0 border-b border-surface-200/80 dark:border-surface-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
-      >
-        <span className="block w-12 h-1.5 bg-surface-300 dark:bg-surface-600 rounded-full" />
-      </button>
-
-      {/* Header Action Bar */}
-      <div className="min-h-14 py-1.5 flex items-center justify-between px-4 border-b border-surface-200/80 dark:border-surface-800 shrink-0 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md min-w-0 gap-2">
-        <h2 className="font-semibold text-surface-900 dark:text-surface-100 text-sm flex items-center gap-2 min-w-0 pr-1">
-          {isDrawing ? (
-            <Layers className="h-4 w-4 text-primary-500 shrink-0" />
-          ) : (
-            <Info className="h-4 w-4 text-surface-400 shrink-0" />
-          )}
-          <span className="truncate tabular-nums font-mono font-bold">
-            {isDrawing ? (feature.erfNumber || 'User Drawing') : (feature ? `ERF ${feature.erfNumber || feature.id}` : 'Feature Details')}
-          </span>
-        </h2>
-
-        {/* Compact Right Actions */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          {!isDrawing && feature && (
-            <>
-              {/* Primary CTA: Commercial Snapshot / Dossier Export */}
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => setIsCommercialModalOpen(true)}
-                className="min-h-[44px] text-xs bg-state-success hover:bg-state-success/90 text-surface-50 dark:text-surface-900 font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                title="Get statutory property feasibility dossier and cryptographic verification seal"
-              >
-                <FileStack className="h-3.5 w-3.5 shrink-0" />
-                <span>Export Dossier (R199)</span>
-              </Button>
-
-              {/* Accessible Secondary Actions Dropdown */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="min-h-[44px] min-w-[44px] text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-100 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                    aria-label="More property actions"
-                  >
-                    <MoreVertical className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl">
-                  <DropdownMenuItem onClick={() => setIsAddDealOpen(true)} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <Building2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-                    <span>+ Add Acquisition Deal</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleDownloadPdf} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <Download className="h-4 w-4 text-surface-500 dark:text-surface-400" />
-                    <span>Quick Preview PDF</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => navigate(`/app/parcel/${feature.id}`)} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <ExternalLink className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-                    <span>Full Screen Dossier</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleExportData} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <Download className="h-4 w-4 text-surface-500 dark:text-surface-400" />
-                    <span>Export Parcel Data</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator className="bg-surface-200/80 dark:bg-surface-800" />
-                  <DropdownMenuItem onClick={handleConsultAi} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <Sparkles className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-                    <span>Consult CapeWise AI</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          )}
-
-          {/* Close Button */}
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setIsOpen(false)}
-            className="min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 shrink-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            aria-label="Close parcel details drawer"
-          >
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
-
-      {/* Sticky Nav Strip: Statutory Badge Bar + Tab Bar */}
-      {feature && (
-        <div className="shrink-0 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-b border-surface-200/80 dark:border-surface-800 min-w-0">
-          {/* Statutory Sticky Badge Bar (Single Erf Mode Only) */}
-          {!isDrawing && (
-            <ParcelStatutoryBadgeBar
-              zoningCode={feature.zoning}
-              areaSqm={feature.areaSqm ?? (feature?.properties as Record<string, unknown>)?.['SHAPE.STArea()'] as number | undefined}
-              monthlyRatesZar={coctRatesResult?.monthlyPropertyRatesZar}
-              far={zoningEnvelope?.floorFactor}
-              buildingHeightM={zoningEnvelope?.maxHeightM}
-              floodRiskTier={floodWaterRisk?.floodRiskTier}
-              className="px-4 pb-2 pt-1 border-b border-surface-200/80 dark:border-surface-800"
-            />
-          )}
-
-          {/* Drawer Tab Bar */}
-          <DrawerTabBar
-            tabs={
-              isDrawing
-                ? [
-                    { id: 'overview' as const, label: 'Drawing Details' },
-                    { id: 'deals' as const, label: 'Annotations' },
-                  ]
-                : CANONICAL_DRAWER_TABS
-            }
-            activeTab={normalizedActiveTab}
-            onTabChange={setActiveTab}
-            annotationCount={featureAnnotations.length}
-            assembledParcelsCount={assembledParcels.length}
-          />
-        </div>
-      )}
-
       {/* Main Tab Content Area */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 flex flex-col gap-4">
         <DrawerErrorBoundary>
