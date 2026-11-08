@@ -123,6 +123,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
+import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
 import { LayerToggles } from "@/components/landing/LayerToggles";
 import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
 import { HeroCopy } from "@/components/landing/HeroCopy";
@@ -291,15 +292,17 @@ export const HeroSection: React.FC = () => {
       {/* ── Full-bleed 3D canvas backdrop ──────────────────────────────── */}
       {scene === "map" && (
         <React.Suspense fallback={null}>
-          <TerrainHeroMap
-            ref={canvasRef}
-            initialMode={spatialMode}
-            visibleLayers={initialVisibleLayers}
-            onReady={() => setMapReady(true)}
-            onActivePoint={setActivePointId}
-            onModeChange={setSpatialMode}
-            enableCameraSweep={!reduceMotion}
-          />
+          <MapErrorBoundary fallbackTitle="Interactive map unavailable">
+            <TerrainHeroMap
+              ref={canvasRef}
+              initialMode={spatialMode}
+              visibleLayers={initialVisibleLayers}
+              onReady={() => setMapReady(true)}
+              onActivePoint={setActivePointId}
+              onModeChange={setSpatialMode}
+              enableCameraSweep={!reduceMotion}
+            />
+          </MapErrorBoundary>
         </React.Suspense>
       )}
       {scene === "fallback" && (

@@ -477,6 +477,8 @@ import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDeals } from "@/hooks/useDeals";
 import { resolveApiUrl } from "@/utils/apiConfig";
+import { isWebGL2Available } from "@/utils/webgl";
+import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
 
 /**
  * PERF-005 WP-2: the three planning-overlay services were static imports, so their whole
@@ -1790,7 +1792,9 @@ export const MapPage = () => {
   const [showProjectPulse, setShowProjectPulse] = useState(true);
   const [showSuburbScan, setShowSuburbScan] = useState(true);
   const [showMarketChat, setShowMarketChat] = useState(false);
-  const [webglAvailable, setWebglAvailable] = useState(true);
+  const [webglAvailable, setWebglAvailable] = useState(() =>
+    typeof window !== 'undefined' ? isWebGL2Available() : false
+  );
   const isLighthouseAudit = useMemo(() => detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined), []);
 
   const { activeLayers: eeActiveLayers } = useEnvironmentalContext();
@@ -4116,9 +4120,47 @@ export const MapPage = () => {
                       <AlertTriangle className="h-5 w-5 animate-pulse" />
                     </div>
                     <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</h3>
+                    <p className="text-[11px] text-surface-500 mb-4 leading-relaxed">
+                      CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
+                    </p>
+                    {/* Static SVG Cape Town cadastral preview */}
+                    <div className="relative w-full h-[240px] rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-950 overflow-hidden mb-6">
+                      <svg
+                        className="w-full h-full"
+                        viewBox="0 0 400 240"
+                        xmlns="http://www.w3.org/2000/svg"
+                        role="img"
+                        aria-label="Static Cape Town cadastral preview — WebGL unavailable"
+                      >
+                        <defs>
+                          <linearGradient id="capeGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stopColor="#0e98d9" stopOpacity="0.15" />
+                            <stop offset="100%" stopColor="#0e98d9" stopOpacity="0.05" />
+                          </linearGradient>
+                        </defs>
+                        {/* Ocean */}
+                        <rect width="400" height="240" fill="url(#capeGradient)" />
+                        {/* Table Mountain silhouette */}
+                        <path d="M 0 200 Q 60 120 120 160 Q 180 100 240 160 Q 300 100 360 160 L 400 200 Z" fill="#334155" />
+                        {/* Cadastral parcels */}
+                        <g stroke="#0e98d9" strokeWidth="1" fill="none" opacity="0.6">
+                          <rect x="40" y="130" width="50" height="40" />
+                          <rect x="110" y="140" width="50" height="35" />
+                          <rect x="180" y="125" width="50" height="45" />
+                          <rect x="250" y="135" width="50" height="40" />
+                          <rect x="60" y="180" width="50" height="35" />
+                          <rect x="140" y="185" width="50" height="30" />
+                          <rect x="220" y="175" width="50" height="40" />
+                          <rect x="300" y="180" width="50" height="35" />
+                        </g>
+                        {/* Center marker */}
+                        <circle cx="200" cy="160" r="3" fill="#ffffff" />
+                        <text x="200" y="175" font-family="monospace" font-size="10" fill="#0e98d9" text-anchor="middle">18.4241° E · 33.9249° S</text>
+                      </svg>
+                    </div>
                     <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
-                      CapeWise GIS maps and interactive cadastral boundaries require WebGL. 
-                      Your current browser, hardware, or development sandbox does not have hardware acceleration or WebGL enabled.
+                      Static preview of Cape Town cadastral area (Erf grid, EPSG:4326). Enable WebGL2
+                      hardware acceleration to restore the interactive MapLibre canvas.
                     </p>
                     <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
                       <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</h4>
@@ -4131,13 +4173,14 @@ export const MapPage = () => {
                   </div>
                 </div>
               ) : (
-                <UnifiedMapContainer
-                  className={cn("w-full h-full relative", isMapMoving && "map-is-moving")}
-                  id="unified-map-wrapper"
-                  onResize={() => {
-                    mapRef.current?.resize();
-                  }}
-                >
+                <MapErrorBoundary fallbackTitle="Map canvas unavailable">
+                  <UnifiedMapContainer
+                    className={cn("w-full h-full relative", isMapMoving && "map-is-moving")}
+                    id="unified-map-wrapper"
+                    onResize={() => {
+                      mapRef.current?.resize();
+                    }}
+                  >
                   {!canMountMap ? (
                     isMobile ? (
                       <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
@@ -5565,6 +5608,7 @@ export const MapPage = () => {
               </div>
             )}
             </UnifiedMapContainer>
+            </MapErrorBoundary>
             )}
             </div>
 
