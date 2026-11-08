@@ -255,7 +255,7 @@ function SortableHeadTh({
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.7 : 1,
-    zIndex: isFrozen ? 30 : undefined,
+    zIndex: isFrozen ? 'var(--z-tool-strip)' : undefined,
   };
   return (
     <th
@@ -707,7 +707,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
             <div className="relative">
               <button type="button" onClick={()=>setShowColumnMenu(v=>!v)} aria-label="Toggle column visibility" aria-expanded={showColumnMenu} className="inline-flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-white border border-surface-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Columns3 className="h-4 w-4" aria-hidden /></button>
               {showColumnMenu && (
-                <div className="absolute right-0 top-11 z-20 w-72 rounded-2xl border border-surface-700 bg-surface-900 p-3 shadow-2xl">
+                <div className="absolute right-0 top-11 z-[var(--z-dock,40)] w-72 rounded-2xl border border-surface-700 bg-surface-900 p-3 shadow-2xl">
                   <p className="mb-2 text-xs font-bold uppercase tracking-widest text-surface-400">Columns — drag to reorder (grip), toggle visibility</p>
                   <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                     <SortableContext items={columnOrder} strategy={verticalListSortingStrategy}>
@@ -815,14 +815,14 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
           <div className="min-w-[1200px] p-2">
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 z-20 bg-surface-900 text-surface-300 border-b border-surface-800 text-[11px] font-mono uppercase tracking-wider select-none shadow-sm">
+                <thead className="sticky top-0 z-[var(--z-tool-strip,30)] bg-surface-900 text-surface-300 border-b border-surface-800 text-[11px] font-mono uppercase tracking-wider select-none shadow-sm">
                   <tr>
-                    <th className="py-3 px-2 w-8 text-center sticky left-0 z-30 bg-surface-900 border-r border-surface-800">
+                    <th className="py-3 px-2 w-8 text-center sticky left-0 z-[var(--z-tool-strip,30)] bg-surface-900 border-r border-surface-800">
                       <button type="button" onClick={handleToggleSelectAll} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded min-h-[44px] min-w-[44px]" title={sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id))?"Deselect All":"Select All"} aria-label="Toggle select all parcels">
                         {sortedData.length>0 && sortedData.every(p=>effectiveSelectedIds.has(p.id)) ? <CheckSquare className="h-4 w-4 text-primary-400" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}
                       </button>
                     </th>
-                    <th className="py-3 px-2 w-8 text-center sticky left-[44px] z-30 bg-surface-900 border-r border-surface-800 shadow-[2px_0_4px_rgba(0,0,0,0.2)]">#</th>
+                    <th className="py-3 px-2 w-8 text-center sticky left-[44px] z-[var(--z-tool-strip,30)] bg-surface-900 border-r border-surface-800 shadow-[2px_0_4px_rgba(0,0,0,0.2)]">#</th>
                     <SortableContext items={orderedVisibleColumns} strategy={horizontalListSortingStrategy}>
                       {orderedVisibleColumns.map(colKey => {
                         const def = COLUMN_DEFS.find(c=>c.key===colKey)!;
@@ -877,11 +877,11 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                       const isFocused = focusedRowIdx===index;
                       return (
                         <tr key={parcel.id} id={`cadastre-row-${parcel.id}`} tabIndex={0} role="row" aria-selected={isChecked} onClick={()=>{setSelectedRowId(parcel.id); setFocusedRowIdx(index); lastSelectedIdxRef.current=index;}} onKeyDown={e=>handleRowKeyDown(e, parcel, index)} onDoubleClick={()=>{ onSelectParcel?.(parcel); window.dispatchEvent(new CustomEvent('omni:select-property',{detail: parcel}));}} className={cn('transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset', isChecked ? 'bg-primary-500/15 border-l-2 border-primary-500' : isSelected || isFocused ? 'bg-surface-100 dark:bg-surface-200 border-l-2 border-surface-200 dark:border-surface-300' : 'bg-surface-50 dark:bg-surface-100 hover:bg-surface-50/80 dark:hover:bg-surface-100/80')}>
-                          <td className="py-2.5 px-2 text-center sticky left-0 z-10 bg-inherit border-r border-surface-800" onClick={e=> handleToggleSelectRow(parcel.id, index, e as unknown as React.MouseEvent)}>
+                          <td className="py-2.5 px-2 text-center sticky left-0 z-[var(--z-status,10)] bg-inherit border-r border-surface-800" onClick={e=> handleToggleSelectRow(parcel.id, index, e as unknown as React.MouseEvent)}>
                             <button type="button" aria-label={`Select ERF ${parcel.erfNumber}`} className="text-surface-400 hover:text-white p-1 cursor-pointer inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded min-h-[44px] min-w-[44px]">{isChecked ? <CheckSquare className="h-4 w-4 text-primary-400" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}</button>
                           </td>
-                          <td className="py-2.5 px-2 text-center font-mono text-surface-500 text-[11px] sticky left-[44px] z-10 bg-inherit border-r border-surface-800">{index+1}</td>
-                          {orderedVisibleColumns.includes('erfNumber') && <td className="py-2.5 px-3 font-mono font-bold text-white sticky left-[88px] z-10 bg-inherit border-r border-surface-700 shadow-[2px_0_4px_rgba(0,0,0,0.15)]"><span className="bg-surface-800 px-2 py-0.5 rounded border border-surface-700/60">{parcel.erfNumber}</span></td>}
+                          <td className="py-2.5 px-2 text-center font-mono text-surface-500 text-[11px] sticky left-[44px] z-[var(--z-status,10)] bg-inherit border-r border-surface-800">{index+1}</td>
+                          {orderedVisibleColumns.includes('erfNumber') && <td className="py-2.5 px-3 font-mono font-bold text-surface-100 sticky left-[88px] z-[var(--z-status,10)] bg-inherit border-r border-surface-700 shadow-[2px_0_4px_rgba(0,0,0,0.15)]"><span className="bg-surface-800 px-2 py-0.5 rounded border border-surface-700/60">{parcel.erfNumber}</span></td>}
                           {orderedVisibleColumns.includes('address') && <td className="py-2.5 px-3"><div className="font-medium text-surface-100 truncate max-w-[220px]">{parcel.address}</div><div className="text-[11px] text-surface-400 font-mono truncate max-w-[220px]">{parcel.suburb}, {parcel.municipality}</div></td>}
                           {orderedVisibleColumns.includes('allotmentArea') && <td className="py-2.5 px-3 font-mono text-xs text-surface-300">{parcel.allotmentArea}</td>}
                           {orderedVisibleColumns.includes('zoning') && <td className="py-2.5 px-3 font-mono"><span className={cn('px-2 py-0.5 rounded text-[11px] font-bold border', isRes && 'bg-amber-500/10 text-amber-400 border-amber-500/30', isBus && 'bg-sky-500/10 text-sky-400 border-sky-500/30', isOS && 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30', !isRes && !isBus && !isOS && 'bg-surface-800 text-surface-300 border-surface-700')}>{parcel.zoningCode}</span><span className="text-[11px] text-surface-400 font-sans ml-2 truncate max-w-[140px] inline-block align-middle">{parcel.zoningDescription}</span></td>}
