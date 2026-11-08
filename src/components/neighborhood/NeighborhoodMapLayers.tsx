@@ -56,7 +56,7 @@ interface NeighborhoodMapLayersProps {
 const CATEGORY_COLOR_MATCH_EXPRESSION: any = [
   'match',
   ['get', 'category'],
-  'education', '#6366f1',          // indigo-500
+  'education', '#0e98d9',          // primary-500 (Cape Town ocean blue)
   'healthcare', '#ef4444',         // red-500
   'public_transport', '#0ea5e9',   // sky-500
   'parks', '#10b981',              // emerald-500

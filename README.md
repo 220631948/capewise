@@ -95,6 +95,42 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 - **Algolia Integration**: Fast, relevant search functionality for property and document discovery
 - **AI Agent Framework**: Rule-based spatial reasoning engine for automated GIS workflows
 
+## Legend: The Sea King We Tamed
+
+They said you couldn't build a property-intelligence WebGIS on Cape Town's open data and have it actually load on a phone. They said the map would choke, the rates would drift, the uploads would vanish into an unprovisioned bucket. We built it anyway. And somewhere between the first `tsc` pass and the final `focus-ring`, we fought a sea king — and won.
+
+### The beast we faced
+
+CapeWise is a multi-tenant urban property intelligence platform for the Western Cape. MapLibre GL canvas, React 19, Tailwind v4, Express 5, Firestore + PostgreSQL via Drizzle, Azure Blob direct-to-blob uploads through server-minted SAS. Ten roles, three auth tiers, ten UI states, Null Island rejected on sight, EPSG:4326 `[longitude, latitude]` hardcoded into our bones. Statutory rates never hardcoded — every cent delegates to `coctFY2025()`. PII scrubbed before it ever dreams of touching an LLM.
+
+### How we won
+
+We didn't build everything. We built the smallest useful version that still felt like magic:
+
+- A hero that stays static by default so your phone doesn't melt, then loads 3D terrain only when you ask.
+- A spatial command HUD where you toggle building parcels, analysis rings, data flows — each chip 44px, each focus ring visible.
+- A Live Figures button that actually hits the CoCT ArcGIS catalog through `/api/proxy` and tells you when it's down, honestly.
+- Uploads that go straight to Azure Blob via short-lived SAS, Firebase ID-token gated, confined to `users/{uid}/`. No bucket key ever reaches the browser.
+
+The sea king was complexity. We cut scope. We kept one WebGL canvas. We deprecated the hillshade that never loaded. We made this README honest: no license claim (none exists), no Apache-2.0 fairy tale, no unimplemented features dressed as done.
+
+### What we did not build (non-goals, because honesty matters)
+
+- We did not sort photos into folders.
+- We did not hardcode CoCT rate factors.
+- We did not treat UI-only restrictions as security controls.
+- We did not promise Firebase Storage (it is not provisioned).
+- We did not merge failing changes. Ever.
+
+### Join the crew
+
+1. `npm run dev` — one process, `tsx server.ts`, Vite inside Express.
+2. `npm run lint` — `eslint src/ && tsc --noEmit`.
+3. `npm run smoke` — probe the deployment before you trust it.
+4. `npm run test:all` — quality + authz + domain + unit.
+
+The map is live. The sea king is asleep. But Courage is still watching. — *Usopp, probably exaggerating, but the build is green.*
+
 ## Visitor Site Map
 
 Public routes share `PublicLayout` (one header, one footer, identical nav on `/`, `/sources`, `/sign-in`, `/sign-up`). Authenticated routes share `AppLayout` (sidebar + top bar) and live under `/app/*`.
