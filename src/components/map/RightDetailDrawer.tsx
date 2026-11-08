@@ -648,7 +648,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           ) : (
             <Info className="h-4 w-4 text-surface-400 shrink-0" />
           )}
-          <span className="truncate tabular-nums font-mono font-bold">
+          <span className="tabular-nums font-mono font-bold break-words">
             {isDrawing ? (feature.erfNumber || 'User Drawing') : (feature ? `ERF ${feature.erfNumber || feature.id}` : 'Feature Details')}
           </span>
         </>
@@ -681,7 +681,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 title="Get statutory property feasibility dossier and cryptographic verification seal"
               >
                 <FileStack className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">Export Dossier (R199)</span>
+                <span className="truncate">Export Dossier</span>
               </Button>
 
               <DropdownMenu>

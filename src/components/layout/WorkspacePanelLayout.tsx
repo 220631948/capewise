@@ -842,15 +842,15 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {/* PANEL 3: Right Context Intelligence Drawer */}
           <Panel
             id="detail-drawer"
-            minSize="20%"
+            minSize="22%"
             maxSize="45%"
-            defaultSize={isDetailOpen ? '28%' : '0%'}
+            defaultSize={isDetailOpen ? '30%' : '0%'}
             collapsible={true}
             collapsedSize="0%"
             panelRef={activeDetailDrawerRef}
             onResize={handleDetailResize}
             className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-xl transition-colors',
+              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-xl transition-colors min-w-[360px] md:min-w-[420px]',
               detailCollapsed ? 'border-l-0 shadow-none' : 'border-l border-surface-200 dark:border-surface-800',
               isDraggingHandle && 'pointer-events-none'
             )}

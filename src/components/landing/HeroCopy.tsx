@@ -103,7 +103,7 @@ export const HeroCopy: React.FC = () => {
           to="/app/map"
           className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl border-0 bg-primary-600 px-7 py-3.5 text-base font-bold text-white shadow-xl shadow-primary-600/30 transition-transform hover:scale-105 hover:bg-primary-500 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:w-auto"
         >
-          Explore Live Map <ArrowRight className="ml-2 inline h-4 w-4" aria-hidden="true" />
+          Search a parcel on the live map <ArrowRight className="ml-2 inline h-4 w-4" aria-hidden="true" />
         </Link>
         <Link
           to="/sources"

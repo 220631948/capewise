@@ -103,8 +103,8 @@ export const DrawerShell: FC<DrawerShellProps> = ({
 
       {/* Header Action Bar */}
       <div className="min-h-14 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 border-b border-surface-200/80 dark:border-surface-800 shrink-0 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md min-w-0">
-        <h2 className="font-semibold text-surface-900 dark:text-surface-100 text-sm flex items-center gap-2 min-w-0 pr-1">
-          <span className="truncate tabular-nums font-mono font-bold">{title}</span>
+        <h2 className="font-semibold text-surface-900 dark:text-surface-100 text-sm flex items-center gap-2 min-w-0 pr-2 flex-1">
+          <span className="tabular-nums font-mono font-bold break-words">{title}</span>
         </h2>
 
         <div className="flex items-center gap-1.5 shrink-0 min-w-0 ml-auto flex-wrap justify-end">

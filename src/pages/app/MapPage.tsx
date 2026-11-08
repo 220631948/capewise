@@ -284,7 +284,8 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { recordMapActivity } from "@/components/map/RecentActivityPanel";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
 
 const WorkspacePanelLayout = lazy(() => import("@/components/layout/WorkspacePanelLayout").then(m => ({ default: m.WorkspacePanelLayout })));
@@ -632,6 +633,7 @@ export const MapPage = () => {
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { fetchErfDetails } = useErfSearch();
   const { projects } = useProjects();
   const { activeProject, exportProjectGeoJSON } = useWorkspace();
@@ -1138,6 +1140,100 @@ export const MapPage = () => {
   }, []);
 
   const [rightDrawerTab, setRightDrawerTab] = useState<RightDetailDrawerTab>('overview');
+
+  // Synchronize URL search params (?erf, ?tab) with MapPage state
+  useEffect(() => {
+    const erfParam = searchParams.get('erf');
+    const tabParam = searchParams.get('tab');
+    if (erfParam) {
+      const cleanId = erfParam.replace(/^erf\s*/i, '').replace(/^wcgp-/i, '').toLowerCase();
+      const matched = CADASTRE_PARCELS_STORE.find(
+        p => p.id.toLowerCase() === erfParam.toLowerCase() ||
+             p.erfNumber.toLowerCase() === cleanId ||
+             p.id.toLowerCase().endsWith(cleanId)
+      );
+      if (matched && (!selectedErf || (selectedErf.erfNumber !== matched.erfNumber && selectedErf.id !== matched.id))) {
+        const enrichedErf: ErfRecord = {
+          id: matched.id,
+          erfNumber: matched.erfNumber,
+          allotmentArea: matched.allotmentArea,
+          suburb: matched.suburb,
+          municipality: matched.municipality,
+          zoning: matched.zoningCode,
+          center: matched.center,
+          geometry: { type: 'Polygon', coordinates: matched.coordinates },
+          areaSqm: matched.extentM2,
+          properties: {
+            'SHAPE.STArea()': matched.extentM2,
+            extentM2: matched.extentM2,
+            ERF_NO: matched.erfNumber,
+            SUBURB: matched.suburb,
+            ZONING: matched.zoningDescription
+          }
+        };
+        setSelectedErf(enrichedErf);
+        setDrawerOpen(true);
+        if (mapRef.current && matched.center) {
+          mapRef.current.flyTo({
+            center: [matched.center.lng, matched.center.lat],
+            zoom: 17,
+            duration: 1200
+          });
+        }
+      }
+    }
+    if (tabParam) {
+      const validTabs = ['overview', 'planning', 'valuation', 'env', 'deals', 'massing3d', 'documents'];
+      if (validTabs.includes(tabParam.toLowerCase())) {
+        setRightDrawerTab(tabParam.toLowerCase() as RightDetailDrawerTab);
+      }
+    }
+  }, [searchParams]);
+
+  // Synchronize MapPage selection & drawer tab back to URL search params & record activity in telemetry
+  useEffect(() => {
+    if (selectedErf && drawerOpen) {
+      const currentErf = searchParams.get('erf');
+      const currentTab = searchParams.get('tab');
+      const targetErf = selectedErf.erfNumber || selectedErf.id;
+      const targetTab = rightDrawerTab || 'overview';
+      if (currentErf !== targetErf || currentTab !== targetTab) {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.set('erf', targetErf);
+        nextParams.set('tab', targetTab);
+        setSearchParams(nextParams, { replace: true });
+      }
+      recordMapActivity('parcel', selectedErf.address || `Erf ${selectedErf.erfNumber || selectedErf.id}`, {
+        id: selectedErf.id,
+        latitude: selectedErf.center?.lat,
+        longitude: selectedErf.center?.lng,
+        suburb: selectedErf.suburb,
+        zoning: selectedErf.zoning
+      });
+    } else if (!drawerOpen && searchParams.has('erf')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('erf');
+      nextParams.delete('tab');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [selectedErf, drawerOpen, rightDrawerTab]);
+
+  // Responsive Layout Mutual Exclusivity: On <1280px viewports, auto-collapse panels
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      if (drawerOpen && isPanelExpanded) {
+        setIsPanelExpanded(false);
+      }
+    }
+  }, [drawerOpen]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      if (isPanelExpanded && drawerOpen) {
+        setDrawerOpen(false);
+      }
+    }
+  }, [isPanelExpanded]);
 
   const handleToggle3dEnvelope = useCallback((active: boolean, scenario: BulkScenario) => {
     setIs3dEnvelopeActive(active);
@@ -2792,9 +2888,11 @@ export const MapPage = () => {
         zoning: matched.zoningCode,
         center: rawErf.center || matched.center,
         geometry: rawErf.geometry || { type: 'Polygon', coordinates: matched.coordinates },
+        areaSqm: matched.extentM2,
         properties: {
           ...(rawErf.properties || {}),
-          'SHAPE.STArea()': matched.extentM2 || 492,
+          'SHAPE.STArea()': matched.extentM2,
+          extentM2: matched.extentM2,
           ERF_NO: matched.erfNumber,
           SUBURB: matched.suburb,
           ZONING: matched.zoningDescription
