@@ -38,7 +38,7 @@
  *   - Enforces min 44x44px touch targets on mobile and aria-describedby tooltips.
  *   - Opacity slider touch target enlarged to 24px (h-6 py-2) for WCAG 2.5.8 compliance.
  *   - 2026-09-11 (Lighthouse Tier 0 / R1): Draw-toolbar layer slider opacity updates coalesced via requestAnimationFrame into an opacityCallbackRef — at most one flush per frame — eliminating main-thread churn during high-frequency slider drags.
- *   - 2026-09-20 (Task 2): Enforced 44px min touch targets across all viewport breakpoints (removed sm:min-h-0 override) and added Tailwind v4 dark surface tokens (dark:bg-surface-950/dark:bg-surface-800).
+ *   - 2026-09-20 (Task 2): Enforced 44px min touch targets across all viewport breakpoints (removed sm:min-h-0 override) and added Tailwind v4 dark surface tokens (dark:bg-surface-900/dark:bg-surface-800).
  *
  * AI AGENT NOTES:
  *   - Disable mode switching mid-draw when the engine rejects it.
@@ -190,7 +190,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onClick={onToggleBuffer}
             className={cn(
               showBuffer 
-                ? "bg-violet-600 text-white shadow-[0_0_12px_rgba(124,58,237,0.3)]" 
+                ? "bg-violet-600 text-surface-100 shadow-[0_0_12px_rgba(124,58,237,0.3)]" 
                 : "text-violet-600 hover:bg-violet-50 border border-transparent hover:border-violet-200"
             )}
           />
@@ -238,7 +238,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onClick={onToggleGeoprocessing}
             className={cn(
               showGeoprocessing 
-                ? "bg-primary-600 text-white shadow-[0_0_12px_rgba(14,152,217,0.4)]" 
+                ? "bg-primary-600 text-surface-100 shadow-[0_0_12px_rgba(14,152,217,0.4)]" 
                 : "text-primary-600 hover:bg-primary-50 border border-transparent hover:border-primary-200"
             )}
           />
@@ -325,7 +325,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
               </div>
               <span className="text-[9px] font-bold text-surface-400 mt-2">{Math.round((layerOpacity ?? 1) * 100)}%</span>
               
-              <span className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 transform translate-x-2 group-hover:translate-x-0 shadow-xl border border-surface-700/50 backdrop-blur-sm" aria-hidden="true">
+              <span className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-[var(--z-dock,40)] transform translate-x-2 group-hover:translate-x-0 shadow-xl border border-surface-700/50 backdrop-blur-sm" aria-hidden="true">
                 Map Layer Opacity
               </span>
             </div>
@@ -409,7 +409,7 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
         className={cn(
           "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-all relative font-sans active:scale-95 cursor-pointer",
           active 
-            ? "bg-primary-600 text-white shadow-xl shadow-primary-500/30 scale-105 ring-2 ring-primary-300 ring-offset-2 z-10" 
+            ? "bg-primary-600 text-surface-100 shadow-xl shadow-primary-500/30 scale-105 ring-2 ring-primary-300 ring-offset-2 z-[var(--z-tool-strip,30)]" 
             : "text-surface-600 hover:bg-surface-100 hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50",
           className
         )}
@@ -419,7 +419,7 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
           <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-white rounded-full shadow-sm animate-pulse ring-1 ring-primary-500/20" />
         )}
       </button>
-      <span id={tooltipId} role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 transform translate-x-2 group-hover:translate-x-0 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+      <span id={tooltipId} role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-surface-100 text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-[var(--z-dock,40)] transform translate-x-2 group-hover:translate-x-0 shadow-xl border border-surface-700/50 backdrop-blur-sm">
         {label}
       </span>
     </div>
