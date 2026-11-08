@@ -395,7 +395,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       role="dialog"
       aria-modal="true"
       aria-labelledby="open-data-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-surface-50/80 dark:bg-surface-100/80 backdrop-blur-md overflow-hidden animate-in fade-in duration-200"
+      className="fixed inset-0 z-[var(--z-modal,100)] flex items-center justify-center p-3 sm:p-6 bg-surface-50/80 dark:bg-surface-100/80 backdrop-blur-md overflow-hidden animate-in fade-in duration-200"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.98, y: 10 }}
