@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "1.0.0",
+  "layerId": "coct-cadastre",
+  "archive": "coct-cadastre-v2026-11-08.pmtiles",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "bytes": 0,
+  "featureCount": 0,
+  "counts": {
+    "fetched": 0,
+    "valid": 0,
+    "rejected": 0
+  },
+  "source": {
+    "name": "City of Cape Town Property/FeatureServer layer 0",
+    "url": "https://data.capetown.gov.za/datasets/cadastre-parcels",
+    "layerId": 0,
+    "retrievedAt": "2026-11-08T00:00:00Z",
+    "copyrightText": "City of Cape Town Open Data",
+    "licenceBasis": "CoCT Open Data Policy 27781 + SDI Act"
+  },
+  "attribution": "City of Cape Town Open Data",
+  "minzoom": 8,
+  "maxzoom": 15,
+  "tileType": "mvt",
+  "crs": "EPSG:4326",
+  "build": {
+    "tool": "tippecanoe",
+    "version": "2.0.0"
+  }
+}
