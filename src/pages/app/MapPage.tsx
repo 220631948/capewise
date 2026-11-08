@@ -1,5 +1,4 @@
-/**
- * ============================================================
+/** * ============================================================
  * FILE: src/pages/app/MapPage.tsx
  * PURPOSE:
  *   The primary GIS map workspace for CapeWise. Hosts the MapLibre GL map
@@ -3996,8 +3995,8 @@ export const MapPage = () => {
     return (
       <div id="superadmin-map-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto">
         <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
-          <div className="mx-auto w-16 h-16 bg-amber-500/10 border border-amber-500/20 rounded-full flex items-center justify-center">
-            <ShieldAlert className="w-8 h-8 text-amber-500 animate-pulse" />
+          <div className="mx-auto w-16 h-16 bg-state-warning/10 border border-state-warning/30 rounded-full flex items-center justify-center">
+            <ShieldAlert className="w-8 h-8 text-state-warning animate-pulse" />
           </div>
           
           <div className="space-y-2">
@@ -4214,7 +4213,7 @@ export const MapPage = () => {
               {!webglAvailable ? (
                 <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-[var(--z-status,10)] text-surface-900">
                   <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
-                    <div className="h-12 w-12 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
                       <AlertTriangle className="h-5 w-5 animate-pulse" />
                     </div>
                     <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</h3>
@@ -4593,12 +4592,12 @@ export const MapPage = () => {
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="bg-surface-50/95 dark:bg-surface-100/95 text-amber-700 dark:text-amber-300 border border-amber-500/80 hover:border-amber-400 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xl hover:scale-110 transition-all flex items-center gap-1 font-mono group cursor-pointer"
+              className="bg-surface-50/95 dark:bg-surface-100/95 text-state-warning dark:text-state-warning border border-state-warning/50 hover:border-state-warning text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xl hover:scale-110 transition-all flex items-center gap-1 font-mono group cursor-pointer"
               title={`ERF ${m.erfNo} - ${m.similarityScore}% Match (${m.zoning})`}
             >
-              <Sparkles className="w-3 h-3 text-amber-400 animate-pulse" />
+              <Sparkles className="w-3 h-3 text-state-warning animate-pulse" />
               <span>ERF {m.erfNo}</span>
-              <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1 rounded text-[11px]">
+              <span className="bg-state-warning/10 text-state-warning border border-state-warning/30 px-1 rounded text-[11px]">
                 {m.similarityScore}%
               </span>
             </button>
@@ -5710,11 +5709,11 @@ export const MapPage = () => {
                     isMapMoving ? "opacity-20 scale-95 blur-[0.5px]" : "opacity-100 scale-100"
                   )}>
                     <div className="flex items-center gap-1">
-                      <span className="text-rose-600 dark:text-rose-400 font-semibold uppercase tracking-wider text-[11px]">Lat:</span>
+                      <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">Lat:</span>
                       <span className="font-bold text-surface-900 tracking-tight">{viewState.latitude.toFixed(6)}°</span>
                     </div>
                     <div className="flex items-center gap-1 border-t border-surface-200 dark:border-surface-300 pt-0.5 mt-0.5 w-full justify-center">
-                      <span className="text-rose-600 dark:text-rose-400 font-semibold uppercase tracking-wider text-[11px]">Lng:</span>
+                      <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">Lng:</span>
                       <span className="font-bold text-surface-900 tracking-tight">{viewState.longitude.toFixed(6)}°</span>
                     </div>
                   </div>
@@ -6010,29 +6009,29 @@ export const MapPage = () => {
             )}
 
              {mapsAuthError && (
-               <div className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full bg-red-50/95 dark:bg-red-950/95 border border-red-200 dark:border-red-900 rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
+               <div className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full bg-state-error/10 dark:bg-state-error/20 border border-state-error/30 dark:border-state-error rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
                  <div className="flex gap-3">
-                   <AlertTriangle className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                   <AlertTriangle className="h-5 w-5 text-state-error dark:text-state-error shrink-0 mt-0.5" />
                    <div className="flex-1">
-                     <h4 className="text-xs font-bold text-red-900 dark:text-red-200">Google Maps Authorization Issue</h4>
-                     <p className="text-[10px] text-red-700 dark:text-red-300 mt-1 leading-relaxed">
+                     <h4 className="text-xs font-bold text-state-error dark:text-state-error">Google Maps Authorization Issue</h4>
+                     <p className="text-[10px] text-state-error dark:text-state-error mt-1 leading-relaxed">
                        The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
                        Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
                      </p>
-                     <p className="text-[11px] text-red-600 dark:text-red-400 mt-1.5 font-mono">
+                     <p className="text-[11px] text-state-error dark:text-state-error mt-1.5 font-mono">
                        Sandbox Origin: {window.location.origin}
                      </p>
                      <div className="flex gap-2 mt-3">
                        <button 
                          onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
-                         className="px-2.5 py-1 min-h-[44px] bg-red-100 hover:bg-red-200 dark:bg-red-900 dark:hover:bg-red-800 text-[10px] font-bold text-red-800 dark:text-red-200 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                         className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error dark:text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                        >
                          Manage Credentials Referrer
                        </button>
                        <button 
                          onClick={() => setMapsAuthError(false)}
                          aria-label="Dismiss Google Maps authorization warning"
-                         className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-red-600 hover:text-red-800 dark:text-red-300 dark:hover:text-red-100 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                         className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error dark:text-state-error dark:hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                        >
                          Dismiss
                        </button>
@@ -6104,8 +6103,8 @@ export const MapPage = () => {
         <div className="absolute top-0 left-0 right-0 z-[var(--z-drawer,50)] pointer-events-none">
           <AnimatePresence>
             {isMapLoading && (
-              <div className="h-0.5 bg-rose-500/30 overflow-hidden animate-pulse">
-                <div className="h-full w-1/3 bg-rose-600 shadow-[0_0_8px_rgba(225,29,72,0.5)] animate-pulse" />
+              <div className="h-0.5 bg-state-warning/30 overflow-hidden animate-pulse">
+                <div className="h-full w-1/3 bg-state-warning shadow-[0_0_8px_rgba(225,29,72,0.5)] animate-pulse" />
               </div>
             )}
           </AnimatePresence>
@@ -6162,9 +6161,9 @@ export const MapPage = () => {
                 className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-rose-900/10 flex items-center gap-3 pointer-events-auto"
               >
                 <div className="flex gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse [animation-delay:0.2s]"></span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse [animation-delay:0.4s]"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.2s]"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.4s]"></span>
                 </div>
                 <span>Querying Cadastre Source...</span>
               </motion.div>
@@ -6177,16 +6176,16 @@ export const MapPage = () => {
                 exit={{ scale: 0.9, y: -10, opacity: 0 }}
                 className="bg-red-50/95 backdrop-blur border border-red-200 shadow-xl rounded-lg p-3 text-xs text-red-700 pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-red-500/20"
               >
-                <AlertTriangle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+                <AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0 pr-4">
-                  <span className="font-bold text-red-900 block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
-                  <p className="leading-normal font-medium text-red-800">
-                    Your drawn shape lies within <span className="font-bold text-red-900">{proximityAlert.distance}m</span> of <span className="font-bold text-red-900 decoration-red-500/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
+                  <span className="font-bold text-state-error block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
+                  <p className="leading-normal font-medium text-state-error">
+                    Your drawn shape lies within <span className="font-bold text-state-error">{proximityAlert.distance}m</span> of <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
                   </p>
                 </div>
                 <button 
                   onClick={() => setProximityAlert(null)}
-                  className="text-red-400 hover:text-red-700 text-base leading-none p-0.5 transition-colors shrink-0"
+                  className="text-state-error hover:text-state-error text-base leading-none p-0.5 transition-colors shrink-0"
                   aria-label="Dismiss alert"
                 >
                   &times;
@@ -6200,9 +6199,9 @@ export const MapPage = () => {
               pill used to render here for the same condition with different wording. */}
 
           {oamErrorMsg && (
-            <div className="bg-rose-50/95 backdrop-blur border border-rose-200 shadow-md rounded-md px-3 py-2 text-xs font-medium text-rose-700 shadow-surface-900/5 max-w-[300px] text-center pointer-events-auto flex items-center justify-between gap-3">
+            <div className="bg-state-error/10 backdrop-blur border border-state-error/30 shadow-md rounded-md px-3 py-2 text-xs font-medium text-state-error shadow-surface-900/5 max-w-[300px] text-center pointer-events-auto flex items-center justify-between gap-3">
               <span>{oamErrorMsg}</span>
-              <button onClick={() => setOamErrorMsg(null)} aria-label="Dismiss aerial imagery warning" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-rose-500 hover:text-rose-800 text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">&times;</button>
+              <button onClick={() => setOamErrorMsg(null)} aria-label="Dismiss aerial imagery warning" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-state-error hover:text-state-error text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">&times;</button>
             </div>
           )}
 
@@ -6210,7 +6209,7 @@ export const MapPage = () => {
             <div className="bg-surface-50/90 backdrop-blur border border-surface-200 shadow-sm rounded-md px-3 py-2 text-[10px] text-surface-700 shadow-md max-w-[280px] text-center pointer-events-auto">
                <strong className="block text-surface-900 mb-1">Satellite Imagery (Google Maps Platform)</strong>
                <p className="mb-1 leading-tight">Map Data &copy; Google</p>
-               <p className="text-rose-600 font-medium leading-tight border-t border-surface-200 pt-1 mt-1">
+               <p className="text-state-warning font-medium leading-tight border-t border-surface-200 pt-1 mt-1">
                  Imagery is contextual and does not replace official cadastral or planning records.
                </p>
             </div>
@@ -6414,7 +6413,7 @@ export const MapPage = () => {
               onClick={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
               className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
             >
-              <Copy className="h-4 w-4 text-emerald-400" />
+              <Copy className="h-4 w-4 text-surface-400" />
               <span>Copy Coordinates</span>
             </button>
 
@@ -6462,7 +6461,7 @@ export const MapPage = () => {
             exit={{ opacity: 0, y: -20, scale: 0.95 }}
             className="absolute bottom-24 left-1/2 -translate-x-1/2 z-toast bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-900 font-semibold backdrop-blur-md"
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
+            <span className="h-1.5 w-1.5 rounded-full bg-state-success animate-ping" />
             <span>{toastMsg}</span>
           </motion.div>
         )}
@@ -6474,11 +6473,11 @@ export const MapPage = () => {
           aria-live="polite"
           className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-amber-500/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
         >
-          <div className="p-1 rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-400 shrink-0">
+          <div className="p-1 rounded-lg bg-state-warning/10 text-state-warning dark:text-state-warning shrink-0">
             <AlertTriangle className="w-4 h-4" />
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="font-semibold text-amber-300">
+            <span className="font-semibold text-state-warning">
               Municipal Cadastre Server Offline (Viewing Cached Data)
             </span>
             <span className="text-[11px] text-surface-300">
@@ -6492,7 +6491,7 @@ export const MapPage = () => {
                 setCctServerOffline(false);
                 window.dispatchEvent(new CustomEvent('capewise:spatial:retry'));
               }}
-              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[11px] font-bold cursor-pointer transition-colors"
+              className="px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
             >
               Retry
             </button>

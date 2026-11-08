@@ -1,5 +1,4 @@
-/**
- * ============================================================
+/** * ============================================================
  * FILE: src/components/map/OverviewMiniMap.tsx
  * PURPOSE:
  *   Resizable minimap in the corner that shows the broader region around the

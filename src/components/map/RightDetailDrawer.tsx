@@ -1,5 +1,4 @@
-/**
- * ============================================================
+/** * ============================================================
  * FILE: src/components/map/RightDetailDrawer.tsx
  * PURPOSE:
  *   The parcel detail drawer — the primary right-hand analytical panel in MapPage
@@ -157,8 +156,7 @@ class DrawerErrorBoundary extends React.Component<DrawerErrorBoundaryProps, Draw
     if (this.state.hasError) {
       return (
         <div className="p-4 bg-state-warning/10 border border-state-warning/30 rounded-xl text-surface-900 dark:text-surface-100 text-xs space-y-2 m-4 shadow-xs">
-          <p className="font-bold text-state-warning">Parcel Analytics Preview</p>
-          <p className="text-[11px] text-surface-600 dark:text-surface-400">
+          <p className="font-bold text-state-warning">Parcel Analytics Preview</p>          <p className="text-[11px] text-surface-600 dark:text-surface-400">
             Some analytical modules for this parcel could not be rendered, but all core spatial attributes remain intact.
           </p>
           <button
@@ -673,6 +671,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         <>
           {!isDrawing && feature && (
             <>
+              {/* Primary CTA: Commercial Snapshot / Dossier Export */}
               <Button
                 type="button"
                 size="sm"
@@ -698,8 +697,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl">
                   <DropdownMenuItem onClick={() => setIsAddDealOpen(true)} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <Building2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-                    <span>+ Add Acquisition Deal</span>
-                  </DropdownMenuItem>
+                    <span>+ Add Acquisition Deal</span>                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={handleDownloadPdf} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <Download className="h-4 w-4 text-surface-500 dark:text-surface-400" />
                     <span>Quick Preview PDF</span>
@@ -714,8 +712,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   </DropdownMenuItem>
                   <DropdownMenuSeparator className="bg-surface-200/80 dark:bg-surface-800" />
                   <DropdownMenuItem onClick={handleConsultAi} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <Sparkles className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-                    <span>Consult CapeWise AI</span>
+                    <Sparkles className="h-4 w-4 text-primary-600 dark:text-primary-400" />                    <span>Consult CapeWise AI</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

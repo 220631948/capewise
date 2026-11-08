@@ -1,5 +1,4 @@
 # CapeWise — AI Agent Handbook (`AGENTS.md`)
-
 Compact contract for agents working on this repo. Precedence: user instruction > this file > canonical docs (`docs/engineering/`, `docs/ai/gemini-integration.md`) > nested `AGENTS.md` > adapters. Adapters compress; they never extend.
 
 ## Stack (verified against `package.json`)
