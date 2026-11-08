@@ -338,7 +338,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 
       {/* Similar Parcels Floating Intelligence HUD */}
       {similarParcelsState && (
-        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-surface-900 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-primary-500/50 rounded-2xl shadow-2xl p-3 text-surface-900 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
           <div className="flex items-center justify-between gap-4 border-b border-surface-200 dark:border-surface-300 pb-2">
             <div className="flex items-center gap-2">
               <div className="p-1.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/40">

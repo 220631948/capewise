@@ -998,7 +998,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-30"></div>
                        <Eye className="h-4 w-4 text-surface-300 relative z-10" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-white text-[10px] font-medium py-1 px-1 border-t border-surface-700">
+                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 dark:text-surface-900 text-[10px] font-medium py-1 px-1 border-t border-surface-700">
                        Hybrid
                      </div>
                    </button>
@@ -1011,7 +1011,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-40"></div>
                        <EyeOff className="h-4 w-4 text-surface-400 relative z-10" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-white text-[10px] font-medium py-1 px-1 border-t border-surface-700">
+                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 dark:text-surface-900 text-[10px] font-medium py-1 px-1 border-t border-surface-700">
                        Satellite
                      </div>
                    </button>
@@ -1037,7 +1037,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                         aria-checked={is3DMap}
                         aria-label="3D map mode"
                         onClick={() => setIs3DMap(!is3DMap)}
-                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", is3DMap ? "bg-purple-500" : "bg-surface-300")}
+                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", is3DMap ? "bg-primary-500" : "bg-surface-300")}
                       >
                         <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", is3DMap ? "translate-x-4" : "translate-x-0")} />
                       </button>

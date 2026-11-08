@@ -206,7 +206,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
                {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Apply'}
              </Button>
            </div>
-           {aiError && <p className="text-[10px] text-red-600">{aiError}</p>}
+           {aiError && <p className="text-[10px] text-state-error">{aiError}</p>}
         </div>
 
         {/* Location (Municipalities) */}
