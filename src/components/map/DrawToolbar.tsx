@@ -147,7 +147,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   if (isMinimized) {
     return (
       <div className={cn(
-        "bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] p-1",
+        "bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl p-1",
         className
       )}>
         <button
@@ -167,7 +167,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   return (
     <>
     <div className={cn(
-      "flex flex-col gap-1.5 p-1.5 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.12)]",
+      "flex flex-col gap-1.5 p-1.5 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl",
       className
     )}>
       <div className="flex flex-col gap-1">
@@ -190,7 +190,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onClick={onToggleBuffer}
             className={cn(
               showBuffer 
-                ? "bg-violet-600 text-white shadow-[0_0_12px_rgba(124,58,237,0.3)]" 
+                ? "bg-primary-600 text-white shadow-[0_0_12px_rgba(124,58,237,0.3)]" 
                 : "text-violet-600 hover:bg-violet-50 border border-transparent hover:border-violet-200"
             )}
           />
@@ -325,7 +325,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
               </div>
               <span className="text-[9px] font-bold text-surface-400 mt-2">{Math.round((layerOpacity ?? 1) * 100)}%</span>
               
-              <span className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 transform translate-x-2 group-hover:translate-x-0 shadow-xl border border-surface-700/50 backdrop-blur-sm" aria-hidden="true">
+              <span className="absolute right-full mr-3 px-2 py-1 bg-surface-800 text-surface-100 dark:text-surface-900 text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 transform translate-x-2 group-hover:translate-x-0 shadow-xl border border-surface-700/50 backdrop-blur-sm" aria-hidden="true">
                 Map Layer Opacity
               </span>
             </div>
@@ -365,7 +365,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
     </div>
 
     {activeMode !== 'select' && activeMode !== 'edit' && (
-      <div className="absolute right-full top-12 mr-4 p-3 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl w-48 shadow-[0_8px_30px_rgb(0,0,0,0.12)]">
+      <div className="absolute right-full top-12 mr-4 p-3 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl w-48 shadow-xl">
         <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-1">How to use</p>
         <p className="text-xs text-surface-700 leading-relaxed">
           {activeMode === 'point' && "Click on the map to place a point. You can add multiple points."}
@@ -419,7 +419,7 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
           <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-white rounded-full shadow-sm animate-pulse ring-1 ring-primary-500/20" />
         )}
       </button>
-      <span id={tooltipId} role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 transform translate-x-2 group-hover:translate-x-0 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+      <span id={tooltipId} role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-800 text-surface-100 dark:text-surface-900 text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-50 transform translate-x-2 group-hover:translate-x-0 shadow-xl border border-surface-700/50 backdrop-blur-sm">
         {label}
       </span>
     </div>

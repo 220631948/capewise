@@ -144,7 +144,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
             <button
               type="button"
               onClick={() => setActivePrimaryTool("none")}
-              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl p-1 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-900 transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-1 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-900 transition-colors cursor-pointer"
               aria-label="Exit Tool Mode"
               title="Exit Tool Mode (Escape)"
             >

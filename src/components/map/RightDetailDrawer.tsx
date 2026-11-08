@@ -150,7 +150,7 @@ class DrawerErrorBoundary extends React.Component<DrawerErrorBoundaryProps, Draw
   render() {
     if (this.state.hasError) {
       return (
-        <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-900 dark:text-amber-300 text-xs space-y-2 m-4">
+        <div className="p-4 bg-state-warning/10 border border-state-warning/30 rounded-xl text-state-warning dark:text-state-warning text-xs space-y-2 m-4">
           <p className="font-bold">Parcel Analytics Preview</p>
           <p className="text-[11px] text-surface-600 dark:text-surface-400">
             Some analytical modules for this parcel could not be rendered, but all core spatial attributes remain intact.
@@ -669,7 +669,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 type="button"
                 size="sm"
                 onClick={() => setIsCommercialModalOpen(true)}
-                className="min-h-[44px] text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-2xs cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] text-xs bg-primary-600 hover:bg-primary-500 text-white font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-2xs cursor-pointer whitespace-nowrap"
                 title="Get statutory property feasibility dossier and cryptographic verification seal"
               >
                 <FileStack className="h-3.5 w-3.5" />
@@ -707,7 +707,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={handleConsultAi} className="cursor-pointer gap-2">
-                    <Sparkles className="h-4 w-4 text-purple-600" />
+                    <Sparkles className="h-4 w-4 text-primary-600" />
                     <span>Consult CapeWise AI</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
