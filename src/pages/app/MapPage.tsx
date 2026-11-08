@@ -2654,6 +2654,10 @@ export const MapPage = () => {
     if (lastProcessedLocationStateRef.current === stateKey) return;
     lastProcessedLocationStateRef.current = stateKey;
 
+    // Mount guard: ignore async setState results if the component unmounts
+    // while a Firestore query is in flight (prevents React state-update warning).
+    let cancelled = false;
+
     console.log("MapPage location.state updated:", stateA);
 
     if (stateA?.showBuffer) {
@@ -2685,6 +2689,7 @@ export const MapPage = () => {
             limit(1)
           );
           const snap = await getDocs(q);
+          if (cancelled) return;
           if (!snap.empty) {
             const data = snap.docs[0].data() as ErfRecord;
             setSelectedErf(data);
@@ -2816,6 +2821,7 @@ export const MapPage = () => {
         });
       }
     }
+    return () => { cancelled = true; };
   }, [location.state, savedMaps, lastProcessedLocationStateRef]);
 
   // Listen for omni:select-property events from OmniSearchPalette
