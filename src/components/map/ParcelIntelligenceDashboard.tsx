@@ -73,7 +73,7 @@ export const ParcelIntelligenceDashboard: React.FC<ParcelIntelligenceDashboardPr
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 50, scale: 0.9 }}
       transition={{ type: 'spring', damping: 20, stiffness: 150 }}
-      className="absolute bottom-4 left-1/2 -translate-x-1/2 w-[95%] max-w-4xl bg-surface-900/80 backdrop-blur-lg border border-surface-700/80 rounded-2xl shadow-2xl text-white font-sans z-20 overflow-hidden"
+      className="absolute bottom-4 left-1/2 -translate-x-1/2 w-[95%] max-w-4xl bg-surface-900/80 backdrop-blur-lg border border-surface-700/80 rounded-2xl shadow-2xl text-white font-sans z-controls overflow-hidden"
     >
       <div className="flex items-center justify-between p-4 border-b border-surface-700/60">
         <div className="flex items-center gap-3">

@@ -97,7 +97,7 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
         left: Math.min(window.innerWidth - 250, feature.lngLat.x + 15),
         top: Math.max(20, feature.lngLat.y - 110),
       }}
-      className="fixed z-50 pointer-events-none w-64 p-3.5 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 border border-surface-200/70 dark:border-surface-700/60 backdrop-blur-md shadow-2xl text-surface-900 dark:text-surface-100 text-xs space-y-2.5"
+      className="fixed z-dialog pointer-events-none w-64 p-3.5 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 border border-surface-200/70 dark:border-surface-700/60 backdrop-blur-md shadow-2xl text-surface-900 dark:text-surface-100 text-xs space-y-2.5"
     >
       {/* Header Tag */}
       <div className="flex items-center justify-between pb-1.5 border-b border-surface-200/70 dark:border-surface-700/60">

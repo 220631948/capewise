@@ -213,7 +213,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
   };
 
   return (
-    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 bg-surface-900/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-700/80 shadow-2xl rounded-2xl p-3 flex flex-col sm:flex-row items-center gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200 text-white">
+    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-tool-strip bg-surface-900/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-700/80 shadow-2xl rounded-2xl p-3 flex flex-col sm:flex-row items-center gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200 text-white">
       {/* Parcel Identity Tag */}
       <div className="flex items-center gap-2 pr-3 sm:border-r border-surface-700 text-xs">
         <div className="p-1.5 bg-primary-500/20 text-primary-400 rounded-lg">

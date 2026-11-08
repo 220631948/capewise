@@ -792,7 +792,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   return (
     <div
       className={cn(
-        "w-full bg-surface-50 flex flex-col h-full z-10 transition-all",
+        "w-full bg-surface-50 flex flex-col h-full z-controls transition-all",
         className,
       )}
     >
@@ -832,7 +832,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       )}
 
 
-      <div className="sticky top-0 z-20 px-4 py-2 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center gap-2 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md">
+      <div className="sticky top-0 z-controls px-4 py-2 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center gap-2 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md">
         <div className="relative flex-1 group">
           <label htmlFor="layer-panel-search" className="sr-only">Search layers</label>
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-surface-400 group-focus-within:text-primary-500 transition-colors" />
@@ -984,7 +984,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                    >
                      <div className="aspect-video flex items-center justify-center relative bg-emerald-50">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/clean-textile.png')] opacity-30"></div>
-                       <LayoutTemplate className="h-4 w-4 text-emerald-600 relative z-10" />
+                       <LayoutTemplate className="h-4 w-4 text-emerald-600 relative z-status" />
                      </div>
                      <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-surface-900 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
                        Terrain
@@ -997,7 +997,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                    >
                      <div className="aspect-video bg-surface-800 flex items-center justify-center relative">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-30"></div>
-                       <Eye className="h-4 w-4 text-surface-300 relative z-10" />
+                       <Eye className="h-4 w-4 text-surface-300 relative z-status" />
                      </div>
                      <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">
                        Hybrid
@@ -1010,7 +1010,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                    >
                      <div className="aspect-video bg-surface-900 flex items-center justify-center relative">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-40"></div>
-                       <EyeOff className="h-4 w-4 text-surface-400 relative z-10" />
+                       <EyeOff className="h-4 w-4 text-surface-400 relative z-status" />
                      </div>
                      <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">
                        Satellite

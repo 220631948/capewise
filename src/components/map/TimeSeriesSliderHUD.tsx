@@ -207,7 +207,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-col items-center select-none">
+    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-tool-strip pointer-events-auto flex flex-col items-center select-none">
       <AnimatePresence mode="wait">
         {isMinimized ? (
           // Minimized Compact Chip

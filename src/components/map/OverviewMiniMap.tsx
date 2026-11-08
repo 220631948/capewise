@@ -221,7 +221,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
       {/* Resizing Handle - Top-Left Corner (relative to a absolute bottom-right placement on parent page) */}
       {isOpen && (
         <div 
-          className="absolute -top-1 -left-1 w-4 h-4 bg-surface-100 dark:bg-surface-800 hover:bg-primary-500/20 border-r border-b border-surface-200/70 dark:border-surface-700/60 hover:border-primary-400 cursor-nwse-resize z-50 flex items-center justify-center rounded-br-lg rounded-tl-xl transition"
+          className="absolute -top-1 -left-1 w-4 h-4 bg-surface-100 dark:bg-surface-800 hover:bg-primary-500/20 border-r border-b border-surface-200/70 dark:border-surface-700/60 hover:border-primary-400 cursor-nwse-resize z-controls flex items-center justify-center rounded-br-lg rounded-tl-xl transition"
           onMouseDown={handleResizeStart}
           title="Drag to Resize"
         >
@@ -324,7 +324,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           </Map>
 
           {/* Compass / Center Overlay Badge on Map */}
-          <div className="absolute bottom-2 left-2 z-10 pointer-events-none bg-surface-900/85 backdrop-blur px-2.5 py-1 rounded-full border border-surface-700/60 shadow-md">
+          <div className="absolute bottom-2 left-2 z-status pointer-events-none bg-surface-900/85 backdrop-blur px-2.5 py-1 rounded-full border border-surface-700/60 shadow-md">
             <span className="text-[10px] font-mono tabular-nums text-surface-300 font-bold tracking-wider uppercase">
               COCT • {mainViewState.latitude.toFixed(4)}, {mainViewState.longitude.toFixed(4)}
             </span>

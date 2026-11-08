@@ -213,7 +213,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
   return (
     <div className={cn('flex h-full w-full overflow-hidden bg-surface-50 dark:bg-surface-900 select-none', className)}>
       {/* 48px Ultra-Slim Discovery Rail */}
-      <div className="w-12 h-full flex flex-col items-center justify-between py-2.5 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border-r border-surface-200/70 dark:border-surface-700/60 shrink-0 z-20 text-surface-900 dark:text-surface-100">
+      <div className="w-12 h-full flex flex-col items-center justify-between py-2.5 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border-r border-surface-200/70 dark:border-surface-700/60 shrink-0 z-controls text-surface-900 dark:text-surface-100">
         {/* Top: Logo & Tool Switchers */}
         <div className="flex flex-col items-center gap-1 w-full">
           {/* Brand Logo Mark */}

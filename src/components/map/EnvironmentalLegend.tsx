@@ -45,7 +45,7 @@ export const EnvironmentalLegend: React.FC = () => {
   if (activeLayers.length === 0) return null;
 
   return (
-    <div className="border-t border-surface-200 bg-surface-50 p-3 shrink-0 flex flex-col gap-2 relative z-10 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+    <div className="border-t border-surface-200 bg-surface-50 p-3 shrink-0 flex flex-col gap-2 relative z-status shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
        <h4 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
           <Layers className="h-3 w-3" />
           EE Legend

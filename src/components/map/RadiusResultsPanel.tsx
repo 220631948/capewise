@@ -108,7 +108,7 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
   };
 
   return (
-    <div className="absolute top-4 right-4 w-[360px] max-w-[calc(100vw-2rem)] bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl shadow-2xl flex flex-col max-h-[85vh] z-50 animate-in slide-in-from-right-4">
+    <div className="absolute top-4 right-4 w-[360px] max-w-[calc(100vw-2rem)] bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl shadow-2xl flex flex-col max-h-[85vh] z-drawer animate-in slide-in-from-right-4">
       {/* max-w cap: fixed 360px overflows 320px viewports */}
       {/* Header */}
       <div className="p-4 border-b border-surface-100 dark:border-surface-800 flex items-center justify-between">

@@ -4110,7 +4110,7 @@ export const MapPage = () => {
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
             <div className="w-full h-full">
               {!webglAvailable ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-10 text-surface-900">
+                <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-status text-surface-900">
                   <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
                     <div className="h-12 w-12 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
                       <AlertTriangle className="h-5 w-5 animate-pulse" />
@@ -4157,7 +4157,7 @@ export const MapPage = () => {
                       </div>
                     )
                   ) : mapViewportLoadError ? (
-                    <div role="alert" className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
+                    <div role="alert" className="absolute inset-0 z-status flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
                       <p className="text-sm text-surface-700 dark:text-surface-800">The interactive map could not load. Check your connection and try again.</p>
                       <button
                         type="button"
@@ -5537,7 +5537,7 @@ export const MapPage = () => {
 
             {/* Crosshair Overlay */}
             {showCrosshair && (
-              <div id="map-crosshair" className="absolute inset-0 pointer-events-none flex items-center justify-center z-20">
+              <div id="map-crosshair" className="absolute inset-0 pointer-events-none flex items-center justify-center z-controls">
                 {/* Center plus and circle */}
                 <div className="relative flex items-center justify-center">
                   {/* Horizontal line */}
@@ -5780,16 +5780,16 @@ export const MapPage = () => {
                       role="status"
                       aria-live="polite"
                       aria-label="Loading spatial diagnostics"
-                      className="absolute bottom-1.5 left-4 z-20 h-7 w-32 max-w-max rounded-lg bg-surface-100 dark:bg-surface-200 animate-pulse"
+                      className="absolute bottom-1.5 left-4 z-controls h-7 w-32 max-w-max rounded-lg bg-surface-100 dark:bg-surface-200 animate-pulse"
                     />
                   }
                 >
-                  <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
+                  <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-controls" />
                 </Suspense>
                 <Suspense fallback={null}>
                   <RecentActivityPanel 
                     onRestoreActivity={handleRestoreActivity} 
-                    className="absolute bottom-1.5 left-[216px] z-20 hidden sm:flex" 
+                    className="absolute bottom-1.5 left-[216px] z-controls hidden sm:flex" 
                   />
                 </Suspense>
               </>
@@ -5852,7 +5852,7 @@ export const MapPage = () => {
             )}
 
              {mapsAuthError && (
-               <div className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full bg-red-50/95 dark:bg-red-950/95 border border-red-200 dark:border-red-900 rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
+               <div className="absolute bottom-6 left-6 z-toast max-w-sm w-full bg-red-50/95 dark:bg-red-950/95 border border-red-200 dark:border-red-900 rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
                  <div className="flex gap-3">
                    <AlertTriangle className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                    <div className="flex-1">
@@ -5896,7 +5896,7 @@ export const MapPage = () => {
                     role="status"
                     aria-live="polite"
                     aria-label="Loading context rail"
-                    className="absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-50 w-full md:w-80 md:rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse pointer-events-none"
+                    className="absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-controls w-full md:w-80 md:rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse pointer-events-none"
                   />
                 }
               >
@@ -5943,7 +5943,7 @@ export const MapPage = () => {
               )}
 
         {/* Simulated empty state overlay for unlinked datasets */}
-        <div className="absolute top-0 left-0 right-0 z-50 pointer-events-none">
+        <div className="absolute top-0 left-0 right-0 z-controls pointer-events-none">
           <AnimatePresence>
             {isMapLoading && (
               <div className="h-0.5 bg-rose-500/30 overflow-hidden animate-pulse">
@@ -5963,7 +5963,7 @@ export const MapPage = () => {
               <motion.div 
                 initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
                 onClick={() => setFilterPanelOpen(false)}
-                className="fixed inset-0 bg-surface-900/20 z-40 md:hidden backdrop-blur-sm"
+                className="fixed inset-0 bg-surface-900/20 z-dock md:hidden backdrop-blur-sm"
               />
               {/* Panel */}
               <motion.div
@@ -5971,7 +5971,7 @@ export const MapPage = () => {
                 animate={{ x: 0, opacity: 1 }}
                 exit={{ x: -10, opacity: 0 }}
                 transition={{ type: "spring", damping: 25, stiffness: 300 }}
-                className="absolute top-20 left-4 bottom-8 z-50 w-80 rounded-2xl overflow-hidden shadow-2xl border border-surface-200 pointer-events-auto hidden md:block"
+                className="absolute top-20 left-4 bottom-8 z-drawer w-80 rounded-2xl overflow-hidden shadow-2xl border border-surface-200 pointer-events-auto hidden md:block"
               >
                 <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
                   <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
@@ -5984,7 +5984,7 @@ export const MapPage = () => {
                 animate={{ y: 0 }}
                 exit={{ y: "100%" }}
                 transition={{ type: "spring", damping: 25, stiffness: 300 }}
-                className="fixed bottom-0 left-0 right-0 z-50 h-[80vh] rounded-t-2xl overflow-hidden shadow-2xl border-t border-surface-200 md:hidden pointer-events-auto"
+                className="fixed bottom-0 left-0 right-0 z-drawer h-[80vh] rounded-t-2xl overflow-hidden shadow-2xl border-t border-surface-200 md:hidden pointer-events-auto"
               >
                 <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
                   <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
@@ -5994,7 +5994,7 @@ export const MapPage = () => {
           )}
         </AnimatePresence>
 
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex flex-col items-center gap-2">
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-status pointer-events-none flex flex-col items-center gap-2">
           <AnimatePresence>
             {isFetchingFeature && (
               <motion.div
@@ -6017,7 +6017,7 @@ export const MapPage = () => {
                 initial={{ scale: 0.9, y: -10, opacity: 0 }}
                 animate={{ scale: 1, y: 0, opacity: 1 }}
                 exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="bg-red-50/95 backdrop-blur border border-red-200 shadow-xl rounded-lg p-3 text-xs text-red-700 pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-50 ring-2 ring-red-500/20"
+                className="bg-red-50/95 backdrop-blur border border-red-200 shadow-xl rounded-lg p-3 text-xs text-red-700 pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-dialog ring-2 ring-red-500/20"
               >
                 <AlertTriangle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0 pr-4">
@@ -6182,7 +6182,7 @@ export const MapPage = () => {
 
 
       {showCollaborationPanel && (
-        <div className="absolute top-20 right-4 z-40 w-80 shadow-2xl rounded-2xl border border-surface-200">
+        <div className="absolute top-20 right-4 z-dock w-80 shadow-2xl rounded-2xl border border-surface-200">
           <Suspense fallback={null}>
             <CollaborationPanel onClose={() => setShowCollaborationPanel(false)} />
           </Suspense>

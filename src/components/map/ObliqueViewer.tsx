@@ -127,7 +127,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
             {/* Visual simulation representation with fallback indicator */}
             <div className="absolute inset-0 bg-gradient-to-t from-surface-50 dark:from-surface-100 via-surface-50/60 dark:via-surface-100/60 to-surface-50/20 dark:to-surface-100/20 pointer-events-none" />
 
-            <div className="relative z-10 space-y-2">
+            <div className="relative z-status space-y-2">
               <Compass className="w-10 h-10 text-primary-400 mx-auto animate-pulse" />
               <div className="font-semibold text-white text-base">
                 {directionLabels[direction]}
@@ -142,7 +142,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
           </div>
         ) : (
           /* Informative Empty State (Strict fallback: never leave blank black screen) */
-          <div className="p-6 text-center space-y-3 z-10">
+          <div className="p-6 text-center space-y-3 z-status">
             <ImageOff className="w-10 h-10 text-surface-500 mx-auto" />
             <div className="font-semibold text-surface-200 text-sm">
               Oblique Imagery Temporarily Unavailable
@@ -162,7 +162,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
         )}
 
         {/* Direction Controls Overlay */}
-        <div className="absolute bottom-3 left-3 z-20 flex items-center gap-1 bg-surface-900/85 backdrop-blur-sm p-1 rounded-lg border border-surface-700 text-xs text-white">
+        <div className="absolute bottom-3 left-3 z-controls flex items-center gap-1 bg-surface-900/85 backdrop-blur-sm p-1 rounded-lg border border-surface-700 text-xs text-white">
           {(['N', 'E', 'S', 'W'] as CardinalDirection[]).map((dir) => (
             <button
               key={dir}
@@ -180,7 +180,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
         </div>
 
         {/* Provenance Badge */}
-        <div className="absolute top-3 right-3 z-20 flex items-center gap-1 px-2 py-1 rounded bg-surface-900/85 backdrop-blur-sm border border-surface-700 text-[11px] text-surface-300">
+        <div className="absolute top-3 right-3 z-controls flex items-center gap-1 px-2 py-1 rounded bg-surface-900/85 backdrop-blur-sm border border-surface-700 text-[11px] text-surface-300">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
           <span>CoCT Spatial Open Data</span>
         </div>

@@ -162,7 +162,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-surface-50/80 backdrop-blur-sm"
+            className="absolute inset-0 z-status flex flex-col items-center justify-center bg-surface-50/80 backdrop-blur-sm"
           >
             <Loader2 className="w-6 h-6 animate-spin text-primary-500 mb-2" />
             <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">Scanning Frontage</span>

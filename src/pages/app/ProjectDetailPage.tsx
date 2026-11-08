@@ -146,7 +146,7 @@ export const ProjectDetailPage: React.FC = () => {
    return (
       <div className="flex flex-col h-full bg-surface-50 dark:bg-surface-950 overflow-y-auto">
          {/* Detail Header & Navigation */}
-         <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 shrink-0 sticky top-0 z-10">
+         <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 shrink-0 sticky top-0 z-status">
             <div className="max-w-6xl mx-auto px-6 py-4 border-b border-surface-100 dark:border-surface-800 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                <div className="flex min-w-0 items-start gap-3">
                   <Button variant="ghost" size="icon" aria-label="Back to projects" onClick={() => navigate('/app/projects')} className="mt-1 text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 shrink-0">

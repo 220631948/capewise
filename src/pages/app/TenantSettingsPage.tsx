@@ -996,7 +996,7 @@ export const TenantSettingsPage: React.FC = () => {
       </div>
 
       {/* Sticky Bottom Action Banner (Jakob's Law compliant) */}
-      <div className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-40 flex justify-between items-center max-w-full">
+      <div className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-dock flex justify-between items-center max-w-full">
         <div className="max-w-6xl w-full mx-auto flex justify-between items-center gap-4">
           <div className="hidden sm:flex flex-col text-left">
             <span className="text-xs font-bold text-surface-900 leading-none">Unsaved Panel Configurations</span>

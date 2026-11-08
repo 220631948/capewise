@@ -19,9 +19,13 @@
 - `e2e-verification/ux-baseline.spec.ts` (browser baseline capture — complete, 37 captures)
 - `src/components/map/RightDetailDrawer.tsx` (P2 drawer dedup + typography — committed c2259621)
 - `src/components/map/drawer/*` (P2 tabs/badge bar — read-only audit so far)
-- `src/components/ui/MapErrorBoundary.tsx` (P0 DEF-01 — new, this turn)
-- `src/pages/Landing.tsx` (P0 DEF-01 — wrap canvas in boundary, this turn)
-- `src/components/landing/cinematic/CinematicMapCanvas.tsx` (P0 DEF-01 — WebGL2 probe, this turn)
+- `src/components/ui/MapErrorBoundary.tsx` (P0 DEF-01 — new, committed 86d47c25)
+- `src/pages/Landing.tsx` (P0 DEF-01 — wrap canvas in boundary, committed 86d47c25)
+- `src/components/landing/cinematic/CinematicMapCanvas.tsx` (P0 DEF-01 — WebGL2 probe, committed 86d47c25)
+- `src/pages/app/MapPage.tsx` (P3 z-scale — toast→z-toast, overlay→z-controls, panel→z-drawer, collab→z-dock, crosshair→z-controls, committed)
+- `src/components/map/{ViewportStatusBar,LayerAttributionBar,MassingMetricsHUD,TimeSeriesSliderHUD,ContextualSpatialActionBar,SpatialSuitabilityStudioDrawer,OsintDrawer,ParcelHoverTooltip,FeaturePopup,AddBookmarkDialog,AddLayerDialog,SaveMapDialog,MunicipalitySelector,ParcelIntelligenceDashboard,OverviewMiniMap,RadiusResultsPanel,RecentActivityPanel,SpatialDiagnosticsOverlay,StreetViewCard,ActiveVectorLayer,MapController,CadastreDataTableModal,EnvironmentalLegend,OpenDataPortalExplorerModal,DrawerShell}.tsx` (P3 z-scale — raw z-* → z-*/z-dialog/z-modal/z-toast tier utilities)
+- `src/pages/app/map/{MapWorkspacePanels,MapCanvasZone}.tsx` (P3 z-scale — same migration)
+- `src/pages/app/{DealsPage,FeatureVerificationPage,Map3DPage,AnnotationsPage,TasksPage,TenantSettingsPage,SavedMapsPage,ProjectDetailPage,AnalyticsPage}.tsx` (P3 z-scale — same migration)
 
 ## Held by other sessions (DO NOT TOUCH)
 

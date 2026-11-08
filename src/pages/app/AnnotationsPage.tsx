@@ -186,7 +186,7 @@ export const AnnotationsPage = () => {
       )}
 
       {editingAnnotation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-950/60 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-modal flex items-center justify-center bg-surface-950/60 backdrop-blur-sm p-4">
            <AnnotationEditor 
              targetType={editingAnnotation.targetType}
              targetId={editingAnnotation.targetId}

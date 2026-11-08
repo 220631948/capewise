@@ -1499,7 +1499,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           {/* Decorative background grid */}
           <div className="absolute inset-0 bg-gradient-to-br from-primary-500/[0.015] via-transparent to-transparent pointer-events-none" />
           
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-surface-100 pb-4 mb-4 relative z-10">
+          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-surface-100 pb-4 mb-4 relative z-status">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 bg-primary-600 rounded-lg shrink-0 flex items-center justify-center text-white shadow-md shadow-primary-100 animate-pulse">
                 <Sparkles className="h-5 w-5" />
@@ -1524,7 +1524,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           </div>
 
           {/* Report Display Box */}
-          <div className="bg-surface-900/95 text-surface-100 rounded-xl p-5 min-h-[140px] shadow-inner font-mono text-xs leading-relaxed relative z-10 border border-surface-800">
+          <div className="bg-surface-900/95 text-surface-100 rounded-xl p-5 min-h-[140px] shadow-inner font-mono text-xs leading-relaxed relative z-status border border-surface-800">
             {isGenerating ? (
               <div className="flex flex-col items-center justify-center h-48 gap-3 text-primary-300">
                 <Loader2 className="h-8 w-8 animate-spin text-primary-400" />
@@ -1545,7 +1545,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           </div>
           
           {/* Note disclosure */}
-          <div className="flex items-center gap-2 mt-4 text-[10px] text-surface-400 relative z-10 font-sans">
+          <div className="flex items-center gap-2 mt-4 text-[10px] text-surface-400 relative z-status font-sans">
             <Info className="h-3.5 w-3.5 text-primary-400 shrink-0" />
             <span>AI Analyst insights are synthesized using combined deeds registers, general valuations (GV2022 dataset), and spatial indicators. Verification remains the client's agency.</span>
           </div>

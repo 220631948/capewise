@@ -176,7 +176,7 @@ const SortableTaskItem = ({
 
   if (isEditing) {
     return (
-      <Card ref={setNodeRef} style={style} className="p-4 mb-2 border-primary-500 shadow-lg z-10">
+      <Card ref={setNodeRef} style={style} className="p-4 mb-2 border-primary-500 shadow-lg z-status">
         <div className="space-y-3">
           <label htmlFor={`edit-task-title-${task.id}`} className="sr-only">Edit task title</label>
           <Input 

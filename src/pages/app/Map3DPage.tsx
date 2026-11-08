@@ -280,7 +280,7 @@ export const Map3DPage: React.FC = () => {
         )}
 
         {/* Floating Side Info Panel / Viewpoints Selector */}
-        <div className="absolute top-4 left-4 z-10 flex flex-col gap-3 max-w-sm w-full">
+        <div className="absolute top-4 left-4 z-status flex flex-col gap-3 max-w-sm w-full">
           {/* Main Context Card */}
           <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300">
             <div className="flex items-center gap-2 mb-2">
@@ -339,7 +339,7 @@ export const Map3DPage: React.FC = () => {
         </div>
 
         {/* Floating Quick Navigation and Status Overlay */}
-        <div className="absolute top-4 right-4 z-10 flex flex-col items-end gap-3">
+        <div className="absolute top-4 right-4 z-status flex flex-col items-end gap-3">
           {/* Active Project/Context Banner */}
           {activeProject && (
             <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-3 border border-surface-200 dark:border-surface-300 max-w-xs text-right">
@@ -421,7 +421,7 @@ export const Map3DPage: React.FC = () => {
           )}
         </div>
 
-        <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
+        <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-controls" />
 
       </div>
     </div>

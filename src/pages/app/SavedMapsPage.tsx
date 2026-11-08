@@ -118,7 +118,7 @@ export const SavedMapsPage = () => {
       {filteredMaps.length === 0 ? (
          <div className="relative">
             {isLoading && (
-              <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20 z-10 overflow-hidden">
+              <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20 z-status overflow-hidden">
                  <div className="h-full bg-primary-500 w-1/3 animate-pulse" />
               </div>
             )}

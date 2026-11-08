@@ -379,7 +379,7 @@ export const FeatureVerificationPage: React.FC = () => {
       <div className="bg-gradient-to-r from-primary-900 via-primary-950 to-surface-950 text-white rounded-2xl p-6 sm:p-10 border border-primary-500/20 shadow-2xl relative overflow-hidden">
         <div className="absolute inset-x-0 bottom-0 top-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-10 pointer-events-none" />
         
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-status">
           <div className="space-y-2">
             <span className="flex items-center gap-1.5 text-xs text-primary-300 font-bold uppercase tracking-wider bg-primary-500/15 py-1 px-3 rounded-full border border-primary-400/20 fits-content">
               <Sparkles className="w-3.5 h-3.5 text-primary-300 animate-pulse" /> Diagnostic Matrix v1.4

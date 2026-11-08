@@ -153,7 +153,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
     >
       {/* 3D Map Alternative View */}
       {is3DMap ? (
-        <div className="absolute inset-0 z-10 w-full h-full">
+        <div className="absolute inset-0 z-status w-full h-full">
           <CoreMapViewer
             mapState={{
               center: { lat: viewState.latitude, lng: viewState.longitude },
@@ -178,7 +178,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
       ) : (
         <div className="w-full h-full relative">
           {!webglAvailable ? (
-            <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-10 text-surface-900">
+            <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-status text-surface-900">
               <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
                 <div className="h-12 w-12 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
                   <AlertTriangle className="h-5 w-5 animate-pulse" />
@@ -299,7 +299,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
               {showCrosshair && (
                 <div
                   id="map-crosshair"
-                  className="absolute inset-0 pointer-events-none flex items-center justify-center z-20"
+                  className="absolute inset-0 pointer-events-none flex items-center justify-center z-controls"
                 >
                   <div className="relative flex items-center justify-center">
                     <div className="absolute w-8 h-0.5 bg-rose-500 shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />

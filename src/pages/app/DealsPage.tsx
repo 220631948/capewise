@@ -734,7 +734,7 @@ export default function DealsPage() {
                   </button>
 
                   {isColMenuOpen && (
-                    <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface-950 border border-surface-700/80 p-3 shadow-2xl z-30 space-y-2 backdrop-blur-xl">
+                    <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface-950 border border-surface-700/80 p-3 shadow-2xl z-tool-strip space-y-2 backdrop-blur-xl">
                       <div className="flex items-center justify-between border-b border-surface-800 pb-2">
                         <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-300">Visible Columns</span>
                         <button
@@ -835,7 +835,7 @@ export default function DealsPage() {
               <div className="overflow-auto max-h-[70vh]">
                 <table className="w-full text-left text-xs tabular-nums">
                   <caption className="sr-only">Property acquisition deals with stage, priority, valuation, monthly rates, yield, owner and target date. Activate column headers to sort.</caption>
-                  <thead className="bg-surface-950/80 border-b border-surface-800 text-surface-400 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
+                  <thead className="bg-surface-950/80 border-b border-surface-800 text-surface-400 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-status">
                     <tr>
                       <th scope="col" className="py-3 px-3 w-12 text-center">
                         <input

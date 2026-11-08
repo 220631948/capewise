@@ -124,7 +124,7 @@ export const MunicipalitySelector: React.FC = () => {
       </div>
 
       {isOpen && (
-        <div className="absolute z-50 w-full mt-1 bg-surface-50 border border-surface-200 shadow-xl rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute z-dialog w-full mt-1 bg-surface-50 border border-surface-200 shadow-xl rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-100">
           <div className="flex items-center px-2 border-b border-surface-100 bg-surface-50">
             <Search className="w-4 h-4 text-surface-400 mr-2 shrink-0" />
             <label htmlFor="municipality-search-input" className="sr-only">Search municipality</label>
