@@ -350,6 +350,7 @@ import {
 import type { RightRailTab } from '@/components/map/rail/MapRightRail';
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import { useMapWorkspaceStore } from '@/store/map';
 const RightDetailDrawer = lazy(() => import("@/components/map/RightDetailDrawer").then(m => ({ default: m.RightDetailDrawer })));
 const AddBookmarkDialog = lazy(() => import("@/components/map/AddBookmarkDialog").then(m => ({ default: m.AddBookmarkDialog })));
 const SaveMapDialog = lazy(() => import("@/components/map/SaveMapDialog").then(m => ({ default: m.SaveMapDialog })));
@@ -411,6 +412,8 @@ export const deferredMapChrome = {
   SpatialDiagnosticsOverlay,
   MapRightRail,
 };
+
+import { MapWorkspaceDock } from "@/components/map/MapWorkspaceDock";
 
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
@@ -638,6 +641,12 @@ export const MapPage = () => {
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
   const { compareItems, addToCompare } = useCompareState();
 
+  // Intent-only map workspace store: dock open / object / width. Single source of truth
+  // for the right dock (replaces the floating MapRightRail + suitability-studio overlays).
+  const dockOpen = useMapWorkspaceStore((s) => s.dockOpen);
+  const openDock = useMapWorkspaceStore((s) => s.openDock);
+  const closeDock = useMapWorkspaceStore((s) => s.closeDock);
+
   // Global Escape Key Hierarchy (INV-07/08)
   useWorkspaceEscape(true);
 
@@ -726,9 +735,9 @@ export const MapPage = () => {
   const [suitabilityStudioParcel, setSuitabilityStudioParcel] = useState<any>(null);
   const [suitabilityStudioCoords, setSuitabilityStudioCoords] = useState<[number, number] | null>(null);
 
-  // Defer MapLibre WebGL canvas mount until first idle frame to protect FCP and initial layout paint
+  // Mount the map immediately on first paint; the skeleton covers the gap.
+  // (Contract §9: 800ms desktop delay removed; mobile auto-mounts, no tap gate.)
   const [canMountMap, setCanMountMap] = useState(false);
-  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
   const [mapViewportBundle, setMapViewportBundle] = useState<MapViewportBundle | null>(null);
   const [mapViewportLoadError, setMapViewportLoadError] = useState(false);
   const [mapViewportRetryCount, setMapViewportRetryCount] = useState(0);
@@ -738,29 +747,7 @@ export const MapPage = () => {
   const Layer = mapViewportBundle?.Layer ?? UnavailableMapPrimitive;
   const Marker = mapViewportBundle?.Marker ?? UnavailableMapPrimitive;
 
-  // Desktop: auto-mount after first idle. Mobile: wait for user tap (maplibre WebGL
-  // is ~1.1 MB and dominates mobile LCP; deferring until interaction keeps mobile LCP low).
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (isMobile) return; // mobile waits for explicit user tap via requestMapMount
-    // PERF-005: Reduce timeout to mount earlier but still after paint
-    if ('requestIdleCallback' in window) {
-      const handle = (window as any).requestIdleCallback(() => {
-        setCanMountMap(true);
-      }, { timeout: 1000 });
-      return () => {
-        if ('cancelIdleCallback' in window) {
-          (window as any).cancelIdleCallback(handle);
-        }
-      };
-    } else {
-      const timer = setTimeout(() => setCanMountMap(true), 800);
-      return () => clearTimeout(timer);
-    }
-  }, [isMobile]);
-
-  // Explicit user request to mount the map (mobile tap-to-activate).
-  const requestMapMount = useCallback(() => {
     setCanMountMap(true);
   }, []);
 
@@ -3673,14 +3660,13 @@ export const MapPage = () => {
       if (filterPanelOpen) setFilterPanelOpen(false);
       if (drawerOpen) setDrawerOpen(false);
       if (isBufferPanelOpen) setIsBufferPanelOpen(false);
-      if (showMarketChat) setShowMarketChat(false);
-      if (showGisAgent) setShowGisAgent(false);
+      closeDock();
     }
-  }, [drawMode, layerPanelOpen, filterPanelOpen, drawerOpen, isBufferPanelOpen, showMarketChat, showGisAgent]);
+  }, [drawMode, layerPanelOpen, filterPanelOpen, drawerOpen, isBufferPanelOpen, closeDock]);
 
-  // Canvas Docking, Mutual Exclusivity & Inert State Preservation between Drawer and MapRightRail
+  // Canvas Docking, Mutual Exclusivity & Inert State Preservation between Drawer and MapWorkspaceDock
   useEffect(() => {
-    const isRailActive = Boolean(showGisAgent || showMarketChat);
+    const isRailActive = dockOpen;
     if (isRailActive) {
       if (document.activeElement instanceof HTMLElement) {
         lastDrawerFocusedElementRef.current = document.activeElement;
@@ -3702,7 +3688,15 @@ export const MapPage = () => {
         lastDrawerFocusedElementRef.current.focus();
       }
     }
-  }, [showGisAgent, showMarketChat]);
+  }, [dockOpen]);
+
+  // Sync legacy rail toggle state to the intent-only store dock (single source of truth).
+  // Toggling GIS Agent / Market Chat opens the dock to their object; closing the dock is
+  // driven by the dock itself (close button, draw-mode collapse above).
+  useEffect(() => {
+    if (showGisAgent) openDock('analysis');
+    else if (showMarketChat) openDock('ai');
+  }, [showGisAgent, showMarketChat, openDock]);
 
   const handleSpatialFiltersApplied = (filters: any) => {
     if (filters.withinProject) {
@@ -4139,23 +4133,10 @@ export const MapPage = () => {
                   }}
                 >
                   {!canMountMap ? (
-                    isMobile ? (
-                      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
-                        <p className="text-sm text-surface-700 dark:text-surface-800">Load the interactive map when you’re ready.</p>
-                        <button
-                          type="button"
-                          onClick={requestMapMount}
-                          className="min-h-[44px] rounded-xl border border-primary-500 bg-primary-500 px-6 py-3 text-sm font-medium text-white shadow-lg transition-colors hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                        >
-                          Load interactive map
-                        </button>
-                      </div>
-                    ) : (
-                      <div role="status" aria-live="polite" className="flex h-full w-full items-center justify-center bg-surface-100 dark:bg-surface-200">
-                        <span className="sr-only">Loading interactive map</span>
-                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                      </div>
-                    )
+                    <div role="status" aria-live="polite" className="absolute inset-0 z-10 bg-surface-100 dark:bg-surface-200">
+                      <span className="sr-only">Loading interactive map</span>
+                      <div className="absolute inset-0 bg-surface-200 dark:bg-surface-700 animate-pulse" />
+                    </div>
                   ) : mapViewportLoadError ? (
                     <div role="alert" className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
                       <p className="text-sm text-surface-700 dark:text-surface-800">The interactive map could not load. Check your connection and try again.</p>
@@ -5889,58 +5870,7 @@ export const MapPage = () => {
                   returns null when hidden and keeps no internal state of its own (its tab and
                   visibility are props), so gating the mount changes nothing observable — it
                   just stops the rail chunk being requested during the first paint. */}
-              {(showGisAgent || showMarketChat) && (
-              <Suspense
-                fallback={
-                  <div
-                    role="status"
-                    aria-live="polite"
-                    aria-label="Loading context rail"
-                    className="absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-50 w-full md:w-80 md:rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse pointer-events-none"
-                  />
-                }
-              >
-              <MapRightRail
-                activeTab={rightRailTab}
-                onTabChange={(tab) => {
-                  setRightRailTab(tab);
-                  if (tab === 'agent') {
-                    setShowGisAgent(true);
-                    setShowMarketChat(false);
-                  } else {
-                    setShowMarketChat(true);
-                    setShowGisAgent(false);
-                  }
-                }}
-                showGisAgent={showGisAgent}
-                showMarketChat={showMarketChat}
-                onClose={() => {
-                  setShowGisAgent(false);
-                  setShowMarketChat(false);
-                }}
-                initialQuery={pendingGisAgentQuery || undefined}
-                viewportCenter={
-                  mapRef.current?.getCenter()
-                    ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]
-                    : undefined
-                }
-                activeLayers={activeLayers}
-                viewportStats={{
-                  center: [mapRef.current?.getCenter()?.lng, mapRef.current?.getCenter()?.lat],
-                  zoom: mapRef.current?.getZoom(),
-                  visibleBounds: mapRef.current?.getBounds()?.toArray(),
-                  activeLayers: activeLayers,
-                  message: 'Aggregated stats for current visible bounds based on active map layers.',
-                }}
-                getVisibleFeatures={() => {
-                  const map = mapRef.current?.getMap();
-                  if (!map) return [];
-                  const features = map.queryRenderedFeatures();
-                  return features.map(f => f.properties || {}).filter(p => Object.keys(p).length > 2);
-                }}
-              />
-              </Suspense>
-              )}
+              <MapWorkspaceDock mapRef={mapRef} />
 
         {/* Simulated empty state overlay for unlinked datasets */}
         <div className="absolute top-0 left-0 right-0 z-50 pointer-events-none">

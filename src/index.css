@@ -219,6 +219,23 @@
   --text-meta: 0.75rem;
   --text-meta--line-height: 1.45;
 
+  /* Workspace chrome scale — dense map UI (Phase 0 contract §6).
+     Generates: text-ws-meta/chrome/body/section/title/parcel.
+     Use these instead of arbitrary text-[13px] in map components. */
+  --text-ws-meta: 0.6875rem;
+  --text-ws-meta--line-height: 0.875rem;
+  --text-ws-meta--letter-spacing: 0.04em;
+  --text-ws-chrome: 0.75rem;
+  --text-ws-chrome--line-height: 1rem;
+  --text-ws-body: 0.8125rem;
+  --text-ws-body--line-height: 1.1875rem;
+  --text-ws-section: 0.9375rem;
+  --text-ws-section--line-height: 1.25rem;
+  --text-ws-title: 1.125rem;
+  --text-ws-title--line-height: 1.375rem;
+  --text-ws-parcel: 1.375rem;
+  --text-ws-parcel--line-height: 1.625rem;
+
   /* Spacing scale — consistent rhythm (Tailwind v4 --spacing-* tokens).
      Generates utilities: gap-workspace-xs/sm/md/lg/xl/2xl/3xl/4xl.
      Use these for panel padding, card gaps, and section margins. */
@@ -231,12 +248,21 @@
   --spacing-workspace-3xl: 3rem;
   --spacing-workspace-4xl: 4rem;
 
-  /* Panel dimension tokens — tri-panel workspace constraints */
-  --panel-left-width: 360px;
+  /* Control heights — dense desktop vs coarse-pointer touch.
+     Generates: h-control-sm / h-control / h-touch and matching min-h-*.
+     44px stays mandatory under @media (pointer: coarse); see contract §4.1. */
+  --spacing-control-sm: 1.75rem;
+  --spacing-control: 2rem;
+  --spacing-touch: 2.75rem;
+
+  /* Panel dimension tokens — tri-panel workspace constraints.
+     Consumed by WorkspacePanelLayout / MapWorkspaceDock (Phase 0 contract
+     2026-11-08): px units so the dock does not balloon on 1920 screens. */
+  --panel-left-width: 320px;
   --panel-left-collapsed: 56px;
-  --panel-right-width: 480px;
-  --panel-right-min: 420px;
-  --panel-right-max: 520px;
+  --panel-right-width: 360px;
+  --panel-right-min: 320px;
+  --panel-right-max: 480px;
 
   /* Border radius tokens — consistent rounding across map UI */
   --radius-sm: 0.25rem;
@@ -244,6 +270,9 @@
   --radius-lg: 0.5rem;
   --radius-xl: 0.75rem;
   --radius-2xl: 1rem;
+  --radius-control: 0.25rem;
+  --radius-card: 0.5rem;
+  --radius-panel: 0.75rem;
   --radius-full: 9999px;
 
   /* Elevation scale — layered surface shadows via var indirection so .dark
