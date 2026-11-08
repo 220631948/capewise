@@ -63,6 +63,22 @@ const ZONING_DEFAULT_COLOR = '#94a3b8';
 
 const INITIAL_POSE = CINEMATIC_KEYFRAMES[0].camera;
 
+/**
+ * Capability probe: returns true only when the browser can create a
+ * WebGL2 rendering context. Called before MapLibre is initialised so a
+ * missing GPU throws a controlled, boundary-catchable error instead of
+ * an unhandled GPUInitializationError that unmounts the page.
+ */
+function hasWebGL2(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const c = document.createElement('canvas');
+    return Boolean(c.getContext('webgl2'));
+  } catch {
+    return false;
+  }
+}
+
 export const CinematicMapCanvas = forwardRef<CinematicCanvasBridge, CinematicMapCanvasProps>(
   ({ onReady, interactive = false, className = '' }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
@@ -174,6 +190,13 @@ export const CinematicMapCanvas = forwardRef<CinematicCanvasBridge, CinematicMap
     useEffect(() => {
       const container = containerRef.current;
       if (!container || mapRef.current) return;
+
+      if (!hasWebGL2()) {
+        throw new Error(
+          '[CinematicMapCanvas] WebGL2 context is not available in this browser. ' +
+            'MapLibre GL cannot be initialised.',
+        );
+      }
 
       const map = new maplibregl.Map({
         container,

@@ -45,6 +45,7 @@ import type {
 } from "@/components/landing/cinematic";
 import type { ScrollDirector } from "@/components/landing/cinematic/ScrollDirector";
 import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
+import { MapErrorBoundary } from "@/components/ui/MapErrorBoundary";
 
 // ── Commercial & Below-the-Fold Sections (Lazy Loaded) ──────────────────────
 const AppScreensExplorer = lazy(() =>
@@ -257,14 +258,19 @@ export const LandingPage: React.FC = () => {
           <ReducedMotionFallback />
         </div>
       ) : canvasMountReady ? (
-        <Suspense fallback={null}>
-          <CinematicMapCanvas
-            ref={canvasBridgeRef}
-            onReady={() => setIsCanvasReady(true)}
-            interactive={interactionMode === 'USER_EXPLORING'}
-            className={isCanvasReady ? 'opacity-100 transition-opacity duration-1000' : 'opacity-0'}
-          />
-        </Suspense>
+        <MapErrorBoundary
+          fallbackTitle="Interactive map unavailable"
+          fallbackMessage="WebGL2 is not supported in this browser. Static content and the rest of the page remain fully usable — open the live map below for the full experience."
+        >
+          <Suspense fallback={null}>
+            <CinematicMapCanvas
+              ref={canvasBridgeRef}
+              onReady={() => setIsCanvasReady(true)}
+              interactive={interactionMode === 'USER_EXPLORING'}
+              className={isCanvasReady ? 'opacity-100 transition-opacity duration-1000' : 'opacity-0'}
+            />
+          </Suspense>
+        </MapErrorBoundary>
       ) : null}
 
       {/* ── 2. Cinematic Atmosphere & Vignette Gradient Overlays ────────────── */}

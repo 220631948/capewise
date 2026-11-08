@@ -17,8 +17,11 @@
 
 - `docs/refactoring/OWNERSHIP.md` (this file)
 - `e2e-verification/ux-baseline.spec.ts` (browser baseline capture — complete, 37 captures)
-- `src/components/map/RightDetailDrawer.tsx` (P2 drawer dedup + typography)
+- `src/components/map/RightDetailDrawer.tsx` (P2 drawer dedup + typography — committed c2259621)
 - `src/components/map/drawer/*` (P2 tabs/badge bar — read-only audit so far)
+- `src/components/ui/MapErrorBoundary.tsx` (P0 DEF-01 — new, this turn)
+- `src/pages/Landing.tsx` (P0 DEF-01 — wrap canvas in boundary, this turn)
+- `src/components/landing/cinematic/CinematicMapCanvas.tsx` (P0 DEF-01 — WebGL2 probe, this turn)
 
 ## Held by other sessions (DO NOT TOUCH)
 
