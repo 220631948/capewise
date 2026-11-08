@@ -265,7 +265,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
       closeOnClick={false}
       focusAfterOpen={false}
       offset={12}
-      className="z-50 !p-0"
+      className="z-[var(--z-dock,40)] !p-0"
       maxWidth="380px"
     >
       <div data-overlay-id="feature-popup" className="flex flex-col w-[310px] sm:w-[360px] max-h-[80vh] sm:max-h-[540px] overflow-hidden -m-px rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md text-surface-900 dark:text-surface-100 shadow-2xl border border-surface-200/70 dark:border-surface-700/60 pointer-events-auto">
@@ -722,7 +722,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
             </div>
 
             {/* Street View Image Display */}
-            <div className="relative aspect-video w-full bg-surface-950 overflow-hidden flex items-center justify-center">
+            <div className="relative aspect-video w-full bg-surface-900 overflow-hidden flex items-center justify-center">
               <img 
                 src={`/api/streetview/static?lat=${popupInfo.lngLat[1]}&lng=${popupInfo.lngLat[0]}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`}
                 alt={`Street View for ERF ${erfNo}`}
