@@ -109,7 +109,7 @@ export const ImpersonationLogsPage: React.FC = () => {
         </button>
       </div>
 
-      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 focus-within:border-emerald-500 shadow-xs transition-all">
+      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 focus-within:border-emerald-500 shadow-xs transition-all">
         <label htmlFor="impersonation-logs-search-input" className="sr-only">Filter audit logs by ID, admin/target UID, or emails</label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
@@ -125,7 +125,7 @@ export const ImpersonationLogsPage: React.FC = () => {
       </div>
 
       {/* Audit List */}
-      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
+      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
             <caption className="sr-only">Impersonation audit log with reference, admin, target user, action mode and time.</caption>

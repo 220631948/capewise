@@ -85,7 +85,7 @@ export const MapFlythrough = ({ className, scrollYProgress }: MapFlythroughProps
   const activeScroll = scrollYProgress || proxyScroll;
 
   return (
-    <div className={cn("relative w-full h-[600px] overflow-hidden rounded-xl bg-surface-950 border border-surface-800", className)}>
+    <div className={cn("relative w-full h-[600px] overflow-hidden rounded-xl bg-surface-900 border border-surface-800", className)}>
       <Map
         initialViewState={{
           longitude: 18.4232,
@@ -117,8 +117,8 @@ export const MapFlythrough = ({ className, scrollYProgress }: MapFlythroughProps
         </Source>
         <CameraController scrollYProgress={activeScroll} />
       </Map>
-      <div className="absolute inset-0 bg-gradient-to-t from-surface-950 via-transparent to-transparent pointer-events-none" />
-      <div className="absolute inset-0 bg-surface-950/20 pointer-events-none mix-blend-multiply" />
+      <div className="absolute inset-0 bg-gradient-to-t from-surface-900 via-transparent to-transparent pointer-events-none" />
+      <div className="absolute inset-0 bg-surface-900/20 pointer-events-none mix-blend-multiply" />
     </div>
   );
 };

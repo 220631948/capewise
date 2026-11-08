@@ -186,7 +186,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             onLoad={handleImageLoad}
             onError={handleImageError}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-surface-950/85 via-surface-950/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-4">
+          <div className="absolute inset-0 bg-gradient-to-t from-surface-900/85 via-surface-900/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-4">
              <div className="flex items-center justify-between w-full">
                 <div className="flex items-center gap-2">
                    <div className="p-1.5 bg-surface-900/80 backdrop-blur-md rounded-lg border border-surface-700/60 shadow-sm">
@@ -217,7 +217,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-950/80 backdrop-blur-md p-4 sm:p-6 pointer-events-auto cursor-default"
+          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-900/80 backdrop-blur-md p-4 sm:p-6 pointer-events-auto cursor-default"
           onClick={() => setExpanded(false)}
         >
           <motion.div 
@@ -249,7 +249,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             </div>
 
             {/* Img Body */}
-            <div className="aspect-video relative bg-surface-950 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">
+            <div className="aspect-video relative bg-surface-900 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">
               <img 
                 src={`${src}&size=1024x768`} // Upgrade size for maximum detail
                 alt="Expanded Street View" 

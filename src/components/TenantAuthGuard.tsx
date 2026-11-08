@@ -73,7 +73,7 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
         role="status"
         aria-live="polite"
         aria-busy="true"
-        className="flex items-center justify-center h-screen bg-surface-50 text-surface-900 dark:bg-surface-950 dark:text-surface-50"
+        className="flex items-center justify-center h-screen bg-surface-50 text-surface-900 dark:bg-surface-900 dark:text-surface-50"
       >
         <div className="flex flex-col items-center gap-4">
           <div 

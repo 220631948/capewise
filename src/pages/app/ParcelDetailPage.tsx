@@ -614,7 +614,7 @@ export const ParcelDetailPage = () => {
               {/* Municipal Service Charges & Rates Assessment */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
                 <h4 className="text-sm font-bold text-surface-900 uppercase">CoCT Rates & Basic Service Charges</h4>
-                <div className="p-6 rounded-xl bg-surface-950 text-surface-100 border border-surface-900 shadow-xl">
+                <div className="p-6 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
                   <RatesServicesScorecard />
                 </div>
               </div>
@@ -622,7 +622,7 @@ export const ParcelDetailPage = () => {
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
                 <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis (1KM Buffer)</h4>
-                <div className="p-1 rounded-xl bg-surface-950 text-surface-100 border border-surface-900 shadow-xl">
+                <div className="p-1 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
                   <ComparableSalesPanel />
                 </div>
               </div>
@@ -667,7 +667,7 @@ export const ParcelDetailPage = () => {
                              location={parcelData.center} 
                              className="w-full h-full"
                           />
-                          <div className="absolute top-2 right-2 bg-surface-950/70 backdrop-blur-sm text-white text-[11px] px-2 py-0.5 rounded pointer-events-none">
+                          <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-white text-[11px] px-2 py-0.5 rounded pointer-events-none">
                              Google Street View™
                           </div>
                        </div>

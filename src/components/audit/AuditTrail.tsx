@@ -84,7 +84,7 @@ export const AuditTrail = () => {
 
   return (
     <Card className="bg-surface-900 border-surface-800 text-surface-200">
-      <CardHeader className="border-b border-surface-800 bg-surface-950 px-6 py-4">
+      <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4">
         <div className="flex items-center gap-3">
            <div className="w-10 h-10 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center">
               <ShieldCheck className="w-5 h-5 text-teal-400" />
@@ -126,7 +126,7 @@ export const AuditTrail = () => {
                   <span className="truncate">Target ID: {log.targetId} {log.justification ? ` | Justification: ${log.justification}` : ''}</span>
                 </div>
                 {log.metadata && Object.keys(log.metadata).length > 0 && (
-                  <div className="mt-2 text-[9px] bg-surface-950/50 p-2 rounded border border-surface-800 font-mono text-surface-500 max-w-full overflow-hidden truncate">
+                  <div className="mt-2 text-[9px] bg-surface-900/50 p-2 rounded border border-surface-800 font-mono text-surface-500 max-w-full overflow-hidden truncate">
                     {JSON.stringify(log.metadata)}
                   </div>
                 )}

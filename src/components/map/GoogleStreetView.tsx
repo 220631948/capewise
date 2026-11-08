@@ -82,7 +82,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({ location, cl
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover"
        />
-       <div className="absolute bottom-2 right-2 bg-surface-900/85 dark:bg-surface-950/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[9px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
+       <div className="absolute bottom-2 right-2 bg-surface-900/85 dark:bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[9px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
           Street View
        </div>
     </div>

@@ -70,7 +70,7 @@ export const RequireAuth: React.FC<RequireAuthProps> = ({ children }) => {
         role="status"
         aria-live="polite"
         aria-busy="true"
-        className="flex items-center justify-center h-screen bg-surface-50 dark:bg-surface-950"
+        className="flex items-center justify-center h-screen bg-surface-50 dark:bg-surface-900"
       >
         <div className="flex flex-col items-center gap-4">
           <Skeleton className="h-12 w-12 rounded-full bg-surface-200 dark:bg-surface-800 animate-pulse" />

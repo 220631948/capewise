@@ -558,7 +558,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
   return (
     <div className={cn("bg-surface-900/60 backdrop-blur-xl border border-surface-800 rounded-xl overflow-hidden shadow-2xl", className)}>
       {/* Structural Header styling */}
-      <div className="p-4 border-b border-surface-800/80 bg-surface-950/70 flex items-center justify-between">
+      <div className="p-4 border-b border-surface-800/80 bg-surface-900/70 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="p-1.5 rounded-lg bg-cyan-950/50 border border-cyan-800 text-cyan-400">
             <Activity className="w-4 h-4 text-cyan-400 animate-pulse" />
@@ -584,7 +584,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
 
       <div className="p-4 space-y-4">
         {/* Spatial Info Strip */}
-        <div className="flex items-center gap-3 p-3 rounded-lg border border-surface-800/80 bg-surface-950/30 text-surface-300 text-[11px] leading-relaxed">
+        <div className="flex items-center gap-3 p-3 rounded-lg border border-surface-800/80 bg-surface-900/30 text-surface-300 text-[11px] leading-relaxed">
           <Compass className="w-4 h-4 shrink-0 text-cyan-500 animate-spin-slow" />
           <p>
             An automated spatial buffer polygon computed <strong>{(effectiveKm * 1000).toLocaleString()} meters</strong> around centroid 

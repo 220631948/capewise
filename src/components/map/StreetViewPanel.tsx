@@ -94,7 +94,7 @@ export const StreetViewPanel: React.FC<StreetViewPanelProps> = ({ location }) =>
         />
         
         {/* Overlay */}
-        <div className="absolute inset-0 bg-gradient-to-t from-surface-950/85 via-surface-950/30 to-transparent flex flex-col justify-end p-3">
+        <div className="absolute inset-0 bg-gradient-to-t from-surface-900/85 via-surface-900/30 to-transparent flex flex-col justify-end p-3">
           <div className="flex items-center justify-between text-surface-50">
             <div className="flex items-center gap-2">
               <Camera className="h-4 w-4 text-primary-400" />

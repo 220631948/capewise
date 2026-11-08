@@ -30,6 +30,10 @@
  *     modularization design (docs/planning/2026-11-08-drawer-modularization-design.md).
  *     Replaces raw z-50 scrim with z-[var(--z-drawer)] and surface-950 with
  *     surface-900 per LPD-005 / token contract.
+ *   - 2026-11-08: Header row now wraps (flex-wrap + gap-x/gap-y) and the actions
+ *     cluster is min-w-0 ml-auto flex-wrap justify-end, so the Export Dossier CTA
+ *     plus dropdown no longer overflow a narrow drawer. The CTA label truncates
+ *     and recovers full text via its existing title attribute.
  * ============================================================
  */
 import { useCallback, type FC, type ReactNode } from 'react';
@@ -98,12 +102,12 @@ export const DrawerShell: FC<DrawerShellProps> = ({
       </button>
 
       {/* Header Action Bar */}
-      <div className="min-h-14 py-1.5 flex items-center justify-between px-4 border-b border-surface-200/80 dark:border-surface-800 shrink-0 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md min-w-0 gap-2">
+      <div className="min-h-14 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 border-b border-surface-200/80 dark:border-surface-800 shrink-0 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md min-w-0">
         <h2 className="font-semibold text-surface-900 dark:text-surface-100 text-sm flex items-center gap-2 min-w-0 pr-1">
           <span className="truncate tabular-nums font-mono font-bold">{title}</span>
         </h2>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0 min-w-0 ml-auto flex-wrap justify-end">
           {headerRight}
           <Button
             variant="ghost"
