@@ -130,7 +130,7 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
     <div
       data-overlay-id="map-right-rail"
       className={cn(
-        'absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-50',
+        'absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)]',
         'w-full md:w-80 flex flex-col',
         'bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200/80 dark:border-surface-800',
         'md:rounded-2xl shadow-2xl overflow-hidden pointer-events-auto'
