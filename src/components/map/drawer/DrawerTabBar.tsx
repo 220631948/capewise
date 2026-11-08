@@ -113,7 +113,7 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
             )}
           >
             <IconComponent className={cn("h-3.5 w-3.5 shrink-0", isSelected ? "text-primary-600 dark:text-primary-400" : "text-surface-400 dark:text-surface-500")} />
-            <span className="truncate max-w-[140px]">{tab.label}</span>
+            <span className="truncate max-w-[96px] md:max-w-[140px]">{tab.label}</span>
             {badgeValue !== undefined && (
               <span
                 className="inline-flex items-center justify-center bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 tabular-nums font-mono text-[10px] font-bold rounded-full h-4 min-w-4 px-1.5 border border-primary-200 dark:border-primary-800"

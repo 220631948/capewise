@@ -68,7 +68,7 @@ import { motion } from 'motion/react';
 const WebGLBackground = lazy(() =>
   import('@/components/ui/WebGLBackground').then((m) => ({ default: m.WebGLBackground }))
 );
-import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
+import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle, RefreshCcw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -183,6 +183,17 @@ export const SignInPage = () => {
     }
   };
 
+  const handleRetrySignIn = async () => {
+    setError('');
+    setIsLoading(true);
+    try {
+      await signInWithRetry(auth, email, password);
+    } catch (err: unknown) {
+      setError(getAuthErrorMessage(err));
+      setIsLoading(false);
+    }
+  };
+
   const handleForgotPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setForgotStatus('loading');
@@ -274,7 +285,26 @@ export const SignInPage = () => {
                   className="mb-4 p-3 rounded-lg bg-state-error/15 border border-state-error/30 text-state-error text-xs flex items-center gap-2"
                 >
                   <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
-                  <span>{error}</span>
+                  <div className="flex-1 min-w-0">
+                    <span className="block truncate">{error}</span>
+                    <div className="mt-2 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleRetrySignIn}
+                        className="text-xs text-primary-400 hover:text-primary-300 font-bold uppercase tracking-widest transition-colors min-h-[44px] inline-flex items-center gap-1"
+                        aria-label="Retry sign in"
+                      >
+                        Refresh Key
+                        <RefreshCcw className="h-3 w-3 ml-1 shrink-0" />
+                      </button>
+                      <Link
+                        to="/support"
+                        className="text-xs text-surface-400 hover:text-surface-300 font-bold uppercase tracking-widest transition-colors"
+                      >
+                        Help
+                      </Link>
+                    </div>
+                  </div>
                 </div>
               ) : null}
               <div className="space-y-5">
