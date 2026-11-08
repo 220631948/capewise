@@ -4651,69 +4651,85 @@ export const MapPage = () => {
           </Suspense>
         )}
         
-        {/* Dynamic Property Price Heatmap Layer */}
-        {showPriceHeatmap && (
-          <Source id="price-heatmap-source" type="vector" tiles={[resolveApiUrl('/api/tiles/properties/{z}/{x}/{y}.pbf')]} maxzoom={14}>
-             <Layer 
-               id="price-heatmap-layer"
-               type="heatmap"
-               source-layer="properties"
-               paint={{
-                 'heatmap-weight': [
-                   'interpolate',
-                   ['linear'],
-                   ['get', 'valuation'],
-                   0, 0,
-                   // Cap at 10 million for weight scale
-                   10000000, 1
-                 ],
-                 'heatmap-intensity': [
-                   'interpolate',
-                   ['linear'],
-                   ['zoom'],
-                   0, 1,
-                   15, 3
-                 ],
-                 'heatmap-color': [
-                   'interpolate',
-                   ['linear'],
-                   ['heatmap-density'],
-                   0, 'rgba(33,102,172,0)',
-                   0.2, 'rgb(103,169,207)',
-                   0.4, 'rgb(209,229,240)',
-                   0.6, 'rgb(253,219,199)',
-                   0.8, 'rgb(239,138,98)',
-                   1, 'rgb(178,24,43)'
-                 ],
-                 'heatmap-radius': [
-                   'interpolate',
-                   ['linear'],
-                   ['zoom'],
-                   0, 4,
-                   15, 25
-                 ],
-                 'heatmap-opacity': 0.8
-               } as any}
-             />
-             <Layer
-                id="price-point-layer"
-                type="circle"
-                source-layer="properties"
-                minzoom={14}
-                paint={{
-                  'circle-radius': 5,
-                  'circle-color': [
-                    'step',
-                    ['get', 'valuation'],
-                    '#3b82f6', // blue for low
-                    2000000, '#10b981', // green 
-                    5000000, '#f59e0b', // orange
-                    10000000, '#ef4444' // red for high
-                  ],
-                  'circle-stroke-width': 1,
-                  'circle-stroke-color': '#fff'
-                } as any}
-             />
+        {/* Dynamic Property Price & Valuation Heatmap Layer */}
+        {(showPriceHeatmap || activeHeatmapMode !== 'none') && (
+          <Source
+            id="price-valuation-heatmap-source"
+            type="geojson"
+            data={
+              heatmapGeoJSON || {
+                type: 'FeatureCollection',
+                features: CADASTRE_PARCELS_STORE.map((p) => ({
+                  type: 'Feature',
+                  geometry: {
+                    type: 'Point',
+                    coordinates: [p.center.lng, p.center.lat],
+                  },
+                  properties: {
+                    valuation: p.valuationZar,
+                    weight: Math.min(1, Math.max(0.1, p.valuationZar / 10000000)),
+                  },
+                })),
+              }
+            }
+          >
+            <Layer 
+              id="price-valuation-heatmap-layer"
+              type="heatmap"
+              paint={{
+                'heatmap-weight': [
+                  'interpolate',
+                  ['linear'],
+                  ['get', 'valuation'],
+                  0, 0,
+                  10000000, 1
+                ],
+                'heatmap-intensity': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  0, 1,
+                  15, 3
+                ],
+                'heatmap-color': [
+                  'interpolate',
+                  ['linear'],
+                  ['heatmap-density'],
+                  0, 'rgba(33,102,172,0)',
+                  0.2, 'rgb(103,169,207)',
+                  0.4, 'rgb(209,229,240)',
+                  0.6, 'rgb(253,219,199)',
+                  0.8, 'rgb(239,138,98)',
+                  1, 'rgb(178,24,43)'
+                ],
+                'heatmap-radius': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  0, 6,
+                  15, 35
+                ],
+                'heatmap-opacity': 0.85
+              } as any}
+            />
+            <Layer
+              id="price-valuation-point-layer"
+              type="circle"
+              minzoom={14}
+              paint={{
+                'circle-radius': 6,
+                'circle-color': [
+                  'step',
+                  ['get', 'valuation'],
+                  '#0e98d9',
+                  2000000, '#10b981',
+                  5000000, '#f59e0b',
+                  8000000, '#ef4444'
+                ],
+                'circle-stroke-width': 1.5,
+                'circle-stroke-color': '#ffffff'
+              } as any}
+            />
           </Source>
         )}
 
