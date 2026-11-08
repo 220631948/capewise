@@ -1,64 +1,9 @@
 /**
  * ============================================================
- * FILE: src/hooks/useMapSessionPersistence.ts
- * PURPOSE:
- *   Persists and restores map session state (center, zoom, pitch, bearing,
- *   active layers, base map) to localStorage with debounce and schema
- *   validation. Canonical layer ids only (erf_boundaries, zoning_dms);
- *   legacy aliases are migrated on read. Complements Firestore-based user
- *   preference sync, which wins on conflict (see conflict note below).
- *
- * RESPONSIBILITIES:
- *   - Debounce-save current map state to localStorage
- *   - Read + validate persisted state with graceful fallback to defaults
- *   - Migrate legacy layer aliases to canonical registry ids on read
- *   - Clear the persisted session
- *
- * ARCHITECTURE ROLE:
- *   Cross-session map-state persistence aligned with the CapeWise map-state
- *   contract, complementing Firestore-based user preference sync.
- *
- * KEY ELEMENTS:
- *   - MapSessionState interface
- *   - getSavedMapSessionState()
- *   - migrateLegacyLayerId(id)
- *   - useMapSessionPersistence(currentState) -> { clearSession }
- *
- * DEPENDENCIES:
- *   - react (useEffect, useCallback, useRef)
- *   - use-debounce (useDebounce)
- *   - @/registry/mapLayerRegistry (resolveCanonicalId)
- *
- * DATA FLOW:
- *   Input:
- *     currentState: MapSessionState from the map
- *   Output:
- *     localStorage writes under 'capewise_map_session_state'; clearSession
- *
- * CHANGE NOTES:
- *   - Storage key: 'capewise_map_session_state'
- *   - Skips the first render so restored state is not immediately overwritten
- *   - Default viewport is City of Cape Town urban center (lat -33.9249, lng 18.4241, zoom 14)
- *   - Default layers are canonical ids erf_boundaries/zoning_dms (P2);
- *     legacy wcgp-cadastre-vector/wcgp-zoning(-raster) ids migrate on read
- *   - Conflict winner: Firestore userPreferences/{uid} (useLayerPreferences)
- *     wins over this localStorage snapshot. MapPage seeds useState from
- *     here, then overwrites with Firestore layerPrefs once profile/prefs
- *     load — local edits debounce back to both stores (2000ms guards).
- *   - Deduplicate activeLayers on read to eliminate React duplicate key errors
- *   - Uses registry-backed resolveCanonicalId to canonicalize all layer aliases
- *     (including zonation_overlay -> zoning_overlay).
- *
- * AI AGENT NOTES:
- *   - localStorage guards for SSR/undefined-window environments.
- *   - Emit canonical ids only; map any new legacy alias in
- *     migrateLegacyLayerId before returning persisted state.
- *   - Do not change the conflict order here: Firestore userPreferences is
- *     the cross-device source of truth, localStorage is the offline seed.
+ * FILE: src/hooks/useMapSessionPersistence.ts | PURPOSE: Persists and restores map session state (center, zoom, pitch, bearing, active layers, base map) to localStorage only on explicit user actions (e.g. layer toggle). Canonical layer ids only; legacy aliases migrated on read. Complements Firestore-based user preference sync. | LAST-VERIFIED: 2026-11-08 | CHANGE NOTES: Removed per-move debounced autosave; map state now writes only on explicit user action via saveMapViewState(), keeping a single localStorage slot ('capewise_map_session_state') as the temporary MapView State autosave.
  * ============================================================
  */
-import { useEffect, useCallback, useRef } from 'react';
-import { useDebounce } from 'use-debounce';
+import { useCallback } from 'react';
 import { resolveCanonicalId } from '@/registry/mapLayerRegistry';
 import { clearAllLocalPreferences } from '@/utils/preferencesIndexedDB';
 
@@ -154,47 +99,35 @@ export function clearAllMapLocalState(): void {
   );
 }
 
-export interface UseMapSessionPersistenceOptions {
-  writeEnabled?: boolean;
-}
-
 /**
- * Custom hook to automatically persist and restore map center, zoom level, and enabled layers to localStorage.
+ * Custom hook to persist map center, zoom level, and enabled layers to localStorage
+ * only on explicit user actions (e.g. layer toggle). Restored on map mount via
+ * getSavedMapSessionState() so a user can return to the same map state without
+ * bookmarking or saving a project.
  */
-export function useMapSessionPersistence(
-  currentState?: MapSessionState | null,
-  options?: UseMapSessionPersistenceOptions
-) {
-  const writeEnabled = options?.writeEnabled ?? true;
-  const [debouncedState] = useDebounce(currentState, 1000);
-  const isFirstRender = useRef(true);
-
-  // Auto-save debounced state to LocalStorage
-  useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
+export function useMapSessionPersistence() {
+  /**
+   * Saves a single temporary map view state to localStorage (one slot, overwrites
+   * previous). Called on explicit user actions such as toggling a map layer.
+   */
+  const saveMapViewState = useCallback((state: MapSessionState) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const sanitizedState = {
+        ...state,
+        schemaVersion: SCHEMA_VERSION,
+        activeLayers: Array.from(new Set((state.activeLayers || []).map(migrateLegacyLayerId)))
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitizedState));
+    } catch (err) {
+      console.error('Failed to save map session state to localStorage:', err);
     }
+  }, []);
 
-    if (!writeEnabled) {
-      return;
-    }
-
-    if (typeof window !== 'undefined' && debouncedState) {
-      try {
-        const sanitizedState = {
-          ...debouncedState,
-          schemaVersion: SCHEMA_VERSION,
-          activeLayers: Array.from(new Set((debouncedState.activeLayers || []).map(migrateLegacyLayerId)))
-        };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitizedState));
-      } catch (err) {
-        console.error('Failed to save map session state to localStorage:', err);
-      }
-    }
-  }, [debouncedState, writeEnabled]);
-
-  // Clear or reset local storage session
+  /**
+   * Clears the temporary map session state — called on logout to prevent
+   * cross-user state bleed on shared devices.
+   */
   const clearSession = useCallback(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -205,5 +138,5 @@ export function useMapSessionPersistence(
     }
   }, []);
 
-  return { clearSession };
+  return { clearSession, saveMapViewState };
 }

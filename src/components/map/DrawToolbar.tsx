@@ -62,7 +62,8 @@ import {
   Compass,
   Hexagon,
   Share2,
-  Layers
+  Layers,
+  Hand
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useMap } from 'react-map-gl/maplibre';
@@ -133,6 +134,9 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
 
   const [isMinimized, setIsMinimized] = useState(false);
   const [wasMinimizedBefore, setWasMinimizedBefore] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const toggleDrag = () => setIsDragging(prev => !prev);
 
   React.useEffect(() => {
     if (forceMinimize) {
@@ -180,6 +184,14 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             hasSelectedFeature && activeMode !== 'select' && "ring-2 ring-emerald-500 ring-offset-1 shadow-[0_0_12px_rgba(16,185,129,0.4)] animate-pulse border-emerald-200",
             hasSelectedFeature && activeMode === 'select' && "ring-2 ring-emerald-400 ring-offset-2"
           )}
+        />
+        
+        <ToolbarButton 
+          icon={Hand} 
+          label="Pan / Drag map" 
+          active={isDragging}
+          onClick={toggleDrag}
+          className="text-surface-600 hover:text-surface-900 hover:bg-surface-100 border border-transparent hover:border-surface-200"
         />
         
         {hasSelectedFeature && onToggleBuffer && (

@@ -466,7 +466,6 @@ import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSy
 import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
 
 const UnifiedMapContainer = lazy(() => import("@/components/map/UnifiedMapContainer").then(m => ({ default: m.UnifiedMapContainer })));
-import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 import type { HeatmapMode } from "@/types/spatial";
 import type { LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
@@ -1645,15 +1644,8 @@ export const MapPage = () => {
     };
   }, [activeHeatmapMode]);
   
-  // Requirement 2: Auto-Save
-  useAutoSaveProjectMap({
-    center: { lat: viewState.latitude, lng: viewState.longitude },
-    zoom: viewState.zoom,
-    pitch: viewState.pitch,
-    bearing: viewState.bearing,
-    mapType: baseMap,
-    is3D: is3DMap
-  });
+  // Requirement 2: Map view state is saved only on explicit layer toggle
+  // via useMapSessionPersistence (saveMapViewState) — not on every move.
 
   useEffect(() => {
     const handleAddCustomSource = (e: any) => {
@@ -1832,15 +1824,9 @@ export const MapPage = () => {
     return Array.from(new Set([...activeLayers, ...eeActiveLayers]));
   }, [activeLayers, eeActiveLayers]);
 
-  // Auto-save map session state (center, zoom, enabled layers, base map) to local storage
-  useMapSessionPersistence({
-    center: { lat: viewState.latitude, lng: viewState.longitude },
-    zoom: viewState.zoom,
-    pitch: viewState.pitch,
-    bearing: viewState.bearing,
-    activeLayers,
-    baseMap
-  });
+  // Map session state is saved to localStorage only on explicit user actions
+  // (layer toggle) via saveMapViewState — not on every pan/zoom.
+  const { saveMapViewState, clearSession } = useMapSessionPersistence();
   const [mapTheme, setMapTheme] = useState<string>('analyst-neutral');
 
   // Keyboard Shortcuts for Presets (Cmd/Ctrl + 1 to 5)
@@ -2226,11 +2212,17 @@ export const MapPage = () => {
   }, [profile, layerPrefs, location.state]);
 
   const handleToggleLayer = (layerId: string) => {
-    setActiveLayers((prev) => {
-      const next = prev.includes(layerId)
-        ? prev.filter((id) => id !== layerId)
-        : [...prev, layerId];
-      return next;
+    const next = activeLayers.includes(layerId)
+      ? activeLayers.filter((id) => id !== layerId)
+      : [...activeLayers, layerId];
+    setActiveLayers(next);
+    saveMapViewState({
+      center: { lat: viewState.latitude, lng: viewState.longitude },
+      zoom: viewState.zoom,
+      pitch: viewState.pitch,
+      bearing: viewState.bearing,
+      activeLayers: next,
+      baseMap
     });
   };
   const layerPrefsRef = useRef(layerPrefs);
