@@ -28,6 +28,14 @@
         "destination": "/api"
       },
       {
+        "source": "/login",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/app/map/**",
+        "destination": "/index.html"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }
