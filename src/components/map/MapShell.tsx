@@ -78,14 +78,14 @@ function MapShell(): React.ReactNode {
 
         {/* Top-center HUD skeleton */}
         <div
-          className="absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-[calc(100vw-1rem)]"
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] pointer-events-none max-w-[calc(100vw-1rem)]"
         >
           <div className="h-10 w-48 rounded-full bg-surface-100 dark:bg-surface-200 animate-pulse" />
         </div>
 
         {/* Bottom status bar skeleton */}
         <div
-          className="absolute bottom-2 left-1/2 -translate-x-1/2 z-30 h-8 rounded-full bg-surface-100 dark:bg-surface-200 animate-pulse w-40"
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] h-8 rounded-full bg-surface-100 dark:bg-surface-200 animate-pulse w-40"
         />
       </main>
 
