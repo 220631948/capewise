@@ -287,7 +287,7 @@ export const MapCanvasStatusOverlay: React.FC<{
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
+          className="pointer-events-none absolute top-3 left-1/2 z-[var(--z-tool-strip,30)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
         >
           <Loader2 className="h-4 w-4 animate-spin text-primary-500 shrink-0" />
           <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
@@ -308,7 +308,7 @@ export const MapCanvasStatusOverlay: React.FC<{
       {activeError && !isAnyLoading && (
         <div
           role="alert"
-          className="pointer-events-auto absolute top-3 left-1/2 z-30 flex max-w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-state-error/30 bg-surface-50 dark:bg-surface-900 px-3.5 py-2.5 shadow-xl"
+          className="pointer-events-auto absolute top-3 left-1/2 z-[var(--z-tool-strip,30)] flex max-w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-state-error/30 bg-surface-50 dark:bg-surface-900 px-3.5 py-2.5 shadow-xl"
         >
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-state-error/10">
             <AlertTriangle className="h-4 w-4 text-state-error" />
@@ -345,7 +345,7 @@ export const MapCanvasStatusOverlay: React.FC<{
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute top-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
+          className="pointer-events-none absolute top-24 left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
         >
           <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
             Zoom in to view {zoomGatedLayers.length === 1 ? (getLayer(zoomGatedLayers[0][0])?.name || zoomGatedLayers[0][0]) : `${zoomGatedLayers.length} layers`} (zoom {Math.min(...zoomGatedLayers.map(([, s]) => s.minzoom || 13))}+)
@@ -357,7 +357,7 @@ export const MapCanvasStatusOverlay: React.FC<{
       {isEmpty && (
         <div
           data-overlay-id="map-empty-state"
-          className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-full border border-surface-200/90 dark:border-surface-800/90 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-lg backdrop-blur-md"
+          className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 z-[var(--z-status,10)] flex items-center gap-2 rounded-full border border-surface-200/90 dark:border-surface-800/90 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-lg backdrop-blur-md"
         >
           <Layers className="h-4 w-4 text-primary-500 shrink-0" />
           <span className="text-xs font-medium text-surface-700 dark:text-surface-300">
