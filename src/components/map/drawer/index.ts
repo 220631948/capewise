@@ -19,6 +19,7 @@ export type {
   DrawerTabComponentProps,
 } from './types';
 export { normalizeDrawerTab } from './types';
+export { DrawerShell } from './DrawerShell';
 export { DrawerTabBar, CANONICAL_DRAWER_TABS } from './DrawerTabBar';
 export type { DrawerTabBarProps } from './DrawerTabBar';
 export { PropertyTab } from './PropertyTab';
