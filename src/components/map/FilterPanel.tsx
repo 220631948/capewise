@@ -1,5 +1,4 @@
-/**
- * ============================================================
+/** * ============================================================
  * FILE: src/components/map/FilterPanel.tsx
  * PURPOSE:
  *   Panel for filtering visible map data by property type, watchlists, and AI
