@@ -323,7 +323,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                   ERF {feature.erfNumber || feature.id}
                 </h3>
                 <p className="text-xs text-surface-500 mt-0.5">
-                  {feature.zoning || 'SR1'} • {feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 492}m²
+                  {feature.zoning || 'SR1'} • {feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || (feature.properties as any)?.extentM2 || 0}m²
                 </p>
               </div>
 

@@ -186,7 +186,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
         value: valZar,
         stage: 'lead' as const,
         priority: 'Medium' as const,
-        notes: `Zoning: ${selectedParcel.zoningCode || 'SR1'} • Extent: ${selectedParcel.extentM2 || 492}m²`
+        notes: `Zoning: ${selectedParcel.zoningCode || 'SR1'} • Extent: ${selectedParcel.extentM2 || (selectedParcel as any).areaSqm || 0}m²`
       };
 
       try {

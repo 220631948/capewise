@@ -364,7 +364,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
     return CADASTRE_PARCELS_STORE.map(p => {
       const monthlyRates = SpatialComputationService.coctFY2025(p.valuationZar, p.zoningCode).monthlyPropertyRatesZar;
       const utilityEstimate = monthlyRates + 185 + 224;
-      const extentM2 = (p as unknown as { extentM2?: number }).extentM2 || Math.round(p.valuationZar / 2800) || 492;
+      const extentM2 = (p as unknown as { extentM2?: number }).extentM2 ?? (p as any).areaSqm ?? 0;
       return {
         id: p.id,
         erfNumber: p.erfNumber,

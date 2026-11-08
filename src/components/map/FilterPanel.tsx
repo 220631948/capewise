@@ -110,6 +110,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
     if (result) {
        const newFilters: any = {};
        if (result.municipality) newFilters.locations = [result.municipality];
+       else if (result.keyword) newFilters.locations = [result.keyword];
        if (result.zoning && result.zoning.length > 0) newFilters.propertyTypes = result.zoning;
        if (result.priceMin !== undefined) {
          setMinPriceTemp(result.priceMin.toString());

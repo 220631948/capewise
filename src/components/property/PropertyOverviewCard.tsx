@@ -178,6 +178,8 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
   const areaRaw = (feature.properties?.['SHAPE.STArea()'] as number | undefined)
     ?? (feature.properties?.SHAPE_Area as number | undefined)
     ?? feature.areaSqm
+    ?? (feature.properties?.extentM2 as number | undefined)
+    ?? (featAny.extentM2 as number | undefined)
     ?? (featAny.extentSqm as number | undefined)
     ?? null;
   const areaSqm = typeof areaRaw === 'number' && Number.isFinite(areaRaw) && areaRaw > 0 ? Math.round(areaRaw) : null;

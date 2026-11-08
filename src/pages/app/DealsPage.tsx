@@ -434,9 +434,11 @@ export default function DealsPage() {
         type: 'Polygon',
         coordinates: matched.coordinates
       },
+      areaSqm: matched.extentM2,
       properties: {
-        'SHAPE.STArea()': matched.extentM2 || 492,
-        SHAPE_Area: matched.extentM2 || 492,
+        'SHAPE.STArea()': matched.extentM2,
+        SHAPE_Area: matched.extentM2,
+        extentM2: matched.extentM2,
         OBJECTID: matched.objectId,
         ERF_NO: matched.erfNumber,
         SUBURB: matched.suburb,
@@ -463,9 +465,11 @@ export default function DealsPage() {
           [18.47175, -34.05785]
         ]]
       },
+      areaSqm: 495,
       properties: {
-        'SHAPE.STArea()': 492,
-        SHAPE_Area: 492,
+        'SHAPE.STArea()': 495,
+        SHAPE_Area: 495,
+        extentM2: 495,
         ERF_NO: cleanId || deal.parcelId,
         SUBURB: 'Cafda Village',
         ZONING: 'Single Residential 1 (SR1)'

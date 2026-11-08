@@ -208,15 +208,13 @@ Text outline (every page links back to Home — no dead ends):
 - **Algolia Search** for full-text search
 - **Google Gemini AI** for natural language processing
 
-### Infrastructure & Deployment
-- **Frontend**: Static SPA hosted via Firebase Hosting (production, `https://capewise-fd-dev.web.app`); local development via Vite
-- **API**: Express server deployed to Azure App Service
-- **Storage**: Azure Blob Storage (account `capewisefddev`, private container `app-uploads`, Hot LRS, East US) — the only working production upload path. The Firebase Storage bucket is NOT provisioned; `VITE_STORAGE_PROVIDER=azure` is required for production builds. Browser uploads PUT directly to blob via short-lived server-minted SAS (`POST /api/storage/azure/sas`, Firebase ID-token gated).
-- **Database**: 
-  - Development: Firestore (local emulator or Firebase project)
-  - Production: PostgreSQL via Drizzle ORM (see `src/db/`, configured through `SQL_HOST / SQL_DB_NAME / SQL_USER / SQL_PASSWORD`)
-- **CI/CD**: GitHub Actions for ESLint, TypeScript type-checking, gitleaks secret scanning, CodeQL, and production builds
-- **Monitoring**: Custom diagnostic panels for Google Maps API and Firestore
+### Infrastructure & Deployment (reported topology; verify before relying on it)
+- **Frontend**: Static SPA intended for Firebase Hosting (`https://capewise-fd-dev.web.app`). Deploy via `npm run deploy:hosting` → `scripts/deploy-firebase.sh`. Production deploy has not been independently verified in this review.
+- **API**: Express server intended for Azure App Service at `https://capewise-fd-dev-api.azurewebsites.net`, health `/api/health`. Deploy via `npm run deploy:azure` → `scripts/deploy-azure.sh`. Order: API first, then hosting (`npm run deploy:all` orchestrates both). No bare `deploy` script.
+- **Storage**: Azure Blob Storage is the production upload path (private container `app-uploads`; server-minted short-lived SAS via `POST /api/storage/azure/sas`, Firebase ID-token gated). `VITE_STORAGE_PROVIDER=azure` is required for production builds. The Firebase Storage bucket is NOT provisioned.
+- **Database**: Development defaults to Firestore (emulator or Firebase project). Production targets PostgreSQL via Drizzle ORM (`src/db/`, `SQL_HOST / SQL_DB_NAME / SQL_USER / SQL_PASSWORD`); migration authority and cutover are unverified.
+- **CI/CD**: GitHub Actions workflows exist for lint, type-check, gitleaks, and builds. Hosted CI runner capacity is degraded (no required-check result recorded since 2026-10-22); do not assume CI gates are currently green.
+- **Monitoring**: Custom diagnostic panels for Google Maps API and Firestore exist; enterprise alerting/backup is PROPOSED, not yet operational.
 
 ## Getting Started
 
@@ -704,6 +702,15 @@ Every source file **MUST** include a FILE: documentation header as the first com
 - End-to-end tests for authentication and key workflows
 - Test accessibility with axe-core
 - Test spatial calculations with known fixtures
+
+## Commercial status (honest)
+
+CapeWise is **not yet commercially ready to ship as a paid product**. These are verified facts, not objections to work around:
+
+- **Billing / entitlements**: MISSING / PROPOSED. Checkout returns HTTP 503 by default; no payment service provider is selected (PayFast is a hypothesis, not committed); no sandbox credentials configured.
+- **Paying customer**: Not yet validated. No confirmed buyer conversation for a parcel dossier or valuation report.
+- **Data rights**: CoCT municipal valuation / zoning / parcel redistribution rights are NOT confirmed (RESEARCH_REQUIRED). Selling unlicensed municipal data inside paid dossiers is a launch blocker.
+- **Recommended first step**: run buyer interviews and confirm data licensing before pricing or checkout. See `docs/COMMERCIAL_MODEL.md`, `docs/ROADMAP.md`, `docs/PRODUCT.md`.
 
 ## Known Limitations
 

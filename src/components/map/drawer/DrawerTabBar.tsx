@@ -125,7 +125,7 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
           tabIndex={isSelected ? 0 : -1}
           onClick={() => onTabChange(tab.id)}
           className={cn(
-            "px-3 py-2 min-h-[44px] min-w-[44px] text-xs font-semibold rounded-lg transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none",
+            "px-3 py-2 min-h-[44px] min-w-[44px] shrink-0 text-xs font-semibold rounded-lg transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none",
             isSelected
               ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-semibold border border-primary-500/20 shadow-2xs"
               : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100/80 dark:hover:bg-surface-800/80 border border-transparent"
