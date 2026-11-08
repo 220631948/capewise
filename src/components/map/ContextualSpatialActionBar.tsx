@@ -220,7 +220,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           <MapPin className="w-4 h-4" />
         </div>
         <div>
-          <div className="font-bold text-white">
+          <div className="font-bold text-surface-50">
             Erf {selectedParcel.erfNumber}
           </div>
           <div className="text-[10px] text-surface-300 font-mono">
@@ -236,10 +236,10 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           variant="outline"
           onClick={() => handleRunBuffer(250)}
           disabled={activeCalculation !== null}
-          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white border-surface-700 cursor-pointer"
+          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-surface-50 border-surface-700 cursor-pointer"
         >
           {activeCalculation === 'buffer-250' ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-state-success animate-pulse" />
           ) : (
             <Compass className="w-3.5 h-3.5 text-primary-400" />
           )}
@@ -251,12 +251,12 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           variant="outline"
           onClick={() => handleRunBuffer(500)}
           disabled={activeCalculation !== null}
-          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white border-surface-700 cursor-pointer"
+          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-surface-50 border-surface-700 cursor-pointer"
         >
           {activeCalculation === 'buffer-500' ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-state-success animate-pulse" />
           ) : (
-            <Layers className="w-3.5 h-3.5 text-teal-400" />
+            <Layers className="w-3.5 h-3.5 text-state-info" />
           )}
           500m Catchment
         </Button>
@@ -265,10 +265,10 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           size="sm"
           onClick={handleRunValuationRoll}
           disabled={activeCalculation !== null}
-          className="text-xs gap-1.5 h-8 bg-primary-600 hover:bg-primary-500 text-white font-bold cursor-pointer border-0 shadow-md shadow-primary-600/20"
+          className="text-xs gap-1.5 h-8 bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold cursor-pointer border-0 shadow-md shadow-primary-600/20"
         >
           {activeCalculation === 'valuation' ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-white animate-pulse" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-surface-50 animate-pulse" />
           ) : (
             <Calculator className="w-3.5 h-3.5" />
           )}
@@ -308,9 +308,9 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
               detail: { selectedParcel, coordinates } 
             }));
           }}
-          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-amber-600/20 text-amber-300 border-amber-500/40 cursor-pointer font-semibold shadow-sm"
+          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-state-warning/20 text-state-warning border-state-warning/40 cursor-pointer font-semibold shadow-sm"
         >
-          <Scale className="w-3.5 h-3.5 text-amber-400" />
+          <Scale className="w-3.5 h-3.5 text-state-warning" />
           Valuation Appeal
         </Button>
 
@@ -319,10 +319,10 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           variant="outline"
           onClick={handleCreateDeal}
           disabled={activeCalculation !== null}
-          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-emerald-600/20 text-emerald-400 border-emerald-500/30 cursor-pointer font-semibold"
+          className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-state-success/20 text-state-success border-state-success/30 cursor-pointer font-semibold"
         >
           {activeCalculation === 'deal' ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-state-success animate-pulse" />
           ) : (
             <Briefcase className="w-3.5 h-3.5" />
           )}
@@ -334,7 +334,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
       {onClose && (
         <button
           onClick={onClose}
-          className="text-surface-400 hover:text-white p-1 rounded-lg transition-colors ml-1 cursor-pointer"
+          className="text-surface-400 hover:text-surface-50 p-1 rounded-lg transition-colors ml-1 cursor-pointer"
           aria-label="Close spatial action bar"
         >
           <X className="w-4 h-4" />

@@ -130,7 +130,7 @@ export const RBACDiagnosticView: React.FC = () => {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
       {/* Active User Sessions & Impersonation States */}
-      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md">
+      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md">
         <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
           <div className="flex items-center gap-2">
             <Users className="w-4.5 h-4.5 text-blue-500" />
@@ -217,7 +217,7 @@ export const RBACDiagnosticView: React.FC = () => {
       </div>
 
       {/* RBAC Diagnostic Logging View */}
-      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md">
+      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md">
         <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4.5 h-4.5 text-amber-500" />
@@ -253,7 +253,7 @@ export const RBACDiagnosticView: React.FC = () => {
                     <p className="text-xs font-medium text-surface-900 dark:text-surface-200 truncate mb-1" title={log.url}>
                       {log.url}
                     </p>
-                    <p className="text-[11px] text-red-600 dark:text-red-300 italic font-mono bg-surface-50 dark:bg-surface-950 p-1.5 rounded border border-red-100 dark:border-red-900/20 max-w-full overflow-hidden text-ellipsis whitespace-nowrap">
+                    <p className="text-[11px] text-red-600 dark:text-red-300 italic font-mono bg-surface-50 dark:bg-surface-900 p-1.5 rounded border border-red-100 dark:border-red-900/20 max-w-full overflow-hidden text-ellipsis whitespace-nowrap">
                       {log.error || "Unknown authentication/authorization error"}
                     </p>
                   </div>

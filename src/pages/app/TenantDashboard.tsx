@@ -191,7 +191,7 @@ export const TenantDashboard: React.FC = () => {
         ].map((item, index) => (
           <div
             key={item.label}
-            className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 flex items-center justify-between gap-4 shadow-sm"
+            className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 flex items-center justify-between gap-4 shadow-sm"
           >
             <div className="space-y-1.5 min-w-0">
               <span className="text-[10px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
@@ -215,7 +215,7 @@ export const TenantDashboard: React.FC = () => {
       </div>
 
       {/* Team Impersonation Portal */}
-      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md space-y-4">
+      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md space-y-4">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-surface-200 dark:border-surface-900">
           <div>
             <h2 className="font-semibold text-surface-900 dark:text-white text-sm">Workspace Team Impersonation Portal</h2>

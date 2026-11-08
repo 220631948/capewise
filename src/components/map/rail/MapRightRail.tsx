@@ -37,6 +37,9 @@
  *     dark:bg-surface-900/95 backdrop-blur-md border border-surface-200/80 dark:border-surface-800 shadow-2xl),
  *     compact icon pill tabs (bg-primary-500/10 text-primary-600 dark:text-primary-400),
  *     min-44px touch targets on mobile drag handle, close button, and tab triggers with focus-ring.
+ *   - 2026-11-08: Replaced both `<Suspense fallback={null}>` boundaries with a dimension-matched
+ *     `RailPanelSkeleton` (role="status" + aria-busy) so a lazy panel load reports a Loading state
+ *     and holds the rail height instead of collapsing and shifting content on resolve.
  *
  * AI AGENT NOTES:
  *   - Design tokens only (primary-*, surface-*).
@@ -46,6 +49,7 @@
 import React, { lazy, Suspense, useEffect } from 'react';
 import { Bot, MessageSquare, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Skeleton } from '@/components/ui/Skeleton';
 
 export type RightRailTab = 'agent' | 'chat';
 
@@ -83,6 +87,24 @@ const UnifiedIntelligenceRail = lazy(() =>
 );
 const MarketChatPanel = lazy(() =>
   import('@/components/ai/MarketChatPanel').then(m => ({ default: m.MarketChatPanel }))
+);
+
+/**
+ * Dimension-matched Loading fallback for the lazy rail panels.
+ * A `null` fallback leaves an empty panel with zero announced status; this keeps
+ * the rail height stable (no CLS) and gives assistive tech a role="status".
+ */
+const RailPanelSkeleton: React.FC = () => (
+  <div className="h-full flex flex-col gap-3 p-4" aria-busy="true">
+    <Skeleton className="h-4 w-2/3 shrink-0" />
+    <Skeleton className="h-3 w-1/2 shrink-0" />
+    <div className="flex-1 min-h-0 space-y-2.5">
+      <Skeleton className="h-16 w-full" />
+      <Skeleton className="h-16 w-full" />
+      <Skeleton className="h-16 w-5/6" />
+    </div>
+    <Skeleton className="h-11 w-full shrink-0" />
+  </div>
 );
 
 export const MapRightRail: React.FC<MapRightRailProps> = ({
@@ -209,7 +231,7 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
             aria-labelledby={showTabs ? 'right-rail-tab-agent' : undefined}
             className="h-full"
           >
-            <Suspense fallback={null}>
+            <Suspense fallback={<RailPanelSkeleton />}>
               <UnifiedIntelligenceRail
                 isOpen={showGisAgent}
                 onClose={onClose}
@@ -227,7 +249,7 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
             aria-labelledby={showTabs ? 'right-rail-tab-chat' : undefined}
             className="h-full"
           >
-            <Suspense fallback={null}>
+            <Suspense fallback={<RailPanelSkeleton />}>
               <MarketChatPanel
                 onClose={onClose}
                 viewportStats={viewportStats}

@@ -358,7 +358,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
               placeholder="e.g. 5 Retreat Road Development Site"
-              className="bg-surface-950 border-surface-700 text-surface-100 text-xs h-9"
+              className="bg-surface-900 border-surface-700 text-surface-100 text-xs h-9"
             />
           </div>
 
@@ -376,7 +376,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                   value={parcelId}
                   onChange={(e) => setParcelId(e.target.value)}
                   placeholder="e.g. Erf 1029"
-                  className="bg-surface-950 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono"
+                  className="bg-surface-900 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono"
                 />
               </div>
             </div>
@@ -390,7 +390,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="e.g. Cafda Village, Retreat"
-                className="bg-surface-950 border-surface-700 text-surface-100 text-xs h-9"
+                className="bg-surface-900 border-surface-700 text-surface-100 text-xs h-9"
               />
             </div>
           </div>
@@ -407,7 +407,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                   id="modal-deal-stage"
                   value={stage}
                   onChange={(e) => setStage(e.target.value as DealStage)}
-                  className="w-full bg-surface-950 border border-surface-700 rounded-md text-surface-100 text-xs pl-8 pr-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                  className="w-full bg-surface-900 border border-surface-700 rounded-md text-surface-100 text-xs pl-8 pr-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
                 >
                   {DEAL_STAGES_ORDERED.map((stg) => (
                     <option key={stg} value={stg}>
@@ -426,7 +426,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                 id="modal-deal-priority"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as DealPriority)}
-                className="w-full bg-surface-950 border border-surface-700 rounded-md text-surface-100 text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                className="w-full bg-surface-900 border border-surface-700 rounded-md text-surface-100 text-xs px-3 h-9 focus:outline-none focus:ring-1 focus:ring-primary-500"
               >
                 <option value="High">High Priority</option>
                 <option value="Medium">Medium Priority</option>
@@ -449,7 +449,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
                   placeholder="e.g. 1450000"
-                  className="bg-surface-950 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono text-emerald-400 font-bold"
+                  className="bg-surface-900 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono text-emerald-400 font-bold"
                 />
               </div>
             </div>
@@ -465,7 +465,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                   type="date"
                   value={targetDate}
                   onChange={(e) => setTargetDate(e.target.value)}
-                  className="bg-surface-950 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono"
+                  className="bg-surface-900 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono"
                 />
               </div>
             </div>
@@ -473,7 +473,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
 
           {/* Live CoCT Statutory Underwriting Breakdown */}
           {parseFloat(value) > 0 && (
-            <div className="p-3 rounded-xl bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 space-y-1.5 text-xs font-mono">
+            <div className="p-3 rounded-xl bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 space-y-1.5 text-xs font-mono">
               <div className="flex items-center justify-between text-surface-600 dark:text-surface-300">
                 <span className="text-[11px]">CoCT Valuation (ZAR):</span>
                 <span className="font-bold text-surface-900 dark:text-surface-50">R {(parseFloat(value) || 0).toLocaleString()}</span>
@@ -502,7 +502,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
           )}
 
           {/* Expandable Captured Underwriting & Spatial Evidence Preview */}
-          <div className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/70 dark:bg-surface-950/70 overflow-hidden text-xs">
+          <div className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/70 dark:bg-surface-900/70 overflow-hidden text-xs">
             <button
               type="button"
               onClick={() => setIsEvidenceExpanded(!isEvidenceExpanded)}
@@ -586,12 +586,12 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="e.g. SR1 zoning, Floor factor 1.0, 500m to transit hub, R300k statutory rebate applied."
-              className="bg-surface-950 border-surface-700 text-surface-100 text-xs h-18 resize-none"
+              className="bg-surface-900 border-surface-700 text-surface-100 text-xs h-18 resize-none"
             />
           </div>
 
           {/* Statutory Compliance Footer Banner */}
-          <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-950/60 border border-surface-800 text-[10px] text-surface-400">
+          <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-900/60 border border-surface-800 text-[10px] text-surface-400">
             <ShieldCheck className="w-3.5 h-3.5 text-primary-400 shrink-0" />
             <span>Automated GV2025 rates overhead and yield are computed strictly via City of Cape Town sliding-tier formulas.</span>
           </div>

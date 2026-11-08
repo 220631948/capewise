@@ -589,7 +589,7 @@ export default function DealsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-surface-950 text-surface-50 p-4 sm:p-6 md:p-8 selection:bg-primary-500/30">
+    <div className="min-h-screen bg-surface-900 text-surface-50 p-4 sm:p-6 md:p-8 selection:bg-primary-500/30">
       <a href="#deals-main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">Skip to deals content</a>
       <div className="max-w-[1700px] mx-auto space-y-6 sm:space-y-8">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-surface-800 pb-6">
@@ -634,13 +634,13 @@ export default function DealsPage() {
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 w-full max-w-lg min-w-0">
             <div className="relative flex-1 min-w-0">
               <Search className="h-4 w-4 text-surface-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
-              <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-surface-950 border border-surface-700 text-surface-100 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
+              <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-surface-900 border border-surface-700 text-surface-100 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-surface-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
             </div>
             <select
               value={selectedPriorityFilter}
               onChange={e => setSelectedPriorityFilter(e.target.value)}
               aria-label="Filter deals by priority"
-              className="min-h-[44px] bg-surface-950 border border-surface-700 text-surface-200 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono shrink-0 cursor-pointer"
+              className="min-h-[44px] bg-surface-900 border border-surface-700 text-surface-200 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono shrink-0 cursor-pointer"
             >
               <option value="ALL">All Priorities</option>
               <option value="High">High Priority</option>
@@ -690,7 +690,7 @@ export default function DealsPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-900/70 border border-surface-800 rounded-2xl px-4 py-2.5 backdrop-blur-md">
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-mono text-surface-400 uppercase tracking-wider">Density:</span>
-                <div className="inline-flex rounded-xl bg-surface-950 p-0.5 border border-surface-800" role="group" aria-label="Row density">
+                <div className="inline-flex rounded-xl bg-surface-900 p-0.5 border border-surface-800" role="group" aria-label="Row density">
                   <button
                     type="button"
                     onClick={() => setDensity('standard')}
@@ -724,7 +724,7 @@ export default function DealsPage() {
                     onClick={() => setIsColMenuOpen(v => !v)}
                     aria-label="Toggle column visibility"
                     aria-expanded={isColMenuOpen}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-950 border border-surface-800 hover:border-surface-700 px-3 py-1.5 text-xs font-mono text-surface-200 hover:text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-900 border border-surface-800 hover:border-surface-700 px-3 py-1.5 text-xs font-mono text-surface-200 hover:text-white transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <Columns3 className="h-3.5 w-3.5 text-primary-400" aria-hidden />
                     <span>Columns</span>
@@ -734,7 +734,7 @@ export default function DealsPage() {
                   </button>
 
                   {isColMenuOpen && (
-                    <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface-950 border border-surface-700/80 p-3 shadow-2xl z-30 space-y-2 backdrop-blur-xl">
+                    <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-surface-900 border border-surface-700/80 p-3 shadow-2xl z-30 space-y-2 backdrop-blur-xl">
                       <div className="flex items-center justify-between border-b border-surface-800 pb-2">
                         <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-300">Visible Columns</span>
                         <button
@@ -835,7 +835,7 @@ export default function DealsPage() {
               <div className="overflow-auto max-h-[70vh]">
                 <table className="w-full text-left text-xs tabular-nums">
                   <caption className="sr-only">Property acquisition deals with stage, priority, valuation, monthly rates, yield, owner and target date. Activate column headers to sort.</caption>
-                  <thead className="bg-surface-950/80 border-b border-surface-800 text-surface-400 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
+                  <thead className="bg-surface-900/80 border-b border-surface-800 text-surface-400 font-mono text-[11px] uppercase tracking-wider sticky top-0 z-10">
                     <tr>
                       <th scope="col" className="py-3 px-3 w-12 text-center">
                         <input
@@ -1022,7 +1022,7 @@ export default function DealsPage() {
                               <select
                                 value={deal.stage}
                                 onChange={e => handleSetDirectStage(deal.id, e.target.value as DealStage)}
-                                className="ml-2 bg-surface-950 border border-surface-700 rounded px-1 py-0.5 text-[11px] text-surface-200"
+                                className="ml-2 bg-surface-900 border border-surface-700 rounded px-1 py-0.5 text-[11px] text-surface-200"
                                 aria-label={`Move ${deal.projectName} stage`}
                               >
                                 <option value={deal.stage} disabled>{stg.badge}</option>

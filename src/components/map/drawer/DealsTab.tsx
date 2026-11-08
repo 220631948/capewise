@@ -26,6 +26,17 @@
  *     utilities with state-success, state-warning, and primary-* tokens; ensured min-44px
  *     touch targets on all sub-pills, buttons, and select dropdowns with focus-ring;
  *     formatted metrics, variances, and values with tabular-nums font-mono.
+ *   - 2026-11-08: Comparison chart fills now use bare token references
+ *     (`var(--color-primary-500)`, `var(--color-state-warning)`) — the raw-hex
+ *     fallbacks are gone and `--state-warning` was the wrong var name
+ *     (`--color-state-warning` is the defined one), so the second bar previously
+ *     rendered with Recharts' own default colour. The Side-By-Side audit table and
+ *     variance chart are now gated on a real selected comparison parcel
+ *     (`hasRealCompTarget`); with no second parcel they are replaced by an Empty
+ *     state, because the previous synthesised row (placeholder erf, R1.85M valuation,
+ *     *1.15 extrapolation, fake 450 m2 extent) presented invented figures as data.
+ *     The `compItem` synthesis and its helper values are retained for the chart key
+ *     types but never rendered without a real target.
  * ============================================================
  */
 
@@ -171,6 +182,14 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
 
   const currentKey = feature.erfNumber ? `Erf ${feature.erfNumber}` : 'Current Erf';
   const compKey = compItem.erfNumber ? `Erf ${compItem.erfNumber}` : 'Compared';
+
+  /**
+   * When no second parcel is actually selected for comparison, `compItem` above is a
+   * SYNTHESISED placeholder. Its valuation, extent and zoning are not sourced evidence,
+   * so the audit table and variance chart are withheld and an Empty state is shown
+   * instead — the platform must never present invented statutory/market figures as data.
+   */
+  const hasRealCompTarget = otherCompareParcels.length > 0;
 
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
@@ -470,8 +489,23 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             </div>
           )}
 
-          {/* Side-by-Side Variance Table */}
-          <div className="space-y-2">
+          {!hasRealCompTarget ? (
+            /* Empty state: no sourced second parcel, so no audit table or variance chart. */
+            <div className="p-4 rounded-xl border border-dashed border-surface-300 dark:border-surface-700 bg-surface-50/60 dark:bg-surface-900/60 text-center space-y-2">
+              <Scale className="w-5 h-5 mx-auto text-surface-400" aria-hidden="true" />
+              <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
+                Side-By-Side Property Audit
+              </h4>
+              <p className="text-xs text-surface-600 dark:text-surface-400">
+                Add a second parcel to Compare to see sourced valuation, extent and zoning variance.
+              </p>
+              <p className="text-[10px] text-surface-500">
+                A comparison row is only shown when a real parcel is selected — no estimated figures are substituted.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+            <div className="space-y-2">
             <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 tracking-wider uppercase font-mono">
               Side-By-Side Property Audit
             </h4>
@@ -583,17 +617,19 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: '10px', paddingTop: '5px' }} />
-                  <Bar dataKey={currentKey} fill="var(--color-primary-500, #0e98d9)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                  <Bar dataKey={compKey} fill="var(--state-warning, #d97706)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                  <Bar dataKey={currentKey} fill="var(--color-primary-500)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                  <Bar dataKey={compKey} fill="var(--color-state-warning)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
-          </div>
+            </div>
+            </div>
+          )}
 
           <p className="text-[10px] text-surface-500 italic text-center">
-            {otherCompareParcels.length > 0
+            {hasRealCompTarget
               ? `Comparing active selection against custom compared Erf ${compItem.erfNumber}.`
-              : `No secondary parcel added to comparison list. Comparing against regional zoning model default.`}
+              : `No secondary parcel added to comparison list.`}
           </p>
         </div>
       )}

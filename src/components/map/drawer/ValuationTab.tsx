@@ -47,6 +47,12 @@
  *     tokens with state-success and primary-*; formatted currency and figures with
  *     tabular-nums font-mono text-xs font-semibold; applied text-[10px] font-bold uppercase
  *     tracking-wider micro-labels; ensured min-44px touch targets on CMA select dropdowns with focus-ring.
+ *   - 2026-11-08: CMA filter toolbar stacks to a single column below the `sm` breakpoint
+ *     (was a fixed 3-up `grid-cols-3` that cramped the selects in a narrow drawer) and
+ *     every wrapper is `min-w-0` so the option text cannot force horizontal overflow.
+ *     Each select is now labelled once via `<label htmlFor>` + `id` — the duplicate
+ *     `aria-label` that competed with the visible label was removed, so screen readers
+ *     announce a single programmatic name (WCAG 3.3.2 / 4.1.2).
  *
  * AI AGENT NOTES:
  *   - Respect coctFY2025() rules from AGENTS.md §5: never hardcode rate factors!
@@ -190,14 +196,14 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
           <span className="text-[10px] tabular-nums font-mono text-surface-500 font-semibold">Radius: {compRadiusKm} km</span>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 pt-1">
-          <div>
-            <label className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Radius (km)</label>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+          <div className="min-w-0">
+            <label htmlFor="cma-radius-km" className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Radius (km)</label>
             <select
+              id="cma-radius-km"
               value={compRadiusKm}
               onChange={(e) => setCompRadiusKm(Number(e.target.value))}
-              aria-label="Comparable sales radius in kilometers"
-              className="w-full text-xs tabular-nums font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="w-full min-w-0 text-xs tabular-nums font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <option value={0.5}>0.5 km</option>
               <option value={1.0}>1.0 km</option>
@@ -206,26 +212,26 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
             </select>
           </div>
 
-          <div>
-            <label className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Zoning Match</label>
+          <div className="min-w-0">
+            <label htmlFor="cma-zoning-match" className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Zoning Match</label>
             <select
+              id="cma-zoning-match"
               value={compZoningMatchOnly ? 'exact' : 'any'}
               onChange={(e) => setCompZoningMatchOnly(e.target.value === 'exact')}
-              aria-label="Filter comparables by zoning match"
-              className="w-full text-xs font-sans bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="w-full min-w-0 text-xs font-sans bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <option value="any">Any Zoning</option>
               <option value="exact">Exact Zoning</option>
             </select>
           </div>
 
-          <div>
-            <label className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Window</label>
+          <div className="min-w-0">
+            <label htmlFor="cma-date-window" className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Window</label>
             <select
+              id="cma-date-window"
               value={compDateWindowMonths}
               onChange={(e) => setCompDateWindowMonths(Number(e.target.value))}
-              aria-label="Filter comparables by transaction time window"
-              className="w-full text-xs tabular-nums font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="w-full min-w-0 text-xs tabular-nums font-mono bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-2.5 py-1.5 min-h-[44px] text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <option value={12}>12 Months</option>
               <option value={24}>24 Months</option>

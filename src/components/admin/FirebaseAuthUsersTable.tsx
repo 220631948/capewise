@@ -90,7 +90,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
   if (profile?.role !== 'super_admin') return null;
 
   return (
-    <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden mt-6">
+    <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden mt-6">
       <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900 mb-4">
         <div className="flex items-center gap-2">
           <Shield className="w-5 h-5 text-primary-500" />
