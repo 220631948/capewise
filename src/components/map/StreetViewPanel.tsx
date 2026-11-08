@@ -32,6 +32,7 @@
  *     <img> with src=/api/streetview/static?lat&lng&size=600x400.
  *
  * CHANGE NOTES:
+ *   - 2026-11-08: Token harmonization: replaced prohibited surface-950 scrim gradient with canonical surface-900 per AGENTS.md §7.
  *   - 2026-11-07: Refined Spatial Studio refactor: adaptive glassmorphism container, 44px touch targets on expand button, eliminated raw text-white/bg-white classes, uppercase micro-labels and tabular mono coordinates.
  *   - referrerPolicy="no-referrer" on the image.
  *   - 2026-09-09: Replaced external placehold.co fallback with self-contained unavailable UI state; added EPSG:4326/Null-Island coordinate validation and location change state reset to prevent stuck error states.
@@ -94,7 +95,7 @@ export const StreetViewPanel: React.FC<StreetViewPanelProps> = ({ location }) =>
         />
         
         {/* Overlay */}
-        <div className="absolute inset-0 bg-gradient-to-t from-surface-950/85 via-surface-950/30 to-transparent flex flex-col justify-end p-3">
+        <div className="absolute inset-0 bg-gradient-to-t from-surface-900/85 via-surface-900/30 to-transparent flex flex-col justify-end p-3">
           <div className="flex items-center justify-between text-surface-50">
             <div className="flex items-center gap-2">
               <Camera className="h-4 w-4 text-primary-400" />

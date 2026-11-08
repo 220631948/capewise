@@ -37,6 +37,7 @@
  *     Popup UI; PDF print action; detail-drawer navigation.
  *
  * CHANGE NOTES:
+ *   - 2026-11-08: Token harmonization: replaced non-compliant bg-surface-950 with canonical bg-surface-900 per AGENTS.md §7.
  *   - Popup content is derived from feature properties; missing fields degrade gracefully.
  *   - 2026-09-03: Removed unused hidden PropertyPDFReport and react-to-print ref which caused
  *     React error #185 (infinite update loop in Recharts inside hidden container). Direct PDF
@@ -722,7 +723,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
             </div>
 
             {/* Street View Image Display */}
-            <div className="relative aspect-video w-full bg-surface-950 overflow-hidden flex items-center justify-center">
+            <div className="relative aspect-video w-full bg-surface-900 overflow-hidden flex items-center justify-center">
               <img 
                 src={`/api/streetview/static?lat=${popupInfo.lngLat[1]}&lng=${popupInfo.lngLat[0]}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`}
                 alt={`Street View for ERF ${erfNo}`}

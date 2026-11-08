@@ -38,6 +38,7 @@
  *     Aggregate analytics display and portfolio action triggers.
  *
  * CHANGE NOTES:
+ *   - 2026-11-08: Token harmonization: replaced prohibited dark:text-white and text-white with canonical dark:text-surface-100 / text-surface-50 per AGENTS.md §7.
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
  *     Blueprint (Phase 5, Dual-State Context).
  *   - 2026-10-10: Refactored currency and extent formatting to use centralized
@@ -130,7 +131,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             <Layers className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-surface-900 dark:text-white uppercase tracking-wider font-display">
+            <h2 className="text-sm font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
               Portfolio Assembly
             </h2>
             <p className="text-meta font-mono text-surface-500">
@@ -142,7 +143,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
         <button
           type="button"
           onClick={onClearAll}
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-surface-500 hover:text-state-error hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-surface-500 hover:text-state-error hover:bg-state-error/10 dark:hover:bg-state-error/20 transition-colors cursor-pointer"
           title="Clear all selected parcels"
         >
           <Trash2 className="w-3.5 h-3.5" />
@@ -168,7 +169,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
             <span className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider block mb-1">
               Total Land Footprint
             </span>
-            <span className="text-lg font-bold font-mono text-surface-900 dark:text-white block truncate">
+            <span className="text-lg font-bold font-mono text-surface-900 dark:text-surface-100 block truncate">
               {formatExtent(stats.totalExtent)}
             </span>
             <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">Sum of cadastral polygons</span>
@@ -197,7 +198,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
 
         {/* Zoning Distribution */}
         <div className="p-3 rounded-xl border border-surface-200/80 bg-surface-50 dark:border-surface-800 dark:bg-surface-900/30">
-          <span className="text-[11px] font-bold text-surface-900 dark:text-white uppercase tracking-wider block mb-2 font-display">
+          <span className="text-[11px] font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider block mb-2 font-display">
             Zoning Mix & Land Use
           </span>
           <div className="flex flex-wrap gap-1.5">
@@ -220,7 +221,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
         {/* Selected Parcels Interactive List */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-surface-900 dark:text-white uppercase tracking-wider font-display">
+            <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
               Selected Parcels ({stats.count})
             </span>
             <span className="text-[10px] text-surface-600 dark:text-surface-300 font-medium">Click parcel to focus on map</span>
@@ -267,7 +268,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
                         e.stopPropagation();
                         onRemoveParcel(parcel.erfNumber);
                       }}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-surface-500 hover:text-state-error hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all focus:opacity-100"
+                      className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-surface-500 hover:text-state-error hover:bg-state-error/10 dark:hover:bg-state-error/20 transition-all focus:opacity-100 min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                       title="Remove from selection"
                       aria-label={`Remove Erf ${parcel.erfNumber} from selection`}
                     >
@@ -287,7 +288,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
           <button
             type="button"
             onClick={onBulkAddDeal}
-            className="flex-1 flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="flex-1 flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-surface-50 text-xs font-bold shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Plus className="w-4 h-4" />
             <span>Create Portfolio Deal</span>

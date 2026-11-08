@@ -32,6 +32,7 @@
  *     Rendered street view image or fallback with Spatial Studio badge.
  *
  * CHANGE NOTES:
+ *   - 2026-11-08: Token harmonization: replaced dark:bg-surface-950/85 with canonical dark:bg-surface-900/85 per AGENTS.md §7.
  *   - 2026-11-07: Refined Spatial Studio refactor: added Null-Island [0,0] and coordinate range guards, eliminated raw text-white/bg-black tokens, upgraded to adaptive glassmorphism badge and border tokens.
  *   - Uses the proxy endpoint; no API key in client code.
  *
@@ -82,7 +83,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({ location, cl
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover"
        />
-       <div className="absolute bottom-2 right-2 bg-surface-900/85 dark:bg-surface-950/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[9px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
+       <div className="absolute bottom-2 right-2 bg-surface-900/85 dark:bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[9px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
           Street View
        </div>
     </div>

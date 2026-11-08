@@ -40,6 +40,7 @@
  *     image; renders img + optional lightbox. No DB writes.
  *
  * CHANGE NOTES:
+ *   - 2026-11-08: Token harmonization: replaced non-compliant surface-950 tokens with canonical surface-900 per AGENTS.md §7.
  *   - 2026-11-07: Refined Spatial Studio refactor: eliminated dark:bg-surface-100 bright inversion, applied adaptive glassmorphism, 44px min touch targets on expand and close controls, tabular-nums mono coordinate telemetry, and token safety.
  *   - The availability check runs on every deps change (lat/lng/heading/
  *     pitch/fov/propertyId).
@@ -186,7 +187,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             onLoad={handleImageLoad}
             onError={handleImageError}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-surface-950/85 via-surface-950/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-4">
+          <div className="absolute inset-0 bg-gradient-to-t from-surface-900/85 via-surface-900/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-4">
              <div className="flex items-center justify-between w-full">
                 <div className="flex items-center gap-2">
                    <div className="p-1.5 bg-surface-900/80 backdrop-blur-md rounded-lg border border-surface-700/60 shadow-sm">
@@ -194,7 +195,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
                    </div>
                    <span className="text-[10px] font-bold text-surface-100 uppercase tracking-wider">Property POV (Click to Expand)</span>
                 </div>
-                <button 
+                <button
                   type="button"
                   aria-label="Expand Street View preview"
                   title="Expand Street View preview"
@@ -217,10 +218,10 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-950/80 backdrop-blur-md p-4 sm:p-6 pointer-events-auto cursor-default"
+          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-900/80 backdrop-blur-md p-4 sm:p-6 pointer-events-auto cursor-default"
           onClick={() => setExpanded(false)}
         >
-          <motion.div 
+          <motion.div
             initial={{ scale: 0.95, y: 15 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.95, y: 15 }}
@@ -238,7 +239,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
                   <p className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
                 </div>
               </div>
-              <button 
+              <button
                 type="button"
                 aria-label="Close Street View preview"
                 onClick={() => setExpanded(false)}
@@ -249,7 +250,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             </div>
 
             {/* Img Body */}
-            <div className="aspect-video relative bg-surface-950 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">
+            <div className="aspect-video relative bg-surface-900 flex items-center justify-center overflow-hidden rounded-xl border border-surface-200/50 dark:border-surface-800">
               <img 
                 src={`${src}&size=1024x768`} // Upgrade size for maximum detail
                 alt="Expanded Street View" 

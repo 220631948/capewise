@@ -41,6 +41,7 @@
  *     (strategy); no storage or network access.
  *
  * CHANGE NOTES:
+ *   - 2026-11-08: Token harmonization: replaced text-surface-950 with text-surface-900 per AGENTS.md §7.
  *   - activeYear defaults to MAX_YEAR (2026) when selectedYear is null,
  *     but reset() explicitly sends null back to the parent.
  *   - Playback uses a ref (activeYearRef) to avoid stale-closure ticks.
@@ -452,7 +453,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   className={cn(
                     "min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs transition-all shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isPlaying
-                      ? "bg-amber-500 text-surface-950 font-bold"
+                      ? "bg-amber-500 text-surface-900 font-bold"
                       : "bg-primary-600 text-surface-50 hover:bg-primary-500"
                   )}
                   aria-label={isPlaying ? "Pause timeline animation" : "Animate timeline playback"}

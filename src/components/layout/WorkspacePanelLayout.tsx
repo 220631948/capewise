@@ -77,6 +77,8 @@
  *     open, so the previous unconditional toggle collapsed the panel again after expand.
  *   - 2026-10-28 (L1 stability): Track and clear map-resize dispatch timers on unmount
  *     and coalesce consecutive drag resize dispatches to prevent memory leaks and post-unmount dispatches.
+ *   - 2026-11-08 (Token Harmonization): Replaced prohibited surface-950 and text-white in
+ *     authenticated app surfaces with canonical surface-900 and surface-100 tokens per AGENTS.md §7.
  *
  * AI AGENT NOTES:
  *   - Supports both 3-panel workbench (when leftPanelContent is passed) and legacy 4-panel
@@ -620,7 +622,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           <div className="hidden lg:flex w-80 h-full bg-surface-50 border-r border-surface-200 shrink-0" />
         ) : (
           <>
-            <div className="hidden lg:flex w-64 h-full bg-surface-950 border-r border-surface-900 shrink-0" />
+            <div className="hidden lg:flex w-64 h-full bg-surface-900 border-r border-surface-800 shrink-0" />
             <div className="hidden lg:flex w-72 h-full bg-surface-50 border-r border-surface-200 shrink-0" />
           </>
         )}
@@ -633,7 +635,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // Avoids horizontal resizers; renders fixed slide-over sheets with backdrop overlays
   if (!isDesktop) {
     return (
-      <div className={cn('relative flex flex-col h-full w-full overflow-hidden bg-surface-50', className)}>
+      <div className={cn('relative flex flex-col h-full w-full overflow-hidden bg-surface-50 dark:bg-surface-900', className)}>
         {/* Primary Map Viewport Canvas */}
         <div data-panel-id="map-viewport" className="flex-1 relative h-full w-full overflow-hidden">
           {mapViewportContent}
@@ -643,11 +645,11 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
         {leftPanelContent && effectiveLeftOpen && (
           <div className="fixed inset-0 z-40 flex">
             <div
-              className="fixed inset-0 bg-surface-950/60 backdrop-blur-xs transition-opacity"
+              className="fixed inset-0 bg-surface-900/60 backdrop-blur-xs transition-opacity"
               onClick={effectiveToggleLeft}
               aria-hidden="true"
             />
-            <div data-panel-id="left-discovery" className="relative flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-950 shadow-2xl z-50 border-r border-surface-200 dark:border-surface-800 animate-in slide-in-from-left duration-200">
+            <div data-panel-id="left-discovery" className="relative flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-900 shadow-2xl z-50 border-r border-surface-200 dark:border-surface-800 animate-in slide-in-from-left duration-200">
               <div className="flex items-center justify-between p-3 border-b border-surface-200 dark:border-surface-800 shrink-0">
                 <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
                   Discovery & Intelligence
@@ -655,7 +657,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 <button
                   type="button"
                   onClick={effectiveToggleLeft}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   aria-label="Close discovery panel"
                 >
                   <X className="w-5 h-5" />
@@ -672,19 +674,19 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
         {!leftPanelContent && isLayerOpen && (
           <div className="fixed inset-0 z-40 flex">
             <div
-              className="fixed inset-0 bg-surface-950/60 backdrop-blur-xs transition-opacity"
+              className="fixed inset-0 bg-surface-900/60 backdrop-blur-xs transition-opacity"
               onClick={onToggleLayer}
               aria-hidden="true"
             />
-            <div data-panel-id="left-discovery" className="relative ml-auto flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-100 shadow-2xl z-50 border-l border-surface-200 dark:border-surface-300 animate-in slide-in-from-right duration-200">
+            <div data-panel-id="left-discovery" className="relative ml-auto flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-900 shadow-2xl z-50 border-l border-surface-200 dark:border-surface-800 animate-in slide-in-from-right duration-200">
               <div className="flex items-center justify-between p-3 border-b border-surface-200 dark:border-surface-800 shrink-0">
-                <span className="text-xs font-bold text-surface-900 uppercase tracking-wider">
+                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
                   Property Intelligence
                 </span>
                 <button
                   type="button"
                   onClick={onToggleLayer}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   aria-label="Close layers"
                 >
                   <X className="w-5 h-5" />
@@ -703,7 +705,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             {/* Backdrop active in mid/full mode to allow map interaction in peek mode */}
             {mobileSnap !== 'peek' && (
               <div
-                className="fixed inset-0 bg-surface-950/40 backdrop-blur-xs transition-opacity pointer-events-auto"
+                className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
                 onClick={() => onToggleDetail?.(false)}
                 aria-hidden="true"
               />
@@ -712,7 +714,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               data-panel-id="detail-drawer"
               data-snap={mobileSnap}
               className={cn(
-                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-950 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
+                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
                 mobileSnap === 'peek' && "h-[22vh]",
                 mobileSnap === 'mid' && "h-[54vh]",
                 mobileSnap === 'full' && "h-[92vh]"
@@ -770,7 +772,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             panelRef={activeLeftPanelRef}
             onResize={handleLeftResize}
             className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 border-surface-200 dark:border-surface-800 transition-colors',
+              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-800 transition-colors',
               leftCollapsed ? 'border-r-0' : 'border-r',
               isDraggingHandle && 'pointer-events-none'
             )}
@@ -850,12 +852,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             panelRef={activeDetailDrawerRef}
             onResize={handleDetailResize}
             className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 shadow-xl transition-colors',
+              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-xl transition-colors',
               detailCollapsed ? 'border-l-0 shadow-none' : 'border-l border-surface-200 dark:border-surface-800',
               isDraggingHandle && 'pointer-events-none'
             )}
           >
-            <div 
+            <div
               data-panel-id="detail-drawer"
               className="h-full w-full flex flex-col overflow-hidden"
               aria-hidden={detailCollapsed || undefined}
@@ -888,12 +890,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             panelRef={activeSidebarRef}
             onResize={handleSidebarResize}
             className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-950 transition-colors',
-              sidebarCollapsed ? 'border-r-0' : 'border-r border-surface-900',
+              'h-full flex flex-col overflow-hidden bg-surface-900 transition-colors',
+              sidebarCollapsed ? 'border-r-0' : 'border-r border-surface-800',
               isDraggingHandle && 'pointer-events-none'
             )}
           >
-            <div 
+            <div
               className="h-full w-full flex flex-col overflow-hidden"
               aria-hidden={sidebarCollapsed || undefined}
               inert={sidebarCollapsed || undefined}
@@ -921,7 +923,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             panelRef={activeLayerPanelRef}
             onResize={handleLayerResize}
             className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-950 transition-colors',
+              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 transition-colors',
               layerCollapsed ? 'border-r-0' : 'border-r border-surface-200 dark:border-surface-800',
               isDraggingHandle && 'pointer-events-none'
             )}

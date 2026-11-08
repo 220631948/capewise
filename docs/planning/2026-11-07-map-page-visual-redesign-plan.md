@@ -1,8 +1,9 @@
 <!--
 FILE: docs/planning/2026-11-07-map-page-visual-redesign-plan.md
-PURPOSE: Scoped visual-redesign plan for the CapeWise MapPage workspace. PLAN-mode document — presents scope, acceptance criteria, and rollback; awaits explicit user approval before any implementation code is written.
-LAST-VERIFIED: 2026-11-07 (against src/pages/app/MapPage.tsx at commit 57c19050)
+PURPOSE: Scoped visual-redesign plan for the CapeWise MapPage workspace. PLAN-mode document — presents scope, acceptance criteria, and rollback; implementation was subsequently authorized and executed on feat/map-page-visual-redesign (see execution record).
+LAST-VERIFIED: 2026-11-07 (against src/pages/app/MapPage.tsx on feat/map-page-visual-redesign; zones wired; execution recorded in 2026-11-07-map-workspace-redesign-execution.md)
 CHANGE NOTES:
+  - 2026-11-07 (docs sync): Marked plan as executed; corrected stale "orphaned/not wired" zone note; pointed to execution record and IMPLEMENTATION_LEDGER. No implementation claims added beyond verified repo state.
   - Initial plan authored after MapPage left-panel extraction (commit 57c19050) and the map-page audit (docs/engineering/domains/map-page-redesign-audit.md).
 -->
 
@@ -11,14 +12,14 @@ CHANGE NOTES:
 ## 1. Objective
 Improve the visual hierarchy, usability, accessibility, and responsiveness of the CapeWise map workspace (`/app/map`) without changing GIS behavior, camera semantics, spatial calculations, or API contracts.
 
-## 2. Current state (verified)
-- `src/pages/app/MapPage.tsx` reduced to ~6,845 lines after left-panel extraction (commit `57c19050`); still the single owner of map state and renders inline floating controls, HUDs, modals, and the map viewport.
+## 2. Current state (verified at plan time; updated 2026-11-07)
+- `src/pages/app/MapPage.tsx` was ~6,845 lines after left-panel extraction (commit `57c19050`) and remained the single owner of map state at plan time.
 - Left-panel accordions extracted to `src/pages/app/map/MapWorkspacePanels.tsx` (presentational; state + callbacks remain in MapPage).
-- Four orphaned zone orchestrators exist in `src/pages/app/map/` (MapCanvasZone, MapToolsZone, MapStatusZone, MapSearchZone) but are **not wired into MapPage** — left untouched to avoid GIS-behavior risk.
+- Zone orchestrators in `src/pages/app/map/` (MapSearchZone, MapToolsZone, MapStatusZone and supporting modules such as MapWorkspaceContext/MapWorkspacePanels/mapOverlayRegistry) were **wired into MapPage** during execution on `feat/map-page-visual-redesign` (verified by `MapPage.tsx` imports/renders; see execution record). Earlier note that four zone orchestrators were orphaned/not wired is historical to plan time.
 - Design tokens: `src/index.css` single source (`primary-500=#0e98d9`, `surface-50..950`, `state-*`, `focus-ring`, z-index tokens `--z-canvas`..`--z-toast`).
 - Existing components (RightDetailDrawer, LayerPanel) already follow WCAG AA + 44px touch targets + surface tokens.
-- `MapPageEagerImports.test.tsx` (15 tests) covers the annotation-marker centroid contract and PERF-005 lazy boundaries; not wired into `test:quality`.
-- Build passes; MapPage chunk ~269 kB.
+- `MapPageEagerImports.test.tsx` covers annotation-marker centroid/PERF-005 lazy boundaries; execution record reports broader `test:quality` verification (516/516 PASS). Re-verify from current branch before relying on counts.
+- Execution evidence: `docs/planning/2026-11-07-map-workspace-redesign-execution.md`, `docs/refactoring/IMPLEMENTATION_LEDGER.md`, `docs/planning/15-NEXT-WORK-QUEUE.md` (2026-11-07 entries). All GIS invariants/camera/spatial/API contracts remained behavior-preserving per execution record; re-verify for release gates.
 
 ## 3. Scope — IN
 Focused, behavior-preserving visual improvements only:

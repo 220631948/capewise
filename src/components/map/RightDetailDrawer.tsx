@@ -27,6 +27,7 @@
  *   into WorkspacePanelLayout.
  *
  * CHANGE NOTES:
+ *   - 2026-11-08: Token harmonization: replaced dark:text-surface-950 with dark:text-surface-900 per AGENTS.md §7.
  *   - 2026-11-07: Refined Spatial Studio aesthetic: adaptive glassmorphism & structured surface
  *     (bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-l border-surface-200/80 dark:border-surface-800 shadow-2xl),
  *     prominent commercial export CTA ("Export Dossier (R199)") with guest checkout support,
@@ -676,7 +677,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 type="button"
                 size="sm"
                 onClick={() => setIsCommercialModalOpen(true)}
-                className="min-h-[44px] text-xs bg-state-success hover:bg-state-success/90 text-surface-50 dark:text-surface-950 font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="min-h-[44px] text-xs bg-state-success hover:bg-state-success/90 text-surface-50 dark:text-surface-900 font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 title="Get statutory property feasibility dossier and cryptographic verification seal"
               >
                 <FileStack className="h-3.5 w-3.5 shrink-0" />
