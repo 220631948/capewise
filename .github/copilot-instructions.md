@@ -41,6 +41,10 @@ CHANGE NOTES:
   - 2026-10-28: two negation sentences reworded because they deny that a script exists and so
     spelled the full `npm run <name>` construct, which the (now widened) phantom-script gate
     reads literally. Claims unchanged.
+  - 2026-11-08: AGENTS.md §22 Global Personas added (persona system + task router +
+    global rules); this adapter gained a compress-only pointer block. No new facts:
+    every persona lives upstream in AGENTS.md §22 and
+    ~/.config/agent-personas/global-personas.md.
 
 AI AGENT NOTES:
   - This file summarizes; AGENTS.md decides on conflict
@@ -146,6 +150,13 @@ Canonical: **AGENTS.md §18**. Read §18 before coding; this is a compression, n
     rendered copy, reports, exports or client-facing error strings (§18.10).
 
 Agent work modes (DISCOVER / PLAN / IMPLEMENT / RESUME): canonical definitions in AGENTS.md §21. DISCOVER and PLAN never modify product code; IMPLEMENT works one READY task only per docs/planning/AGENT_TASK_PROTOCOL.md gates; RESUME preserves uncommitted changes. Eligible work: docs/planning/15-NEXT-WORK-QUEUE.md (`NOW READY` only — listing is not authorization).
+
+## Global Personas
+
+Personas and the task router live upstream in `AGENTS.md` §22 and in the global config
+`~/.config/agent-personas/global-personas.md`. This adapter is compress-only: use the
+persona that best fits the TASK; never author persona content here. Default persona when
+no task matches: **Lelouch** for planning, **Law** for execution.
 
 ## File headers & path-scoped rules
 

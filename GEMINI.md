@@ -6,6 +6,7 @@ CHANGE NOTES:
   - 2026-10-02: instruction-system refactor — §1–6 (Gemini SDK/model/prompt/proxy contract) promoted to docs/ai/gemini-integration.md (now the authoritative AI doc); §7 duplicates removed (AGENTS.md §11 owns git/gates/grilling); §8 MCP/skills/plugins directory archived as machine-local snapshot at docs/engineering/archive/2026-10-02-instruction-refactor/GEMINI-v1-section8-mcp-skills.directory.md (personal host state; never a repo contract). Pre-refactor copy: GEMINI.pre-refactor.md in the same archive.
   - 2026-10-06: AGENTS.md §18 Agent Operating Contract added (nine canonical behaviour rules); this adapter gained a compress-only pointer block. No new facts: every rule lives upstream in §18.
   - 2026-10-12: AGENTS.md §21 Agent Work Modes added (DISCOVER/PLAN/IMPLEMENT/RESUME); pointer in Operating rules below. No new facts: every mode lives upstream in §21.
+  - 2026-11-08: AGENTS.md §22 Global Personas added (persona system + task router + global rules); this adapter gained a compress-only pointer block. No new facts: every persona lives upstream in AGENTS.md §22 and ~/.config/agent-personas/global-personas.md.
 -->
 
 # AGENTS.md - CapeWise AI Development Instructions
@@ -147,3 +148,10 @@ edits are never exempt from it.
 ## Operating rules
 
 Read [AGENTS.md §18](AGENTS.md#18-agent-operating-contract-tool-neutral-behaviour-rules) for the ten canonical behavior rules and §19 for documentation routing and approval boundaries. Interactive interview protocol: [`docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md`](docs/engineering/INTERACTIVE_DECISION_PROTOCOL.md). Security and Git gates: [`docs/engineering/SECURITY_AND_GIT_GATES.md`](docs/engineering/SECURITY_AND_GIT_GATES.md). This adapter introduces no independent policy. Preserve the host-specific conventions above; command availability does not grant authorization to execute deployments, seeds, cleanup or Git operations. Agent work modes (DISCOVER / PLAN / IMPLEMENT / RESUME): canonical definitions in [AGENTS.md §21](AGENTS.md#21-agent-work-modes-shared-definitions); task gating in [`docs/planning/AGENT_TASK_PROTOCOL.md`](docs/planning/AGENT_TASK_PROTOCOL.md), eligible work in [`docs/planning/15-NEXT-WORK-QUEUE.md`](docs/planning/15-NEXT-WORK-QUEUE.md). DISCOVER and PLAN never modify product code; IMPLEMENT works one READY task only; RESUME preserves uncommitted changes.
+
+## Global Personas
+
+Personas and the task router live upstream in `AGENTS.md` §22 and in the global config
+`~/.config/agent-personas/global-personas.md`. This adapter is compress-only: use the
+persona that best fits the TASK; never author persona content here. Default persona when
+no task matches: **Lelouch** for planning, **Law** for execution.
