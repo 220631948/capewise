@@ -47,6 +47,7 @@
  *     slide-over sheets on mobile/tablet. Dispatches capewise:map:resize events.
  *
  * CHANGE NOTES:
+ *   - 2026-11-08: Added md:ml-12 left offset to tablet slide-over discovery sheet to prevent occluding the secondary vertical navigation rail (UI-003).
  *   - 2026-09-13: Initial implementation of react-resizable-panels layout system
  *     per specification with autoSaveId="map-workspace-layout", hybrid storage
  *     adapter, MapLibre pointer shield, and WCAG AA accessible resize handles.
@@ -647,7 +648,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               onClick={effectiveToggleLeft}
               aria-hidden="true"
             />
-            <div data-panel-id="left-discovery" className="relative flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-900 shadow-2xl z-[var(--z-drawer,50)] border-r border-surface-200 dark:border-surface-800 animate-in slide-in-from-left duration-200">
+            <div data-panel-id="left-discovery" className="relative flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-900 shadow-2xl z-[var(--z-drawer,50)] border-r border-surface-200 dark:border-surface-800 animate-in slide-in-from-left duration-200 md:ml-12">
               <div className="flex items-center justify-between p-3 border-b border-surface-200 dark:border-surface-800 shrink-0">
                 <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
                   Discovery & Intelligence

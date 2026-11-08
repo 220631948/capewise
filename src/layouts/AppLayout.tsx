@@ -37,6 +37,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-11-08: Split connectivity health pill: amber cached sync for degraded/offline remote probes, reserving red offline state strictly for browser !navigator.onLine (UX-001).
  *   - 2026-10-28 (B6 contrast): elevated user avatar initial to text-emerald-800 dark:text-emerald-300
  *     and pipe separator to text-surface-600 with aria-hidden="true" to pass WCAG 2.2 AA (4.5:1).
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
@@ -318,19 +319,27 @@ export const AppLayout = () => {
               type="button"
               className={cn(
               "inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
-              (isAnyOffline || !isOnline) 
+              !isOnline 
                 ? "bg-rose-50 text-rose-700 border-rose-200 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
-                : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                : isAnyOffline
+                  ? "bg-amber-50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/50 hover:bg-amber-100"
+                  : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
             )}
               onClick={checkAllServices}
               title="Connection status with geospatial providers"
-              aria-label={isAnyOffline || !isOnline ? "Cached geospatial mode — offline" : "Direct geo-sync live"}
+              aria-label={!isOnline ? "Working offline" : isAnyOffline ? "Geospatial services degraded / cached" : "Direct geo-sync live"}
             >
-              { (isAnyOffline || !isOnline) ? (
+              {!isOnline ? (
                 <>
                   <WifiOff className="h-3 w-3 text-rose-500 animate-bounce" />
-                  <span className="hidden sm:inline">Cached Geospatial Mode (Offline)</span>
+                  <span className="hidden sm:inline">Offline Mode</span>
                   <span className="sm:hidden sr-only">Offline</span>
+                </>
+              ) : isAnyOffline ? (
+                <>
+                  <Wifi className="h-3 w-3 text-amber-500" />
+                  <span className="hidden sm:inline">Cached Sync Mode</span>
+                  <span className="sm:hidden sr-only">Cached</span>
                 </>
               ) : (
                 <>
