@@ -1,8 +1,8 @@
 <!--
 FILE: docs/specifications/evidence/verified-core.md
 PURPOSE: Working contract/registry captured during the 2026-10-07 specification audit.
-LAST-VERIFIED: 2026-10-07 (imported verbatim from the /tmp/capewise-spec forensic scratch tree on 2026-10-07; secret values redacted at import, nothing else altered.)
-CHANGE NOTES: No secret patterns found; unchanged.
+LAST-VERIFIED: 2026-10-07 (imported verbatim from the /tmp/capewise-spec forensic scratch tree on 2026-10-07; secret values redacted at import, nothing else altered.) Security-header statement at lines 155-156 updated 2026-11-09 for commit 9f842d19 (CSP headers added to server.ts and firebase.json).
+CHANGE NOTES: No secret patterns found; unchanged. 2026-11-09: security-header lines corrected — server.ts startServer() now sets X-Content-Type-Options, X-Frame-Options, CSP, Referrer-Policy, and Permissions-Policy; firebase.json mirrors CSP/X-Content-Type-Options/X-Frame-Options on /**; guarded by scripts/qa/verify-csp-contract.test.mjs in test:quality.
 -->
 
 # Verified Core Facts (first-hand, main agent) — 2026-10-07
@@ -152,9 +152,12 @@ Note `MY_APP_URL` / `MY_GEMINI_API_KEY` are AI-Studio-era leftovers;
   `/api/admin/bootstrap`, `/api/auth/seed-if-empty`, `/api/auth/dev-login`, `/api/dev-login`.
 - `dev-login` exists at TWO paths with a limiter — a dev-only backdoor shape shipping in the
   same server module; whether it is gated by NODE_ENV is TBD (agent 2 to confirm).
-- No `helmet` dependency and NO manual X-Frame-Options / Content-Security-Policy /
-  X-Content-Type-Options strings anywhere in server.ts → the Azure-hosted API serves without
-  security headers; only Firebase Hosting (static SPA) can add them via firebase.json.
+- No `helmet` dependency, but `server.ts` `startServer()` now sets `X-Content-Type-Options`,
+  `X-Frame-Options`, `Content-Security-Policy` (incl. `frame-ancestors 'none'`), `Referrer-Policy`,
+  and `Permissions-Policy` via response-header middleware (`server.ts:464-485`). `firebase.json`
+  mirrors `X-Content-Type-Options`, `X-Frame-Options`, and `CSP` on `/**` hosting headers
+  (`firebase.json:60-71`). CSP parity is guarded by `scripts/qa/verify-csp-contract.test.mjs`
+  (wired into `test:quality`). Commit `9f842d19` on `feat/map-redesign-live-qa`.
 
 ## HEADLINE FINDING — API authorization coverage (FACT, computed 2026-10-07 over server.ts)
 Method: parsed all `app.<verb>('<path>'` registrations; classified by (a) guard on the

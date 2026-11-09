@@ -9,7 +9,8 @@ LAST-VERIFIED: 2026-10-07 against the deployed origin https://capewise-fd-dev.we
   (`/sitemap.xml`, `/robots.txt`) **and for the per-route metadata row** (rendered `document.title` on four
   public routes). SEO-004 and SEO-007 are superseded by what shipped for OPT-041, and that
   shipping produced a new finding, SEO-013. SEO-003 is superseded **in part** by what shipped for OPT-040.
-  Every other row still carries its 2026-10-07 evidence.
+  SEO-009 updated 2026-11-09 for source-verified header presence (not live-re-probed). Every other
+  row still carries its 2026-10-07 evidence.
 CHANGE NOTES:
   - 2026-10-08 (later probe, DNS/TLS): **the "canonical host is unreachable" explanation is falsified — it is
     reachable and answers as somebody else.** `getent hosts capewise.co.za` → `41.185.8.50`; `curl -sSI
@@ -57,6 +58,12 @@ CHANGE NOTES:
   - A `000` curl code from this machine proves "no response obtained here", not "the domain is dead";
     the distinction is carried into SEO-001 rather than asserted.
   - No schema.org type is proposed that the product's data cannot honestly fill.
+  - 2026-11-09: **SEO-009 resolved (source-verified).** `firebase.json` `/**` headers now set
+    `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, and a full CSP (incl.
+    `frame-ancestors 'none`); `server.ts` `startServer()` sets those three plus
+    `Referrer-Policy` and `Permissions-Policy`. CSP parity is guarded by
+    `scripts/qa/verify-csp-contract.test.mjs` (added to `test:quality`). Commit `9f842d19`
+    on `feat/map-redesign-live-qa`. Not live-re-probed after this change.
 -->
 
 # 04 · SEO Audit
@@ -93,7 +100,7 @@ Verified in `index.html` and by live probe:
 | SEO-006 | **P2** | Soft 404 — an unknown path returns `200 text/html` carrying the homepage canonical. **Cost measured 2026-10-08:** the SPA does not show a not-found state, it **mounts the landing page** — all 4 bounce runs in the deployed matrix report `finalDisplayedUrl = /`, and the desktop bounce transferred **1,097 requests / 1,551,727 bytes**, more than `/app/map` itself. An unmatched URL is therefore the *most* expensive page on the site, which is also a duplicate-content exposure (`08` §7.4). | `curl -w '%{http_code}' /definitely-not-a-route` → `200`; `<title>` is the homepage title; `/sources/DOESNOTEXIST` → `200` too; matrix rows PAGE-008 mobile+desktop, `bounced=true`, `landed=/` |
 | SEO-007 | **P2** | ~~`robots.txt` explicitly **allows** `/app` and `/app/*`~~ → **SUPERSEDED 2026-10-08.** Deployed `robots.txt` now reads `Disallow: /app/` with a single `Allow: /app/map` carve-out; the two blanket `/app` allows are gone. The carve-out itself is a live product decision, recorded as SEO-013 rather than assumed correct. | 2026-10-08 `curl https://capewise-fd-dev.web.app/robots.txt`: `Disallow: /app/`, `Allow: /app/map`, no `Allow: /app` or `Allow: /app/*`. 2026-10-07 (now obsolete): `Allow: /app`, `Allow: /app/*`. |
 | SEO-008 | **P2** | No structured data of any kind | `grep -rn "application/ld+json" src/ index.html` → **0 hits**; Lighthouse `structured-data` produced no item in any report |
-| SEO-009 | **P2** | No CSP, `X-Content-Type-Options`, `X-Frame-Options`/`frame-ancestors`, `Referrer-Policy` or `Permissions-Policy` on the public document | `curl -I /` returned only `cache-control`, `strict-transport-security`, `vary` |
+| SEO-009 | **P2** | ~~No CSP, `X-Content-Type-Options`, `X-Frame-Options`/`frame-ancestors`, `Referrer-Policy` or `Permissions-Policy` on the public document~~ → **RESOLVED (source-verified 2026-11-09):** `firebase.json` `/**` headers now set `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, and a full `Content-Security-Policy` (incl. `frame-ancestors 'none`); `server.ts` `startServer()` middleware sets the same three plus `Referrer-Policy: strict-origin-when-cross-origin` and `Permissions-Policy`. CSP parity between the two is guarded by `scripts/qa/verify-csp-contract.test.mjs` (wired into `test:quality`). Not live-re-probed after this change; evidence is file:line only. | `firebase.json:60-71`; `server.ts:464-485`; `package.json:15` (`test:quality` script includes the new test); `scripts/qa/verify-csp-contract.test.mjs:1-96` |
 | SEO-010 | **P3** | `/favicon.ico` is absent and answers `200 text/html`; `apple-touch-icon` points at `/icon.svg` (SVG is not honoured as a touch icon by iOS) | `curl -w '%{content_type}' /favicon.ico` → `text/html`; `index.html:47-48` |
 | SEO-011 | **P3** | Alias URLs (`/signin`, `/signup`, bare `/admin-*`) create extra crawlable paths for the same content | `App.tsx:209,211,292-296`; currently masked because SEO-001 canonicalises everything to `/` |
 | SEO-012 | **P2** | The source-catalogue detail pages are unreachable to a crawler — no anchor links into `/sources/:sourceId` anywhere | DOM probe of `/sources` finds no `a[href^="/sources/"]`; navigation is `<button onClick>` at `SourcesPage.tsx:293,338,383,428`. Full write-up in §"Dated implementation note (2026-10-07)". Filed here 2026-10-08 because it existed only as prose, outside the register. Fix is 09 §OPT-047, held for an owner decision |
