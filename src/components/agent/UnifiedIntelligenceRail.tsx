@@ -154,7 +154,8 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
     toggleVisibility: toggleScratchpadVisibility,
   } = useAgentScratchpadStore();
 
-  const { setActiveMajorOverlay } = useOverlayRegistry();
+  const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
+  const setActiveMajorOverlay = useOverlayRegistry((s) => s.setActiveMajorOverlay);
 
   useEffect(() => {
     if (isOpen) {
@@ -163,6 +164,29 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       setActiveMajorOverlay('none');
     }
   }, [isOpen, setActiveMajorOverlay]);
+
+  // Close when the registry dismisses this overlay. The registry's Escape handler
+  // sets activeMajorOverlay to 'none' on a single press; without this subscription
+  // that write is invisible here and the panel stays open with no ESC-close path.
+  // The claim is guarded by a ref set in the effect above, so a first render that
+  // still holds the pre-effect 'none' cannot close the panel.
+  const hasClaimedRef = useRef(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveMajorOverlay('gis-agent');
+      hasClaimedRef.current = true;
+    } else {
+      setActiveMajorOverlay('none');
+      hasClaimedRef.current = false;
+    }
+  }, [isOpen, setActiveMajorOverlay]);
+
+  useEffect(() => {
+    if (isOpen && hasClaimedRef.current && activeMajorOverlay !== 'gis-agent') {
+      onClose();
+    }
+  }, [isOpen, activeMajorOverlay, onClose]);
 
   const toggleSection = (key: string) => {
     setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
