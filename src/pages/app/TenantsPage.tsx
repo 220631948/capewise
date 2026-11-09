@@ -253,7 +253,7 @@ export const TenantsPage: React.FC = () => {
       </div>
 
       {/* Control bar */}
-      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 focus-within:border-emerald-500 shadow-xs transition-all">
+      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 focus-within:border-emerald-500 shadow-xs transition-all">
         <label htmlFor="tenants-search-input" className="sr-only">Filter tenants by name, ID or primary email</label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
@@ -269,7 +269,7 @@ export const TenantsPage: React.FC = () => {
       </div>
 
       {/* Tenants Table Grid */}
-      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
+      <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-surface-700 dark:text-surface-400">
             <caption className="sr-only">Registered tenant organizations with workspace, admin contact, license tier and creation date.</caption>

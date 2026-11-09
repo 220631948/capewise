@@ -142,7 +142,7 @@ export const MapController: React.FC<MapControllerProps> = ({
       <div 
         style={style}
         className={cn(
-          "absolute bottom-6 right-20 z-30 bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-2xl p-2 flex items-center gap-2 backdrop-blur-md font-sans pointer-events-auto transition-all duration-300",
+          "absolute bottom-6 right-20 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-2xl p-2 flex items-center gap-2 backdrop-blur-md font-sans pointer-events-auto transition-all duration-300",
           className
         )}
         aria-label="Map Controller Minimized"
@@ -197,7 +197,7 @@ export const MapController: React.FC<MapControllerProps> = ({
     <div 
       style={style}
       className={cn(
-        "absolute bottom-16 right-4 z-40 bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-[0_10px_35px_-5px_rgba(0,0,0,0.85)] p-4 flex flex-col gap-3.5 backdrop-blur-md max-w-sm font-sans pointer-events-auto transition-all duration-300",
+        "absolute bottom-16 right-4 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-[0_10px_35px_-5px_rgba(0,0,0,0.85)] p-4 flex flex-col gap-3.5 backdrop-blur-md max-w-sm font-sans pointer-events-auto transition-all duration-300",
         className
       )}
       aria-label="Map Controls Overlay"

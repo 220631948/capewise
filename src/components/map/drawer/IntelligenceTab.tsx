@@ -39,6 +39,10 @@
  *   - 2026-09-16: Extracted from RightDetailDrawer.tsx (Phase 3 decomposition).
  *   - 2026-11-07: Refined Spatial Studio aesthetic: purged purple utilities,
  *     ensured min-44px touch targets with focus-ring, and aligned surface styling.
+ *   - 2026-11-08: PropertyContextSummary is now passed `countsUnavailable` with 0
+ *     values. The hardcoded `amenitiesCount={12}` / `accessibilityScore={85}` had
+ *     no data source behind them, so the panel showed a fabricated accessibility
+ *     score; it now states plainly that no sourced count exists yet.
  *
  * AI AGENT NOTES:
  *   - Follow GEMINI.md directives for AI disclosures and POPIA scrubbing
@@ -107,8 +111,9 @@ export const IntelligenceTab: React.FC<DrawerTabComponentProps> = ({
       <PropertyContextSummary
         valuation={valuationResult}
         risk={propertyRisk}
-        amenitiesCount={12}
-        accessibilityScore={85}
+        amenitiesCount={0}
+        accessibilityScore={0}
+        countsUnavailable
       />
 
       {/* Embedded Interactive AI Intelligence View */}

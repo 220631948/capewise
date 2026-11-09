@@ -282,7 +282,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
       </div>
 
       {/* Interactive Filter Bar */}
-      <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-950/50 space-y-3 text-xs">
+      <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-900/50 space-y-3 text-xs">
         <div className="flex items-center justify-between text-surface-700 dark:text-surface-300 font-medium">
           <span className="flex items-center gap-1">
             <Filter className="w-3.5 h-3.5 text-primary-500" /> Filter Criteria
@@ -334,7 +334,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
               className={cn(
                 'w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors min-h-[44px] cursor-pointer',
                 sameZoningOnly
-                  ? 'bg-primary-500 text-surface-50 border-primary-600 dark:text-surface-950'
+                  ? 'bg-primary-500 text-surface-50 border-primary-600 dark:text-surface-900'
                   : 'bg-surface-50 dark:bg-surface-900 border-surface-300 dark:border-surface-700 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800'
               )}
               aria-pressed={sameZoningOnly}
@@ -349,7 +349,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {/* Weighted Market Estimate */}
-        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800">
+        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800">
           <div className="text-xs text-surface-500 dark:text-surface-400 font-medium">
             Weighted Market Estimate
           </div>
@@ -362,7 +362,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         </div>
 
         {/* CoCT Statutory Valuation */}
-        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800">
+        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800">
           <div className="text-xs text-surface-500 dark:text-surface-400 font-medium">
             CoCT Statutory Roll (GV2025)
           </div>
@@ -375,7 +375,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         </div>
 
         {/* Valuation Roll Variance */}
-        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800">
+        <div className="p-3 rounded-lg bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800">
           <div className="text-xs text-surface-500 dark:text-surface-400 font-medium">
             Valuation Variance
           </div>
@@ -410,7 +410,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
         </h4>
 
         {analysis.comparables.length === 0 ? (
-          <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-950 text-surface-500 text-xs flex flex-col items-center gap-1">
+          <div className="p-4 text-center rounded-lg bg-surface-100 dark:bg-surface-900 text-surface-500 text-xs flex flex-col items-center gap-1">
             <AlertCircle className="w-4 h-4 text-amber-500" />
             <span>No comparable sales matched current filter options. Try expanding the radius or recency.</span>
           </div>
@@ -430,7 +430,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                       handleSelectSale(sale);
                     }
                   }}
-                  className="p-2.5 rounded-lg bg-surface-100 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 flex items-center justify-between text-xs hover:border-primary-500/50 hover:bg-surface-200/50 dark:hover:bg-surface-900/60 transition-colors cursor-pointer min-h-[44px]"
+                  className="p-2.5 rounded-lg bg-surface-100 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-between text-xs hover:border-primary-500/50 hover:bg-surface-200/50 dark:hover:bg-surface-900/60 transition-colors cursor-pointer min-h-[44px]"
                 >
                   <div className="space-y-0.5">
                     <div className="font-semibold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">

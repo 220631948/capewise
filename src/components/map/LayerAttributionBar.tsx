@@ -129,7 +129,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
   return (
     <div
       className={cn(
-        'absolute bottom-8 left-14 z-20 transition-all duration-200 pointer-events-auto',
+        'absolute bottom-8 left-14 z-[var(--z-controls,20)] transition-all duration-200 pointer-events-auto',
         className
       )}
       role="region"

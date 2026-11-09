@@ -222,7 +222,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
       animate={fluid ? undefined : { width: isCollapsed ? 64 : 260 }}
       transition={fluid ? undefined : { type: 'spring', stiffness: 300, damping: 30 }}
       className={cn(
-        "relative flex flex-col h-full bg-surface-50 dark:bg-surface-100 border-r border-surface-200 dark:border-surface-300 text-surface-900 select-none z-30 font-sans shadow-2xl",
+        "relative flex flex-col h-full bg-surface-50 dark:bg-surface-100 border-r border-surface-200 dark:border-surface-300 text-surface-900 select-none z-[var(--z-tool-strip,30)] font-sans shadow-2xl",
         fluid ? "w-full" : "shrink-0",
         className
       )}
@@ -232,7 +232,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
         <div className="flex items-center gap-3 overflow-hidden">
           <div className="w-8 h-8 rounded-md bg-emerald-600 flex items-center justify-center text-white shrink-0 relative overflow-hidden group">
             <div className="absolute inset-0 bg-gradient-to-tr from-emerald-600 to-cyan-500 opacity-80 group-hover:scale-110 transition-transform duration-300" />
-            <Building2 className="h-4.5 w-4.5 z-10 text-emerald-50" />
+            <Building2 className="h-4.5 w-4.5 z-[var(--z-status,10)] text-emerald-50" />
           </div>
           
           <AnimatePresence initial={false}>
@@ -370,7 +370,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                               )}
                             >
                               <item.icon className={cn(
-                                "h-4 w-4 shrink-0 z-10 transition-colors",
+                                "h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors",
                                 "text-surface-400"
                               )} />
                               <AnimatePresence initial={false}>
@@ -380,13 +380,13 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                                     animate={{ opacity: 1, width: 'auto' }}
                                     exit={{ opacity: 0, width: 0 }}
                                     transition={{ duration: 0.12 }}
-                                    className="z-10 truncate tracking-wide flex-1 text-xs"
+                                    className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs"
                                   >
                                     {item.label}
                                   </motion.span>
                                 )}
                               </AnimatePresence>
-                              <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-10" />
+                              <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-[var(--z-status,10)]" />
                             </button>
                           ) : (
                             <NavLink
@@ -407,7 +407,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                               )}
 
                               <item.icon className={cn(
-                                "h-4 w-4 shrink-0 z-10 transition-colors",
+                                "h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors",
                                 isActive ? "text-emerald-600 dark:text-emerald-400" : "text-surface-500 group-hover:text-surface-900"
                               )} />
 
@@ -418,7 +418,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                                     animate={{ opacity: 1, width: 'auto' }}
                                     exit={{ opacity: 0, width: 0 }}
                                     transition={{ duration: 0.12 }}
-                                    className="z-10 truncate tracking-wide flex-1 text-xs"
+                                    className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs"
                                   >
                                     {item.label}
                                   </motion.span>
@@ -427,7 +427,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
 
                               {/* Lock Indicator */}
                               {isLocked && !isCollapsed && (
-                                <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-10" />
+                                <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-[var(--z-status,10)]" />
                               )}
                             </NavLink>
                           )}
@@ -464,7 +464,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 title={item.label}
               >
                 <item.icon className={cn(
-                  "h-4 w-4 shrink-0 z-10 transition-colors",
+                  "h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors",
                   isActive ? "text-cyan-600 dark:text-cyan-400" : "text-surface-500 group-hover:text-surface-900"
                 )} />
 
@@ -475,7 +475,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                       animate={{ opacity: 1, width: 'auto' }}
                       exit={{ opacity: 0, width: 0 }}
                       transition={{ duration: 0.12 }}
-                      className="z-10 truncate tracking-wide flex-1 text-xs"
+                      className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs"
                     >
                       {item.label}
                     </motion.span>

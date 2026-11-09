@@ -258,6 +258,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningDescription: "General Residential 4 (GR4)",
     zoningScheme: "DMS 2015",
     valuationZar: 4850000,
+    extentM2: 720,
     center: { lng: 18.4110, lat: -33.9080 },
     coordinates: [[
       [18.4107, -33.9078],
@@ -279,6 +280,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningDescription: "Mixed Use 2 (MU2)",
     zoningScheme: "DMS 2015",
     valuationZar: 3200000,
+    extentM2: 380,
     center: { lng: 18.4480, lat: -33.9270 },
     coordinates: [[
       [18.4477, -33.9268],
@@ -300,6 +302,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningDescription: "Single Residential 1 (SR1)",
     zoningScheme: "DMS 2015",
     valuationZar: 3950000,
+    extentM2: 560,
     center: { lng: 18.4610, lat: -33.9620 },
     coordinates: [[
       [18.4607, -33.9618],
@@ -321,6 +324,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningDescription: "General Business 5 (GB5)",
     zoningScheme: "DMS 2015",
     valuationZar: 6200000,
+    extentM2: 890,
     center: { lng: 18.4650, lat: -33.9840 },
     coordinates: [[
       [18.4647, -33.9838],
@@ -342,6 +346,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningDescription: "Mixed Use 3 (MU3)",
     zoningScheme: "DMS 2015",
     valuationZar: 8500000,
+    extentM2: 650,
     center: { lng: 18.4200, lat: -33.9250 },
     coordinates: [[
       [18.4197, -33.9248],

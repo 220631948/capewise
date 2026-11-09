@@ -13,6 +13,11 @@
  *   Primary public marketing route ('/') composed under PublicLayout.
  *   Maintains single WebGL canvas budget, deterministic GSAP ScrollTrigger
  *   scrubbing, and strict WCAG 2.2 AA accessibility.
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-09: Gate the cinematic canvas on isWebGL2Available() and wrap it in
+ *     MapErrorBoundary. Non-WebGL2 environments keep the static SVG instead of
+ *     letting `new maplibregl.Map` throw and take down the landing route.
  * ============================================================
  */
 
@@ -45,6 +50,8 @@ import type {
 } from "@/components/landing/cinematic";
 import type { ScrollDirector } from "@/components/landing/cinematic/ScrollDirector";
 import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
+import { isWebGL2Available } from "@/utils/webgl";
+import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
 
 // ── Commercial & Below-the-Fold Sections (Lazy Loaded) ──────────────────────
 const AppScreensExplorer = lazy(() =>
@@ -152,6 +159,10 @@ export const LandingPage: React.FC = () => {
   // Mount only after window load + browser idle so the initial trace reaches
   // network idle and LCP lands on the hero copy, not tile fetches.
   const [canvasMountReady, setCanvasMountReady] = useState<boolean>(false);
+  // Capability gate: MapLibre throws without WebGL2, so keep the static SVG.
+  const [webglAvailable] = useState<boolean>(
+    () => typeof window !== 'undefined' && isWebGL2Available(),
+  );
 
   // References
   const canvasBridgeRef = useRef<CinematicCanvasBridge | null>(null);
@@ -162,7 +173,7 @@ export const LandingPage: React.FC = () => {
 
   // ── Deferred Canvas Mount (window load + requestIdleCallback) ─────────────
   useEffect(() => {
-    if (isReducedMotion) return;
+    if (isReducedMotion || !webglAvailable) return;
 
     let idleId: number | null = null;
     const schedule = () => {
@@ -184,7 +195,7 @@ export const LandingPage: React.FC = () => {
         else window.clearTimeout(idleId);
       }
     };
-  }, [isReducedMotion]);
+  }, [isReducedMotion, webglAvailable]);
 
   // ── Scroll Director Setup (gsap loaded async, after canvas ready) ─────────
   useEffect(() => {
@@ -252,18 +263,20 @@ export const LandingPage: React.FC = () => {
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-primary-500/30">
       {/* ── 1. Single Persistent Background WebGL Map Canvas ───────────────── */}
-      {isReducedMotion ? (
+      {isReducedMotion || !webglAvailable ? (
         <div className="fixed! inset-0 z-0 h-screen w-screen overflow-hidden opacity-40">
           <ReducedMotionFallback />
         </div>
       ) : canvasMountReady ? (
         <Suspense fallback={null}>
-          <CinematicMapCanvas
-            ref={canvasBridgeRef}
-            onReady={() => setIsCanvasReady(true)}
-            interactive={interactionMode === 'USER_EXPLORING'}
-            className={isCanvasReady ? 'opacity-100 transition-opacity duration-1000' : 'opacity-0'}
-          />
+          <MapErrorBoundary fallbackTitle="Interactive map unavailable">
+            <CinematicMapCanvas
+              ref={canvasBridgeRef}
+              onReady={() => setIsCanvasReady(true)}
+              interactive={interactionMode === 'USER_EXPLORING'}
+              className={isCanvasReady ? 'opacity-100 transition-opacity duration-1000' : 'opacity-0'}
+            />
+          </MapErrorBoundary>
         </Suspense>
       ) : null}
 

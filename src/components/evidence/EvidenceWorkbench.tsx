@@ -230,7 +230,7 @@ export const EvidenceWorkbench: React.FC<EvidenceWorkbenchProps> = ({
       {/* Add Evidence Modal */}
       {isModalOpen && (
         <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-surface-950/60 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/60 backdrop-blur-xs p-4"
           onClick={() => setIsModalOpen(false)}
         >
           <div 

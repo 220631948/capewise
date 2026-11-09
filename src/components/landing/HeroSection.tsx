@@ -123,6 +123,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
+import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
 import { LayerToggles } from "@/components/landing/LayerToggles";
 import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
 import { HeroCopy } from "@/components/landing/HeroCopy";
@@ -291,15 +292,17 @@ export const HeroSection: React.FC = () => {
       {/* ── Full-bleed 3D canvas backdrop ──────────────────────────────── */}
       {scene === "map" && (
         <React.Suspense fallback={null}>
-          <TerrainHeroMap
-            ref={canvasRef}
-            initialMode={spatialMode}
-            visibleLayers={initialVisibleLayers}
-            onReady={() => setMapReady(true)}
-            onActivePoint={setActivePointId}
-            onModeChange={setSpatialMode}
-            enableCameraSweep={!reduceMotion}
-          />
+          <MapErrorBoundary fallbackTitle="Interactive map unavailable">
+            <TerrainHeroMap
+              ref={canvasRef}
+              initialMode={spatialMode}
+              visibleLayers={initialVisibleLayers}
+              onReady={() => setMapReady(true)}
+              onActivePoint={setActivePointId}
+              onModeChange={setSpatialMode}
+              enableCameraSweep={!reduceMotion}
+            />
+          </MapErrorBoundary>
         </React.Suspense>
       )}
       {scene === "fallback" && (
@@ -337,7 +340,7 @@ export const HeroSection: React.FC = () => {
               <ShieldCheck className="h-3.5 w-3.5 text-state-success" aria-hidden="true" />
               Cape Town open spatial data
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cyan-500/30 bg-accent-cyan-500/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-accent-cyan-200 backdrop-blur-sm">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cyan-500/30 bg-accent-cyan-500/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-accent-cyan-200 backdrop-blur-sm hover:scale-105 transition-transform duration-200">
               Advisory analysis · not a statutory determination
             </span>
           </motion.div>
@@ -570,12 +573,11 @@ export const HeroSection: React.FC = () => {
             Interactive GIS Sandbox
           </span>
           <h2 className="mt-2 font-display text-2xl font-bold text-white sm:text-3xl">
-            Compute a buffer, check zoning, model rates
+            Pick a spot, draw a ring, see what the city thinks
           </h2>
           <p className="mx-auto mt-1 max-w-xl text-sm text-surface-300">
-            A worked Cape Town example you can drive: a 500 m geodesic buffer,
-            zoning compatibility and the municipal rates model. Sample data, not a
-            live municipal query.
+            Drive a 500 m ring around any spot, check zoning, model rates —
+            sample data, not a live municipal query.
           </p>
         </div>
 

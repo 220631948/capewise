@@ -126,7 +126,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({ 
           {[1, 2, 3, 4].map((i) => (
             <div 
               key={i} 
-              className="bg-surface-950/45 border border-surface-900 rounded-2xl p-5 h-32 flex flex-col justify-between items-start animate-pulse"
+              className="bg-surface-900/45 border border-surface-900 rounded-2xl p-5 h-32 flex flex-col justify-between items-start animate-pulse"
             >
               <div className="flex justify-between w-full">
                 <div className="h-3 bg-surface-800 rounded w-1/2"></div>
@@ -137,14 +137,14 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({ 
             </div>
           ))}
         </div>
-        <div className="bg-surface-950/45 border border-surface-900 rounded-xl p-5 h-20 animate-pulse"></div>
+        <div className="bg-surface-900/45 border border-surface-900 rounded-xl p-5 h-20 animate-pulse"></div>
       </div>
     );
   }
 
   if (!parcel || !ratesMatrix) {
     return (
-      <div className="p-6 border border-surface-800 bg-surface-950/60 rounded-2xl text-center text-surface-500 max-w-lg mx-auto">
+      <div className="p-6 border border-surface-800 bg-surface-900/60 rounded-2xl text-center text-surface-500 max-w-lg mx-auto">
         <Receipt className="w-6 h-6 text-surface-600 mx-auto mb-2 animate-bounce" />
         <p className="text-xs font-semibold">Rates calculations depend on an active spatial property Context.</p>
         <p className="text-[10px] text-surface-500 mt-1">Select a cadastral ERF on the map viewport to generate a municipal service scorecard.</p>
@@ -198,7 +198,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({ 
     <div className={cn("space-y-4", className)}>
       
       {/* Assessment Year selection headers */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-surface-950/40 p-3.5 border border-surface-900 rounded-2xl select-none">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-surface-900/40 p-3.5 border border-surface-900 rounded-2xl select-none">
         <div className="flex items-center gap-2.5">
           <div className="p-1.5 bg-cyan-950/40 border border-cyan-900/50 rounded-lg text-cyan-400">
             <CalendarCheck className="w-3.5 h-3.5" />
@@ -217,7 +217,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({ 
               className={cn(
                 "flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
                 selectedYear === yr
-                  ? "bg-cyan-500 text-surface-950 font-bold shadow-sm"
+                  ? "bg-cyan-500 text-surface-900 font-bold shadow-sm"
                   : "text-surface-400 hover:text-surface-200 hover:bg-surface-800/40"
               )}
             >
@@ -235,7 +235,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({ 
             <div 
               key={item.id} 
               className={cn(
-                "p-4.5 border rounded-2xl flex flex-col justify-between transition-all duration-300 bg-surface-950/70 shadow-lg hover:translate-y-[-2px] hover:shadow-cyan-950/10",
+                "p-4.5 border rounded-2xl flex flex-col justify-between transition-all duration-300 bg-surface-900/70 shadow-lg hover:translate-y-[-2px] hover:shadow-cyan-950/10",
                 item.bgColor
               )}
             >
@@ -259,7 +259,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({ 
       </div>
 
       {/* Aggregate valuation band summary matrix info card */}
-      <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
+      <div className="bg-surface-900/80 border border-surface-800 rounded-2xl p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
         <div className="space-y-1.5 flex-1 select-none">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-bold text-surface-100 flex items-center gap-1.5">
@@ -299,7 +299,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({ 
       </div>
 
       {/* South Africa POPIA Privacy Shield */}
-      <div className="p-3 bg-surface-950/30 border border-surface-900 rounded-xl flex items-start gap-2.5 text-[9px] text-surface-500 leading-normal select-none">
+      <div className="p-3 bg-surface-900/30 border border-surface-900 rounded-xl flex items-start gap-2.5 text-[9px] text-surface-500 leading-normal select-none">
         <ShieldAlert className="w-4 h-4 text-surface-600 shrink-0 mt-0.5" />
         <p className="text-justify leading-relaxed">
           <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership structures are fully scrubbed in alignment with Section 18 of the South African Protection of Personal Information Act. Rates estimates are strictly advisory, computed on typical municipal tariff schedules for standard utility footprints in CCT. Consumption variables may affect billing.

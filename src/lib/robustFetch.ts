@@ -14,6 +14,8 @@
  *   - Cancel retry delay loops instantly when AbortSignal triggers
  *   - Parse JSON/plain responses with grace on empty bodies
  *   - Persist request diagnostics to Firestore (opt-out-able)
+ *   - Throw structured ApiError with HTTP status code for UI state mapping
+ *     (Unauthorized 401, Forbidden 403, Partial failure)
  *
  * ARCHITECTURE ROLE:
  *   Shared HTTP resilience utility consumed by API client modules across the
@@ -28,6 +30,7 @@
  *   - window.fetch, AbortSignal
  *   - firebase/firestore (doc, setDoc, serverTimestamp)
  *   - @/lib/firebase (db), @/lib/safeFirestore (setDoc)
+ *   - @/lib/apiError (ApiError, useApiErrorStore)
  *
  * DATA FLOW:
  *   Input:
@@ -45,8 +48,12 @@
  *     response.body?.cancel() to release underlying sockets back to pool.
  *   - Retry backoff delays check and listen to AbortSignal to abort instantly.
  *   - Random jitter added to exponential backoff to smooth traffic spikes.
+ *   - Days 8-15: fetchJson throws ApiError with HTTP status; populates
+ *     global apiErrorStore so ApiErrorBanner can render Unauthorized,
+ *     Forbidden, Partial failure UI states.
  * ============================================================
  */
+import { ApiError, useApiErrorStore } from './apiError';
 async function logFailedRequest(url: string, method: string, status: number, latency: number, errorMsg: string) {
   try {
     const { db, auth } = await import('@/lib/firebase');
@@ -198,9 +205,13 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function fetchJson<T = any>(url: string, options: RequestInit = {}): Promise<T> {
     const response = await robustFetch(url, options);
-    
+    const status = response.status;
+    const setApiError = useApiErrorStore.getState().setApiError;
+
     if (!response.ok) {
-        throw new Error(`HTTP ${response.status} from ${url}`);
+        const apiError = new ApiError(`HTTP ${status} from ${url}`, status);
+        setApiError(apiError);
+        throw apiError;
     }
 
     const contentType = response.headers.get("content-type");
@@ -208,13 +219,17 @@ export async function fetchJson<T = any>(url: string, options: RequestInit = {})
     // Allow geojson which often returns as application/geo+json
     if (!contentType || (!contentType.includes("application/json") && !contentType.includes("application/geo+json"))) {
         console.error(`Expected JSON but got ${contentType} from ${url}. Preview: ${text.substring(0, 500)}`);
-        throw new Error(`Expected JSON but got ${contentType} from ${url}`);
+        const apiError = new ApiError(`Expected JSON but got ${contentType} from ${url}`, status);
+        setApiError(apiError);
+        throw apiError;
     }
 
     try {
         return JSON.parse(text);
     } catch (e) {
         console.error(`Failed to parse JSON from ${url}. Preview: ${text.substring(0, 500)}`, e);
-        throw new Error(`Failed to parse JSON from ${url}`, { cause: e });
+        const apiError = new ApiError(`Failed to parse JSON from ${url}`, status);
+        setApiError(apiError);
+        throw apiError;
     }
 }

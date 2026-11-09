@@ -83,7 +83,7 @@ export const PropertyComparisonModal: React.FC = () => {
 
   // Render a dual pane for exactly 2 or more items (up to 4, but we focus on dual for this UX pattern)
   return (
-    <div className="fixed inset-0 bg-surface-950/80 backdrop-blur-md flex items-center justify-center z-modal animate-in fade-in duration-300 p-6">
+    <div className="fixed inset-0 bg-surface-900/80 backdrop-blur-md flex items-center justify-center z-modal animate-in fade-in duration-300 p-6">
       <div className="bg-surface-50 border border-surface-200 rounded-3xl shadow-2xl flex flex-col w-full max-w-6xl max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-300">
         
         {/* Header */}

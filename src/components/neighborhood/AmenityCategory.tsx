@@ -119,7 +119,7 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
 
       {/* Expanded Place List */}
       {isExpanded && summary.places.length > 0 && (
-        <div className="border-t border-surface-200 dark:border-surface-800 p-2.5 space-y-1.5 bg-surface-100/40 dark:bg-surface-950/40">
+        <div className="border-t border-surface-200 dark:border-surface-800 p-2.5 space-y-1.5 bg-surface-100/40 dark:bg-surface-900/40">
           {summary.places.map(place => (
             <div
               key={place.id}

@@ -40,6 +40,11 @@
  *   - 2026-11-07: Refined Spatial Studio aesthetic: purged non-compliant emerald classes
  *     in favor of primary-* and state-success tokens; applied text-[10px] font-bold uppercase
  *     tracking-wider micro-labels; formatted dimensions and bulk with tabular-nums font-mono.
+ *   - 2026-11-08: Statutory setbacks and primary-uses rows now stack with
+ *     `flex-wrap items-baseline` + `min-w-0` instead of a fixed `justify-between`
+ *     pair, so long DMS 2015 use strings and long setback figures wrap inside a narrow
+ *     drawer instead of overflowing the panel (the old `truncate max-w-[240px]`
+ *     silently hid permitted-use text).
  *
  * AI AGENT NOTES:
  *   - Strictly follow statutory CoCT DMS 2015 parameter names
@@ -109,15 +114,15 @@ export const ZoningTab: React.FC<DrawerTabComponentProps> = ({
         </div>
 
         <div className="pt-2 flex flex-col gap-1.5 text-xs text-surface-600 dark:text-surface-400 border-t border-surface-200/60 dark:border-surface-800/60">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Statutory Setbacks:</span>
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider shrink-0">Statutory Setbacks:</span>
             <span className="tabular-nums font-mono font-medium text-surface-800 dark:text-surface-200">
               Street: {zoningEnvelope.streetSetbackM}m · Boundary: {zoningEnvelope.boundarySetbackM}m
             </span>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Primary Permitted Uses:</span>
-            <span className="font-medium text-surface-800 dark:text-surface-200 truncate max-w-[240px]" title={zoningEnvelope.primaryUses}>
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+            <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider shrink-0">Primary Permitted Uses:</span>
+            <span className="font-medium text-surface-800 dark:text-surface-200 break-words min-w-0" title={zoningEnvelope.primaryUses}>
               {zoningEnvelope.primaryUses}
             </span>
           </div>

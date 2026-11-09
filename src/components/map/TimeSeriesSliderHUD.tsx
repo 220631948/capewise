@@ -206,7 +206,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-col items-center select-none">
+    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] pointer-events-auto flex flex-col items-center select-none">
       <AnimatePresence mode="wait">
         {isMinimized ? (
           // Minimized Compact Chip
@@ -452,7 +452,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   className={cn(
                     "min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs transition-all shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isPlaying
-                      ? "bg-amber-500 text-surface-950 font-bold"
+                      ? "bg-amber-500 text-surface-900 font-bold"
                       : "bg-primary-600 text-surface-50 hover:bg-primary-500"
                   )}
                   aria-label={isPlaying ? "Pause timeline animation" : "Animate timeline playback"}

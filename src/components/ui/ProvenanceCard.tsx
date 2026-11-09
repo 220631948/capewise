@@ -1,5 +1,4 @@
-/**
- * ============================================================
+/** * ============================================================
  * FILE: src/components/ui/ProvenanceCard.tsx
  * PURPOSE:
  *   Card that presents a data source's provenance: quality/license,
