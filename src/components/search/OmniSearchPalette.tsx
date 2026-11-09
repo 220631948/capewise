@@ -90,7 +90,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useId, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useId, useCallback, Component, ErrorInfo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router';
 import {
@@ -132,6 +132,52 @@ export type FilterMode = 'all' | 'address' | 'places' | 'ai' | 'layers';
 const ALGOLIA_INDEX_NAME = PROPERTIES_INDEX;
 
 const SpeechRecognition = typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
+
+// Error boundary to catch React Error #310 and log component stack
+interface OmniSearchErrorBoundaryState {
+  hasError: boolean;
+  error: Error | null;
+}
+
+class OmniSearchErrorBoundary extends Component<
+  { children: React.ReactNode; fallback?: React.ReactNode },
+  OmniSearchErrorBoundaryState
+> {
+  state: OmniSearchErrorBoundaryState = { hasError: false, error: null };
+
+  static getDerivedStateFromError(error: Error): OmniSearchErrorBoundaryState {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    console.error('[OmniSearchErrorBoundary] Caught React error:', error);
+    console.error('[OmniSearchErrorBoundary] Component stack:', errorInfo.componentStack);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      if (this.props.fallback) {
+        return this.props.fallback;
+      }
+      return (
+        <div className="p-4 bg-state-error/10 border border-state-error/30 rounded-xl text-surface-900 dark:text-surface-100 text-xs space-y-2">
+          <p className="font-bold text-state-error">Search palette error</p>
+          <p className="text-[11px] text-surface-600 dark:text-surface-400">
+            {this.state.error?.message || 'An unexpected error occurred in the search palette.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, error: null })}
+            className="px-3 py-1.5 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-surface-50 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            Retry
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 interface OmniSearchPaletteProps {
   onSelectResult?: (result: any) => void;
@@ -934,17 +980,18 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
       {/* 2. Full Omni-Search Command Palette Modal Dialog */}
       {isOpen && createPortal(
-        <div
-          data-overlay-modal-lock="true"
-          className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
-          onClick={() => setIsOpen(false)}
-        >
+        <OmniSearchErrorBoundary fallback={<div className="p-4 text-center text-state-error">Search palette failed to load. Please refresh the page.</div>}>
           <div
-            ref={paletteRef}
-            data-overlay-id="omni-search"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl bg-surface-50 border border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
+            data-overlay-modal-lock="true"
+            className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4 bg-surface-900/75 backdrop-blur-sm animate-in fade-in duration-150"
+            onClick={() => setIsOpen(false)}
           >
+            <div
+              ref={paletteRef}
+              data-overlay-id="omni-search"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-2xl bg-surface-50 border border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
+            >
             {/* Header Search Bar */}
             <div className="p-3 sm:p-4 border-b border-surface-200 flex items-center gap-3 bg-surface-100/50">
               <Search className="w-5 h-5 text-primary-500 shrink-0" />
@@ -1390,7 +1437,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               </span>
             </div>
           </div>
-        </div>,
+        </div>
+        </OmniSearchErrorBoundary>,
         document.body
       )}
     </>

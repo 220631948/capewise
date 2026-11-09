@@ -124,6 +124,7 @@ export function createSavePropertyNoteHandler(
     try {
       const uid = (req as AuthedRequest).auth.decodedToken.uid;
       const email = (req as AuthedRequest).auth.decodedToken.email || '';
+      const tenantId = (req as AuthedRequest).auth.identity.tenantId || '';
 
       const savedNote = await deps.savePropertyNote(propertyId, {
         userUid: uid,
@@ -132,7 +133,7 @@ export function createSavePropertyNoteHandler(
         content: content || '',
         color: color || 'white',
         isPinned: !!isPinned
-      }, db);
+      }, db, tenantId);
 
       res.json({ success: true, note: savedNote });
     } catch (err: any) {

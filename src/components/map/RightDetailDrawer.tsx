@@ -91,11 +91,6 @@ import { CommercialSnapshotCheckoutModal } from '@/components/commercial/Commerc
 
 // Modular drawer tab components & types
 import {
-  PropertyTab,
-  PlanningTab,
-  ValuationTab,
-  EnvironmentTab,
-  DealsTab,
   DrawerShell,
   CANONICAL_DRAWER_TABS,
   normalizeDrawerTab,
@@ -103,6 +98,13 @@ import {
   type CanonicalDrawerTab,
   type DrawerTabComponentProps,
 } from '@/components/map/drawer';
+import {
+  OverviewSection,
+  PlanningSection,
+  ValuationSection,
+  EnvironmentSection,
+  DealsSection,
+} from './drawer/sections';
 
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
 
@@ -878,11 +880,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           ) : (
             /* Mode 1: Single Erf Mode (5 Modular Canonical Categories) */
             <>
-              {normalizedActiveTab === 'overview' && <PropertyTab {...tabContext} />}
-              {normalizedActiveTab === 'planning' && <PlanningTab {...tabContext} />}
-              {normalizedActiveTab === 'valuation' && <ValuationTab {...tabContext} />}
-              {normalizedActiveTab === 'environment' && <EnvironmentTab {...tabContext} />}
-              {normalizedActiveTab === 'deals' && <DealsTab {...tabContext} />}
+              {normalizedActiveTab === 'overview' && <OverviewSection tabContext={tabContext} />}
+              {normalizedActiveTab === 'planning' && <PlanningSection tabContext={tabContext} />}
+              {normalizedActiveTab === 'valuation' && <ValuationSection tabContext={tabContext} />}
+              {normalizedActiveTab === 'environment' && <EnvironmentSection tabContext={tabContext} />}
+              {normalizedActiveTab === 'deals' && <DealsSection tabContext={tabContext} />}
             </>
           )}
         </DrawerErrorBoundary>
