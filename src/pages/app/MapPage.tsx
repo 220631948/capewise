@@ -6530,6 +6530,7 @@ export const MapPage = () => {
           zoom={viewState.zoom}
           lat={viewState.latitude}
           lng={viewState.longitude}
+          onResetView={handleResetNorth}
         />
       </Suspense>
       <ConfirmDialog

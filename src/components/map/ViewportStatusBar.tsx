@@ -57,13 +57,16 @@ interface ViewportStatusBarProps {
   zoom?: number;
   lat?: number;
   lng?: number;
+  onResetView?: () => void;
+  onResetView?: () => void;
 }
 
 export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({ 
   className,
   zoom = 11.0,
   lat = -33.9249,
-  lng = 18.4241
+  lng = 18.4241,
+  onResetView
 }) => {
   const [copied, setCopied] = useState(false);
 
@@ -109,6 +112,18 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
       <div className="flex items-center gap-4 text-surface-600">
         <span className="hidden sm:inline-block border-l border-surface-200 pl-4">EPSG:4326 (WGS84)</span>
         <span className="hidden md:inline-block border-l border-surface-200 pl-4 font-sans text-[10px] uppercase font-bold text-surface-700">Cape Town Urban Property Intelligence</span>
+        {onResetView && (
+          <button
+            type="button"
+            onClick={onResetView}
+            aria-label="Reset map view to default Cape Town center"
+            title="Reset Map View"
+            className="flex items-center gap-1.5 px-2 py-1 rounded hover:bg-surface-200 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring group"
+          >
+            <Navigation className="h-3 w-3 text-surface-600 group-hover:text-surface-900 transition-colors" />
+            <span className="text-[10px] font-medium">Reset View</span>
+          </button>
+        )}
       </div>
     </div>
   );

@@ -44,11 +44,20 @@
  *     architectural plan for streaming intelligence.
  *   - 2026-09-10 (Boost P0): Added initialQuery prop and capewise:gis-agent:query event listener
  *     to enable 1-click parcel due diligence prompt injection from RightDetailDrawer.
+ *   - 2026-11-09: Removed a dead duplicate useEffect that re-ran the
+ *     setActiveMajorOverlay claim/release pair alongside the live effect. The
+ *     survivor (the one writing hasClaimedRef) is the only claim; the third effect
+ *     that subscribes to activeMajorOverlay for the ESC-close path is untouched.
+ *     No behavior change: claimed/released slot sequence and ESC-close are identical.
  *
  * AI AGENT NOTES:
  *   - Always use surface-* tokens (surface-50, surface-200, surface-800, etc.)
  *     for automatic dark-mode compliance.
  *   - Never mock evidence; display honest attribution and cloud warnings.
+ *   - Exactly one overlay-registry claim effect must exist. The ESC-close effect
+ *     reads hasClaimedRef as its guard, so a claim effect that omits the ref write
+ *     silently breaks Escape; adding a second claim effect makes the sibling dead
+ *     code instead of fixing anything.
  * ============================================================
  */
 
@@ -157,19 +166,9 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
   const setActiveMajorOverlay = useOverlayRegistry((s) => s.setActiveMajorOverlay);
 
-  useEffect(() => {
-    if (isOpen) {
-      setActiveMajorOverlay('gis-agent');
-    } else {
-      setActiveMajorOverlay('none');
-    }
-  }, [isOpen, setActiveMajorOverlay]);
-
-  // Close when the registry dismisses this overlay. The registry's Escape handler
-  // sets activeMajorOverlay to 'none' on a single press; without this subscription
-  // that write is invisible here and the panel stays open with no ESC-close path.
-  // The claim is guarded by a ref set in the effect above, so a first render that
-  // still holds the pre-effect 'none' cannot close the panel.
+  // Claim the registry slot while open; release it on close. The claim is guarded
+  // by a ref so a first render that still holds the pre-effect 'none' cannot close
+  // the panel before it has ever been claimed.
   const hasClaimedRef = useRef(false);
 
   useEffect(() => {
