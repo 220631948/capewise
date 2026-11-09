@@ -466,6 +466,21 @@ async function startServer() {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; " +
+      "script-src 'self' 'unsafe-inline' https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://maps.googleapis.com; " +
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+      "font-src 'self' data:; " +
+      "img-src 'self' data: blob: https:; " +
+      "connect-src 'self' https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss:; " +
+      "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://accounts.google.com; " +
+      "worker-src 'self' blob:; " +
+      "child-src 'self' blob:; " +
+      "object-src 'none'; " +
+      "frame-ancestors 'none'; " +
+      "base-uri 'self';"
+    );
     next();
   });
   // HTTP compression FIRST among response middleware (before static + API
