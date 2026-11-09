@@ -84,7 +84,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       </div>
 
       {/* 3D Massing Canvas Simulator */}
-      <div className="rounded-xl overflow-hidden border border-surface-200 dark:border-surface-800 bg-surface-950 p-2">
+      <div className="rounded-xl overflow-hidden border border-surface-200 dark:border-surface-800 bg-surface-900 p-2">
         <MassingSimulator
           parcelAreaM2={parcelAreaM2}
           zoningCode={zoningCode}

@@ -129,6 +129,51 @@ export const geminiService = {
   },
 
   /**
+   * Deterministic local heuristic spatial query parser for offline / fallback mode.
+   */
+  parseLocalSpatialQuery(query: string): SpatialQueryFilters {
+    const q = (query || '').trim();
+    const qUpper = q.toUpperCase();
+    const zoningMatches: string[] = [];
+    const knownZoning = [
+      'MU1', 'MU2', 'MU3', 'GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6', 'GB7',
+      'SR1', 'SR2', 'GR1', 'GR2', 'GR3', 'GR4', 'GR5', 'GR6', 'CO1', 'CO2',
+      'GI1', 'GI2', 'TR1', 'TR2', 'OS1', 'OS2', 'AG'
+    ];
+    for (const z of knownZoning) {
+      if (new RegExp(`\\b${z}\\b`, 'i').test(qUpper)) {
+        zoningMatches.push(z);
+      }
+    }
+    const suburbs = [
+      'CBD', 'Cape Town CBD', 'Claremont', 'Green Point', 'Woodstock',
+      'Rondebosch', 'Retreat', 'Constantia', 'Camps Bay', 'Sea Point', 'Bellville'
+    ];
+    let matchedLocation: string | undefined;
+    for (const s of suburbs) {
+      if (new RegExp(`\\b${s}\\b`, 'i').test(q)) {
+        matchedLocation = s;
+        break;
+      }
+    }
+    const filters: SpatialQueryFilters = {};
+    if (zoningMatches.length > 0) {
+      filters.zoning = zoningMatches;
+    }
+    if (matchedLocation) {
+      filters.municipality = matchedLocation;
+    }
+    const cleanKw = q
+      .replace(/\b(MU\d|GB\d|SR\d|GR\d|CO\d|GI\d|TR\d|OS\d|AG)\b/gi, '')
+      .replace(new RegExp(`\\b(${suburbs.join('|')})\\b`, 'gi'), '')
+      .trim();
+    if (cleanKw) {
+      filters.keyword = cleanKw;
+    }
+    return filters;
+  },
+
+  /**
    * Parses natural language into strict JSON filters via server proxy.
    */
   async parseSpatialQuery(query: string): Promise<SpatialQueryFilters | null> {
@@ -144,15 +189,15 @@ export const geminiService = {
       
       const data = await response.json();
       if (response.status === 429 || data.isQuotaExceeded) {
-        return null; // Silent fail for parser
+        return this.parseLocalSpatialQuery(query);
       }
       if (data.text) {
         return JSON.parse(data.text) as SpatialQueryFilters;
       }
-      return null;
+      return this.parseLocalSpatialQuery(query);
     } catch (e) {
-      console.error("Failed to parse spatial query:", e);
-      return null;
+      console.warn("Server spatial query parse unavailable, falling back to local NLP heuristics:", e);
+      return this.parseLocalSpatialQuery(query);
     }
   },
 

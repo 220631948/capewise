@@ -1,0 +1,141 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/drawer/DrawerShell.tsx
+ * PURPOSE:
+ *   Presentational shell primitive for the RightDetailDrawer.
+ *   Renders the glassmorphism shell, mobile drag indicator, header
+ *   (title + close button + header actions), tab bar, and content area.
+ *   Owns no parcel state, no tab computation, and no section logic —
+ *   those live in RightDetailDrawerContent and the section components.
+ * RESPONSIBILITIES:
+ *   - Render the drawer shell (glassmorphism backdrop, border, shadow)
+ *   - Render the mobile drag indicator / close affordance
+ *   - Render the header action bar (title, close button, header actions slot)
+ *   - Render the tab bar (DrawerTabBar) below the sticky badge bar
+ *   - Render the active section's content in the scrollable content area
+ * ARCHITECTURE ROLE:
+ *   Shared drawer shell primitive consumed by RightDetailDrawerContent.
+ *   Presentational only: no hooks, no store reads, no GIS computations.
+ * KEY ELEMENTS:
+ *   - DrawerShell (default export)
+ * DEPENDENCIES:
+ *   - react (useCallback), lucide-react (X), @/components/ui (Button),
+ *     @/components/map/drawer (DrawerTabBar), @/lib/utils (cn)
+ * DATA FLOW:
+ *   Input:  isOpen, title, tabs, activeTab, onTabChange, headerRight,
+ *           annotationCount, assembledParcelsCount, children
+ *   Output: close button click, tab change
+ * CHANGE NOTES:
+ *   - 2026-11-08: Extracted from RightDetailDrawerContent per P2 drawer
+ *     modularization design (docs/planning/2026-11-08-drawer-modularization-design.md).
+ *     Replaces raw z-50 scrim with z-[var(--z-drawer)] and surface-950 with
+ *     surface-900 per LPD-005 / token contract.
+ *   - 2026-11-08: Header row now wraps (flex-wrap + gap-x/gap-y) and the actions
+ *     cluster is min-w-0 ml-auto flex-wrap justify-end, so the Export Dossier CTA
+ *     plus dropdown no longer overflow a narrow drawer. The CTA label truncates
+ *     and recovers full text via its existing title attribute.
+ * ============================================================
+ */
+import { useCallback, type FC, type ReactNode } from 'react';
+import { X } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { cn } from '@/lib/utils';
+import { DrawerTabBar } from '@/components/map/drawer';
+import type { CanonicalDrawerTab } from '@/components/map/drawer/types';
+
+export interface DrawerShellProps {
+  /** Whether the drawer is open (parent controls conditional render). */
+  isOpen: boolean;
+  /** Close handler. */
+  setIsOpen: (open: boolean) => void;
+  /** Header title text or element. */
+  title: React.ReactNode;
+  /** Tab definitions rendered by DrawerTabBar. */
+  tabs: typeof import('@/components/map/drawer').CANONICAL_DRAWER_TABS;
+  /** Currently active tab id. */
+  activeTab: CanonicalDrawerTab;
+  /** Tab change handler. */
+  onTabChange: (tab: CanonicalDrawerTab) => void;
+  /** Header right slot: Export Dossier CTA + secondary actions dropdown. */
+  headerRight?: ReactNode;
+  /** Annotation badge count for the Deals/Notes tab. */
+  annotationCount?: number;
+  /** Assembled parcels badge count for the Deals tab. */
+  assembledParcelsCount?: number;
+  /** Section content rendered in the scrollable content area. */
+  children?: React.ReactNode;
+  className?: string;
+}
+
+export const DrawerShell: FC<DrawerShellProps> = ({
+  isOpen,
+  setIsOpen,
+  title,
+  tabs,
+  activeTab,
+  onTabChange,
+  headerRight,
+  annotationCount = 0,
+  assembledParcelsCount = 0,
+  className,
+  children,
+}) => {
+  const handleClose = useCallback(() => setIsOpen(false), [setIsOpen]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className={cn(
+        'relative w-full min-w-0 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-l border-surface-200/80 dark:border-surface-800 shadow-2xl flex flex-col h-full outline-none overflow-hidden',
+        className,
+      )}
+    >
+      {/* Mobile Top Drag Indicator */}
+      <button
+        type="button"
+        aria-label="Close feature details"
+        onClick={handleClose}
+        className="md:hidden w-full min-h-[44px] flex items-center justify-center shrink-0 border-b border-surface-200/80 dark:border-surface-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+      >
+        <span className="block w-12 h-1.5 bg-surface-300 dark:bg-surface-600 rounded-full" />
+      </button>
+
+      {/* Header Action Bar */}
+      <div className="min-h-14 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 border-b border-surface-200/80 dark:border-surface-800 shrink-0 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md min-w-0">
+        <h2 className="font-semibold text-surface-900 dark:text-surface-100 text-sm flex items-center gap-2 min-w-0 pr-2 flex-1">
+          <span className="tabular-nums font-mono font-bold break-words">{title}</span>
+        </h2>
+
+        <div className="flex items-center gap-1.5 shrink-0 min-w-0 ml-auto flex-wrap justify-end">
+          {headerRight}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={handleClose}
+            className="min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 shrink-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            aria-label="Close parcel details drawer"
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Sticky Nav Strip: Statutory Badge Bar + Tab Bar */}
+      <div className="shrink-0 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-b border-surface-200/80 dark:border-surface-800 min-w-0">
+        <DrawerTabBar
+          tabs={tabs}
+          activeTab={activeTab}
+          onTabChange={onTabChange}
+          annotationCount={annotationCount}
+          assembledParcelsCount={assembledParcelsCount}
+        />
+      </div>
+
+      {/* Main Tab Content Area */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 flex flex-col gap-4">
+        {children}
+      </div>
+    </div>
+  );
+};

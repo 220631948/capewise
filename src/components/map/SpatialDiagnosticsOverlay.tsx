@@ -380,7 +380,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
         }}
         className={cn(
           "w-auto max-w-max min-h-[44px] px-3.5 flex items-center gap-2 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-emerald-700 dark:hover:text-emerald-400 shadow-2xl cursor-pointer transition-all active:scale-95 duration-200 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-          className ? className : "absolute bottom-1 left-4 z-30"
+          className ? className : "absolute top-4 right-4 z-[var(--z-dock,40)]"
         )}
         title="Telemetry & GIS Performance Logs"
       >
@@ -395,7 +395,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
   return (
     <div
       id="spatial-diagnostics-hud-panel"
-      className="absolute bottom-12 left-4 z-50 w-80 max-h-[480px] flex flex-col rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 shadow-2xl p-4 overflow-hidden text-xs font-sans text-surface-700 dark:text-surface-300 select-none animate-fade-in pointer-events-auto"
+      className="absolute top-16 right-4 z-[var(--z-drawer,50)] w-80 max-h-[480px] flex flex-col rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 shadow-2xl p-4 overflow-hidden text-xs font-sans text-surface-700 dark:text-surface-300 select-none animate-fade-in pointer-events-auto"
     >
       {/* Header */}
       <div className="flex items-center justify-between pb-2 shrink-0 border-b border-surface-200/70 dark:border-surface-700/60">

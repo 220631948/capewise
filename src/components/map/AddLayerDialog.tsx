@@ -141,7 +141,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
   }, []);
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[var(--z-dialog,100)] animate-in fade-in duration-200">
       <div className="bg-surface-50 rounded-2xl shadow-2xl max-w-sm w-full p-6 text-surface-900 border-none relative overflow-hidden">
         <div className="flex items-start justify-between mb-1">
           <h2 className="text-xl font-bold tracking-tight">Add Map Layer</h2>

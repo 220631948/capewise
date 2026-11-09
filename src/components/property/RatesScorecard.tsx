@@ -281,7 +281,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
         </div>
 
         {/* Aggregated Bill Card */}
-        <div className="w-full lg:w-auto shrink-0 bg-surface-950/60 border border-surface-800 p-3 rounded-lg flex items-center justify-between lg:justify-end gap-6">
+        <div className="w-full lg:w-auto shrink-0 bg-surface-900/60 border border-surface-800 p-3 rounded-lg flex items-center justify-between lg:justify-end gap-6">
           <div className="text-left lg:text-right">
             <span className="text-[9px] text-surface-500 uppercase tracking-widest font-mono select-none">Est Monthly Charges</span>
             <span className="block text-lg font-mono font-black text-cyan-400 mt-0.5">
@@ -303,7 +303,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({ className }) => 
       </div>
 
       {/* POPIA Privacy Notification Shield */}
-      <div className="p-3 bg-surface-950/45 border border-surface-900 rounded-lg flex items-start gap-2 text-[10px] text-surface-500 leading-normal select-none">
+      <div className="p-3 bg-surface-900/45 border border-surface-900 rounded-lg flex items-start gap-2 text-[10px] text-surface-500 leading-normal select-none">
         <ShieldAlert className="w-4 h-4 text-surface-600 shrink-0 mt-0.5" />
         <p className="text-justify leading-relaxed">
           <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership ledger indicators are fully scrubbed under Section 18 of the South African Protection of Personal Information Act. Estimates are strictly advisory and reflect standardized CoCT spatial planning tariffs. Actual charges depend on functional consumption and sub-metering configurations.

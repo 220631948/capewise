@@ -104,7 +104,7 @@ export const SuperAdminAuditDashboard = () => {
       {/* Analytics Chart Row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="bg-surface-900 border-surface-800 lg:col-span-2 shadow-xl">
-           <CardHeader className="border-b border-surface-800 bg-surface-950 px-6 py-4">
+           <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4">
               <div className="flex items-center gap-3">
                  <div className="w-10 h-10 rounded-xl bg-primary-500/10 border border-primary-500/20 flex items-center justify-center">
                     <Activity className="w-5 h-5 text-primary-400" />
@@ -143,7 +143,7 @@ export const SuperAdminAuditDashboard = () => {
 
         {/* Global Stats Summary */}
         <Card className="bg-surface-900 border-surface-800 shadow-xl flex flex-col">
-           <CardHeader className="border-b border-surface-800 bg-surface-950 px-6 py-4">
+           <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4">
               <div className="flex items-center gap-3">
                  <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center">
                     <ServerCrash className="w-5 h-5 text-rose-400" />
@@ -177,7 +177,7 @@ export const SuperAdminAuditDashboard = () => {
 
       {/* Unified Multi-Tenant Log View */}
       <Card className="bg-surface-900 border-surface-800 text-surface-200">
-        <CardHeader className="border-b border-surface-800 bg-surface-950 px-6 py-4 flex flex-row items-center justify-between">
+        <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4 flex flex-row items-center justify-between">
           <div className="flex items-center gap-3">
              <div className="w-10 h-10 rounded-xl bg-surface-800 border border-surface-700 flex items-center justify-center">
                 <Terminal className="w-5 h-5 text-surface-300" />

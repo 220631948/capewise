@@ -70,10 +70,13 @@ const StatBadge: React.FC<StatBadgeProps> = ({ icon, label, value, accent }) => 
     )}
   >
     <span className={cn('text-surface-400', accent && 'text-primary-500')}>{icon}</span>
-    <span className="text-[10px] font-bold tabular-nums text-surface-800 dark:text-surface-100 truncate max-w-[80px] text-center">
+    <span
+      title={value}
+      className="text-[10px] font-bold tabular-nums text-surface-800 dark:text-surface-100 truncate max-w-[88px] text-center"
+    >
       {value}
     </span>
-    <span className="text-[9px] text-surface-400 uppercase tracking-wider">{label}</span>
+    <span className="text-[10px] text-surface-400 uppercase tracking-wider">{label}</span>
   </div>
 );
 
@@ -124,11 +127,12 @@ export const ParcelStatutoryBadgeBar: React.FC<ParcelStatutoryBadgeBarProps> = (
   return (
     <div
       className={cn(
-        'flex gap-2 overflow-x-auto pb-1 custom-scrollbar pointer-events-auto',
+        'flex gap-2 overflow-x-auto pb-1 custom-scrollbar pointer-events-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
         className
       )}
       role="region"
       aria-label="Statutory property summary"
+      tabIndex={0}
     >
       {badges.map((b) => (
         <StatBadge key={b.label} {...b} />

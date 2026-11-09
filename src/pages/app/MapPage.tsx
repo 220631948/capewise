@@ -1,5 +1,4 @@
-/**
- * ============================================================
+/** * ============================================================
  * FILE: src/pages/app/MapPage.tsx
  * PURPOSE:
  *   The primary GIS map workspace for CapeWise. Hosts the MapLibre GL map
@@ -284,7 +283,8 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { recordMapActivity } from "@/components/map/RecentActivityPanel";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
 
 const WorkspacePanelLayout = lazy(() => import("@/components/layout/WorkspacePanelLayout").then(m => ({ default: m.WorkspacePanelLayout })));
@@ -477,6 +477,8 @@ import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDeals } from "@/hooks/useDeals";
 import { resolveApiUrl } from "@/utils/apiConfig";
+import { isWebGL2Available } from "@/utils/webgl";
+import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
 
 /**
  * PERF-005 WP-2: the three planning-overlay services were static imports, so their whole
@@ -630,6 +632,7 @@ export const MapPage = () => {
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { fetchErfDetails } = useErfSearch();
   const { projects } = useProjects();
   const { activeProject, exportProjectGeoJSON } = useWorkspace();
@@ -1136,6 +1139,100 @@ export const MapPage = () => {
   }, []);
 
   const [rightDrawerTab, setRightDrawerTab] = useState<RightDetailDrawerTab>('overview');
+
+  // Synchronize URL search params (?erf, ?tab) with MapPage state
+  useEffect(() => {
+    const erfParam = searchParams.get('erf');
+    const tabParam = searchParams.get('tab');
+    if (erfParam) {
+      const cleanId = erfParam.replace(/^erf\s*/i, '').replace(/^wcgp-/i, '').toLowerCase();
+      const matched = CADASTRE_PARCELS_STORE.find(
+        p => p.id.toLowerCase() === erfParam.toLowerCase() ||
+             p.erfNumber.toLowerCase() === cleanId ||
+             p.id.toLowerCase().endsWith(cleanId)
+      );
+      if (matched && (!selectedErf || (selectedErf.erfNumber !== matched.erfNumber && selectedErf.id !== matched.id))) {
+        const enrichedErf: ErfRecord = {
+          id: matched.id,
+          erfNumber: matched.erfNumber,
+          allotmentArea: matched.allotmentArea,
+          suburb: matched.suburb,
+          municipality: matched.municipality,
+          zoning: matched.zoningCode,
+          center: matched.center,
+          geometry: { type: 'Polygon', coordinates: matched.coordinates },
+          areaSqm: matched.extentM2,
+          properties: {
+            'SHAPE.STArea()': matched.extentM2,
+            extentM2: matched.extentM2,
+            ERF_NO: matched.erfNumber,
+            SUBURB: matched.suburb,
+            ZONING: matched.zoningDescription
+          }
+        };
+        setSelectedErf(enrichedErf);
+        setDrawerOpen(true);
+        if (mapRef.current && matched.center) {
+          mapRef.current.flyTo({
+            center: [matched.center.lng, matched.center.lat],
+            zoom: 17,
+            duration: 1200
+          });
+        }
+      }
+    }
+    if (tabParam) {
+      const validTabs = ['overview', 'planning', 'valuation', 'env', 'deals', 'massing3d', 'documents'];
+      if (validTabs.includes(tabParam.toLowerCase())) {
+        setRightDrawerTab(tabParam.toLowerCase() as RightDetailDrawerTab);
+      }
+    }
+  }, [searchParams]);
+
+  // Synchronize MapPage selection & drawer tab back to URL search params & record activity in telemetry
+  useEffect(() => {
+    if (selectedErf && drawerOpen) {
+      const currentErf = searchParams.get('erf');
+      const currentTab = searchParams.get('tab');
+      const targetErf = selectedErf.erfNumber || selectedErf.id;
+      const targetTab = rightDrawerTab || 'overview';
+      if (currentErf !== targetErf || currentTab !== targetTab) {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.set('erf', targetErf);
+        nextParams.set('tab', targetTab);
+        setSearchParams(nextParams, { replace: true });
+      }
+      recordMapActivity('parcel', selectedErf.address || `Erf ${selectedErf.erfNumber || selectedErf.id}`, {
+        id: selectedErf.id,
+        latitude: selectedErf.center?.lat,
+        longitude: selectedErf.center?.lng,
+        suburb: selectedErf.suburb,
+        zoning: selectedErf.zoning
+      });
+    } else if (!drawerOpen && searchParams.has('erf')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('erf');
+      nextParams.delete('tab');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [selectedErf, drawerOpen, rightDrawerTab]);
+
+  // Responsive Layout Mutual Exclusivity: On <1280px viewports, auto-collapse panels
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      if (drawerOpen && isPanelExpanded) {
+        setIsPanelExpanded(false);
+      }
+    }
+  }, [drawerOpen]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      if (isPanelExpanded && drawerOpen) {
+        setDrawerOpen(false);
+      }
+    }
+  }, [isPanelExpanded]);
 
   const handleToggle3dEnvelope = useCallback((active: boolean, scenario: BulkScenario) => {
     setIs3dEnvelopeActive(active);
@@ -1790,7 +1887,9 @@ export const MapPage = () => {
   const [showProjectPulse, setShowProjectPulse] = useState(true);
   const [showSuburbScan, setShowSuburbScan] = useState(true);
   const [showMarketChat, setShowMarketChat] = useState(false);
-  const [webglAvailable, setWebglAvailable] = useState(true);
+  const [webglAvailable, setWebglAvailable] = useState(() =>
+    typeof window !== 'undefined' ? isWebGL2Available() : false
+  );
   const isLighthouseAudit = useMemo(() => detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined), []);
 
   const { activeLayers: eeActiveLayers } = useEnvironmentalContext();
@@ -2788,9 +2887,11 @@ export const MapPage = () => {
         zoning: matched.zoningCode,
         center: rawErf.center || matched.center,
         geometry: rawErf.geometry || { type: 'Polygon', coordinates: matched.coordinates },
+        areaSqm: matched.extentM2,
         properties: {
           ...(rawErf.properties || {}),
-          'SHAPE.STArea()': matched.extentM2 || 492,
+          'SHAPE.STArea()': matched.extentM2,
+          extentM2: matched.extentM2,
           ERF_NO: matched.erfNumber,
           SUBURB: matched.suburb,
           ZONING: matched.zoningDescription
@@ -3894,8 +3995,8 @@ export const MapPage = () => {
     return (
       <div id="superadmin-map-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto">
         <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
-          <div className="mx-auto w-16 h-16 bg-amber-500/10 border border-amber-500/20 rounded-full flex items-center justify-center">
-            <ShieldAlert className="w-8 h-8 text-amber-500 animate-pulse" />
+          <div className="mx-auto w-16 h-16 bg-state-warning/10 border border-state-warning/30 rounded-full flex items-center justify-center">
+            <ShieldAlert className="w-8 h-8 text-state-warning animate-pulse" />
           </div>
           
           <div className="space-y-2">
@@ -4110,15 +4211,53 @@ export const MapPage = () => {
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
             <div className="w-full h-full">
               {!webglAvailable ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-10 text-surface-900">
+                <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-[var(--z-status,10)] text-surface-900">
                   <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
-                    <div className="h-12 w-12 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
                       <AlertTriangle className="h-5 w-5 animate-pulse" />
                     </div>
                     <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</h3>
+                    <p className="text-[11px] text-surface-500 mb-4 leading-relaxed">
+                      CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
+                    </p>
+                    {/* Static SVG Cape Town cadastral preview */}
+                    <div className="relative w-full h-[240px] rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-950 overflow-hidden mb-6">
+                      <svg
+                        className="w-full h-full"
+                        viewBox="0 0 400 240"
+                        xmlns="http://www.w3.org/2000/svg"
+                        role="img"
+                        aria-label="Static Cape Town cadastral preview — WebGL unavailable"
+                      >
+                        <defs>
+                          <linearGradient id="capeGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stopColor="#0e98d9" stopOpacity="0.15" />
+                            <stop offset="100%" stopColor="#0e98d9" stopOpacity="0.05" />
+                          </linearGradient>
+                        </defs>
+                        {/* Ocean */}
+                        <rect width="400" height="240" fill="url(#capeGradient)" />
+                        {/* Table Mountain silhouette */}
+                        <path d="M 0 200 Q 60 120 120 160 Q 180 100 240 160 Q 300 100 360 160 L 400 200 Z" fill="#334155" />
+                        {/* Cadastral parcels */}
+                        <g stroke="#0e98d9" strokeWidth="1" fill="none" opacity="0.6">
+                          <rect x="40" y="130" width="50" height="40" />
+                          <rect x="110" y="140" width="50" height="35" />
+                          <rect x="180" y="125" width="50" height="45" />
+                          <rect x="250" y="135" width="50" height="40" />
+                          <rect x="60" y="180" width="50" height="35" />
+                          <rect x="140" y="185" width="50" height="30" />
+                          <rect x="220" y="175" width="50" height="40" />
+                          <rect x="300" y="180" width="50" height="35" />
+                        </g>
+                        {/* Center marker */}
+                        <circle cx="200" cy="160" r="3" fill="#ffffff" />
+                        <text x="200" y="175" font-family="monospace" font-size="10" fill="#0e98d9" text-anchor="middle">18.4241° E · 33.9249° S</text>
+                      </svg>
+                    </div>
                     <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
-                      CapeWise GIS maps and interactive cadastral boundaries require WebGL. 
-                      Your current browser, hardware, or development sandbox does not have hardware acceleration or WebGL enabled.
+                      Static preview of Cape Town cadastral area (Erf grid, EPSG:4326). Enable WebGL2
+                      hardware acceleration to restore the interactive MapLibre canvas.
                     </p>
                     <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
                       <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</h4>
@@ -4131,13 +4270,14 @@ export const MapPage = () => {
                   </div>
                 </div>
               ) : (
-                <UnifiedMapContainer
-                  className={cn("w-full h-full relative", isMapMoving && "map-is-moving")}
-                  id="unified-map-wrapper"
-                  onResize={() => {
-                    mapRef.current?.resize();
-                  }}
-                >
+                <MapErrorBoundary fallbackTitle="Map canvas unavailable">
+                  <UnifiedMapContainer
+                    className={cn("w-full h-full relative", isMapMoving && "map-is-moving")}
+                    id="unified-map-wrapper"
+                    onResize={() => {
+                      mapRef.current?.resize();
+                    }}
+                  >
                   {!canMountMap ? (
                     isMobile ? (
                       <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
@@ -4157,7 +4297,7 @@ export const MapPage = () => {
                       </div>
                     )
                   ) : mapViewportLoadError ? (
-                    <div role="alert" className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
+                    <div role="alert" className="absolute inset-0 z-[var(--z-status,10)] flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
                       <p className="text-sm text-surface-700 dark:text-surface-800">The interactive map could not load. Check your connection and try again.</p>
                       <button
                         type="button"
@@ -4452,12 +4592,12 @@ export const MapPage = () => {
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="bg-surface-50/95 dark:bg-surface-100/95 text-amber-700 dark:text-amber-300 border border-amber-500/80 hover:border-amber-400 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xl hover:scale-110 transition-all flex items-center gap-1 font-mono group cursor-pointer"
+              className="bg-surface-50/95 dark:bg-surface-100/95 text-state-warning dark:text-state-warning border border-state-warning/50 hover:border-state-warning text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xl hover:scale-110 transition-all flex items-center gap-1 font-mono group cursor-pointer"
               title={`ERF ${m.erfNo} - ${m.similarityScore}% Match (${m.zoning})`}
             >
-              <Sparkles className="w-3 h-3 text-amber-400 animate-pulse" />
+              <Sparkles className="w-3 h-3 text-state-warning animate-pulse" />
               <span>ERF {m.erfNo}</span>
-              <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1 rounded text-[11px]">
+              <span className="bg-state-warning/10 text-state-warning border border-state-warning/30 px-1 rounded text-[11px]">
                 {m.similarityScore}%
               </span>
             </button>
@@ -4510,69 +4650,85 @@ export const MapPage = () => {
           </Suspense>
         )}
         
-        {/* Dynamic Property Price Heatmap Layer */}
-        {showPriceHeatmap && (
-          <Source id="price-heatmap-source" type="vector" tiles={[resolveApiUrl('/api/tiles/properties/{z}/{x}/{y}.pbf')]} maxzoom={14}>
-             <Layer 
-               id="price-heatmap-layer"
-               type="heatmap"
-               source-layer="properties"
-               paint={{
-                 'heatmap-weight': [
-                   'interpolate',
-                   ['linear'],
-                   ['get', 'valuation'],
-                   0, 0,
-                   // Cap at 10 million for weight scale
-                   10000000, 1
-                 ],
-                 'heatmap-intensity': [
-                   'interpolate',
-                   ['linear'],
-                   ['zoom'],
-                   0, 1,
-                   15, 3
-                 ],
-                 'heatmap-color': [
-                   'interpolate',
-                   ['linear'],
-                   ['heatmap-density'],
-                   0, 'rgba(33,102,172,0)',
-                   0.2, 'rgb(103,169,207)',
-                   0.4, 'rgb(209,229,240)',
-                   0.6, 'rgb(253,219,199)',
-                   0.8, 'rgb(239,138,98)',
-                   1, 'rgb(178,24,43)'
-                 ],
-                 'heatmap-radius': [
-                   'interpolate',
-                   ['linear'],
-                   ['zoom'],
-                   0, 4,
-                   15, 25
-                 ],
-                 'heatmap-opacity': 0.8
-               } as any}
-             />
-             <Layer
-                id="price-point-layer"
-                type="circle"
-                source-layer="properties"
-                minzoom={14}
-                paint={{
-                  'circle-radius': 5,
-                  'circle-color': [
-                    'step',
-                    ['get', 'valuation'],
-                    '#3b82f6', // blue for low
-                    2000000, '#10b981', // green 
-                    5000000, '#f59e0b', // orange
-                    10000000, '#ef4444' // red for high
-                  ],
-                  'circle-stroke-width': 1,
-                  'circle-stroke-color': '#fff'
-                } as any}
-             />
+        {/* Dynamic Property Price & Valuation Heatmap Layer */}
+        {(showPriceHeatmap || activeHeatmapMode !== 'none') && (
+          <Source
+            id="price-valuation-heatmap-source"
+            type="geojson"
+            data={
+              heatmapGeoJSON || {
+                type: 'FeatureCollection',
+                features: CADASTRE_PARCELS_STORE.map((p) => ({
+                  type: 'Feature',
+                  geometry: {
+                    type: 'Point',
+                    coordinates: [p.center.lng, p.center.lat],
+                  },
+                  properties: {
+                    valuation: p.valuationZar,
+                    weight: Math.min(1, Math.max(0.1, p.valuationZar / 10000000)),
+                  },
+                })),
+              }
+            }
+          >
+            <Layer 
+              id="price-valuation-heatmap-layer"
+              type="heatmap"
+              paint={{
+                'heatmap-weight': [
+                  'interpolate',
+                  ['linear'],
+                  ['get', 'valuation'],
+                  0, 0,
+                  10000000, 1
+                ],
+                'heatmap-intensity': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  0, 1,
+                  15, 3
+                ],
+                'heatmap-color': [
+                  'interpolate',
+                  ['linear'],
+                  ['heatmap-density'],
+                  0, 'rgba(33,102,172,0)',
+                  0.2, 'rgb(103,169,207)',
+                  0.4, 'rgb(209,229,240)',
+                  0.6, 'rgb(253,219,199)',
+                  0.8, 'rgb(239,138,98)',
+                  1, 'rgb(178,24,43)'
+                ],
+                'heatmap-radius': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  0, 6,
+                  15, 35
+                ],
+                'heatmap-opacity': 0.85
+              } as any}
+            />
+            <Layer
+              id="price-valuation-point-layer"
+              type="circle"
+              minzoom={14}
+              paint={{
+                'circle-radius': 6,
+                'circle-color': [
+                  'step',
+                  ['get', 'valuation'],
+                  '#0e98d9',
+                  2000000, '#10b981',
+                  5000000, '#f59e0b',
+                  8000000, '#ef4444'
+                ],
+                'circle-stroke-width': 1.5,
+                'circle-stroke-color': '#ffffff'
+              } as any}
+            />
           </Source>
         )}
 
@@ -5537,7 +5693,7 @@ export const MapPage = () => {
 
             {/* Crosshair Overlay */}
             {showCrosshair && (
-              <div id="map-crosshair" className="absolute inset-0 pointer-events-none flex items-center justify-center z-20">
+              <div id="map-crosshair" className="absolute inset-0 pointer-events-none flex items-center justify-center z-[var(--z-controls,20)]">
                 {/* Center plus and circle */}
                 <div className="relative flex items-center justify-center">
                   {/* Horizontal line */}
@@ -5553,11 +5709,11 @@ export const MapPage = () => {
                     isMapMoving ? "opacity-20 scale-95 blur-[0.5px]" : "opacity-100 scale-100"
                   )}>
                     <div className="flex items-center gap-1">
-                      <span className="text-rose-600 dark:text-rose-400 font-semibold uppercase tracking-wider text-[11px]">Lat:</span>
+                      <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">Lat:</span>
                       <span className="font-bold text-surface-900 tracking-tight">{viewState.latitude.toFixed(6)}°</span>
                     </div>
                     <div className="flex items-center gap-1 border-t border-surface-200 dark:border-surface-300 pt-0.5 mt-0.5 w-full justify-center">
-                      <span className="text-rose-600 dark:text-rose-400 font-semibold uppercase tracking-wider text-[11px]">Lng:</span>
+                      <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">Lng:</span>
                       <span className="font-bold text-surface-900 tracking-tight">{viewState.longitude.toFixed(6)}°</span>
                     </div>
                   </div>
@@ -5565,6 +5721,7 @@ export const MapPage = () => {
               </div>
             )}
             </UnifiedMapContainer>
+            </MapErrorBoundary>
             )}
             </div>
 
@@ -5780,16 +5937,16 @@ export const MapPage = () => {
                       role="status"
                       aria-live="polite"
                       aria-label="Loading spatial diagnostics"
-                      className="absolute bottom-1.5 left-4 z-20 h-7 w-32 max-w-max rounded-lg bg-surface-100 dark:bg-surface-200 animate-pulse"
+                      className="absolute bottom-1.5 left-4 z-[var(--z-status,10)] h-7 w-32 max-w-max rounded-lg bg-surface-100 dark:bg-surface-200 animate-pulse"
                     />
                   }
                 >
-                  <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
+                  <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-[var(--z-status,10)]" />
                 </Suspense>
                 <Suspense fallback={null}>
                   <RecentActivityPanel 
                     onRestoreActivity={handleRestoreActivity} 
-                    className="absolute bottom-1.5 left-[216px] z-20 hidden sm:flex" 
+                    className="absolute bottom-1.5 left-[216px] z-[var(--z-status,10)] hidden sm:flex" 
                   />
                 </Suspense>
               </>
@@ -5852,29 +6009,29 @@ export const MapPage = () => {
             )}
 
              {mapsAuthError && (
-               <div className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full bg-red-50/95 dark:bg-red-950/95 border border-red-200 dark:border-red-900 rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
+               <div className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full bg-state-error/10 dark:bg-state-error/20 border border-state-error/30 dark:border-state-error rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
                  <div className="flex gap-3">
-                   <AlertTriangle className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                   <AlertTriangle className="h-5 w-5 text-state-error dark:text-state-error shrink-0 mt-0.5" />
                    <div className="flex-1">
-                     <h4 className="text-xs font-bold text-red-900 dark:text-red-200">Google Maps Authorization Issue</h4>
-                     <p className="text-[10px] text-red-700 dark:text-red-300 mt-1 leading-relaxed">
+                     <h4 className="text-xs font-bold text-state-error dark:text-state-error">Google Maps Authorization Issue</h4>
+                     <p className="text-[10px] text-state-error dark:text-state-error mt-1 leading-relaxed">
                        The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
                        Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
                      </p>
-                     <p className="text-[11px] text-red-600 dark:text-red-400 mt-1.5 font-mono">
+                     <p className="text-[11px] text-state-error dark:text-state-error mt-1.5 font-mono">
                        Sandbox Origin: {window.location.origin}
                      </p>
                      <div className="flex gap-2 mt-3">
                        <button 
                          onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
-                         className="px-2.5 py-1 min-h-[44px] bg-red-100 hover:bg-red-200 dark:bg-red-900 dark:hover:bg-red-800 text-[10px] font-bold text-red-800 dark:text-red-200 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                         className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error dark:text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                        >
                          Manage Credentials Referrer
                        </button>
                        <button 
                          onClick={() => setMapsAuthError(false)}
                          aria-label="Dismiss Google Maps authorization warning"
-                         className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-red-600 hover:text-red-800 dark:text-red-300 dark:hover:text-red-100 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                         className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error dark:text-state-error dark:hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                        >
                          Dismiss
                        </button>
@@ -5896,7 +6053,7 @@ export const MapPage = () => {
                     role="status"
                     aria-live="polite"
                     aria-label="Loading context rail"
-                    className="absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-50 w-full md:w-80 md:rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse pointer-events-none"
+                    className="absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)] w-full md:w-80 md:rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse pointer-events-none"
                   />
                 }
               >
@@ -5943,11 +6100,11 @@ export const MapPage = () => {
               )}
 
         {/* Simulated empty state overlay for unlinked datasets */}
-        <div className="absolute top-0 left-0 right-0 z-50 pointer-events-none">
+        <div className="absolute top-0 left-0 right-0 z-[var(--z-drawer,50)] pointer-events-none">
           <AnimatePresence>
             {isMapLoading && (
-              <div className="h-0.5 bg-rose-500/30 overflow-hidden animate-pulse">
-                <div className="h-full w-1/3 bg-rose-600 shadow-[0_0_8px_rgba(225,29,72,0.5)] animate-pulse" />
+              <div className="h-0.5 bg-state-warning/30 overflow-hidden animate-pulse">
+                <div className="h-full w-1/3 bg-state-warning shadow-[0_0_8px_rgba(225,29,72,0.5)] animate-pulse" />
               </div>
             )}
           </AnimatePresence>
@@ -5963,7 +6120,7 @@ export const MapPage = () => {
               <motion.div 
                 initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
                 onClick={() => setFilterPanelOpen(false)}
-                className="fixed inset-0 bg-surface-900/20 z-40 md:hidden backdrop-blur-sm"
+                className="fixed inset-0 bg-surface-900/20 z-[var(--z-dock,40)] md:hidden backdrop-blur-sm"
               />
               {/* Panel */}
               <motion.div
@@ -5971,7 +6128,7 @@ export const MapPage = () => {
                 animate={{ x: 0, opacity: 1 }}
                 exit={{ x: -10, opacity: 0 }}
                 transition={{ type: "spring", damping: 25, stiffness: 300 }}
-                className="absolute top-20 left-4 bottom-8 z-50 w-80 rounded-2xl overflow-hidden shadow-2xl border border-surface-200 pointer-events-auto hidden md:block"
+                className="absolute top-20 left-4 bottom-8 z-[var(--z-drawer,50)] w-80 rounded-2xl overflow-hidden shadow-2xl border border-surface-200 pointer-events-auto hidden md:block"
               >
                 <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
                   <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
@@ -5984,7 +6141,7 @@ export const MapPage = () => {
                 animate={{ y: 0 }}
                 exit={{ y: "100%" }}
                 transition={{ type: "spring", damping: 25, stiffness: 300 }}
-                className="fixed bottom-0 left-0 right-0 z-50 h-[80vh] rounded-t-2xl overflow-hidden shadow-2xl border-t border-surface-200 md:hidden pointer-events-auto"
+                className="fixed bottom-0 left-0 right-0 z-[var(--z-drawer,50)] h-[80vh] rounded-t-2xl overflow-hidden shadow-2xl border-t border-surface-200 md:hidden pointer-events-auto"
               >
                 <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
                   <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
@@ -5994,7 +6151,7 @@ export const MapPage = () => {
           )}
         </AnimatePresence>
 
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex flex-col items-center gap-2">
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-[var(--z-status,10)] pointer-events-none flex flex-col items-center gap-2">
           <AnimatePresence>
             {isFetchingFeature && (
               <motion.div
@@ -6004,9 +6161,9 @@ export const MapPage = () => {
                 className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-rose-900/10 flex items-center gap-3 pointer-events-auto"
               >
                 <div className="flex gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse [animation-delay:0.2s]"></span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse [animation-delay:0.4s]"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.2s]"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.4s]"></span>
                 </div>
                 <span>Querying Cadastre Source...</span>
               </motion.div>
@@ -6017,18 +6174,18 @@ export const MapPage = () => {
                 initial={{ scale: 0.9, y: -10, opacity: 0 }}
                 animate={{ scale: 1, y: 0, opacity: 1 }}
                 exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="bg-red-50/95 backdrop-blur border border-red-200 shadow-xl rounded-lg p-3 text-xs text-red-700 pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-50 ring-2 ring-red-500/20"
+                className="bg-red-50/95 backdrop-blur border border-red-200 shadow-xl rounded-lg p-3 text-xs text-red-700 pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-red-500/20"
               >
-                <AlertTriangle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+                <AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0 pr-4">
-                  <span className="font-bold text-red-900 block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
-                  <p className="leading-normal font-medium text-red-800">
-                    Your drawn shape lies within <span className="font-bold text-red-900">{proximityAlert.distance}m</span> of <span className="font-bold text-red-900 decoration-red-500/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
+                  <span className="font-bold text-state-error block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
+                  <p className="leading-normal font-medium text-state-error">
+                    Your drawn shape lies within <span className="font-bold text-state-error">{proximityAlert.distance}m</span> of <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
                   </p>
                 </div>
                 <button 
                   onClick={() => setProximityAlert(null)}
-                  className="text-red-400 hover:text-red-700 text-base leading-none p-0.5 transition-colors shrink-0"
+                  className="text-state-error hover:text-state-error text-base leading-none p-0.5 transition-colors shrink-0"
                   aria-label="Dismiss alert"
                 >
                   &times;
@@ -6042,9 +6199,9 @@ export const MapPage = () => {
               pill used to render here for the same condition with different wording. */}
 
           {oamErrorMsg && (
-            <div className="bg-rose-50/95 backdrop-blur border border-rose-200 shadow-md rounded-md px-3 py-2 text-xs font-medium text-rose-700 shadow-surface-900/5 max-w-[300px] text-center pointer-events-auto flex items-center justify-between gap-3">
+            <div className="bg-state-error/10 backdrop-blur border border-state-error/30 shadow-md rounded-md px-3 py-2 text-xs font-medium text-state-error shadow-surface-900/5 max-w-[300px] text-center pointer-events-auto flex items-center justify-between gap-3">
               <span>{oamErrorMsg}</span>
-              <button onClick={() => setOamErrorMsg(null)} aria-label="Dismiss aerial imagery warning" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-rose-500 hover:text-rose-800 text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">&times;</button>
+              <button onClick={() => setOamErrorMsg(null)} aria-label="Dismiss aerial imagery warning" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-state-error hover:text-state-error text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">&times;</button>
             </div>
           )}
 
@@ -6052,7 +6209,7 @@ export const MapPage = () => {
             <div className="bg-surface-50/90 backdrop-blur border border-surface-200 shadow-sm rounded-md px-3 py-2 text-[10px] text-surface-700 shadow-md max-w-[280px] text-center pointer-events-auto">
                <strong className="block text-surface-900 mb-1">Satellite Imagery (Google Maps Platform)</strong>
                <p className="mb-1 leading-tight">Map Data &copy; Google</p>
-               <p className="text-rose-600 font-medium leading-tight border-t border-surface-200 pt-1 mt-1">
+               <p className="text-state-warning font-medium leading-tight border-t border-surface-200 pt-1 mt-1">
                  Imagery is contextual and does not replace official cadastral or planning records.
                </p>
             </div>
@@ -6182,7 +6339,7 @@ export const MapPage = () => {
 
 
       {showCollaborationPanel && (
-        <div className="absolute top-20 right-4 z-40 w-80 shadow-2xl rounded-2xl border border-surface-200">
+        <div className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 shadow-2xl rounded-2xl border border-surface-200">
           <Suspense fallback={null}>
             <CollaborationPanel onClose={() => setShowCollaborationPanel(false)} />
           </Suspense>
@@ -6256,7 +6413,7 @@ export const MapPage = () => {
               onClick={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
               className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
             >
-              <Copy className="h-4 w-4 text-emerald-400" />
+              <Copy className="h-4 w-4 text-surface-400" />
               <span>Copy Coordinates</span>
             </button>
 
@@ -6304,7 +6461,7 @@ export const MapPage = () => {
             exit={{ opacity: 0, y: -20, scale: 0.95 }}
             className="absolute bottom-24 left-1/2 -translate-x-1/2 z-toast bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-900 font-semibold backdrop-blur-md"
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
+            <span className="h-1.5 w-1.5 rounded-full bg-state-success animate-ping" />
             <span>{toastMsg}</span>
           </motion.div>
         )}
@@ -6316,11 +6473,11 @@ export const MapPage = () => {
           aria-live="polite"
           className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-amber-500/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
         >
-          <div className="p-1 rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-400 shrink-0">
+          <div className="p-1 rounded-lg bg-state-warning/10 text-state-warning dark:text-state-warning shrink-0">
             <AlertTriangle className="w-4 h-4" />
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="font-semibold text-amber-300">
+            <span className="font-semibold text-state-warning">
               Municipal Cadastre Server Offline (Viewing Cached Data)
             </span>
             <span className="text-[11px] text-surface-300">
@@ -6334,7 +6491,7 @@ export const MapPage = () => {
                 setCctServerOffline(false);
                 window.dispatchEvent(new CustomEvent('capewise:spatial:retry'));
               }}
-              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[11px] font-bold cursor-pointer transition-colors"
+              className="px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
             >
               Retry
             </button>

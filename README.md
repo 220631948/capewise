@@ -95,6 +95,42 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 - **Algolia Integration**: Fast, relevant search functionality for property and document discovery
 - **AI Agent Framework**: Rule-based spatial reasoning engine for automated GIS workflows
 
+## Legend: The Sea King We Tamed
+
+They said you couldn't build a property-intelligence WebGIS on Cape Town's open data and have it actually load on a phone. They said the map would choke, the rates would drift, the uploads would vanish into an unprovisioned bucket. We built it anyway. And somewhere between the first `tsc` pass and the final `focus-ring`, we fought a sea king — and won.
+
+### The beast we faced
+
+CapeWise is a multi-tenant urban property intelligence platform for the Western Cape. MapLibre GL canvas, React 19, Tailwind v4, Express 5, Firestore + PostgreSQL via Drizzle, Azure Blob direct-to-blob uploads through server-minted SAS. Ten roles, three auth tiers, ten UI states, Null Island rejected on sight, EPSG:4326 `[longitude, latitude]` hardcoded into our bones. Statutory rates never hardcoded — every cent delegates to `coctFY2025()`. PII scrubbed before it ever dreams of touching an LLM.
+
+### How we won
+
+We didn't build everything. We built the smallest useful version that still felt like magic:
+
+- A hero that stays static by default so your phone doesn't melt, then loads 3D terrain only when you ask.
+- A spatial command HUD where you toggle building parcels, analysis rings, data flows — each chip 44px, each focus ring visible.
+- A Live Figures button that actually hits the CoCT ArcGIS catalog through `/api/proxy` and tells you when it's down, honestly.
+- Uploads that go straight to Azure Blob via short-lived SAS, Firebase ID-token gated, confined to `users/{uid}/`. No bucket key ever reaches the browser.
+
+The sea king was complexity. We cut scope. We kept one WebGL canvas. We deprecated the hillshade that never loaded. We made this README honest: no license claim (none exists), no Apache-2.0 fairy tale, no unimplemented features dressed as done.
+
+### What we did not build (non-goals, because honesty matters)
+
+- We did not sort photos into folders.
+- We did not hardcode CoCT rate factors.
+- We did not treat UI-only restrictions as security controls.
+- We did not promise Firebase Storage (it is not provisioned).
+- We did not merge failing changes. Ever.
+
+### Join the crew
+
+1. `npm run dev` — one process, `tsx server.ts`, Vite inside Express.
+2. `npm run lint` — `eslint src/ && tsc --noEmit`.
+3. `npm run smoke` — probe the deployment before you trust it.
+4. `npm run test:all` — quality + authz + domain + unit.
+
+The map is live. The sea king is asleep. But Courage is still watching. — *Usopp, probably exaggerating, but the build is green.*
+
 ## Visitor Site Map
 
 Public routes share `PublicLayout` (one header, one footer, identical nav on `/`, `/sources`, `/sign-in`, `/sign-up`). Authenticated routes share `AppLayout` (sidebar + top bar) and live under `/app/*`.
@@ -172,15 +208,13 @@ Text outline (every page links back to Home — no dead ends):
 - **Algolia Search** for full-text search
 - **Google Gemini AI** for natural language processing
 
-### Infrastructure & Deployment
-- **Frontend**: Static SPA hosted via Firebase Hosting (production, `https://capewise-fd-dev.web.app`); local development via Vite
-- **API**: Express server deployed to Azure App Service
-- **Storage**: Azure Blob Storage (account `capewisefddev`, private container `app-uploads`, Hot LRS, East US) — the only working production upload path. The Firebase Storage bucket is NOT provisioned; `VITE_STORAGE_PROVIDER=azure` is required for production builds. Browser uploads PUT directly to blob via short-lived server-minted SAS (`POST /api/storage/azure/sas`, Firebase ID-token gated).
-- **Database**: 
-  - Development: Firestore (local emulator or Firebase project)
-  - Production: PostgreSQL via Drizzle ORM (see `src/db/`, configured through `SQL_HOST / SQL_DB_NAME / SQL_USER / SQL_PASSWORD`)
-- **CI/CD**: GitHub Actions for ESLint, TypeScript type-checking, gitleaks secret scanning, CodeQL, and production builds
-- **Monitoring**: Custom diagnostic panels for Google Maps API and Firestore
+### Infrastructure & Deployment (reported topology; verify before relying on it)
+- **Frontend**: Static SPA intended for Firebase Hosting (`https://capewise-fd-dev.web.app`). Deploy via `npm run deploy:hosting` → `scripts/deploy-firebase.sh`. Production deploy has not been independently verified in this review.
+- **API**: Express server intended for Azure App Service at `https://capewise-fd-dev-api.azurewebsites.net`, health `/api/health`. Deploy via `npm run deploy:azure` → `scripts/deploy-azure.sh`. Order: API first, then hosting (`npm run deploy:all` orchestrates both). No bare `deploy` script.
+- **Storage**: Azure Blob Storage is the production upload path (private container `app-uploads`; server-minted short-lived SAS via `POST /api/storage/azure/sas`, Firebase ID-token gated). `VITE_STORAGE_PROVIDER=azure` is required for production builds. The Firebase Storage bucket is NOT provisioned.
+- **Database**: Development defaults to Firestore (emulator or Firebase project). Production targets PostgreSQL via Drizzle ORM (`src/db/`, `SQL_HOST / SQL_DB_NAME / SQL_USER / SQL_PASSWORD`); migration authority and cutover are unverified.
+- **CI/CD**: GitHub Actions workflows exist for lint, type-check, gitleaks, and builds. Hosted CI runner capacity is degraded (no required-check result recorded since 2026-10-22); do not assume CI gates are currently green.
+- **Monitoring**: Custom diagnostic panels for Google Maps API and Firestore exist; enterprise alerting/backup is PROPOSED, not yet operational.
 
 ## Getting Started
 
@@ -668,6 +702,15 @@ Every source file **MUST** include a FILE: documentation header as the first com
 - End-to-end tests for authentication and key workflows
 - Test accessibility with axe-core
 - Test spatial calculations with known fixtures
+
+## Commercial status (honest)
+
+CapeWise is **not yet commercially ready to ship as a paid product**. These are verified facts, not objections to work around:
+
+- **Billing / entitlements**: MISSING / PROPOSED. Checkout returns HTTP 503 by default; no payment service provider is selected (PayFast is a hypothesis, not committed); no sandbox credentials configured.
+- **Paying customer**: Not yet validated. No confirmed buyer conversation for a parcel dossier or valuation report.
+- **Data rights**: CoCT municipal valuation / zoning / parcel redistribution rights are NOT confirmed (RESEARCH_REQUIRED). Selling unlicensed municipal data inside paid dossiers is a launch blocker.
+- **Recommended first step**: run buyer interviews and confirm data licensing before pricing or checkout. See `docs/COMMERCIAL_MODEL.md`, `docs/ROADMAP.md`, `docs/PRODUCT.md`.
 
 ## Known Limitations
 

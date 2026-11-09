@@ -1532,7 +1532,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
             ) : aiReport ? (
               <div className="prose prose-invert max-w-none text-surface-200">
-                <div className="font-sans whitespace-pre-wrap leading-relaxed text-sm p-2 bg-surface-950/40 rounded-lg max-h-[480px] overflow-y-auto">
+                <div className="font-sans whitespace-pre-wrap leading-relaxed text-sm p-2 bg-surface-900/40 rounded-lg max-h-[480px] overflow-y-auto">
                   {aiReport}
                 </div>
               </div>
@@ -1583,7 +1583,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
 
               {/* API Access Indicator */}
-              <div className="bg-gradient-to-br from-primary-900 to-surface-950 text-white rounded-xl p-5 shadow-lg border border-primary-800 space-y-3">
+              <div className="bg-gradient-to-br from-primary-900 to-surface-900 text-white rounded-xl p-5 shadow-lg border border-primary-800 space-y-3">
                 <div className="flex items-center gap-2 text-primary-300">
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M12 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM8 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM4 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg>
                   <span className="text-[10px] font-bold tracking-wider uppercase font-mono">Integration Guide</span>
@@ -1600,7 +1600,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
             {/* Right Panel - Live Query Console */}
             <div className="lg:col-span-8 space-y-6">
-              <div className="bg-surface-950 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
+              <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="h-2 w-2 rounded-full bg-primary-500 animate-pulse" />
@@ -1618,7 +1618,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     className="w-full min-h-[160px] p-4 bg-surface-900 hover:bg-surface-900/90 text-primary-200 font-mono text-xs rounded-lg border border-surface-800 focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
                     spellCheck="false"
                   />
-                  <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-600 bg-surface-950/80 px-2 py-0.5 rounded">
+                  <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-600 bg-surface-900/80 px-2 py-0.5 rounded">
                     SQL
                   </div>
                 </div>
@@ -1850,7 +1850,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   <Button
                     onClick={() => runTerminalSimulation(pythonTemplate)}
                     loading={isTerminalRunning}
-                    className="w-full bg-surface-900 hover:bg-surface-950 text-white font-bold text-xs py-3 rounded-lg flex items-center justify-center gap-1.5 shadow duration-200"
+                    className="w-full bg-surface-900 hover:bg-surface-900 text-white font-bold text-xs py-3 rounded-lg flex items-center justify-center gap-1.5 shadow duration-200"
                   >
                     {!isTerminalRunning && <Play className="w-3 h-3 fill-white" />} Trigger Sandbox Dry-Run
                   </Button>
@@ -1875,7 +1875,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
             {/* Right Panel - Live Code Console & Unix Terminal */}
             <div className="lg:col-span-8 space-y-6">
-              <div className="bg-surface-950 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
+              <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
                 <div className="flex items-center justify-between border-b border-surface-900 pb-3">
                   <div className="flex gap-2">
                     <button
@@ -1906,7 +1906,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
                 {pythonSubTab === 'code' ? (
                   <div className="relative">
-                    <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-500 bg-surface-950/80 px-2.5 py-1 rounded border border-surface-800">
+                    <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-500 bg-surface-900/80 px-2.5 py-1 rounded border border-surface-800">
                       python3
                     </div>
                     <pre className="w-full max-h-[480px] overflow-y-auto p-4 bg-surface-900/80 text-emerald-400 font-mono text-[11px] rounded-lg border border-surface-800 leading-relaxed text-left whitespace-pre">
