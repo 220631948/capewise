@@ -233,6 +233,8 @@ export interface LayerFetchStatus {
   total?: number | null;
   zoomGated?: boolean;
   minzoom?: number;
+  /** Timestamp (ms) when the layer entered loading state, for stuck-load detection. */
+  startTime?: number;
 }
 
 export const MapCanvasStatusOverlay: React.FC<{
@@ -243,6 +245,33 @@ export const MapCanvasStatusOverlay: React.FC<{
 }> = ({ activeLayers, emptyTitle, hasSelection = false, onRetry }) => {
   const [statusByLayer, setStatusByLayer] = useState<Record<string, LayerFetchStatus>>({});
   const [isInitialMapLoading, setIsInitialMapLoading] = useState(true);
+  const loadStartTimes = useRef<Record<string, number>>({});
+
+  // Stuck-load detection: any layer loading > 10s without a terminal event
+  // is converted to an error state with a retry affordance (DEF-006).
+  const STUCK_LOAD_MS = 10_000;
+  useEffect(() => {
+    const t = setInterval(() => {
+      const now = Date.now();
+      setStatusByLayer((prev) => {
+        const next = { ...prev };
+        for (const [id, status] of Object.entries(next)) {
+          if (!status.loading) continue;
+          const start = loadStartTimes.current[id] ?? now;
+          loadStartTimes.current[id] = start;
+          if (now - start > STUCK_LOAD_MS) {
+            next[id] = {
+              ...status,
+              loading: false,
+              error: 'Layer load timed out. Tiles may be blocked by CSP or the source is unreachable.',
+            };
+          }
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => setIsInitialMapLoading(false), 900);
@@ -252,10 +281,20 @@ export const MapCanvasStatusOverlay: React.FC<{
   useEffect(() => {
     const handler = (e: Event) => {
       const { id, loading, error, loaded, total, zoomGated, minzoom } = (e as CustomEvent).detail;
-      setStatusByLayer(prev => ({
-        ...prev,
-        [id]: { loading: !!loading, error: error ?? null, loaded, total, zoomGated: !!zoomGated, minzoom },
-      }));
+      setStatusByLayer((prev) => {
+        const next = { ...prev };
+        if (loading) {
+          // Record start time when entering loading state
+          if (!prev[id] || !prev[id].loading) {
+            loadStartTimes.current[id] = Date.now();
+          }
+        } else {
+          // Clear start time on terminal state
+          delete loadStartTimes.current[id];
+        }
+        next[id] = { loading: !!loading, error: error ?? null, loaded, total, zoomGated: !!zoomGated, minzoom, startTime: loadStartTimes.current[id] };
+        return next;
+      });
     };
     window.addEventListener('vector-layer-status', handler as EventListener);
     return () => window.removeEventListener('vector-layer-status', handler as EventListener);

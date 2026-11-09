@@ -128,7 +128,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
               <span className="tabular-nums font-mono font-bold text-primary-700 dark:text-primary-300 text-sm">
                 R {Math.round(coctRatesResult.monthlyPropertyRatesZar).toLocaleString()} / mo
               </span>
-              <span className="text-[10px] text-surface-400 block">coctFY2025() · R300k statutory rebate</span>
+              <span className="text-[10px] text-surface-400 block">R300k statutory rebate</span>
             </div>
             <div>
               <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">Total Utilities Est.:</span>

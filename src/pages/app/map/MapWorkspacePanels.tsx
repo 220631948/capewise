@@ -299,9 +299,9 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
             className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-all font-semibold text-xs text-surface-900 dark:text-surface-100 uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
             aria-expanded={accordionOpen.layers}
           >
-            <span className="flex items-center gap-2 truncate">
+            <span className="flex items-center gap-2 truncate min-w-0">
               <Layers className="w-4 h-4 text-primary-500 shrink-0" />
-              <span>Active Layers & Stylers</span>
+              <span className="min-w-0 truncate">Active Layers & Stylers</span>
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <span className="px-1.5 py-0.5 rounded-full bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 font-mono text-[10px] tabular-nums font-semibold">
@@ -346,9 +346,9 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
             className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-all font-semibold text-xs text-surface-900 dark:text-surface-100 uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
             aria-expanded={accordionOpen.filters}
           >
-            <span className="flex items-center gap-2 truncate">
+            <span className="flex items-center gap-2 truncate min-w-0">
               <Filter className="w-4 h-4 text-primary-500 shrink-0" />
-              <span>Advanced GIS Filters</span>
+              <span className="min-w-0 truncate">Advanced GIS Filters</span>
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <span className="px-1.5 py-0.5 rounded-full bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 font-mono text-[10px] font-semibold">
@@ -374,9 +374,9 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
               className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-all font-semibold text-xs text-surface-900 dark:text-surface-100 uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
               aria-expanded={accordionOpen.crime}
             >
-              <span className="flex items-center gap-2 truncate">
+              <span className="flex items-center gap-2 truncate min-w-0">
                 <ShieldAlert className="w-4 h-4 text-state-error shrink-0" />
-                <span>SAPS Crime Category</span>
+                <span className="min-w-0 truncate">SAPS Crime Category</span>
               </span>
               <div className="flex items-center gap-2 shrink-0">
                 <span className="px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 font-mono text-[10px] uppercase font-bold tracking-wider">
@@ -447,9 +447,9 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
             className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-all font-semibold text-xs text-surface-900 dark:text-surface-100 uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
             aria-expanded={accordionOpen.system}
           >
-            <span className="flex items-center gap-2 truncate">
+            <span className="flex items-center gap-2 truncate min-w-0">
               <Sparkles className="w-4 h-4 text-primary-500 shrink-0" />
-              <span>System & Intelligence</span>
+              <span className="min-w-0 truncate">System & Intelligence</span>
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <span className="px-1.5 py-0.5 rounded-full bg-primary-500/10 text-primary-600 dark:text-primary-400 font-mono text-[10px] uppercase font-semibold">
@@ -573,9 +573,9 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
             className="w-full flex items-center justify-between px-3 sm:px-4 py-3 min-h-[44px] hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-all font-semibold text-xs text-surface-900 dark:text-surface-100 uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-inset cursor-pointer"
             aria-expanded={accordionOpen.drawing}
           >
-            <span className="flex items-center gap-2 truncate">
+            <span className="flex items-center gap-2 truncate min-w-0">
               <PenTool className="w-4 h-4 text-primary-500 shrink-0" />
-              <span>Drawing & Measurement</span>
+              <span className="min-w-0 truncate">Drawing & Measurement</span>
             </span>
             <div className="flex items-center gap-2 shrink-0">
               {drawMode ? (

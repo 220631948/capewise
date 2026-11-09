@@ -1144,6 +1144,23 @@ export const MapPage = () => {
   useEffect(() => {
     const erfParam = searchParams.get('erf');
     const tabParam = searchParams.get('tab');
+    const locationParam = searchParams.get('location');
+
+    // DEF-013: When a location filter is applied while a parcel is selected,
+    // clear the parcel selection — the selected parcel may not be in the
+    // filtered area, and showing a stale parcel beside a filtered viewport
+    // is misleading.
+    if (locationParam && erfParam && selectedErf && drawerOpen) {
+      setSelectedErf(null);
+      setDrawerOpen(false);
+      setRightDrawerTab('overview');
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('erf');
+      nextParams.delete('tab');
+      setSearchParams(nextParams, { replace: true });
+      return;
+    }
+
     if (erfParam) {
       const cleanId = erfParam.replace(/^erf\s*/i, '').replace(/^wcgp-/i, '').toLowerCase();
       const matched = CADASTRE_PARCELS_STORE.find(
@@ -4147,7 +4164,7 @@ export const MapPage = () => {
           <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden h-full w-full">
             {/* Dynamic Right Offset Helper for Drawer Layering */}
             {(() => null)()}
-            <div className="flex-1 relative w-full h-full">
+            <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
               {/* Top Dynamic Morphing Search Zone (idle command bar + tool parameter morphing) */}
               <MapSearchZone
                 showSpatialBuilder={showSpatialBuilder}
@@ -4209,7 +4226,7 @@ export const MapPage = () => {
               />
             
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
-            <div className="w-full h-full">
+            <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
               {!webglAvailable ? (
                 <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-[var(--z-status,10)] text-surface-900">
                   <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">

@@ -257,9 +257,9 @@ export const AppLayout = () => {
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
         <header className={cn(
-          "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between px-4 sm:px-6 z-20 transition-all",
-          showFullscreenElements 
-            ? "hidden" 
+          "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between px-4 sm:px-6 z-20 transition-all flex-wrap",
+          showFullscreenElements
+            ? "hidden"
             : "flex h-14 sm:h-16"
         )}>
           {/* Brand mark aligned with PublicLayout (same primary-600 logo, same primary color) */}
