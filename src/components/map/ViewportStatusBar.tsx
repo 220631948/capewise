@@ -58,7 +58,6 @@ interface ViewportStatusBarProps {
   lat?: number;
   lng?: number;
   onResetView?: () => void;
-  onResetView?: () => void;
 }
 
 export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({ 

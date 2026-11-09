@@ -259,9 +259,13 @@ export const DataStatusDashboard: React.FC = () => {
                    <button 
                      onClick={async () => {
                        try {
+                         const token = user ? await user.getIdToken() : null;
                          const resp = await fetch('/api/recompute-tiles', {
                            method: 'POST',
-                           headers: { 'Content-Type': 'application/json' },
+                           headers: { 
+                             'Content-Type': 'application/json',
+                             ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+                           },
                            body: JSON.stringify({ tenantId, dataCollection: 'wcgp_cadastre' })
                          });
                          const data = await resp.json();
