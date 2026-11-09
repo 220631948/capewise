@@ -1,7 +1,7 @@
 <!--
 FILE: docs/DOCUMENTATION_MAP.md
 PURPOSE: Route humans and AI agents to the single authoritative document for each CapeWise concern. It arbitrates ownership boundaries where more than one document claims the same subject, and records the reading order.
-LAST-VERIFIED: 2026-11-03 (§4.6 added; §3 and §6 unchanged)
+LAST-VERIFIED: 2026-11-09 (§3 row added for docs/designs/landing-guest-checkout.md; §4.6 and §6 unchanged)
 CHANGE NOTES:  - Created for the documentation-integration task. Rewritten same day: an earlier draft restated
                  directory taxonomy and ADR ranges owned elsewhere, and used absolute file:// links that break on
                  any other checkout. Both defects are why §1 and §5 are written as pointers.
@@ -10,6 +10,8 @@ CHANGE NOTES:  - Created for the documentation-integration task. Rewritten same 
                  `docs/RULES.md`, `docs/TASKS.md`, `docs/MEMORY.md`, `docs/INDEX.md`, `docs/PRD.md` and
                  `docs/CHANGELOG.md` as competing owners. Reading order (§6) is unchanged: `AGENTS.md` stays the
                  top authority and `docs/` root files stay thin routers.
+                - 2026-11-09: Registered `docs/designs/landing-guest-checkout.md` in §3 (landing-page guest checkout
+                  design). §3 row added; no concern boundary or reading order changed.
 -->
 
 # Documentation Source-of-Truth Map
@@ -68,6 +70,7 @@ document with no owner silently creates a second authority, which is the defect 
 | User journeys | [`specifications/03-APP-FLOW.md`](specifications/03-APP-FLOW.md) and [`APP_FLOWS.md`](APP_FLOWS.md) | Visual design tokens |
 | Design intent + tokens contract | [`../DESIGN.md`](../DESIGN.md), [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md), [`engineering/domains/design-tokens.md`](engineering/domains/design-tokens.md) | `src/index.css` is the token *source of truth*; these documents describe it |
 | Public landing page (`/`) — evidence, product truth, design directions, plan, verification | [`ui-ux/landing-transformation/00-DISCOVERY.md`](ui-ux/landing-transformation/00-DISCOVERY.md), [`ui-ux/landing-transformation/01-DESIGN-AND-PLAN.md`](ui-ux/landing-transformation/01-DESIGN-AND-PLAN.md), [`ui-ux/landing-transformation/02-VERIFICATION.md`](ui-ux/landing-transformation/02-VERIFICATION.md), [`decisions/ADR-008-persistent-webgl-cinematic-landing.md`](decisions/ADR-008-persistent-webgl-cinematic-landing.md) | Performance findings stay in `performance/`; SEO canonical/host decisions stay with their owner tasks; this directory owns landing scope, copy claims, design approval state, cinematic WebGL architecture and the batch acceptance record |
+| Public landing page guest checkout design | [`docs/designs/landing-guest-checkout.md`](designs/landing-guest-checkout.md) | Design only — not yet implemented; no implementation authority or queue dispatch |
 | Backend schema (relational) | [`specifications/05-BACKEND-SCHEMA.md`](specifications/05-BACKEND-SCHEMA.md), [`DATA_MODEL.md`](DATA_MODEL.md) | Applied migrations — a schema file is not a migration record |
 | Firestore paths and rules | [`DATA_MODEL.md`](DATA_MODEL.md) + `firestore.rules` | Prose claims without the rules file |
 | System architecture (current + target) | [`../ARCHITECTURE.md`](../ARCHITECTURE.md), [`architecture/`](architecture/) | Decisions (ADRs), implementation status |

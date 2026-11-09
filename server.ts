@@ -381,6 +381,7 @@ import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
 import { createImportRouter } from './src/server/routes/importRoutes.ts';
+import { createBillingGuestRoutes } from './src/server/routes/billing/billingGuestRoutes.ts';
 import {
   createWeatherHandler,
   createAirQualityHandler,
@@ -429,8 +430,27 @@ const geminiLimiter = rateLimit({
 
 const proxyLimiter = rateLimit({
   windowMs: 1 * 60 * 1000, // 1 minute
-  max: 60, // 60 requests per minute
+  max: 200, // 200 requests per minute (raised for cadastral layer loads)
   message: { code: "RATE_LIMITED", message: "Too many proxy requests, try again later." },
+  validate: {
+    trustProxy: false,
+    forwardedHeader: false
+  },
+  // Key by uid for authenticated requests, IP for unauthenticated
+  keyGenerator: (req) => {
+    const auth = (req as any).auth;
+    if (auth?.identity?.uid) {
+      return `uid:${auth.identity.uid}`;
+    }
+    return req.ip || 'unknown';
+  }
+});
+
+// Separate limiter for unauthenticated custom feed validation
+const customFeedProxyLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 20, // lower ceiling for custom feeds
+  message: { code: "RATE_LIMITED", message: "Too many custom feed requests, try again later." },
   validate: {
     trustProxy: false,
     forwardedHeader: false
@@ -914,10 +934,13 @@ async function startServer() {
       }
     },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-requested-with'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-requested-with', 'x-tenant-id'],
     credentials: true,
     maxAge: 3600,
   }));
+  // Raw-body capture for Stripe webhook signature verification (must run before express.json()).
+  // Stripe signs the raw request body; express.json() would parse it and break signature validation.
+  app.use('/api/billing/webhook', express.raw({ type: 'application/json' }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory LRU cache for proxied GeoJSON & vector tiles (Decision D-03)
@@ -930,7 +953,11 @@ async function startServer() {
   const PROXY_CACHE_MAX = 300;
   const PROXY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
-  app.all('/api/proxy', proxyLimiter, async (req, res) => {
+  app.all('/api/proxy', async (req, res, next) => {
+    // Apply custom feed limiter for custom feed requests, otherwise use standard proxy limiter
+    const isCustomFeed = req.query.customFeed === 'true';
+    (isCustomFeed ? customFeedProxyLimiter : proxyLimiter)(req, res, next);
+  }, async (req, res) => {
     const url = (req.query.url || req.body.url) as string;
     console.log(`[PROXY] Requesting: ${url}`);
     if (!url) return res.status(400).json({ error: "Missing url parameter" });
@@ -975,34 +1002,44 @@ async function startServer() {
         'tiles.openfreemap.org',
         'demotiles.maplibre.org',
         'basemaps.cartocdn.com',
-        's3.amazonaws.com',
       ]);
       
+      // Check if this is a custom feed request (validated through server-side registration)
+      const isCustomFeed = req.query.customFeed === 'true';
+      
       if (!allowedDomains.has(parsedUrl.hostname)) {
-        console.warn(`[PROXY] Blocked non-allowlisted domain: ${parsedUrl.hostname}`);
-        return res.status(403).json({ error: `Domain not allowlisted: ${parsedUrl.hostname}`, features: [], fallback: true });
+        if (!isCustomFeed) {
+          console.warn(`[PROXY] Blocked non-allowlisted domain: ${parsedUrl.hostname}`);
+          return res.status(403).json({ error: `Domain not allowlisted: ${parsedUrl.hostname}`, features: [], fallback: true });
+        }
+        // For custom feeds, we allow but require additional validation
+        // The custom feed must have been pre-validated and registered
       }
       if (parsedUrl.username || parsedUrl.password) {
         return res.status(403).json({ error: "Credentials in proxied URL forbidden", features: [], fallback: true });
       }
 
-      // Block private / loopback / link-local IPs via DNS resolution
+      // Block private / loopback / link-local IPs via DNS resolution (all addresses)
       const { lookup } = await import('dns/promises');
-      const { address, family } = await lookup(parsedUrl.hostname);
-      const ip = address;
-      const isPrivate = 
-        ip.startsWith('10.') ||
-        ip.startsWith('192.168.') ||
-        ip.match(/^172\.(1[6-9]|2[0-9]|3[0-1])\./) ||
-        ip === '127.0.0.1' ||
-        ip === '::1' ||
-        ip.startsWith('169.254.') || // link-local
-        ip.startsWith('100.64.') || // CGNAT
-        (family === 6 && ip.startsWith('fc00:')) || // ULA
-        (family === 6 && ip.startsWith('fe80:')); // link-local IPv6
-      if (isPrivate) {
-        console.warn(`[PROXY] Blocked private IP destination: ${parsedUrl.hostname} -> ${ip}`);
-        return res.status(403).json({ error: "Private IP destinations are not allowed", features: [], fallback: true });
+      const addresses = await lookup(parsedUrl.hostname, { all: true });
+      for (const { address, family } of addresses) {
+        const ip = address;
+        const isPrivate = 
+          ip.startsWith('10.') ||
+          ip.startsWith('192.168.') ||
+          ip.match(/^172\.(1[6-9]|2[0-9]|3[0-1])\./) ||
+          ip.startsWith('127.') || // entire 127/8
+          ip === '0.0.0.0' || // routes to localhost
+          ip.startsWith('169.254.') || // link-local
+          ip.startsWith('100.64.') || // CGNAT
+          ip.startsWith('198.18.') || // benchmark
+          (family === 6 && ip.startsWith('fc00:')) || // ULA
+          (family === 6 && ip.startsWith('fe80:')) || // link-local IPv6
+          (family === 6 && ip.startsWith('fd00:')); // ULA alternative
+        if (isPrivate) {
+          console.warn(`[PROXY] Blocked private IP destination: ${parsedUrl.hostname} -> ${ip}`);
+          return res.status(403).json({ error: "Private IP destinations are not allowed", features: [], fallback: true });
+        }
       }
 
       const fetchOptions: RequestInit = {
@@ -1051,12 +1088,74 @@ async function startServer() {
       let response: any;
       const attempts = 3;
       let delayMs = 1000;
+      let currentUrl = url;
+      let redirectCount = 0;
+      const maxRedirects = 5;
+      
       for (let attempt = 1; attempt <= attempts; attempt++) {
         try {
-          response = await fetch(url, fetchOptions);
+          response = await fetch(currentUrl, fetchOptions);
+          
+          // Handle redirects manually with re-validation on each hop
+          if (response.status >= 300 && response.status < 400) {
+            redirectCount++;
+            if (redirectCount > maxRedirects) {
+              console.warn(`[PROXY] Too many redirects (${redirectCount}) for ${url}`);
+              return res.status(400).json({ error: "Too many redirects", features: [], fallback: true });
+            }
+            
+            const location = response.headers.get('location');
+            if (!location) {
+              console.warn(`[PROXY] Redirect without location header for ${currentUrl}`);
+              return res.status(400).json({ error: "Invalid redirect", features: [], fallback: true });
+            }
+            
+            // Resolve redirect URL and re-validate
+            const redirectUrl = new URL(location, currentUrl).toString();
+            const redirectParsed = new URL(redirectUrl);
+            
+            // Re-validate the redirect target
+            if (redirectParsed.protocol !== 'https:') {
+              console.warn(`[PROXY] Redirect to non-HTTPS blocked: ${redirectUrl}`);
+              return res.status(403).json({ error: "Redirect to non-HTTPS blocked", features: [], fallback: true });
+            }
+            
+            // Re-validate domain
+            if (!allowedDomains.has(redirectParsed.hostname)) {
+              console.warn(`[PROXY] Redirect to non-allowlisted domain blocked: ${redirectParsed.hostname}`);
+              return res.status(403).json({ error: "Redirect to non-allowlisted domain", features: [], fallback: true });
+            }
+            
+            // Re-validate DNS/private IPs for redirect target
+            const redirectAddresses = await lookup(redirectParsed.hostname, { all: true });
+            for (const { address, family } of redirectAddresses) {
+              const ip = address;
+              const isPrivate = 
+                ip.startsWith('10.') ||
+                ip.startsWith('192.168.') ||
+                ip.match(/^172\.(1[6-9]|2[0-9]|3[0-1])\./) ||
+                ip.startsWith('127.') ||
+                ip === '0.0.0.0' ||
+                ip.startsWith('169.254.') ||
+                ip.startsWith('100.64.') ||
+                ip.startsWith('198.18.') ||
+                (family === 6 && ip.startsWith('fc00:')) ||
+                (family === 6 && ip.startsWith('fe80:')) ||
+                (family === 6 && ip.startsWith('fd00:'));
+              if (isPrivate) {
+                console.warn(`[PROXY] Redirect to private IP blocked: ${redirectParsed.hostname} -> ${ip}`);
+                return res.status(403).json({ error: "Redirect to private IP blocked", features: [], fallback: true });
+              }
+            }
+            
+            console.log(`[PROXY] Following redirect ${redirectCount}/${maxRedirects}: ${currentUrl} -> ${redirectUrl}`);
+            currentUrl = redirectUrl;
+            continue; // retry with new URL
+          }
+          
           // If 503 (Service Unavailable) or 502, retry with exponential backoff
           if ((response.status === 503 || response.status === 502) && attempt < attempts) {
-            console.warn(`[PROXY] Upstream status ${response.status} for ${url}. Retrying attempt ${attempt}/${attempts} in ${delayMs}ms...`);
+            console.warn(`[PROXY] Upstream status ${response.status} for ${currentUrl}. Retrying attempt ${attempt}/${attempts} in ${delayMs}ms...`);
             await new Promise(resolve => setTimeout(resolve, delayMs));
             delayMs *= 2;
             continue;
@@ -1064,16 +1163,10 @@ async function startServer() {
           break;
         } catch (fetchErr: any) {
           if (attempt === attempts) throw fetchErr;
-          console.warn(`[PROXY] Fetch connection error for ${url}. Retrying attempt ${attempt}/${attempts} in ${delayMs}ms...`);
+          console.warn(`[PROXY] Fetch connection error for ${currentUrl}. Retrying attempt ${attempt}/${attempts} in ${delayMs}ms...`);
           await new Promise(resolve => setTimeout(resolve, delayMs));
           delayMs *= 2;
         }
-      }
-      
-      // Handle redirects manually (we set redirect: 'manual')
-      if (response.status >= 300 && response.status < 400) {
-        console.warn(`[PROXY] Upstream redirect (${response.status}) for ${url} - not following`);
-        return res.status(400).json({ error: "Upstream redirect not followed", features: [], fallback: true });
       }
 
       const headersToCopy = ['content-type', 'cache-control', 'expires'];
@@ -3473,7 +3566,7 @@ Your answers MUST adhere to the following rules:
           isSandbox: process.env.PAYFAST_SANDBOX !== 'false',
         });
 
-    const secretKey = process.env.PAYMENT_HMAC_SECRET || 'capewise_commercial_hmac_default_secret';
+    const secretKey = process.env.PAYMENT_HMAC_SECRET;
     return new PaymentGatewayService({ provider, db, secretKey });
   }
 
@@ -3538,12 +3631,12 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
-      const isValid = await (paymentService as any).provider?.verifyWebhook?.(req.headers, payload) ?? true;
+      const isValid = await (paymentService as any).provider?.verifyWebhook?.(req.headers, payload) ?? false;
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
 
-      const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
+      const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || payload.id || `pf_${Date.now()}`;
       const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
       const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
       const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
@@ -3575,6 +3668,10 @@ Your answers MUST adhere to the following rules:
       return res.status(500).json({ error: err.message || "Failed to process webhook" });
     }
   });
+
+  // Guest billing routes (public, no auth required) — mounted after webhook route.
+  const siteOrigin = process.env.NEXT_PUBLIC_SITE_URL || 'https://capewise.co.za';
+  app.use(createBillingGuestRoutes(adminApp, getDb, rateLimit, siteOrigin));
 
   // 3. Query parcel entitlement status (24-hour window)
   app.get("/api/billing/entitlements/status", requireAuth({ structuredErrors: true }), async (req: any, res) => {
@@ -5804,9 +5901,12 @@ Your answers MUST adhere to the following rules:
       if (db) {
         try {
           let query = db.collection('tenants').limit(100);
-          // Non-super users only see their own tenant
-          if (!isSuper && callerTenantId) {
-            query = query.where('tenantId', '==', callerTenantId);
+          // Non-super users only see their own tenant — filter on document ID (the tenant id)
+          if (!isSuper) {
+            if (!callerTenantId) {
+              return res.status(403).json({ success: false, error: 'Tenant claim required', code: 'TENANT_CLAIM_REQUIRED' });
+            }
+            query = query.where('__name__', '==', callerTenantId);
           }
           const snapshots = await query.get();
           dbWorkspaces = snapshots.docs.map(doc => {

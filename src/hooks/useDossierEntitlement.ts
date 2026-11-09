@@ -36,10 +36,11 @@
  * ============================================================
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { DossierProfile } from '@/services/permitwise/FeasibilityDossierService';
+import { usePaymentPolling } from '@/hooks/usePaymentPolling';
 
 export interface UseDossierEntitlementProps {
   sg26: string;
@@ -69,27 +70,7 @@ export function useDossierEntitlement({
   const [entitlementToken, setEntitlementToken] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
-
-  const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
-  const popupRef = useRef<Window | null>(null);
-
-  const clearPolling = useCallback(() => {
-    if (pollIntervalRef.current) {
-      clearInterval(pollIntervalRef.current);
-      pollIntervalRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      clearPolling();
-      if (popupRef.current && !popupRef.current.closed) {
-        popupRef.current.close();
-      }
-    };
-  }, [clearPolling]);
 
   // Check entitlement status on server
   const checkStatus = useCallback(async (): Promise<boolean> => {
@@ -146,15 +127,26 @@ export function useDossierEntitlement({
     checkStatus();
   }, [checkStatus]);
 
+  const { isCheckingOut: pollingIsCheckingOut, startPolling, openPopup } =
+    usePaymentPolling({
+    pollFn: checkStatus,
+    intervalMs: 2000,
+    maxAttempts: 30,
+    onEntitled: () => {
+      setIsEntitled(true);
+    },
+    onExhausted: () => {
+      // Polling exhausted without entitlement
+    },
+  });
+
   // Start checkout flow
   const startCheckout = useCallback(async (): Promise<boolean> => {
     setCheckoutError(null);
-    setIsCheckingOut(true);
 
     const idToken = await auth.currentUser?.getIdToken().catch(() => null);
     if (!idToken) {
       setCheckoutError('Authentication required to purchase property dossier.');
-      setIsCheckingOut(false);
       return false;
     }
 
@@ -209,61 +201,41 @@ export function useDossierEntitlement({
         const completeData = await completeResp.json();
         setIsEntitled(true);
         setEntitlementToken(completeData.entitlementToken);
-        setIsCheckingOut(false);
         return true;
       }
 
-      // Live PayFast: open payment popup window
-      const popup = window.open(
+      // Live PayFast: open payment popup window via shared hook
+      openPopup(
         session.checkoutUrl,
         'payfast_checkout',
         'width=650,height=750,menubar=no,toolbar=no,location=no,status=no'
       );
-      popupRef.current = popup;
 
-      // Start polling for payment completion
+      // Start polling for payment completion via shared hook
       return new Promise<boolean>((resolve) => {
-        let attempts = 0;
-        const maxAttempts = 30; // 30 * 2s = 60s
+        startPolling();
 
-        clearPolling();
-        pollIntervalRef.current = setInterval(async () => {
-          attempts++;
-          const entitled = await checkStatus();
-
-          if (entitled) {
-            clearPolling();
-            if (popupRef.current && !popupRef.current.closed) {
-              popupRef.current.close();
-            }
-            setIsCheckingOut(false);
-            resolve(true);
-            return;
+        // Detect when polling completes (isCheckingOut becomes false)
+        const completionInterval = setInterval(() => {
+          if (!pollingIsCheckingOut) {
+            clearInterval(completionInterval);
+            resolve(isEntitled);
           }
-
-          if (attempts >= maxAttempts || (popupRef.current && popupRef.current.closed)) {
-            clearPolling();
-            setIsCheckingOut(false);
-            // One final check in case popup just closed after payment
-            const finalCheck = await checkStatus();
-            resolve(finalCheck);
-          }
-        }, 2000);
+        }, 500);
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Checkout failed';
       setCheckoutError(msg);
-      setIsCheckingOut(false);
       return false;
     }
-  }, [sg26, erfNumber, suburb, profile, checkStatus, clearPolling]);
+  }, [sg26, erfNumber, suburb, profile, checkStatus, startPolling, pollingIsCheckingOut]);
 
   return {
     isEntitled,
     entitlementToken,
     expiresAt,
     isLoading,
-    isCheckingOut,
+    isCheckingOut: pollingIsCheckingOut,
     checkoutError,
     checkStatus,
     startCheckout,

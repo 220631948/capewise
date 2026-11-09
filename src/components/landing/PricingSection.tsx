@@ -62,7 +62,7 @@
  * ============================================================
  */
 
-import React from "react";
+import React, { useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
 import { Check, ArrowRight } from "lucide-react";
@@ -71,6 +71,7 @@ import {
   SpatialSectionHeader,
   GeoBadge,
 } from "@/components/landing/spatial/SpatialPrimitives";
+import { useGuestCheckout } from "@/hooks/useGuestCheckout";
 
 interface AccessTier {
   id: string;
@@ -93,7 +94,7 @@ const ACCESS_TIERS: AccessTier[] = [
       "Open the Cape Town map in your browser and purchase statutory reports on demand.",
     features: [
       "Cadastral and zoning layers for the City of Cape Town with FY2025 rates scorecard",
-      "Pay-Per-Export Feasibility Dossiers (R199 Factual Snapshot / R450 Full Feasibility)",
+      "Pay-Per-Export Feasibility Dossiers",
       "Cryptographic SHA-256 tamper-evident seal and 24-hour verification token",
       "No account or subscription required to purchase single-parcel reports",
     ],
@@ -140,6 +141,23 @@ const ACCESS_TIERS: AccessTier[] = [
 
 export const PricingSection: React.FC = () => {
   const reduceMotion = useReducedMotion();
+  // Feature flag: only render price/checkout claims after a verified live
+  // Stripe test-mode checkout + webhook round-trip (see EGM design doc Stage 8/10).
+  const checkoutVerified = import.meta.env.VITE_CAPE_WISE_CHECKOUT_VERIFIED === 'true';
+  const [buyerEmail, setBuyerEmail] = useState<string>('');
+  const {
+    isEntitled,
+    entitlementToken,
+    isLoading,
+    isCheckingOut,
+    checkoutError,
+    startCheckout,
+  } = useGuestCheckout({
+    profile: 'TIER_1_FACTUAL',
+    erfNumber: '1042',
+    suburb: 'Cape Town',
+    buyerEmail,
+  });
 
   return (
     <section
@@ -156,7 +174,11 @@ export const PricingSection: React.FC = () => {
               <span className="text-primary-400">fit your firm.</span>
             </>
           }
-          subtitle="Explore Cape Town freely as a guest, purchase single-parcel statutory feasibility dossiers on demand (from R199), or provision a dedicated tenant workspace with team collaboration and tamper-evident exports."
+          subtitle={
+            checkoutVerified
+              ? "Explore Cape Town freely as a guest, purchase single-parcel statutory feasibility dossiers on demand (from R199), or provision a dedicated tenant workspace with team collaboration and tamper-evident exports."
+              : "Explore Cape Town freely as a guest, or provision a dedicated tenant workspace with team collaboration and tamper-evident exports."
+          }
         >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />
@@ -211,21 +233,56 @@ export const PricingSection: React.FC = () => {
 
               {/* CTA */}
               <div>
-                <Link
-                  to={tier.ctaLink}
-                  className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                    tier.featured
-                      ? "bg-primary-600 text-white shadow-lg shadow-primary-600/20 hover:bg-primary-500"
-                      : "border border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700 hover:text-white"
-                  }`}
-                >
-                  {tier.ctaText}
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-                {tier.ctaNote && (
-                  <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-300">
-                    {tier.ctaNote}
-                  </p>
+                {tier.id === "guest" && checkoutVerified ? (
+                  <>
+                    <input
+                      type="email"
+                      placeholder="Enter your email to purchase"
+                      value={buyerEmail}
+                      onChange={(e) => setBuyerEmail(e.target.value)}
+                      className="w-full min-h-[44px] mb-2 px-4 py-2 rounded-xl border border-surface-700 bg-surface-800 text-surface-100 focus:outline-none focus:border-primary-500"
+                    />
+                    <button
+                      onClick={startCheckout}
+                      disabled={isCheckingOut || !buyerEmail}
+                      className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                        isCheckingOut || !buyerEmail
+                          ? "bg-surface-800/50 text-surface-500 cursor-not-allowed"
+                          : "bg-primary-600 text-white shadow-lg shadow-primary-600/20 hover:bg-primary-500"
+                      }`}
+                    >
+                      {isCheckingOut ? "Processing…" : tier.ctaText}
+                    </button>
+                    {checkoutError && (
+                      <p className="mt-2 text-xs text-center text-state-error">
+                        {checkoutError}
+                      </p>
+                    )}
+                    {isEntitled && entitlementToken && (
+                      <p className="mt-2 text-xs text-center text-state-success">
+                        Purchase complete. Entitlement token ready for dossier export.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      to={tier.ctaLink}
+                      className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                        tier.featured
+                          ? "bg-primary-600 text-white shadow-lg shadow-primary-600/20 hover:bg-primary-500"
+                          : "border border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700 hover:text-white"
+                      }`}
+                    >
+                      {tier.ctaText}
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                    {tier.ctaNote && (
+                      <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-300">
+                        {tier.ctaNote}
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
             </motion.div>
