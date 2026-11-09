@@ -216,23 +216,40 @@ test('P0-R6: MCP SSE route passes resolved identity to createCapewiseMcpServer',
 });
 
 // ---------------------------------------------------------------------------
-// R7: resolvePlanningTenant dev header identity is ALLOW_DEV_HEADER_IDENTITY-gated
+// R7: resolvePlanningTenant dev header identity removed entirely (stricter than gated)
+// Header identity (x-tenant-id, x-user-role, x-user-id) is never trusted.
+// All planning routes require a valid Bearer token verified against Firebase Admin.
 // ---------------------------------------------------------------------------
-test('P0-R7: dev header identity requires ALLOW_DEV_HEADER_IDENTITY=true', () => {
+test('P0-R7: resolvePlanningTenant rejects header identity, requires Bearer token', () => {
+  // Scope to resolvePlanningTenant function only
+  const anchor = serverContent.indexOf('const resolvePlanningTenant');
+  assert.ok(anchor > 0, 'resolvePlanningTenant function found');
+  const fn = serverContent.slice(anchor, anchor + 2000);
+  
   assertContains(
-    'P0-R7 dev header gated (no adminApp)',
-    serverContent,
-    "if (process.env.ALLOW_DEV_HEADER_IDENTITY !== 'true') {"
+    'P0-R7 header identity removed (no adminApp)',
+    fn,
+    "const authHeader = String(req.headers.authorization || '');"
   );
   assertContains(
-    'P0-R7 dev header gated (no bearer token)',
-    serverContent,
-    "if (process.env.ALLOW_DEV_HEADER_IDENTITY !== 'true') {"
+    'P0-R7 header identity removed (bearer required)',
+    fn,
+    "Bearer token missing"
   );
   assertContains(
-    'P0-R7 production fails closed',
-    serverContent,
-    "e.status = 503; e.code = 'AUTH_UNAVAILABLE'; throw e;"
+    'P0-R7 verifyIdToken called',
+    fn,
+    "adminApp.auth().verifyIdToken(bearerToken)"
+  );
+  assertNotContains(
+    'P0-R7 header identity NOT used in resolvePlanningTenant',
+    fn,
+    "req.headers['x-tenant-id']"
+  );
+  assertNotContains(
+    'P0-R7 ALLOW_DEV_HEADER_IDENTITY NOT referenced in resolvePlanningTenant',
+    fn,
+    "ALLOW_DEV_HEADER_IDENTITY"
   );
 });
 

@@ -70,6 +70,7 @@ import turfPolygonToLine from '@turf/polygon-to-line';
 import { feature as turfFeature } from '@turf/helpers';
 import { getTransactionHistory, getValuationTrends } from '@/services/historyService';
 import { useRentalEstimate } from '@/hooks/useRentalEstimate';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import { usePropertyRisk } from '@/hooks/usePropertyRisk';
 import { useTransactionAnomalies } from '@/hooks/useTransactionAnomalies';
 import { useMarketSegments } from '@/hooks/useMarketSegments';
@@ -976,6 +977,33 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
 export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
   if (!props.isOpen) return null;
+
+  // Register with the overlay registry so the shared Escape hierarchy (Modal ->
+  // Major Overlay -> In-flight Tool -> Search -> Left Dock) can see this drawer.
+  // Without it, handleGlobalEscape's major-overlay rung never fires and ESC falls
+  // through to MapPage's inline listener, which closes the drawer while leaving a
+  // higher-priority overlay (the GIS agent panel) open on the same press.
+  const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
+  const setActiveMajorOverlay = useOverlayRegistry((s) => s.setActiveMajorOverlay);
+
+  React.useEffect(() => {
+    setActiveMajorOverlay('right-drawer');
+    return () => setActiveMajorOverlay('none');
+  }, [setActiveMajorOverlay]);
+
+  // A higher-priority major overlay claiming the slot (e.g. the GIS agent panel
+  // opened from the drawer) dismisses this drawer. 'right-drawer' is our own claim,
+  // so it must not trigger a close, and 'none' is the transitional release state.
+  React.useEffect(() => {
+    if (
+      activeMajorOverlay !== 'none' &&
+      activeMajorOverlay !== 'right-drawer' &&
+      (props.selectedParcels?.length ?? 0) <= 1
+    ) {
+      props.setIsOpen(false);
+    }
+  }, [activeMajorOverlay, props.setIsOpen, props.selectedParcels]);
+
 
   // Mode 2: Multi-Parcel Selection Mode
   if (props.selectedParcels && props.selectedParcels.length > 1) {
