@@ -380,7 +380,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
       {/* ============================================================ */}
       {/* Visual Zone B: Key Metrics Grid (2x3 or 3x2)                  */}
       {/* ============================================================ */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-2 gap-2.5">
         {/* Metric 1: Area (m²) */}
         <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700/70 dark:bg-surface-800/40 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
@@ -396,7 +396,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             </p>
           </div>
           <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="font-mono text-[11px] text-surface-500 dark:text-surface-400 truncate">
+            <p className="font-mono text-[11px] text-surface-500 dark:text-surface-400 break-words leading-tight">
               {areaSqm != null && acres && ha ? `${ha} ha · ${acres} ac` : 'Cadastral extent'}
             </p>
           </div>
@@ -412,12 +412,12 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <ConfidenceBadge tier={zoningTier} source={zoningSource} size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="font-mono text-sm sm:text-base font-bold text-surface-900 dark:text-surface-50 truncate" title={zoning}>
+            <p className="font-mono text-sm sm:text-base font-bold text-surface-900 dark:text-surface-50 break-words leading-tight" title={zoning}>
               {zoning}
             </p>
           </div>
           <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 truncate" title={zoningCat}>
+            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 break-words leading-tight" title={zoningCat}>
               {zoningCat}
             </p>
           </div>
@@ -433,12 +433,12 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <ConfidenceBadge tier={valTier} source={valSource} size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="font-mono text-sm sm:text-base font-bold text-surface-900 dark:text-surface-50 truncate">
+            <p className="font-mono text-sm sm:text-base font-bold text-surface-900 dark:text-surface-50 break-words leading-tight">
               {valZar > 0 ? `R ${valZar.toLocaleString()}` : '—'}
             </p>
           </div>
           <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 truncate">
+            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 break-words leading-tight">
               {valZar > 0 ? (valSource || 'GV2025 Roll') : 'Not on valuation roll'}
             </p>
           </div>
@@ -454,12 +454,12 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <ConfidenceBadge tier={ratesTier} source="CoCT FY2025" size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="font-mono text-sm sm:text-base font-bold text-primary-700 dark:text-primary-300 truncate">
+            <p className="font-mono text-sm sm:text-base font-bold text-primary-700 dark:text-primary-300 break-words leading-tight">
               {monthlyRates != null && monthlyRates > 0 ? `R ${Math.round(monthlyRates).toLocaleString()} / mo` : '—'}
             </p>
           </div>
           <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="font-mono text-[11px] text-surface-500 dark:text-surface-400 truncate">
+            <p className="font-mono text-[11px] text-surface-500 dark:text-surface-400 break-words leading-tight">
               {totalUtilities != null && totalUtilities > 0
                 ? `Utilities: R ${Math.round(totalUtilities).toLocaleString()} / mo`
                 : 'coctFY2025() · statutory'}
@@ -477,12 +477,12 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <ConfidenceBadge tier={landUseTier} source={landUseSource} size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="text-xs sm:text-sm font-bold text-surface-900 dark:text-surface-50 truncate" title={landUse}>
+            <p className="text-xs sm:text-sm font-bold text-surface-900 dark:text-surface-50 break-words leading-tight" title={landUse}>
               {landUse}
             </p>
           </div>
           <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 truncate" title={propType}>
+            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 break-words leading-tight" title={propType}>
               {propType}
             </p>
           </div>
@@ -498,7 +498,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <ConfidenceBadge tier={DataConfidenceTier.VERIFIED} source="EPSG:4326" size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="font-mono text-xs sm:text-sm font-bold text-surface-900 dark:text-surface-50 truncate">
+            <p className="font-mono text-xs sm:text-sm font-bold text-surface-900 dark:text-surface-50 break-words leading-tight">
               [{lng.toFixed(5)}, {lat.toFixed(5)}]
             </p>
           </div>
