@@ -385,8 +385,8 @@ async function main(): Promise<void> {
     assert.ok(planningBlock.includes('assertPlanningId'), 'planning routes lost id validation');
   });
 
-  // 14b. Strict: no unauthenticated header-trust fallback (currently falls
-  // back to x-tenant-id when no Bearer token is supplied).
+  // 14b. Strict: no unauthenticated header-trust fallback (header identity
+  // was completely removed; routes require Bearer token only).
   await check('api/planning-require-bearer-strict', () => {
     const src = readRepo('server.ts');
     const anchor = src.indexOf('const resolvePlanningTenant');
@@ -398,7 +398,9 @@ async function main(): Promise<void> {
     assert.ok(fn.includes('Bearer token missing'), 'must 401 without Bearer when Admin is configured');
     assert.ok(!/if\s*\(!idToken/.test(fn), 'planning tenant helper must not serve header-derived identity without a verified Bearer token');
     assert.ok(fn.includes('verifyIdToken'), 'planning tenant helper must verify the token');
-    assert.ok(fn.includes('TENANT_MISMATCH'), 'planning tenant helper must keep tenant-mismatch guard');
+    // Header-based tenant mismatch check removed — header identity never trusted.
+    // The function now uses claim tenant directly; super_admin can act across tenants.
+    assert.ok(fn.includes('isSuper'), 'planning tenant helper must handle super_admin cross-tenant');
   });
 
   // 14c. Security: /api/admin/auth-diagnostics must enforce Bearer auth and admin RBAC.
