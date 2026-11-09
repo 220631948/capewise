@@ -59,6 +59,11 @@ export const AnnotationsPage = () => {
   const [filterType, setFilterType] = useState<string>('all');
   const [editingAnnotation, setEditingAnnotation] = useState<Annotation | null>(null);
 
+  const getProjectName = (projectId?: string) => {
+    if (!projectId) return undefined;
+    return projects.find(p => p.id === projectId)?.title;
+  };
+
   const filteredAnnotations = annotations.filter(a => {
     const projName = getProjectName(a.projectId)?.toLowerCase() || '';
     const matchesSearch = 
@@ -71,11 +76,6 @@ export const AnnotationsPage = () => {
     
     return matchesSearch;
   });
-
-  const getProjectName = (projectId?: string) => {
-    if (!projectId) return undefined;
-    return projects.find(p => p.id === projectId)?.title;
-  };
 
   const handleUpdate = async (data: any) => {
     if (!editingAnnotation) return;

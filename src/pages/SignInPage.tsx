@@ -78,7 +78,7 @@ export const SignInPage = () => {
     description:
       'Sign in to your CapeWise workspace to open the spatial property intelligence terminal for the City of Cape Town.',
   });
-  const { signInWithGoogle, user } = useAuth();
+  const { signInWithGoogle, user, isSuperAdmin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
@@ -170,13 +170,17 @@ export const SignInPage = () => {
       setIsCredentialAlert(false);
       setIsLoading(true);
       
-      // Run diagnostic check to identify mismatched state in active console
-      await runAuthDiagnostics().catch(() => {});
-      
       // NOTE: no dev-login fallback here. This page previously retried failed
       // credential sign-ins against the privileged `/api/auth/dev-login` route,
       // which turned an ordinary auth failure into a super-admin session.
       await signInWithRetry(auth, email, password);
+
+      // Run auth diagnostics only for super_admin after successful sign-in.
+      // The /api/admin/auth-diagnostics endpoint is admin-gated; calling it
+      // for non-admin sessions produces a 401 network error (QA DEF-002).
+      if (isSuperAdmin) {
+        await runAuthDiagnostics().catch(() => {});
+      }
     } catch (err: unknown) {
       setError(getAuthErrorMessage(err));
       setIsLoading(false);

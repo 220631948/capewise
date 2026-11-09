@@ -43,6 +43,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
 import { Sun, Battery, Zap } from 'lucide-react';
 
 interface SolarPotentialPanelProps {
@@ -68,6 +69,14 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
+
+  const retrySolar = () => {
+    setError(null);
+    setUnavailable(null);
+    setLoading(true);
+    setRetryKey(prev => prev + 1);
+  };
 
   useEffect(() => {
     if (!center || typeof center.lat !== 'number' || typeof center.lng !== 'number' || isNaN(center.lat) || isNaN(center.lng)) return;
@@ -112,7 +121,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
     };
 
     fetchSolar();
-  }, [center]);
+  }, [center, retryKey]);
 
   if (loading) {
      return (
@@ -132,7 +141,12 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
             <span className="text-[9px] uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">{solarBadgeLabel('unavailable')}</span>
           </div>
           <p className="text-xs text-surface-600 dark:text-surface-400">{unavailable}</p>
-          <p className="mt-1 text-[10px] text-surface-500">Source: Google Solar API via server proxy. No heuristic values shown.</p>
+          <div className="mt-3 flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={retrySolar}>
+              Retry
+            </Button>
+            <p className="mt-0.5 text-[10px] text-surface-500">Source: Google Solar API via server proxy. No heuristic values shown.</p>
+          </div>
        </Card>
      );
   }
