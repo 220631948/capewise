@@ -263,7 +263,14 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         }
       }
       if (req.headers['x-tenant-id']) {
-        tenantId = String(req.headers['x-tenant-id']).trim() || tenantId;
+        const headerTenant = String(req.headers['x-tenant-id']).trim();
+        // SECURITY: Only use header tenant if it matches the verified token's tenant claim
+        // Never allow header to override the verified identity
+        if (headerTenant && headerTenant === tenantId) {
+          // Header matches verified tenant - OK to use
+        } else if (headerTenant && headerTenant !== tenantId) {
+          console.warn(`[PLACES] Header tenant (${headerTenant}) does not match verified tenant (${tenantId}) - ignoring header`);
+        }
       }
 
       const isFixtureMode =
@@ -563,7 +570,14 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         } catch { /* token verify non-fatal */ }
       }
       if (req.headers['x-tenant-id']) {
-        tenantId = String(req.headers['x-tenant-id']).trim() || tenantId;
+        const headerTenant = String(req.headers['x-tenant-id']).trim();
+        // SECURITY: Only use header tenant if it matches the verified token's tenant claim
+        // Never allow header to override the verified identity
+        if (headerTenant && headerTenant === tenantId) {
+          // Header matches verified tenant - OK to use
+        } else if (headerTenant && headerTenant !== tenantId) {
+          console.warn(`[PLACES] Header tenant (${headerTenant}) does not match verified tenant (${tenantId}) - ignoring header`);
+        }
       }
 
       const safePlaceKey = rawPlaceId.replace(/[^a-zA-Z0-9_-]/g, '_');

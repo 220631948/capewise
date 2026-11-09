@@ -377,23 +377,29 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ─── ERFs / Parcels (tenant-scoped read; legacy docs without tenantId allowed) ──────────────────
+    // ─── ERFs / Parcels (tenant-scoped read — same pattern as imported_geojson/deals) ──────────────────
     match /erfs/{erfId} {
+      // Read requires tenantId claim + tenantId match (no legacy tolerance — legacy docs must be backfilled)
       allow read: if isAuth() && (
         isSuperAdmin() ||
-        resource.data.get('tenantId', '') == '' ||
-        resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
+        (
+          request.auth.token.get('tenantId', '') != '' &&
+          resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
+        )
       );
       allow create, update: if isRequestTenantMatch();
       allow delete: if isSuperAdmin();
     }
 
-    // ─── Source Catalog (tenant-scoped read; legacy docs without tenantId allowed) ──────────────────
+    // ─── Source Catalog (tenant-scoped read — same pattern as imported_geojson/deals) ──────────────────
     match /source_catalog/{sourceId} {
+      // Read requires tenantId claim + tenantId match (no legacy tolerance — legacy docs must be backfilled)
       allow read: if isAuth() && (
         isSuperAdmin() ||
-        resource.data.get('tenantId', '') == '' ||
-        resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
+        (
+          request.auth.token.get('tenantId', '') != '' &&
+          resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
+        )
       );
       allow create, update: if isRequestTenantMatch();
       allow delete: if isSuperAdmin();

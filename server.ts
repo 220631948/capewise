@@ -479,6 +479,13 @@ const adminWriteLimiter = rateLimit({
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
+const adminReadLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 100, // Higher ceiling for reads
+  message: { success: false, error: "Too many admin read requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 const registerTenantLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
@@ -927,11 +934,17 @@ async function startServer() {
         callback(null, true);
         return;
       }
+      // Allow exact production origins and dev origins
       if (allowedCorsOrigins.includes(origin)) {
         callback(null, true);
-      } else {
-        callback(new Error(`CORS origin blocked: ${origin}`));
+        return;
       }
+      // Allow Firebase Hosting preview channels (capewise-fd-dev--<channel>.web.app / .firebaseapp.com)
+      if (/^https:\/\/capewise-fd-dev--[a-zA-Z0-9-]+\.(web\.app|firebaseapp\.com)$/.test(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error(`CORS origin blocked: ${origin}`));
     },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
     allowedHeaders: ['Content-Type', 'Authorization', 'x-requested-with', 'x-tenant-id'],
@@ -2947,7 +2960,7 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.get('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminReadLimiter, async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const requester = {
       role: identity.role || 'standard_user',
@@ -3103,38 +3116,34 @@ Your answers MUST adhere to the following rules:
 
     if (authUser) {
       // 2. Ensure custom user claims exist.
-      //    Least-privilege default: email is NEVER an authorization input, and an
-      //    email/uid allowlist here would silently re-grant platform privilege to
-      //    any auto-provisioned stub. Existing claims always win; otherwise fall
-      //    back to the stored /users/{uid} profile, then to the base analyst role.
-      //    Platform roles are minted only by the dev-gated seeder or by a
-      //    super-admin role sync, both of which write claims server-side.
+      //    Claims-only authorization: NEVER fall back to profile documents.
+      //    Profile documents are client-creatable and must not be an authorization source.
+      //    Only server-minted claims (via seeder, super-admin sync, or invite acceptance) are authoritative.
       const currentClaims = authUser.customClaims || {};
-      let profileRole: string | null = null;
-      let profileTenantId: string | null = null;
-      try {
-        if (authUser.uid && db) {
-          const profileSnap = await db.collection('users').doc(authUser.uid).get();
-          const profileData: any = profileSnap.exists ? profileSnap.data() : null;
-          if (typeof profileData?.role === 'string' && profileData.role) profileRole = profileData.role;
-          if (typeof profileData?.tenantId === 'string' && profileData.tenantId) profileTenantId = profileData.tenantId;
-        }
-      } catch (e) {
-        // Profiles are optional; a read failure must never grant privilege.
+
+      // Determine role and tenantId for claims and profile
+      // If claims exist, use them; otherwise assign least-privilege defaults
+      // No profile fallback - profile documents are client-creatable and must not be an authorization source
+      const role = currentClaims.role || 'standard_user';
+      const tenantId = currentClaims.tenantId || null;
+      const isSuperAdmin = currentClaims.isSuperAdmin === true || SUPER_ADMIN_ROLES.includes(role);
+
+      // Only mint claims if they don't exist; existing claims are authoritative
+      if (!currentClaims.role && !currentClaims.tenantId) {
+        // First-time user: assign least-privilege defaults
+        // No profile fallback - if no claims exist, user gets standard_user with no tenant
+        // Super-admin seeder or invite acceptance will mint proper claims later
+        const newRole = 'standard_user';
+        const newTenantId = null; // No default tenant - must be assigned via invite/seeder
+
+        await adminApp.auth().setCustomUserClaims(authUser.uid, {
+          ...currentClaims,
+          role: newRole,
+          tenantId: newTenantId,
+          isSuperAdmin: false
+        });
       }
 
-      const role = currentClaims.role || profileRole || 'standard_user';
-      const tenantId =
-        currentClaims.tenantId ||
-        profileTenantId ||
-        (SUPER_ADMIN_ROLES.includes(role) ? null : 'tenant_companya');
-
-      await adminApp.auth().setCustomUserClaims(authUser.uid, {
-        ...currentClaims,
-        role,
-        tenantId,
-        isSuperAdmin: SUPER_ADMIN_ROLES.includes(role)
-      });
 
       // 3. Ensure record exists in SQL users table if configured
       if (process.env.SQL_HOST) {
@@ -5976,11 +5985,18 @@ Your answers MUST adhere to the following rules:
     }
     try {
       const decoded: any = await adminApp.auth().verifyIdToken(bearerToken);
-      const claimTenant = decoded.tenantId || 'capewise-default';
+      const claimTenant = decoded.tenantId;
       const claimRole = asPlanningRole(String(decoded.role || 'standard_user'));
       const isSuper = claimRole === 'super_admin' || decoded.isSuperAdmin === true;
-      // super_admin can act across tenants; others are scoped to their claim tenant
-      return { tenantId: claimTenant, userRole: claimRole, userId: decoded.uid };
+      
+      // Fail closed: non-super users MUST have a tenantId claim
+      if (!isSuper && !claimTenant) {
+        const e: any = new Error('Tenant claim required: user must have a tenantId claim');
+        e.status = 403; e.code = 'TENANT_CLAIM_REQUIRED'; throw e;
+      }
+      
+      // super_admin can act across tenants (null tenantId); others are scoped to their claim tenant
+      return { tenantId: claimTenant || 'capewise-default', userRole: claimRole, userId: decoded.uid };
     } catch (e: any) {
       const authErr: any = new Error('Invalid Bearer token');
       authErr.status = 401; authErr.code = 'UNAUTHENTICATED'; throw authErr;
