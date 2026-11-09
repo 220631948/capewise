@@ -936,19 +936,20 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       {isOpen && createPortal(
         <div
           data-overlay-modal-lock="true"
-          className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+          className="fixed inset-0 z-modal flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150 pointer-events-none"
           onClick={() => setIsOpen(false)}
         >
           <div
             ref={paletteRef}
             data-overlay-id="omni-search"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl bg-surface-50 border border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
+            className="w-full max-w-2xl bg-surface-50 border border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150 pointer-events-auto"
           >
             {/* Header Search Bar */}
-            <div className="p-3 sm:p-4 border-b border-surface-200 flex items-center gap-3 bg-surface-100/50">
-              <Search className="w-5 h-5 text-primary-500 shrink-0" />
-              <input
+            <div className="p-3 sm:p-4 border-b border-surface-200 flex items-center justify-between gap-3 bg-surface-100/50">
+              <div className="flex items-center gap-3">
+                <Search className="w-5 h-5 text-primary-500 shrink-0" />
+                <input
                 ref={inputRef}
                 id={searchInputId}
                 type="text"
@@ -1011,6 +1012,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   {isListening ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
                 </button>
               )}
+              </div>
               <button
                 onClick={() => setIsOpen(false)}
                 className="px-2 py-1 text-xs font-semibold text-surface-400 hover:text-surface-700 rounded-lg hover:bg-surface-100 transition-colors"
