@@ -47,6 +47,7 @@ export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   uid: text('uid').notNull().unique(), // Firebase Auth UID
   email: text('email').notNull(),
+  tenantId: text('tenant_id'), // Tenant isolation for multi-tenant SQL access
   createdAt: timestamp('created_at').defaultNow(),
 });
 
@@ -56,6 +57,7 @@ export const propertyNotes = pgTable('property_notes', {
   userId: integer('user_id')
     .references(() => users.id, { onDelete: 'cascade' })
     .notNull(),
+  tenantId: text('tenant_id').notNull(), // Tenant isolation for multi-tenant SQL access
   propertyId: text('property_id').notNull(), // Erf Number or Parcel ID
   title: text('title').notNull(),
   content: text('content').notNull(),
@@ -72,6 +74,7 @@ export const fieldObservations = pgTable('field_observations', {
   userId: integer('user_id')
     .references(() => users.id, { onDelete: 'cascade' })
     .notNull(),
+  tenantId: text('tenant_id').notNull(), // Tenant isolation for multi-tenant SQL access
   propertyId: text('property_id').notNull(),
   observationText: text('observation_text').notNull(),
   riskRating: text('risk_rating').notNull(), // 'low', 'medium', 'high'
@@ -86,6 +89,7 @@ export const propertyLeads = pgTable('property_leads', {
   userId: integer('user_id')
     .references(() => users.id, { onDelete: 'cascade' })
     .notNull(),
+  tenantId: text('tenant_id').notNull(), // Tenant isolation for multi-tenant SQL access
   propertyId: text('property_id').notNull(),
   clientName: text('client_name').notNull(),
   clientContact: text('client_contact').notNull(),

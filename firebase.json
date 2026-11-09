@@ -32,7 +32,35 @@
         "destination": "/index.html"
       },
       {
-        "source": "/app/map/**",
+        "source": "/sign-in/**",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/register-tenant/**",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/sign-up/**",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/verify/**",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/catalog/**",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/settings/**",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/sources/**",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/app/**",
         "destination": "/index.html"
       },
       {

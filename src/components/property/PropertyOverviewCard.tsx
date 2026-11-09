@@ -462,7 +462,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <p className="font-mono text-[11px] text-surface-500 dark:text-surface-400 break-words leading-tight">
               {totalUtilities != null && totalUtilities > 0
                 ? `Utilities: R ${Math.round(totalUtilities).toLocaleString()} / mo`
-                : 'coctFY2025() · statutory'}
+                : 'City of Cape Town FY2025 tariff'}
             </p>
           </div>
         </div>

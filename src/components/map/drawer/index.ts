@@ -33,3 +33,10 @@ export { ParcelStatutoryBadgeBar } from './ParcelStatutoryBadgeBar';
 export type { ParcelStatutoryBadgeBarProps } from './ParcelStatutoryBadgeBar';
 export { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 export type { FloodWaterTableRiskCardProps } from './FloodWaterTableRiskCard';
+export {
+  OverviewSection,
+  PlanningSection,
+  ValuationSection,
+  EnvironmentSection,
+  DealsSection,
+} from './sections';

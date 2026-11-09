@@ -843,15 +843,15 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {/* PANEL 3: Right Context Intelligence Drawer */}
           <Panel
             id="detail-drawer"
-            minSize="22%"
-            maxSize="45%"
+            minSize="25%"
+            maxSize="40%"
             defaultSize={isDetailOpen ? '30%' : '0%'}
             collapsible={true}
             collapsedSize="0%"
             panelRef={activeDetailDrawerRef}
             onResize={handleDetailResize}
             className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-xl transition-colors min-w-[360px] md:min-w-[420px]',
+              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-xl transition-colors min-w-[320px] md:min-w-[360px] lg:min-w-[400px]',
               detailCollapsed ? 'border-l-0 shadow-none' : 'border-l border-surface-200 dark:border-surface-800',
               isDraggingHandle && 'pointer-events-none'
             )}
@@ -1010,15 +1010,15 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {/* PANEL 4: RightDetailDrawer */}
           <Panel
             id="detail-drawer"
-            minSize="20%"
-            maxSize="45%"
+            minSize="25%"
+            maxSize="40%"
             defaultSize="30%"
             collapsible={true}
             collapsedSize="0%"
             panelRef={activeDetailDrawerRef}
             onResize={handleDetailResize}
             className={cn(
-              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-xl transition-colors',
+              'h-full flex flex-col overflow-hidden bg-surface-50 dark:bg-surface-900 shadow-xl transition-colors min-w-[320px] md:min-w-[360px] lg:min-w-[400px]',
               detailCollapsed ? 'border-l-0 shadow-none' : 'border-l border-surface-200 dark:border-surface-800',
               isDraggingHandle && 'pointer-events-none'
             )}
