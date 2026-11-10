@@ -201,7 +201,7 @@
     "globals": "^17.14.0",
     "jsdom": "^25.0.1",
     "lighthouse": "^13.6.0",
-    "mermaid": "^11.17.2",
+    "mermaid": "^12.3.0",
     "typescript-eslint": "^8.72.1"
   },
   "x-proposed-devDependencies-notes": {
