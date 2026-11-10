@@ -45,7 +45,7 @@ The South African real estate and urban development tech stack remains fragmente
 
 ## 3. Top Key Differentiators
 
-1. **Integrated Spatial + Financial Engine:** The only platform bridging authoritative CoCT cadastral vector layers directly with statutory rates (`coctFY2025()`), utility tariffs, transfer duties, and cash-flow underwriting.
+1. **Integrated Spatial + Financial + Entitlement Engine:** The only platform combining authoritative CoCT cadastral vector layers with statutory rates (`coctFY2025()`), utility tariffs, transfer duties, cash-flow underwriting, *and* statutory entitlement computation (DMS 2015 zoning rules). Cape Town Property Prices binds municipal values to spatial layers but explicitly declines to model value or compute buildability — CapeWise's entitlement engine remains the uncontested differentiator.
 2. **Sub-2-Second WebGL 3D Cartography:** MapLibre GL JS engine rendering real parcel footprints, 3D building extrusions, and Table Mountain terrain mesh at 60fps on desktop and mobile.
 3. **Deterministic Spatial AI Agent:** Rule-based planner with Gemini fallback executing multi-step spatial queries (e.g., 500m transit catchments, zoning suitability) with full evidence chains and zero hallucination.
 4. **Statutory Planning Intelligence (DMS 2015):** Automated evaluation of base zoning scheme rules (SR1, GR, GB, MU), calculating permitted floor factor, maximum roof height, setback requirements, and secondary dwelling entitlements (§21).

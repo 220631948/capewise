@@ -43,6 +43,22 @@ CHANGE NOTES:
 
 ---
 
+## 3. Display & Attribution Records (DAR)
+
+**Status:** Required before any public deployment of derivative statistics (EXP-01 Suburb Development Headroom). Free public display constitutes redistribution under the CoCT Open Data Policy; item-level clearance must be recorded before launch.
+
+Each DAR row records the exact attribution sentence to render, the policy/licence basis for *display* (not merely access), the intended reproduction scope, the named reviewer, and the date.
+
+| Source Item | Publisher URL | Release / Version | Retrieval Date | Custodian | Policy / Licence Basis | Display Attribution Sentence | Intended Reproduction | Named Reviewer | Date |
+|---|---|---|---|---|---|---|---|---|---|
+| `DATA-001` | https://gis.capetown.gov.za | GV2025 roll, release date UNVERIFIED | 2026-11-10 | City of Cape Town Corporate GIS | CoCT Open Data Policy (public release); item-level terms UNPINNED | "Municipal cadastre data © City of Cape Town. Released under CoCT Open Data Policy." | Aggregate suburb statistics only; no parcel-level publication | Product Owner | 2026-11-10 |
+| `DATA-002` | https://gis.capetown.gov.za | GV2025 General Valuation Roll | 2026-11-10 | City of Cape Town | CoCT Open Data Policy (public statutory roll); item-level terms UNPINNED | "General Valuation Roll 2025 © City of Cape Town. Published statutory roll." | Aggregate suburb statistics only; median municipal value per suburb | Product Owner | 2026-11-10 |
+| `DATA-003` | https://gis.capetown.gov.za | DMS 2015 Zoning Scheme | 2026-11-10 | City of Cape Town | CoCT Open Data Policy (public overlay); item-level terms UNPINNED; scheme text BLOCKED (DATA-012) | "Development Management Scheme (DMS) 2015 zoning © City of Cape Town. Scheme text not publicly gazetted." | Aggregate headroom counts only (no per-parcel rule claims); parent-parcel level aggregation | Product Owner | 2026-11-10 |
+
+**Gate:** No public deployment of derivative statistics until all three DAR rows are signed by the Product Owner. The artefact serves as the display basis for `GET /api/suburbs/:slug/headroom` (EXP-01).
+
+---
+
 ## 2. Granular Dataset Audits & Invariants
 
 ### `DATA-001`: City of Cape Town Municipal Cadastre

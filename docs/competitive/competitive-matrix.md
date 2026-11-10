@@ -105,7 +105,7 @@ Scoring Formula:
 1. **The "GIS vs Financials" Chasm:**
    - CCT CityMap has accurate spatial data but **zero** financial insight.
    - Lightstone and Propple have financial calculations but **zero** spatial GIS capability.
-   - **CapeWise is the only platform bridging both.**
+   - **CapeWise remains the only platform combining spatial GIS, statutory financial calculus, *and* entitlement computation (what may lawfully be built) in one interactive surface.**
 
 2. **The "Static PDF" Trap:**
    - Lightstone and DEEDSOnline force users to pay R100+ to download a static PDF that becomes obsolete the moment it is printed.

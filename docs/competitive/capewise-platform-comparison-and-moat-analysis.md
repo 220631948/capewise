@@ -41,18 +41,18 @@ The real estate technology and urban analytics landscape across South Africa and
 
 ## 1. Platform Capability Comparison Matrix
 
-| Capability Dimension | CapeWise Urban Intelligence | Lightstone Property (SA) | Property24 (SA) | CCT CityMap Viewer (Esri) | Esri ArcGIS Urban (Global) | Cherre / Reonomy (US) | UrbanSim (Global) |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Cadastral Geometry Resolution** | **SG26 26-digit key vector boundary** | Parcel ID / Static PDF | Suburb level only | SG26 Vector Layer | Custom GIS import | US APN / Entity match | TAZ / Parcel aggregation |
-| **Interactive 3D Cartography** | **MapLibre GL WebGL (60fps)** | None (2D static map) | None (Google Maps 2D) | 2D Esri WebApp | Advanced 3D Engine | 2D Vector Map | 3D Visualization |
-| **Statutory Rates Calculation** | **Canonical `coctFY2025()` MPRA Engine** | None (Raw Municipal Roll) | None | None | None | US County Tax rates | None |
-| **Statutory Zoning Intelligence** | **DMS 2015 FAR, Bulk & Height Rules** | None | None | Zoning Overlay Only | Custom Zoning Rule Engine | Raw Zoning Code Text | Macro Zoning Rules |
-| **Spatial Catchment & Buffering** | **Sub-50ms Client-Side Turf.js** | Static radius PDF | None | Server Geoprocessing | Server Geoprocessing | API Spatial Filter | Transportation Isochrones |
-| **Comparable Sales CMA Analysis** | **Geodesic EPSG:4326 CMA & Confidence** | Historical AVM Report | Asking Price Trends | None | None | Transaction Records | Macro Market Trends |
-| **AI Spatial Due Diligence** | **Deterministic Dual-Layer Agent Core** | None | None | None | GeoAI Assist | Entity Matching ML | Scenario Simulation ML |
-| **15-Min City Accessibility** | **`FifteenMinuteCityService` Single-Pass** | None | None | None | Walkability Layers | Location Score | Urban Mobility Engine |
-| **Mobile Viewport Usability** | **Fully Responsive WCAG 2.2 AA UI** | Desktop / PDF | Mobile App (Listing) | Desktop Only | Desktop GIS | Desktop Web Portal | Desktop Web Portal |
-| **Pricing & Friction** | **SaaS / Open Workspace Access** | Pay-per-search (R95-R350) | Free (Ad-supported) | Free Public Portal | Enterprise ($5k+/user/yr) | Enterprise API | Enterprise License |
+| Capability Dimension | CapeWise Urban Intelligence | Lightstone Property (SA) | Property24 (SA) | CCT CityMap Viewer (Esri) | Cape Town Property Prices | Esri ArcGIS Urban (Global) | Cherre / Reonomy (US) | UrbanSim (Global) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Cadastral Geometry Resolution** | **SG26 26-digit key vector boundary** | Parcel ID / Static PDF | Suburb level only | SG26 Vector Layer | SG26 erf IDs, 94% coordinate coverage | Custom GIS import | US APN / Entity match | TAZ / Parcel aggregation |
+| **Interactive 3D Cartography** | **MapLibre GL WebGL (60fps)** | None (2D static map) | None (Google Maps 2D) | 2D Esri WebApp | 2D web map, no 3D | Advanced 3D Engine | 2D Vector Map | 3D Visualization |
+| **Statutory Rates Calculation** | **Canonical `coctFY2025()` MPRA Engine** | None (Raw Municipal Roll) | None | None | None (publishes roll values, no rate calc) | None | US County Tax rates | None |
+| **Statutory Zoning Intelligence** | **DMS 2015 FAR, Bulk & Height Rules** | None | None | Zoning Overlay Only | Zoning layers only, no rules engine | Custom Zoning Rule Engine | Raw Zoning Code Text | Macro Zoning Rules |
+| **Spatial Catchment & Buffering** | **Sub-50ms Client-Side Turf.js** | Static radius PDF | None | Server Geoprocessing | None | Server Geoprocessing | API Spatial Filter | Transportation Isochrones |
+| **Comparable Sales CMA Analysis** | **Geodesic EPSG:4326 CMA & Confidence** | Historical AVM Report | Asking Price Trends | None | Sales data 2023+, no CMA tool | None | Transaction Records | Macro Market Trends |
+| **AI Spatial Due Diligence** | **Deterministic Dual-Layer Agent Core** | None | None | None | None | GeoAI Assist | Entity Matching ML | Scenario Simulation ML |
+| **15-Min City Accessibility** | **`FifteenMinuteCityService` Single-Pass** | None | None | None | MyCiTi routes/stops, parks layer | Walkability Layers | Location Score | Urban Mobility Engine |
+| **Mobile Viewport Usability** | **Fully Responsive WCAG 2.2 AA UI** | Desktop / PDF | Mobile App (Listing) | Desktop Only | Web-based, mobile-accessible | Desktop GIS | Desktop Web Portal | Desktop Web Portal |
+| **Pricing & Friction** | **SaaS / Open Workspace Access** | Pay-per-search (R95-R350) | Free (Ad-supported) | Free Public Portal | Free web tier, R500/mo AIT tier | Enterprise ($5k+/user/yr) | Enterprise API | Enterprise License |
 
 ---
 
@@ -133,6 +133,6 @@ To establish an unassailable moat that legacy providers (Lightstone, Property24)
 
 ## 5. Strategic Leadership Recommendations
 
-1. **Monopolize the "GIS + Financials" Intersection:** Aggressively position CapeWise as the only South African platform bridging spatial parcel boundaries with live municipal financial calculators (`coctFY2025()`), targeting conveyancers, commercial brokers, and property developers.
+1. **Monopolize the "GIS + Financials + Entitlement" Intersection:** Aggressively position CapeWise as the only South African platform bridging spatial parcel boundaries with live municipal financial calculators (`coctFY2025()`) *and* statutory entitlement computation (DMS 2015 zoning rules), targeting conveyancers, commercial brokers, and property developers. Cape Town Property Prices binds municipal values to spatial layers but explicitly declines to model value or compute buildability — CapeWise's entitlement engine remains the uncontested differentiator.
 2. **Solidify the Cape Town Statutory Moat:** Achieve 100% coverage of CoCT DMS 2015 zoning rules, GV2025 valuation rolls, and Cape Flats flood hazards before expanding to other metropolitan municipalities.
 3. **Establish MCP as the PropTech Developer Standard:** By deploying the outbound CapeWise MCP Server, lock in enterprise real estate teams and AI developers to CapeWise as the foundational spatial data layer for urban analytics in South Africa.
