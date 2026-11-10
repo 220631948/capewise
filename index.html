@@ -30,6 +30,41 @@
     <meta name="twitter:description" content="Advisory WebGIS for Cape Town property due diligence: cadastral and zoning layers, geodesic buffers and a municipal rates model." />
     <meta name="twitter:image" content="https://capewise.co.za/capewise-banner.png" />
 
+    <!-- JSON-LD structured data for entity discovery (fixes SEO-008: no structured data).
+         URLs use the canonical origin capewise.co.za per owner decision QDR-016; the
+         remaining work (custom-domain provisioning so that origin serves CapeWise) is
+         infrastructure, not an app-code change. -->
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "name": "CapeWise",
+  "url": "https://capewise.co.za/",
+  "logo": "https://capewise.co.za/icon.svg",
+  "description": "Urban property intelligence platform for Cape Town: 3D cadastral mapping, DMS 2015 zoning screening and FY2025 municipal rates modelling for developers and planners.",
+  "address": {
+    "@type": "PostalAddress",
+    "addressLocality": "Cape Town",
+    "addressRegion": "Western Cape",
+    "addressCountry": "ZA"
+  },
+  "sameAs": []
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "name": "CapeWise",
+  "url": "https://capewise.co.za/",
+  "potentialAction": {
+    "@type": "SearchAction",
+    "target": "https://capewise.co.za/app/map",
+    "query-input": "required"
+  }
+}
+</script>
+
     <!-- Fonts: self-hosted woff2 (LPD-011, 2026-10-13) — @font-face lives in src/index.css.
          No third-party font requests at rest. Google Fonts preconnect/links removed. -->
 
@@ -128,6 +163,23 @@
         @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
       </style>
     </div>
+    <!-- Server-shell SEO content: real, crawlable text so the homepage is not an
+         empty app shell for bots and AI readers (fixes SEO-005 and the missing h1).
+         Mirrors the verified hero copy; React mounts into #root below and does not
+         touch this sibling. Kept visible so users and bots see the same heading. -->
+    <header id="seo-identity" class="bg-surface-950 text-white px-6 py-5 sm:px-8 sm:py-8 border-b border-surface-800">
+      <div class="max-w-7xl mx-auto">
+        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white drop-shadow-sm">
+          Cape Town property intelligence &mdash; 3D cadastral mapping, zoning screening &amp; municipal rates modelling
+        </h1>
+        <p class="mt-2 text-sm sm:text-base leading-relaxed text-surface-300 max-w-2xl">
+          CapeWise is an urban property intelligence platform for Cape Town developers and planners. Bring parcel
+          cadastre, DMS 2015 zoning and FY2025 municipal rates modelling into one workspace, buffer what came back,
+          and export it with the sources and the gaps named. Advisory analysis &mdash; not a statutory determination.
+        </p>
+      </div>
+    </header>
+
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
