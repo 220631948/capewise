@@ -64,6 +64,22 @@
         "destination": "/index.html"
       },
       {
+        "source": "/cadastral-mapping-cape-town",
+        "destination": "/cadastral-mapping-cape-town.html"
+      },
+      {
+        "source": "/zoning-screening-cape-town",
+        "destination": "/zoning-screening-cape-town.html"
+      },
+      {
+        "source": "/municipal-rates-modelling-cape-town",
+        "destination": "/municipal-rates-modelling-cape-town.html"
+      },
+      {
+        "source": "/property-intelligence-cape-town",
+        "destination": "/property-intelligence-cape-town.html"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }
@@ -75,6 +91,15 @@
           {
             "key": "Cache-Control",
             "value": "public, max-age=31536000, immutable"
+          }
+        ]
+      },
+      {
+        "source": "/app/**",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
           }
         ]
       },

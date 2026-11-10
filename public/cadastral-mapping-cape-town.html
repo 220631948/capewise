@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>3D Cadastral Mapping Software Cape Town | CapeWise</title>
+<meta name="description" content="Cape Town 3D cadastral mapping and parcel intelligence for property developers: cadastre layers, geodesic buffers, zoning context and attribute export. Advisory only." />
+<link rel="canonical" href="https://capewise.co.za/cadastral-mapping-cape-town" />
+<meta name="theme-color" content="#0e98d9" />
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "3D cadastral mapping software Cape Town | CapeWise",
+  "url": "https://capewise.co.za/cadastral-mapping-cape-town",
+  "description": "Cape Town 3D cadastral mapping and parcel intelligence for property developers.",
+  "isPartOf": {
+    "@type": "WebSite",
+    "name": "CapeWise",
+    "url": "https://capewise.co.za/"
+  }
+}
+</script>
+<style>
+  :root{--primary:#0e98d9;--surface-950:#0b1120;--surface-900:#0f172a;--surface-800:#1e293b;--surface-400:#94a3b8;--surface-300:#cbd5e1;--text:#f8fafc}
+  *{box-sizing:border-box} html{scroll-behavior:smooth}
+  body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--surface-950);color:var(--text);line-height:1.6}
+  a{color:var(--primary);text-decoration:none} a:hover{text-decoration:underline}
+  .container{max-width:720px;margin:0 auto;padding:0 1.5rem}
+  header{background:var(--surface-900);border-bottom:1px solid var(--surface-800);position:sticky;top:0;z-index:10}
+  header .container{display:flex;align-items:center;justify-content:space-between;padding:1rem 0}
+  .brand{font-weight:800;font-size:1.25rem;letter-spacing:-0.02em}
+  .brand span{color:var(--primary)}
+  nav a{margin-left:1.25rem;font-size:0.9rem;color:var(--surface-400);font-weight:600}
+  nav a:hover{color:var(--text)}
+  main{padding:3rem 0}
+  h1{font-size:2rem;font-weight:800;line-height:1.2;letter-spacing:-0.02em;margin:0 0 1rem}
+  h1 .accent{color:var(--primary)}
+  h2{font-size:1.25rem;font-weight:700;margin:2rem 0 0.75rem;color:var(--text)}
+  p{color:var(--surface-300);margin:0 0 1rem}
+  ul{color:var(--surface-300);padding-left:1.25rem;margin:0 0 1rem}
+  li{margin:0.35rem 0}
+  .badge{display:inline-block;font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;padding:0.2rem 0.5rem;border-radius:4px;border:1px solid var(--primary);color:var(--primary);margin-bottom:1rem}
+  .cta{display:inline-block;background:var(--primary);color:#fff;font-weight:700;padding:0.7rem 1.4rem;border-radius:8px;margin-top:1rem}
+  .cta:hover{opacity:0.9}
+  .card{background:var(--surface-900);border:1px solid var(--surface-800);border-radius:10px;padding:1.25rem;margin:1.25rem 0}
+  .muted{color:var(--surface-400);font-size:0.85rem}
+  .grid{display:grid;grid-template-columns:1rem;gap:0.5rem;margin:0.5rem 0}
+  .grid li{list-style:none;display:flex;align-items:flex-start}
+  .grid li::before{content:"";width:0.75rem;height:0.75rem;border-radius:50%;background:var(--primary);margin-right:0.75rem;flex-shrink:0}
+  footer{border-top:1px solid var(--surface-800);padding:2rem 0;margin-top:3rem;color:var(--surface-400);font-size:0.85rem}
+</style>
+</head>
+<body>
+<header>
+  <div class="container">
+    <a href="/" class="brand">Cape<span>Wise</span></a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/sources">Data Catalog</a>
+      <a href="/app/map">Live Map</a>
+    </nav>
+  </div>
+</header>
+<main class="container">
+  <span class="badge">Cape Town property intelligence &middot; cadastral mapping</span>
+  <h1>3D cadastral mapping software for Cape Town property developers</h1>
+  <p>CapeWise is an urban property intelligence platform that brings Cape Town cadastral parcels, zoning context and municipal rates modelling into one workspace. Load parcel layers, draw geodesic buffers around a site, inspect the attribute table and export with sources named &mdash; built for developers and planners working in the City of Cape Town.</p>
+
+  <div class="card">
+    <h2>What the map does</h2>
+    <ul>
+      <li>Renders Western Cape cadastral parcels and building layers on a single MapLibre canvas.</li>
+      <li>Computes geodesic buffers with Turf.js (EPSG:4326 [longitude, latitude]; Null Island [0,0] is rejected).</li>
+      <li>Proxies City of Cape Town open-data ArcGIS REST feature servers server-side.</li>
+      <li>Reads Sentinel-2 NDVI from a public STAC catalog (Google Earth Engine support is scaffolded and reports unavailable until configured).</li>
+      <li>Exports the cadastre attribute table as CSV or GeoJSON.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Who it is for</h2>
+    <ul>
+      <li><strong>Property developers</strong> screening multi-parcel sites for zoning constraints and development envelopes.</li>
+      <li><strong>Town planners</strong> bringing their own GeoJSON layers and running client-side spatial math.</li>
+      <li><strong>Municipal valuers</strong> modelling FY2025 sliding-tier rates from the product's own band table (a model &mdash; confirm current tariffs with the City).</li>
+      <li><strong>Conveyancers and legal</strong> assembling due-diligence packages with SHA-256 report fingerprints.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>What to consider</h2>
+    <ul>
+      <li>Coverage is partial; unmapped zoning falls back to a default band. Treat output as a shortlist, not a statutory determination.</li>
+      <li>Figures are advisory estimates from the product's FY2025 band table &mdash; verify against the CoCT Valuation Roll.</li>
+      <li>No inventing: the product does not claim statutory approval, compliance, or Surveyor-General endorsement.</li>
+    </ul>
+  </div>
+
+  <p class="muted">Data jurisdiction: City of Cape Town / Western Cape. Spatial standard: EPSG:4326 / EPSG:3857.</p>
+  <a href="/app/map" class="cta">Open the live cadastral map</a>
+  <a href="/sources" style="display:inline-block;margin-left:.75rem;padding:.7rem 1.2rem;border:1px solid var(--surface-800);border-radius:8px;color:var(--surface-300);font-weight:600">Browse data sources &rarr;</a>
+</main>
+<footer class="container">
+  CapeWise &middot; Urban property intelligence for Cape Town &middot;
+  <a href="/zoning-screening-cape-town">Zoning screening</a> &middot;
+  <a href="/municipal-rates-modelling-cape-town">Municipal rates modelling</a> &middot;
+  <a href="/property-intelligence-cape-town">Property intelligence</a>
+</footer>
+</body>
+</html>
