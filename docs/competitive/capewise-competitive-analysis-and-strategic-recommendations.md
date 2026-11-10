@@ -78,7 +78,7 @@ The real estate technology and urban analytics landscape across South Africa and
 
 ## 3. Top Differentiators
 
-1. **Unified Spatial + Financial Engine:** CapeWise is the only platform bridging authoritative CoCT cadastral vector layers directly with statutory rates (`coctFY2025()`), utility tariffs, transfer duties, and cash-flow underwriting.
+1. **Unified Spatial + Financial Engine:** CapeWise is the only platform combining spatial parcel boundaries with live municipal financial calculators *and* statutory entitlement computation (DMS 2015 zoning rules) in one interactive surface. Cape Town Property Prices binds municipal valuation rolls to spatial layers and publishes per-suburb financial statistics, but explicitly declines to model value or compute entitlement.
 2. **Sub-2-Second WebGL 3D Cartography:** MapLibre GL JS engine rendering real parcel footprints, 3D building extrusions, and Table Mountain terrain mesh at 60fps on desktop and mobile.
 3. **Statutory Planning Intelligence (DMS 2015):** Automated evaluation of base zoning scheme rules (SR1, GR, GB, MU), calculating permitted floor factor, maximum roof height, setback requirements, and secondary dwelling entitlements (§21).
 4. **Deterministic Spatial AI Agent:** Dual-layer Gemini + Spatial Agent Core executing multi-step spatial queries (e.g., 500m transit catchments, zoning suitability) with full evidence chains and zero hallucination.
@@ -155,6 +155,6 @@ To maintain product leadership and secure long-term market dominance, CapeWise m
 ```
 
 ### Strategic Recommendations for Market Dominance:
-1. **Capitalize on the "GIS + Financials" Vacuum:** Aggressively market CapeWise as the only platform combining spatial parcel boundaries with live municipal financial calculators, directly targeting conveyancers, commercial brokers, and property developers.
+1. **Capitalize on the "GIS + Financials + Entitlement" Vacuum:** Aggressively market CapeWise as the only platform combining spatial parcel boundaries with live municipal financial calculators *and* statutory entitlement computation (DMS 2015), directly targeting conveyancers, commercial brokers, and property developers. Cape Town Property Prices binds municipal values to spatial layers but explicitly refuses to model value or check buildability — CapeWise's entitlement engine is the uncontested differentiator.
 2. **Defend the Cape Town Statutory Moat First:** Achieve 100% feature coverage of CoCT DMS 2015 zoning laws, GV2025 valuation rolls, and Cape Flats flood/catchment hazards before expanding into Gauteng or KZN.
 3. **Establish MCP as the PropTech Developer Standard:** By releasing the CapeWise MCP Server, lock in enterprise real estate teams and AI developers to CapeWise as the foundational spatial data layer for South African urban property intelligence.
