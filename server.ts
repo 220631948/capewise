@@ -542,7 +542,7 @@ async function startServer() {
       "style-src 'self' https://fonts.googleapis.com; " +
       "font-src 'self' data:; " +
       "img-src 'self' data: blob: https:; " +
-      "connect-src 'self' https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; " +
+      "connect-src 'self' https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; " +
       "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://accounts.google.com; " +
       "worker-src 'self' blob:; " +
       "child-src 'self' blob:; " +
