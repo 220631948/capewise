@@ -82,4 +82,36 @@ describe('purgeCapewiseStorage (SEC-001)', () => {
     assert.doesNotThrow(() => purgeCapewiseStorage([broken, healthy]));
     assert.deepEqual(healthy.dump(), {});
   });
+
+  test('4. a failing removeItem still purges the remaining keys', () => {
+    // One key throws on removal: every later CapeWise key must still go, or
+    // claims/workspace state survive sign-out on a shared device.
+    const failingKey = 'capewise_layer_prefs_u1';
+    const map = new Map<string, string>(
+      Object.entries({
+        [failingKey]: '{}',
+        capewise_cached_claims: '{}',
+        'capewise.workspace.mobile-snaps.v1': '{}',
+        'vite-ui-theme': 'dark',
+      })
+    );
+    const stub = {
+      get length() {
+        return map.size;
+      },
+      key: (index: number) => Array.from(map.keys())[index] ?? null,
+      removeItem: (key: string) => {
+        if (key === failingKey) throw new Error('removeItem blocked for one key');
+        map.delete(key);
+      },
+      dump: () => Object.fromEntries(map),
+    };
+
+    assert.doesNotThrow(() => purgeCapewiseStorage([stub as never]));
+    const remaining = stub.dump();
+    assert.ok(failingKey in remaining, 'the unremovable key stays');
+    assert.ok(!('capewise_cached_claims' in remaining), 'claims still purged');
+    assert.ok(!('capewise.workspace.mobile-snaps.v1' in remaining), 'workspace state still purged');
+    assert.equal(remaining['vite-ui-theme'], 'dark', 'unrelated keys untouched');
+  });
 });

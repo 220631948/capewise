@@ -1068,6 +1068,7 @@ export const MapPage = () => {
   const [planningFloodlinesGeoJSON, setPlanningFloodlinesGeoJSON] = useState<any>(null);
   const [planningHotspotsGeoJSON, setPlanningHotspotsGeoJSON] = useState<any>(null);
   const [planningOverlayError, setPlanningOverlayError] = useState<string | null>(null);
+  const [suburbChoroplethError, setSuburbChoroplethError] = useState<string | null>(null);
   const [planningOverlayLoading, setPlanningOverlayLoading] = useState(false);
 
   // Site Assembly State & 3D Envelope Modeling
@@ -1134,6 +1135,7 @@ export const MapPage = () => {
   const toggleSuburbChoropleth = useCallback(() => {
     const next = !showSuburbChoropleth;
     setShowSuburbChoropleth(next);
+    if (!next) setSuburbChoroplethError(null);
     setSearchParams((prevParams) => {
       const params = new URLSearchParams(prevParams);
       if (next) params.set('layer', 'suburbs');
@@ -4704,8 +4706,17 @@ export const MapPage = () => {
         )}
         {showSuburbChoropleth && (
           <Suspense fallback={null}>
-            <SuburbChoroplethLayer visible metric="medianValueZar" />
+            <SuburbChoroplethLayer
+              visible
+              metric="medianValueZar"
+              onError={setSuburbChoroplethError}
+            />
           </Suspense>
+        )}
+        {showSuburbChoropleth && suburbChoroplethError && (
+          <div className="absolute left-1/2 top-16 -translate-x-1/2 z-30 max-w-md rounded-xl bg-state-error px-4 py-2 text-xs font-medium text-white shadow-lg">
+            {suburbChoroplethError}
+          </div>
         )}
         
         {/* Dynamic Property Price & Valuation Heatmap Layer */}

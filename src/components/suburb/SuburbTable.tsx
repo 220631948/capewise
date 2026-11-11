@@ -68,6 +68,7 @@ export interface SuburbTableProps {
 }
 
 const SORTABLE_COLUMNS: SuburbSortField[] = [
+  'suburb',
   'medianValueZar',
   'zarPerSqm',
   'valueChangePct',
@@ -170,22 +171,35 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
           <thead className="bg-surface-100 dark:bg-surface-800/50">
             <tr className="border-b border-surface-200 dark:border-surface-700">
               <th
-                className="py-3 px-4 font-medium text-surface-700 dark:text-surface-300 sticky left-0 bg-surface-100 dark:bg-surface-800/50 z-10"
+                className="py-3 px-4 font-medium text-surface-700 dark:text-surface-300 sticky left-0 bg-surface-100 dark:bg-surface-800/50 z-10 select-none"
                 scope="col"
+                aria-sort={sortBy === 'suburb' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
               >
-                Suburb
+                <button
+                  type="button"
+                  onClick={() => onSort('suburb')}
+                  className="flex min-h-[44px] items-center gap-1.5 text-left cursor-pointer hover:text-primary-600 dark:hover:text-primary-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-2 py-1 -mx-2"
+                >
+                  <span>Suburb</span>
+                  {sortBy === 'suburb' &&
+                    (sortDir === 'asc' ? (
+                      <ChevronUp className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                    ))}
+                </button>
               </th>
               {SORTABLE_COLUMNS.map((col) => (
                 <th
                   key={col}
                   scope="col"
+                  aria-sort={sortBy === col ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                   className="py-3 px-4 font-medium text-surface-700 dark:text-surface-300 select-none whitespace-nowrap"
                   style={{ minWidth: '150px' }}
                 >
                   <button
                     type="button"
                     onClick={() => onSort(col)}
-                    aria-sort={sortBy === col ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                     className="flex min-h-[44px] items-center gap-1.5 text-left cursor-pointer hover:text-primary-600 dark:hover:text-primary-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-2 py-1 -mx-2"
                   >
                     <span>{COLUMN_LABELS[col]}</span>

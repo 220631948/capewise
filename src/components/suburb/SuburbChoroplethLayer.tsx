@@ -83,6 +83,8 @@ export const SUBURB_METRICS: Record<
 export interface SuburbChoroplethLayerProps {
   visible: boolean;
   metric?: SuburbMetric;
+  /** Reports a failed boundary load so the map UI can show it, not just fail silently. */
+  onError?: (message: string) => void;
 }
 
 const SOURCE_ID = 'suburb-choropleth';
@@ -148,25 +150,38 @@ function assignColors(
 export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
   visible,
   metric = 'medianValueZar',
+  onError,
 }) => {
   const [features, setFeatures] = useState<SuburbChoroplethFeature[]>(
     () => cachedFeatures ?? []
   );
 
   useEffect(() => {
-    if (!visible || cachedFeatures) return;
+    if (!visible) return;
     let mounted = true;
+    if (cachedFeatures) {
+      setFeatures(cachedFeatures);
+      return;
+    }
     loadFeatures()
       .then((loaded) => {
         if (mounted) setFeatures(loaded);
       })
-      .catch((err) => {
-        if (mounted) console.warn('[suburbs] choropleth unavailable:', err);
+      .catch((err: unknown) => {
+        if (!mounted) return;
+        console.warn('[suburbs] choropleth unavailable:', err);
+        // The toggle is enabled but nothing draws: surface the failure so the
+        // user sees an explanation instead of an apparently broken control.
+        onError?.(
+          err instanceof Error
+            ? `Suburb values unavailable: ${err.message}`
+            : 'Suburb values unavailable.'
+        );
       });
     return () => {
       mounted = false;
     };
-  }, [visible]);
+  }, [visible, onError]);
 
   const data = useMemo(() => {
     if (!visible || features.length === 0) return null;

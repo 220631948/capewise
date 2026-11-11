@@ -222,6 +222,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       let tokenClaims: Record<string, any> | null = null;
       
       if (currentUser) {
+        // A new authenticated session has started: clear the logout guard so
+        // the periodic claims refresh runs again for this session.
+        isLoggingOutRef.current = false;
         let attempts = 0;
         const maxAttempts = 30; // 30 attempts * 200ms = 6 seconds max wait time for claims
         let hasCustomClaims = false;
@@ -363,12 +366,14 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   }, [user, isAuthReady, googleAccessToken, useAppStore]);
 
   const signInWithGoogle = useCallback(async () => {
+    isLoggingOutRef.current = false;
     const resultUser = await firebaseSignInWithGoogle();
     setGoogleAccessToken(getCachedGoogleAccessToken());
     return resultUser;
   }, []);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string) => {
+    isLoggingOutRef.current = false;
     const result = await createUserWithEmailAndPassword(auth, email, pass);
     if (result.user) {
       try {
@@ -380,6 +385,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   }, []);
   
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
+    isLoggingOutRef.current = false;
     const result = await signInWithEmailAndPassword(auth, email, pass);
     if (result.user) {
       try {

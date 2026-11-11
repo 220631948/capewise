@@ -50,7 +50,15 @@ export function purgeCapewiseStorage(storages: PurgeableStorage[]): void {
         const key = storage.key(i);
         if (key && isCapewiseKey(key)) keys.push(key);
       }
-      keys.forEach((key) => storage.removeItem(key));
+      // Remove each key independently: a single failure must not strand the
+      // remaining CapeWise keys on a shared device.
+      for (const key of keys) {
+        try {
+          storage.removeItem(key);
+        } catch {
+          // One key could not be removed; keep purging the rest.
+        }
+      }
     } catch {
       // Storage unavailable (private mode / sandboxed iframe): sign-out must not fail.
     }

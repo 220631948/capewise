@@ -205,7 +205,10 @@ export function ringsToGeometry(rings) {
       (a, b) => Math.abs(signedArea(a[0])) - Math.abs(signedArea(b[0]))
     );
     const target = polygons.find((polygon) => pointInRing(hole[0], polygon[0]));
+    // A counter-clockwise ring that no outer ring contains is a disjoint part,
+    // not a hole: keep it as its own polygon rather than dropping it.
     if (target) target.push(hole);
+    else polygons.push([hole]);
   }
   return polygons.length === 1
     ? { type: 'Polygon', coordinates: polygons[0] }

@@ -94,6 +94,36 @@ test('rings holding non-finite coordinates are ignored', () => {
   assert.equal(ringsToGeometry([BROKEN]), null);
 });
 
+test('an enclosed counter-clockwise ring becomes a hole', () => {
+  const HOLE_HERE = [
+    [2, 2],
+    [8, 2],
+    [8, 8],
+    [2, 8],
+    [2, 2],
+  ];
+  const geometry = ringsToGeometry([OUTER, HOLE_HERE]);
+  assert.equal(geometry.type, 'Polygon');
+  assert.equal(geometry.coordinates.length, 2);
+});
+
+test('a disjoint counter-clockwise ring becomes its own polygon part', () => {
+  // Far outside OUTER, so no outer contains it: it must not be treated as a
+  // hole and silently discarded.
+  const FAR_CCW = [
+    [100, 100],
+    [110, 100],
+    [110, 110],
+    [100, 110],
+    [100, 100],
+  ];
+  const geometry = ringsToGeometry([OUTER, FAR_CCW]);
+  assert.equal(geometry.type, 'MultiPolygon');
+  assert.equal(geometry.coordinates.length, 2);
+  const outerParts = geometry.coordinates.map((part) => part.length);
+  assert.ok(outerParts.includes(1), 'each part stays a single-ring polygon');
+});
+
 test('rings lacking a consistent orientation fall back to separate parts', () => {
   const first = HOLE;
   const second = HOLE.map(([x, y]) => [x + 40, y + 40]);
