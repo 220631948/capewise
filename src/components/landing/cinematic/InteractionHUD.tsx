@@ -105,7 +105,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
                   {activeActLabel || 'Cape Town Film'}
                 </span>
                 <div className="flex items-center gap-2 text-xs font-mono text-surface-200">
-                  <span>EPSG:4326</span>
+                  <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
                   <span>·</span>
                   <span>
                     {currentPose.lng.toFixed(4)}° E, {Math.abs(currentPose.lat).toFixed(4)}° S
