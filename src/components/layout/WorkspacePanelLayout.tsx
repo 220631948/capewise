@@ -107,6 +107,7 @@ import {
 } from 'react-resizable-panels';
 import { cn } from '@/lib/utils';
 import { ChevronRight, Layers, X } from 'lucide-react';
+import { useTheme } from '@/contexts/ThemeContext';
 
 /**
  * Client-safe layout effect that runs synchronously before browser paint on client,
@@ -456,6 +457,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 }) => {
   // Client-only mount guard to eliminate SSR hydration mismatches (Option B)
   const [isMounted, setIsMounted] = useState(false);
+  const { isMapFullscreen } = useTheme();
 
   // Responsive breakpoint tracking (desktop: >=1024px; mobile/tablet: <1024px)
   const [isDesktop, setIsDesktop] = useState(true);
@@ -936,7 +938,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
         {/* Mobile reopen affordance: both sheets collapsed leaves the map alone with no way back.
             A single docked button per sheet restores the previous breakpoint's arrangement. */}
-        {!effectiveLeftOpen && !isDetailOpen && (
+        {!effectiveLeftOpen && !isDetailOpen && !isMapFullscreen && (
           <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[var(--z-dock,40)] flex items-center gap-2">
             {leftPanelContent && (
               <button
