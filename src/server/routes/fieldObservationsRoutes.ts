@@ -115,6 +115,7 @@ export function createSaveFieldObservationHandler(
     try {
       const uid = (req as AuthedRequest).auth.decodedToken.uid;
       const email = (req as AuthedRequest).auth.decodedToken.email || '';
+      const tenantId = (req as AuthedRequest).auth.identity.tenantId || '';
 
       const savedObservation = await deps.saveFieldObservation(propertyId, {
         userUid: uid,
@@ -123,7 +124,7 @@ export function createSaveFieldObservationHandler(
         riskRating: riskRating || 'low',
         lat: lat ? String(lat) : undefined,
         lng: lng ? String(lng) : undefined
-      }, db);
+      }, db, tenantId);
 
       res.json({ success: true, observation: savedObservation });
     } catch (err: any) {

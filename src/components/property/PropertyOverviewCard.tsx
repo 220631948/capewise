@@ -185,10 +185,17 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
   const areaSqm = typeof areaRaw === 'number' && Number.isFinite(areaRaw) && areaRaw > 0 ? Math.round(areaRaw) : null;
   const acres = areaSqm ? (areaSqm / 4046.86).toFixed(3) : null;
   const ha = areaSqm ? (areaSqm / 10000).toFixed(4) : null;
+  const hasOfficialExtent = Boolean(
+    feature.properties?.SG_DIAGRAM_NO ||
+    feature.properties?.DEEDS_EXTENT_SQM ||
+    featAny.officialExtentSqm
+  );
   const areaTier = areaSqm != null
-    ? (feature.properties?.['SHAPE.STArea()'] || feature.properties?.SHAPE_Area || feature.areaSqm ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED)
+    ? (hasOfficialExtent ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED)
     : DataConfidenceTier.UNAVAILABLE;
-  const areaSource = areaTier === DataConfidenceTier.VERIFIED ? 'CCT Cadastre STArea' : (areaSqm != null ? 'Computed Extent' : undefined);
+  const areaSource = areaTier === DataConfidenceTier.VERIFIED
+    ? 'Registered Deeds / SG Diagram'
+    : (areaSqm != null ? 'Computed CAD Extent' : undefined);
 
   // 2. Zoning
   const zoning = String(feature.zoning ?? featAny.zoningCode ?? 'SR1');
@@ -232,8 +239,8 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
     ?? (featAny.property_type as string | undefined)
     ?? 'Residential';
   const propType = String(feature.propertyType ?? (featAny.property_type as string | undefined) ?? 'Not classified');
-  const landUseTier = feature.properties?.LU_PRTY_USE_DESC ? DataConfidenceTier.VERIFIED : DataConfidenceTier.ESTIMATED;
-  const landUseSource = feature.properties?.LU_PRTY_USE_DESC ? 'LU_PRTY_USE_DESC' : 'AI Estimated';
+  const landUseTier = feature.properties?.LU_PRTY_USE_DESC ? DataConfidenceTier.VERIFIED : DataConfidenceTier.UNAVAILABLE;
+  const landUseSource = feature.properties?.LU_PRTY_USE_DESC ? 'LU_PRTY_USE_DESC' : 'Heuristic Classification (Unverified)';
 
   // Copy handlers
   const handleCopyCoords = useCallback(async () => {
@@ -462,7 +469,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <p className="font-mono text-[11px] text-surface-500 dark:text-surface-400 break-words leading-tight">
               {totalUtilities != null && totalUtilities > 0
                 ? `Utilities: R ${Math.round(totalUtilities).toLocaleString()} / mo`
-                : 'coctFY2025() · statutory'}
+                : 'City of Cape Town FY2025 tariff'}
             </p>
           </div>
         </div>

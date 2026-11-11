@@ -352,7 +352,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                       const isActive = location.pathname === item.to;
 
                       return (
-                        <>
+                        <React.Fragment key={item.to}>
                           {isLocked ? (
                             // Locked (sign-in-required) item: render a disabled, non-interactive
                             // element instead of a NavLink. Using to="#" caused React Router to
@@ -431,7 +431,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                               )}
                             </NavLink>
                           )}
-                        </>
+                        </React.Fragment>
                       );
                     })}
                   </motion.div>

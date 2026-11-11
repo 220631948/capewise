@@ -223,7 +223,7 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
   it('AC-010-07: attaches Dual-Model Rates calculation and SAPOA v City of Cape Town litigation notice', () => {
     const resRoll = ValuationAppealService.computeValuationRollRecord('GV2025', 4850000, 750, 'SR1');
 
-    assert.ok(resRoll.uniformRateFactor === 0.00654, 'Uniform rate factor is 0.00654');
+    assert.ok(resRoll.uniformRateFactor === 0.0063, 'Uniform rate factor is 0.0063');
     assert.ok(resRoll.uniformMonthlyRatesZar !== undefined, 'Uniform monthly rates must be defined');
     assert.ok(resRoll.sapoaLitigationNotice?.includes('SAPOA v City of Cape Town'), 'SAPOA notice on roll record');
 

@@ -92,6 +92,7 @@ export const PublicLayout: React.FC = () => {
           <nav aria-label="Primary" className="hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
             {/* min-h-[36px] satisfies WCAG 2.2 SC 2.5.8 target size */}
             <Link to="/app/map" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
+            <Link to="/rates" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Rates Calculator</Link>
             <Link to="/sources" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
             <Link to="/verify" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Verify Report</Link>
           </nav>
@@ -130,12 +131,18 @@ export const PublicLayout: React.FC = () => {
       </header>
       {/* ADD-ONLY mobile nav (<md): same destinations as desktop, >=44px targets, focus-visible ring. */}
       <nav aria-label="Mobile" className="md:hidden border-b border-surface-800 bg-surface-950/95 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-6 py-2 flex items-center gap-2 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
+        <div className="max-w-7xl mx-auto px-6 py-2 flex flex-wrap items-center gap-2 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
           <Link
             to="/app/map"
             className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             Live Map
+          </Link>
+          <Link
+            to="/rates"
+            className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Rates Calculator
           </Link>
           <Link
             to="/sources"
@@ -184,9 +191,12 @@ export const PublicLayout: React.FC = () => {
           </div>
           <div className="flex items-center gap-4 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono flex-wrap">
             <Link to="/app/map" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
+            <Link to="/rates" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Rates Calculator</Link>
             <Link to="/sources" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
             <Link to="/verify" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Verify Report</Link>
             <Link to="/privacy" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Privacy</Link>
+            <Link to="/paia" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">PAIA Manual</Link>
+            <Link to="/terms" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Terms</Link>
             <Link to="/support" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Support</Link>
           </div>
         </div>

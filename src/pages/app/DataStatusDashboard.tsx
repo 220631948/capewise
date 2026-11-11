@@ -20,8 +20,9 @@
  *   - SOURCES constant (source status manifest)
  *
  * DEPENDENCIES:
- *   - lucide-react icons
- *   - React only (no data-layer imports)
+ *   - react, lucide-react icons
+ *   - @/components/ui/useToast (useToast)
+ *   - @/contexts/AuthContext (useAuth)
  *
  * DATA FLOW:
  *   Input:
@@ -30,6 +31,8 @@
  *     Rendered source health dashboard
  *
  * CHANGE NOTES:
+ *   - 2026-11-09: Guarded live diagnostic probe/ping actions with authenticated
+ *     user context (useAuth) and toast feedback.
  *   - Status values are static sample data, not real monitoring output
  *   - TRACK R7: header clarified as Diagnostics Lab curated manifest with DEMO banner (copy-only)
  *   - 2026-09-04 UI/UX: validation log table gains caption/scope/tabular-nums.
@@ -41,6 +44,7 @@
 import React from 'react';
 import { Database, Clock, ShieldCheck, ShieldAlert, CheckCircle2, AlertTriangle, AlertCircle, RefreshCw } from 'lucide-react';
 import { useToast } from '@/components/ui/useToast';
+import { useAuth } from '@/contexts/AuthContext';
 
 const SOURCES = [
   {
@@ -146,10 +150,12 @@ const SOURCES = [
 
 export const DataStatusDashboard: React.FC = () => {
   const { toast } = useToast();
+  const { user } = useAuth();
   const activeLiveSources = SOURCES.filter(s => s.type === 'live' && s.status === 'healthy').length;
   const degradedSources = SOURCES.filter(s => s.status === 'degraded').length;
   const failedSources = SOURCES.filter(s => s.status === 'failed').length;
   const pendingSources = SOURCES.filter(s => s.status === 'unavailable').length;
+  const tenantId = (user as any)?.tenantId || 'unknown';
 
   return (
     <>
@@ -259,7 +265,7 @@ export const DataStatusDashboard: React.FC = () => {
                          const resp = await fetch('/api/recompute-tiles', {
                            method: 'POST',
                            headers: { 'Content-Type': 'application/json' },
-                           body: JSON.stringify({ tenantId: 'tenant_companyA', dataCollection: 'wcgp_cadastre' })
+                           body: JSON.stringify({ tenantId, dataCollection: 'wcgp_cadastre' })
                          });
                          const data = await resp.json();
                          toast({

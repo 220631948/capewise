@@ -89,7 +89,11 @@ export function useProjects() {
       );
       const snap = await withFirestoreRetry(() => getDocs(q));
       const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as SavedProject));
-      data.sort((a, b) => {
+      // Deduplicate by document id as a safety net against duplicate Firestore rows
+      const deduped = Array.from(
+        new Map(data.map(p => [p.id, p])).values()
+      );
+      deduped.sort((a, b) => {
         const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt?.seconds ? a.updatedAt.seconds * 1000 : 0);
         const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt?.seconds ? b.updatedAt.seconds * 1000 : 0);
         return timeB - timeA;

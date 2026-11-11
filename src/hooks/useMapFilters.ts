@@ -112,7 +112,9 @@ export function useMapFilters() {
     setSearchParams(new URLSearchParams(), { replace: true });
   }, [setSearchParams]);
 
-  const activeCount = Array.from(searchParams.keys()).filter(k => k !== 'view').length;
+  const activeCount = Array.from(searchParams.keys()).filter(
+    (k) => k !== 'view' && k !== 'erf' && k !== 'tab' && k !== 'focusAnnotation' && k !== 'focusDrawing' && k !== 'focusErf'
+  ).length;
 
   return {
     filters: getFilters(),

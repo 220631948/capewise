@@ -42,12 +42,16 @@
  *   - SpatialComputationService.filterComparableSales:
  *     CMA Studio dynamic radius, zoning match, and recency filtering with variance stats.
  *   - SpatialComputationService.calculateBuffer: guarded turf.buffer wrapper.
+ *   - COCT_POST_SAPOA_2026_27_FACTORS / computeCoctRates / checkValuationSanityZar:
+ *     Slice 1A FY2026/27 post-SAPOA rates engine and input sanity guard.
  *
  * DEPENDENCIES:
- *   - @turf/turf (point, distance, buffer, kinks, bbox, centroid)
+ *   - @turf/* modular packages (point, distance, buffer, kinks, bbox, centroid)
  *   - ../types/spatial (SpatialValidationResult, MunicipalValuationBand,
  *     ValuationMatrixResult, ComparablePropertySale, LngLatTuple, ProjectedXY,
  *     CmaFilterOptions, CmaCandidate, CmaAnalysisResult)
+ *   - ../config/complianceFlags (ANNEXURE6_FIXED_UTILITIES_VERIFIED)
+ *   - ../components/property/coctUtilityTariffs (COCT_ANNEXURE6_2026_27_METER_CHARGES, CoctWaterMeterSizeMm)
  *
  * DATA FLOW:
  *   Input:
@@ -61,6 +65,11 @@
  *     buffer FeatureCollections.
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Slice 1A): Added COCT_POST_SAPOA_2026_27_FACTORS, computeCoctRates(),
+ *     and checkValuationSanityZar() for FY2026/27 post-SAPOA uniform rates with
+ *     R620k residential exemption (capped at R8M) and Annexure 6 utility gating;
+ *     updated calculateValuation() commercial detection to word-boundary regex
+ *     excluding SINGLE RESIDENTIAL.
  *   - 2026-10-28: coctMonthlyRates delegates through the canonical FY2025 entry.
  *   - 2026-10-27: validateGeometry now rejects out-of-range/Null-Island
  *     positions, unclosed or short rings, and unsupported geometry types
@@ -110,8 +119,8 @@ const turf = {
   distance,
   kinks,
 };
-import { 
-  SpatialValidationResult, 
+import {
+  SpatialValidationResult,
   isValidWgs84Coord,
   MunicipalValuationBand, 
   ValuationMatrixResult, 
@@ -122,6 +131,68 @@ import {
   CmaCandidate,
   CmaAnalysisResult
 } from '../types/spatial';
+import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '../config/complianceFlags';
+import {
+  COCT_ANNEXURE6_2026_27_METER_CHARGES,
+  type CoctWaterMeterSizeMm,
+} from '../components/property/coctUtilityTariffs';
+
+export type { CoctWaterMeterSizeMm };
+export type CoctRatesCategory = 'residential' | 'commercial' | 'industrial';
+export type UtilityScheduleStatus =
+  | 'EXCLUDED'
+  | 'VERIFIED'
+  | 'PENDING_PRIMARY_ANNEXURE6_PDF';
+
+export interface ComputeCoctRatesInput {
+  marketValueZar: number;
+  category: CoctRatesCategory;
+  meterSizeMm?: CoctWaterMeterSizeMm;
+  includeFixedUtilities?: boolean;
+  annexure6FixedVerified?: boolean;
+  taxYear?: '2026_27_POST_SAPOA';
+}
+
+export interface ComputeCoctRatesResult {
+  marketValueZar: number;
+  category: CoctRatesCategory;
+  taxYear: '2026_27_POST_SAPOA';
+  exemptValueZar: number;
+  rateableValueZar: number;
+  rateFactor: number;
+  annualRatesZar: number;
+  monthlyRatesZar: number;
+  rebateCapExceeded: boolean;
+  bandRebateApplied: false;
+  utilitiesStatus: UtilityScheduleStatus;
+  utilities: {
+    meterSizeMm: CoctWaterMeterSizeMm;
+    waterFixedExVatZar: number | null;
+    waterFixedInclVatZar: number | null;
+    sanitationFixedExVatZar: number | null;
+    sanitationFixedInclVatZar: number | null;
+    refuseExVatZar: number | null;
+    refuseInclVatZar: number | null;
+  };
+  totalFixedUtilitiesExVatZar: number | null;
+  totalFixedUtilitiesInclVatZar: number | null;
+  totalMonthlyExVatZar: number;
+  totalMonthlyInclVatZar: number;
+  disclaimers: string[];
+}
+
+export interface ValuationSanityCheck {
+  suspicious: boolean;
+  suggestedZar: number | null;
+  reason: 'MILLIONS_SHORTHAND' | 'UNUSUALLY_LOW_ZAR' | null;
+}
+
+export const COCT_POST_SAPOA_2026_27_FACTORS = {
+  residential: 0.007010,
+  commercial: 0.016910,
+  residentialExemptionZar: 620_000,
+  residentialExemptionCapZar: 8_000_000,
+} as const;
 
 /**
  * Temporal/Dated Municipal Valuation Bands for CoCT representing fiscal years (July 1st cycle).
@@ -377,7 +448,9 @@ export class SpatialComputationService {
       }
     }
 
-    const isCommercial = zoning.includes('GB') || zoning.includes('MU') || zoning.includes('CO') || zoning.includes('IN');
+    const isCommercial =
+      /(?:^|[\s\-_/])(GB|MU|GI|LB|CI|BUS|COM|IND)(?:[\d\s\-_/]|$)|\bINDUSTRIAL\b|\bCOMMERCIAL\b|\bBUSINESS\b/i.test(zoning) &&
+      !/\bSINGLE RESIDENTIAL\b/i.test(zoning);
     const rateFactor = isCommercial ? selectedBand.commercialRateFactor : selectedBand.residentialRateFactor;
 
     // Apply baseline statutory rebate deductions
@@ -1006,3 +1079,153 @@ export class SpatialComputationService {
 
 export const coctFY2025 = (valuationZar: number, zoning: string = 'Single Residential 1') =>
   SpatialComputationService.coctFY2025(valuationZar, zoning);
+
+export function checkValuationSanityZar(val: number): ValuationSanityCheck {
+  if (!Number.isFinite(val) || val < 0) {
+    throw new RangeError('Market valuation must be a non-negative finite ZAR amount.');
+  }
+  if (val > 0 && val < 50) {
+    return {
+      suspicious: true,
+      suggestedZar: Math.round(val * 1_000_000),
+      reason: 'MILLIONS_SHORTHAND',
+    };
+  }
+  if (val >= 50 && val < 50_000) {
+    return {
+      suspicious: true,
+      suggestedZar: null,
+      reason: 'UNUSUALLY_LOW_ZAR',
+    };
+  }
+  return {
+    suspicious: false,
+    suggestedZar: null,
+    reason: null,
+  };
+}
+
+export function computeCoctRates(input: ComputeCoctRatesInput): ComputeCoctRatesResult {
+  const { marketValueZar } = input;
+  if (!Number.isFinite(marketValueZar) || marketValueZar < 0) {
+    throw new RangeError('Market valuation must be a non-negative finite ZAR amount.');
+  }
+  if ((input.category as string) === 'agricultural') {
+    throw new Error('Agricultural rating category is gated pending tariff verification.');
+  }
+  if (
+    input.category !== 'residential' &&
+    input.category !== 'commercial' &&
+    input.category !== 'industrial'
+  ) {
+    throw new Error(`Unsupported CoCT rates category: ${String(input.category)}`);
+  }
+
+  const meterSizeMm: CoctWaterMeterSizeMm = input.meterSizeMm ?? 15;
+  const includeFixedUtilities = input.includeFixedUtilities ?? false;
+  const annexure6FixedVerified =
+    input.annexure6FixedVerified ?? ANNEXURE6_FIXED_UTILITIES_VERIFIED;
+  const taxYear: '2026_27_POST_SAPOA' = input.taxYear ?? '2026_27_POST_SAPOA';
+
+  const isResidential = input.category === 'residential';
+  const rebateCapExceeded =
+    isResidential &&
+    marketValueZar > COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionCapZar;
+  const exemptValueZar =
+    isResidential && !rebateCapExceeded
+      ? Math.min(marketValueZar, COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionZar)
+      : 0;
+  const rateableValueZar = Math.max(0, marketValueZar - exemptValueZar);
+  const rateFactor = isResidential
+    ? COCT_POST_SAPOA_2026_27_FACTORS.residential
+    : COCT_POST_SAPOA_2026_27_FACTORS.commercial;
+
+  // Municipal property rates are VAT-exempt (0%).
+  const annualRatesZar = Math.round(rateableValueZar * rateFactor);
+  const monthlyRatesZar = Math.round((rateableValueZar * rateFactor) / 12);
+
+  let utilitiesStatus: UtilityScheduleStatus = 'EXCLUDED';
+  let utilities: ComputeCoctRatesResult['utilities'] = {
+    meterSizeMm,
+    waterFixedExVatZar: null,
+    waterFixedInclVatZar: null,
+    sanitationFixedExVatZar: null,
+    sanitationFixedInclVatZar: null,
+    refuseExVatZar: null,
+    refuseInclVatZar: null,
+  };
+  let totalFixedUtilitiesExVatZar: number | null = null;
+  let totalFixedUtilitiesInclVatZar: number | null = null;
+
+  const disclaimers = [
+    'FY2026/27 post-SAPOA uniform rates estimate (1 July 2026 to 30 June 2027); excludes indigent, pensioner, and special-rating-area levies.',
+    'Municipal property rates are zero-rated (0% VAT) under South African VAT law.',
+  ];
+
+  if (includeFixedUtilities) {
+    const waterRow = isResidential
+      ? COCT_ANNEXURE6_2026_27_METER_CHARGES.water.domestic[meterSizeMm]
+      : COCT_ANNEXURE6_2026_27_METER_CHARGES.water.nonDomestic[meterSizeMm];
+    const sanitationRow = isResidential
+      ? COCT_ANNEXURE6_2026_27_METER_CHARGES.sanitation.domestic[meterSizeMm]
+      : COCT_ANNEXURE6_2026_27_METER_CHARGES.sanitation.nonDomestic[meterSizeMm];
+    const refuseRow = isResidential
+      ? COCT_ANNEXURE6_2026_27_METER_CHARGES.refuse.domestic240L
+      : COCT_ANNEXURE6_2026_27_METER_CHARGES.refuse.nonDomestic;
+
+    const rowsReady =
+      waterRow != null &&
+      sanitationRow != null &&
+      refuseRow != null &&
+      waterRow.exVat !== null &&
+      waterRow.inclVat !== null &&
+      sanitationRow.exVat !== null &&
+      sanitationRow.inclVat !== null &&
+      refuseRow.exVat !== null &&
+      refuseRow.inclVat !== null;
+
+    if (annexure6FixedVerified && rowsReady) {
+      utilitiesStatus = 'VERIFIED';
+      utilities = {
+        meterSizeMm,
+        waterFixedExVatZar: waterRow.exVat,
+        waterFixedInclVatZar: waterRow.inclVat,
+        sanitationFixedExVatZar: sanitationRow.exVat,
+        sanitationFixedInclVatZar: sanitationRow.inclVat,
+        refuseExVatZar: refuseRow.exVat,
+        refuseInclVatZar: refuseRow.inclVat,
+      };
+      totalFixedUtilitiesExVatZar =
+        Math.round((waterRow.exVat! + sanitationRow.exVat! + refuseRow.exVat!) * 100) / 100;
+      totalFixedUtilitiesInclVatZar =
+        Math.round((waterRow.inclVat! + sanitationRow.inclVat! + refuseRow.inclVat!) * 100) / 100;
+    } else {
+      utilitiesStatus = 'PENDING_PRIMARY_ANNEXURE6_PDF';
+      disclaimers.push(
+        'Fixed water, sanitation, and refuse availability charges are pending verification against the primary City of Cape Town FY2026/27 Annexure 6 tariff PDF and are excluded from numeric totals.'
+      );
+    }
+  }
+
+  return {
+    marketValueZar,
+    category: input.category,
+    taxYear,
+    exemptValueZar,
+    rateableValueZar,
+    rateFactor,
+    annualRatesZar,
+    monthlyRatesZar,
+    rebateCapExceeded,
+    bandRebateApplied: false,
+    utilitiesStatus,
+    utilities,
+    totalFixedUtilitiesExVatZar,
+    totalFixedUtilitiesInclVatZar,
+    totalMonthlyExVatZar:
+      Math.round((monthlyRatesZar + (totalFixedUtilitiesExVatZar ?? 0)) * 100) / 100,
+    totalMonthlyInclVatZar:
+      Math.round((monthlyRatesZar + (totalFixedUtilitiesInclVatZar ?? 0)) * 100) / 100,
+    disclaimers,
+  };
+}

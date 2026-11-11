@@ -32,9 +32,10 @@ describe('Tenant White-Label Branding Store (PBI-017)', () => {
     const store = new TenantBrandingStore({ db: mockDb });
     const branding = await store.getBranding('tenant_rawson_123');
 
-    assert.equal(branding.agencyName, DEFAULT_BRANDING_CONFIG.agencyName);
-    assert.equal(branding.primaryColorHex, '#0284c7');
-    assert.equal(branding.tenantId, 'tenant_rawson_123');
+    assert.equal(branding.config.agencyName, DEFAULT_BRANDING_CONFIG.agencyName);
+    assert.equal(branding.config.primaryColorHex, '#0284c7');
+    assert.equal(branding.config.tenantId, 'tenant_rawson_123');
+    assert.equal(branding.isDefault, true);
   });
 
   it('persists and loads custom tenant branding', async () => {
@@ -68,7 +69,8 @@ describe('Tenant White-Label Branding Store (PBI-017)', () => {
     assert.equal(savedData.agencyName, 'Pam Golding Properties');
 
     const loaded = await store.getBranding('tenant_pam_golding');
-    assert.equal(loaded.agencyName, 'Pam Golding Properties');
-    assert.equal(loaded.primaryColorHex, '#1e3a8a');
+    assert.equal(loaded.config.agencyName, 'Pam Golding Properties');
+    assert.equal(loaded.config.primaryColorHex, '#1e3a8a');
+    assert.equal(loaded.isDefault, false);
   });
 });

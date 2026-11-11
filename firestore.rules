@@ -32,6 +32,10 @@ rules_version = '2';
  *     allow/deny per match path
  *
  * CHANGE NOTES:
+ *   - 2026-11-09 SECURITY: Tenant-scoped /erfs and /source_catalog reads/writes
+ *     (preserving legacy empty-tenantId read tolerance), restricted /report_seals
+ *     direct reads to isAuth(), and required userId == request.auth.uid on
+ *     /diagnostics creates.
  *   - P0 TRUST (2026-09-27): `create` on /users and /user_profiles was
  *     `isOwner(uid) && isRequestUidMatch()` only, so any user could create their
  *     own document with `role: 'super_admin'` / `isSuperAdmin: true` and be
@@ -377,17 +381,25 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ─── ERFs / Parcels (global read, admin write) ──────────────────
+    // ─── ERFs / Parcels (tenant-scoped read; legacy docs without tenantId allowed) ──────────────────
     match /erfs/{erfId} {
-      allow read: if isAuth();
-      allow create, update: if isSuperAdmin() || hasRole('tenant_admin');
+      allow read: if isAuth() && (
+        isSuperAdmin() ||
+        resource.data.get('tenantId', '') == '' ||
+        resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
+      );
+      allow create, update: if isRequestTenantMatch();
       allow delete: if isSuperAdmin();
     }
 
-    // ─── Source Catalog (global read, admin write) ──────────────────
+    // ─── Source Catalog (tenant-scoped read; legacy docs without tenantId allowed) ──────────────────
     match /source_catalog/{sourceId} {
-      allow read: if isAuth();
-      allow create, update: if isSuperAdmin() || hasRole('tenant_admin');
+      allow read: if isAuth() && (
+        isSuperAdmin() ||
+        resource.data.get('tenantId', '') == '' ||
+        resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
+      );
+      allow create, update: if isRequestTenantMatch();
       allow delete: if isSuperAdmin();
     }
 
@@ -515,16 +527,16 @@ service cloud.firestore {
       allow write: if false; // Server-only via Admin SDK
     }
 
-    // ─── Cryptographic Report Seals Ledger (public read, server write only) ──
+    // ─── Cryptographic Report Seals Ledger (authenticated read, server write only) ──
     match /report_seals/{sealId} {
-      allow read: if true; // Public unauthenticated read for tamper verification
+      allow read: if isAuth(); // Authenticated read for tamper verification
       allow write: if false; // Server-only via Admin SDK
     }
 
     // ─── Diagnostics ─────────────────────────────────────────────────
     match /diagnostics/{docId} {
       allow read: if isSuperAdmin();
-      allow create: if isAuth();
+      allow create: if isAuth() && request.resource.data.get('userId', '') == request.auth.uid;
       allow update, delete: if false;
     }
   }

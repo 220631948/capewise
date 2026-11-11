@@ -200,7 +200,8 @@ export async function savePropertyNote(
     color?: string; 
     isPinned?: boolean; 
   }, 
-  firestoreDb: any
+  firestoreDb: any,
+  tenantId?: string
 ) {
   const now = new Date().toISOString();
 
@@ -240,7 +241,7 @@ export async function savePropertyNote(
       if (userList.length === 0) {
         // Create user inline in SQL if missing
         const newUser = await sqlDb.insert(sqlSchema.users)
-          .values({ uid: item.userUid, email: item.userEmail })
+          .values({ uid: item.userUid, email: item.userEmail, tenantId: tenantId || null })
           .returning();
         sqlUserId = newUser[0].id;
       } else {
@@ -250,6 +251,7 @@ export async function savePropertyNote(
       const result = await sqlDb.insert(sqlSchema.propertyNotes)
         .values({
           userId: sqlUserId,
+          tenantId: tenantId || '',
           propertyId,
           title: item.title,
           content: item.content,
@@ -368,7 +370,8 @@ export async function saveFieldObservation(
     lat?: string;
     lng?: string;
   },
-  firestoreDb: any
+  firestoreDb: any,
+  tenantId?: string
 ) {
   const now = new Date().toISOString();
 
@@ -404,7 +407,7 @@ export async function saveFieldObservation(
       let sqlUserId: number;
       if (userList.length === 0) {
         const newUser = await sqlDb.insert(sqlSchema.users)
-          .values({ uid: item.userUid, email: item.userEmail })
+          .values({ uid: item.userUid, email: item.userEmail, tenantId: tenantId || null })
           .returning();
         sqlUserId = newUser[0].id;
       } else {
@@ -414,6 +417,7 @@ export async function saveFieldObservation(
       const result = await sqlDb.insert(sqlSchema.fieldObservations)
         .values({
           userId: sqlUserId,
+          tenantId: tenantId || '',
           propertyId,
           observationText: item.observationText,
           riskRating: item.riskRating,
@@ -502,7 +506,8 @@ export async function savePropertyLead(
     notes?: string;
     budgetZar?: number;
   },
-  firestoreDb: any
+  firestoreDb: any,
+  tenantId?: string
 ) {
   const now = new Date().toISOString();
 
@@ -538,7 +543,7 @@ export async function savePropertyLead(
       let sqlUserId: number;
       if (userList.length === 0) {
         const newUser = await sqlDb.insert(sqlSchema.users)
-          .values({ uid: item.userUid, email: item.userEmail })
+          .values({ uid: item.userUid, email: item.userEmail, tenantId: tenantId || null })
           .returning();
         sqlUserId = newUser[0].id;
       } else {
@@ -548,6 +553,7 @@ export async function savePropertyLead(
       const result = await sqlDb.insert(sqlSchema.propertyLeads)
         .values({
           userId: sqlUserId,
+          tenantId: tenantId || '',
           propertyId,
           clientName: item.clientName,
           clientContact: item.clientContact,

@@ -4,8 +4,10 @@ PURPOSE: Canonical contract for the dependency-free rule-based spatial agent - e
   loop semantics, evidence tiers, tool contracts, egress enforcement, and build gates
   (AGENTS.md §13 and §14 detail layer).
 CANONICAL-FOR: src/agent-core/**, server.ts (agent routes), scripts/poc6-demo.ts
-LAST-VERIFIED: 2026-10-02
-CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/agent-core.md during instruction-system refactor; fact corrections applied
+LAST-VERIFIED: 2026-11-11
+CHANGE NOTES:
+  - 2026-11-11: Updated §1 /api/proxy allowlist and SSRF controls to match server.ts:977-1047 (exact 20-host Set, HTTPS-only, DNS private-IP block, redirect: 'manual', 10s timeout, proxyLimiter).
+  - 2026-10-02: promoted from .claude/rules/agent-core.md during instruction-system refactor; fact corrections applied
 -->
 
 # Agent Core Contracts
@@ -107,11 +109,12 @@ configured but fails at runtime, or a browser-reachable proxy wider than the pro
 
 ### 1. Browser gateway: `/api/proxy`
 
-Client-supplied URLs pass through the `allowedDomains` allowlist on the `/api/proxy` route in
-`server.ts`. That allowlist — not `tool.egress` — is the enforcement boundary for
-browser-gateway traffic. A host fetched through this route must be present in both places.
+Client-supplied URLs pass through the exact-host `allowedDomains` `Set` on the `/api/proxy` route
+in `server.ts` (`server.ts:987-1008`). That allowlist — not `tool.egress` — is the enforcement
+boundary for browser-gateway traffic. A host fetched through this route must be present in both
+places.
 
-Current allowlist:
+Current exact-host allowlist (20 hosts):
 
 ```
 gis.westerncape.gov.za
@@ -119,7 +122,6 @@ citymaps.capetown.gov.za
 services6.arcgis.com
 esapqa.capetown.gov.za
 opendata.arcgis.com
-arcgis.com
 nominatim.openstreetmap.org
 overpass-api.de
 overpass.kumi.systems
@@ -131,10 +133,17 @@ air-quality-api.open-meteo.com
 api.openaq.org
 earthquake.usgs.gov
 firms.modaps.eosdis.nasa.gov
+tiles.openfreemap.org
+demotiles.maplibre.org
+basemaps.cartocdn.com
+s3.amazonaws.com
 ```
 
-The proxy also rejects URLs carrying embedded credentials. Adding a host in one place and not
-the other produces a tool that looks configured but fails at runtime.
+The proxy also enforces HTTPS-only URLs, rejects URLs carrying embedded credentials, resolves
+hostnames via DNS to block private/loopback/link-local/CGNAT IPs, sets a 10s timeout
+(`AbortSignal.timeout(10000)`), disables redirect following (`redirect: 'manual'`), and is
+rate-limited by `proxyLimiter` (60 requests/minute). Adding a host in one place and not the other
+produces a tool that looks configured but fails at runtime.
 
 ### 2. Direct server-side egress
 

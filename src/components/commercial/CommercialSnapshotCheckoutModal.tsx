@@ -29,17 +29,20 @@
  *   - Checkout state machine: idle → lookup → session → paid → downloaded
  *
  * DEPENDENCIES:
- *   - React (useState, useEffect)
+ *   - React (useState, useEffect, useCallback)
  *   - @/components/ui/Button
+ *   - @/components/commercial/DossierTierComparisonTable (DOSSIER_TIERS, DossierTierComparisonTable, DossierProfile)
  *   - lucide-react icons
  *   - @/utils/apiConfig (resolveApiUrl)
- *   - @/lib/utils (cn)
  *
  * DATA FLOW:
  *   Input: erfNumber, suburb, initialProfile
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Priority 1A / PBI-NEXT-1): Replaced duplicated inline tier buttons with shared
+ *     DossierTierComparisonTable (variant="full"), wired DOSSIER_TIERS catalog, synced
+ *     initialProfile/suburb on modal reopen via useEffect, and enlarged dialog to scrollable max-w-2xl.
  *   - 2026-10-28: Created as part of PBI-032 Tasks 4-5 implementation.
  *     Implements commercial checkout modal with profile selection,
  *     erf disambiguation, session creation, and download integration.
@@ -55,8 +58,12 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/Button';
-import { cn } from '@/lib/utils';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import {
+  DOSSIER_TIERS,
+  DossierTierComparisonTable,
+  type DossierProfile,
+} from '@/components/commercial/DossierTierComparisonTable';
 import {
   X,
   Check,
@@ -69,7 +76,7 @@ import {
   Building2,
 } from 'lucide-react';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+export type { DossierProfile };
 
 export interface CommercialSnapshotCheckoutModalProps {
   isOpen: boolean;
@@ -128,111 +135,113 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [error, setError] = useState<CheckoutError | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const PRICING: Record<DossierProfile, { label: string; priceZar: number; description: string }> = {
-    TIER_1_FACTUAL: {
-      label: 'Profile A — Factual Snapshot',
-      priceZar: 199,
-      description: 'Verified public records only. Section 41 safe harbor. No advisory opinions.',
-    },
-    TIER_2_FEASIBILITY: {
-      label: 'Profile B — Full Feasibility',
-      priceZar: 450,
-      description: '3D massing envelope, Section 42 departures, MCDA opportunity score.',
-    },
-  };
+  useEffect(() => {
+    setSelectedProfile(initialProfile);
+    setSelectedSuburb(suburb);
+  }, [initialProfile, suburb, isOpen]);
 
   const clearError = useCallback(() => setError(null), []);
 
   const handleClose = useCallback(() => {
     setState('idle');
+    setSelectedProfile(initialProfile);
+    setIsLoading(false);
     setSession(null);
     setEntitlement(null);
     setError(null);
     onClose();
-  }, [onClose]);
+  }, [initialProfile, onClose]);
+
+  // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
+  const handleCreateSession = useCallback(
+    async (_lookupResult?: any, suburbOverride?: string) => {
+      const targetSuburb = suburbOverride ?? selectedSuburb;
+      setState('session');
+      setIsLoading(true);
+
+      try {
+        const response = await fetch(resolveApiUrl('/api/commercial/checkout/snapshot'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            profile: selectedProfile,
+            erfNumber,
+            suburb: targetSuburb,
+            buyerEmail: '', // Collected at payment provider; not required upfront
+            returnUrl: window.location.origin + '/commercial/success',
+            cancelUrl: window.location.origin + '/commercial/cancel',
+          }),
+        });
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.error || `Checkout failed: ${response.status}`);
+        }
+
+        const data = await response.json();
+        setSession({
+          sessionId: data.sessionId,
+          checkoutUrl: data.checkoutUrl,
+          amountZar: data.amountZar,
+          profile: data.profile,
+        });
+
+        // Open checkout URL in same tab (payment provider flow)
+        window.location.href = data.checkoutUrl;
+      } catch (err: any) {
+        setState('error');
+        setError({
+          message: err.message || 'Checkout session creation failed. Please try again.',
+          code: 'CHECKOUT_FAILED',
+          retryable: true,
+        });
+        setIsLoading(false);
+      }
+    },
+    [selectedProfile, erfNumber, selectedSuburb]
+  );
 
   // Step 1: Lookup erf to disambiguate before checkout
-  const handleLookup = useCallback(async () => {
-    setState('lookup');
-    setIsLoading(true);
-    setError(null);
+  const handleLookup = useCallback(
+    async (suburbOverride?: string) => {
+      const targetSuburb = suburbOverride ?? selectedSuburb;
+      setState('lookup');
+      setIsLoading(true);
+      setError(null);
 
-    try {
-      const url = resolveApiUrl(
-        `/api/commercial/lookup/erf?erfNumber=${encodeURIComponent(erfNumber)}&suburb=${encodeURIComponent(selectedSuburb)}`
-      );
-      const response = await fetch(url);
+      try {
+        const url = resolveApiUrl(
+          `/api/commercial/lookup/erf?erfNumber=${encodeURIComponent(erfNumber)}&suburb=${encodeURIComponent(targetSuburb)}`
+        );
+        const response = await fetch(url);
 
-      if (response.status === 409) {
+        if (response.status === 409) {
+          const data = await response.json();
+          setState('ambiguous');
+          setAmbiguousSuburbs(data.suburbs || []);
+          setIsLoading(false);
+          return;
+        }
+
+        if (!response.ok) {
+          throw new Error(`Lookup failed: ${response.status}`);
+        }
+
         const data = await response.json();
-        setState('ambiguous');
-        setAmbiguousSuburbs(data.suburbs || []);
+        // Lookup succeeded — proceed to checkout session
+        await handleCreateSession(data, targetSuburb);
+      } catch (err: any) {
+        setState('error');
+        setError({
+          message: err.message || 'Lookup failed. Please try again.',
+          code: 'LOOKUP_FAILED',
+          retryable: true,
+        });
         setIsLoading(false);
-        return;
       }
-
-      if (!response.ok) {
-        throw new Error(`Lookup failed: ${response.status}`);
-      }
-
-      const data = await response.json();
-      // Lookup succeeded — proceed to checkout session
-      await handleCreateSession(data);
-    } catch (err: any) {
-      setState('error');
-      setError({
-        message: err.message || 'Lookup failed. Please try again.',
-        code: 'LOOKUP_FAILED',
-        retryable: true,
-      });
-      setIsLoading(false);
-    }
-  }, [erfNumber, selectedSuburb]);
-
-  // Step 2: Create checkout session
-  const handleCreateSession = useCallback(async (lookupResult?: any) => {
-    setState('session');
-    setIsLoading(true);
-
-    try {
-      const response = await fetch(resolveApiUrl('/api/commercial/checkout/snapshot'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          profile: selectedProfile,
-          erfNumber,
-          suburb: selectedSuburb,
-          buyerEmail: '', // Collected at payment provider; not required upfront
-          returnUrl: window.location.origin + '/commercial/success',
-          cancelUrl: window.location.origin + '/commercial/cancel',
-        }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || `Checkout failed: ${response.status}`);
-      }
-
-      const data = await response.json();
-      setSession({
-        sessionId: data.sessionId,
-        checkoutUrl: data.checkoutUrl,
-        amountZar: data.amountZar,
-        profile: data.profile,
-      });
-
-      // Open checkout URL in same tab (payment provider flow)
-      window.location.href = data.checkoutUrl;
-    } catch (err: any) {
-      setState('error');
-      setError({
-        message: err.message || 'Checkout session creation failed. Please try again.',
-        code: 'CHECKOUT_FAILED',
-        retryable: true,
-      });
-      setIsLoading(false);
-    }
-  }, [selectedProfile, erfNumber, selectedSuburb]);
+    },
+    [erfNumber, selectedSuburb, handleCreateSession]
+  );
 
   // Step 3: Handle payment completion (called after return from payment provider)
   const handlePaymentComplete = useCallback((token: string, sealId: string, shortCode: string) => {
@@ -316,8 +325,6 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
   if (!isOpen) return null;
 
-  const pricing = PRICING[selectedProfile];
-
   return (
     <div
       role="dialog"
@@ -334,7 +341,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
       {/* Modal panel */}
       <div
-        className="relative w-full max-w-md mx-4 bg-surface-100 border border-surface-300 rounded-xl shadow-2xl"
+        className="relative w-full max-w-2xl max-h-[90vh] mx-4 flex flex-col overflow-hidden bg-surface-100 border border-surface-300 rounded-xl shadow-2xl"
       >
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-surface-200">
@@ -346,13 +353,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             size="sm"
             onClick={handleClose}
             aria-label="Close checkout modal"
+            className="min-h-[44px] min-w-[44px]"
           >
             <X className="w-4 h-4" />
           </Button>
         </div>
 
         {/* Body */}
-        <div className="p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {/* State: Error */}
           {state === 'error' && error && (
             <div
@@ -367,9 +375,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                     <Button
                       variant="outline"
                       size="sm"
+                      className="min-h-[44px] mt-2"
                       onClick={() => {
-                        setState('lookup');
                         clearError();
+                        void handleLookup();
                       }}
                     >
                       Try again
@@ -392,17 +401,18 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                     key={s}
                     variant="outline"
                     size="sm"
+                    className="min-h-[44px]"
                     onClick={() => {
                       setSelectedSuburb(s);
                       setAmbiguousSuburbs([]);
-                      setState('lookup');
+                      void handleLookup(s);
                     }}
                   >
                     {s}
                   </Button>
                 ))}
               </div>
-              <Button variant="outline" size="sm" onClick={handleClose}>
+              <Button variant="outline" size="sm" className="min-h-[44px]" onClick={handleClose}>
                 Cancel
               </Button>
             </div>
@@ -421,48 +431,20 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 <p className="text-xs text-surface-900/70">{selectedSuburb}</p>
               </div>
 
-              {/* Profile selector */}
-              <div className="space-y-2">
-                <p className="text-sm font-semibold text-surface-900">Select Dossier Profile</p>
-                <div className="grid gap-2">
-                  {Object.entries(PRICING).map(([key, p]) => {
-                    const profile = key as DossierProfile;
-                    const isSelected = selectedProfile === profile;
-                    return (
-                      <Button
-                        key={profile}
-                        variant={isSelected ? 'default' : 'outline'}
-                        size="sm"
-                        onClick={() => setSelectedProfile(profile)}
-                        className={cn(
-                          'w-full justify-start text-left border-2',
-                          isSelected
-                            ? 'border-primary-500 bg-primary-50'
-                            : 'border-surface-300 hover:border-surface-400'
-                        )}
-                      >
-                        <div className="flex justify-between w-full">
-                          <div>
-                            <p className="text-sm font-semibold text-surface-900">
-                              {p.label}
-                            </p>
-                            <p className="text-xs text-surface-900/60">{p.description}</p>
-                          </div>
-                          <span className="text-sm font-mono text-primary-600 font-bold">
-                            R{p.priceZar}
-                          </span>
-                        </div>
-                      </Button>
-                    );
-                  })}
-                </div>
-              </div>
+              {/* Interactive tier comparison matrix + selector */}
+              <DossierTierComparisonTable
+                variant="full"
+                selectedProfile={selectedProfile}
+                onSelectTier={setSelectedProfile}
+              />
 
               {/* Checkout button */}
               <Button
-                onClick={handleLookup}
+                onClick={() => {
+                  void handleLookup();
+                }}
                 disabled={isLoading}
-                className="w-full bg-primary-600 hover:bg-primary-700 disabled:opacity-50"
+                className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 disabled:opacity-50"
               >
                 {isLoading ? (
                   <Clock className="w-4 h-4 mr-2 animate-spin" />
@@ -479,7 +461,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                     {session.sessionId} • R{session.amountZar}
                   </p>
                   <p className="text-xs text-surface-900/60">
-                    Redirecting to payment provider for {session.profile === 'TIER_1_FACTUAL' ? 'Profile A' : 'Profile B'}…
+                    Redirecting to payment provider for {DOSSIER_TIERS[session.profile].shortLabel}…
                   </p>
                 </div>
               )}
@@ -505,7 +487,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   {entitlement.sealId}
                 </p>
                 <p className="text-xs text-surface-900/70">Short Code</p>
-                <p className="text-sm font-mono text-primary-600 font-bold break-all">
+                <p className="text-sm font-mono text-primary-600 dark:text-primary-400 font-bold break-all">
                   {entitlement.shortCode}
                 </p>
               </div>
@@ -513,7 +495,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               <Button
                 onClick={handleDownload}
                 disabled={isLoading}
-                className="w-full bg-state-success hover:bg-state-success/90 disabled:opacity-50"
+                className="w-full min-h-[44px] bg-state-success hover:bg-state-success/90 text-surface-50 disabled:opacity-50"
               >
                 {isLoading ? (
                   <Download className="w-4 h-4 mr-2 animate-spin" />

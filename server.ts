@@ -64,6 +64,13 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-11-09 SECURITY/CSP: Added Content-Security-Policy, X-Content-Type-Options,
+ *     X-Frame-Options, Referrer-Policy, and Permissions-Policy headers in startServer();
+ *     hardened /api/proxy (exact 20-host Set, HTTPS-only, DNS private-IP block,
+ *     redirect: 'manual', 10s timeout, proxyLimiter); added rate limiters on
+ *     cadastre/search/admin/register-tenant routes; removed profile fallback in
+ *     resolveRequesterIdentity and header identity trust in resolvePlanningTenant;
+ *     scoped GET /api/workspaces to caller tenant.
  *   - 2026-10-28 (PBI-039 Commercial Wedge): Mounted /api/billing/create-checkout-session,
  *     /api/billing/webhook, /api/billing/entitlements/status, and /api/billing/mock-complete
  *     backed by PaymentGatewayService with PayFast and Mock providers. Updated
@@ -251,7 +258,7 @@ import path from "path";
 import admin from 'firebase-admin';
 import { cert, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore';
 import { BigQuery } from '@google-cloud/bigquery';
 import fs from 'fs';
 import crypto from 'crypto';
@@ -442,6 +449,52 @@ const geminiLimiter = rateLimit({
   }
 });
 
+const proxyLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // 1 minute
+  max: 60, // 60 requests per minute
+  message: { code: "RATE_LIMITED", message: "Too many proxy requests, try again later." },
+  validate: {
+    trustProxy: false,
+    forwardedHeader: false
+  }
+});
+
+// Rate limiters for previously unprotected endpoints (M7)
+const cctCadastreLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 30,
+  message: { success: false, error: "Too many cadastre requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const searchLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 60,
+  message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const adminBootstrapLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  message: { success: false, error: "Too many bootstrap attempts, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const adminWriteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const registerTenantLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  message: { success: false, error: "Too many tenant registrations, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 // Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
 // limiter protects the descriptor read without coupling it to authenticated app
 // traffic; the client falls back to /api/tiles on any non-200 response.
@@ -481,6 +534,21 @@ async function startServer() {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; " +
+      "script-src 'self' 'unsafe-inline' https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://maps.googleapis.com; " +
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+      "font-src 'self' data:; " +
+      "img-src 'self' data: blob: https:; " +
+      "connect-src 'self' https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss:; " +
+      "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://accounts.google.com; " +
+      "worker-src 'self' blob:; " +
+      "child-src 'self' blob:; " +
+      "object-src 'none'; " +
+      "frame-ancestors 'none'; " +
+      "base-uri 'self';"
+    );
     next();
   });
   // HTTP compression FIRST among response middleware (before static + API
@@ -619,7 +687,6 @@ async function startServer() {
   }> => {
     let role: string | null = null;
     let tenantId: string | null = null;
-    let tenantResolved = false;
     let claimSuperFlag = false;
 
     // 1. Server-minted custom claims - the source firestore.rules trusts.
@@ -632,7 +699,6 @@ async function startServer() {
         // resolved so we do not resurrect a stale tenant from the profile.
         if (claims && typeof claims === 'object' && 'tenantId' in claims) {
           tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
-          tenantResolved = true;
         }
         claimSuperFlag = claims.isSuperAdmin === true;
       } catch (e: any) {
@@ -646,43 +712,17 @@ async function startServer() {
       if (!role && typeof decodedToken.role === 'string' && decodedToken.role) {
         role = decodedToken.role;
       }
-      if (!tenantResolved && 'tenantId' in decodedToken) {
+      if (!tenantId && 'tenantId' in decodedToken) {
         tenantId =
           typeof decodedToken.tenantId === 'string' && decodedToken.tenantId
             ? decodedToken.tenantId
             : null;
-        tenantResolved = true;
       }
     }
 
-    // 3. Profile fallback - fills gaps only, never overrides a claim.
-    //    Two server-maintained mirrors exist and both are protected against
-    //    self role-escalation by firestore.rules (/users/{uid} and
-    //    /user_profiles/{uid} both pin role on client writes), so either may be
-    //    consulted. The whole sync/seeding path maintains `user_profiles`, so it
-    //    must be able to stand in when the /users mirror is not yet populated.
-    const db = opts.db !== undefined ? opts.db : getDb();
-    if (db && decodedToken?.uid && (!role || !tenantResolved)) {
-      for (const collectionName of ['users', 'user_profiles']) {
-        if (role && tenantResolved) break;
-        try {
-          const snap = await db.collection(collectionName).doc(decodedToken.uid).get();
-          if (!snap.exists) continue;
-          const d: any = snap.data();
-          if (!role && typeof d?.role === 'string' && d.role) role = d.role;
-          if (!tenantResolved && typeof d?.tenantId === 'string' && d.tenantId) {
-            tenantId = d.tenantId;
-            tenantResolved = true;
-          }
-          if (!role && d?.isSuperAdmin === true) {
-            role = 'super_admin';
-            claimSuperFlag = true;
-          }
-        } catch (e: any) {
-          // Profiles are optional; a read failure must not grant privilege.
-        }
-      }
-    }
+    // No profile fallback: authorization derives ONLY from verified custom claims.
+    // A stale /users or /user_profiles profile must never override or supplement
+    // claims — that would be a privilege escalation path (M13).
 
     const normalized = role === 'superadmin' ? 'super_admin' : role;
     const isSuperAdmin = claimSuperFlag || SUPER_ADMIN_ROLES.includes(normalized ?? '');
@@ -865,10 +905,13 @@ async function startServer() {
   }, 1000);
 
   // CORS for the Firebase-hosted SPA and dev origins calling this backend cross-origin.
-  // Allowlist = production Hosting origins + local dev + optional CORS_ORIGINS.
-  const allowedCorsOrigins = [
+  // Allowlist = exact production Hosting origins + local dev (non-credentialed) + optional CORS_ORIGINS.
+  // Credentials ONLY allowed for exact production origins.
+  const productionOrigins = [
     'https://capewise-fd-dev.web.app',
     'https://capewise-fd-dev.firebaseapp.com',
+  ];
+  const devOrigins = [
     'http://localhost:5173',
     'http://localhost:5000',
     'http://localhost:3000',
@@ -882,18 +925,25 @@ async function startServer() {
     'http://localhost:3100',
     'http://127.0.0.1:3100',
     'http://127.0.0.1:5173',
-    ...(process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean),
   ];
+  const extraOrigins = (process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const allowedCorsOrigins = [...productionOrigins, ...devOrigins, ...extraOrigins];
+
   app.use('/api', cors({
     origin: (origin, callback) => {
-      if (!origin || allowedCorsOrigins.includes(origin) || /^https:\/\/capewise-fd-dev(--[a-zA-Z0-9-]+)?\.(web\.app|firebaseapp\.com)$/.test(origin)) {
+      if (!origin) {
+        // Allow non-browser clients (curl, server-to-server) with no origin
+        callback(null, true);
+        return;
+      }
+      if (allowedCorsOrigins.includes(origin)) {
         callback(null, true);
       } else {
         callback(new Error(`CORS origin blocked: ${origin}`));
       }
     },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-tenant-id', 'x-user-role', 'x-user-id', 'x-requested-with'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-requested-with'],
     credentials: true,
     maxAge: 3600,
   }));
@@ -909,12 +959,12 @@ async function startServer() {
   const PROXY_CACHE_MAX = 300;
   const PROXY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
-  app.all('/api/proxy', async (req, res) => {
+  app.all('/api/proxy', proxyLimiter, async (req, res) => {
     const url = (req.query.url || req.body.url) as string;
     console.log(`[PROXY] Requesting: ${url}`);
     if (!url) return res.status(400).json({ error: "Missing url parameter" });
 
-    // Cache hit check for GET requests
+    // Cache hit check for GET requests only
     if (req.method === 'GET') {
       const cached = proxyLruCache.get(url);
       if (cached && Date.now() < cached.expiresAt) {
@@ -926,13 +976,20 @@ async function startServer() {
 
     try {
       const parsedUrl = new URL(url);
-      const allowedDomains = [
+      
+      // Enforce HTTPS only
+      if (parsedUrl.protocol !== 'https:') {
+        console.warn(`[PROXY] Blocked non-HTTPS URL: ${url}`);
+        return res.status(403).json({ error: "Only HTTPS URLs are allowed", features: [], fallback: true });
+      }
+
+      // Exact-host allowlist (no wildcard suffix matching)
+      const allowedDomains = new Set([
         'gis.westerncape.gov.za',
         'citymaps.capetown.gov.za',
         'services6.arcgis.com',
         'esapqa.capetown.gov.za',
         'opendata.arcgis.com',
-        'arcgis.com',
         'nominatim.openstreetmap.org',
         'overpass-api.de',
         'overpass.kumi.systems',
@@ -943,10 +1000,14 @@ async function startServer() {
         'air-quality-api.open-meteo.com',
         'api.openaq.org',
         'earthquake.usgs.gov',
-        'firms.modaps.eosdis.nasa.gov'
-      ];
+        'firms.modaps.eosdis.nasa.gov',
+        'tiles.openfreemap.org',
+        'demotiles.maplibre.org',
+        'basemaps.cartocdn.com',
+        's3.amazonaws.com',
+      ]);
       
-      if (!allowedDomains.some(domain => parsedUrl.hostname === domain || parsedUrl.hostname.endsWith(`.${domain}`))) {
+      if (!allowedDomains.has(parsedUrl.hostname)) {
         console.warn(`[PROXY] Blocked non-allowlisted domain: ${parsedUrl.hostname}`);
         return res.status(403).json({ error: `Domain not allowlisted: ${parsedUrl.hostname}`, features: [], fallback: true });
       }
@@ -954,12 +1015,35 @@ async function startServer() {
         return res.status(403).json({ error: "Credentials in proxied URL forbidden", features: [], fallback: true });
       }
 
+      // Block private / loopback / link-local IPs via DNS resolution
+      const { lookup } = await import('dns/promises');
+      const { address, family } = await lookup(parsedUrl.hostname);
+      const ip = address;
+      const isPrivate = 
+        ip.startsWith('10.') ||
+        ip.startsWith('192.168.') ||
+        ip.match(/^172\.(1[6-9]|2[0-9]|3[0-1])\./) ||
+        ip === '127.0.0.1' ||
+        ip === '::1' ||
+        ip.startsWith('169.254.') || // link-local
+        ip.startsWith('100.64.') || // CGNAT
+        (family === 6 && ip.startsWith('fc00:')) || // ULA
+        (family === 6 && ip.startsWith('fe80:')); // link-local IPv6
+      if (isPrivate) {
+        console.warn(`[PROXY] Blocked private IP destination: ${parsedUrl.hostname} -> ${ip}`);
+        return res.status(403).json({ error: "Private IP destinations are not allowed", features: [], fallback: true });
+      }
+
       const fetchOptions: RequestInit = {
         method: req.method,
         headers: {
           'Accept': 'application/json, text/plain, */*',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
         },
+        // Hard timeout
+        signal: AbortSignal.timeout(10000),
+        // Do not follow redirects
+        redirect: 'manual',
       };
 
       if (req.method === 'POST') {
@@ -1015,6 +1099,12 @@ async function startServer() {
         }
       }
       
+      // Handle redirects manually (we set redirect: 'manual')
+      if (response.status >= 300 && response.status < 400) {
+        console.warn(`[PROXY] Upstream redirect (${response.status}) for ${url} - not following`);
+        return res.status(400).json({ error: "Upstream redirect not followed", features: [], fallback: true });
+      }
+
       const headersToCopy = ['content-type', 'cache-control', 'expires'];
       headersToCopy.forEach(h => {
         const val = response.headers.get(h);
@@ -1086,7 +1176,7 @@ async function startServer() {
     zoning: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
     provincial: 'https://gis.westerncape.gov.za/server2/rest/services',
   };
-  app.all(['/api/cct-cadastre', '/api/cct-cadastre/*splat'], async (req, res) => {
+  app.all(['/api/cct-cadastre', '/api/cct-cadastre/*splat'], cctCadastreLimiter, async (req, res) => {
     const rawPath = req.url
       .replace(/^\/api\/cct-cadastre\/?/, '')
       .replace(/([?&])upstream=[^&]*&?/, '$1')
@@ -1335,8 +1425,14 @@ async function startServer() {
       // Bearer verify + identity resolution handled by requireAuth (Phase 2).
       const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
 
-      if (!isSuper && tenantId && callerTenantId !== tenantId) {
-        return res.status(403).json({ error: "Forbidden: Cannot process GeoJSON for a different tenant" });
+      // Require explicit tenantId for non-super callers to prevent cross-tenant mutation
+      if (!isSuper) {
+        if (!tenantId) {
+          return res.status(400).json({ error: "tenantId is required for this operation", code: 'TENANT_ID_REQUIRED' });
+        }
+        if (callerTenantId !== tenantId) {
+          return res.status(403).json({ error: "Forbidden: Cannot process GeoJSON for a different tenant" });
+        }
       }
 
       const layerRef = db.collection('imported_geojson').doc(layerId);
@@ -1374,8 +1470,14 @@ async function startServer() {
       // Bearer verify + identity resolution handled by requireAuth (Phase 2).
       const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
 
-      if (!isSuper && tenantId && callerTenantId !== tenantId) {
-        return res.status(403).json({ error: "Forbidden: Cannot recompute tiles for a different tenant" });
+      // Require explicit tenantId for non-super callers to prevent cross-tenant mutation
+      if (!isSuper) {
+        if (!tenantId) {
+          return res.status(400).json({ error: "tenantId is required for this operation", code: 'TENANT_ID_REQUIRED' });
+        }
+        if (callerTenantId !== tenantId) {
+          return res.status(403).json({ error: "Forbidden: Cannot recompute tiles for a different tenant" });
+        }
       }
 
       const targetTenant = tenantId || callerTenantId;
@@ -1419,7 +1521,7 @@ async function startServer() {
   // so the public municipal path (no tenantId, no token) keeps working while
   // tenant-scoped search requires a verified identity (401 anonymous, 403 on
   // tenant mismatch). Client-supplied tenancy never grants access on its own.
-  app.get('/api/search', async (req, res) => {
+  app.get('/api/search', searchLimiter, async (req, res) => {
     const query = req.query.q as string || '';
     const requestedTenantId = (req.query.tenantId as string) || undefined;
     if (extractBearerToken(req) && !adminApp) {
@@ -1538,21 +1640,25 @@ async function startServer() {
       try {
         const db = getDb();
         if (!db) {
-          return response.json({ hits: fallbackHits });
+          return response.json({
+            hits: fallbackHits,
+            warning: 'DEMO_FIXTURES_ACTIVE',
+            isDemoFallback: true,
+          });
         }
         // P0 TRUST tenant isolation: when tenantId supplied, scope Firestore reads
-        // to that tenant (where tenantId ==) and drop cross-tenant docs client-side.
+        // to that tenant (where tenantId ==) with bounded 250-doc cap.
         // Fallback fixtures are DEMO-labeled and never tenant production data.
         let snap;
         if (tenantId) {
           try {
-            snap = await db.collection('erfs').where('tenantId', '==', tenantId).get();
+            snap = await db.collection('erfs').where('tenantId', '==', tenantId).limit(250).get();
           } catch (tenantQueryErr: any) {
             console.error('[LOCAL_SEARCH_TENANT] tenant-scoped query failed:', tenantQueryErr?.message || tenantQueryErr);
             return response.status(500).json({ error: 'Search query failed', code: 'SEARCH_QUERY_FAILED' });
           }
         } else {
-          snap = await db.collection('erfs').get();
+          snap = await db.collection('erfs').orderBy(FieldPath.documentId()).limit(250).get();
         }
         const hits = snap.docs
           .map(doc => {
@@ -1586,11 +1692,24 @@ async function startServer() {
               String((item as Record<string, any>).erfNumber || '').toLowerCase().includes(q) ||
               ((item as Record<string, any>).suburb && String((item as Record<string, any>).suburb).toLowerCase().includes(q))
             );
-          });
-        return response.json({ hits: hits.length > 0 ? hits : fallbackHits });
+          })
+          .slice(0, 25);
+        if (hits.length > 0) {
+          return response.json({ hits, truncatedScanCap: 250 });
+        }
+        return response.json({
+          hits: fallbackHits,
+          warning: 'DEMO_FIXTURES_ACTIVE',
+          isDemoFallback: true,
+          truncatedScanCap: 250,
+        });
       } catch (err: any) {
         console.warn("[LOCAL_SEARCH_FALLBACK] Firestore unreachable or quota exceeded, returning cached fallback fixtures:", err.message);
-        return response.json({ hits: fallbackHits });
+        return response.json({
+          hits: fallbackHits,
+          warning: 'DEMO_FIXTURES_ACTIVE',
+          isDemoFallback: true,
+        });
       }
     };
 
@@ -2594,7 +2713,7 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/admin/bootstrap', async (req, res) => {
+  app.post('/api/admin/bootstrap', adminBootstrapLimiter, async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     
@@ -2719,7 +2838,7 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+  app.post('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const requester = {
       uid: decodedToken.uid,
@@ -2781,7 +2900,7 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+  app.get('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const requester = {
       role: identity.role || 'standard_user',
@@ -2801,7 +2920,7 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.delete('/api/admin/invites/:code', adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+  app.delete('/api/admin/invites/:code', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const requester = {
       uid: decodedToken.uid,
@@ -3178,7 +3297,7 @@ Your answers MUST adhere to the following rules:
   }
 
 
-  app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
+  app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -3303,7 +3422,7 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
+  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -5621,7 +5740,7 @@ Your answers MUST adhere to the following rules:
   app.use('/api/raster/stac', mapsLimiter);
   app.use(createNdviRouter());
 
-  app.post('/api/register-tenant', requireAuth(), async (req, res) => {
+  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
@@ -5672,21 +5791,21 @@ Your answers MUST adhere to the following rules:
   });
 
   app.get('/api/workspaces', requireAuth(), async (req, res) => {
-    const preSeeded = [
-      { id: 'tenant_coct_statutory', name: 'CoCT Statutory Valuation Services' },
-      { id: 'tenant_primary', name: 'Cape Town Southern Suburbs Property Hub' },
-      { id: 'tenant_tygervalley', name: 'TygerValley Urban Planning Hub' },
-    ];
-
     // Bearer verify handled by requireAuth (Phase 2); the previous dev-mode
     // fallback silently accepted invalid tokens, the guard now rejects them.
     const db = getDb();
+    const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
 
     try {
       let dbWorkspaces: any[] = [];
       if (db) {
         try {
-          const snapshots = await db.collection('tenants').limit(100).get();
+          let query = db.collection('tenants').limit(100);
+          // Non-super users only see their own tenant
+          if (!isSuper && callerTenantId) {
+            query = query.where('tenantId', '==', callerTenantId);
+          }
+          const snapshots = await query.get();
           dbWorkspaces = snapshots.docs.map(doc => {
             const data = doc.data();
             return {
@@ -5699,28 +5818,10 @@ Your answers MUST adhere to the following rules:
         }
       }
 
-      // Merge and deduplicate by id
-      const seen = new Set();
-      const workspaces: any[] = [];
-      
-      dbWorkspaces.forEach(w => {
-        if (!seen.has(w.id)) {
-          seen.add(w.id);
-          workspaces.push(w);
-        }
-      });
-
-      preSeeded.forEach(w => {
-        if (!seen.has(w.id)) {
-          seen.add(w.id);
-          workspaces.push(w);
-        }
-      });
-
-      res.json({ success: true, workspaces });
+      res.json({ success: true, workspaces: dbWorkspaces });
     } catch (err: any) {
       console.error("[API Workspaces Error]", err);
-      res.json({ success: true, workspaces: preSeeded });
+      res.status(500).json({ success: false, error: 'Failed to fetch workspaces', code: 'WORKSPACES_FETCH_FAILED' });
     }
   });
 
@@ -5762,56 +5863,22 @@ Your answers MUST adhere to the following rules:
     return Array.isArray(raw) ? String(raw[0] || '') : String(raw || '');
   };
   const resolvePlanningTenant = async (req: any): Promise<{ tenantId: string; userRole: PlanningRole; userId: string }> => {
-    const headerTenant = String(req.headers['x-tenant-id'] || 'capewise-default').slice(0, 128);
-    const headerRole = String(req.headers['x-user-role'] || 'standard_user').slice(0, 32);
-    const headerUser = String(req.headers['x-user-id'] || 'session-user').slice(0, 128);
-    // SECURITY: header identity is a LOCAL-DEV convenience only. In production a
-    // missing Firebase Admin must fail closed rather than trust x-user-role,
-    // which would hand out super_admin to any unauthenticated caller.
-    if (!adminApp) {
-      if (process.env.NODE_ENV === 'production') {
-        const e: any = new Error('Authentication unavailable: server identity provider is not initialized');
-        e.status = 503; e.code = 'AUTH_UNAVAILABLE'; throw e;
-      }
-      // Dev header identity is opt-in: never trust x-tenant-id / x-user-role /
-      // x-user-id headers unless explicitly enabled.
-      if (process.env.ALLOW_DEV_HEADER_IDENTITY !== 'true') {
-        const e: any = new Error('Dev header identity disabled; set ALLOW_DEV_HEADER_IDENTITY=true to allow');
-        e.status = 503; e.code = 'AUTH_UNAVAILABLE'; throw e;
-      }
-      return { tenantId: headerTenant, userRole: asPlanningRole(headerRole), userId: headerUser };
-    }
-    // Production: verified Bearer identity only — header tenant/role never trusted alone.
+    // SECURITY: header identity (x-tenant-id, x-user-role, x-user-id) is NEVER trusted.
+    // All planning routes require a valid Bearer token verified against Firebase Admin.
     const authHeader = String(req.headers.authorization || '');
     const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-    // SECURITY: the former dev bypass that accepted a well-known forged token
-    // (sent by the removed Demo Auth flow) as proof of a super_admin identity is
-    // deleted. Any Bearer value now has to verify against Firebase Admin.
     if (bearerToken.length === 0) {
-      if (process.env.NODE_ENV !== 'production') {
-        // Dev header identity is opt-in even when no Bearer token is present.
-        if (process.env.ALLOW_DEV_HEADER_IDENTITY !== 'true') {
-          const e: any = new Error('Dev header identity disabled; set ALLOW_DEV_HEADER_IDENTITY=true to allow');
-          e.status = 503; e.code = 'AUTH_UNAVAILABLE'; throw e;
-        }
-        return { tenantId: headerTenant, userRole: asPlanningRole(headerRole), userId: headerUser };
-      }
       const e: any = new Error('Authentication required: Bearer token missing');
       e.status = 401; e.code = 'UNAUTHENTICATED'; throw e;
     }
     try {
       const decoded: any = await adminApp.auth().verifyIdToken(bearerToken);
-      const claimTenant = decoded.tenantId || null;
+      const claimTenant = decoded.tenantId || 'capewise-default';
       const claimRole = asPlanningRole(String(decoded.role || 'standard_user'));
       const isSuper = claimRole === 'super_admin' || decoded.isSuperAdmin === true;
-      if (!isSuper && claimTenant && headerTenant && headerTenant !== claimTenant && headerTenant !== 'capewise-default') {
-        const e: any = new Error("Tenant mismatch: header tenant does not match authenticated tenant");
-        e.status = 403; e.code = "TENANT_MISMATCH"; throw e;
-      }
-      // Never trust header role when authenticated: use claim role.
-      return { tenantId: (isSuper ? headerTenant : (claimTenant || headerTenant)), userRole: claimRole, userId: decoded.uid };
+      // super_admin can act across tenants; others are scoped to their claim tenant
+      return { tenantId: claimTenant, userRole: claimRole, userId: decoded.uid };
     } catch (e: any) {
-      if (e?.code === 'TENANT_MISMATCH' || e?.code === 'UNAUTHENTICATED' || e?.status === 401 || e?.status === 403) throw e;
       const authErr: any = new Error('Invalid Bearer token');
       authErr.status = 401; authErr.code = 'UNAUTHENTICATED'; throw authErr;
     }

@@ -748,14 +748,7 @@ export async function getLiveErfRecordById(
   // QA-T-009: an AbortSignal (e.g. AbortSignal.timeout) bounds the upstream
   // lookup so an unknown parcel ID does not sit on a loading skeleton for ~60s.
   if (options.allowFallback === false) {
-    const tier2Match = CADASTRE_PARCELS_STORE.find(p => String(p.objectId) === objectId || p.id === objectId || p.erfNumber === objectId);
-    if (tier2Match) {
-      const record = buildRecordFromCadastreRecord(tier2Match);
-      if (record) {
-        erfRecordCache.set(`live_erf_id_${objectId}`, record);
-        return record;
-      }
-    }
+    // Strictly query live CoCT ODP cadastre without consulting Tier-2 demo fixtures.
     const parcelData = await queryCCTParcelById(objectId, { signal: options.signal });
     if (parcelData && parcelData.features && parcelData.features.length > 0) {
       const feature = parcelData.features[0];

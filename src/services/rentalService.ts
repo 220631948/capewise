@@ -2,15 +2,15 @@
  * ============================================================
  * FILE: src/services/rentalService.ts
  * PURPOSE:
- *   Estimates monthly rental value for a CapeWise parcel using a
- *   comparable-rentals model when nearby listings exist, falling back to a
- *   municipal-valuation yield proxy when they do not.
+ *   Estimates monthly rental value for a CapeWise parcel strictly from
+ *   verified nearby comparable rentals when listings exist, returning
+ *   'Estimate not available' when comparables are absent.
  *
  * RESPONSIBILITIES:
  *   - Median-based rental estimate from positive nearby ComparableRental
  *     records.
- *   - Yield-proxy estimate (7% gross annual yield / 12) from the municipal
- *     valuation roll when no comparables are available.
+ *   - Fail closed to 'Estimate not available' (null estimate & score)
+ *     when no comparable rentals are available.
  *   - Compute a 0-100 confidence score from data volume, recency,
  *     distance, and attribute-similarity proxies.
  *   - Map scores to High/Moderate/Low confidence categories and track
@@ -40,6 +40,9 @@
  *     confidenceScore/category, timestamp, and dataSources.
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Priority 1B Truth Hygiene): Removed the hardcoded 0.07
+ *     (7%) valuation-roll yield guess so missing comparables report
+ *     'Estimate not available' cleanly.
  *   - Only comparables with monthlyRent > 0 are considered valid.
  *   - The median (not mean) rental is used for the primary estimate.
  *   - Score can be null when no estimate could be produced (method
@@ -49,8 +52,8 @@
  * AI AGENT NOTES:
  *   - Do not conflate this with valuationService (purchase value vs rental
  *     yield); keep the two services separate.
- *   - The 0.07 yield constant is a coarse approximation — callers should
- *     treat confidence 45 as provisional.
+ *   - Never fabricate rental estimates from hardcoded yield constants when
+ *     comparable rental listings are absent.
  * ============================================================
  */
 
@@ -63,7 +66,7 @@ export function calculateRentalEstimate(
   propertyType?: string,
   bedrooms?: number,
   recentRentalsNearby?: ComparableRental[],
-  municipalValuation?: number
+  _municipalValuation?: number
 ): RentalEstimateResult {
   const timestamp = new Date().toISOString();
 
@@ -91,17 +94,8 @@ export function calculateRentalEstimate(
     const similarityScore = (propertyType || bedrooms) ? 15 : 5;
     
     score = Math.round(dataVolumeScore + recencyScore + distanceScore + similarityScore);
-
-  } else if (municipalValuation && municipalValuation > 0) {
-    // Yield-based estimate fallback
-    // e.g. 7% gross yield roughly, divided by 12 months
-    const assumedYieldPercentage = 0.07;
-    estimatedRent = Math.round((municipalValuation * assumedYieldPercentage) / 12);
-    method = 'Valuation-roll Yield Proxy';
-    sources.push('Municipal Valuation Roll');
-    
-    score = 45; // Low confidence
   } else {
+    // Missing comparables must fail closed instead of guessing via a hardcoded yield %
     method = 'Estimate not available';
   }
 

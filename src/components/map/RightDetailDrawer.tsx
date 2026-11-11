@@ -7,16 +7,17 @@
  *   Valuation & Rates, Environment, and Deals & Notes.
  *
  * RESPONSIBILITIES:
- *   - Compose the 5 modular tabs (PropertyTab, PlanningTab, ValuationTab,
- *     EnvironmentTab, DealsTab) and DrawerTabBar
+ *   - Compose DrawerShell and the 5 lazy-loaded sections (OverviewSection,
+ *     PlanningSection, ValuationSection, EnvironmentSection, DealsSection)
  *   - Provide 3 adaptive selection modes:
  *       1. Single Erf Mode (5-category property intelligence dossier)
  *       2. Multi-Parcel Selection Mode (Portfolio assembly, aggregate KPIs, bulk actions)
  *       3. Drawing Mode (Geometry measurement, styles, linked annotations)
  *   - Implement boundary-safe Header Action Bar:
- *       * Primary CTA: `+ Add Deal`
- *       * Accessible secondary actions dropdown (`...`): PDF Dossier, Full View,
- *         Export Data, and Consult AI
+ *       * Primary CTA: `Export Dossier` (opens CommercialSnapshotCheckoutModal)
+ *       * Accessible secondary actions dropdown (`...`): + Add Acquisition Deal,
+ *         View Sample PDF (Sea Point Example), Quick Preview PDF, Full Screen
+ *         Dossier, Export Parcel Data, and Consult CapeWise AI
  *       * Close button (`X`) with 44px touch targets
  *   - Provide state-preserving annotation CRUD and CRM deal conversion
  *   - Enforce WCAG AA contrast (surface-50..900 tokens) and min-44px touch targets
@@ -26,6 +27,11 @@
  *   into WorkspacePanelLayout.
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Priority 1A): Added commercialInitialProfile state + onOpenCommercialCheckout
+ *     handoff to PropertyTab/DossierTierComparisonTable, reset default CTA to TIER_1_FACTUAL,
+ *     and added public redacted Sea Point SAMPLE PDF link in secondary dropdown menu.
+ *   - 2026-11-09: Modularized into DrawerShell + 5 lazy-loaded section wrappers under
+ *     src/components/map/drawer/sections/ with React.Suspense boundaries.
  *   - 2026-11-07: Refined Spatial Studio aesthetic: adaptive glassmorphism & structured surface
  *     (bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-l border-surface-200/80 dark:border-surface-800 shadow-2xl),
  *     prominent commercial export CTA ("Export Dossier (R199)") with guest checkout support,
@@ -70,6 +76,7 @@ import turfPolygonToLine from '@turf/polygon-to-line';
 import { feature as turfFeature } from '@turf/helpers';
 import { getTransactionHistory, getValuationTrends } from '@/services/historyService';
 import { useRentalEstimate } from '@/hooks/useRentalEstimate';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import { usePropertyRisk } from '@/hooks/usePropertyRisk';
 import { useTransactionAnomalies } from '@/hooks/useTransactionAnomalies';
 import { useMarketSegments } from '@/hooks/useMarketSegments';
@@ -87,14 +94,13 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/DropdownMenu';
 import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
+import {
+  SAMPLE_SEA_POINT_PDF_HREF,
+  type DossierProfile,
+} from '@/components/commercial/DossierTierComparisonTable';
 
 // Modular drawer tab components & types
 import {
-  PropertyTab,
-  PlanningTab,
-  ValuationTab,
-  EnvironmentTab,
-  DealsTab,
   DrawerShell,
   CANONICAL_DRAWER_TABS,
   normalizeDrawerTab,
@@ -102,6 +108,13 @@ import {
   type CanonicalDrawerTab,
   type DrawerTabComponentProps,
 } from '@/components/map/drawer';
+import {
+  OverviewSection,
+  PlanningSection,
+  ValuationSection,
+  EnvironmentSection,
+  DealsSection,
+} from './drawer/sections';
 
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
 
@@ -133,6 +146,11 @@ export interface RightDetailDrawerProps {
   is3dEnvelopeActive?: boolean;
   activeTab?: RightDetailDrawerTab;
   onTabChange?: (tab: RightDetailDrawerTab) => void;
+  onOpenRatesCalculator?: (prefill?: {
+    valuationZar?: number;
+    category?: 'residential' | 'commercial' | 'industrial';
+    label?: string;
+  }) => void;
   isActive?: boolean;
   isInert?: boolean;
 }
@@ -198,6 +216,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   is3dEnvelopeActive = false,
   activeTab: externalActiveTab,
   onTabChange,
+  onOpenRatesCalculator,
   isActive = true,
   isInert = false,
 }) => {
@@ -224,6 +243,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [editingNote, setEditingNote] = useState<Annotation | null>(null);
   const [isAddDealOpen, setIsAddDealOpen] = useState(false);
   const [isCommercialModalOpen, setIsCommercialModalOpen] = useState(false);
+  const [commercialInitialProfile, setCommercialInitialProfile] =
+    useState<DossierProfile>('TIER_1_FACTUAL');
   const { deals } = useDeals();
   const { toast } = useToast();
   const [compRadiusKm, setCompRadiusKm] = useState<number>(1.0);
@@ -336,7 +357,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         confidenceCategory: (typeof feature.avmConfidenceScore === 'string' ? feature.avmConfidenceScore : feature.avmConfidenceScore && feature.avmConfidenceScore >= 80 ? 'High' : feature.avmConfidenceScore && feature.avmConfidenceScore >= 50 ? 'Moderate' : 'Low') as 'High' | 'Moderate' | 'Low',
         valuationMethod: 'Automated Valuation Model',
         valuationTimestamp: typeof feature.updatedAt === 'string' ? feature.updatedAt : '2026-09-04T00:00:00.000Z',
-        rentalEstimate: feature.estimatedValueAvm ? Math.round(feature.estimatedValueAvm * 0.006) : undefined,
+        rentalEstimate: undefined,
         marketSegment: marketSegment?.segment || "General",
         keyDrivers: (marketSegment?.drivers?.map((d) => (typeof d === 'string' ? d : JSON.stringify(d))) as string[]) || ["Location", "Zoning"],
       };
@@ -349,7 +370,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         confidenceCategory: 'High' as const,
         valuationMethod: 'Municipal Roll Valuation (GV2025)',
         valuationTimestamp: '2025-07-01T00:00:00.000Z',
-        rentalEstimate: Math.round(feature.lastValuation * 0.006),
+        rentalEstimate: undefined,
         marketSegment: marketSegment?.segment || "General",
         keyDrivers: ["Municipal Roll", "Historical Data"],
       };
@@ -541,13 +562,29 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const handleDownloadPdf = async () => {
     if (!feature) return;
     const featAny = feature as any;
+    const rawLng = feature.center?.lng ?? featAny.centroidLng;
+    const rawLat = feature.center?.lat ?? featAny.centroidLat;
+    if (
+      typeof rawLng !== 'number' ||
+      typeof rawLat !== 'number' ||
+      !Number.isFinite(rawLng) ||
+      !Number.isFinite(rawLat) ||
+      (rawLng === 0 && rawLat === 0)
+    ) {
+      toast({
+        title: "Missing verified parcel coordinates",
+        description: "Centroid coordinates are unavailable for generating a geospatial PDF report.",
+        variant: "destructive",
+      });
+      return;
+    }
     const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
     await generatePropertyPDFReport({
       erfNumber: String(feature.erfNumber || feature.id || 'N/A'),
       suburb: String(featAny.suburb || feature.allotmentArea || 'Cape Town Metro'),
       zoningCode: String(feature.zoning || 'N/A'),
       officialValue: feature.lastValuation || featAny.valuation || featAny.marketValueEstimate || null,
-      lngLat: [feature.center?.lng || featAny.centroidLng || 18.4241, feature.center?.lat || featAny.centroidLat || -33.9249],
+      lngLat: [rawLng, rawLat],
       areaSqm: featAny.extentSqm || featAny.areaSqm || null,
       properties: feature as Record<string, any>,
     });
@@ -631,6 +668,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     setCompZoningMatchOnly,
     compDateWindowMonths,
     setCompDateWindowMonths,
+    onOpenRatesCalculator,
+    onOpenCommercialCheckout: (profile?: DossierProfile) => {
+      setCommercialInitialProfile(profile ?? 'TIER_1_FACTUAL');
+      setIsCommercialModalOpen(true);
+    },
     isActive,
     isInert,
   };
@@ -675,8 +717,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               <Button
                 type="button"
                 size="sm"
-                onClick={() => setIsCommercialModalOpen(true)}
-                className="min-h-[44px] min-w-0 max-w-full text-xs bg-state-success hover:bg-state-success/90 text-surface-50 dark:text-surface-900 font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                onClick={() => {
+                  setCommercialInitialProfile('TIER_1_FACTUAL');
+                  setIsCommercialModalOpen(true);
+                }}
+                className="min-h-[44px] min-w-0 max-w-full text-xs bg-state-success hover:bg-state-success/90 text-surface-50 font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 title="Get statutory property feasibility dossier and cryptographic verification seal"
               >
                 <FileStack className="h-3.5 w-3.5 shrink-0" />
@@ -694,10 +739,24 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                     <MoreVertical className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl">
+                <DropdownMenuContent align="end" className="w-60 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl">
                   <DropdownMenuItem onClick={() => setIsAddDealOpen(true)} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <Building2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-                    <span>+ Add Acquisition Deal</span>                  </DropdownMenuItem>
+                    <span>+ Add Acquisition Deal</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    asChild
+                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <a
+                      href={SAMPLE_SEA_POINT_PDF_HREF}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Download className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                      <span>View Sample PDF (Sea Point Example)</span>
+                    </a>
+                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={handleDownloadPdf} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <Download className="h-4 w-4 text-surface-500 dark:text-surface-400" />
                     <span>Quick Preview PDF</span>
@@ -877,11 +936,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           ) : (
             /* Mode 1: Single Erf Mode (5 Modular Canonical Categories) */
             <>
-              {normalizedActiveTab === 'overview' && <PropertyTab {...tabContext} />}
-              {normalizedActiveTab === 'planning' && <PlanningTab {...tabContext} />}
-              {normalizedActiveTab === 'valuation' && <ValuationTab {...tabContext} />}
-              {normalizedActiveTab === 'environment' && <EnvironmentTab {...tabContext} />}
-              {normalizedActiveTab === 'deals' && <DealsTab {...tabContext} />}
+              {normalizedActiveTab === 'overview' && <OverviewSection tabContext={tabContext} />}
+              {normalizedActiveTab === 'planning' && <PlanningSection tabContext={tabContext} />}
+              {normalizedActiveTab === 'valuation' && <ValuationSection tabContext={tabContext} />}
+              {normalizedActiveTab === 'environment' && <EnvironmentSection tabContext={tabContext} />}
+              {normalizedActiveTab === 'deals' && <DealsSection tabContext={tabContext} />}
             </>
           )}
         </DrawerErrorBoundary>
@@ -923,14 +982,14 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               feature.center?.lng != null && feature.center?.lat != null
                 ? [feature.center.lng, feature.center.lat]
                 : undefined,
-            value: feature.lastValuation || feature.landValue || 0,
+            value: (feature.lastValuation ?? feature.landValue ?? undefined) as number | undefined,
             valuationTier:
-              (feature.lastValuation || feature.landValue || 0) > 0
+              (feature.lastValuation ?? feature.landValue ?? 0) > 0
                 ? DataConfidenceTier.VERIFIED
                 : DataConfidenceTier.UNAVAILABLE,
             areaSqm: Number(feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
             areaTier: (feature.properties as any)?.['SHAPE.STArea()']
-              ? DataConfidenceTier.VERIFIED
+              ? DataConfidenceTier.COMPUTED
               : feature.areaSqm
               ? DataConfidenceTier.COMPUTED
               : DataConfidenceTier.UNAVAILABLE,
@@ -959,7 +1018,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           onClose={() => setIsCommercialModalOpen(false)}
           erfNumber={String(feature.erfNumber || feature.id || '')}
           suburb={String((feature as any).suburb || feature.allotmentArea || 'Cape Town')}
-          initialProfile="TIER_1_FACTUAL"
+          initialProfile={commercialInitialProfile}
           onComplete={(result) => {
             setIsCommercialModalOpen(false);
             toast({
@@ -975,7 +1034,37 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 };
 
 export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
+  // Register with the overlay registry unconditionally (Rules of Hooks) so
+  // keeping drawerMounted=true across close transitions never crashes React #310.
+  const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
+  const setActiveMajorOverlay = useOverlayRegistry((s) => s.setActiveMajorOverlay);
+
+  React.useEffect(() => {
+    if (!props.isOpen) return;
+    setActiveMajorOverlay('right-drawer');
+    return () => {
+      if (useOverlayRegistry.getState().activeMajorOverlay === 'right-drawer') {
+        setActiveMajorOverlay('none');
+      }
+    };
+  }, [props.isOpen, setActiveMajorOverlay]);
+
+  // A higher-priority major overlay claiming the slot (e.g. the GIS agent panel
+  // opened from the drawer) dismisses this drawer. 'right-drawer' is our own claim,
+  // so it must not trigger a close, and 'none' is the transitional release state.
+  React.useEffect(() => {
+    if (!props.isOpen) return;
+    if (
+      activeMajorOverlay !== 'none' &&
+      activeMajorOverlay !== 'right-drawer' &&
+      (props.selectedParcels?.length ?? 0) <= 1
+    ) {
+      props.setIsOpen(false);
+    }
+  }, [props.isOpen, activeMajorOverlay, props.setIsOpen, props.selectedParcels]);
+
   if (!props.isOpen) return null;
+
 
   // Mode 2: Multi-Parcel Selection Mode
   if (props.selectedParcels && props.selectedParcels.length > 1) {
