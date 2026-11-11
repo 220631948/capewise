@@ -107,13 +107,12 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
-import { signOutUser } from '@/lib/firebase';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 
 export const AppLayout = () => {
-  const { user, isAuthReady } = useAuth();
+  const { user, isAuthReady, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
@@ -132,10 +131,10 @@ export const AppLayout = () => {
 
   const handleSignOut = async () => {
     try {
-      await signOutUser();
+      await logout();
     } catch {
-      // signOutUser already clears claim cache + map local state on its own
-      // error path; surface nothing fatal to the user.
+      // logout runs the SEC-001 storage purge + Firebase sign-out; surface
+      // nothing fatal to the user on the error path.
     }
   };
 

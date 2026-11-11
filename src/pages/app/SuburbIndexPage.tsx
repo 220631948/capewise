@@ -77,8 +77,11 @@ export const SuburbIndexPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [sortBy, setSortBy] = useState<SuburbSortField>('medianValueZar');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [sort, setSort] = useState<{ field: SuburbSortField; dir: 'asc' | 'desc' }>({
+    field: 'medianValueZar',
+    dir: 'desc',
+  });
+  const { field: sortBy, dir: sortDir } = sort;
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
@@ -148,17 +151,15 @@ export const SuburbIndexPage: React.FC = () => {
 
     void load();
     return () => controller.abort();
-  }, [hasAcknowledged, search, sortBy, sortDir, page, reloadToken]);
+  }, [hasAcknowledged, search, sort, page, reloadToken]);
 
   const handleSort = useCallback((column: SuburbSortField) => {
     setPage(1);
-    setSortBy((current) => {
-      if (current === column) {
-        setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'));
-        return current;
+    setSort((current) => {
+      if (current.field === column) {
+        return { field: column, dir: current.dir === 'asc' ? 'desc' : 'asc' };
       }
-      setSortDir(column === 'suburb' ? 'asc' : 'desc');
-      return column;
+      return { field: column, dir: column === 'suburb' ? 'asc' : 'desc' };
     });
   }, []);
 

@@ -1049,17 +1049,17 @@ export default function DealsPage() {
                             </td>
                           )}
                           {visibleColumns.valuation && (
-                            <td className={cn(rowPadding, 'font-mono font-bold text-emerald-400', fontSize)}>
+                            <td className={cn(rowPadding, 'font-mono font-bold text-surface-600 dark:text-surface-400', fontSize)}>
                               {formatZar(deal.value)}
                             </td>
                           )}
                           {visibleColumns.rates && (
-                            <td className={cn(rowPadding, 'font-mono text-sky-400', fontSize)}>
+                            <td className={cn(rowPadding, 'font-mono text-surface-600 dark:text-surface-400', fontSize)}>
                               {formatZar(deal.monthlyRatesZar)}/mo
                             </td>
                           )}
                           {visibleColumns.yield && (
-                            <td className={cn(rowPadding, 'font-mono text-amber-400 font-semibold', fontSize)}>
+                            <td className={cn(rowPadding, 'font-mono text-surface-600 dark:text-surface-400 font-semibold', fontSize)}>
                               {deal.netAnnualYield}%
                             </td>
                           )}

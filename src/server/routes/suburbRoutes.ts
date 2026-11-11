@@ -96,6 +96,8 @@ interface ChoroplethSnapshot {
 
 let statsCache: StatsSnapshot | null = null;
 let statsInFlight: Promise<StatsSnapshot> | null = null;
+/** One in-flight background refresh; reused by concurrent stale requests. */
+let statsRefreshInFlight: Promise<void> | null = null;
 let choroplethCache: ChoroplethSnapshot | null = null;
 let choroplethInFlight: Promise<ChoroplethSnapshot> | null = null;
 
@@ -209,7 +211,26 @@ async function loadSuburbStats(): Promise<StatsResult> {
   // Serve whatever we have immediately (even if expired), then refresh in the
   // background so an upstream stall never blocks the public dashboard.
   if (statsCache) {
-    void refreshStatsInBackground();
+    if (!statsRefreshInFlight) {
+      statsRefreshInFlight = (async () => {
+        try {
+          const rows = await fetchValuationRows();
+          const snapshot: StatsSnapshot = {
+            suburbs: enrichSuburbStats(rows),
+            fetchedAt: Date.now(),
+          };
+          // Only adopt a newer snapshot so an out-of-order refresh cannot
+          // overwrite newer data with an older result.
+          if (!statsCache || snapshot.fetchedAt >= statsCache.fetchedAt) {
+            statsCache = snapshot;
+          }
+        } catch {
+          // Keep serving the expired cache; the next request retries.
+        } finally {
+          statsRefreshInFlight = null;
+        }
+      })();
+    }
     return { snapshot: statsCache, stale: true };
   }
 
@@ -228,21 +249,6 @@ async function loadSuburbStats(): Promise<StatsResult> {
     });
   }
   return { snapshot: await statsInFlight, stale: false };
-}
-
-/** Refetch valuations in the background; failures keep the expired cache live. */
-function refreshStatsInBackground(): void {
-  void (async () => {
-    try {
-      const rows = await fetchValuationRows();
-      statsCache = {
-        suburbs: enrichSuburbStats(rows),
-        fetchedAt: Date.now(),
-      };
-    } catch {
-      // Keep serving the expired cache; the next request retries.
-    }
-  })();
 }
 
 function choroplethPathCandidates(): string[] {

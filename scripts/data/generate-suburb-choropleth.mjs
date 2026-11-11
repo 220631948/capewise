@@ -51,8 +51,10 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUTPUT_PATH = resolve(__dirname, '../../public/data/suburb-choropleth.geojson');
-// Upstream drops pages between attempts, so cache each page until the run finishes.
-const PAGE_CACHE_DIR = join(tmpdir(), 'capewise-suburb-choropleth-pages');
+// Run-specific cache dir: a failed run must not leak stale pages into the next run,
+// which could combine pages from two different upstream snapshots into one artifact.
+const RUN_ID = String(Date.now());
+const PAGE_CACHE_DIR = join(tmpdir(), 'capewise-suburb-choropleth-pages', RUN_ID);
 
 const SERVICE_PATH =
   '/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/3/query';
@@ -145,8 +147,12 @@ async function fetchAllFeatures() {
     const page = await fetchPage(offset);
     const batch = page.features ?? [];
     features.push(...batch);
-    process.stdout.write(`  @${offset}: ${batch.length} features\n`);
-    if (batch.length < PAGE_SIZE) break;
+    const exhausted =
+      batch.length < PAGE_SIZE && !(page?.exceededTransferLimit ?? false);
+    process.stdout.write(
+      `  @${offset}: ${batch.length} features${exhausted ? ' (final page)' : ''}\n`
+    );
+    if (exhausted) break;
   }
   return features;
 }

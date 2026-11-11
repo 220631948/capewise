@@ -49,7 +49,10 @@ const RELOAD_GUARD_KEY = 'cw_chunk_reload_attempted';
 export function installChunkErrorRecovery(): void {
   if (typeof window === 'undefined') return;
 
-  window.addEventListener('vite:preloadError', () => {
+  window.addEventListener('vite:preloadError', (event) => {
+    // Accept the event so Vite does not also rethrow it into the app's error
+    // boundary after we navigate/reload (vite:preloadError contract).
+    event?.preventDefault?.();
     let alreadyReloaded = false;
     let storageAvailable = false;
     try {
