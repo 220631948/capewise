@@ -74,6 +74,17 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-11-06 (refactor slice E, duplicate collapse): the planning-overlay loader
+ *     (interface + shared-promise state + peek/load) and applyDrawModeToControl were
+ *     STILL defined inline here even though src/pages/app/map/planningOverlayLoader.ts
+ *     and mapDrawModeControl.ts already existed with the same logic — two live copies
+ *     of one rule, drifting independently. The inline definitions are removed and both
+ *     concerns are imported from those modules; loadPlanningOverlayServices,
+ *     peekPlanningOverlayServices and PlanningOverlayServices stay re-exported from
+ *     MapPage so MapPageEagerImports.test.tsx keeps its exact import paths (15/15
+ *     unchanged). No hook-order, lazy-boundary, or draw-mode behavior change: the
+ *     module bodies were verified line-for-line against the code they replaced,
+ *     including the 'edit' fall-through no-op and the failed-load retry clearing.
  *   - 2026-11-04 (merge-conflict repair): removed committed conflict markers left by the
  *     `0a781224` main→master sync and restored the missing `CHANGE NOTES:` label. No behaviour change.
  *   - 2026-11-01 (PERF-005 WP-2, eager-mount deferral): four chrome overlays that were static
@@ -490,44 +501,24 @@ import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
  * chunk fetch; a failed load clears it so the existing retry affordance can try again
  * instead of caching a rejection forever.
  */
-export interface PlanningOverlayServices {
-  FifteenMinuteCityService: typeof import('@/services/planning/FifteenMinuteCityService').FifteenMinuteCityService;
-  ClimateResilienceService: typeof import('@/services/planning/ClimateResilienceService').ClimateResilienceService;
-  ServiceHotspotService: typeof import('@/services/planning/ServiceHotspotService').ServiceHotspotService;
-}
+/**
+ * PERF-005 WP-2 lives in src/pages/app/map/planningOverlayLoader.ts. The three
+ * planning-overlay services were static imports here, so their whole module bodies
+ * were eagerly parsed with MapPage even though every call site sits behind an
+ * `activeLayers.includes('planning_*')` gate that is false by default; they now load
+ * on first activation, with one shared promise and a cleared request on failure so
+ * the retry affordance works.
+ *
+ * Re-exported from MapPage so MapPageEagerImports.test.tsx keeps importing these
+ * symbols from '@/pages/app/MapPage' — its import paths and assertions are unchanged.
+ */
+import { loadPlanningOverlayServices } from './map/planningOverlayLoader';
 
-let planningOverlayServices: PlanningOverlayServices | null = null;
-let planningOverlayServicesRequest: Promise<PlanningOverlayServices> | null = null;
-
-/** null until an activation gate has run: the observable "absent before trigger" state. */
-export function peekPlanningOverlayServices(): PlanningOverlayServices | null {
-  return planningOverlayServices;
-}
-
-/** Loads (once) the planning-overlay services required by the `planning_*` layer gates. */
-export function loadPlanningOverlayServices(): Promise<PlanningOverlayServices> {
-  if (planningOverlayServices) return Promise.resolve(planningOverlayServices);
-  if (!planningOverlayServicesRequest) {
-    planningOverlayServicesRequest = Promise.all([
-      import('@/services/planning/FifteenMinuteCityService'),
-      import('@/services/planning/ClimateResilienceService'),
-      import('@/services/planning/ServiceHotspotService'),
-    ])
-      .then(([isochrones, resilience, hotspots]) => {
-        planningOverlayServices = {
-          FifteenMinuteCityService: isochrones.FifteenMinuteCityService,
-          ClimateResilienceService: resilience.ClimateResilienceService,
-          ServiceHotspotService: hotspots.ServiceHotspotService,
-        };
-        return planningOverlayServices;
-      })
-      .catch((err) => {
-        planningOverlayServicesRequest = null;
-        throw err;
-      });
-  }
-  return planningOverlayServicesRequest;
-}
+export {
+  peekPlanningOverlayServices,
+  loadPlanningOverlayServices,
+  type PlanningOverlayServices,
+} from './map/planningOverlayLoader';
 
 /**
  * Annotation marker anchor builder and types, extracted to
@@ -555,43 +546,15 @@ export {
 } from './map/drawingAnnotationMarkers';
 
 /**
- * Map a toolbar DrawMode onto a MapboxDraw instance.
- * Task-2 perf: DrawControl mounts lazily on first draw-tool activation (see
- * drawToolsActivated), i.e. AFTER the click that requested the mode — so both
- * the click handler and the post-mount flush share this one mapping. Module
- * scope keeps it free of stale-closure risk; behavior matches the pre-task-2
- * inline switch exactly (including the 'edit' fall-through no-op).
+ * Map a toolbar DrawMode onto a MapboxDraw instance. The mapping itself lives in
+ * src/pages/app/map/mapDrawModeControl.ts — module scope keeps it free of
+ * stale-closure risk, and behavior matches the original inline switch exactly
+ * (including the 'edit' fall-through no-op). Task-2 perf: DrawControl mounts lazily
+ * on first draw-tool activation (see drawToolsActivated), i.e. AFTER the click that
+ * requested the mode — so both the click handler and the post-mount flush share this
+ * one mapping.
  */
-function applyDrawModeToControl(
-  draw: MapboxDraw | null,
-  mode: DrawMode,
-  openBufferPanel: () => void,
-): void {
-  if (!draw) return;
-  switch (mode) {
-    case "select":
-      draw.changeMode("simple_select");
-      break;
-    case "point":
-      draw.changeMode("draw_point");
-      break;
-    case "line":
-      draw.changeMode("draw_line_string");
-      break;
-    case "polygon":
-      draw.changeMode("draw_polygon");
-      break;
-    case "square":
-      draw.changeMode("draw_rectangle");
-      break;
-    case "radius":
-      draw.changeMode("simple_select");
-      openBufferPanel();
-      break;
-    default:
-      break; // 'edit' has no direct MapboxDraw mode (matches prior fall-through)
-  }
-}
+import { applyDrawModeToControl } from './map/mapDrawModeControl';
 
 const INITIAL_VIEW_STATE = {
   longitude: 18.4241, // City of Cape Town center (City Bowl / Table Bay)

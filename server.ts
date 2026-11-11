@@ -203,11 +203,15 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     src/server/routes/propertyNotesRoutes.ts and
  *     src/server/routes/fieldObservationsRoutes.ts. requireAuth() stays at each
  *     registration site so the guard remains visible to
- *     scripts/route-auth-parity.test.ts beside the path it asserts on, and the
- *     delete ownership check plus the fail-closed admin/db guards are preserved
- *     ahead of any service call. Field-observation coordinates stay unvalidated
- *     here, exactly as before. No URL, method, auth posture, validation, response,
- *     or error-contract change.
+ *     scripts/route-auth-parity.test.ts beside the path it asserts on; the delete
+ *     ownership check plus the fail-closed admin/db guards are preserved ahead of
+ *     any service call. Field-observation coordinates stay unvalidated here,
+ *     exactly as before. No URL, method, auth posture, validation, response, or
+ *     error-contract change.
+ *   - 2026-11-06 (refactor slice H): the two /api/db/property-leads/:propertyId
+ *     handlers moved verbatim to src/server/routes/propertyLeadsRoutes.ts.
+ *     requireAuth() stays at each registration site; read scoping is delegated
+ *     to getPropertyLeads, and the original POST coercion behavior is preserved.
  *   - 2026-11-06 (refactor slice J): GET /api/admin/auth-diagnostics and GET
  *     /api/auth/status moved verbatim to src/server/routes/authDiagnosticsRoutes.ts.
  *     adminRequireRole(['super_admin']) stays adjacent to the admin path literal,
@@ -216,6 +220,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     closure-scoped here, so it is injected rather than imported. The two routes
  *     keep their DIFFERENT fail-closed contracts on purpose: 'Firebase Admin not
  *     initialized' (adminApp only) and 'Firestore down' (db only).
+ *   - 2026-11-06 (refactor slice I): POST /api/db/sync-user moved verbatim to
+ *     src/server/routes/syncUserRoutes.ts. requireAuth() stays at the registration
+ *     site. Identity is taken only from the verified token and the handler never
+ *     reads req.body, so a bodyless POST succeeds here (it throws for
+ *     property-leads, which destructures) — both behaviors are pinned by tests.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -406,6 +415,12 @@ import {
   createAuthStatusHandler,
   type AuthDiagnosticsRouteDependencies,
 } from './src/server/routes/authDiagnosticsRoutes.ts';
+import {
+  createListPropertyLeadsHandler,
+  createSavePropertyLeadHandler,
+  type PropertyLeadsRouteDependencies,
+} from './src/server/routes/propertyLeadsRoutes.ts';
+import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -5546,24 +5561,12 @@ Your answers MUST adhere to the following rules:
   // ==========================================
 
   // A. Sync user registration to Cloud SQL and Backup Firestore Profile
-  app.post('/api/db/sync-user', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-
-    try {
-      // Bearer verify + identity resolution handled by requireAuth (Phase 2);
-      // the caller may only sync their own verified uid/email.
-      const { decodedToken } = (req as AuthedRequest).auth;
-      const uid = decodedToken.uid;
-      const email = decodedToken.email || '';
-
-      const syncedRecord = await syncUser(uid, email, db);
-      res.json({ success: true, user: syncedRecord });
-    } catch (err: any) {
-      console.error('[API] User sync failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to sync user.' });
-    }
-  });
+  const syncUserDeps: SyncUserRouteDependencies = {
+    getDb,
+    getAdminApp: () => adminApp,
+    syncUser,
+  };
+  app.post('/api/db/sync-user', requireAuth(), createSyncUserHandler(syncUserDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
@@ -5599,52 +5602,15 @@ Your answers MUST adhere to the following rules:
   app.post('/api/db/field-observations/:propertyId', requireAuth(), createSaveFieldObservationHandler(fieldObservationsDeps));
 
   // G. Get CRM leads assigned to a property
-  app.get('/api/db/property-leads/:propertyId', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-
-    const { propertyId } = req.params;
-
-    try {
-      // Bearer verify handled by requireAuth (Phase 2); ownership scoping via
-      // RequesterScope (Phase C): super_admin sees all, others only own rows.
-      const { decodedToken, identity } = (req as AuthedRequest).auth;
-      const leads = await getPropertyLeads(String(propertyId), db, { uid: decodedToken.uid, isSuperAdmin: identity.isSuperAdmin });
-      res.json(leads);
-    } catch (err: any) {
-      console.error('[API] Loading leads failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to fetch property leads.' });
-    }
-  });
-
   // H. Create CRM Lead for property intake
-  app.post('/api/db/property-leads/:propertyId', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
-    const propertyId = String(req.params.propertyId);
-    const { clientName, clientContact, interestLevel, notes, budgetZar } = req.body;
-
-    // Bearer verify handled by requireAuth (Phase 2).
-    try {
-      const uid = (req as AuthedRequest).auth.decodedToken.uid;
-      const email = (req as AuthedRequest).auth.decodedToken.email || '';
-
-      const savedLead = await savePropertyLead(propertyId, {
-        userUid: uid,
-        userEmail: email,
-        clientName: clientName || '',
-        clientContact: clientContact || '',
-        interestLevel: interestLevel || 'cold',
-        notes: notes || '',
-        budgetZar: budgetZar ? Number(budgetZar) : undefined
-      }, db);
-
-      res.json({ success: true, lead: savedLead });
-    } catch (err: any) {
-      console.error('[API] Registering lead failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to record lead.' });
-    }
-  });
+  const propertyLeadsDeps: PropertyLeadsRouteDependencies = {
+    getDb,
+    getAdminApp: () => adminApp,
+    getPropertyLeads,
+    savePropertyLead,
+  };
+  app.get('/api/db/property-leads/:propertyId', requireAuth(), createListPropertyLeadsHandler(propertyLeadsDeps));
+  app.post('/api/db/property-leads/:propertyId', requireAuth(), createSavePropertyLeadHandler(propertyLeadsDeps));
 
   // Mount QField Offline Survey & Ground-Truthing Routes
   app.use(createSurveyRouter(requireAuth(), adminRequireRole));
