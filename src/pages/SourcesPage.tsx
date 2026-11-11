@@ -21,7 +21,7 @@
  *   - useSourceCatalog hook, search filter state
  *
  * DEPENDENCIES:
- *   - react, react-router (Link)
+ *   - react, react-router (useNavigate)
  *   - @/hooks/useSourceCatalog
  *   - @/components/ui (Card, Badge, Input)
  *
@@ -271,7 +271,7 @@ export const SourcesPage = () => {
               <ShieldCheck className="h-5 w-5 text-emerald-400" />
               Authoritative Public Registries
             </h2>
-            <span className="text-xs font-mono text-surface-400 font-semibold tracking-wider uppercase">
+            <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
               {publicAuthoritative.length} {publicAuthoritative.length === 1 ? "source" : "sources"}
             </span>
           </div>
@@ -292,7 +292,7 @@ export const SourcesPage = () => {
                       exit={{ opacity: 0, scale: 0.95 }}
                       onClick={() => navigate(`/sources/${source.id}`)}
                       key={source.id}
-                      className="block group cursor-pointer"
+                      className="block group cursor-pointer h-full"
                     >
                       <ProvenanceCard
                         source={source}
@@ -316,7 +316,7 @@ export const SourcesPage = () => {
               <Database className="h-5 w-5 text-cyan-400" />
               Open Contextual Datasets
             </h2>
-            <span className="text-xs font-mono text-surface-400 font-semibold tracking-wider uppercase">
+            <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
               {openContextual.length} {openContextual.length === 1 ? "source" : "sources"}
             </span>
           </div>
@@ -361,7 +361,7 @@ export const SourcesPage = () => {
               <Server className="h-5 w-5 text-amber-400" />
               Analytical Remote Sensing & Imagery
             </h2>
-            <span className="text-xs font-mono text-surface-400 font-semibold tracking-wider uppercase">
+            <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
               {analyticalImagery.length} {analyticalImagery.length === 1 ? "source" : "sources"}
             </span>
           </div>
@@ -403,10 +403,10 @@ export const SourcesPage = () => {
         <section className="space-y-6">
           <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-surface-200 flex items-center gap-2 font-sans">
-              <ShieldCheck className="h-5 w-5 text-surface-400" />
+              <ShieldCheck className="h-5 w-5 text-surface-300" />
               Enterprise Registries & Market Layers
             </h2>
-            <span className="text-xs font-mono text-surface-400 font-semibold tracking-wider uppercase">
+            <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
               {pendingCommercial.length} {pendingCommercial.length === 1 ? "source" : "sources"}
             </span>
           </div>

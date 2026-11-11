@@ -8,6 +8,12 @@
  *   - Primary document ID: 64-char lowercase SHA-256 hex digest.
  *   - Secondary index: shortCode field (e.g. "CW-A1B2C3D4").
  *   - Immutable: Seals cannot be updated once created.
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-04 (merge-conflict repair): removed committed conflict markers that had been
+ *     inserted around `getSupersedingSeal`; the method was never disabled. No behaviour change.
+ *   - 2026-11-04 (seal persistence): saveSeal now drops `undefined` properties
+ *     before writing; Firestore rejects documents containing them.
  * ============================================================
  */
 
@@ -23,6 +29,24 @@ export interface ReportSealStoreDeps {
   };
 }
 
+/**
+ * Recursively removes `undefined` object properties so Firestore does not
+ * reject a record whose optional fields were never supplied.
+ */
+function stripUndefinedDeep(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(stripUndefinedDeep);
+  }
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([, entry]) => entry !== undefined)
+        .map(([key, entry]) => [key, stripUndefinedDeep(entry)])
+    );
+  }
+  return value;
+}
+
 export class ReportSealStore {
   private collectionName = 'report_seals';
 
@@ -30,7 +54,9 @@ export class ReportSealStore {
 
   async saveSeal(record: ReportSealRecord): Promise<void> {
     const docRef = this.deps.db.collection(this.collectionName).doc(record.id);
-    await docRef.set(record);
+    // Firestore rejects any `undefined` in a document; optional record fields
+    // that were never supplied must be absent, not undefined.
+    await docRef.set(stripUndefinedDeep(record) as Record<string, unknown>);
   }
 
   async getSealById(id: string): Promise<ReportSealRecord | null> {
@@ -68,6 +94,29 @@ export class ReportSealStore {
     }
 
     return this.getSealByShortCode(clean);
+  }
+
+  /**
+   * Reverse lookup for immutable supersession (PBI-035).
+   * Finds any newer seal that references the original seal as its superseded baseline.
+   */
+  async getSupersedingSeal(originalSealId: string): Promise<ReportSealRecord | null> {
+    const cleanId = originalSealId.trim();
+    try {
+      const querySnap = await this.deps.db
+        .collection(this.collectionName)
+        .where('supersedesSealId', '==', cleanId)
+        .limit(1)
+        .get();
+
+      if (querySnap.empty || querySnap.docs.length === 0) {
+        return null;
+      }
+
+      return querySnap.docs[0].data() as ReportSealRecord;
+    } catch (_err) {
+      return null;
+    }
   }
 
   /**

@@ -1,0 +1,45 @@
+{
+  "at": "2026-11-07T11:42:34.989Z",
+  "baseUrl": "http://localhost:5173",
+  "viewportsTested": [
+    {
+      "viewport": "1-desktop-1920x1080",
+      "dimensions": "1920x1080",
+      "overflow": "none",
+      "status": "PASS"
+    },
+    {
+      "viewport": "2-desktop-1440x900",
+      "dimensions": "1440x900",
+      "overflow": "none",
+      "status": "PASS"
+    },
+    {
+      "viewport": "3-laptop-1280x720",
+      "dimensions": "1280x720",
+      "overflow": "none",
+      "status": "PASS"
+    },
+    {
+      "viewport": "4-tablet-1024x768",
+      "dimensions": "1024x768",
+      "overflow": "none",
+      "status": "PASS"
+    },
+    {
+      "viewport": "5-mobile-390x844",
+      "dimensions": "390x844",
+      "overflow": "none",
+      "status": "PASS"
+    }
+  ],
+  "featuresVerified": {
+    "pbi052_wildfire": true,
+    "pbi053_accessibility": true,
+    "pbi054_ndvi": true,
+    "zone_search_strip": true,
+    "zone_tools": false,
+    "zone_status": false
+  },
+  "overflowsDetected": []
+}

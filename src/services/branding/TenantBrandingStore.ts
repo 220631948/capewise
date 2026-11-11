@@ -17,6 +17,11 @@ export const DEFAULT_BRANDING_CONFIG: Omit<TenantBrandingConfig, 'tenantId' | 'u
   customDisclaimer: 'Statutory advisory notice: Evidence compiled via City of Cape Town statutory databases.',
 };
 
+export interface TenantBrandingResult {
+  config: TenantBrandingConfig;
+  isDefault: boolean;
+}
+
 export class TenantBrandingStore {
   private db: Firestore;
 
@@ -24,12 +29,15 @@ export class TenantBrandingStore {
     this.db = deps.db;
   }
 
-  async getBranding(tenantId: string): Promise<TenantBrandingConfig> {
+  async getBranding(tenantId: string): Promise<TenantBrandingResult> {
     if (!tenantId) {
       return {
-        ...DEFAULT_BRANDING_CONFIG,
-        tenantId: 'default-tenant',
-        updatedAt: new Date().toISOString(),
+        config: {
+          ...DEFAULT_BRANDING_CONFIG,
+          tenantId: 'default-tenant',
+          updatedAt: new Date().toISOString(),
+        },
+        isDefault: true,
       };
     }
 
@@ -38,17 +46,26 @@ export class TenantBrandingStore {
       const snap = await docRef.get();
       if (!snap.exists) {
         return {
+          config: {
+            ...DEFAULT_BRANDING_CONFIG,
+            tenantId,
+            updatedAt: new Date().toISOString(),
+          },
+          isDefault: true,
+        };
+      }
+      return {
+        config: snap.data() as TenantBrandingConfig,
+        isDefault: false,
+      };
+    } catch {
+      return {
+        config: {
           ...DEFAULT_BRANDING_CONFIG,
           tenantId,
           updatedAt: new Date().toISOString(),
-        };
-      }
-      return snap.data() as TenantBrandingConfig;
-    } catch {
-      return {
-        ...DEFAULT_BRANDING_CONFIG,
-        tenantId,
-        updatedAt: new Date().toISOString(),
+        },
+        isDefault: true,
       };
     }
   }

@@ -1,3 +1,10 @@
+<!--
+FILE: docs/product/decisions/README.md
+PURPOSE: Product architecture decision record (cite by full path; IDs collide across sequences).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Architecture Decision Records (ADRs)
 
 Architecture Decision Records capture durable decisions that affect multiple features, platform boundaries, spatial correctness, security, tenancy, data contracts, or long-term maintainability.

@@ -85,6 +85,7 @@ import { formatSg26Code } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import { cn } from '@/lib/utils';
 
 export interface PropertyOverviewCardProps {
@@ -158,21 +159,43 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
     }
   }, [lng, lat]);
 
+  // Environmental Flood & Coastal Setback Screener Status (PBI-016 / QDR-088)
+  const envHazardStatus = useMemo(() => {
+    if (lng == null || lat == null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+    try {
+      if (feature.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')) {
+        return EnvironmentalHazardService.evaluateParcelGeometry(feature as any);
+      }
+      return EnvironmentalHazardService.evaluateCoordinate([lng, lat]);
+    } catch {
+      return null;
+    }
+  }, [lng, lat, feature.geometry]);
+
   // === Visual Zone B: Key Metrics ===
 
   // 1. Area
   const areaRaw = (feature.properties?.['SHAPE.STArea()'] as number | undefined)
     ?? (feature.properties?.SHAPE_Area as number | undefined)
     ?? feature.areaSqm
+    ?? (feature.properties?.extentM2 as number | undefined)
+    ?? (featAny.extentM2 as number | undefined)
     ?? (featAny.extentSqm as number | undefined)
     ?? null;
   const areaSqm = typeof areaRaw === 'number' && Number.isFinite(areaRaw) && areaRaw > 0 ? Math.round(areaRaw) : null;
   const acres = areaSqm ? (areaSqm / 4046.86).toFixed(3) : null;
   const ha = areaSqm ? (areaSqm / 10000).toFixed(4) : null;
+  const hasOfficialExtent = Boolean(
+    feature.properties?.SG_DIAGRAM_NO ||
+    feature.properties?.DEEDS_EXTENT_SQM ||
+    featAny.officialExtentSqm
+  );
   const areaTier = areaSqm != null
-    ? (feature.properties?.['SHAPE.STArea()'] || feature.properties?.SHAPE_Area || feature.areaSqm ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED)
+    ? (hasOfficialExtent ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED)
     : DataConfidenceTier.UNAVAILABLE;
-  const areaSource = areaTier === DataConfidenceTier.VERIFIED ? 'CCT Cadastre STArea' : (areaSqm != null ? 'Computed Extent' : undefined);
+  const areaSource = areaTier === DataConfidenceTier.VERIFIED
+    ? 'Registered Deeds / SG Diagram'
+    : (areaSqm != null ? 'Computed CAD Extent' : undefined);
 
   // 2. Zoning
   const zoning = String(feature.zoning ?? featAny.zoningCode ?? 'SR1');
@@ -216,8 +239,8 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
     ?? (featAny.property_type as string | undefined)
     ?? 'Residential';
   const propType = String(feature.propertyType ?? (featAny.property_type as string | undefined) ?? 'Not classified');
-  const landUseTier = feature.properties?.LU_PRTY_USE_DESC ? DataConfidenceTier.VERIFIED : DataConfidenceTier.ESTIMATED;
-  const landUseSource = feature.properties?.LU_PRTY_USE_DESC ? 'LU_PRTY_USE_DESC' : 'AI Estimated';
+  const landUseTier = feature.properties?.LU_PRTY_USE_DESC ? DataConfidenceTier.VERIFIED : DataConfidenceTier.UNAVAILABLE;
+  const landUseSource = feature.properties?.LU_PRTY_USE_DESC ? 'LU_PRTY_USE_DESC' : 'Heuristic Classification (Unverified)';
 
   // Copy handlers
   const handleCopyCoords = useCallback(async () => {
@@ -272,7 +295,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
                 )}
                 title={
                   udzEligibility.isEligible
-                    ? `UDZ Qualified (${udzEligibility.zoneName}): SARS Section 13quad accelerated tax depreciation`
+                    ? `UDZ Qualified (${udzEligibility.zoneName}): SARS Section 13quat accelerated tax depreciation`
                     : `Outside Promulgated UDZ (${udzEligibility.distanceMeters > 1000 ? `${(udzEligibility.distanceMeters / 1000).toFixed(1)} km` : `${udzEligibility.distanceMeters}m`} to ${udzEligibility.nearestZoneName})`
                 }
               >
@@ -296,6 +319,34 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               >
                 <span>🏛️ Near HPOZ (50m)</span>
                 <ConfidenceBadge tier={DataConfidenceTier.COMPUTED} source="CoCT HPOZ Register (50m Buffer)" size="sm" />
+              </span>
+            )}
+            {/* Environmental Flood & Coastal Setback Screener (PBI-016 / QDR-088) */}
+            {envHazardStatus && envHazardStatus.verdict === 'HAZARD_INTERSECTS' && (
+              <span
+                className="rounded-full border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-red-700 dark:text-red-300 inline-flex items-center gap-1.5"
+                title={`Promulgated Environmental Hazard Intersects: ${envHazardStatus.primaryHazard?.watercourseOrReach ?? 'Hazard Zone'}. ${envHazardStatus.statutoryNotice}`}
+              >
+                <span>🌊 Hazard Intersects</span>
+                <ConfidenceBadge tier={DataConfidenceTier.VERIFIED} source="CoCT Floodlines / Setbacks" size="sm" />
+              </span>
+            )}
+            {envHazardStatus && envHazardStatus.verdict === 'BUFFER_PROXIMITY' && (
+              <span
+                className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300 inline-flex items-center gap-1.5"
+                title={`Within 100m metric buffer of ${envHazardStatus.primaryHazard?.watercourseOrReach ?? 'Hazard Zone'} (${envHazardStatus.nearestDistanceMeters}m). ${envHazardStatus.statutoryNotice}`}
+              >
+                <span>⚠️ Near Hazard ({envHazardStatus.nearestDistanceMeters}m)</span>
+                <ConfidenceBadge tier={DataConfidenceTier.COMPUTED} source="CoCT Hazards (100m Buffer)" size="sm" />
+              </span>
+            )}
+            {envHazardStatus && envHazardStatus.verdict === 'NO_MAPPED_INTERSECTION' && (
+              <span
+                className="rounded-full border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-800 px-2 py-0.5 text-[10px] font-bold uppercase text-surface-600 dark:text-surface-300 inline-flex items-center gap-1.5"
+                title={envHazardStatus.statutoryNotice}
+              >
+                <span>🌊 No Mapped Hazard</span>
+                <ConfidenceBadge tier={DataConfidenceTier.COMPUTED} source="CoCT Open Data" size="sm" />
               </span>
             )}
           </div>
@@ -336,7 +387,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
       {/* ============================================================ */}
       {/* Visual Zone B: Key Metrics Grid (2x3 or 3x2)                  */}
       {/* ============================================================ */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-2 gap-2.5">
         {/* Metric 1: Area (m²) */}
         <div className="rounded-lg border border-surface-200 bg-surface-50 p-3 dark:border-surface-700/70 dark:bg-surface-800/40 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
@@ -352,7 +403,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             </p>
           </div>
           <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="font-mono text-[11px] text-surface-500 dark:text-surface-400 truncate">
+            <p className="font-mono text-[11px] text-surface-500 dark:text-surface-400 break-words leading-tight">
               {areaSqm != null && acres && ha ? `${ha} ha · ${acres} ac` : 'Cadastral extent'}
             </p>
           </div>
@@ -368,12 +419,12 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <ConfidenceBadge tier={zoningTier} source={zoningSource} size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="font-mono text-sm sm:text-base font-bold text-surface-900 dark:text-surface-50 truncate" title={zoning}>
+            <p className="font-mono text-sm sm:text-base font-bold text-surface-900 dark:text-surface-50 break-words leading-tight" title={zoning}>
               {zoning}
             </p>
           </div>
           <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 truncate" title={zoningCat}>
+            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 break-words leading-tight" title={zoningCat}>
               {zoningCat}
             </p>
           </div>
@@ -389,12 +440,12 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <ConfidenceBadge tier={valTier} source={valSource} size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="font-mono text-sm sm:text-base font-bold text-surface-900 dark:text-surface-50 truncate">
+            <p className="font-mono text-sm sm:text-base font-bold text-surface-900 dark:text-surface-50 break-words leading-tight">
               {valZar > 0 ? `R ${valZar.toLocaleString()}` : '—'}
             </p>
           </div>
           <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 truncate">
+            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 break-words leading-tight">
               {valZar > 0 ? (valSource || 'GV2025 Roll') : 'Not on valuation roll'}
             </p>
           </div>
@@ -410,15 +461,15 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <ConfidenceBadge tier={ratesTier} source="CoCT FY2025" size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="font-mono text-sm sm:text-base font-bold text-primary-700 dark:text-primary-300 truncate">
+            <p className="font-mono text-sm sm:text-base font-bold text-primary-700 dark:text-primary-300 break-words leading-tight">
               {monthlyRates != null && monthlyRates > 0 ? `R ${Math.round(monthlyRates).toLocaleString()} / mo` : '—'}
             </p>
           </div>
           <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="font-mono text-[11px] text-surface-500 dark:text-surface-400 truncate">
+            <p className="font-mono text-[11px] text-surface-500 dark:text-surface-400 break-words leading-tight">
               {totalUtilities != null && totalUtilities > 0
                 ? `Utilities: R ${Math.round(totalUtilities).toLocaleString()} / mo`
-                : 'coctFY2025() · statutory'}
+                : 'City of Cape Town FY2025 tariff'}
             </p>
           </div>
         </div>
@@ -433,12 +484,12 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <ConfidenceBadge tier={landUseTier} source={landUseSource} size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="text-xs sm:text-sm font-bold text-surface-900 dark:text-surface-50 truncate" title={landUse}>
+            <p className="text-xs sm:text-sm font-bold text-surface-900 dark:text-surface-50 break-words leading-tight" title={landUse}>
               {landUse}
             </p>
           </div>
           <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
-            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 truncate" title={propType}>
+            <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400 break-words leading-tight" title={propType}>
               {propType}
             </p>
           </div>
@@ -454,7 +505,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             <ConfidenceBadge tier={DataConfidenceTier.VERIFIED} source="EPSG:4326" size="sm" />
           </div>
           <div className="my-auto py-1">
-            <p className="font-mono text-xs sm:text-sm font-bold text-surface-900 dark:text-surface-50 truncate">
+            <p className="font-mono text-xs sm:text-sm font-bold text-surface-900 dark:text-surface-50 break-words leading-tight">
               [{lng.toFixed(5)}, {lat.toFixed(5)}]
             </p>
           </div>

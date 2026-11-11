@@ -37,6 +37,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-11-08: Split connectivity health pill: amber cached sync for degraded/offline remote probes, reserving red offline state strictly for browser !navigator.onLine (UX-001).
  *   - 2026-10-28 (B6 contrast): elevated user avatar initial to text-emerald-800 dark:text-emerald-300
  *     and pipe separator to text-surface-600 with aria-hidden="true" to pass WCAG 2.2 AA (4.5:1).
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
@@ -82,12 +83,14 @@
  */
 import React, { useState, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
+import { Link } from 'react-router';
 import { 
   Menu, 
   X, 
   Bell, 
   Wifi,
-  WifiOff
+  WifiOff,
+  MapPin
 } from 'lucide-react';
 import { CompareTray } from '@/components/compare/CompareTray';
 import { cn } from '@/lib/utils';
@@ -105,6 +108,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
+import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 
 export const AppLayout = () => {
   const { user, isAuthReady } = useAuth();
@@ -253,12 +257,23 @@ export const AppLayout = () => {
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
         <header className={cn(
-          "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between px-4 sm:px-6 z-20 transition-all",
-          showFullscreenElements 
-            ? "hidden" 
+          "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between px-4 sm:px-6 z-20 transition-all flex-wrap",
+          showFullscreenElements
+            ? "hidden"
             : "flex h-14 sm:h-16"
         )}>
-          
+          {/* Brand mark aligned with PublicLayout (same primary-600 logo, same primary color) */}
+          <Link
+            to="/app/map"
+            className="flex items-center gap-3 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            aria-label="CapeWise GIS — go to map"
+          >
+            <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
+              <MapPin className="h-5 w-5" />
+            </div>
+            <span className="font-display font-bold text-surface-900 tracking-tight text-sm">CapeWise GIS</span>
+          </Link>
+
           {/* Smart Analytical Search Box Container with Omni-Search Palette */}
           <div className="flex-1 flex min-w-0 items-center justify-between sm:justify-start max-w-xl gap-2 sm:gap-3">
             <button 
@@ -304,19 +319,27 @@ export const AppLayout = () => {
               type="button"
               className={cn(
               "inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
-              (isAnyOffline || !isOnline) 
+              !isOnline 
                 ? "bg-rose-50 text-rose-700 border-rose-200 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
-                : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                : isAnyOffline
+                  ? "bg-amber-50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/50 hover:bg-amber-100"
+                  : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
             )}
               onClick={checkAllServices}
               title="Connection status with geospatial providers"
-              aria-label={isAnyOffline || !isOnline ? "Cached geospatial mode — offline" : "Direct geo-sync live"}
+              aria-label={!isOnline ? "Working offline" : isAnyOffline ? "Geospatial services degraded / cached" : "Direct geo-sync live"}
             >
-              { (isAnyOffline || !isOnline) ? (
+              {!isOnline ? (
                 <>
                   <WifiOff className="h-3 w-3 text-rose-500 animate-bounce" />
-                  <span className="hidden sm:inline">Cached Geospatial Mode (Offline)</span>
+                  <span className="hidden sm:inline">Offline Mode</span>
                   <span className="sm:hidden sr-only">Offline</span>
+                </>
+              ) : isAnyOffline ? (
+                <>
+                  <Wifi className="h-3 w-3 text-amber-500" />
+                  <span className="hidden sm:inline">Cached Sync Mode</span>
+                  <span className="sm:hidden sr-only">Cached</span>
                 </>
               ) : (
                 <>
@@ -369,6 +392,7 @@ export const AppLayout = () => {
         {/* Dynamic Outlet Route Layout rendering */}
         <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
           <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
+            <ApiErrorBanner />
             <Suspense fallback={
               <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
                 <div className="flex flex-col items-center gap-3">

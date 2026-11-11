@@ -25,6 +25,7 @@
  *   - signInWithGoogle, signOutUser, onAuthUserChanged, ensureUserDocuments
  *   - getCurrentUserProfile, updateCurrentUserProfile, getCurrentLayerPreferences, updateCurrentLayerPreferences
  *   - resetFirestorePersistence, clearFirestoreCache
+ *   - getCurrentIdToken, setCurrentIdToken, getCachedGoogleAccessToken
  *   - AppUserProfile, AppUserMirror, LayerPreferences (types)
  *
  * DEPENDENCIES:
@@ -139,10 +140,9 @@ function getFirestoreSingleton(): Firestore {
    }
 
    let dbInstance: Firestore;
-   const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
    try {
      dbInstance = initializeFirestore(getFirebaseApp(), {
-       experimentalForceLongPolling: !isLighthouseAudit,
+       experimentalForceLongPolling: false,
        localCache: memoryLocalCache(),
      }, customDbId);
    } catch (e) {
@@ -194,6 +194,7 @@ googleProvider.setCustomParameters({
 });
 
 let cachedGoogleAccessToken: string | null = null;
+let cachedFirebaseIdToken: string | null = null;
 
 export function getCachedGoogleAccessToken() {
   return cachedGoogleAccessToken;
@@ -201,6 +202,32 @@ export function getCachedGoogleAccessToken() {
 
 export function setCachedGoogleAccessToken(token: string | null) {
   cachedGoogleAccessToken = token;
+}
+
+export function getCurrentIdToken(): string | null {
+  return cachedFirebaseIdToken;
+}
+
+export function setCurrentIdToken(token: string | null) {
+  cachedFirebaseIdToken = token;
+}
+
+if (isBrowser) {
+  try {
+    auth.onIdTokenChanged(async (user) => {
+      if (user) {
+        try {
+          cachedFirebaseIdToken = await user.getIdToken();
+        } catch {
+          cachedFirebaseIdToken = null;
+        }
+      } else {
+        cachedFirebaseIdToken = null;
+      }
+    });
+  } catch (e) {
+    console.warn('[Firebase] onIdTokenChanged hook warning:', e);
+  }
 }
 
 auth.useDeviceLanguage();

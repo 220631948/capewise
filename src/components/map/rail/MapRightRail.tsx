@@ -33,6 +33,13 @@
  *   - 2026-10-29: Honours capewise:hud:exclusive-expand from the Suitability Studio (closes the
  *     rail) so the bottom-right corner no longer stacks two open overlays; root carries
  *     data-overlay-id="map-right-rail" for deterministic QA selection (MapStatusHUD convention).
+ *   - 2026-11-07: Refined Spatial Studio aesthetic: adaptive glassmorphism shell (bg-surface-50/95
+ *     dark:bg-surface-900/95 backdrop-blur-md border border-surface-200/80 dark:border-surface-800 shadow-2xl),
+ *     compact icon pill tabs (bg-primary-500/10 text-primary-600 dark:text-primary-400),
+ *     min-44px touch targets on mobile drag handle, close button, and tab triggers with focus-ring.
+ *   - 2026-11-08: Replaced both `<Suspense fallback={null}>` boundaries with a dimension-matched
+ *     `RailPanelSkeleton` (role="status" + aria-busy) so a lazy panel load reports a Loading state
+ *     and holds the rail height instead of collapsing and shifting content on resolve.
  *
  * AI AGENT NOTES:
  *   - Design tokens only (primary-*, surface-*).
@@ -42,6 +49,7 @@
 import React, { lazy, Suspense, useEffect } from 'react';
 import { Bot, MessageSquare, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Skeleton } from '@/components/ui/Skeleton';
 
 export type RightRailTab = 'agent' | 'chat';
 
@@ -79,6 +87,24 @@ const UnifiedIntelligenceRail = lazy(() =>
 );
 const MarketChatPanel = lazy(() =>
   import('@/components/ai/MarketChatPanel').then(m => ({ default: m.MarketChatPanel }))
+);
+
+/**
+ * Dimension-matched Loading fallback for the lazy rail panels.
+ * A `null` fallback leaves an empty panel with zero announced status; this keeps
+ * the rail height stable (no CLS) and gives assistive tech a role="status".
+ */
+const RailPanelSkeleton: React.FC = () => (
+  <div className="h-full flex flex-col gap-3 p-4" aria-busy="true">
+    <Skeleton className="h-4 w-2/3 shrink-0" />
+    <Skeleton className="h-3 w-1/2 shrink-0" />
+    <div className="flex-1 min-h-0 space-y-2.5">
+      <Skeleton className="h-16 w-full" />
+      <Skeleton className="h-16 w-full" />
+      <Skeleton className="h-16 w-5/6" />
+    </div>
+    <Skeleton className="h-11 w-full shrink-0" />
+  </div>
 );
 
 export const MapRightRail: React.FC<MapRightRailProps> = ({
@@ -126,20 +152,20 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
     <div
       data-overlay-id="map-right-rail"
       className={cn(
-        'absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-50',
+        'absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)]',
         'w-full md:w-80 flex flex-col',
-        'bg-surface-50 border border-surface-200',
+        'bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200/80 dark:border-surface-800',
         'md:rounded-2xl shadow-2xl overflow-hidden pointer-events-auto'
       )}
     >
       {/* Drag handle (mobile only) */}
       <button
         type="button"
-        className="md:hidden w-full h-8 flex items-center justify-center shrink-0 border-b border-surface-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+        className="md:hidden w-full min-h-[44px] flex items-center justify-center shrink-0 border-b border-surface-200/80 dark:border-surface-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
         onClick={onClose}
         aria-label="Close panel"
       >
-        <span className="block w-12 h-1.5 bg-surface-300 rounded-full" />
+        <span className="block w-12 h-1.5 bg-surface-300 dark:bg-surface-600 rounded-full" />
       </button>
 
       {/* Tab bar — only shown when both panels toggled active */}
@@ -147,7 +173,7 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
         <div
           role="tablist"
           aria-label="Right panel tabs"
-          className="flex shrink-0 border-b border-surface-200 bg-surface-50"
+          className="flex shrink-0 p-1.5 gap-1 border-b border-surface-200/80 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md"
         >
           <button
             role="tab"
@@ -158,14 +184,14 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
             onKeyDown={onTabKeyDown}
             onClick={() => onTabChange('agent')}
             className={cn(
-              'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs font-semibold rounded-lg transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none',
               activeTab === 'agent'
-                ? 'text-primary-600 dark:text-primary-400 border-b-2 border-primary-500'
-                : 'text-surface-500 dark:text-surface-400 hover:text-surface-700 dark:hover:text-surface-200'
+                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20 shadow-2xs'
+                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100/80 dark:hover:bg-surface-800/80 border border-transparent'
             )}
           >
-            <Bot className="w-3.5 h-3.5" />
-            GIS Agent
+            <Bot className="w-3.5 h-3.5 shrink-0" />
+            <span>GIS Agent</span>
           </button>
           <button
             role="tab"
@@ -176,19 +202,19 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
             onKeyDown={onTabKeyDown}
             onClick={() => onTabChange('chat')}
             className={cn(
-              'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'flex-1 flex items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs font-semibold rounded-lg transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none',
               activeTab === 'chat'
-                ? 'text-primary-600 dark:text-primary-400 border-b-2 border-primary-500'
-                : 'text-surface-500 dark:text-surface-400 hover:text-surface-700 dark:hover:text-surface-200'
+                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20 shadow-2xs'
+                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100/80 dark:hover:bg-surface-800/80 border border-transparent'
             )}
           >
-            <MessageSquare className="w-3.5 h-3.5" />
-            Market Chat
+            <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+            <span>Market Chat</span>
           </button>
           <button
             onClick={onClose}
             aria-label="Close panel"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring pr-2"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -205,7 +231,7 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
             aria-labelledby={showTabs ? 'right-rail-tab-agent' : undefined}
             className="h-full"
           >
-            <Suspense fallback={null}>
+            <Suspense fallback={<RailPanelSkeleton />}>
               <UnifiedIntelligenceRail
                 isOpen={showGisAgent}
                 onClose={onClose}
@@ -223,7 +249,7 @@ export const MapRightRail: React.FC<MapRightRailProps> = ({
             aria-labelledby={showTabs ? 'right-rail-tab-chat' : undefined}
             className="h-full"
           >
-            <Suspense fallback={null}>
+            <Suspense fallback={<RailPanelSkeleton />}>
               <MarketChatPanel
                 onClose={onClose}
                 viewportStats={viewportStats}

@@ -70,9 +70,11 @@ interface SaveMapDialogProps {
   onClose: () => void;
   viewport: any;
   visibleLayers: string[];
+  selectedParcelId: string | null;
+  compareTrayIds: string[];
 }
 
-export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, viewport, visibleLayers }) => {
+export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, viewport, visibleLayers, selectedParcelId, compareTrayIds }) => {
   const { activeProject } = useWorkspace();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -116,7 +118,9 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
         projectId: projectId || undefined,
         viewport,
         visibleLayers,
-        activeFilters: {}
+        activeFilters: {},
+        selectedParcelId,
+        compareTrayIds,
       });
       // Record recent activity
       recordMapActivity('snapshot', title, {
@@ -148,7 +152,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-900/40 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[var(--z-dialog,100)] flex items-center justify-center p-4 bg-surface-900/40 backdrop-blur-sm">
       <div className="bg-surface-50 rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200">
           <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">

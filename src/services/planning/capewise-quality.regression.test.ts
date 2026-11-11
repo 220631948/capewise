@@ -385,8 +385,8 @@ async function main(): Promise<void> {
     assert.ok(planningBlock.includes('assertPlanningId'), 'planning routes lost id validation');
   });
 
-  // 14b. Strict: no unauthenticated header-trust fallback (currently falls
-  // back to x-tenant-id when no Bearer token is supplied).
+  // 14b. Strict: no unauthenticated header-trust fallback (header identity
+  // was completely removed; routes require Bearer token only).
   await check('api/planning-require-bearer-strict', () => {
     const src = readRepo('server.ts');
     const anchor = src.indexOf('const resolvePlanningTenant');
@@ -398,18 +398,57 @@ async function main(): Promise<void> {
     assert.ok(fn.includes('Bearer token missing'), 'must 401 without Bearer when Admin is configured');
     assert.ok(!/if\s*\(!idToken/.test(fn), 'planning tenant helper must not serve header-derived identity without a verified Bearer token');
     assert.ok(fn.includes('verifyIdToken'), 'planning tenant helper must verify the token');
-    assert.ok(fn.includes('TENANT_MISMATCH'), 'planning tenant helper must keep tenant-mismatch guard');
+    // Header-based tenant mismatch check removed — header identity never trusted.
+    // The function now uses claim tenant directly; super_admin can act across tenants.
+    assert.ok(fn.includes('isSuper'), 'planning tenant helper must handle super_admin cross-tenant');
   });
 
   // 14c. Security: /api/admin/auth-diagnostics must enforce Bearer auth and admin RBAC.
+  // Slice J moved the handler body to src/server/routes/authDiagnosticsRoutes.ts, which is what
+  // broke the previous form of this check: it asserted that three literal strings appeared within
+  // 1500 characters after the route anchor, and all three were comments — `verifyIdToken` was never
+  // called in that block, the guard calls it. Registering the route with no guard at all kept the
+  // old check green, because the comments alone satisfied it. So this asserts the MECHANISM instead:
+  // the guard must be at the registration site, must run before the handler, must allow exactly
+  // super_admin, and must still verify the token and enforce the role list. The contract prose is
+  // asserted where the handler now lives. HTTP-level fail-closed behavior is additionally gated by
+  // scripts/route-reachability.test.ts, which boots the server and probes this path.
   await check('api/admin-auth-diagnostics-rbac', () => {
     const src = readRepo('server.ts');
     const anchor = src.indexOf("app.get('/api/admin/auth-diagnostics'");
     assert.ok(anchor > 0, 'admin auth-diagnostics route anchor missing');
-    const block = src.slice(anchor, anchor + 1500);
-    assert.ok(block.includes('verifyIdToken'), 'auth-diagnostics must verify Bearer token');
-    assert.ok(block.includes('Unauthorized: Missing authorization header'), 'auth-diagnostics must reject unauthenticated requests');
-    assert.ok(block.includes('Only administrators can view auth diagnostics'), 'auth-diagnostics must enforce admin RBAC check');
+    const registration = src.slice(anchor, src.indexOf('\n', anchor));
+
+    const guardAt = registration.indexOf('adminRequireRole(');
+    assert.ok(guardAt > -1, 'auth-diagnostics must be registered with an adminRequireRole guard');
+    assert.ok(
+      /adminRequireRole\(\[(['"])super_admin\1\]\)/.test(registration),
+      'auth-diagnostics RBAC must allow exactly super_admin',
+    );
+    const handlerAt = registration.indexOf('createAuthDiagnosticsHandler(');
+    assert.ok(handlerAt > -1, 'auth-diagnostics must be served by the extracted handler factory');
+    assert.ok(guardAt < handlerAt, 'the RBAC guard must run before the handler, not after it');
+
+    const guardStart = src.indexOf('const adminRequireRole =');
+    const guardEnd = src.indexOf('\n  const requireAuth', guardStart);
+    assert.ok(guardStart > -1 && guardEnd > guardStart, 'adminRequireRole definition not locatable');
+    const guardBody = src.slice(guardStart, guardEnd);
+    assert.ok(guardBody.includes('verifyIdToken'), 'adminRequireRole must verify the Bearer token');
+    assert.ok(guardBody.includes('createRequireRole'), 'adminRequireRole must enforce the role list');
+    assert.ok(
+      guardBody.includes('Firebase Admin not initialized'),
+      'adminRequireRole must fail closed when Firebase Admin or Firestore is unavailable',
+    );
+
+    const handler = readRepo('src/server/routes/authDiagnosticsRoutes.ts');
+    assert.ok(
+      handler.includes('Unauthorized: Missing authorization header'),
+      'auth-diagnostics must document its unauthenticated rejection contract',
+    );
+    assert.ok(
+      handler.includes('Only administrators can view auth diagnostics'),
+      'auth-diagnostics must document its admin RBAC contract',
+    );
   });
 
   // 15. Role escalation denial pinned in Firestore rules.
@@ -1133,6 +1172,10 @@ async function main(): Promise<void> {
         path.resolve(process.cwd(), 'scripts/qa/verify-user-facing-governance-leaks.mjs'),
         path.join(tmp, 'scripts/qa/verify-user-facing-governance-leaks.mjs'),
       );
+      fs.copyFileSync(
+        path.resolve(process.cwd(), 'scripts/qa/verify-no-conflict-markers.mjs'),
+        path.join(tmp, 'scripts/qa/verify-no-conflict-markers.mjs'),
+      );
 
       const git = (args: string[]) => spawnSync('git', args, { cwd: tmp, encoding: 'utf8' });
       assert.equal(git(['init', '-q']).status, 0);
@@ -1152,6 +1195,16 @@ async function main(): Promise<void> {
       const sourceNoTs = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, encoding: 'utf8' });
       assert.equal(sourceNoTs.status, 1, `source hook must fail closed: ${String(sourceNoTs.stdout)}${String(sourceNoTs.stderr)}`);
       assert.match(String(sourceNoTs.stdout), /BLOCKED/);
+
+      // Stage 4 positive control: a docs-only commit that still carries a merge marker
+      // must fail. Stage 3 treats docs-only as "nothing to certify", so this isolates it.
+      assert.equal(git(['reset', '-q']).status, 0);
+      fs.writeFileSync(path.join(tmp, 'docs', 'broken.md'), '# Doc\n\n<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> other\n');
+      assert.equal(git(['add', 'docs/broken.md']).status, 0);
+      const markerStaged = spawnSync('bash', ['.githooks/pre-commit'], { cwd: tmp, encoding: 'utf8' });
+      const markerOutput = `${String(markerStaged.stdout)}${String(markerStaged.stderr)}`;
+      assert.equal(markerStaged.status, 1, `marker-bearing commit must fail: ${markerOutput}`);
+      assert.match(markerOutput, /conflict marker/i);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

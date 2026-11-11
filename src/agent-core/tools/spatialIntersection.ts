@@ -23,7 +23,8 @@
  *   - spatialIntersectionTool: CapeWiseTool implementation
  *
  * DEPENDENCIES:
- *   - @turf/turf (featureCollection, booleanIntersects, bbox, intersect)
+ *   - @turf/bbox (bbox), @turf/boolean-intersects (booleanIntersects),
+ *     @turf/helpers (featureCollection)
  *   - ../types (CapeWiseTool, ToolResult, LngLat, AgentToolContext, EvidenceItem)
  *
  * DATA FLOW:
@@ -33,16 +34,22 @@
  *     ToolResult with a summary {count, matchedIds, bbox} + Tier-0 evidence
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): `bbox`, `booleanIntersects` and `featureCollection`
+ *     now come from their `@turf/*` subpackages instead of the `@turf/turf`
+ *     barrel (tree-shaking). Same v7 functions and signatures.
  *   - 2026-09-06: Skeleton uses booleanIntersects for robust filtering;
  *     full clip via turf.intersect is left as an optimization follow-up.
  *
  * AI AGENT NOTES:
  *   - turf v7 intersect() takes a FeatureCollection; booleanIntersects works
- *     on two features. Both are exported from the @turf/turf barrel.
+ *     on two features. Each lives in its own `@turf/*` subpackage (not the
+ *     `@turf/turf` barrel) so only what is used gets bundled.
  *   - Never mutate the incoming parcels collection; always derive arrays.
  * ============================================================
  */
-import { bbox, booleanIntersects, featureCollection as fc } from '@turf/turf';
+import bbox from '@turf/bbox';
+import booleanIntersects from '@turf/boolean-intersects';
+import { featureCollection as fc } from '@turf/helpers';
 import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import type {
   AgentToolContext,

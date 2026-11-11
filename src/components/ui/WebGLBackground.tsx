@@ -69,7 +69,7 @@ export const WebGLBackground = ({ className }: WebGLBackgroundProps) => {
     return (
       <div 
         aria-hidden="true"
-        className={cn("fixed inset-0 pointer-events-none overflow-hidden bg-gradient-to-b from-surface-950 via-surface-900 to-surface-950 z-[-1]", className)}
+        className={cn("fixed inset-0 pointer-events-none overflow-hidden bg-gradient-to-b from-surface-900 via-surface-800 to-surface-900 z-[-1]", className)}
       >
          <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPgo8cmVjdCB3aWR0aD0iOCIgaGVpZ2h0PSI4IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuMDMiLz4KPC9zdmc+')] opacity-20" />
       </div>
@@ -77,7 +77,7 @@ export const WebGLBackground = ({ className }: WebGLBackgroundProps) => {
   }
 
   return (
-    <div ref={containerRef} aria-hidden="true" className={cn("fixed inset-0 pointer-events-none overflow-hidden bg-surface-950 z-[-1]", className)}>
+    <div ref={containerRef} aria-hidden="true" className={cn("fixed inset-0 pointer-events-none overflow-hidden bg-surface-900 z-[-1]", className)}>
        <div
          style={{ transform: 'translate3d(0, 0, 0)' }}
          className="absolute top-[10%] left-[-10%] w-[70vw] h-[70vw] rounded-full bg-cyan-900/30 blur-[120px] mix-blend-screen pointer-events-none"

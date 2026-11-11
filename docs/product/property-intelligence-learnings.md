@@ -1,3 +1,10 @@
+<!--
+FILE: docs/product/property-intelligence-learnings.md
+PURPOSE: Product planning or feature document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Engineering Learnings — Property Intelligence Evolution
 
 ## 1. Data Integrity & Trust Archetype

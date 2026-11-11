@@ -1,3 +1,10 @@
+<!--
+FILE: docs/product/features/CW-SPA-004-spatial-intersection-overlap.md
+PURPOSE: Product feature definition (CW-*).
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 ---
 id: CW-SPA-004
 title: Spatial Layer Intersection & Boundary Overlap Analysis

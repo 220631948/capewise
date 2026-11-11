@@ -86,13 +86,15 @@ export const PublicLayout: React.FC = () => {
             <div className="font-bold text-white leading-none tracking-tighter text-lg sr-only sm:not-sr-only sm:block font-display">
               CapeWise GIS
               <span className="ml-2 inline-flex items-center rounded-full border border-primary-500/30 bg-primary-500/10 px-2 py-0.5 align-middle text-[10px] font-mono font-bold uppercase tracking-widest text-primary-400">Beta</span>
-              <br/><span className="text-surface-300 font-light text-[11px] uppercase tracking-[0.2em]">Urban Property Intelligence</span>
+              <br/><span className="text-surface-200 font-light text-[11px] uppercase tracking-[0.2em]">Urban Property Intelligence</span>
             </div>
           </Link>
           <nav aria-label="Primary" className="hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
-            {/* min-h-[24px] is WCAG 2.2 SC 2.5.8: these links rendered 61x16 and 53x16 without it. */}
-            <Link to="/app/map" className="inline-flex min-h-[24px] items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
-            <Link to="/sources" className="inline-flex min-h-[24px] items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
+            {/* min-h-[36px] satisfies WCAG 2.2 SC 2.5.8 target size */}
+            <Link to="/app/map" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
+            <Link to="/rates" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Rates Calculator</Link>
+            <Link to="/sources" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
+            <Link to="/verify" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Verify Report</Link>
           </nav>
           <div className="flex items-center gap-4">
             {user ? (
@@ -129,7 +131,7 @@ export const PublicLayout: React.FC = () => {
       </header>
       {/* ADD-ONLY mobile nav (<md): same destinations as desktop, >=44px targets, focus-visible ring. */}
       <nav aria-label="Mobile" className="md:hidden border-b border-surface-800 bg-surface-950/95 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-6 py-2 flex items-center gap-2 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
+        <div className="max-w-7xl mx-auto px-6 py-2 flex flex-wrap items-center gap-2 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
           <Link
             to="/app/map"
             className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -137,10 +139,22 @@ export const PublicLayout: React.FC = () => {
             Live Map
           </Link>
           <Link
+            to="/rates"
+            className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Rates Calculator
+          </Link>
+          <Link
             to="/sources"
             className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             Catalog
+          </Link>
+          <Link
+            to="/verify"
+            className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Verify Report
           </Link>
           {/* The header's Sign In button is `hidden sm:inline-flex`, so without this link a visitor on a
               narrow phone had no route to an existing account at all. */}
@@ -166,18 +180,24 @@ export const PublicLayout: React.FC = () => {
               <div className="w-6 h-6 bg-surface-800 rounded flex items-center justify-center">
                 <MapPin className="h-3 w-3 text-primary-400" />
               </div>
-              <span className="text-[10px] font-bold text-surface-300 uppercase tracking-[0.3em] font-mono">
+              <span className="text-[10px] font-bold text-surface-200 uppercase tracking-[0.3em] font-mono">
                 CapeWise · City of Cape Town open data
               </span>
             </div>
-            <p className="text-xs text-surface-300 font-medium">
+            <p className="text-xs text-surface-200 font-medium">
               &copy; {new Date().getFullYear()} CapeWise Urban Property Intelligence. Sources and
               their limits are listed in the data catalog.
             </p>
           </div>
-          <div className="flex items-center gap-6 text-xs font-bold text-surface-300 uppercase tracking-wider font-mono">
-            <Link to="/app/map" className="inline-flex min-h-[24px] items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
-            <Link to="/sources" className="inline-flex min-h-[24px] items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
+          <div className="flex items-center gap-4 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono flex-wrap">
+            <Link to="/app/map" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
+            <Link to="/rates" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Rates Calculator</Link>
+            <Link to="/sources" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
+            <Link to="/verify" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Verify Report</Link>
+            <Link to="/privacy" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Privacy</Link>
+            <Link to="/paia" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">PAIA Manual</Link>
+            <Link to="/terms" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Terms</Link>
+            <Link to="/support" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Support</Link>
           </div>
         </div>
       </footer>

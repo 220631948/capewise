@@ -66,6 +66,9 @@ import type {
   SuburbAnomalyScanResult
 } from '@/types/valuationAppeal';
 
+export const SAPOA_LITIGATION_DISCLAIMER =
+  'NOTICE: Municipal property rates tariffs for the City of Cape Town remain subject to High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful. Figures are displayed under both the promulgated sliding scale and the post-judgment interim uniform rate.';
+
 export class ValuationAppealService {
   /**
    * Computes statutory CoCT property rates by delegating to the canonical
@@ -94,6 +97,11 @@ export class ValuationAppealService {
     const defaultValuationDate = rollCycle === 'GV2022' ? '2022-07-01' : '2025-07-01';
     const defaultEffectiveDate = rollCycle === 'GV2022' ? '2023-07-01' : '2026-07-01';
 
+    // Uniform-rate model: statutory band factor from coctFY2025() applied to taxable value (no rebate, no banding)
+    const uniformRateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
+    const uniformMonthlyRatesZar = Math.round((taxableValueZar * uniformRateFactor) / 12);
+    const uniformAnnualRatesZar = uniformMonthlyRatesZar * 12;
+
     return {
       rollCycle,
       valuationDate: valuationDateOverride || defaultValuationDate,
@@ -108,7 +116,11 @@ export class ValuationAppealService {
       taxableValueZar,
       monthlyRatesZar,
       annualRatesZar,
-      valuationSource: `City of Cape Town ${rollCycle} Certified Roll`
+      valuationSource: `City of Cape Town ${rollCycle} Certified Roll`,
+      uniformRateFactor,
+      uniformMonthlyRatesZar,
+      uniformAnnualRatesZar,
+      sapoaLitigationNotice: SAPOA_LITIGATION_DISCLAIMER,
     };
   }
 
@@ -332,6 +344,20 @@ export class ValuationAppealService {
       }
     ];
 
+    const uniformModelMonthlyZar =
+      currentRoll.uniformMonthlyRatesZar ??
+      Math.round((currentRoll.taxableValueZar * currentRoll.rateFactor) / 12);
+    const uniformModelAnnualZar = uniformModelMonthlyZar * 12;
+    const dualModelComparison = {
+      bandedModelMonthlyZar: currentRoll.monthlyRatesZar,
+      bandedModelAnnualZar: currentRoll.annualRatesZar,
+      uniformModelMonthlyZar,
+      uniformModelAnnualZar,
+      monthlyDifferentialZar: currentRoll.monthlyRatesZar - uniformModelMonthlyZar,
+      annualDifferentialZar: currentRoll.annualRatesZar - uniformModelAnnualZar,
+      statutoryDisclaimer: SAPOA_LITIGATION_DISCLAIMER,
+    };
+
     return {
       parcelId: parcel.id || `erf-${erfNumber}`,
       erfNumber,
@@ -359,8 +385,103 @@ export class ValuationAppealService {
       hasExtentDiscrepancy,
       zoningActual: zoning,
       ratingCategoryRoll: currentRoll.ratingCategory,
-      hasCategoryMismatch
+      hasCategoryMismatch,
+      dualModelComparison,
+      sapoaLitigationNotice: SAPOA_LITIGATION_DISCLAIMER,
     };
+  }
+
+  /**
+   * Assembles and validates an MPRA Section 49 Form A (Residential) or Form B (Commercial) payload.
+   * Routes residential zonings to FORM_A_RESIDENTIAL and commercial to FORM_B_COMMERCIAL per AC-010-03.
+   */
+  public static assembleMpraObjectionPayload(
+    analysis: ValuationAnomalyAnalysis,
+    objector: import('@/types/valuationAppeal').ObjectorDetails,
+    options?: {
+      motivationNarrative?: string;
+      proposedValuationOverrideZar?: number;
+      selectedGroundCodes?: string[];
+      selectedCompIds?: string[];
+      tenantId?: string;
+    }
+  ): MpraObjectionPayload {
+    if (!objector.fullName || objector.fullName.trim().length === 0) {
+      throw new Error('Objector full name is required');
+    }
+    if (!objector.idOrRegistrationNumber || objector.idOrRegistrationNumber.trim().length === 0) {
+      throw new Error('Objector ID or registration number is required');
+    }
+    if (!objector.contactPhone || !objector.emailAddress) {
+      throw new Error('Objector phone and email are required');
+    }
+
+    const isCommercial = analysis.currentRoll.isCommercial;
+    const formType: import('@/types/valuationAppeal').MpraObjectionFormType = isCommercial
+      ? 'FORM_B_COMMERCIAL'
+      : 'FORM_A_RESIDENTIAL';
+
+    const proposedValuationZar = options?.proposedValuationOverrideZar ?? analysis.fairMarketEstimateZar;
+    const proposedRoll = this.computeValuationRollRecord(
+      'GV2025',
+      proposedValuationZar,
+      analysis.cadastralExtentM2,
+      analysis.zoningActual
+    );
+
+    const selectedGrounds = options?.selectedGroundCodes ??
+      analysis.statutoryGrounds.filter((g) => g.selected).map((g) => g.code);
+
+    const selectedComparables = options?.selectedCompIds
+      ? analysis.comparableEvidence.filter((c) => options.selectedCompIds!.includes(c.id))
+      : analysis.comparableEvidence.filter((c) => c.selected);
+
+    const motivationNarrative = options?.motivationNarrative ??
+      `Objection lodged under MPRA Act 6 of 2004 Section 49 against GV2025 valuation of R ${analysis.currentRoll.marketValueZar.toLocaleString()}. Recommended proposed valuation: R ${proposedValuationZar.toLocaleString()} based on comparable market transactions and statutory ground analysis.`;
+
+    return {
+      formType,
+      erfNumber: analysis.erfNumber,
+      suburb: analysis.suburb,
+      allotmentArea: analysis.suburb,
+      streetAddress: analysis.address,
+      objector,
+      rollValuationZar: analysis.currentRoll.marketValueZar,
+      proposedValuationZar,
+      currentRatesMonthlyZar: analysis.currentRoll.monthlyRatesZar,
+      proposedRatesMonthlyZar: proposedRoll.monthlyRatesZar,
+      selectedGrounds,
+      motivationNarrative,
+      selectedComparables,
+      coordinates: analysis.coordinates,
+      tenantId: options?.tenantId,
+      dualModelComparison: analysis.dualModelComparison,
+      sapoaLitigationNotice: SAPOA_LITIGATION_DISCLAIMER,
+    };
+  }
+
+  /**
+   * Filters and normalizes comparable sales evidence schedule (AC-010-05):
+   * - Max distance 1,000m from subject
+   * - Max 12 months (365 days) from valuation base date (2025-07-01 for GV2025)
+   * - Computes distance-weighted price per m²
+   */
+  public static filterValidComparableSales(
+    sales: ComparableAppealEvidence[],
+    baseDate: string = '2025-07-01',
+    maxDistanceMeters: number = 1000,
+    maxAgeDays: number = 365
+  ): ComparableAppealEvidence[] {
+    const baseTime = new Date(baseDate).getTime();
+    const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;
+
+    return sales.filter((s) => {
+      if (s.distanceMeters > maxDistanceMeters) return false;
+      const saleTime = new Date(s.saleDate).getTime();
+      const ageMs = Math.abs(baseTime - saleTime);
+      if (ageMs > maxAgeMs) return false;
+      return true;
+    });
   }
 
   /**

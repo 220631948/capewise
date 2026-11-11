@@ -2,53 +2,55 @@
  * ============================================================
  * FILE: src/components/map/drawer/EnvironmentTab.tsx
  * PURPOSE:
- *   Environmental risk intelligence, atmospheric monitoring, wildfire,
+ *   Environmental risk intelligence, statutory floodline & coastal setback
+ *   screening (PBI-016), groundwater table analysis, atmospheric monitoring,
  *   solar potential, and 500m catchment buffer analysis tab for RightDetailDrawer.
  *
  * RESPONSIBILITIES:
  *   - Render PropertySpatialContextCard (atmosphere, fire, seismic, NDVI)
- *   - Host EnvironmentalSummaryCard, AirQualityPanel, and SolarPotentialPanel
- *   - Render NeighborhoodProfile
- *   - Provide 500m walking catchment buffer trigger and results inspection
+ *   - Render EnvironmentalHazardCard (PBI-016 quad-state flood & coastal setback screener)
+ *     Strictly enforces no false "clear" badge claims under PRAR-X Pattern 2
+ *   - Render FloodWaterTableRiskCard (Cape Flats aquifer, groundwater depth)
+ *   - Provide 500m walking catchment buffer trigger and vector results inspection
+ *   - Host SolarPotentialPanel, AirQualityPanel, EnvironmentalSummaryCard, and NeighborhoodProfile
  *
  * ARCHITECTURE ROLE:
- *   Environmental and climate risk tab inside RightDetailDrawer. Extracted in Phase 3.
- *
- * KEY ELEMENTS:
- *   - EnvironmentTab (exported React.FC component)
- *   - PropertySpatialContextCard integration
- *   - SolarPotentialPanel & AirQualityPanel
- *   - 500m Catchment buffer scanner
+ *   Environmental and climate risk category tab inside RightDetailDrawer.
  *
  * DEPENDENCIES:
- *   - react, lucide-react (Layers, CircleDashed, Activity, Check, X)
+ *   - react, lucide-react (Layers, Activity, Check, X)
  *   - @/components/ui/Button
+ *   - @/components/planning/EnvironmentalHazardCard
+ *   - @/services/spatial/EnvironmentalHazardService
  *   - @/components/map/PropertySpatialContextCard
  *   - @/components/map/EnvironmentalSummaryCard
  *   - @/components/env/SolarPotentialPanel
  *   - @/components/env/AirQualityPanel
  *   - @/components/neighborhood/NeighborhoodProfile
+ *   - ./FloodWaterTableRiskCard
  *   - @/lib/utils (cn)
  *   - ./types (DrawerTabComponentProps)
  *
- * DATA FLOW:
- *   Input: DrawerTabComponentProps (feature, buffer states, callbacks)
- *   Output: Buffer trigger events and save to drawings
- *
  * CHANGE NOTES:
- *   - 2026-09-22: Integrated FloodWaterTableRiskCard for statutory flood plain & groundwater depth visibility.
- *   - 2026-09-16: Extracted from RightDetailDrawer.tsx (Phase 3 decomposition).
- *
- * AI AGENT NOTES:
- *   - Design tokens: surface-*, primary-*, state-* scales only
- *   - 44px min-height for action buttons
+ *   - 2026-11-07: Wired PBI-016 EnvironmentalHazardCard with quad-state
+ *     statutory screening (NWA §144, NEM:ICMA §15, CoCT Coastal By-Law 2020)
+ *     and safe-harbor disclosures.
+ *   - 2026-11-07: Refined Spatial Studio aesthetic: replaced non-compliant violet
+ *     classes with canonical primary-* tokens; applied text-[10px] font-bold uppercase
+ *     tracking-wider micro-labels; tabular-nums font-mono metrics; min-44px touch targets.
  * ============================================================
  */
 
-import React from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { PropertySpatialContextCard } from '@/components/map/PropertySpatialContextCard';
+import { EnvironmentalHazardCard } from '@/components/planning/EnvironmentalHazardCard';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
+import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
+import { WildfireRiskCard } from '@/components/environmental/WildfireRiskCard';
+import { NdviVegetationCard } from '@/components/environmental/NdviVegetationCard';
+import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
 import { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
@@ -68,20 +70,97 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   isSavingBuffer,
   className,
 }) => {
+  // PBI-016: Quad-state environmental hazard evaluation (Floodlines & Coastal Setback)
+  const hazardAssessment = useMemo<EnvironmentalHazardResult>(() => {
+    if (feature?.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')) {
+      try {
+        return EnvironmentalHazardService.evaluateParcelGeometry(feature as any);
+      } catch {
+        // Fall back to coordinate evaluation
+      }
+    }
+
+    const coords: [number, number] | null = feature?.center
+      ? (Array.isArray(feature.center)
+          ? [feature.center[0], feature.center[1]]
+          : [feature.center.lng, feature.center.lat])
+      : (feature as any)?.centroidLng && (feature as any)?.centroidLat
+      ? [(feature as any).centroidLng, (feature as any).centroidLat]
+      : null;
+
+    return EnvironmentalHazardService.evaluateCoordinate(coords);
+  }, [feature]);
+
+  const sg26Code = feature.sg26 || (feature.properties as any)?.sg26 || feature.id;
+
+  const [wildfireAssessment, setWildfireAssessment] = useState<EnvironmentalRiskResult | null>(null);
+  const [isWildfireLoading, setIsWildfireLoading] = useState(false);
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchWildfire = async () => {
+      const coords: [number, number] | null = feature?.center
+        ? (Array.isArray(feature.center)
+            ? [feature.center[0], feature.center[1]]
+            : [feature.center.lng, feature.center.lat])
+        : (feature as any)?.centroidLng && (feature as any)?.centroidLat
+        ? [(feature as any).centroidLng, (feature as any).centroidLat]
+        : null;
+
+      if (!coords || !sg26Code) return;
+      setIsWildfireLoading(true);
+      try {
+        const res = await fetch('/api/environmental/risk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ parcelSg26: String(sg26Code), coordinates: coords }),
+        });
+        if (res.ok && isMounted) {
+          const data = await res.json();
+          setWildfireAssessment(data);
+        } else if (isMounted) {
+          setWildfireAssessment(null);
+        }
+      } catch {
+        if (isMounted) setWildfireAssessment(null);
+      } finally {
+        if (isMounted) setIsWildfireLoading(false);
+      }
+    };
+
+    fetchWildfire();
+    return () => { isMounted = false; };
+  }, [sg26Code, feature?.center]);
+
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
       <PropertySpatialContextCard feature={feature} />
+
+      {/* PBI-016: Statutory Flood & Coastal Setback Screener */}
+      <EnvironmentalHazardCard
+        assessment={hazardAssessment}
+        parcelSg26={sg26Code}
+      />
+
+      {/* PBI-052: Wildfire Exposure & Fynbos WUI Screener */}
+      <WildfireRiskCard
+        assessment={wildfireAssessment}
+        isLoading={isWildfireLoading}
+      />
+
+      {/* PBI-054: Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
+      <NdviVegetationCard />
 
       {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
       <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />
 
       {/* 500m Geodesic Catchment Walking Buffer Scanner */}
       {setShowBuffer && (
-        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-3">
+        <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3">
-              <div className="h-9 w-9 rounded-lg bg-violet-100 dark:bg-violet-950 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+              <div className="h-9 w-9 rounded-lg bg-primary-100 dark:bg-primary-950 text-primary-600 dark:text-primary-400 flex items-center justify-center shrink-0 border border-primary-200/50 dark:border-primary-800/50">
                 <Layers className="h-5 w-5" />
               </div>
               <div>
@@ -89,7 +168,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
                   <h5 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
                     500m Catchment Buffer
                   </h5>
-                  <span className="text-[10px] font-bold uppercase tracking-wider bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 px-2 py-0.5 rounded-full">
+                  <span className="text-[10px] font-bold uppercase tracking-wider bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 px-2 py-0.5 rounded-full border border-primary-200/50 dark:border-primary-800/50">
                     ~6 min walk
                   </span>
                 </div>
@@ -104,7 +183,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
             <Button
               variant={showBuffer ? "secondary" : "primary"}
               size="sm"
-              className="flex-1 min-h-[44px] text-xs font-semibold cursor-pointer"
+              className="flex-1 min-h-[44px] text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               onClick={() => setShowBuffer(!showBuffer)}
             >
               {showBuffer ? (
@@ -125,7 +204,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
                 variant="outline"
                 size="sm"
                 disabled={isSavingBuffer || isAnalyzingBuffer}
-                className="min-h-[44px] text-xs font-medium border-violet-500/30 text-violet-600 dark:text-violet-400 hover:bg-violet-500/10 cursor-pointer shrink-0"
+                className="min-h-[44px] text-xs font-semibold border-primary-500/30 text-primary-600 dark:text-primary-400 hover:bg-primary-500/10 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 onClick={() => onSaveBufferToDrawings()}
               >
                 {isSavingBuffer ? (
@@ -139,9 +218,9 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
           </div>
 
           {showBuffer && (
-            <div className="pt-2 border-t border-surface-200 dark:border-surface-800 space-y-2.5">
+            <div className="pt-2 border-t border-surface-200/80 dark:border-surface-800 space-y-2.5">
               <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest font-mono">
+                <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider font-mono">
                   Catchment Intelligence
                 </span>
                 {isAnalyzingBuffer && (
@@ -153,11 +232,11 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
               </div>
 
               {bufferResults.length === 0 && !isAnalyzingBuffer ? (
-                <div className="p-3 bg-surface-100 dark:bg-surface-800/50 border border-surface-200 dark:border-surface-700/50 rounded-lg text-center space-y-1">
+                <div className="p-3 bg-surface-100/70 dark:bg-surface-800/50 border border-surface-200/70 dark:border-surface-700/50 rounded-lg text-center space-y-1">
                   <p className="text-xs font-medium text-surface-700 dark:text-surface-300">
                     No intersecting features detected in active layers.
                   </p>
-                  <p className="text-[11px] text-surface-400">
+                  <p className="text-[11px] text-surface-500 dark:text-surface-400">
                     Tip: Enable Infrastructure (Clinics, Schools) or Transport overlays in the left panel to detect specific amenities.
                   </p>
                 </div>
@@ -166,10 +245,12 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
                   {bufferResults.map((group, idx) => (
                     <div
                       key={idx}
-                      className="p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between text-xs"
+                      className="p-2.5 rounded-lg border border-surface-200/70 dark:border-surface-800 bg-surface-100/50 dark:bg-surface-800/40 flex items-center justify-between text-xs min-w-0"
                     >
-                      <span className="font-semibold text-surface-800 dark:text-surface-200">{group.category}</span>
-                      <span className="font-mono text-primary-600 dark:text-primary-400 font-bold">
+                      <span className="font-semibold text-surface-800 dark:text-surface-200 truncate max-w-[140px]" title={group.category}>
+                        {group.category}
+                      </span>
+                      <span className="tabular-nums font-mono text-primary-600 dark:text-primary-400 font-bold shrink-0">
                         {group.count} features
                       </span>
                     </div>

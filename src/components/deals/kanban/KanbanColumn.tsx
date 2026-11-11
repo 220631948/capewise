@@ -106,7 +106,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({ id, stageConfig, dea
             <select
               value={id}
               onChange={e => onBulkMove(e.target.value as DealStage)}
-              className="ml-auto bg-surface-950 border border-surface-700 rounded-lg px-2 py-1 text-xs text-surface-200 min-h-[44px]"
+              className="ml-auto bg-surface-900 border border-surface-700 rounded-lg px-2 py-1 text-xs text-surface-200 min-h-[44px]"
               aria-label={`Bulk move ${stageConfig.label} deals`}
             >
               {PIPELINE_STAGES.map(s => (

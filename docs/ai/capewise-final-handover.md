@@ -1,3 +1,10 @@
+<!--
+FILE: docs/ai/capewise-final-handover.md
+PURPOSE: AI / Gemini integration report, plan, or capability matrix.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise Full-Stack Feature Recovery, Integration & Handover Report
 
 - **Document ID**: CW-HANDOVER-20261008-01

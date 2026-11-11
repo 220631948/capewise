@@ -1,9 +1,15 @@
 <!--
 FILE: docs/planning/05-PRODUCT-BACKLOG.md
 PURPOSE: Actionable, multi-dimensionally scored product backlog items (PBIs) for engineering and autonomous agent intake.
-LAST-VERIFIED: 2026-10-29 (PBI-045 implemented and verified locally — SPEC-UPDATE-061)
+LAST-VERIFIED: 2026-11-06 (reconciliation pass, docs-only: PBI-050 marked IMPLEMENTED on master; PBI-052-054 stale `PBI-051` prerequisite labels corrected and landing status recorded)
 AUTHORITY: High (Actionable Work Queue)
 CHANGE NOTES:
+  - 2026-11-06 (reconciliation pass, docs-only; no scoring or wave change): PBI-050 §2 cell set to `IMPLEMENTED` on master with deployment approval outstanding (plan records `Mode: IMPLEMENTED`; pilot suite inside `test:quality`; stale PR #558 must be closed, not merged). §3 PBI-052/053/054: the `PBI-051` prerequisite label was false for all three (none reads PMTiles) — replaced with each item's genuine blocker (pgRouting unprovisioned; TiTiler host absent + `stacSentinelNdvi` owner conflict; boundary-data owner decision), and 2026-11-05 landing status recorded.
+  - 2026-11-01 (PBI-029 reconciliation & count correction): `PBI-029` set to `CURRENT` in §1. `StatutoryHardBlockerService` now matches its own plan (QDR-087-retired `CLEAR_OF_IDENTIFIED_BLOCKERS` replaced by a fail-closed `INSUFFICIENT_EVIDENCE` verdict; sub-screener ingestion; NHRA §34 advisory always attached; non-authoritative parcel records graded `DEMO_FIXTURE_SPATIAL`), and `DepartureDeltaService` delegates to it with `effectiveRiskScore`. The `152/152` and `165/165` `test:quality` figures in the 2026-10-31 entries are superseded by **179/179** (134 baseline + 18 PBI-029 + 13 PBI-033 + 14 PBI-034) and are retained unrewritten as dated claims. Two UI-integration claims remain false and are recorded as open gaps in `15-NEXT-WORK-QUEUE.md` change notes, not as delivered.
+  - 2026-10-31 (PBI-034 implementation & verification, SPEC-UPDATE-077): `PBI-034` set to `CURRENT`. Canonical `PermitwiseJobService.ts` implemented with deterministic in-flight de-duplication, in-memory & Firestore job persistence (`IPermitwiseJobStore`), 5-stage progress pipeline (`CADASTRE_LOOKUP` -> `ZONING_RULES` -> `STATUTORY_BLOCKERS` -> `DEPARTURE_EVAL` -> `SYNTHESIS`), strict cross-tenant 404 isolation, and stalled job recovery. Mounted `POST /api/permitwise/feasibility/assess` (`202 Accepted`) and `GET /api/permitwise/jobs/:jobId` (`Retry-After: 2`) in `server.ts` with `planningLimiter` and `requireAuth()`. Authored client React hook `usePermitwiseJob.ts` and `AssessmentJobProgressCard.tsx` using `surface-50..900` tokens and WCAG AA contrast. Authored test suites `scripts/pbi034.feasibility_job_queue.test.ts` (9/9 PASS) and `AssessmentJobProgressCard.unit.test.ts` (5/5 PASS) wired into `test:quality` (161/161 PASS). All quality gates passing.
+  - 2026-10-31 (PBI-034 PRAR-X plan authoring, SPEC-UPDATE-075): Updated `PBI-034` status and scope in §1 and §3. Backed by authoritative PRAR-X Level A TDD plan `docs/plans/2026-10-31-pbi-034-feasibility-assessment-job-queue.md` under QDR-101..107. Asynchronous dispatch route `POST /api/permitwise/feasibility/assess` returning `202 Accepted` with `jobId` and `pollUrl`; polling `GET /api/permitwise/jobs/:jobId` returning `Retry-After: 2`; Firestore `jobs/{jobId}` worker with concurrency control (`maxConcurrency: 4`); 5-stage progress telemetry; deterministic in-flight deduplication; strict cross-tenant 404 isolation; and client `usePermitwiseJob` hook with `AssessmentJobProgressCard`. Implementation remains BLOCKED pending explicit implementation intake authorization.
+  - 2026-10-31 (PBI-033 implementation & verification, SPEC-UPDATE-074): `PBI-033` set to `CURRENT`. Canonical `ReportVerificationService.ts` implemented with dual verification (`handleReportVerification` and `handleArtifactVerification`), zero-PII POPIA sanitization, shortcode & 64-char hex resolution, decoupled claims, and ADR-0022 scheme amendment currency notices. Updated `server.ts` to wire `GET /api/reports/verify/:sealId` and mount `POST /api/reports/verify/:sealId/artifact` under `planningLimiter`. Authored public client verification page `src/pages/VerifyReportPage.tsx` with WebCrypto drag-and-drop hash verification and mounted `/verify` & `/verify/:sealId` in `src/App.tsx`. Authored test suites `scripts/pbi033.cryptographic_seal_verification.test.ts` (11/11 PASS) and `src/pages/__tests__/VerifyReportPage.unit.test.ts` (2/2 PASS) wired into `test:quality` (165/165 PASS). All quality gates passing.
+  - 2026-10-31 (PBI-033 PRAR-X plan authoring, SPEC-UPDATE-073): Updated `PBI-033` status and scope in §1 and §3. Backed by authoritative PRAR-X Level A TDD plan `docs/plans/2026-10-31-pbi-033-cryptographic-feasibility-seal-and-verification.md` under QDR-094..100. Dual verification (`GET /api/reports/verify/:sealId` + `POST /api/reports/verify/:sealId/artifact` / `?artifactSha256=...`), decoupled claims (`PBI-042`), zero-PII POPIA sanitization, shortcode resolution, ADR-0022 scheme amendment currency, and public client UI (`VerifyReportPage.tsx`). Implementation remains BLOCKED pending explicit implementation intake authorization.
   - 2026-10-29 (PBI-045 implementation, SPEC-UPDATE-061): `PBI-045` set to `CURRENT`. Five defects fixed in `server.ts`, `src/agent-core/tools/envSolar.ts`, `src/components/env/SolarPotentialPanel.tsx` and `src/types/environmental.ts`, plus the new pure module `src/services/solar/solarProviderKey.ts` and gate `scripts/pbi045.solarHygiene.test.ts` (30/30). Plan §H holds the evidence and the residual risks; `GOOGLE_SOLAR_API_KEY` stays as a deprecated fallback pending operator confirmation of the Azure environment. No score, wave or dependency changed.
   - 2026-10-29 (PBI-045 plan authored, SPEC-UPDATE-060): corrected the `PBI-045` problem statement and acceptance criteria after each inherited claim was checked against source. Three were falsified: the `solar.googleapis.com` egress declaration is **not** a dual-write breach (direct server-side egress is deliberately absent from the proxy allowlist per `src/agent-core/AGENTS.md`, and the matrix row was already `RESOLVED (documentation) 2026-10-28`); the provider cache bound is **30** consecutive calendar days, not 25 (`environmental.ts:158` was an unsourced comment contradicting its own constant at `:169`); and the `Tier-0 · CoCT Solar Model` badge was removed on 2026-10-27. Replaced those with the five verified defects, including two the backlog had missed (`envSolar` emitting tier-1 evidence without a lookup; expired cache records never deleted). At authoring time status stayed `PLANNED` and the plan was `PLAN_DRAFT`; both were superseded by the implementation entry above.
   - 2026-10-29 (docs reconciliation, SPEC-UPDATE-059): set `PBI-041`..`044` execution status to `CURRENT` (working tree, uncommitted, tests re-run) and `PBI-032` to `CURRENT` (PR #495 merged, Phase 2 verified). `PBI-045` stays `PLANNED` — no plan exists. No score, wave or dependency was changed.
@@ -76,32 +82,32 @@ To compare candidates using explicit estimates and evidence confidence, each ite
 | `PBI-007` | **Evidence-Sealed Due Diligence Dossier PDF Export** | `FEATURE` | `FEAT-REP-001` | `P1` | `L` | **50** (5/5/5/4/4/4/4/4/3/3/4/2) | `WAVE-2` | `PARTIAL` (current assurance; historical implementation below) | `PBI-005`, `PBI-006` (`661db4a`) |
 | `PBI-008` | **DMS 2015 3D Envelope & Massing UI Polish** | `FEATURE` | `FEAT-PLAN-001` | `P1` | `L` | **47** (4/4/5/4/5/3/3/4/3/3/5/4) | `WAVE-2` | `CURRENT` | `CAP-006` (`a1e4736`, 2/2 tests) |
 | `PBI-009` | **Multi-Parcel Site Assembly Feasibility Calculation** | `FEATURE` | `FEAT-SPAT-001` | `P1` | `M` | **45** (4/4/3/4/4/3/3/4/4/3/5/4) | `WAVE-2` | `CURRENT` | `CAP-007` (`85858a1`, 2/2 tests) |
-| `PBI-010` | **Valuation Objection Evidence Pack Generator** | `FEATURE` | `FEAT-VAL-001` | `P1` | `M` | **46** (5/4/5/2/4/5/3/4/4/4/3/3) | `WAVE-2` | `CURRENT` | `PBI-007`, `CAP-004` (`beac6c9`, 3/3 tests) |
+| `PBI-010` | **Valuation Objection Evidence Pack Generator** | `FEATURE` | `FEAT-VAL-001` | `P1` | `M` | **46** (5/4/5/2/4/5/3/4/4/4/3/3) | `WAVE-2` | `CURRENT` | `PBI-007`, `CAP-004` (`8260a11e`, 7/7 tests in `scripts/valuation-objection-pack.test.ts`; Dual-Model rates, SAPOA v CoCT judicial notice, Form A/B routing) |
 | `PBI-011` | **Comparable Sales Spatial Matching Algorithm** | `FEATURE` | `FEAT-VAL-002` | `P2` | `M` | **43** (4/4/3/4/3/3/3/3/3/3/4/3) | `WAVE-2` | `CURRENT` | `CAP-008` (`c7a3345`, 1/1 test) |
-| `PBI-012` | **Production Outbound MCP Server API Key Guard** | `ENABLER` | `FEAT-DEV-001` | `P2` | `S` | **44** (3/4/3/4/5/4/3/4/4/4/4/2) | `WAVE-3` | `PARTIAL` (current assurance; historical implementation below) | `CAP-014`, `PBI-001` (`7d2a0d1`, 88/88 tests) |
+| `PBI-012` | **Production Outbound MCP Server API Key Guard** | `ENABLER` | `FEAT-DEV-001` | `P2` | `S` | **44** (3/4/3/4/5/4/3/4/4/4/4/2) | `WAVE-3` | `CURRENT` | `CAP-014`, `PBI-001` (`ade12b29`, 88/88 tests; synthetic cadastre defaults eliminated, provenance tagged `cct-cadastre-demonstrator` vs `cct-remote-unverified`) |
 | `PBI-013` | **Heritage Protection Overlay (HPOZ) Spatial Layer** | `DATA` | `FEAT-PLAN-002` | `P2` | `S` | **38** (3/3/3/3/4/3/2/4/4/4/4/3) | `WAVE-3` | `PLANNED` | `DATA-006` (`RES-007`) |
 | `PBI-014` | **Deals Pipeline Stage Validation & Team Activity** | `FEATURE` | `FEAT-COLL-001` | `P2` | `M` | **39** (3/3/2/5/3/3/2/4/4/4/4/2) | `WAVE-3` | `PARTIAL` | `CAP-009` |
-| `PBI-015` | **Sectional Title Schemes Data Ingestion Spike** | `RESEARCH` | `FEAT-PROP-001` | `P2` | `M` | **36** (4/4/3/4/4/2/4/2/3/2/1/3) | `WAVE-3` | `RESEARCH` | `RES-004` (`DATA-004`) |
-| `PBI-016` | **Environmental Flood & Coastal Setback Screener** | `FEATURE` | `FEAT-SPAT-002` | `P2` | `M` | **37** (3/3/3/3/4/3/2/3/3/4/4/2) | `WAVE-3` | `PLANNED` | `DATA-007` |
+| `PBI-015` | **Sectional Title Schemes Ingestion & Unit Disambiguation** | `FEATURE` | `FEAT-PROP-001` | `P2` | `M` | **36** (4/4/3/4/4/2/4/2/3/2/1/3) | `WAVE-3` | `BLOCKED` (authoritative plan authored; implementation BLOCKED pending intake authorization and RES-004; `SPEC-UPDATE-081`) | `RES-004` (`DATA-004`) |
+| `PBI-016` | **Environmental Flood & Coastal Setback Screener** | `FEATURE` | `FEAT-SPAT-002` | `P2` | `M` | **37** (3/3/3/3/4/3/2/3/3/4/4/2) | `WAVE-3` | `CURRENT` (implemented and verified locally; 25/25 tests pass; `SPEC-UPDATE-085`) | `DATA-007` |
 | `PBI-017` | **White-Label Corporate Branding for PDF Dossiers** | `FEATURE` | `FEAT-COMM-003` | `P3` | `S` | **34** (2/3/2/4/3/2/2/4/4/4/4/2) | `WAVE-4` | `CURRENT` | `PBI-007` (`683f431`, 3/3 tests) |
 | `PBI-018` | **Enterprise Immutable Audit Logging Stream** | `COMPLIANCE` | `FEAT-ENT-001` | `P2` | `M` | **41** (3/4/2/4/3/5/3/4/4/3/4/2) | `WAVE-4` | `CURRENT` | `CAP-018`, `PBI-001` (`ENAB-014`, `OBS-001`; `scripts/pbi018.audit_logging.test.ts` 6/6 tests) |
 | `PBI-019` | **Multi-Seat Tenant Organization Invitations** | `ENABLER` | `FEAT-ADM-002` | `P2` | `S` | **40** (3/3/3/4/2/3/3/4/4/4/4/3) | `WAVE-4` | `CURRENT` | `PBI-001` (`SEC-002`; `scripts/pbi019.tenant_invites.test.ts` 7/7 tests) |
 | `PBI-020` | **Sub-Meter Satellite Change Detection Spike** | `RESEARCH` | `FEAT-RES-001` | `P4` | `XL` | **21** (2/2/3/2/4/2/1/1/1/2/2/1) | `WAVE-7` | `RESEARCH` | `RES-009` |
 | `PBI-021` | **Project Workspace Evidence Timeline Consolidation** | `FEATURE` | `FEAT-COLL-001` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-3` | `PROPOSED` | `PBI-019`, `ENAB-003` |
 | `PBI-022` | **Reusable Analysis Templates (Layer Sets, Buffers, Report Sections)** | `FEATURE` | `FEAT-COLL-001` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-3` | `PROPOSED` | `PBI-021` |
-| `PBI-023` | **Evidence-Copilot Output Governance (Claim-Level Citation & Dating)** | `FEATURE` | `FEAT-AI-001` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-3` | `PROPOSED` | `PBI-003`, `ENAB-005`, `GATE-12` |
+| `PBI-023` | **Evidence-Copilot Output Governance (Claim-Level Citation & Dating)** | `FEATURE` | `FEAT-AI-001` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-3` | `CURRENT` | `PBI-003`, `ENAB-005`, `GATE-12` (`2a6ef257`, verified token context binding in `POST /api/agent/stream` + statutory advisory disclaimer) |
 | `PBI-024` | **Dossier Version History & Change Log** | `FEATURE` | `FEAT-REP-002` | `P2` | `M` | **unscored** (see scoring note below) | `WAVE-4` | `PROPOSED` | `PBI-006`, `PBI-021` |
 | `PBI-025` | **Segment-Aware Onboarding & Verified Sample Dossier** | `FEATURE` | `FEAT-ADM-001` | `P1` | `S` | **unscored** (see scoring note below) | `WAVE-1` | `PROPOSED` | `PBI-007` |
 | `PBI-026` | **Land Use Permitting Rights Matrix (DMS 2015 Rules)** | `FEATURE` | `FEAT-PERM-001` | `P1` | `M` | **46** (5/4/3/4/4/5/4/4/3/4/3/3) | `WAVE-3` | `PARTIAL` | `CAP-004`, `CAP-026`, `ADR-0017` (`be2da97`; 11 of 12 zones carry no setback/parking rules — `PW-05`) |
 | `PBI-027` | **Section 42 Departure Delta Calculator & Hard Blocker Rules Engine** | `FEATURE` | `FEAT-PERM-002` | `P1` | `M` | **44** (4/4/3/4/4/4/4/4/3/4/3/3) | `WAVE-3` | `PARTIAL` | `PBI-026`, `CAP-027`, `ADR-0025` (`5eab8fc` baseline unauthenticated; scoped auth remediation verified under `PBI-036`, broader `RISK-011` remains open) |
 | `PBI-028` | **Development Potential & Opportunity Scoring Engine** | `FEATURE` | `FEAT-PERM-003` | `P1` | `M` | **45** (5/4/3/4/4/4/4/4/3/4/3/3) | `WAVE-3` | `PARTIAL` | Scenario-only; source provenance, parking applicability and scoring decisions remain blocked. See [API contract](../API_CONTRACTS.md) and [recovery plan](../plans/2026-10-27-implementation-and-validation-plan.md). |
-| `PBI-029` | **Statutory Hard Blocker Gate (Heritage/Coastal/Slope Cap)** | `COMPLIANCE` | `FEAT-PERM-002` | `P0` | `S` | **52** (5/3/2/4/5/5/4/4/4/4/4/4) | `WAVE-3` | `PLANNED` | `PBI-028`, `ADR-0025` |
-| `PBI-030` | **Multi-Parcel Cadastral Union & Contiguity Evaluation** | `SPATIAL` | `FEAT-PERM-003` | `P2` | `L` | **38** (4/3/2/4/4/3/3/4/2/3/3/3) | `WAVE-3` | `PLANNED` | `ENAB-020`, `ADR-0019` |
-| `PBI-031` | **Consolidation Yield & Unutilized Bulk Delta Engine** | `FEATURE` | `FEAT-PERM-003` | `P2` | `M` | **40** (4/4/2/4/4/3/3/4/3/3/3/3) | `WAVE-3` | `PLANNED` | `PBI-030` |
+| `PBI-029` | **Statutory Hard Blocker Gate (Heritage/Coastal/Slope Cap)** | `COMPLIANCE` | `FEAT-PERM-002` | `P0` | `S` | **52** (5/3/2/4/5/5/4/4/4/4/4/4) | `WAVE-3` | `CURRENT` (implemented and verified locally; 18/18 tests pass; `SPEC-UPDATE-072`) | `PBI-028`, `ADR-0025` |
+| `PBI-030` | **Multi-Parcel Cadastral Union & Contiguity Evaluation** | `SPATIAL` | `FEAT-PERM-003` | `P2` | `L` | **38** (4/3/2/4/4/3/3/4/2/3/3/3) | `WAVE-3` | `CURRENT` (implementation complete & verified locally; 13/13 TDD cases pass; `SPEC-UPDATE-082`; uncommitted, awaiting commit/push authorization) | `ENAB-020`, `ADR-0019` |
+| `PBI-031` | **Consolidation Yield & Unutilized Bulk Delta Engine** | `FEATURE` | `FEAT-PERM-003` | `P2` | `M` | **40** (4/4/2/4/4/3/3/4/3/3/3/3) | `WAVE-3` | `CURRENT` (implemented and verified locally; 15/15 tests pass; `SPEC-UPDATE-083`) | `PBI-030` |
 | `PBI-032` | **Archival Feasibility PDF Dossier Generation** | `FEATURE` | `FEAT-PERM-004` | `P1` | `M` | **47** (4/5/4/4/4/4/4/4/3/4/4/3) | `WAVE-4` | `CURRENT` (PR #495 merged `e1583a8`; Phase 2 verified locally, `SPEC-UPDATE-048`) | `PBI-026`, `ENAB-022` |
-| `PBI-033` | **Cryptographic Feasibility Seal & Verification Endpoint** | `SECURITY` | `FEAT-PERM-004` | `P1` | `S` | **48** (4/4/3/4/4/5/4/4/4/4/4/4) | `WAVE-4` | `PLANNED` | `ENAB-022`, `ADR-0018` |
-| `PBI-034` | **Feasibility Assessment Job Queue & Status Polling** | `ENABLER` | `FEAT-PERM-001` | `P1` | `M` | **45** (4/4/2/4/3/4/5/4/3/4/4/4) | `WAVE-3` | `PLANNED` | `ENAB-019`, `ADR-0018` |
-| `PBI-035` | **Regulatory Scheme Amendment Detection & Reassessment Trigger** | `FEATURE` | `FEAT-PERM-004` | `P2` | `M` | **39** (3/3/2/4/4/4/3/4/3/3/3/3) | `WAVE-4` | `PLANNED` | `ADR-0022`, `PBI-033` |
+| `PBI-033` | **Cryptographic Feasibility Seal & Verification Endpoint** | `SECURITY` | `FEAT-PERM-004` | `P1` | `S` | **48** (4/4/3/4/4/5/4/4/4/4/4/4) | `WAVE-4` | `CURRENT` (implemented and verified locally; 13/13 tests pass; `SPEC-UPDATE-074`) | `ENAB-022` (`PBI-042` byte-hashing complete), `ADR-0018` |
+| `PBI-034` | **Feasibility Assessment Job Queue & Status Polling** | `ENABLER` | `FEAT-PERM-001` | `P1` | `M` | **45** (4/4/2/4/3/4/5/4/3/4/4/4) | `WAVE-3` | `CURRENT` (implemented and verified locally; 14/14 tests pass; `SPEC-UPDATE-077`) | `ENAB-019`, `ADR-0018` |
+| `PBI-035` | **Regulatory Scheme Amendment Detection & Reassessment Trigger** | `FEATURE` | `FEAT-PERM-004` | `P2` | `M` | **39** (3/3/2/4/4/4/3/4/3/3/3/3) | `WAVE-4` | `CURRENT` (implemented and verified locally; 17/17 tests pass; `SPEC-UPDATE-084`) | `ADR-0022`, `PBI-033` |
 | `PBI-036` | **PermitWise Route Authorization Parity & Fail-Closed Token Guard** | `SECURITY` | `FEAT-PERM-002` | `P0` | `S` | **unscored** (remediation, not a feature — see scoring note) | `WAVE-3` | `CURRENT` (scoped; see plan §8 and queue) | `ENAB-023`, `RISK-011`, `CONFLICT-018`, `ADR-0017` (`PW-01`, `PW-02`) |
 | `PBI-037` | **PermitWise Test Executability & Behaviour-Assertion Conversion** | `ENABLER` | `FEAT-PERM-001`, `FEAT-PERM-002` | `P0` | `S` | **unscored** (remediation, not a feature — see scoring note) | `WAVE-3` | `CURRENT` (scoped; see plan §8 and queue) | `ENAB-024`, `RISK-012`, `PW-09`, `ENAB-008` |
 | `PBI-038` | **Automated Consent Use & Rezoning Prerequisite Engine** (re-minted from the `PBI-027` label, `CONFLICT-017`) | `FEATURE` | `FEAT-PERM-001` | `P1` | `M` | **44** (inherited from the mislabelled `PBI-027` row, `SPEC-UPDATE-017`) | `WAVE-3` | `PLANNED` | `PBI-026`, `RES-022` — **`BLOCKED`** on foundation/legal readiness and own plan/approval; 036/037 auth/test prerequisites locally satisfied |
@@ -116,7 +122,7 @@ To compare candidates using explicit estimates and evidence confidence, each ite
 | `PBI-047` | **PVGIS TMY adapter, parameter-hash cache and model oracles** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `L` | **unscored** (Tier 5 seed only) | Unassigned — plan S2 | `PROPOSED` — `BLOCKED` on `PBI-041`..`045`, `PBI-046` | `ADR-0027` A2/A3; plan D-16..D-21 |
 | `PBI-048` | **Dispatch engine, tariff plan store and two-branch comparison** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `L` | **unscored** (Tier 5 seed only) | Unassigned — plan S3 | `PROPOSED` — `BLOCKED` on `PBI-047`, measured compute benchmark | `ADR-0027` A5; plan D-22..D-25, D-35 |
 | `PBI-049` | **Load import (derived intervals only) and financing model** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `M` | **unscored** (Tier 5 seed only) | Unassigned — plan S4 | `PROPOSED` — `BLOCKED` on `PBI-048` | Plan D-12, D-26 |
-| `PBI-050` | **Evidence manifest, sealed screening report and three-property pilot** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `L` | **unscored** (Tier 5 seed only) | Unassigned — plan S5–S6 | `PROPOSED` — `BLOCKED` on `PBI-042`, `PBI-049`, pilot consents | `ADR-0027` A6/A7; plan §7 acceptance gates |
+| `PBI-050` | **Evidence manifest, sealed screening report and three-property pilot** | `FEATURE` | [`FEAT-SOL-001`](../features/solar/FEAT-SOL-001-solar-storage-intelligence.md) | `P1` | `L` | **unscored** (Tier 5 seed only) | Unassigned — plan S5–S6 | `IMPLEMENTED` on master (plan `Mode: IMPLEMENTED`; pilot suite wired in `test:quality`) — deployment approval outstanding | `ADR-0027` A6/A7; plan §7 acceptance gates |
 
 > **Scoring note for `PBI-021`…`PBI-025` (added 2026-10-08, Task #27):** these five rows are the promotion of
 > commercial-import items that previously existed only inside PDF mirrors — `PBI-021`←`RET-02`, `PBI-022`←`RET-03`,
@@ -360,24 +366,34 @@ The owner approved the documentation amendment table and handed over the existin
 ### `PBI-030`: Multi-Parcel Cadastral Union & Contiguity Evaluation
 - **Type:** `SPATIAL` | **Priority:** `P2` | **Complexity:** `L` | **Wave:** `WAVE-3`
 - **Parent Feature:** [`FEAT-PERM-003`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md) | **Related ADR:** [`ADR-0019`](../decisions/ADR-0019-property-identity-and-cadastral-lineage.md)
-- **Problem Statement:** Infill developers evaluating site assemblies of 2–5 adjacent erven cannot easily verify whether parcels share contiguous cadastral boundaries or compute the combined site geometry.
-- **Scope:** PostGIS spatial query validating spatial contiguity (ST_Touches) across an array of SG26 parcel codes and computing unified site geometry via `ST_Union`.
+- **Authoritative Plan:** [`docs/plans/2026-10-31-pbi-030-multi-parcel-cadastral-union.md`](../plans/2026-10-31-pbi-030-multi-parcel-cadastral-union.md) (governed by QDR-111..119; **implementation complete & verified locally**; intake authorized; `SPEC-UPDATE-082` records two measured deviations from the plan's stated snap-grid/intersect mechanics; uncommitted, pending commit + push authorization)
+- **Problem Statement:** Infill developers evaluating site assemblies of 2–5 adjacent erven cannot easily verify whether parcels share contiguous cadastral boundaries or compute the combined site geometry. Naive checks fail on digitized micro-slivers or mistakenly accept diagonal point touches.
+- **Scope:** In-memory Node/TypeScript spatial engine using modular Turf.js and connected-component graph partitioning (DFS/BFS); Rook's edge-touch contiguity (shared 1D boundary line) with 50mm metric snap-grid; rejection of point-only corner touches; partial contiguity cluster partitioning; proportional split-zoning preservation with `SPLIT_ZONING_APPLICATION_REQUIRED` notice; dissolved internal common boundary metric calculation (`internalCommonBoundaryLengthMeters`) with `SERVITUDE_INVESTIGATION_ADVISORY`; REST endpoint `POST /api/permitwise/assembly/evaluate` guarded by `requireAuth()` and `planningLimiter` (20-parcel cap); and MapLibre cluster color-coded visualization.
 - **Acceptance Criteria:**
-  - `GIVEN` an array of 3 SG26 parcel codes
+  - `GIVEN` an array of contiguous cadastral parcel polygons
   - `WHEN` evaluated by `POST /api/permitwise/assembly/evaluate`
-  - `THEN` if all parcels share boundaries, `is_contiguous: true` and a valid combined GeoJSON polygon is returned.
-  - `AND` if any parcel is non-contiguous, `is_contiguous: false` and the disconnected parcel is flagged.
+  - `THEN` returns `200 OK` with `is_contiguous: true`, a single primary cluster, and valid unioned GeoJSON polygon.
+  - `AND` if two parcels touch only at an infinitesimal corner vertex, `is_contiguous: false` and diagonal touch is rejected.
+  - `AND` if parcels have a <= 50mm digitized survey gap, the metric snap-grid bridges the gap and unions successfully.
+  - `AND` if an assemblage is partially contiguous, partitions into connected component subgraphs, returning union geometries for each cluster while isolating disconnected erven.
+  - `AND` if assembled parcels possess conflicting base zonings, retains sub-zoning area breakdown and attaches `SPLIT_ZONING_APPLICATION_REQUIRED`.
+  - `AND` computes `internalCommonBoundaryLengthMeters` and attaches `SERVITUDE_INVESTIGATION_ADVISORY`.
 
 ### `PBI-031`: Consolidation Yield & Unutilized Bulk Delta Engine
 - **Type:** `FEATURE` | **Priority:** `P2` | **Complexity:** `M` | **Wave:** `WAVE-3`
 - **Parent Feature:** [`FEAT-PERM-003`](../features/permitwise/FEAT-PERM-003-development-opportunity-matrix.md) | **Prerequisite:** `PBI-030`
-- **Problem Statement:** Developers assembling parcels need to know the net increase in permissible floor space and potential rezoning uplift resulting from formal consolidation.
-- **Scope:** Calculate consolidated site area, aggregate permissible floor area under consolidated zoning, and compare against sum of individual parcel rights to highlight assembly bonus.
+- **Authoritative Plan:** [`docs/plans/2026-10-31-pbi-031-consolidation-yield-delta-engine.md`](../plans/2026-10-31-pbi-031-consolidation-yield-delta-engine.md) (governed by QDR-120..125; implementation BLOCKED pending intake authorization)
+- **Problem Statement:** Developers assembling parcels need to know the net increase in permissible floor space, building footprint expansion, and potential rezoning uplift resulting from formal consolidation.
+- **Scope:** Multi-dimensional consolidation yield engine computing GFA bulk delta (+sqm, +%), buildable footprint expansion through internal common boundary setback elimination (DMS Item 22), and maximum dwelling unit yield under MPBL §35; dual-source built bulk headroom calculation (GIS footprint × storeys vs user override with `PROVENANCE_ESTIMATED` badge); context-aware rezoning ladder (`GR2`, `GR4`, `MU1`, `GB1`) unlocked at 1,000m² threshold; qualitative Development Charges advisory citing MPBL Item 139 with unit basis; hybrid REST endpoint `POST /api/permitwise/assembly/consolidation-yield`; and comparative telemetry UI `ConsolidationYieldCard.tsx`.
 - **Acceptance Criteria:**
   - `GIVEN` a contiguous assembly of two `SR1` parcels (600m² each) consolidating into 1,200m²
   - `WHEN` yield lift is computed
-  - `THEN` response outputs `individual_bulk_sum: 900m²`, `consolidated_bulk: 1,200m²`, `bulk_lift: +300m² (+33%)`.
-  - `AND` displays potential rezoning options unlocked by crossing the 1,000m² threshold.
+  - `THEN` response outputs `individual_bulk_sum: 900m²`, `consolidated_bulk: 1,200m²`, `bulk_lift: +300m² (+33.3%)`.
+  - `AND` computes buildable footprint expansion resulting from internal common boundary setback elimination.
+  - `AND` computes maximum dwelling unit yield lift under MPBL §35.
+  - `AND` displays potential rezoning options (`GR2`, `GR4`, `MU1`, `GB1`) unlocked by crossing the 1,000m² threshold.
+  - `AND` attaches qualitative statutory Development Charges notice (`DEVELOPMENT_CHARGES_APPLICABLE`) citing MPBL Item 139 with net additional GFA basis.
+  - `AND` calculates unutilized zoning headroom using dual-source estimation badged with `PROVENANCE_ESTIMATED`.
 
 ### `PBI-032`: Archival Feasibility PDF Dossier Generation
 - **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** `WAVE-4`
@@ -393,35 +409,43 @@ The owner approved the documentation amendment table and handed over the existin
 ### `PBI-033`: Cryptographic Feasibility Seal & Verification Endpoint
 - **Type:** `SECURITY` | **Priority:** `P1` | **Complexity:** `S` | **Wave:** `WAVE-4`
 - **Parent Feature:** [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md) | **Related ADR:** [`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md)
+- **Authoritative Plan:** [`docs/plans/2026-10-31-pbi-033-cryptographic-feasibility-seal-and-verification.md`](../plans/2026-10-31-pbi-033-cryptographic-feasibility-seal-and-verification.md) (governed by QDR-094..100; implementation BLOCKED pending intake authorization)
 - **Problem Statement:** Printed or forwarded PDF reports could be tampered with or edited to misrepresent planning feasibility to banks or investors.
-- **Scope:** Compute SHA-256 digest of normalized assessment payload, embed hash and QR code in PDF footer, persist seal in Firestore `/feasibility_seals`, and serve public verification endpoint `GET /api/reports/verify/:hash`.
+- **Scope:** Compute SHA-256 digest of normalized assessment payload and generated PDF bytes, embed hash and QR code in PDF footer, persist seal in Firestore `/feasibility_seals`, serve dual public verification endpoint `GET /api/reports/verify/:sealId` (metadata lookup) and `POST /api/reports/verify/:sealId/artifact` / `?artifactSha256=...` (byte verification via `ReportSealStore.verifyArtifactIntegrity()`), and render public verification client page `/verify/:sealId` (`VerifyReportPage.tsx`).
 - **Acceptance Criteria:**
   - `GIVEN` a generated feasibility PDF dossier
-  - `WHEN` a reviewer scans the QR code or requests `GET /api/reports/verify/:hash`
-  - `THEN` the endpoint returns `verified: true`, erf SG26 code, assessment timestamp, and snapshot metadata.
-  - `AND` if the PDF payload was altered, verification fails with `tamper_detected: true`.
+  - `WHEN` a reviewer scans the QR code or requests `GET /api/reports/verify/:sealId`
+  - `THEN` the endpoint returns `verified: true`, erf SG26 code, assessment timestamp, profile classification (`TIER_1_FACTUAL` vs `TIER_2_FEASIBILITY`), zero-PII metadata, and decoupled statutory claims (`PBI-042`).
+  - `AND` when the PDF artifact bytes or `artifactSha256` parameter are submitted to verification, `verifyArtifactIntegrity()` evaluates the SHA-256 digest against `pdfBinarySha256`, returning `artifactVerified: true` or `artifactTamperDetected: true` with a detailed claims ledger.
+  - `AND` if the municipal by-law scheme has been amended since the report issuance date, an `ADR-0022` regulatory scheme currency advisory notice is attached while byte integrity remains valid.
+  - `AND` if the PDF payload or bytes were altered, verification fails with `tamper_detected: true`.
 
 ### `PBI-034`: Feasibility Assessment Job Queue & Status Polling
 - **Type:** `ENABLER` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** `WAVE-3`
 - **Parent Feature:** [`FEAT-PERM-001`](../features/permitwise/FEAT-PERM-001-permit-feasibility-screener.md) | **Related ADR:** [`ADR-0018`](../decisions/ADR-0018-assessment-execution-orchestration.md)
+- **Authoritative Plan:** [`docs/plans/2026-10-31-pbi-034-feasibility-assessment-job-queue.md`](../plans/2026-10-31-pbi-034-feasibility-assessment-job-queue.md) (governed by QDR-101..107; implementation BLOCKED pending intake authorization)
 - **Problem Statement:** Multi-layer GIS spatial intersections (HPOZ, slope, coastal setback, zoning) take 2–6 seconds, which risks HTTP client timeouts during peak loads.
-- **Scope:** Asynchronous job execution queue with job IDs, status polling endpoint (`GET /api/permitwise/jobs/:jobId`), and webhook notification for completed assessments.
+- **Scope:** Asynchronous job execution queue with job IDs, status polling endpoint (`GET /api/permitwise/jobs/:jobId`), optional HMAC-signed webhook notification for completed assessments, and client React progress card.
 - **Acceptance Criteria:**
   - `GIVEN` an assessment request for a complex multi-parcel site
-  - `WHEN` submitted to `POST /api/permitwise/feasibility/assess`
+  - `WHEN` submitted to `POST /api/permitwise/feasibility/assess` with valid authentication
   - `THEN` returns `202 Accepted` with `job_id` and `poll_url`.
-  - `AND` status updates from `PENDING` -> `PROCESSING` -> `COMPLETED` within 10 seconds.
+  - `AND` status updates through 5 stages (`CADASTRE_LOOKUP` -> `ZONING_RULES` -> `STATUTORY_BLOCKERS` -> `DEPARTURE_EVAL` -> `SYNTHESIS`) within 10 seconds.
+  - `AND` polling `GET /api/permitwise/jobs/:jobId` by a caller from a different tenant returns `404 Not Found` (anti-enumeration defense).
+  - `AND` duplicate in-flight assessment requests for identical `(tenantId, sg26, scenarioHash)` return the existing active `jobId`.
 
 ### `PBI-035`: Regulatory Scheme Amendment Detection & Reassessment Trigger
 - **Type:** `FEATURE` | **Priority:** `P2` | **Complexity:** `M` | **Wave:** `WAVE-4`
 - **Parent Feature:** [`FEAT-PERM-004`](../features/permitwise/FEAT-PERM-004-immutable-feasibility-dossier.md) | **Related ADR:** [`ADR-0022`](../decisions/ADR-0022-regulatory-change-and-report-validity.md)
+- **Authoritative Plan:** [`docs/plans/2026-10-31-pbi-035-regulatory-scheme-amendment-detection.md`](../plans/2026-10-31-pbi-035-regulatory-scheme-amendment-detection.md) (governed by QDR-108, QDR-110; implementation BLOCKED pending intake authorization)
 - **Problem Statement:** When the City of Cape Town updates the Municipal Planning By-Law or Development Management Scheme, previously purchased reports become statutorily obsolete without customer notification.
-- **Scope:** Track statutory scheme version hashes in database; when a by-law update is ingested, flag affected historical assessments in tenant dashboard with an "Outdated By-law" notice and provide a discounted reassessment action.
+- **Scope:** Track statutory scheme version hashes in database with erf-zoning scoped rule hashing (`hash(zoneCode + parameters)` per `QDR-108`); when a by-law update is ingested, flag affected historical assessments via `GET /api/permitwise/parcels/:sg26/scheme-currency` and client `RegulatoryCurrencyAlertBanner.tsx`, while leaving unaffected erven unflagged. Support discounted superseding reassessment (`POST /api/permitwise/dossiers/:sealId/reassess`, e.g. R99 vs full R450 per `QDR-110`) creating a new immutable dossier bidirectionally linked via `supersedesSealId` and `supersededBySealId`.
 - **Acceptance Criteria:**
   - `GIVEN` a new by-law version ingested into CapeWise
   - `WHEN` a user views a previously purchased dossier for an erf affected by the amendment
   - `THEN` the UI displays an advisory badge: "By-Law Updated Since Assessment (DMS 2015 Amendment v2.4)".
-  - `AND` original historical dossier remains 100% immutable and downloadable with its original statutory date.
+  - `AND` dossiers for erven whose zoning category was not modified remain in `UP_TO_DATE` status without false-positive alerts.
+  - `AND` reassessing generates a fresh dossier and cryptographic seal linked to the historical baseline (`supersedesSealId`), while original historical dossier remains 100% immutable and downloadable with its original statutory date.
 
 ### `PBI-036`: PermitWise Route Authorization Parity & Fail-Closed Token Guard
 - **Type:** `SECURITY` | **Priority:** `P0` | **Complexity:** `S` | **Wave:** `WAVE-3`
@@ -589,6 +613,7 @@ dispatch boundary.
   - `AND` a fixed-seed run is bit-identical across repeats.
   - `AND` the compute benchmark is a measured number, not the §6.3 estimate.
 - **Evidence:** Plan D-22..D-25, D-35, §6.3.
+- **Implementation status:** `CURRENT` (2026-11-03, verified locally). `scripts/pbi048.solarDispatch.test.ts` 10/10 PASS; `test:quality` 326/326 PASS; `test:all` PASS; `tsc` 0 errors; `eslint` 0 errors; `governance:gate` PASS; `security:gate` PASS; [TDD plan](../plans/2026-11-03-pbi-048-solar-dispatch-engine.md). Canonical `TariffPlanStore`, `SolarDispatchEngine`, `TwoBranchComparisonService`, and Express endpoints `/api/solar/tariffs/plans` & `/api/solar/dispatch/compare` delivered.
 
 ### `PBI-049`: Load Import (Derived Intervals Only) and Financing Model
 - **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — plan S4
@@ -601,7 +626,8 @@ dispatch boundary.
   - `THEN` it is rejected with a message naming the offending rows.
   - `AND` no raw CSV bytes are persisted anywhere.
   - `AND` every financial output carries its assumptions and a provenance label.
-- **Evidence:** Plan D-12, D-26.
+- **Evidence:** Plan D-12, D-26, [TDD plan](../plans/2026-11-03-pbi-049-load-import-and-financing-model.md).
+- **Implementation status:** `CURRENT` (2026-11-03, verified locally). `scripts/pbi049.solarFinancing.test.ts` 12/12 PASS; `test:quality` 338/338 PASS; `test:all` PASS; `tsc` 0 errors; `eslint` 0 errors; `governance:gate` PASS; `security:gate` PASS; [TDD plan](../plans/2026-11-03-pbi-049-load-import-and-financing-model.md). Canonical `LoadImportService`, `SolarFinancingEngine`, and Express endpoints `/api/solar/load/parse` & `/api/solar/financing/calculate` delivered.
 
 ### `PBI-050`: Evidence Manifest, Sealed Screening Report and Three-Property Pilot
 - **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `L` | **Wave:** unassigned — plan S5–S6
@@ -616,7 +642,90 @@ dispatch boundary.
   - `AND` the Eskom pilot property never receives City tariff values.
   - `AND` the panel heuristic appears in no artifact.
   - `AND` regulatory output is labelled `PROPOSED` with official links and contains no determination.
-- **Evidence:** `ADR-0027` A6/A7, plan §7, `D-06`.
+- **Evidence:** `ADR-0027` A6/A7, plan §7, `D-06`, [TDD plan](../plans/2026-11-03-pbi-050-evidence-manifest-and-sealed-screening-report.md).
+
+### `PBI-051`: Serverless Cadastral Vector Tiles (PMTiles)
+- **Type:** `ENABLER` | **Priority:** `P0` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-SPAT-003` | **Prerequisites:** CoCT Cadastre Ingestion | **Governing ADR:** `ADR-0028` D1
+- **Problem Statement:** Live PostGIS MVT generation across 850k+ parcels exhausts database connection pools during map pan/zoom operations.
+- **Scope:** Convert City of Cape Town cadastre to single `.pmtiles` archive on Azure Blob, wire client HTTP Range request reader in MapLibre GL.
+- **Acceptance Criteria:** Client renders vector tiles via Azure Blob range requests with zero PostGIS query load and `< 50ms` average response time.
+- **Evidence:** [Research catalog](research/open-source-tool-catalog.md), `ADR-0028`, [implementation backlog](../plans/migration/implementation-backlog.md).
+
+### `PBI-052`: Wildfire Exposure & Fynbos WUI Screener
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-ENV-001` | **Prerequisites:** none for the landed service — the earlier `PBI-051` label was stale (no PMTiles dependency)
+- **Problem Statement:** Properties on Table Mountain and Cape Peninsula slopes face severe unquantified wildfire risk along the Urban-Wildland Interface (WUI).
+- **Scope:** NASA FIRMS NRT active fire feed ingestion, geodesic buffer calculations to Fynbos biomes, Sentinel-2 NBR burn scar severity scoring.
+- **Acceptance Criteria:** Parcel environmental due diligence returns 0-100 wildfire risk score and active thermal anomalies within 10km within preceding 72 hours.
+- **Evidence:** [Feature spec](../plans/features/environmental-intelligence.md), [research](research/earth-observation-research.md).
+- **Status (2026-11-06):** bounded core landed on master (`fa48a423`); owner plan [`2026-11-06-pbi-052-wildfire-exposure-fynbos-wui-screener-tdd-plan.md`](../plans/2026-11-06-pbi-052-wildfire-exposure-fynbos-wui-screener-tdd-plan.md) governs the residual owner-gated scope.
+
+### `PBI-053`: 15-Minute City & Transit Accessibility Engine
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-URB-001` | **Prerequisites:** pgRouting (not `PBI-051` — no PMTiles dependency; pgRouting is provisioned nowhere in the repo)
+- **Problem Statement:** Property investors lack multi-modal travel time isochrones (walking, cycling, transit) to MyCiTi stops, schools, and civic amenities.
+- **Scope:** Deploy pgRouting topology graph, calculate 5/10/15-minute isochrones, count intersected amenities.
+- **Acceptance Criteria:** Sub-250ms isochrone polygon generation emitted as EPSG:4326 GeoJSON contours with amenity scorecards.
+- **Evidence:** [Feature spec](../plans/features/property-and-urban-intelligence.md), [research](research/open-source-tool-catalog.md).
+- **Status (2026-11-06):** bounded core landed on master (`fa48a423`); `<250ms` acceptance unprovable until pgRouting is provisioned (owner decision).
+
+### `PBI-054`: Sentinel-2 STAC Raster & Dynamic NDVI Engine
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-EO-001` | **Prerequisites:** TiTiler (not `PBI-051` — no PMTiles dependency; no TiTiler host is configured)
+- **Problem Statement:** Historical and current satellite vegetation health and urban heat island overlays require expensive local raster storage.
+- **Scope:** Microsoft Planetary Computer STAC query integration, TiTiler on-the-fly band math proxy (`/api/raster/stac/*`), MapLibre dynamic tile layer.
+- **Acceptance Criteria:** Dynamic Sentinel-2 NDVI and Landsat LST tiles render in MapLibre GL with `< 250ms` cached tile latency.
+- **Evidence:** [Feature spec](../plans/features/earth-observation-integration.md), `ADR-0028`.
+- **Status (2026-11-06):** bounded core landed on master (`fa48a423`); TiTiler provisioning and the canonical-owner decision vs `stacSentinelNdvi` are owner-gated.
+
+### `PBI-055`: Real-Time Urban Incident & Alert Rail
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-INTEL-001` | **Prerequisites:** `PBI-052`, `PBI-054`
+- **Problem Statement:** Property owners and due diligence analysts lack real-time situational awareness of municipal service disruptions (water pipe bursts, feeder outages, strike actions).
+- **Scope:** Multi-feed municipal alert ingestion, temporal decay clustering, Server-Sent Events (SSE) streaming rail.
+- **Acceptance Criteria:** Active municipal alerts stream to client with `< 2000ms` latency and decay automatically upon resolution.
+- **Evidence:** [Feature spec](../plans/features/geoint-intelligence-module.md), [research](research/geoint-osint-comparison.md).
+
+### `PBI-056`: CesiumJS 3D Digital Twin & Shadow Massing Simulator
+- **Type:** `FEATURE` | **Priority:** `P1` | **Complexity:** `L` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-3D-001` | **Prerequisites:** `PBI-051` | **Governing ADR:** `ADR-0028` D4
+- **Problem Statement:** 2.5D building extrusions cannot project true solar azimuth shadows across mountainous Cape Town topography for Section 42(b) DMS departure hearings.
+- **Scope:** CesiumJS 3D viewport, Copernicus DEM terrain integration, OGC 3D Tiles, astronomical shadow caster.
+- **Acceptance Criteria:** High-fidelity 3D massing and shadow projection rendered in isolated lazy-loaded route.
+- **Evidence:** `ADR-0028`, [tool catalog](research/open-source-tool-catalog.md).
+
+### `PBI-057`: Martin Dynamic PostGIS Opportunity MVT Server
+- **Type:** `ENABLER` | **Priority:** `P2` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-SPAT-004` | **Prerequisites:** `PBI-051` | **Governing ADR:** `ADR-0028` D2
+- **Problem Statement:** Dynamic spatial filter queries on zoning, height, and valuation need high-throughput vector tile streaming.
+- **Scope:** Deploy Martin Rust tile server connected to PostGIS spatial indexes, configure parameterized MVT routes.
+- **Acceptance Criteria:** Dynamic parcel search queries stream as `.pbf` tiles with `< 30ms` latency.
+- **Evidence:** `ADR-0028`, [tool catalog](research/open-source-tool-catalog.md).
+
+### `PBI-058`: QField Mobile Field Inspection Ingestion API
+- **Type:** `FEATURE` | **Priority:** `P2` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-FIELD-001` | **Prerequisites:** `PBI-055`
+- **Problem Statement:** On-site inspection observations and structural condition photos cannot be ingested directly into property dossiers.
+- **Scope:** GeoJSON survey ingestion API, SHA-256 photo hash verification, private workspace attachment.
+- **Acceptance Criteria:** Field survey packages sync to property feasibility dossiers with verified cryptographic digests.
+- **Evidence:** [Integration patterns](../architecture/integration-patterns.md), [tool catalog](research/open-source-tool-catalog.md).
+
+### `PBI-059`: GISCARTA External Tile Provider Bridge
+- **Type:** `FEATURE` | **Priority:** `P2` | **Complexity:** `S` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-GIS-001` | **Prerequisites:** `PBI-051` | **Governing ADR:** `ADR-0029`
+- **Problem Statement:** Planning consultants need to import bespoke QGIS spatial layers into CapeWise workspaces without data leakage.
+- **Scope:** Read-only WMS/XYZ layer registration schema, scoped token proxying, error fallback handler.
+- **Acceptance Criteria:** External GISCARTA layers render in MapLibre with zero customer PII transmitted and resilient error recovery.
+- **Evidence:** `ADR-0029`, [integration patterns](../architecture/integration-patterns.md).
+
+### `PBI-060`: Geospatial Intelligence Production Hardening
+- **Type:** `QUALITY` | **Priority:** `P1` | **Complexity:** `M` | **Wave:** unassigned — Wave 4
+- **Parent Feature:** `FEAT-PLAT-001` | **Prerequisites:** `PBI-051`..`059`
+- **Problem Statement:** Multi-module integration requires end-to-end regression validation, POPIA security auditing, and quality gate certification.
+- **Scope:** Automated CI regression test suites, load testing, security and governance scans across PBIs 051-060.
+- **Acceptance Criteria:** 100% gate pass rate across `tsc`, `eslint`, `test:quality`, `security:scan`, and `governance:gate`.
+- **Evidence:** [Acceptance criteria](../plans/migration/acceptance-criteria.md), [risk register](../plans/migration/risk-register.md).
 
 ---
 

@@ -1,3 +1,10 @@
+<!--
+FILE: docs/agent/agents/mcp-scout-integrator.md
+PURPOSE: Agent capability, contract, or tool-inventory reference.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 ---
 name: mcp-scout-integrator
 description: Specialist agent for scouting, evaluating, testing, and integrating zero-cost open Model Context Protocol (MCP) servers and geospatial data sources into CapeWise. Enforces strict zero-cost licensing (ODbL, CC BY 4.0, MIT), POPIA privacy scrubbing, 2500ms timeout fallbacks, and dual-write egress allowlisting.

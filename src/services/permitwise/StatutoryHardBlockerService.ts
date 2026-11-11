@@ -23,7 +23,39 @@ export type AssessmentVerdict =
   | 'PROVISIONAL_SCENARIO_CAP'
   | 'AUTHORITATIVE_FATAL_BLOCKER'
   | 'CONDITIONAL_CLEARANCE_REQUIRED'
-  | 'CLEAR_OF_IDENTIFIED_BLOCKERS';
+  | 'INSUFFICIENT_EVIDENCE'
+  | 'NO_IDENTIFIED_BLOCKERS_ADVISORY';
+
+export interface SubScreenerAdapters {
+  heritageScreener?: {
+    verdict?:
+      | 'TRIGGERED'
+      | 'BUFFER_PROXIMITY'
+      | 'OUTSIDE_MAPPED_HPOZ'
+      | 'INSIDE_MAPPED_HPOZ'
+      | 'WITHIN_50M_BUFFER'
+      | 'OUTSIDE_MAPPED_EXTENT'
+      | 'UNKNOWN_COVERAGE';
+    grade?: string;
+    isStructureAge60Plus?: boolean | null;
+    structureAgeYears?: number | null;
+    source?: 'user-entered' | 'unverified' | 'official';
+    section34?: {
+      yearBuilt?: number | null;
+      ageYears?: number | null;
+      isStructureAge60Plus?: boolean | null;
+      source?: string;
+    };
+  };
+  environmentalScreener?: {
+    verdict?: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION';
+    hazardTypes?: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
+  };
+  consentPrerequisiteEngine?: {
+    requiredApplicationType?: 'REZONING' | 'CONSENT_USE' | 'DEPARTURE' | 'PRIMARY_RIGHT';
+    hasFatalRestriction?: boolean;
+  };
+}
 
 export interface StatutoryHardBlockerFinding {
   key: string;
@@ -58,6 +90,7 @@ export interface SpatialBlockerContext {
   slopePercentage?: number;
   isProtectedNatureReserve?: boolean;
   evidenceProvenance?: BlockerEvidenceStatus;
+  subScreeners?: SubScreenerAdapters;
 }
 
 export interface StatutoryBlockerAssessment {
@@ -73,6 +106,7 @@ export interface StatutoryBlockerAssessment {
   approvalPathway: string;
   evidenceStatus: BlockerEvidenceStatus;
   evaluatedAt: string;
+  advisoryDisclaimer: string;
 }
 
 export class StatutoryHardBlockerService {
@@ -91,14 +125,24 @@ export class StatutoryHardBlockerService {
     const evidenceStatus: BlockerEvidenceStatus =
       context?.evidenceProvenance ?? 'USER_SUPPLIED_UNVERIFIED';
 
+    // Normalized sub-screener adapters (QDR-088): accept structured inputs from the
+    // Heritage (PBI-013) and Flood/Coastal (PBI-016) screeners as an alternative to
+    // raw boolean flags, so the gate works before those layers are ingested.
+    const heritageScreener = context?.subScreeners?.heritageScreener;
+    const environmentalScreener = context?.subScreeners?.environmentalScreener;
+    const isDeclaredGrade = (grade?: string) =>
+      grade === 'Grade 1' || grade === 'Grade 2' || grade === '1' || grade === '2';
+    const screenerHazardTypes = environmentalScreener?.hazardTypes ?? [];
+    const screenerHazardIntersects = environmentalScreener?.verdict === 'HAZARD_INTERSECTS';
+    const screenerHeritageTriggered =
+      heritageScreener?.verdict === 'TRIGGERED' ||
+      heritageScreener?.verdict === 'INSIDE_MAPPED_HPOZ';
+
     // 1. Heritage: Grade 1 or 2 Declared Site / HPOZ Demolition Ban (FATAL_BLOCKER)
     const isHeritageFatal = Boolean(
       context?.isHeritageGrade1Or2 ||
-        (context?.isHeritageProtected &&
-          (context?.heritageGrade === 'Grade 1' ||
-            context?.heritageGrade === 'Grade 2' ||
-            context?.heritageGrade === '1' ||
-            context?.heritageGrade === '2'))
+        (context?.isHeritageProtected && isDeclaredGrade(context?.heritageGrade)) ||
+        (screenerHeritageTriggered && isDeclaredGrade(heritageScreener?.grade))
     );
 
     findings.push({
@@ -115,10 +159,17 @@ export class StatutoryHardBlockerService {
     });
 
     // 2. Heritage: Structure Age >= 60 Years (CONDITIONAL_GATE)
+    const screenerStructureAge =
+      heritageScreener?.structureAgeYears ?? heritageScreener?.section34?.ageYears;
+    const screenerAge60 =
+      heritageScreener?.isStructureAge60Plus ??
+      heritageScreener?.section34?.isStructureAge60Plus;
     const isHeritageSec34 = Boolean(
       !isHeritageFatal &&
         (context?.isStructureAge60Plus ||
-          (context?.structureAgeYears !== undefined && context.structureAgeYears >= 60))
+          (context?.structureAgeYears !== undefined && context.structureAgeYears >= 60) ||
+          screenerAge60 === true ||
+          (screenerStructureAge !== undefined && screenerStructureAge >= 60))
     );
 
     findings.push({
@@ -135,7 +186,10 @@ export class StatutoryHardBlockerService {
     });
 
     // 3. Coastal: Seaward of High-Risk Hazard / Wave Run-Up Line (FATAL_BLOCKER)
-    const isCoastalFatal = Boolean(context?.isCoastalHazardZone);
+    const isCoastalFatal = Boolean(
+      context?.isCoastalHazardZone ||
+        (screenerHazardIntersects && screenerHazardTypes.includes('COASTAL_HIGH_HAZARD'))
+    );
 
     findings.push({
       key: 'COASTAL_HAZARD_BUFFER',
@@ -152,7 +206,11 @@ export class StatutoryHardBlockerService {
     });
 
     // 4. Coastal: 100m Coastal Protection Zone (CPZ, Landward of Hazard) (CONDITIONAL_GATE)
-    const isCoastalCpz = Boolean(!isCoastalFatal && context?.isCoastalSetbackZone);
+    const isCoastalCpz = Boolean(
+      !isCoastalFatal &&
+        (context?.isCoastalSetbackZone ||
+          (screenerHazardIntersects && screenerHazardTypes.includes('COASTAL_CPZ')))
+    );
 
     findings.push({
       key: 'COASTAL_NEM_ICMA_CPZ',
@@ -169,7 +227,10 @@ export class StatutoryHardBlockerService {
     });
 
     // 5. Stormwater: 1:100 Year Stormwater Hazard Corridor (FATAL_BLOCKER)
-    const isFloodFatal = Boolean(context?.isFloodLineHazard);
+    const isFloodFatal = Boolean(
+      context?.isFloodLineHazard ||
+        (screenerHazardIntersects && screenerHazardTypes.includes('100YR_FLOOD'))
+    );
 
     findings.push({
       key: 'STORMWATER_100YR_FLOODLINE',
@@ -303,6 +364,23 @@ export class StatutoryHardBlockerService {
       }
     }
 
+    // NHRA §34 is advisory whenever structure age is unverified, not only when the gate
+    // is active — an unknown age is itself a reason to warn the reader (QDR-087 Pattern 2).
+    const sec34Notice = findings.find((f) => f.key === 'HERITAGE_STRUCTURE_60YR')?.statutoryNotice;
+    if (sec34Notice && !statutoryNotices.includes(sec34Notice)) {
+      statutoryNotices.push(sec34Notice);
+    }
+
+    // Fail-closed evidence sufficiency: the three primary hazard layers must be attested
+    // (or supplied via sub-screeners) before any "no identified blockers" advisory is
+    // emitted. A parcel nobody screened must never read as a screened-clean parcel.
+    const hasHeritageAttested =
+      context?.isHeritageProtected !== undefined || context?.isHeritageGrade1Or2 !== undefined;
+    const hasCoastalAttested = context?.isCoastalHazardZone !== undefined;
+    const hasFloodAttested = context?.isFloodLineHazard !== undefined;
+    const hasCoreLayerEvidence =
+      Boolean(context?.subScreeners) || (hasHeritageAttested && hasCoastalAttested && hasFloodAttested);
+
     if (hasFatalBlocker) {
       scoreCap = 25;
       if (evidenceStatus === 'SERVER_VERIFIED_SPATIAL') {
@@ -314,14 +392,21 @@ export class StatutoryHardBlockerService {
         approvalPathway =
           'Provisional Blocker Cap (User-Supplied Scenario) — Verification Required';
       }
+    } else if (!hasCoreLayerEvidence) {
+      verdict = 'INSUFFICIENT_EVIDENCE';
+      approvalPathway =
+        'Specialized Statutory Investigation Required — Core Layers Unverified (Conveyancing Search Required)';
+      statutoryNotices.push(
+        'Core statutory layers unverified: heritage, coastal hazard and floodline screening could not be attested for this erf. No clearance, approval or compliance is implied.'
+      );
     } else if (conditionalGatesCount > 0) {
       verdict = 'CONDITIONAL_CLEARANCE_REQUIRED';
       approvalPathway =
         'Requires Specialist Studies & Statutory Approvals (EIA / Heritage / Engineering)';
     } else {
-      verdict = 'CLEAR_OF_IDENTIFIED_BLOCKERS';
+      verdict = 'NO_IDENTIFIED_BLOCKERS_ADVISORY';
       approvalPathway =
-        'No Identified Statutory Blockers Impeding Standard Evaluation';
+        'No Identified Statutory Blockers Impeding Standard Evaluation — Advisory Only';
     }
 
     return {
@@ -337,6 +422,8 @@ export class StatutoryHardBlockerService {
       approvalPathway,
       evidenceStatus,
       evaluatedAt: new Date().toISOString(),
+      advisoryDisclaimer:
+        'Advisory intelligence only. Automated screening cannot detect unmapped servitudes, private title deed covenants, or statutory restrictions absent from the ingested layers. No clearance, approval or compliance is implied.',
     };
   }
 }
@@ -491,7 +578,11 @@ export async function handleStatutoryBlockerRequest(
           ),
           slopePercentage: props.slopePercentage ?? spatialContext.slopePercentage,
           isProtectedNatureReserve: Boolean(props.isProtectedNatureReserve),
-          evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+          // A record flagged non-authoritative is a synthetic demo fixture, not surveyed
+          // evidence; grading it SERVER_VERIFIED would let a demo data point issue an
+          // authoritative statutory prohibition (PBI-029 evidence tiers).
+          evidenceProvenance:
+            props.isAuthoritative === false ? 'DEMO_FIXTURE_SPATIAL' : 'SERVER_VERIFIED_SPATIAL',
         };
       }
     }

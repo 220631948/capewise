@@ -29,9 +29,8 @@
  *
  * DEPENDENCIES:
  *   - react, react-router
- *   - @vis.gl/react-google-maps (APIProvider)
  *   - Context providers: Auth, Workspace, Theme, Compare, ConnectionHealth, Impersonation
- *   - env: VITE_GOOGLE_MAPS_API_KEY
+ *   - env: VITE_GA4_MEASUREMENT_ID
  *   - motion/react (MotionConfig)
  *
  * DATA FLOW:
@@ -58,6 +57,9 @@
  *   - 2026-09-08: Mounted ProfileProvider inside AuthProvider to consolidate 36 callsites into a single shared onSnapshot listener; decoupled /app/map from TenantAuthGuard for public-first guest map access per Decision D-01.
  *   - 2026-09-14: Added /signin and /signup redirect aliases to /sign-in and /sign-up for URL resilience.
  *   - 2026-10-27: Mounted /app/appeals route with ValuationAppealsPage, remediating DEFECT-M2-001 (orphan LeftDiscoveryRail link).
+ *   - 2026-11-01: Mounted /verify and /verify/:sealId under PublicLayout with VerifyReportPage
+ *     (PBI-033). The page shipped unreferenced; without these routes the public seal
+ *     verification surface was unreachable dead code.
  *
  * AI AGENT NOTES:
  *   - Keep page imports dynamic (React.lazy)
@@ -91,6 +93,27 @@ const SignUpPage = lazy(() => import('@/pages/SignUpPage').then(m => ({ default:
 const RegisterTenantPage = lazy(() => import('@/pages/RegisterTenantPage').then(m => ({ default: m.RegisterTenantPage })));
 const SourcesPage = lazy(() => import('@/pages/SourcesPage').then(m => ({ default: m.SourcesPage })));
 const SourceDetailPage = lazy(() => import('@/pages/SourceDetailPage').then(m => ({ default: m.SourceDetailPage })));
+const VerifyReportPage = lazy(() =>
+  import('@/pages/VerifyReportPage').then(m => ({ default: m.VerifyReportPage }))
+);
+const NotFoundPage = lazy(() =>
+  import('@/pages/NotFoundPage').then(m => ({ default: m.NotFoundPage }))
+);
+const PrivacyPage = lazy(() =>
+  import('@/pages/PrivacyPage').then(m => ({ default: m.PrivacyPage }))
+);
+const SupportPage = lazy(() =>
+  import('@/pages/SupportPage').then(m => ({ default: m.SupportPage }))
+);
+const RatesCalculatorPage = lazy(() =>
+  import('@/pages/RatesCalculatorPage').then(m => ({ default: m.RatesCalculatorPage }))
+);
+const PaiaPage = lazy(() =>
+  import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
+);
+const TermsPage = lazy(() =>
+  import('@/pages/TermsPage').then(m => ({ default: m.TermsPage }))
+);
 
 const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
@@ -98,6 +121,7 @@ const ProjectsPage = lazy(() => import('@/pages/app/ProjectsPage').then(m => ({ 
 const SavedMapsPage = lazy(() => import('@/pages/app/SavedMapsPage').then(m => ({ default: m.SavedMapsPage })));
 const BookmarksPage = lazy(() => import('@/pages/app/BookmarksPage').then(m => ({ default: m.BookmarksPage })));
 const WatchlistsPage = lazy(() => import('@/pages/app/WatchlistsPage').then(m => ({ default: m.WatchlistsPage })));
+const ImportPage = lazy(() => import('@/pages/app/ImportPage').then(m => ({ default: m.ImportPage })));
 const DrawingsPage = lazy(() => import('@/pages/app/DrawingsPage').then(m => ({ default: m.DrawingsPage })));
 const AnnotationsPage = lazy(() => import('@/pages/app/AnnotationsPage').then(m => ({ default: m.AnnotationsPage })));
 const Map3DPage = lazy(() => import('@/pages/app/Map3DPage').then(m => ({ default: m.default || m.Map3DPage })));
@@ -130,6 +154,7 @@ const ImpersonationLogsPage = lazy(() => import('@/pages/app/ImpersonationLogsPa
 const TenantDashboard = lazy(() => import('@/pages/app/TenantDashboard').then(m => ({ default: m.TenantDashboard })));
 const HeritagePage = lazy(() => import('@/pages/app/HeritagePage').then(m => ({ default: m.HeritagePage })));
 const ValuationAppealsPage = lazy(() => import('@/pages/app/ValuationAppealsPage').then(m => ({ default: m.ValuationAppealsPage })));
+const SolarPage = lazy(() => import('@/pages/app/SolarPage').then(m => ({ default: m.SolarPage })));
 const RezoningWizard = lazy(() => import('@/pages/planning/RezoningWizard').then(m => ({ default: m.RezoningWizard })));
 const WorkspacesPage = lazy(() => import('@/pages/admin/WorkspacesPage').then(m => ({ default: m.WorkspacesPage })));
 
@@ -163,8 +188,6 @@ const IndexRedirect = () => {
   }
   return <Navigate to="map" replace />;
 };
-
-const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_PLATFORM_KEY || '';
 
 export default function App() {
   useEffect(() => {
@@ -216,15 +239,42 @@ export default function App() {
                       <Route path="/register-tenant" element={<RegisterTenantPage />} />
                       <Route path="/sources" element={<SourcesPage />} />
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
+                      {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
+                      <Route path="/verify" element={<VerifyReportPage />} />
+                      <Route path="/verify/:sealId" element={<VerifyReportPage />} />
+                      <Route path="/rates" element={<RatesCalculatorPage />} />
+                      <Route path="/privacy" element={<PrivacyPage />} />
+                      <Route path="/paia" element={<PaiaPage />} />
+                      <Route path="/terms" element={<TermsPage />} />
+                      <Route path="/support" element={<SupportPage />} />
+                      {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
+                          404 instead of silently redirecting to the landing page. */}
+                      <Route path="*" element={<NotFoundPage />} />
                     </Route>
 
                     {/* App Routes - Map is public-first with guest access; workspace/tenant suites are protected */}
                     <Route path="/app" element={<AppLayout />}>
                       <Route index element={<IndexRedirect />} />
                       <Route path="map" element={<MapPage />} />
+                      {/* Guest-capable 3D explorer (ADR-QA-014/015). Map3DPage reads
+                          only optional workspace/profile state, so it is safe
+                          outside TenantAuthGuard. */}
+                      <Route path="map3d" element={
+                        <Suspense fallback={
+                          <div className="flex h-screen w-full items-center justify-center bg-surface-900">
+                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
+                          </div>
+                        }>
+                          <Map3DPage />
+                        </Suspense>
+                      } />
+                      {/* Analytics stays behind auth: its only data path,
+                          POST /api/analytics/bigquery, is admin-gated at
+                          server.ts:6080 (ADR-QA-015). */}
 
                       {/* Protected Tenant Workspace Routes */}
                       <Route element={<TenantAuthGuard><Outlet /></TenantAuthGuard>}>
+                        <Route path="analytics" element={<RequireAuth><AnalyticsPage /></RequireAuth>} />
                         <Route path="dashboard" element={<RequireAuth><DashboardPage /></RequireAuth>} />
                         <Route path="planning" element={<RequireAuth><PlanningPage /></RequireAuth>} />
                         
@@ -237,17 +287,6 @@ export default function App() {
 
                         {/* TenantAdmin Specific Suites */}
                         <Route path="tenant-dashboard" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantDashboard /></RequireRole></RequireAuth>} />
-                        <Route path="map3d" element={
-                          <RequireAuth>
-                            <Suspense fallback={
-                              <div className="flex h-screen w-full items-center justify-center bg-surface-950">
-                                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
-                              </div>
-                            }>
-                              <Map3DPage />
-                            </Suspense>
-                          </RequireAuth>
-                        } />
                         
                         <Route path="projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
                         <Route path="projects/:projectId" element={<RequireAuth><ProjectDetailPage /></RequireAuth>} />
@@ -264,12 +303,12 @@ export default function App() {
                         <Route path="annotations" element={<RequireAuth><AnnotationsPage /></RequireAuth>} />
                         <Route path="bookmarks" element={<RequireAuth><BookmarksPage /></RequireAuth>} />
                         <Route path="watchlists" element={<RequireAuth><WatchlistsPage /></RequireAuth>} />
+                        <Route path="import" element={<RequireAuth><ImportPage /></RequireAuth>} />
                         <Route path="saved-maps" element={<RequireAuth><SavedMapsPage /></RequireAuth>} />
                         <Route path="parcel/:parcelId" element={<RequireAuth><ParcelDetailPage /></RequireAuth>} />
                         <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />
                         <Route path="areas" element={<RequireAuth><AreaIndexPage /></RequireAuth>} />
                         <Route path="areas/:areaId" element={<RequireAuth><AreaDetailPage /></RequireAuth>} />
-                        <Route path="analytics" element={<RequireAuth><AnalyticsPage /></RequireAuth>} />
                         <Route path="compare" element={<RequireAuth><ComparePage /></RequireAuth>} />
                         <Route path="verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />
                         <Route path="profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
@@ -283,6 +322,7 @@ export default function App() {
                         <Route path="library" element={<RequireAuth><LibraryPage /></RequireAuth>} />
                         <Route path="heritage" element={<RequireAuth><HeritagePage /></RequireAuth>} />
                         <Route path="appeals" element={<RequireAuth><ValuationAppealsPage /></RequireAuth>} />
+                        <Route path="solar" element={<RequireAuth><SolarPage /></RequireAuth>} />
                         <Route path="rezoning-wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
                         <Route path="planning/wizard" element={<RequireAuth><RezoningWizard /></RequireAuth>} />
                         <Route path="workspaces" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><WorkspacesPage /></RequireRole></RequireAuth>} />
@@ -297,8 +337,7 @@ export default function App() {
                     <Route path="/admin-roles" element={<Navigate to="/app/admin-roles" replace />} />
                     <Route path="/admin-impersonation-logs" element={<Navigate to="/app/admin-impersonation-logs" replace />} />
 
-                    {/* Catch all - Redirect to app landing */}
-                    <Route path="*" element={<Navigate to="/" replace />} />
+                    {/* Catch-all now lives inside PublicLayout (QA-F-006). */}
                   </Routes>
                 </Suspense>
               </BrowserRouter>

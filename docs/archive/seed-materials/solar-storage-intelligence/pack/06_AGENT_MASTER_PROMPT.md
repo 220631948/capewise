@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/seed-materials/solar-storage-intelligence/pack/06_AGENT_MASTER_PROMPT.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # 06 | CapeWise Solar Layer: Multi-Agent Master Execution Prompt
 
 > **Paste the block below into Google Antigravity, Claude Code, OpenCode, Jules or another agent orchestrator with access to the actual CapeWise repository.** It is safe for plan/audit-only execution first. It does not itself authorize production writes, spending or contacting third parties.

@@ -1,3 +1,10 @@
+<!--
+FILE: docs/superpowers/plans/2026-09-08-capewise-map-stability-and-gis-expansion.md
+PURPOSE: Superpowers campaign spec, plan, or state document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Implementation Plan: CapeWise Map Stability & GIS Expansion (2026-09-08)
 
 ## 1. Goal

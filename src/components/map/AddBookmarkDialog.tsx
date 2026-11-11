@@ -51,6 +51,7 @@ import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useEnvironmentalContext } from '@/contexts/EnvironmentalContext';
 import { ALL_SOURCES } from '@/sources';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { useToast } from '@/components/ui/useToast';
 
 interface AddBookmarkDialogProps {
   isOpen: boolean;
@@ -70,6 +71,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
   const { createBookmark } = useBookmarks();
   const { projects } = useProjects();
   const { activeLayers } = useEnvironmentalContext();
+  const { toast } = useToast();
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -121,14 +123,14 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
       setNotes('');
       setProjectId('');
     } catch (err) {
-      console.error(err);
+      toast({ title: "Bookmark Failed", description: "Failed to save bookmark.", variant: "destructive" });
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[var(--z-dialog,100)] flex items-center justify-center p-4">
       <div
         role="button"
         tabIndex={-1}
@@ -136,7 +138,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
         className="absolute inset-0 bg-surface-900/40 backdrop-blur-sm focus:outline-none"
         onClick={onClose}
       />
-      <div className="bg-surface-50 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative z-10 animate-in fade-in zoom-in-95 duration-200">
+      <div className="bg-surface-50 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative z-[var(--z-status,10)] animate-in fade-in zoom-in-95 duration-200">
         
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200 shrink-0">
           <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">

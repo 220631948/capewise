@@ -258,6 +258,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningDescription: "General Residential 4 (GR4)",
     zoningScheme: "DMS 2015",
     valuationZar: 4850000,
+    extentM2: 720,
     center: { lng: 18.4110, lat: -33.9080 },
     coordinates: [[
       [18.4107, -33.9078],
@@ -279,6 +280,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningDescription: "Mixed Use 2 (MU2)",
     zoningScheme: "DMS 2015",
     valuationZar: 3200000,
+    extentM2: 380,
     center: { lng: 18.4480, lat: -33.9270 },
     coordinates: [[
       [18.4477, -33.9268],
@@ -300,6 +302,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningDescription: "Single Residential 1 (SR1)",
     zoningScheme: "DMS 2015",
     valuationZar: 3950000,
+    extentM2: 560,
     center: { lng: 18.4610, lat: -33.9620 },
     coordinates: [[
       [18.4607, -33.9618],
@@ -321,6 +324,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningDescription: "General Business 5 (GB5)",
     zoningScheme: "DMS 2015",
     valuationZar: 6200000,
+    extentM2: 890,
     center: { lng: 18.4650, lat: -33.9840 },
     coordinates: [[
       [18.4647, -33.9838],
@@ -342,6 +346,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningDescription: "Mixed Use 3 (MU3)",
     zoningScheme: "DMS 2015",
     valuationZar: 8500000,
+    extentM2: 650,
     center: { lng: 18.4200, lat: -33.9250 },
     coordinates: [[
       [18.4197, -33.9248],
@@ -464,7 +469,10 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
 
   try {
     return await fetchJson(targetUrl, options);
-  } catch {
+  } catch (error) {
+    // Propagate aborts so a bounded deadline (AbortSignal.timeout) actually
+    // stops the lookup instead of being masked as an empty result.
+    if (error instanceof Error && error.name === 'AbortError') throw error;
     return { type: "FeatureCollection", features: [] };
   }
 }
@@ -538,14 +546,14 @@ export async function queryCCTZoningByCoords(lng: number, lat: number) {
   }
 }
 
-export async function queryCCTParcelById(objectId: string) {
+export async function queryCCTParcelById(objectId: string, options: { signal?: AbortSignal } = {}) {
   const cacheKey = `parcel_id_${objectId}`;
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
 
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=OBJECTID=${objectId}&outFields=*&returnGeometry=true`;
   try {
-    const data = await proxiedFetch(url);
+    const data = await proxiedFetch(url, options);
     const normalized = normalizeGeoJSON(data);
     if (normalized?.features?.length > 0) {
       geoJsonQueryCache.set(cacheKey, normalized);
@@ -731,7 +739,75 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
   };
 }
 
-export async function getLiveErfRecordById(objectId: string): Promise<any | null> {
+export async function getLiveErfRecordById(
+  objectId: string,
+  options: { allowFallback?: boolean; signal?: AbortSignal } = {},
+): Promise<any | null> {
+  // Detail pages pass allowFallback:false so an unknown ID yields a not-found
+  // state instead of a synthetic parcel (QA-F-001).
+  // QA-T-009: an AbortSignal (e.g. AbortSignal.timeout) bounds the upstream
+  // lookup so an unknown parcel ID does not sit on a loading skeleton for ~60s.
+  if (options.allowFallback === false) {
+    // Strictly query live CoCT ODP cadastre without consulting Tier-2 demo fixtures.
+    const parcelData = await queryCCTParcelById(objectId, { signal: options.signal });
+    if (parcelData && parcelData.features && parcelData.features.length > 0) {
+      const feature = parcelData.features[0];
+      const props = feature.properties;
+      let lat = 0, lng = 0;
+      if (feature.geometry) {
+        try {
+          const centroid = turf.centroid(feature);
+          lng = centroid.geometry.coordinates[0];
+          lat = centroid.geometry.coordinates[1];
+        } catch {
+          return null;
+        }
+      }
+      if (!isValidWgs84(lng, lat)) {
+        return null;
+      }
+      let zoningFeature, zoningProps;
+      try {
+        const zoningData = await queryCCTZoningByCoords(lng, lat);
+        zoningFeature = zoningData?.features?.[0];
+        zoningProps = zoningFeature?.properties;
+      } catch {
+        // continue without zoning
+      }
+      const record = {
+        id: `wcgp-${props.OBJECTID}`,
+        objectId: props.OBJECTID,
+        erfNumber: props.TAG_VALUE || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || props.erfNumber || 'Unknown ERF',
+        allotmentArea: props.Town_name || props.MUNICNAME || props.ALLOTMENT_AREA || props.OFC_SBRB_NAME || 'Western Cape',
+        municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
+        address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() :
+                 props.STR_NAME ? `${props.ADR_NO || ''} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}, ${props.OFC_SBRB_NAME || ''}`.trim() : null,
+        center: { lat, lng },
+        status: 'live',
+        zoning: zoningProps?.INT_ZONE_DESC || zoningProps?.CODE_DESC || props.ZONING || props.zoning || 'Unknown',
+        zoningCategory: zoningProps?.INT_ZONE_DESC || zoningProps?.CAT_DESC || 'Unknown',
+        zoningScheme: 'DMS 2015',
+        marketValuation: props.MARKET_VALUATION || props.VALUATION || null,
+        extentM2: props.Shape__Area != null ? Number(props.Shape__Area) : null,
+        geometry: feature.geometry,
+        parcelFeature: feature,
+        zoningFeature: zoningFeature,
+        properties: props,
+        provenance: {
+          sourceName: 'City of Cape Town Open Data',
+          sourceId: 'cct-cadastre',
+          retrievalTimestamp: new Date().toISOString(),
+          verificationStatus: 'verified-source-record',
+          confidence: 1.0
+        }
+      };
+      erfRecordCache.set(`live_erf_id_${objectId}`, record);
+      return record;
+    }
+    return null;
+  }
+  // Reaching here means allowFallback was not false (the strict path returned
+  // above), so any cached record is acceptable.
   const cacheKey = `live_erf_id_${objectId}`;
   const cached = erfRecordCache.get(cacheKey);
   if (cached) return cached;
@@ -744,7 +820,7 @@ export async function getLiveErfRecordById(objectId: string): Promise<any | null
   }
 
   try {
-    const parcelData = await queryCCTParcelById(objectId);
+    const parcelData = await queryCCTParcelById(objectId, { signal: options.signal });
     if (parcelData && parcelData.features && parcelData.features.length > 0) {
       const feature = parcelData.features[0];
       const props = feature.properties;
@@ -777,6 +853,7 @@ export async function getLiveErfRecordById(objectId: string): Promise<any | null
         zoningCategory: zoningProps?.INT_ZONE_DESC || zoningProps?.CAT_DESC || 'Residential',
         zoningScheme: 'DMS 2015',
         marketValuation: props.MARKET_VALUATION || props.VALUATION || 2100000,
+        extentM2: props.Shape__Area != null ? Number(props.Shape__Area) : null,
         geometry: feature.geometry,
         parcelFeature: feature,
         zoningFeature: zoningFeature,

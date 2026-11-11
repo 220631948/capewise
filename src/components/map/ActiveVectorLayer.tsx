@@ -57,6 +57,25 @@
  *   - 2026-09-20 (Task 2): Removed intrusive floating center schema error banner;
  *     schema diagnostics are now dispatched via window events and stored in
  *     window.vectorActiveLayersDiagnostics so the map canvas remains clear.
+ *   - 2026-10-31 (PERF-005): the whole-collection schema pass moved from the commit
+ *     path to requestIdleCallback (2000 ms timeout, setTimeout(200) fallback). Its
+ *     result feeds diagnostics only, so rendering is unchanged; this removes one
+ *     O(features) pass from the map's first-commit main-thread budget.
+ *   - 2026-10-31 (PERF-007): Default tile-capable layers (erf_boundaries, cadastre,
+ *     properties, wcg-provincial-cadastre, cct-udz-boundary, udz) to vector tile
+ *     streaming with automated GeoJSON fallback. Collapses TBT by streaming PBF
+ *     binaries via WebWorkers and eliminating main-thread GeoJSON parsing.
+ *   - 2026-11-04 (PBI-051): Cadastral base layer (erf_boundaries / *cadastre*) now
+ *     renders from a public PMTiles archive via the globally-registered pmtiles://
+ *     protocol when GET /api/tiles/pmtiles/cadastre returns a valid descriptor
+ *     (kill switch PMTILES_CADASTRE_ENABLED). Falls back to /api/tiles otherwise.
+ *     Above the descriptor maxzoom the source swaps to the legacy /api/tiles path
+ *     so parcels remain visible at parcel scale. The archive vintage
+ *     (sourceRetrievedAt) is surfaced as a layer caption when PMTiles is active.
+ *     Does not touch protocol registration, GeoJSON path, or non-cadastral layers.
+ *   - 2026-11-05 (PBI-051 review): the PMTiles Source now carries the descriptor
+ *     attribution into MapLibre and the zoom swap follows the descriptor maxzoom
+ *     instead of a duplicated literal.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -64,16 +83,34 @@
  *   - Opacities are capped via ZONING_OPACITY; keep shades to valid tokens.
  * ============================================================
  */
-import React, { useMemo, useEffect } from 'react';
-import { Source, Layer } from 'react-map-gl/maplibre';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Source, Layer, useMap } from 'react-map-gl/maplibre';
 import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
+import { useCadastralPmtilesSource } from '../../hooks/useCadastralPmtilesSource';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
 import { resolveApiUrl } from '../../utils/apiConfig';
+import { useAuth } from '../../contexts/AuthContext';
 
 const THEMATIC_LAYER_IDS = new Set(['zoning_dms', 'zoning_overlay', 'land_use_overlay', 'zonation_overlay', 'sdf']);
 const LAND_USE_TIER_IDS = new Set(['single_residential', 'general_business', 'mixed_land_use', 'private_business_property', 'public_open_space', 'municipal_utility_reserves', 'heritage_protection', 'infrastructure_overlay']);
+
+/**
+ * Tile-capable layer identifiers supported by backend /api/tiles endpoints.
+ * These stream pre-indexed PBF tiles via WebWorkers instead of downloading
+ * multi-megabyte GeoJSON collections on the main thread.
+ */
+export const TILE_CAPABLE_LAYERS = new Set([
+  'erf_boundaries',
+  'cadastre',
+  'properties',
+  'wcg-provincial-cadastre',
+  'provincial_cadastre',
+  'wcg_cadastre',
+  'cct-udz-boundary',
+  'udz',
+]);
 
 export const ActiveVectorLayer: React.FC<{
   layerId: string;
@@ -86,17 +123,104 @@ export const ActiveVectorLayer: React.FC<{
     highContrast: boolean;
   };
   onRetry?: () => void;
-}> = ({ layerId, opacity = 1, useVectorTiles = false, themeConfig, onRetry }) => {
+}> = ({ layerId, opacity = 1, useVectorTiles, themeConfig, onRetry }) => {
   const config = useMemo(() => getVectorLayerById(layerId), [layerId]);
-  const { data, loading, error } = useVectorLayer(config, !useVectorTiles);
-  const { validationResult, validate } = useVectorSchemaValidation();
 
+  const { user, isAuthReady } = useAuth();
+  const isGuestSession = !isAuthReady || !user;
+  const isCadastreLayer = layerId === 'erf_boundaries' || layerId.includes('cadastre');
+
+  // Determine whether this layer has server-side vector tile support
+  const isTileCapable = useMemo(() => {
+    return TILE_CAPABLE_LAYERS.has(layerId) || layerId.includes('cadastre');
+  }, [layerId]);
+
+  const [vectorTileFailed, setVectorTileFailed] = useState(false);
+
+  // If useVectorTiles prop is explicitly provided, respect it unless streaming failed.
+  // Guest sessions never hit auth-gated /api/tiles endpoints for non-cadastre layers.
+  const effectiveUseVectorTiles = useMemo(() => {
+    if (vectorTileFailed) return false;
+    if (!isCadastreLayer && isGuestSession) return false;
+    if (typeof useVectorTiles === 'boolean') return useVectorTiles;
+    return isTileCapable;
+  }, [vectorTileFailed, isCadastreLayer, isGuestSession, useVectorTiles, isTileCapable]);
+
+  // PBI-051: cadastral base layer renders from a public PMTiles archive via the
+  // globally-registered pmtiles:// protocol when the descriptor is enabled.
+  // Guest sessions clamp to PMTiles across all zoom levels (native MapLibre overzooming)
+  // and keep useLegacyTileSource false even if pmtilesAvailable is false, avoiding /api/tiles 401 loops.
+  const { spec: pmtilesSpec, descriptor } = useCadastralPmtilesSource();
+  const pmtilesAvailable = Boolean(
+    pmtilesSpec?.kind === 'pmtiles' && isCadastreLayer,
+  );
+  const pmtilesMaxZoom = pmtilesSpec?.kind === 'pmtiles' ? pmtilesSpec.maxzoom : 15;
+
+  const mapRef = useMap();
+  const currentZoom = mapRef.current ? mapRef.current.getZoom() : 15;
+
+  const usePmtilesSource = useMemo(() => {
+    if (!pmtilesAvailable) return false;
+    return isGuestSession ? pmtilesAvailable : currentZoom <= pmtilesMaxZoom;
+  }, [pmtilesAvailable, isGuestSession, currentZoom, pmtilesMaxZoom]);
+
+  const useLegacyTileSource = useMemo(() => {
+    if (!effectiveUseVectorTiles) return false;
+    if (isCadastreLayer) {
+      return isGuestSession ? false : !usePmtilesSource;
+    }
+    return true;
+  }, [effectiveUseVectorTiles, isCadastreLayer, isGuestSession, usePmtilesSource]);
 
   useEffect(() => {
-    if (!useVectorTiles && data && data.features && data.features.length > 0) {
-      validate(data.features, layerId);
+    const mapInstance = mapRef.current?.getMap?.();
+    if (!mapInstance) return;
+    const expectedSourceId = `src-${layerId}`;
+    const handleMapError = (evt: { sourceId?: string; error?: { status?: number } }) => {
+      const status = evt?.error?.status;
+      if (evt?.sourceId === expectedSourceId && (status === 401 || status === 403)) {
+        setVectorTileFailed(true);
+      }
+    };
+    mapInstance.on('error', handleMapError as never);
+    return () => {
+      mapInstance.off('error', handleMapError as never);
+    };
+  }, [mapRef, layerId]);
+
+  const archiveAgeText = useMemo(() => {
+    const retrievedAt = (descriptor as { sourceRetrievedAt?: string } | null)?.sourceRetrievedAt;
+    return retrievedAt ? `Cadastral data as of ${retrievedAt.slice(0, 10)}` : null;
+  }, [descriptor]);
+
+  const { data, loading, error } = useVectorLayer(config, !effectiveUseVectorTiles);
+  const { validationResult, validate } = useVectorSchemaValidation();
+
+  // Listen for automated or external fallback events
+  useEffect(() => {
+    const handleTileFallback = (event: Event) => {
+      const customEvent = event as CustomEvent<{ layerId?: string }>;
+      if (customEvent.detail?.layerId === layerId) {
+        console.warn(`[ActiveVectorLayer] Falling back to GeoJSON for layer ${layerId}`);
+        setVectorTileFailed(true);
+      }
+    };
+    window.addEventListener('capewise-vector-tile-fallback', handleTileFallback);
+    return () => window.removeEventListener('capewise-vector-tile-fallback', handleTileFallback);
+  }, [layerId]);
+
+  useEffect(() => {
+    if (effectiveUseVectorTiles || !data?.features?.length) return;
+    // Defer the whole-collection schema pass off the commit: its result only feeds
+    // diagnostics (window.vectorActiveLayersDiagnostics + console.warn), never rendering.
+    const run = () => validate(data.features, layerId);
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(run, { timeout: 2000 });
+      return () => window.cancelIdleCallback(handle);
     }
-  }, [data, validate, useVectorTiles, layerId]);
+    const timer = setTimeout(run, 200);
+    return () => clearTimeout(timer);
+  }, [data, validate, effectiveUseVectorTiles, layerId]);
 
   const validFeatures = useMemo(() => {
     if (!data?.features) return [];
@@ -209,7 +333,7 @@ export const ActiveVectorLayer: React.FC<{
     return (
       <div
         role="alert"
-        className="pointer-events-auto absolute top-14 left-1/2 z-30 flex max-w-sm -translate-x-1/2 items-center gap-2 rounded-xl border border-state-error/20 bg-surface-50 dark:bg-surface-900 px-3.5 py-2 shadow-xl"
+        className="pointer-events-auto absolute top-14 left-1/2 z-[var(--z-tool-strip,30)] flex max-w-sm -translate-x-1/2 items-center gap-2 rounded-xl border border-state-error/20 bg-surface-50 dark:bg-surface-900 px-3.5 py-2 shadow-xl"
       >
         <AlertCircle className="h-5 w-5 shrink-0 text-state-error" />
         <span className="min-w-0 flex-1 truncate text-xs font-medium text-surface-700 dark:text-surface-200">
@@ -227,13 +351,60 @@ export const ActiveVectorLayer: React.FC<{
     );
   }
 
-  if (useVectorTiles) {
+  if (usePmtilesSource && pmtilesSpec && pmtilesSpec.kind === 'pmtiles') {
+    return (
+      <>
+        <Source
+          id={`src-${layerId}`}
+          type="vector"
+          url={pmtilesSpec.url}
+          attribution={pmtilesSpec.attribution}
+          minzoom={pmtilesSpec.minzoom}
+          maxzoom={pmtilesSpec.maxzoom}
+        >
+          <Layer
+            id={`layer-${layerId}-fill`}
+            type="fill"
+            source-layer="properties"
+            paint={{
+              'fill-color': isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent'),
+              'fill-opacity': effectiveFillOpacity,
+              'fill-opacity-transition': { duration: 300 },
+              'fill-outline-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
+            }}
+          />
+          {(config.outlineWidth || themeConfig) && (
+            <Layer
+              id={`layer-${layerId}-line`}
+              type="line"
+              source-layer="properties"
+              paint={{
+                'line-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
+                'line-width': isCadastre && themeConfig ? themeConfig.cadastreWidth : (config.outlineWidth || 1),
+                'line-opacity': isCadastre && themeConfig ? themeConfig.cadastreOpacity * opacity : opacity,
+                'line-opacity-transition': { duration: 300 },
+              } as any}
+            />
+          )}
+        </Source>
+        {archiveAgeText && (
+          <div
+            className="absolute bottom-2 left-2 z-[var(--z-tool-strip,30)] text-xs font-medium bg-surface-50 dark:bg-surface-900 px-2 py-1.5 rounded border border-surface-200 dark:border-surface-800 shadow-sm"
+          >
+            {archiveAgeText}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  if (useLegacyTileSource) {
     const sourceLayer = (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? 'properties' : layerId;
     return (
       <Source
         id={`src-${layerId}`}
         type="vector"
-        tiles={[resolveApiUrl(`${window.location.origin}/api/tiles/${sourceLayer}/{z}/{x}/{y}.pbf`)]}
+        tiles={[resolveApiUrl(`/api/tiles/${sourceLayer}/{z}/{x}/{y}.pbf`)]}
         minzoom={config.minzoom}
         maxzoom={config.maxzoom}
       >

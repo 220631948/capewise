@@ -390,13 +390,6 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
   const loadData = useCallback(async (force = false, isRetry = false) => {
     if (!isActive || !layerConfig || !map) return;
 
-    // Automated audit environment guard (Lighthouse): suppress heavy 5MB GeoJSON network floods
-    const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
-    if (isLighthouseAudit && !force) {
-      safeSetState(() => setLoading(false));
-      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: null, zoomGated: false });
-      return;
-    }
 
     // Circuit breaker: skip network calls if layer is temporarily tripped due to upstream outage
     if (!force && Date.now() < circuitBreakerUntilRef.current) {
@@ -442,6 +435,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
 
     try {
       let featureCollection: any;
+      let serverTotalCount: number | null = null;
       if (layerConfig.url.startsWith('/') || layerConfig.url.endsWith('.geojson') || layerConfig.url.endsWith('.json')) {
         const response = await fetch(layerConfig.url, { signal: abortController.signal });
         if (!response.ok) {
@@ -449,7 +443,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
         }
         featureCollection = await response.json();
       } else {
-        featureCollection = await fetchArcGISLayerAsGeoJSON(
+        const result = await fetchArcGISLayerAsGeoJSON(
           layerConfig.url,
           layerConfig.fields,
           (loaded, total) => {
@@ -467,6 +461,10 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
             safeSetState(() => setData(merged));
           }
         );
+        featureCollection = Array.isArray(result)
+          ? { type: 'FeatureCollection', features: result }
+          : (Array.isArray(result?.features) ? { type: 'FeatureCollection', features: result.features } : (result || { type: 'FeatureCollection', features: [] }));
+        serverTotalCount = result.totalCount ?? null;
       }
 
       if (abortController.signal.aborted) return;
@@ -480,7 +478,8 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
         setLoading(false);
       });
       inFlightRef.current = false;
-      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: merged.features.length, total: merged.features.length, zoomGated: false });
+      const featureCount = Array.isArray(merged) ? merged.length : (merged?.features?.length ?? 0);
+      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: featureCount, total: serverTotalCount ?? featureCount, zoomGated: false });
 
     } catch (err: any) {
       if (err.name === 'AbortError' || err.message === 'Aborted' || abortController.signal.aborted) {

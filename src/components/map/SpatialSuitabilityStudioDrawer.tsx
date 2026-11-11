@@ -299,7 +299,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 20, scale: 0.98 }}
         transition={{ duration: 0.2, ease: 'easeOut' }}
-        className="fixed z-40 bottom-6 right-6 w-full max-w-xl max-h-[85vh] flex flex-col rounded-2xl border border-surface-200/80 bg-surface-50/95 shadow-2xl backdrop-blur-md overflow-hidden"
+        className="fixed z-[var(--z-drawer,50)] bottom-6 right-6 w-full max-w-xl max-h-[85vh] flex flex-col rounded-2xl border border-surface-200/80 bg-surface-50/95 shadow-2xl backdrop-blur-md overflow-hidden"
         role="region"
         aria-label="Spatial Suitability Studio & Cryptographic Dossier Center"
       >

@@ -45,6 +45,7 @@
  *     Layer addition callbacks, spreadsheet data sync, and browser file exports
  *
  * CHANGE NOTES:
+ *   - 2026-11-08: Added flex-wrap and min-h-[44px] touch target to category chips to prevent clipping "Civic & Community" (UI-004).
  *   - Multi-provider architecture: Unified Hub uniting CoCT, WCG, Earth Engine, and Open GeoJSON
  *   - Integrated GEE status check with honest unconfigured UI states and zero fake satellite data
  *   - Added Custom GeoJSON feed validator with EPSG:4326 invariants and Null-Island [0,0] rejection
@@ -395,7 +396,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       role="dialog"
       aria-modal="true"
       aria-labelledby="open-data-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-surface-50/80 dark:bg-surface-100/80 backdrop-blur-md overflow-hidden animate-in fade-in duration-200"
+      className="fixed inset-0 z-[var(--z-modal,100)] flex items-center justify-center p-3 sm:p-6 bg-surface-50/80 dark:bg-surface-100/80 backdrop-blur-md overflow-hidden animate-in fade-in duration-200"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.98, y: 10 }}
@@ -524,16 +525,16 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
             </div>
 
             {activeTab === 'curated' && (
-              <nav aria-label="Dataset categories" className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
+              <nav aria-label="Dataset categories" className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-thin flex-nowrap sm:flex-wrap">
                 {CATEGORIES.map(cat => (
                   <button
                     key={cat.id}
                     type="button"
                     onClick={() => setSelectedCategory(cat.id)}
                     className={cn(
-                      'min-h-[36px] px-3 py-1 text-[11px] font-medium rounded-lg whitespace-nowrap transition-all cursor-pointer',
+                      'min-h-[44px] shrink-0 px-3.5 py-1.5 text-[11px] font-medium rounded-lg whitespace-nowrap transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       selectedCategory === cat.id
-                        ? 'bg-surface-800 text-white border border-primary-500/40 shadow-sm'
+                        ? 'bg-surface-800 text-white border border-primary-500/40 shadow-sm font-semibold'
                         : 'text-surface-400 hover:text-surface-200 hover:bg-surface-800/40 border border-transparent'
                     )}
                   >

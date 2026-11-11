@@ -1,3 +1,10 @@
+<!--
+FILE: docs/architecture/capewise-gev-integration.md
+PURPOSE: System or integration architecture document.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # CapeWise × GEV Integration Design
 
 **Purpose:** Which GEV capabilities CapeWise reuses, adapts, reimplements, or rejects — and how each lands in CapeWise without compromising MapLibre GIS semantics, tenant isolation, or Firebase security.

@@ -233,6 +233,8 @@ export interface LayerFetchStatus {
   total?: number | null;
   zoomGated?: boolean;
   minzoom?: number;
+  /** Timestamp (ms) when the layer entered loading state, for stuck-load detection. */
+  startTime?: number;
 }
 
 export const MapCanvasStatusOverlay: React.FC<{
@@ -243,6 +245,33 @@ export const MapCanvasStatusOverlay: React.FC<{
 }> = ({ activeLayers, emptyTitle, hasSelection = false, onRetry }) => {
   const [statusByLayer, setStatusByLayer] = useState<Record<string, LayerFetchStatus>>({});
   const [isInitialMapLoading, setIsInitialMapLoading] = useState(true);
+  const loadStartTimes = useRef<Record<string, number>>({});
+
+  // Stuck-load detection: any layer loading > 10s without a terminal event
+  // is converted to an error state with a retry affordance (DEF-006).
+  const STUCK_LOAD_MS = 10_000;
+  useEffect(() => {
+    const t = setInterval(() => {
+      const now = Date.now();
+      setStatusByLayer((prev) => {
+        const next = { ...prev };
+        for (const [id, status] of Object.entries(next)) {
+          if (!status.loading) continue;
+          const start = loadStartTimes.current[id] ?? now;
+          loadStartTimes.current[id] = start;
+          if (now - start > STUCK_LOAD_MS) {
+            next[id] = {
+              ...status,
+              loading: false,
+              error: 'Layer load timed out. Tiles may be blocked by CSP or the source is unreachable.',
+            };
+          }
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => setIsInitialMapLoading(false), 900);
@@ -252,10 +281,20 @@ export const MapCanvasStatusOverlay: React.FC<{
   useEffect(() => {
     const handler = (e: Event) => {
       const { id, loading, error, loaded, total, zoomGated, minzoom } = (e as CustomEvent).detail;
-      setStatusByLayer(prev => ({
-        ...prev,
-        [id]: { loading: !!loading, error: error ?? null, loaded, total, zoomGated: !!zoomGated, minzoom },
-      }));
+      setStatusByLayer((prev) => {
+        const next = { ...prev };
+        if (loading) {
+          // Record start time when entering loading state
+          if (!prev[id] || !prev[id].loading) {
+            loadStartTimes.current[id] = Date.now();
+          }
+        } else {
+          // Clear start time on terminal state
+          delete loadStartTimes.current[id];
+        }
+        next[id] = { loading: !!loading, error: error ?? null, loaded, total, zoomGated: !!zoomGated, minzoom, startTime: loadStartTimes.current[id] };
+        return next;
+      });
     };
     window.addEventListener('vector-layer-status', handler as EventListener);
     return () => window.removeEventListener('vector-layer-status', handler as EventListener);
@@ -287,7 +326,7 @@ export const MapCanvasStatusOverlay: React.FC<{
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
+          className="pointer-events-none absolute top-3 left-1/2 z-[var(--z-tool-strip,30)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
         >
           <Loader2 className="h-4 w-4 animate-spin text-primary-500 shrink-0" />
           <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
@@ -308,7 +347,7 @@ export const MapCanvasStatusOverlay: React.FC<{
       {activeError && !isAnyLoading && (
         <div
           role="alert"
-          className="pointer-events-auto absolute top-3 left-1/2 z-30 flex max-w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-state-error/30 bg-surface-50 dark:bg-surface-900 px-3.5 py-2.5 shadow-xl"
+          className="pointer-events-auto absolute top-3 left-1/2 z-[var(--z-tool-strip,30)] flex max-w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-state-error/30 bg-surface-50 dark:bg-surface-900 px-3.5 py-2.5 shadow-xl"
         >
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-state-error/10">
             <AlertTriangle className="h-4 w-4 text-state-error" />
@@ -345,7 +384,7 @@ export const MapCanvasStatusOverlay: React.FC<{
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute top-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
+          className="pointer-events-none absolute top-24 left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
         >
           <span className="text-xs font-medium text-surface-700 dark:text-surface-200">
             Zoom in to view {zoomGatedLayers.length === 1 ? (getLayer(zoomGatedLayers[0][0])?.name || zoomGatedLayers[0][0]) : `${zoomGatedLayers.length} layers`} (zoom {Math.min(...zoomGatedLayers.map(([, s]) => s.minzoom || 13))}+)
@@ -357,7 +396,7 @@ export const MapCanvasStatusOverlay: React.FC<{
       {isEmpty && (
         <div
           data-overlay-id="map-empty-state"
-          className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-full border border-surface-200/90 dark:border-surface-800/90 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-lg backdrop-blur-md"
+          className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 z-[var(--z-status,10)] flex items-center gap-2 rounded-full border border-surface-200/90 dark:border-surface-800/90 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-lg backdrop-blur-md"
         >
           <Layers className="h-4 w-4 text-primary-500 shrink-0" />
           <span className="text-xs font-medium text-surface-700 dark:text-surface-300">

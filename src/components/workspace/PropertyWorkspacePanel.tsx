@@ -2552,7 +2552,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                           <div key={lead.id} className="p-3.5 bg-surface-50 border border-surface-200 rounded-lg space-y-2">
                             <div className="flex items-start justify-between gap-1.5">
                               <div>
-                                <h6 className="font-bold text-xs text-surface-950 flex items-center gap-1.5">
+                                <h6 className="font-bold text-xs text-surface-900 flex items-center gap-1.5">
                                   {lead.clientName}
                                 </h6>
                                 <p className="text-[10px] text-surface-500 font-medium">Contact: {lead.clientContact}</p>

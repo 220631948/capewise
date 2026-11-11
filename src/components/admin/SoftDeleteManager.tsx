@@ -181,7 +181,7 @@ export const SoftDeleteManager = () => {
 
   return (
     <Card className="bg-surface-900 border-surface-800 text-surface-200 shadow-xl overflow-hidden">
-      <CardHeader className="border-b border-surface-800 bg-surface-950 px-6 py-4">
+      <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center">

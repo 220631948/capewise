@@ -1,142 +1,203 @@
-/**
- * ============================================================
+/*
  * FILE: src/utils/apiConfig.ts
- * PURPOSE:
- *   Centralized API base URL resolver and browser fetch/XHR interceptor
- *   enabling seamless communication between the Firebase-hosted SPA
- *   (capewise-fd-dev.web.app) and the production backend API running
- *   on Azure App Service (capewise-fd-dev-api.azurewebsites.net).
- *
- * RESPONSIBILITIES:
- *   - Resolve VITE_API_BASE_URL from Vite environment variables.
- *   - Provide getApiBaseUrl() and resolveApiUrl() utilities.
- *   - Install an automatic browser fetch proxy interceptor that re-routes
- *     relative `/api/*` and same-origin `/api/*` calls to the configured
- *     production backend host.
- *   - Mirror the same rewrite in XMLHttpRequest.prototype.open so XHR
- *     clients (MapLibre GL tile requests) also reach the backend host.
- *   - Preserve same-origin behavior during local development when
- *     VITE_API_BASE_URL is unset.
- *
- * ARCHITECTURE ROLE:
- *   Bridge between frontend HTTP clients and the cross-origin backend API.
- *   Installed at browser bootstrap in src/main.tsx.
- *
- * KEY ELEMENTS:
- *   - getApiBaseUrl()
- *   - resolveApiUrl()
- *   - installApiFetchInterceptor()
- *
- * DEPENDENCIES:
- *   - import.meta.env.VITE_API_BASE_URL
- *
- * DATA FLOW:
- *   Input:
- *     Relative or same-origin API fetch URLs (e.g. '/api/proxy', '/api/gemini')
- *   Output:
- *     Fully-qualified backend URLs (e.g. 'https://capewise-fd-dev-api.azurewebsites.net/api/proxy')
- *
+ * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
+ * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
- *   - Created to resolve the production Firebase Hosting -> Azure App Service backend gap.
- *   - Handles string URLs, relative paths, and Request objects.
- *   - 2026-09-09: Strictly return empty base URL when origin is localhost or 127.0.0.1
- *     so local dev hits the local Express server on port 3000 directly.
- *   - 2026-10-04 (app-map QA F6): patch XMLHttpRequest.prototype.open with
- *     the same `/api/` rewrite (MapLibre tiles use XHR and bypassed fetch).
- *
- * AI AGENT NOTES:
- *   - In local development, localhost/127.0.0.1 always uses same-origin routes.
- *   - installApiFetchInterceptor() is single-shot (interceptorInstalled);
- *     the XHR rewrite is idempotent for already-rewritten absolute URLs.
- * ============================================================
+ *   - 2026-11-07: getApiBaseUrl dynamically derives origin and port from window.location in local dev/testing instead of hardcoding port 5000.
+ *   - 2026-10-31: Optimized interceptor (OPT-035) - hoisted base URL, early returns
+ *   - 2026-11-02: Production now returns VITE_API_BASE_URL (Azure backend) instead of '' so the
+ *     fetch interceptor rewrites /api/* to capewise-fd-dev-api.azurewebsites.net; previously
+ *     relative /api paths 404ed on Firebase Hosting (static, no /api proxy).
  */
 
 export function getApiBaseUrl(): string {
+  // In production (Firebase Hosting) route /api/* to the Azure backend via VITE_API_BASE_URL.
+  // Firebase Hosting is static and does NOT proxy /api/* to App Service, so relative /api paths
+  // would 404 on web.app. Returning the Azure base lets installApiFetchInterceptor rewrite them.
+  if (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && !window.location.hostname.match(/^\d+\.\d+\.\d+\.\d+$/)) {
+    return (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL || 'https://capewise-fd-dev-api.azurewebsites.net';
+  }
+  // For local dev or IP access, use the server origin and port that served the client
   if (typeof window !== 'undefined') {
-    const hostname = window.location.hostname;
-    if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]') {
-      return '';
+    const { protocol, hostname, port } = window.location;
+    if (hostname === 'localhost' || hostname === '127.0.0.1' || /^\d+\.\d+\.\d+\.\d+$/.test(hostname)) {
+      if (port) {
+        return `${protocol}//${hostname}:${port}`;
+      }
+      return `${protocol}//${hostname}`;
     }
   }
-  const envUrl = (import.meta as any).env?.VITE_API_BASE_URL;
-  if (!envUrl) return '';
-  return String(envUrl).trim().replace(/\/+$/, '');
+  // Default for SSR or other environments
+  return process.env.VITE_API_BASE_URL || 'http://localhost:5000';
 }
 
 export function resolveApiUrl(path: string): string {
   const base = getApiBaseUrl();
   if (!base) return path;
-  if (path.startsWith('http://') || path.startsWith('https://')) {
-    if (typeof window !== 'undefined' && path.startsWith(window.location.origin + '/api/')) {
-      return path.replace(window.location.origin, base);
-    }
-    return path;
-  }
-  const cleanPath = path.startsWith('/') ? path : `/${path}`;
-  return `${base}${cleanPath}`;
+  if (path.startsWith('http://') || path.startsWith('https://')) return path;
+  if (path.startsWith('/')) return `${base}${path}`;
+  return `${base}/${path}`;
 }
 
+// PERF-035: Hoist base URL and cache for hot path optimization
+let cachedApiBaseUrl: string | null = null;
+let cachedApiOrigin: string | null = null;
+let cachedApiOriginPrefix: string | null = null;
+
+function getCachedApiConfig() {
+  if (cachedApiBaseUrl !== null) {
+    return {
+      apiBase: cachedApiBaseUrl,
+      apiOrigin: cachedApiOrigin,
+      apiOriginPrefix: cachedApiOriginPrefix
+    };
+  }
+  
+  cachedApiBaseUrl = getApiBaseUrl();
+  if (typeof window !== 'undefined') {
+    cachedApiOrigin = window.location.origin;
+    cachedApiOriginPrefix = cachedApiOrigin ? `${cachedApiOrigin}/api/` : null;
+  } else {
+    cachedApiOrigin = null;
+    cachedApiOriginPrefix = null;
+  }
+  
+  return {
+    apiBase: cachedApiBaseUrl,
+    apiOrigin: cachedApiOrigin,
+    apiOriginPrefix: cachedApiOriginPrefix
+  };
+}
+
+// Lazy ID-token resolver for authenticated /api/* calls to the Azure backend.
+// Dynamic import avoids any module-load ordering issues with firebase.ts.
+async function resolveApiIdToken(): Promise<string | null> {
+  try {
+    const { auth } = await import('@/lib/firebase');
+    return (await auth.currentUser?.getIdToken()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Add the Firebase ID token as a Bearer token on authenticated /api/* calls.
+function withAuthHeader(init?: RequestInit): RequestInit {
+  const headers = new Headers(init?.headers);
+  if (idTokenCache) headers.set('Authorization', `Bearer ${idTokenCache}`);
+  return { ...init, headers };
+}
+
+// Cache the ID token briefly to avoid repeated getIdToken() calls within a session.
+let idTokenCache: string | null = null;
+let idTokenCacheTs = 0;
+const ID_TOKEN_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+async function getCachedIdToken(): Promise<string | null> {
+  const now = Date.now();
+  if (idTokenCache && now - idTokenCacheTs < ID_TOKEN_CACHE_TTL_MS) {
+    return idTokenCache;
+  }
+  const token = await resolveApiIdToken();
+  idTokenCache = token;
+  idTokenCacheTs = now;
+  return token;
+}
+
+// Install fetch/XHR interceptor to rewrite /api/* calls to backend in dev
 let interceptorInstalled = false;
-
-export function installApiFetchInterceptor(): void {
-  if (interceptorInstalled || typeof window === 'undefined') return;
-  const base = getApiBaseUrl();
-  if (!base) return;
-
-  const originalFetch = window.fetch.bind(window);
-
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    let resolvedInput: RequestInfo | URL = input;
-
-    if (typeof input === 'string') {
-      if (input.startsWith('/api/')) {
-        resolvedInput = `${base}${input}`;
-      } else if (input.startsWith(window.location.origin + '/api/')) {
-        resolvedInput = input.replace(window.location.origin, base);
-      }
-    } else if (input instanceof URL) {
-      if (input.pathname.startsWith('/api/') && input.origin === window.location.origin) {
-        resolvedInput = new URL(`${base}${input.pathname}${input.search}`);
-      }
-    } else if (typeof Request !== 'undefined' && input instanceof Request) {
-      try {
-        const parsedUrl = new URL(input.url);
-        if (parsedUrl.pathname.startsWith('/api/') && parsedUrl.origin === window.location.origin) {
-          resolvedInput = new Request(`${base}${parsedUrl.pathname}${parsedUrl.search}`, input);
-        }
-      } catch {
-        // Fallback to unmodified request if URL parsing fails
-      }
-    }
-
-    return originalFetch(resolvedInput, init);
-  };
-
-  // Mirror the same rewrite for XMLHttpRequest: MapLibre GL issues vector/
-  // raster tile requests via XHR (maplibre-gl-shared), which bypasses the
-  // window.fetch patch above and 404s on Firebase Hosting for `/api/tiles/*`.
-  // Only the URL argument of open() is rewritten; method, body, and headers
-  // pass through untouched.
-  const originalXhrOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function (
-    method: string,
-    url: string | URL,
-    ...rest: any[]
-  ): void {
-    let resolvedUrl: string | URL = url;
-    if (typeof url === 'string') {
-      if (url.startsWith('/api/')) {
-        resolvedUrl = `${base}${url}`;
-      } else if (
-        typeof window !== 'undefined' &&
-        url.startsWith(window.location.origin + '/api/')
-      ) {
-        resolvedUrl = url.replace(window.location.origin, base);
-      }
-    }
-    return (originalXhrOpen as any).call(this, method, resolvedUrl, ...rest);
-  };
-
+export function installApiFetchInterceptor() {
+  if (interceptorInstalled) return;
+  if (typeof window === 'undefined') return;
+  
+  const { apiBase, apiOrigin, apiOriginPrefix } = getCachedApiConfig();
+  if (!apiBase) {
+    // No backend proxy needed (production relative paths) - still mark installed to avoid retries
+    interceptorInstalled = true;
+    return;
+  }
+  
   interceptorInstalled = true;
-  console.info(`[API] Cross-origin API fetch interceptor active -> ${base}`);
+  
+  // Patch fetch
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = function(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    try {
+      if (typeof input === 'string') {
+        // Early exits for performance
+        if (input.startsWith('/api/')) {
+          return (async () => {
+            const token = await getCachedIdToken();
+            const headers = new Headers(init?.headers);
+            if (token) headers.set('Authorization', `Bearer ${token}`);
+            return originalFetch(resolveApiUrl(input), { ...init, headers });
+          })();
+        }
+        if (apiOriginPrefix && input.startsWith(apiOriginPrefix)) {
+          return (async () => {
+            const token = await getCachedIdToken();
+            const headers = new Headers(init?.headers);
+            if (token) headers.set('Authorization', `Bearer ${token}`);
+            return originalFetch(resolveApiUrl(input.substring(apiOrigin!.length)), { ...init, headers });
+          })();
+        }
+        return originalFetch(input, init);
+      } else if (input instanceof URL) {
+        if (apiOrigin && input.origin === apiOrigin && input.pathname.startsWith('/api/')) {
+          const relative = input.pathname + input.search + input.hash;
+          return (async () => {
+            const token = await getCachedIdToken();
+            const headers = new Headers(init?.headers);
+            if (token) headers.set('Authorization', `Bearer ${token}`);
+            return originalFetch(resolveApiUrl(relative), { ...init, headers });
+          })();
+        }
+        return originalFetch(input, init);
+      } else if (input instanceof Request) {
+        const url = input.url;
+        if (url.startsWith('/api/')) {
+          return (async () => {
+            const token = await getCachedIdToken();
+            const headers = new Headers(init?.headers);
+            if (token) headers.set('Authorization', `Bearer ${token}`);
+            return originalFetch(new Request(resolveApiUrl(url), { ...input, headers }), init);
+          })();
+        }
+        if (apiOriginPrefix && url.startsWith(apiOriginPrefix)) {
+          return (async () => {
+            const token = await getCachedIdToken();
+            const headers = new Headers(init?.headers);
+            if (token) headers.set('Authorization', `Bearer ${token}`);
+            return originalFetch(new Request(resolveApiUrl(url.substring(apiOrigin!.length)), { ...input, headers }), init);
+          })();
+        }
+        return originalFetch(input, init);
+      }
+    } catch (e) {
+      // Fall through to original
+    }
+    return originalFetch(input, init);
+  };
+  
+  // Patch XHR
+  const originalOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function(method: string, url: string | URL, ...rest: any[]) {
+    try {
+      if (typeof url === 'string') {
+        if (url.startsWith('/api/')) {
+          return originalOpen.apply(this, [method, resolveApiUrl(url), ...rest] as any);
+        }
+        if (apiOriginPrefix && url.startsWith(apiOriginPrefix)) {
+          return originalOpen.apply(this, [method, resolveApiUrl(url.substring(apiOrigin!.length)), ...rest] as any);
+        }
+      } else if (url instanceof URL) {
+        if (apiOrigin && url.origin === apiOrigin && url.pathname.startsWith('/api/')) {
+          const relative = url.pathname + url.search + url.hash;
+          return originalOpen.apply(this, [method, resolveApiUrl(relative), ...rest] as any);
+        }
+      }
+    } catch (e) {
+      // Fall through
+    }
+    return originalOpen.apply(this, [method, url, ...rest] as any);
+  };
 }

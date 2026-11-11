@@ -142,14 +142,14 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
           disabled={disabled || selectedCount === 0}
           aria-label={`Clear selection (${selectedCount} features)`}
           className={cn(
-            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border px-2.5 text-xs font-semibold transition-colors sm:min-h-[36px]',
+            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border px-2.5 text-xs font-semibold transition-colors',
             selectedCount > 0
               ? 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 hover:text-surface-900 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:bg-surface-700'
               : 'border-transparent bg-transparent text-surface-400 opacity-50',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1'
           )}
         >
-          <X className="h-4 w-4" aria-hidden />
+          <X className="h-4 w-4" aria-hidden="true" />
           <span className="ml-1 hidden sm:inline">Clear</span>
         </button>
       </div>
@@ -185,7 +185,7 @@ const ModeButton: React.FC<ModeButtonProps> = ({ active, disabled, icon: Icon, l
       onKeyDown={handleKeyDown}
       title={`${label} [${kbd}]`}
       className={cn(
-        'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border px-2.5 py-2 text-xs font-semibold transition-all sm:min-h-[36px]',
+        'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border px-2.5 py-2 text-xs font-semibold transition-all',
         active
           ? 'border-primary-500 bg-primary-600 text-white shadow-md ring-2 ring-primary-500/20'
           : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 hover:text-primary-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:text-primary-300',
@@ -193,7 +193,7 @@ const ModeButton: React.FC<ModeButtonProps> = ({ active, disabled, icon: Icon, l
         disabled && 'pointer-events-none opacity-50'
       )}
     >
-      <Icon className={cn('h-4 w-4', active && 'stroke-[2.5]')} aria-hidden />
+      <Icon className={cn('h-4 w-4', active && 'stroke-[2.5]')} aria-hidden="true" />
       <span className="sr-only">{label}</span>
     </button>
   );

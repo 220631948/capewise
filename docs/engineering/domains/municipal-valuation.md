@@ -3,8 +3,10 @@ FILE: docs/engineering/domains/municipal-valuation.md
 PURPOSE: Canonical CoCT statutory valuation contract - entry points, bands, order, detection, divergences (AGENTS.md §5 detail layer).
 CANONICAL-FOR: src/services/SpatialComputationService.ts, src/types/spatial.ts,
   src/components/**, src/pages/**, src/mcp/**
-LAST-VERIFIED: 2026-10-02
-CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/municipal-valuation.md during instruction-system refactor; fact corrections applied
+LAST-VERIFIED: 2026-11-11
+CHANGE NOTES:
+  - 2026-11-11: Added Slice 1A post-SAPOA FY2026/27 entry point (computeCoctRates, COCT_POST_SAPOA_2026_27_FACTORS, checkValuationSanityZar, Annexure 6 utility gating), updated calculateValuation commercial-detection status, and added Slice 1A tests to verification gate.
+  - 2026-10-02: promoted from .claude/rules/municipal-valuation.md during instruction-system refactor; fact corrections applied
 -->
 
 # CoCT Valuation Tiers and Rate Formulas
@@ -41,6 +43,17 @@ Do not extend this list; reconcile on touch.
   July-December resolves to that same `year`. Defaults to `2025`.
 - `COCT_VALUATION_BANDS` is an alias of `COCT_TEMPORAL_VALUATION_BANDS['2025']`. The per-year
   tables live in `COCT_TEMPORAL_VALUATION_BANDS`.
+- `computeCoctRates(input)` (`src/services/SpatialComputationService.ts`) - canonical FY2026/27
+  post-SAPOA uniform rates entry (`taxYear: '2026_27_POST_SAPOA'`, `COCT_POST_SAPOA_2026_27_FACTORS`:
+  `residential: 0.007010`, `commercial: 0.016910`, `residentialExemptionZar: 620_000`,
+  `residentialExemptionCapZar: 8_000_000`). Supports `'residential' | 'commercial' | 'industrial'`
+  (agricultural gated/throws), applies R620,000 residential exemption only when market value <=
+  R8,000,000 (`rebateCapExceeded`), applies 0% VAT on property rates, and gates Annexure 6 fixed
+  utility charges (`COCT_ANNEXURE6_2026_27_METER_CHARGES` in
+  `src/components/property/coctUtilityTariffs.ts`) behind `ANNEXURE6_FIXED_UTILITIES_VERIFIED`
+  (`src/config/complianceFlags.ts`).
+- `checkValuationSanityZar(val)` - flags suspiciously low inputs (`< 50` as `'MILLIONS_SHORTHAND'`,
+  `50..49_999` as `'UNUSUALLY_LOW_ZAR'`) before rates calculation.
 
 ## Temporal bands
 
@@ -90,8 +103,10 @@ deprecated shell. It is still called from `src/components/compare/LiveCompareCol
 
 How it differs from the canonical path:
 
-- Commercial detection uses naive substring matching on the uppercased zoning string, so it hits
-  the `IN`/`CO` false-positive class the canonical path avoids.
+- Commercial detection now uses a word-boundary regex excluding `SINGLE RESIDENTIAL`
+  (`/(?:^|[\s\-_/])(GB|MU|GI|LB|CI|BUS|COM|IND)(?:[\d\s\-_/]|$)|\bINDUSTRIAL\b|\bCOMMERCIAL\b|\bBUSINESS\b/i`,
+  `SpatialComputationService.ts:451-453`), rather than naive substring matching, though it still
+  differs from `computeValuationMatrix` (which checks `mixed` and `CO`).
 - It applies NO R300,000 exemption. It subtracts the rebate amount from the full valuation
   (`rebateAmount = valuation * rebatePercent / 100`) and treats the remainder as taxable.
 - It resolves the fiscal year from `assessmentDate` with an inverted July boundary relative to
@@ -137,5 +152,6 @@ list. Any rate figure shown in the UI must be traceable to a roll-sourced valuat
 ## Verification gate
 
 `src/services/planning/capewise-quality.regression.test.ts` pins FY2025 residential, FY2025
-commercial, and FY2024 rate outputs. Run it after any change to band tables, exemption logic,
-rebate application, or commercial detection; CI runs it via `npx tsx` in the `gate` job.
+commercial, and FY2024 rate outputs; `scripts/slice1a.coctRatesCalculator.test.ts` and
+`src/pages/__tests__/RatesCalculatorPage.unit.test.ts` verify FY2026/27 post-SAPOA `computeCoctRates()`
+and `ANNEXURE6_FIXED_UTILITIES_VERIFIED` gating. All run in `npm run test:quality`.

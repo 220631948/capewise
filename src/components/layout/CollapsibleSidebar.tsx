@@ -185,7 +185,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
           { to: '/app/dashboard', icon: LayoutDashboard, label: 'Command Center', public: false },
           { to: '/app/deals', icon: FolderKanban, label: 'Deal Board', public: false },
           { to: '/app/projects', icon: FolderKanban, label: 'Projects & Tasks', public: false },
-          { to: '/app/analytics', icon: LineChart, label: 'Market Analytics', public: true },
+          { to: '/app/analytics', icon: LineChart, label: 'Market Analytics', public: false },
         ]
       },
       {
@@ -222,7 +222,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
       animate={fluid ? undefined : { width: isCollapsed ? 64 : 260 }}
       transition={fluid ? undefined : { type: 'spring', stiffness: 300, damping: 30 }}
       className={cn(
-        "relative flex flex-col h-full bg-surface-50 dark:bg-surface-100 border-r border-surface-200 dark:border-surface-300 text-surface-900 select-none z-30 font-sans shadow-2xl",
+        "relative flex flex-col h-full bg-surface-50 dark:bg-surface-100 border-r border-surface-200 dark:border-surface-300 text-surface-900 select-none z-[var(--z-tool-strip,30)] font-sans shadow-2xl",
         fluid ? "w-full" : "shrink-0",
         className
       )}
@@ -232,7 +232,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
         <div className="flex items-center gap-3 overflow-hidden">
           <div className="w-8 h-8 rounded-md bg-emerald-600 flex items-center justify-center text-white shrink-0 relative overflow-hidden group">
             <div className="absolute inset-0 bg-gradient-to-tr from-emerald-600 to-cyan-500 opacity-80 group-hover:scale-110 transition-transform duration-300" />
-            <Building2 className="h-4.5 w-4.5 z-10 text-emerald-50" />
+            <Building2 className="h-4.5 w-4.5 z-[var(--z-status,10)] text-emerald-50" />
           </div>
           
           <AnimatePresence initial={false}>
@@ -352,48 +352,86 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                       const isActive = location.pathname === item.to;
 
                       return (
-                        <NavLink
-                          key={item.to}
-                          to={isLocked ? '#' : item.to}
-                          className={cn(
-                            "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
-                            isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
-                            isActive 
-                              ? "bg-surface-100/90 dark:bg-surface-200/90 text-surface-900 border-l-2 border-emerald-500 rounded-l-none" 
-                              : "hover:bg-surface-100/50 dark:hover:bg-surface-200/50 text-surface-600 hover:text-surface-900",
-                            isLocked ? "cursor-not-allowed opacity-40 hover:bg-transparent" : "cursor-pointer"
-                          )}
-                          title={isLocked ? "Sign in required" : item.label}
-                        >
-                          {/* Inner soft glow */}
-                          {isActive && (
-                            <div className="absolute inset-0 bg-gradient-to-r from-emerald-500/5 to-cyan-500/5 pointer-events-none" />
-                          )}
+                        <React.Fragment key={item.to}>
+                          {isLocked ? (
+                            // Locked (sign-in-required) item: render a disabled, non-interactive
+                            // element instead of a NavLink. Using to="#" caused React Router to
+                            // resolve "#" against the current path, so locked items still navigated.
+                            <button
+                              key={item.to}
+                              type="button"
+                              disabled
+                              aria-disabled="true"
+                              title="Sign in required"
+                              className={cn(
+                                "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
+                                isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
+                                "cursor-not-allowed opacity-40 bg-transparent text-surface-400"
+                              )}
+                            >
+                              <item.icon className={cn(
+                                "h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors",
+                                "text-surface-400"
+                              )} />
+                              <AnimatePresence initial={false}>
+                                {!isCollapsed && (
+                                  <motion.span
+                                    initial={{ opacity: 0, width: 0 }}
+                                    animate={{ opacity: 1, width: 'auto' }}
+                                    exit={{ opacity: 0, width: 0 }}
+                                    transition={{ duration: 0.12 }}
+                                    className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs"
+                                  >
+                                    {item.label}
+                                  </motion.span>
+                                )}
+                              </AnimatePresence>
+                              <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-[var(--z-status,10)]" />
+                            </button>
+                          ) : (
+                            <NavLink
+                              key={item.to}
+                              to={item.to}
+                              className={cn(
+                                "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
+                                isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
+                                isActive 
+                                  ? "bg-surface-100/90 dark:bg-surface-200/90 text-surface-900 border-l-2 border-emerald-500 rounded-l-none" 
+                                  : "hover:bg-surface-100/50 dark:hover:bg-surface-200/50 text-surface-600 hover:text-surface-900"
+                              )}
+                              title={item.label}
+                            >
+                              {/* Inner soft glow */}
+                              {isActive && (
+                                <div className="absolute inset-0 bg-gradient-to-r from-emerald-500/5 to-cyan-500/5 pointer-events-none" />
+                              )}
 
-                          <item.icon className={cn(
-                            "h-4 w-4 shrink-0 z-10 transition-colors",
-                            isActive ? "text-emerald-600 dark:text-emerald-400" : "text-surface-500 group-hover:text-surface-900"
-                          )} />
+                              <item.icon className={cn(
+                                "h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors",
+                                isActive ? "text-emerald-600 dark:text-emerald-400" : "text-surface-500 group-hover:text-surface-900"
+                              )} />
 
-                          <AnimatePresence initial={false}>
-                            {!isCollapsed && (
-                              <motion.span
-                                initial={{ opacity: 0, width: 0 }}
-                                animate={{ opacity: 1, width: 'auto' }}
-                                exit={{ opacity: 0, width: 0 }}
-                                transition={{ duration: 0.12 }}
-                                className="z-10 truncate tracking-wide flex-1 text-xs"
-                              >
-                                {item.label}
-                              </motion.span>
-                            )}
-                          </AnimatePresence>
+                              <AnimatePresence initial={false}>
+                                {!isCollapsed && (
+                                  <motion.span
+                                    initial={{ opacity: 0, width: 0 }}
+                                    animate={{ opacity: 1, width: 'auto' }}
+                                    exit={{ opacity: 0, width: 0 }}
+                                    transition={{ duration: 0.12 }}
+                                    className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs"
+                                  >
+                                    {item.label}
+                                  </motion.span>
+                                )}
+                              </AnimatePresence>
 
-                          {/* Lock Indicator */}
-                          {isLocked && !isCollapsed && (
-                            <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-10" />
+                              {/* Lock Indicator */}
+                              {isLocked && !isCollapsed && (
+                                <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-[var(--z-status,10)]" />
+                              )}
+                            </NavLink>
                           )}
-                        </NavLink>
+                        </React.Fragment>
                       );
                     })}
                   </motion.div>
@@ -426,7 +464,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 title={item.label}
               >
                 <item.icon className={cn(
-                  "h-4 w-4 shrink-0 z-10 transition-colors",
+                  "h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors",
                   isActive ? "text-cyan-600 dark:text-cyan-400" : "text-surface-500 group-hover:text-surface-900"
                 )} />
 
@@ -437,7 +475,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                       animate={{ opacity: 1, width: 'auto' }}
                       exit={{ opacity: 0, width: 0 }}
                       transition={{ duration: 0.12 }}
-                      className="z-10 truncate tracking-wide flex-1 text-xs"
+                      className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs"
                     >
                       {item.label}
                     </motion.span>

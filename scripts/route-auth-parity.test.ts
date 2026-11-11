@@ -15,10 +15,13 @@
  *     /api/gisAgent, /api/agent/run, /api/agent/stream, /api/analytics/area-summary,
  *     /api/analytics/bigquery, /api/db/property-notes/:noteId) are strictly guarded.
  *   - Public routes (/api/health, /api/search, /api/reports/verify/:sealId,
- *     /api/planning/dossier/verify/:sha256, /api/tiles/traffic/*, /api/tiles/properties/*,
- *     /api/tiles/:layerId/*, /api/layers/udz, /api/maps/*, /api/places/*, /api/streetview/*,
- *     /api/context/weather, /api/context/air-quality, /api/context/fires, /api/context/seismic,
+ *     /api/planning/dossier/verify/:sha256, /api/tiles/traffic/*, /api/layers/udz,
+ *     /api/maps/*, /api/places/*, /api/streetview/*, /api/context/weather,
+ *     /api/context/air-quality, /api/context/fires, /api/context/seismic,
  *     /api/context/earth-observation) remain public with appropriate rate limiting.
+ *   - Tenant-owned vector tile routes (/api/tiles/properties/*,
+ *     /api/tiles/:layerId/*) require requireAuth() and enforce tenant-scoped
+ *     access (R1/R2 security fixes, 2026-11-06).
  * ============================================================
  */
 import { test } from 'node:test';
@@ -56,6 +59,13 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     { method: 'get', path: '/api/admin/invites' },
     { method: 'delete', path: '/api/admin/invites/:code' },
     { method: 'post', path: '/api/invite/validate' },
+    { method: 'get', path: '/api/planning/heritage/:parcelId' },
+    { method: 'get', path: '/api/parcels/:parcelId/sectional-scheme' },
+    { method: 'get', path: '/api/schemes/by-coordinate' },
+    { method: 'get', path: '/api/schemes/:schemeId' },
+    { method: 'get', path: '/api/schemes/:schemeId/units' },
+    { method: 'post', path: '/api/schemes/ingest' },
+    { method: 'get', path: '/api/parcels/detail/:identifier' },
   ];
 
   for (const ep of privateEndpointsToGuard) {
@@ -64,7 +74,7 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
       middlewareChain !== null,
       `Route ${ep.method.toUpperCase()} ${ep.path} must exist in server.ts`
     );
-    const hasGuard = middlewareChain.includes('requireAuth()') || middlewareChain.includes('adminRequireRole(');
+    const hasGuard = middlewareChain.includes('requireAuth(') || middlewareChain.includes('adminRequireRole(');
     assert.ok(
       hasGuard,
       `Endpoint ${ep.method.toUpperCase()} ${ep.path} must be registered with requireAuth() or adminRequireRole() guard. Got middleware chain: ${middlewareChain.trim()}`
@@ -73,8 +83,12 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
 });
 
 test('PBI-001: Public endpoints must remain accessible without requireAuth()', () => {
+  // NOTE: GET /api/health was extracted to src/server/routes/healthRoute.ts
+  // (registerHealthRoute). Its public/no-auth contract is covered by the
+  // behavioral characterization test in src/server/routes/healthRoute.test.ts,
+  // so it is intentionally absent from this source-text scanner which can only
+  // see registrations still inline in server.ts.
   const publicEndpoints = [
-    { method: 'get', path: '/api/health' },
     { method: 'get', path: '/api/search' },
     { method: 'get', path: '/api/reports/verify/:sealId' },
     { method: 'get', path: '/api/planning/dossier/verify/:sha256' },
@@ -89,7 +103,7 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
       middlewareChain !== null,
       `Public route ${ep.method.toUpperCase()} ${ep.path} must exist in server.ts`
     );
-    const hasGuard = middlewareChain.includes('requireAuth()') || middlewareChain.includes('adminRequireRole(');
+    const hasGuard = middlewareChain.includes('requireAuth(') || middlewareChain.includes('adminRequireRole(');
     assert.ok(
       !hasGuard,
       `Public route ${ep.method.toUpperCase()} ${ep.path} must not require authentication. Got middleware chain: ${middlewareChain.trim()}`
@@ -110,4 +124,14 @@ test('SEC-008: POST /api/maps/session must not use VITE_GOOGLE_MAPS_* client key
     'POST /api/maps/session must not use process.env.VITE_GOOGLE_MAPS_PLATFORM_KEY'
   );
 });
+
+test('PBI-015: Administrative scheme ingestion must require adminRequireRole', () => {
+  const middlewareChain = extractRouteRegistration('post', '/api/schemes/ingest');
+  assert.ok(middlewareChain !== null, 'Route POST /api/schemes/ingest must exist in server.ts');
+  assert.ok(
+    middlewareChain.includes('adminRequireRole('),
+    `POST /api/schemes/ingest must have adminRequireRole guard. Got: ${middlewareChain.trim()}`
+  );
+});
+
 

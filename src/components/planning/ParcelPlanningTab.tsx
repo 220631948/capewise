@@ -76,6 +76,8 @@ import { DepartureDeltaSimulator } from './permitwise/DepartureDeltaSimulator';
 import { OpportunityScoreCard } from './permitwise/OpportunityScoreCard';
 import { Planning3DMassingView } from './permitwise/Planning3DMassingView';
 import { FeasibilityDossierExportModal } from './permitwise/FeasibilityDossierExportModal';
+import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import {
   Clock,
   Waves,
@@ -88,19 +90,69 @@ import {
 
 export interface ParcelPlanningTabProps {
   feature: ErfRecord;
+  constructionYear?: number | null;
+  onConstructionYearChange?: (year: number | null) => void;
 }
 
-export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature }) => {
+export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
+  feature,
+  constructionYear: propConstructionYear,
+  onConstructionYearChange,
+}) => {
   const navigate = useNavigate();
 
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
   const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
+  // Construction Year state for Section 34 NHRA Screener
+  const initialYear = React.useMemo(() => {
+    const raw =
+      propConstructionYear !== undefined
+        ? propConstructionYear
+        : (feature as any).yearBuilt ??
+          (feature.properties as any)?.yearBuilt ??
+          (feature.properties as any)?.constructionYear;
+    const num =
+      typeof raw === 'number'
+        ? raw
+        : typeof raw === 'string' && raw.trim() !== ''
+        ? Number(raw)
+        : null;
+    return typeof num === 'number' && Number.isFinite(num) && num > 0 ? Math.round(num) : null;
+  }, [feature, feature.properties, propConstructionYear]);
+
+  const [constructionYear, setConstructionYear] = useState<number | null>(initialYear);
+
+  useEffect(() => {
+    setConstructionYear(initialYear);
+  }, [initialYear]);
+
+  const handleConstructionYearChange = (year: number | null) => {
+    setConstructionYear(year);
+    onConstructionYearChange?.(year);
+  };
+
   // Potential Profile State
   const [potentialProfile, setPotentialProfile] = useState<ParcelPotentialProfile | null>(null);
   const [isLoadingPotential, setIsLoadingPotential] = useState(true);
   const [potentialError, setPotentialError] = useState<string | null>(null);
+
+  // Environmental Hazard Assessment (PBI-016 / QDR-088)
+  const envHazardAssessment = React.useMemo(() => {
+    const featAny = feature as unknown as Record<string, any>;
+    const lng = feature.center?.lng ?? (featAny.centroidLng as number | undefined) ?? (Array.isArray(featAny.lngLat) ? (featAny.lngLat[0] as number) : undefined);
+    const lat = feature.center?.lat ?? (featAny.centroidLat as number | undefined) ?? (Array.isArray(featAny.lngLat) ? (featAny.lngLat[1] as number) : undefined);
+    if (lng == null || lat == null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+    try {
+      if (featAny.geometry && (featAny.geometry.type === 'Polygon' || featAny.geometry.type === 'MultiPolygon')) {
+        return EnvironmentalHazardService.evaluateParcelGeometry(featAny as any);
+      }
+      return EnvironmentalHazardService.evaluateCoordinate([lng, lat]);
+    } catch {
+      return null;
+    }
+  }, [feature]);
 
 
   // Load baseline potential score on mount or feature change
@@ -153,7 +205,11 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Statutory Development Rights & HPOZ Clearance Card */}
-      <DevelopmentRightsCard feature={feature} />
+      <DevelopmentRightsCard
+        feature={feature}
+        constructionYear={constructionYear}
+        onConstructionYearChange={handleConstructionYearChange}
+      />
 
       {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}
       <div
@@ -267,7 +323,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
                   ERF {feature.erfNumber || feature.id}
                 </h3>
                 <p className="text-xs text-surface-500 mt-0.5">
-                  {feature.zoning || 'SR1'} • {feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 492}m²
+                  {feature.zoning || 'SR1'} • {feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || (feature.properties as any)?.extentM2 || 0}m²
                 </p>
               </div>
 
@@ -439,6 +495,14 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
             <p className="text-[10px] text-surface-400 font-mono">Units: metres (m), return period years. Verify against CoCT catchment registers.</p>
           </div>
 
+          {/* 4b. Statutory Environmental Floodlines & Coastal Setback Screener (PBI-016 / QDR-088) */}
+          {envHazardAssessment && (
+            <EnvironmentalHazardCard
+              assessment={envHazardAssessment}
+              parcelSg26={typeof feature.id === 'string' ? feature.id : undefined}
+            />
+          )}
+
           {/* 5. 1-Click Navigation to Full District Planning Studio */}
           <div className="pt-2">
             <button
@@ -464,3 +528,6 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({ feature })
     </div>
   );
 };
+
+export const PropertyPlanningTab = ParcelPlanningTab;
+export type PropertyPlanningTabProps = ParcelPlanningTabProps;

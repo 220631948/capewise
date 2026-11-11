@@ -33,6 +33,9 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Priority 1A): Aligned tier labels/prices with DOSSIER_TIERS from
+ *     DossierTierComparisonTable, added wrapped View Sample PDF (Sea Point Example) footer
+ *     link via SAMPLE_SEA_POINT_PDF_HREF, and migrated touched controls to surface/state tokens.
  *   - 2026-10-28 (PBI-039 Commercial Wedge): Integrated useDossierEntitlement hook
  *     for R199 (Profile A) and R450 (Profile B) PayFast checkout with 24h parcel access,
  *     instant modal payment polling, advisory print preview watermarking, and entitlement badges.
@@ -58,6 +61,11 @@ import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
+import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
+import {
+  DOSSIER_TIERS,
+  SAMPLE_SEA_POINT_PDF_HREF,
+} from '@/components/commercial/DossierTierComparisonTable';
 import {
   X,
   Printer,
@@ -103,6 +111,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [sealState, setSealState] = useState<'idle' | 'registering' | 'registered' | 'error'>('idle');
   const [sealInfo, setSealInfo] = useState<{ shortCode: string; verificationPath: string } | null>(null);
   const [sealError, setSealError] = useState<string | null>(null);
+  const [isCommercialCheckoutOpen, setIsCommercialCheckoutOpen] = useState(false);
+  const [guestEntitledToken, setGuestEntitledToken] = useState<string | null>(null);
 
   const sg26Code = feature.propertyId || dossier?.property?.sg26Code || '';
   const erfLabel = dossier?.property?.erfNumber || feature.erfNumber || 'Parcel';
@@ -122,6 +132,13 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     erfNumber: erfLabel,
     suburb: suburbLabel,
   });
+
+  const effectiveIsEntitled = isEntitled || Boolean(guestEntitledToken);
+  const effectiveToken = entitlementToken || guestEntitledToken;
+
+  useEffect(() => {
+    setSelectedProfile(initialProfile);
+  }, [initialProfile, isOpen]);
 
   // Generate / refresh dossier when parcel or profile changes
   useEffect(() => {
@@ -222,12 +239,16 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const handleDownloadVectorPdf = async () => {
     if (!dossier) return;
 
-    if (!auth.currentUser) {
-      setPdfError('Sign in is required to anchor seal on server ledger and export institutional PDF.');
+    if (!auth.currentUser && !effectiveToken) {
+      setIsCommercialCheckoutOpen(true);
       return;
     }
 
-    if (!isEntitled) {
+    if (!effectiveIsEntitled) {
+      if (!auth.currentUser) {
+        setIsCommercialCheckoutOpen(true);
+        return;
+      }
       const unlocked = await startCheckout();
       if (!unlocked) return;
     }
@@ -236,9 +257,15 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setPdfError(null);
 
     try {
-      // Auto-register seal if not yet registered
+      // Auto-register seal if not yet registered. Block the download until
+      // registration succeeds (QDR-130: extend until fulfilled — do not ship an
+      // unregistered/unsealed paid artifact).
       if (sealState !== 'registered') {
-        await handleRegisterSeal();
+        const registered = await handleRegisterSeal();
+        if (!registered) {
+          setPdfError('Seal registration failed — download blocked until the seal is registered. Please retry.');
+          return;
+        }
       }
 
       // Generate institutional vector PDF binary
@@ -288,7 +315,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             type="button"
             onClick={onClose}
             aria-label="Close export modal"
-            className="p-1.5 rounded-lg text-surface-400 hover:text-surface-600 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-800 transition-colors cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-surface-500 hover:text-surface-700 hover:bg-surface-200 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -297,35 +324,35 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs text-surface-700 dark:text-surface-300">
           {/* Dual-Profile Segmented Selector */}
-          <div className="flex rounded-xl bg-surface-200/60 dark:bg-surface-800/60 p-1 border border-surface-200 dark:border-surface-800">
+          <div className="flex rounded-xl bg-surface-200/60 p-1 border border-surface-200">
             <button
               type="button"
               onClick={() => setSelectedProfile('TIER_1_FACTUAL')}
               className={cn(
-                'flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer text-left',
+                'flex-1 min-h-[44px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer text-left',
                 selectedProfile === 'TIER_1_FACTUAL'
-                  ? 'bg-white dark:bg-surface-900 text-surface-900 dark:text-surface-100 shadow-sm border border-surface-200 dark:border-surface-700'
-                  : 'text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
+                  ? 'bg-surface-50 text-surface-900 shadow-sm border border-surface-200'
+                  : 'text-surface-600 hover:text-surface-900'
               )}
             >
-              <span className="block font-bold">Profile A: Factual Snapshot</span>
-              <span className="text-[10px] text-surface-500 dark:text-surface-400 font-normal">
-                Tier 1 (R199) · Public Records & Rates (Act 36 of 2002 Safe Harbor)
+              <span className="block font-bold">{DOSSIER_TIERS.TIER_1_FACTUAL.title}</span>
+              <span className="text-[10px] text-surface-600 font-normal">
+                {DOSSIER_TIERS.TIER_1_FACTUAL.shortLabel} · Public Records & Rates (Act 36 of 2002 Safe Harbor)
               </span>
             </button>
             <button
               type="button"
               onClick={() => setSelectedProfile('TIER_2_FEASIBILITY')}
               className={cn(
-                'flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer text-left',
+                'flex-1 min-h-[44px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer text-left',
                 selectedProfile === 'TIER_2_FEASIBILITY'
-                  ? 'bg-white dark:bg-surface-900 text-primary-600 dark:text-primary-400 shadow-sm border border-surface-200 dark:border-surface-700'
-                  : 'text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
+                  ? 'bg-surface-50 text-primary-600 dark:text-primary-400 shadow-sm border border-surface-200'
+                  : 'text-surface-600 hover:text-surface-900'
               )}
             >
-              <span className="block font-bold">Profile B: Full Feasibility</span>
-              <span className="text-[10px] text-surface-500 dark:text-surface-400 font-normal">
-                Tier 2 (R450) · 3D Massing, Departures & Scoring
+              <span className="block font-bold">{DOSSIER_TIERS.TIER_2_FEASIBILITY.title}</span>
+              <span className="text-[10px] text-surface-600 font-normal">
+                {DOSSIER_TIERS.TIER_2_FEASIBILITY.shortLabel} · 3D Massing, Departures & Scoring
               </span>
             </button>
           </div>
@@ -333,8 +360,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
           {isGenerating || !dossier ? (
             <div className="py-12 text-center space-y-3">
               <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin mx-auto" />
-              <p className="text-xs text-surface-500">
-                Compiling {selectedProfile === 'TIER_1_FACTUAL' ? 'Profile A factual records' : 'Profile B feasibility & massing'}…
+              <p className="text-xs text-surface-600">
+                Compiling {DOSSIER_TIERS[selectedProfile].shortLabel} records…
               </p>
             </div>
           ) : (
@@ -342,7 +369,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               {/* Print Watermark Style (ADVISORY PREVIEW when unentitled) */}
               <style>{`
                 @media print {
-                  ${!isEntitled ? `
+                  ${!effectiveIsEntitled ? `
                     body::before {
                       content: "ADVISORY PREVIEW - NOT CERTIFIED";
                       position: fixed;
@@ -361,73 +388,67 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               `}</style>
 
               {/* Commercial Entitlement Status Banner */}
-              {isAuthenticated && (
-                isEntitled ? (
-                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 flex items-center justify-between text-xs">
+              {effectiveIsEntitled ? (
+                <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
+                    <div>
+                      <span className="font-bold">24-Hour Parcel Access Active</span>
+                      <span className="text-[10px] block text-state-success/80">
+                        Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
+                      </span>
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success text-surface-50 shadow-xs">
+                    UNLOCKED
+                  </span>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-xl bg-surface-100 border border-surface-200 space-y-2">
+                  <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2.5">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <div className="w-8 h-8 rounded-lg bg-state-success text-surface-50 flex items-center justify-center shrink-0 shadow-xs">
+                        <Lock className="w-4 h-4" />
+                      </div>
                       <div>
-                        <span className="font-bold">24-Hour Parcel Access Active</span>
-                        <span className="text-[10px] block text-emerald-700/80 dark:text-emerald-400/80">
-                          Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({selectedProfile === 'TIER_1_FACTUAL' ? 'Profile A' : 'Profile B'})
+                        <span className="text-xs font-bold text-surface-900">
+                          {DOSSIER_TIERS[selectedProfile].title}
                         </span>
+                        <p className="text-[10px] text-surface-600">
+                          {DOSSIER_TIERS[selectedProfile].summary} Includes 24h access.
+                        </p>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white shadow-xs">
-                      UNLOCKED
-                    </span>
-                  </div>
-                ) : (
-                  <div className="p-3.5 rounded-xl bg-surface-100 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 space-y-2">
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-primary-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                          <Lock className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
-                            {selectedProfile === 'TIER_1_FACTUAL'
-                              ? 'Profile A: Single-Erf Factual Snapshot'
-                              : 'Profile B: Feasibility Dossier & 3D Massing'}
-                          </span>
-                          <p className="text-[10px] text-surface-500">
-                            {selectedProfile === 'TIER_1_FACTUAL'
-                              ? 'Statutory cadastre, municipal rates & Act 36 of 2002 safe harbor. Includes 24h access.'
-                              : 'Full 3D massing envelope, departure variance deltas & opportunity score. Includes 24h access.'}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <span className="text-sm font-black text-primary-600 dark:text-primary-400">
-                          {selectedProfile === 'TIER_1_FACTUAL' ? 'R199' : 'R450'}
-                        </span>
-                        <span className="text-[9px] text-surface-400 block font-mono">one-time</span>
-                      </div>
+                    <div className="text-right">
+                      <span className="text-sm font-black text-state-success">
+                        R{DOSSIER_TIERS[selectedProfile].priceZar}
+                      </span>
+                      <span className="text-[9px] text-surface-500 block font-mono">one-time</span>
                     </div>
-                    {checkoutError && (
-                      <div className="p-2 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 text-[10px] flex items-center gap-1.5" role="alert">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                        <span>{checkoutError}</span>
-                      </div>
-                    )}
                   </div>
-                )
+                  {checkoutError && (
+                    <div className="p-2 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-[10px] flex items-center gap-1.5" role="alert">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{checkoutError}</span>
+                    </div>
+                  )}
+                </div>
               )}
 
               {/* Dossier Header Card */}
-              <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800/50 space-y-2">
+              <div className="p-4 rounded-xl border border-surface-200 bg-surface-100 space-y-2">
                 <div className="flex justify-between items-start">
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600">
                       CapeWise Property Intelligence
                     </span>
-                    <h2 className="text-lg font-black text-surface-900 dark:text-surface-100 mt-0.5">
+                    <h2 className="text-lg font-black text-surface-900 mt-0.5">
                       ERF {dossier.property.erfNumber} • {dossier.property.suburb}
                     </h2>
-                    <p className="text-[11px] text-surface-500 font-mono">
+                    <p className="text-[11px] text-surface-600 font-mono">
                       SG26: {dossier.property.sg26Code} · Extent: {dossier.property.extentM2.toLocaleString()} m²
                     </p>
-                    <p className="text-[10px] text-surface-400 font-mono mt-0.5">
+                    <p className="text-[10px] text-surface-500 font-mono mt-0.5">
                       Owner: {dossier.property.registeredOwner}
                     </p>
                   </div>
@@ -436,19 +457,19 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <div className="text-right">
                     {dossier.dossierProfile === 'TIER_2_FEASIBILITY' && dossier.opportunityScoring ? (
                       <>
-                        <span className="px-2.5 py-1 rounded-full text-xs font-extrabold font-mono bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
+                        <span className="px-2.5 py-1 rounded-full text-xs font-extrabold font-mono bg-primary-500/10 text-primary-600 border border-primary-500/20">
                           Score: {dossier.opportunityScoring.score}/100
                         </span>
-                        <span className="text-[10px] text-surface-400 block mt-1">
+                        <span className="text-[10px] text-surface-500 block mt-1">
                           {dossier.opportunityScoring.tier}
                         </span>
                       </>
                     ) : (
                       <>
-                        <span className="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                          Profile A
+                        <span className="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-state-success/10 text-state-success border border-state-success/20">
+                          Tier 1 (R199)
                         </span>
-                        <span className="text-[10px] text-surface-400 block mt-1">
+                        <span className="text-[10px] text-surface-500 block mt-1">
                           Statutory Safe Harbor
                         </span>
                       </>
@@ -703,6 +724,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 <p className="text-[9px] text-surface-400 font-mono">
                   {dossier.legalAndProvenance.dataLicenseAttribution}
                 </p>
+                <div className="pt-2 border-t border-surface-200 dark:border-surface-800 text-[9px] text-surface-400 leading-tight">
+                  <span className="font-semibold text-surface-500 uppercase tracking-wider block mb-0.5">
+                    Statutory Environmental Flood & Coastal Setback Screening Notice (National Water Act & Integrated Coastal Management Act):
+                  </span>
+                  Promulgated 1:50/1:100yr floodlines and 25/100yr coastal setback risk lines evaluated against City of Cape Town / WCG datasets. Mapped lines do not certify properties flood-free; unmapped micro-catchments, stormwater ponding, or extreme storm surges may apply. Site-specific engineering determination required prior to building plan submission.
+                </div>
               </div>
 
               {pdfError && (
@@ -716,35 +743,51 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-3.5 border-t border-surface-200 dark:border-surface-800 flex items-center justify-between bg-surface-100 dark:bg-surface-800/80">
-          <Button variant="ghost" size="sm" onClick={onClose} className="min-h-[40px] text-xs">
+        <div className="px-6 py-3.5 border-t border-surface-200 flex flex-wrap items-center justify-between gap-2 bg-surface-100">
+          <Button variant="ghost" size="sm" onClick={onClose} className="min-h-[44px] text-xs">
             Close
           </Button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={SAMPLE_SEA_POINT_PDF_HREF}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-xs font-semibold text-surface-700 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
+              <span>View Sample PDF (Sea Point Example)</span>
+            </a>
+
             <Button
               variant="outline"
               size="sm"
               onClick={handlePrint}
               disabled={isGenerating || !dossier}
-              className="min-h-[40px] text-xs flex items-center gap-1.5"
+              className="min-h-[44px] text-xs flex items-center gap-1.5"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Print Dossier</span>
             </Button>
 
-            {isAuthenticated && !isEntitled ? (
+            {!effectiveIsEntitled ? (
               <Button
                 variant="primary"
                 size="sm"
-                onClick={startCheckout}
+                onClick={() => {
+                  if (!auth.currentUser) {
+                    setIsCommercialCheckoutOpen(true);
+                  } else {
+                    startCheckout();
+                  }
+                }}
                 disabled={isGenerating || !dossier || isCheckingOut}
-                className="min-h-[40px] text-xs flex items-center gap-1.5 bg-primary-600 hover:bg-primary-500 text-white font-bold cursor-pointer"
+                className="min-h-[44px] text-xs flex items-center gap-1.5 bg-state-success hover:bg-state-success/90 text-surface-50 font-bold cursor-pointer"
               >
                 {isCheckingOut ? (
                   <>
                     <span
-                      className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"
+                      className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin"
                       aria-hidden="true"
                     />
                     <span>Processing Payment…</span>
@@ -753,9 +796,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <>
                     <CreditCard className="w-3.5 h-3.5" />
                     <span>
-                      {selectedProfile === 'TIER_1_FACTUAL'
-                        ? 'Unlock PDF with PayFast (R199)'
-                        : 'Unlock PDF with PayFast (R450)'}
+                      Unlock PDF with PayFast (R{DOSSIER_TIERS[selectedProfile].priceZar})
                     </span>
                   </>
                 )}
@@ -766,12 +807,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 size="sm"
                 onClick={handleDownloadVectorPdf}
                 disabled={isGenerating || !dossier || isDownloadingPdf}
-                className="min-h-[40px] text-xs flex items-center gap-1.5 bg-primary-600 hover:bg-primary-500 text-white font-bold cursor-pointer"
+                className="min-h-[44px] text-xs flex items-center gap-1.5 bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold cursor-pointer"
               >
                 {isDownloadingPdf ? (
                   <>
                     <span
-                      className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"
+                      className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin"
                       aria-hidden="true"
                     />
                     <span>Generating PDF…</span>
@@ -787,6 +828,26 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
           </div>
         </div>
       </div>
+
+      {/* Commercial Pay-Per-Dossier Guest Checkout Modal */}
+      {isCommercialCheckoutOpen && dossier && (
+        <CommercialSnapshotCheckoutModal
+          isOpen={isCommercialCheckoutOpen}
+          onClose={() => setIsCommercialCheckoutOpen(false)}
+          erfNumber={String(dossier.property.erfNumber || feature.erfNumber || '')}
+          suburb={String(dossier.property.suburb || (feature as any).suburb || 'Cape Town')}
+          initialProfile={selectedProfile}
+          onComplete={async (result) => {
+            setIsCommercialCheckoutOpen(false);
+            setGuestEntitledToken(result.entitlementToken);
+            setSealState('registered');
+            setSealInfo({ shortCode: result.shortCode, verificationPath: `/verify/${result.sealId}` });
+            if (result.downloadUrl) {
+              window.open(result.downloadUrl, '_blank');
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

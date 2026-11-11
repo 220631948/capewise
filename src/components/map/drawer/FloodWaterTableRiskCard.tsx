@@ -35,6 +35,11 @@
  *     Statutory flood risk card UI with badges, warnings, and engineering recommendations.
  *
  * CHANGE NOTES:
+ *   - 2026-11-08: Tokenised every remaining non-contract color to the canonical
+ *     state-* scale — tier chips (Critical/High -> state-error, Moderate ->
+ *     state-warning, default -> state-success), water-table/floodline status text,
+ *     and both statutory banners (rose -> state-error, cyan -> state-info).
+ *     No raw hex, no deprecated palette shades.
  *   - 2026-10-07 (OPT-016): Dark-mode shallow water-table depth tokenised from raw
  *     `dark:text-cyan-300` to `dark:text-state-info`; light branch (`text-cyan-700`) untouched.
  *   - 2026-09-22: Initial implementation for Swarm P0 Flood Risk Surface Visibility.
@@ -107,13 +112,13 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
   const getTierColor = (tier: string) => {
     switch (tier) {
       case 'Critical':
-        return 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30';
+        return 'bg-state-error/15 text-state-error border-state-error/30';
       case 'High':
-        return 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30';
+        return 'bg-state-error/10 text-state-error border-state-error/25';
       case 'Moderate':
-        return 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
+        return 'bg-state-warning/15 text-state-warning border-state-warning/30';
       default:
-        return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30';
+        return 'bg-state-success/15 text-state-success border-state-success/30';
     }
   };
 
@@ -129,7 +134,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       {/* Header with Title and Tier Badge */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-lg bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 shrink-0">
+          <div className="p-2 rounded-lg bg-state-info/15 text-state-info shrink-0">
             <Waves className="w-4 h-4" />
           </div>
           <div>
@@ -175,15 +180,15 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
             </span>
             {risk.waterTableDepthEstimate === '< 1.5m (Shallow)' && (
               <span className="flex h-2 w-2 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-500" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-info opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-state-info" />
               </span>
             )}
           </div>
           <span className={cn(
             'text-xs font-bold block',
             risk.waterTableDepthEstimate === '< 1.5m (Shallow)'
-              ? 'text-cyan-700 dark:text-state-info'
+              ? 'text-state-info'
               : 'text-surface-900 dark:text-surface-100'
           )}>
             {risk.waterTableDepthEstimate}
@@ -201,8 +206,8 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
           <span className={cn(
             'text-xs font-bold block',
             risk.isFloodHazardArea
-              ? 'text-rose-700 dark:text-rose-400'
-              : 'text-emerald-700 dark:text-emerald-400'
+              ? 'text-state-error'
+              : 'text-state-success'
           )}>
             {risk.isFloodHazardArea ? '1:50 / 1:100yr Line' : 'Outside Floodline'}
           </span>
@@ -214,13 +219,13 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
 
       {/* Statutory Warning Banner */}
       {risk.hasStatutoryWarning && risk.statutoryWarning && (
-        <div className="bg-rose-500/10 dark:bg-rose-950/40 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2.5">
-          <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+        <div className="bg-state-error/10 border border-state-error/30 rounded-xl p-3 flex items-start gap-2.5">
+          <ShieldAlert className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
           <div className="space-y-0.5">
-            <span className="text-[10px] font-bold text-rose-800 dark:text-rose-200 uppercase tracking-wider block">
+            <span className="text-[10px] font-bold text-state-error uppercase tracking-wider block">
               Statutory Flood Line Notice
             </span>
-            <p className="text-xs text-rose-800 dark:text-rose-200/90 leading-relaxed">
+            <p className="text-xs text-state-error leading-relaxed">
               {risk.statutoryWarning}
             </p>
           </div>
@@ -229,13 +234,13 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
 
       {/* Shallow Groundwater Alert */}
       {risk.hasWaterTableAlert && risk.waterTableAlert && (
-        <div className="bg-cyan-500/10 dark:bg-cyan-950/40 border border-cyan-500/30 rounded-xl p-3 flex items-start gap-2.5">
-          <Droplets className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0 mt-0.5" />
+        <div className="bg-state-info/10 border border-state-info/30 rounded-xl p-3 flex items-start gap-2.5">
+          <Droplets className="w-4 h-4 text-state-info shrink-0 mt-0.5" />
           <div className="space-y-0.5">
-            <span className="text-[10px] font-bold text-cyan-800 dark:text-cyan-200 uppercase tracking-wider block">
+            <span className="text-[10px] font-bold text-state-info uppercase tracking-wider block">
               Seasonal Shallow Water Table Alert
             </span>
-            <p className="text-xs text-cyan-800 dark:text-cyan-200/90 leading-relaxed">
+            <p className="text-xs text-state-info leading-relaxed">
               {risk.waterTableAlert}
             </p>
           </div>

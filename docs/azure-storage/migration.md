@@ -1,8 +1,15 @@
+<!--
+FILE: docs/azure-storage/migration.md
+PURPOSE: Documentation under azure-storage.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Azure Storage Migration — Plan & Status (CapeWise)
 
 ## Current architecture (proven from code, 2026-09-05)
 
-- Frontend: Vite 6 + React 19 SPA, Firebase Hosting (`dist/`), live at
+- Frontend: Vite ^8.3.5 + React 19 SPA, Firebase Hosting (`dist/`), live at
   `https://capewise-fd-dev.web.app`. Firebase project `capewise-fd-dev`.
 - Auth: Firebase Auth (Google provider) via `src/lib/firebase.ts`. Unchanged.
 - Storage (before): client-direct Firebase Storage SDK calls through ONE choke

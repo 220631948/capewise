@@ -183,10 +183,23 @@ async function seedDatabase() {
     // Cryptographically secure password resolution (ENV with secure random fallback)
     const { superAdminPassword, tenantAdminPassword, standardUserPassword } = resolveSeedPasswords();
 
+    // Test-user identity sourced from DEV_TEST_* env vars (see .env.example).
+    // Never hardcode personal emails or production UIDs in seed scripts.
+    const devTestUser = (role, fallbackEmail, fallbackUid) => {
+      const key = { super_admin: 'SUPERADMIN', tenant_admin: 'TENANT_ADMIN', standard_user: 'USER' }[role];
+      return {
+        email: process.env[`DEV_TEST_${key}_EMAIL`] || fallbackEmail,
+        uid: process.env[`DEV_TEST_${key}_UID`] || fallbackUid,
+      };
+    };
+    const superAdmin = devTestUser('super_admin', 'dev-superadmin@example.local', 'o2U7PpFq2ofuPvVXNtxF9foxZdw1');
+    const tenantAdmin = devTestUser('tenant_admin', 'dev-tenant-admin@example.local', 'eKcr8xABVOR2STqPaptsMP3nAUZ2');
+    const standardUser = devTestUser('standard_user', 'dev-user@example.local', 'JknQAR4KwQat2hHELdVoMrUs6rk2');
+
     const usersToCreate = [
       {
-        uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1',
-        email: 'fdavids0214@gmail.com',
+        uid: superAdmin.uid,
+        email: superAdmin.email,
         password: superAdminPassword,
         role: 'super_admin',
         isSuperAdmin: true,
@@ -194,8 +207,8 @@ async function seedDatabase() {
         displayName: 'System SuperAdmin'
       },
       {
-        uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2',
-        email: 'admin@companya.com',
+        uid: tenantAdmin.uid,
+        email: tenantAdmin.email,
         password: tenantAdminPassword,
         role: 'tenant_admin',
         isSuperAdmin: false,
@@ -203,9 +216,8 @@ async function seedDatabase() {
         displayName: 'Organization Admin'
       },
       {
-        uid: 'user@companya.com',
-        uidToSet: 'JknQAR4KwQat2hHELdVoMrUs6rk2',
-        email: 'user@companya.com',
+        uidToSet: standardUser.uid,
+        email: standardUser.email,
         password: standardUserPassword,
         role: 'standard_user',
         isSuperAdmin: false,
@@ -222,33 +234,46 @@ async function seedDatabase() {
       let authUser: { uid: string } = { uid: setUid };
 
       try {
+        let existing: { uid: string } | null = null;
         try {
-          const existing = await getAuth(adminApp).getUserByEmail(u.email);
-          if (existing) {
-              console.log(`User ${u.email} already exists. Deleting to recreate...`);
-              await getAuth(adminApp).deleteUser(existing.uid);
-          }
-        } catch(e) {}
+          existing = await getAuth(adminApp).getUserByEmail(u.email);
+        } catch (e) {
+          // User does not exist — that's fine, we'll create them.
+        }
 
-        const created = await getAuth(adminApp).createUser({
-          uid: setUid,
-          email: u.email,
-          password: u.password,
-          displayName: u.displayName,
-          emailVerified: true
-        });
-        
-        authUser = created;
+        if (existing) {
+          // Idempotent re-seed: update the existing Auth record so the
+          // seed password is actually applied (not just written to local files).
+          await getAuth(adminApp).updateUser(existing.uid, {
+            email: u.email,
+            password: u.password,
+            emailVerified: true,
+            displayName: u.displayName,
+          });
+          authUser = { uid: existing.uid };
+          console.log(`Updated existing Auth user ${u.email} (uid=${existing.uid}).`);
+        } else {
+          const created = await getAuth(adminApp).createUser({
+            uid: setUid,
+            email: u.email,
+            password: u.password,
+            displayName: u.displayName,
+            emailVerified: true,
+          });
+          authUser = created;
+        }
 
-        const claims: any = { 
+        const claims: any = {
           role: u.role,
           tenantId: u.tenantId,
-          isSuperAdmin: u.isSuperAdmin 
+          isSuperAdmin: u.isSuperAdmin,
         };
         await getAuth(adminApp).setCustomUserClaims(authUser.uid, claims);
         console.log(`Set custom claims for ${u.email}:`, claims);
       } catch (authErr: any) {
-        console.warn(`[WARN] Failed to configure Firebase Auth user ${u.email} in cloud: ${authErr.message || authErr}. Proceeding with Firestore profile creation.`);
+        console.warn(
+          `[WARN] Failed to configure Firebase Auth user ${u.email} in cloud: ${authErr.message || authErr}. Proceeding with Firestore profile creation.`
+        );
       }
 
       const userProfile = {
@@ -270,6 +295,8 @@ async function seedDatabase() {
       await db.collection('user_profiles').doc(authUser.uid).set(userProfile, { merge: true });
       console.log(`Created profile for ${u.email} in Firestore.`);
 
+      // Export the password that was applied to live Auth (createUser or
+      // updateUser above), so credentials_export.md always matches Auth.
       createdUsers.push({
         email: u.email,
         password: u.password,

@@ -1,5 +1,4 @@
-/**
- * ============================================================
+/** * ============================================================
  * FILE: src/components/map/FilterPanel.tsx
  * PURPOSE:
  *   Panel for filtering visible map data by property type, watchlists, and AI
@@ -33,6 +32,7 @@
  *     Updated filter state applied to the map data sources.
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (adaptive glassmorphism, micro-labels, section titles), 44px min touch targets with focus-visible rings, token safety governance removing raw text-white/text-red-600.
  *   - Filter changes trigger map layer updates through the store.
  *   - AI queries are optional; panel works without them.
  *   - Added aria-label on AI natural language query input for WCAG form field labeling.
@@ -109,6 +109,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
     if (result) {
        const newFilters: any = {};
        if (result.municipality) newFilters.locations = [result.municipality];
+       else if (result.keyword) newFilters.locations = [result.keyword];
        if (result.zoning && result.zoning.length > 0) newFilters.propertyTypes = result.zoning;
        if (result.priceMin !== undefined) {
          setMinPriceTemp(result.priceMin.toString());
@@ -165,21 +166,37 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
   };
 
   return (
-    <div className={cn("flex flex-col bg-surface-50 h-full w-full shadow-xl border-r border-surface-200 overflow-hidden", className)}>
-      <div className="flex items-center justify-between p-4 border-b border-surface-200 shrink-0">
+    <div className={cn("flex flex-col bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md h-full w-full shadow-xl border-r border-surface-200/70 dark:border-surface-700/60 overflow-hidden", className)}>
+      <div className="flex items-center justify-between p-4 border-b border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 shrink-0">
         <div className="flex items-center gap-2">
-          <Filter className="w-5 h-5 text-surface-600" />
-          <h2 className="text-sm font-semibold text-surface-900">Filters {activeCount > 0 && `(${activeCount})`}</h2>
+          <Filter className="w-4 h-4 text-primary-500" />
+          <h2 className="text-xs font-semibold text-surface-900 dark:text-surface-100 uppercase tracking-wider flex items-center gap-1.5">
+            <span>Filters</span>
+            {activeCount > 0 && (
+              <span className="tabular-nums font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-primary-500/15 text-primary-600 dark:text-primary-400 font-bold">
+                ({activeCount})
+              </span>
+            )}
+          </h2>
         </div>
         <div className="flex items-center gap-2">
           {activeCount > 0 && (
-            <button onClick={clearFilters} className="text-xs text-primary-600 hover:text-primary-800 font-medium">
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="text-xs text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-semibold min-h-[44px] px-2 flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-lg cursor-pointer"
+            >
               Clear All
             </button>
           )}
           {onClose && (
-            <button onClick={onClose} aria-label="Close filters" className="p-1 text-surface-400 hover:text-surface-700 hover:bg-surface-100 rounded">
-              <X className="w-5 h-5" />
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close filters"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -188,8 +205,8 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
       <div className="flex-1 overflow-y-auto p-4 space-y-6">
         
         {/* AI Query */}
-        <div className="bg-primary-50 border border-primary-200 p-3 rounded-lg space-y-2">
-           <h3 className="text-xs font-semibold text-primary-900 flex items-center gap-1.5">
+        <div className="bg-primary-500/10 border border-primary-500/20 p-3 rounded-xl space-y-2">
+           <h3 className="text-xs font-semibold text-primary-700 dark:text-primary-300 flex items-center gap-1.5">
              <Sparkles className="w-3.5 h-3.5 text-primary-500" /> Natural Language Filters
            </h3>
            <div className="flex gap-2">
@@ -199,19 +216,24 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
                onChange={(e) => setAiQuery(e.target.value)}
                placeholder="e.g. farms in Cape Town"
                aria-label="Natural language query (e.g. farms in Cape Town)"
-               className="flex-1 text-sm bg-surface-50 border border-primary-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               className="flex-1 text-xs min-h-[44px] bg-surface-50 dark:bg-surface-800 border border-surface-200/80 dark:border-surface-700/80 rounded-xl px-3 py-2 text-surface-900 dark:text-surface-100 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                onKeyDown={(e) => e.key === 'Enter' && handleAiQuery()}
              />
-             <Button size="sm" className="bg-primary-600 hover:bg-primary-700 h-auto py-1" onClick={handleAiQuery} disabled={aiLoading || !aiQuery.trim()}>
+             <Button
+               size="sm"
+               className="bg-primary-600 hover:bg-primary-700 text-surface-50 min-h-[44px] px-3.5 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+               onClick={handleAiQuery}
+               disabled={aiLoading || !aiQuery.trim()}
+             >
                {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Apply'}
              </Button>
            </div>
-           {aiError && <p className="text-[10px] text-red-600">{aiError}</p>}
+           {aiError && <p className="text-[10px] text-state-error font-medium">{aiError}</p>}
         </div>
 
         {/* Location (Municipalities) */}
         <div className="space-y-3">
-          <h3 className="text-xs font-semibold text-surface-500 uppercase tracking-wider flex justify-between items-center">
+          <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex justify-between items-center font-mono">
             <span>Municipality</span>
             {loadingMunicipalities && <Loader2 className="w-3 h-3 animate-spin text-surface-400" />}
           </h3>
@@ -219,11 +241,12 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
             {availableMunicipalities.map(c => (
               <button
                 key={c}
+                type="button"
                 onClick={() => toggleArrayItem(filters.locations, c, 'locations')}
-                className={cn("px-3 py-1.5 rounded text-xs font-medium transition-colors border",
+                className={cn("px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-all border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                   filters.locations.includes(c)
-                    ? "bg-primary-50 text-primary-700 border-primary-200" 
-                    : "bg-surface-50 text-surface-700 border-surface-200 hover:border-surface-300"
+                    ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30" 
+                    : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:border-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                 )}
               >
                 {c}
@@ -237,20 +260,20 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
 
         {/* Property Type */}
         <div className="space-y-3">
-          <h3 className="text-xs font-semibold text-surface-500 uppercase tracking-wider flex justify-between items-center">
+          <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex justify-between items-center font-mono">
             <span>Parcel Type</span>
             {loadingPropertyTypes && <Loader2 className="w-3 h-3 animate-spin text-surface-400" />}
           </h3>
           <div className="space-y-2">
             {propertyTypes.map(t => (
-              <label key={t} className="flex items-center gap-3 cursor-pointer group">
+              <label key={t} className="flex items-center gap-3 min-h-[44px] px-2 py-1 rounded-xl cursor-pointer group hover:bg-surface-100/70 dark:hover:bg-surface-800/70 transition-colors">
                 <input 
                   type="checkbox"
                   checked={filters.propertyTypes.includes(t)}
                   onChange={() => toggleArrayItem(filters.propertyTypes, t, 'propertyTypes')}
-                  className="w-4 h-4 text-primary-600 border-surface-300 rounded focus:ring-primary-500 cursor-pointer"
+                  className="w-4 h-4 text-primary-600 border-surface-300 rounded focus:ring-primary-500 cursor-pointer accent-primary-500"
                 />
-                <span className="text-sm text-surface-700 group-hover:text-surface-900">{t}</span>
+                <span className="text-xs font-medium text-surface-700 dark:text-surface-300 group-hover:text-surface-900 dark:group-hover:text-surface-100">{t}</span>
               </label>
             ))}
           </div>
@@ -259,10 +282,10 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
       </div>
 
       {activeCount > 0 && (
-        <div className="p-4 border-t border-surface-200 bg-surface-50 shrink-0 space-y-2">
+        <div className="p-4 border-t border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md shrink-0 space-y-2">
           {onZoomToFit && (
             <Button 
-              className="w-full flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-white shadow-sm"
+              className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-surface-50 shadow-sm rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               onClick={onZoomToFit}
             >
               <Maximize2 className="w-4 h-4" />
@@ -270,7 +293,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
             </Button>
           )}
           <Button 
-            className="w-full flex items-center justify-center gap-2"
+            className="w-full min-h-[44px] flex items-center justify-center gap-2 border border-surface-200/80 dark:border-surface-700/80 bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             variant="outline"
             onClick={handleSaveWatchlist}
           >
@@ -295,16 +318,16 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
                 placeholder="e.g. Cape Town Farms"
                 value={watchlistName}
                 onChange={e => setWatchlistName(e.target.value)}
-                className="w-full text-xs"
+                className="w-full text-xs min-h-[44px] rounded-xl"
               />
             </div>
             <DialogFooter>
               <DialogClose asChild>
-                <Button type="button" variant="outline" size="sm">
+                <Button type="button" variant="outline" size="sm" className="min-h-[44px] rounded-xl">
                   Cancel
                 </Button>
               </DialogClose>
-              <Button type="submit" size="sm" className="bg-primary-600 hover:bg-primary-700 text-white" disabled={savingWatchlist || !watchlistName.trim()}>
+              <Button type="submit" size="sm" className="bg-primary-600 hover:bg-primary-700 text-surface-50 min-h-[44px] px-3.5 rounded-xl cursor-pointer" disabled={savingWatchlist || !watchlistName.trim()}>
                 {savingWatchlist ? 'Saving...' : 'Save Watchlist'}
               </Button>
             </DialogFooter>

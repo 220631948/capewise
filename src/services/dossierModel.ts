@@ -403,6 +403,7 @@ export interface DossierPlanningSection {
 export function buildPlanningSection(
   properties: any,
   lngLat: [number, number],
+  options?: import('@/services/planning/HeritageService').HeritageCheckOptions,
 ): DossierPlanningSection {
   if (!isValidWgs84Coord(lngLat)) {
     return {
@@ -432,7 +433,29 @@ export function buildPlanningSection(
       ? Math.round(areaRaw)
       : 500;
 
-  const heritage = safeCheckHeritage([lngLat[0], lngLat[1]]);
+  const yearBuiltCandidate =
+    options?.yearBuilt !== undefined
+      ? options.yearBuilt
+      : properties?.yearBuilt ??
+        properties?.constructionYear ??
+        properties?.YEAR_BUILT ??
+        null;
+  const rawYearNum =
+    typeof yearBuiltCandidate === 'number'
+      ? yearBuiltCandidate
+      : typeof yearBuiltCandidate === 'string' && yearBuiltCandidate.trim() !== ''
+      ? Number(yearBuiltCandidate)
+      : null;
+  const parsedYearBuilt =
+    typeof rawYearNum === 'number' && Number.isFinite(rawYearNum) && rawYearNum > 0
+      ? Math.round(rawYearNum)
+      : null;
+
+  const heritage = safeCheckHeritage([lngLat[0], lngLat[1]], {
+    yearBuilt: parsedYearBuilt,
+    source: options?.source ?? (parsedYearBuilt !== null ? 'user-entered' : 'unverified'),
+    structureAgeYears: options?.structureAgeYears,
+  });
   const developmentRights = safeEvaluateDevelopmentRights(zoningCode, erfAreaSqm);
 
   return {
@@ -446,10 +469,11 @@ export function buildPlanningSection(
 
 /** HPOZ heritage status guarded so dossier rendering never throws. */
 function safeCheckHeritage(
-  coord: [number, number]
+  coord: [number, number],
+  options?: import('@/services/planning/HeritageService').HeritageCheckOptions,
 ): ReturnType<typeof HeritageService.checkHeritageStatus> | null {
   try {
-    return HeritageService.checkHeritageStatus(coord);
+    return HeritageService.checkHeritageStatus(coord, options);
   } catch {
     return null;
   }

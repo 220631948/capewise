@@ -9,7 +9,6 @@
  * RESPONSIBILITIES:
  *   - Render email/password and Google sign-in forms
  *   - Restore internal pathname, query, and hash after successful authentication
- *   - Run auth diagnostics on failure (runAuthDiagnostics)
  *   - Provide forgot-password reset flow
  *
  * ARCHITECTURE ROLE:
@@ -24,7 +23,7 @@
  *   - react (lazy, Suspense), react-router (useNavigate, useLocation)
  *   - firebase/auth (sendPasswordResetEmail)
  *   - @/contexts/AuthContext, @/lib/firebase
- *   - @/utils/authRetry (signInWithRetry), @/utils/authDiagnostics
+ *   - @/utils/authRetry (signInWithRetry)
  *   - @/components/ui/WebGLBackground (lazy), motion/react, lucide-react
  *
  * DATA FLOW:
@@ -62,7 +61,6 @@ import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { signInWithRetry } from '@/utils/authRetry';
-import { runAuthDiagnostics } from '@/utils/authDiagnostics';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { motion } from 'motion/react';
 const WebGLBackground = lazy(() =>
@@ -170,9 +168,6 @@ export const SignInPage = () => {
       setIsCredentialAlert(false);
       setIsLoading(true);
       
-      // Run diagnostic check to identify mismatched state in active console
-      await runAuthDiagnostics().catch(() => {});
-      
       // NOTE: no dev-login fallback here. This page previously retried failed
       // credential sign-ins against the privileged `/api/auth/dev-login` route,
       // which turned an ordinary auth failure into a super-admin session.
@@ -227,7 +222,7 @@ export const SignInPage = () => {
             <MapPin aria-hidden="true" className="h-6 w-6 text-primary-400 drop-shadow-[0_0_8px_rgba(14,152,217,0.5)]" />
           </div>
           <h1 className="text-3xl font-semibold tracking-tight text-surface-50 mb-2 font-display">Access Terminal</h1>
-          <p className="text-surface-400 text-sm font-light tracking-wide">Authenticate to secure spatial workspace</p>
+          <p className="text-surface-200 text-sm font-light tracking-wide">Authenticate to secure spatial workspace</p>
         </div>
 
         <Card 
@@ -302,7 +297,7 @@ export const SignInPage = () => {
                 {isLoading ? 'Decrypting...' : 'Initialize Session'}
               </Button>
               <div className="text-center">
-                  <button type="button" onClick={openPasswordRecovery} className="text-xs text-surface-400 hover:text-primary-400 font-bold uppercase tracking-widest transition-colors">Forgot Security Key?</button>
+                  <button type="button" onClick={openPasswordRecovery} className="text-xs text-surface-200 hover:text-primary-300 font-bold uppercase tracking-widest transition-colors min-h-[44px] inline-flex items-center">Forgot Security Key?</button>
               </div>
             </form>
 
@@ -316,7 +311,7 @@ export const SignInPage = () => {
               >
                 <DialogHeader className="space-y-3">
                   <DialogTitle className="text-xl font-bold text-surface-50 tracking-tight font-display">Recover Security Key</DialogTitle>
-                  <DialogDescription className="text-surface-400 text-xs leading-relaxed font-sans">
+                  <DialogDescription className="text-surface-200 text-xs leading-relaxed font-sans">
                     Enter your email address. If an account has been provisioned, we'll transmit key recovery instructions immediately.
                   </DialogDescription>
                 </DialogHeader>
@@ -414,19 +409,19 @@ export const SignInPage = () => {
           </CardContent>
           <CardFooter className="flex flex-col gap-5 bg-surface-50/[0.02] p-8 pt-6 border-t border-surface-700/40">
              <div className="text-center w-full">
-              <p className="text-xs text-surface-400 font-light">
+              <p className="text-xs text-surface-200 font-light">
                 Need specialized access? <Link to="/sign-up" className="text-primary-400 hover:text-primary-300 font-medium transition-colors">Create Account</Link>
               </p>
             </div>
             <div className="flex w-full items-center justify-between gap-4">
-              <Button variant="ghost" className="text-surface-400 hover:text-surface-200 min-h-[40px] text-xs font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
+              <Button variant="ghost" className="text-surface-200 hover:text-white min-h-[44px] text-xs font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
                 <Link to="/app/map">Guest Entry</Link>
               </Button>
-              <Button variant="ghost" className="text-primary-400 hover:text-primary-300 bg-primary-500/10 hover:bg-primary-500/20 border border-primary-500/20 min-h-[40px] text-xs font-bold uppercase tracking-widest px-4 rounded-lg transition-all" asChild>
+              <Button variant="ghost" className="text-primary-400 hover:text-primary-300 bg-primary-500/10 hover:bg-primary-500/20 border border-primary-500/20 min-h-[44px] text-xs font-bold uppercase tracking-widest px-4 rounded-lg transition-all" asChild>
                 <Link to="/register-tenant">Organization</Link>
               </Button>
             </div>
-            <div className="flex items-center justify-center gap-1.5 text-xs text-surface-400 uppercase tracking-[0.4em] font-mono font-bold mt-2">
+            <div className="flex items-center justify-center gap-1.5 text-xs text-surface-200 uppercase tracking-[0.4em] font-mono font-bold mt-2">
               <ShieldCheck aria-hidden="true" className="h-3 w-3 text-primary-500/50" />
               <span>Encrypted Relay</span>
             </div>

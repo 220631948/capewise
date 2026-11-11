@@ -1,5 +1,4 @@
-/**
- * ============================================================
+/** * ============================================================
  * FILE: src/components/ui/ProvenanceCard.tsx
  * PURPOSE:
  *   Card that presents a data source's provenance: quality/license,
@@ -31,6 +30,14 @@
  *
  * CHANGE NOTES:
  *   - Website link opens in a new tab with rel noopener
+ *   - 2026-11-07: Replaced raw colors with sanctioned design tokens:
+ *     text-white → text-surface-50, text-rose-300/rose-200 →
+ *     text-primary-600/dark:text-primary-400 with hover:underline,
+ *     text-emerald-400 → text-state-success, text-cyan-400 →
+ *     text-state-info, text-purple-400 → text-state-info,
+ *     hover:border-rose-500/40 → hover:border-primary-400/40,
+ *     shadow-[...rgba(0,0,0,0.35)] → shadow-elevation-3. All colors now
+ *     come from primary-*, surface-*, and state-* tokens only.
  *
  * AI AGENT NOTES:
  *   - Sync integration labels with SourceBadge/DataStatusBanner semantics
@@ -65,10 +72,10 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
   };
 
   return (
-    <Card className={`overflow-hidden border border-surface-800/80 bg-surface-900/40 hover:bg-surface-900/75 hover:border-rose-500/40 transition-all duration-300 backdrop-blur-md shadow-[0_4px_25px_rgba(0,0,0,0.35)] ${className}`}>
+    <Card className={`overflow-hidden border border-surface-800/80 bg-surface-900/40 hover:bg-surface-900/75 hover:border-primary-400/40 transition-all duration-300 backdrop-blur-md shadow-elevation-3 ${className}`}>
       <div className="p-5 bg-surface-900/80 border-b border-surface-800/60 flex items-start justify-between">
         <div>
-          <h3 className="font-semibold text-white text-base flex items-center gap-2">
+          <h3 className="font-semibold text-surface-50 text-base flex items-center gap-2">
              {source.name}
              <SourceBadge source={source} showIcon={false} />
           </h3>
@@ -77,9 +84,9 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
             target="_blank" 
             rel="noopener noreferrer" 
             onClick={(e) => e.stopPropagation()} 
-            className="text-xs text-rose-300 hover:text-rose-200 font-medium flex items-center gap-1 mt-1.5 transition-colors"
+            className="text-xs text-primary-600 dark:text-primary-400 hover:underline font-medium inline-flex min-h-[28px] items-center gap-1.5 mt-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] rounded"
           >
-             <ExternalLink className="h-3 w-3" />
+             <ExternalLink className="h-3.5 w-3.5" />
              Visit Source Website
           </a>
         </div>
@@ -87,10 +94,10 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
       
       <div className="p-5 space-y-5">
         {getStatusBanner()}
- 
+  
         <div className="space-y-4">
           <div className="flex items-start gap-3">
-             <ShieldCheck className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
+             <ShieldCheck className="h-4 w-4 text-state-success mt-0.5 shrink-0" />
              <div>
                  <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Quality / License</p>
                  <p className="text-sm text-surface-100 font-light">{source.qualityBadge} &middot; {source.licenseNote}</p>
@@ -98,7 +105,7 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
           </div>
           
           <div className="flex items-start gap-3">
-             <Database className="h-4 w-4 text-cyan-400 mt-0.5 shrink-0" />
+             <Database className="h-4 w-4 text-state-info mt-0.5 shrink-0" />
              <div>
                  <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Coverage / Category</p>
                  <p className="text-sm text-surface-100 font-light truncate">{source.coverage} &middot; {source.category}</p>
@@ -106,7 +113,7 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
           </div>
           
           <div className="flex items-start gap-3">
-             <Calendar className="h-4 w-4 text-purple-400 mt-0.5 shrink-0" />
+             <Calendar className="h-4 w-4 text-state-info mt-0.5 shrink-0" />
              <div>
                  <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Verification Status</p>
                  <p className="text-sm text-surface-100 font-light">{getIntegrationLabel()}</p>

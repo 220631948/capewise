@@ -1,17 +1,20 @@
 <!--
 FILE: docs/plans/2026-10-28-pbi-042-report-seal-engine-hash-bytes.md
 PURPOSE: Implementation-ready TDD plan for PBI-042 (Report seal engine: hash the bytes, not the payload, P0 SECURITY, Complexity M).
-LAST-VERIFIED: 2026-10-29 (implemented 2026-10-28; TDD test re-executed 2026-10-29 — 13/13 PASS)
-AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED)
+LAST-VERIFIED: 2026-11-05 (addendum: byte digest alone does not deliver verified recovery; see §Addendum)
+AUTHORITY: High (TDD Implementation Plan — IMPLEMENTED; lifecycle amendment pending)
 CHANGE NOTES:
+  - 2026-11-05: Added lifecycle addendum. `pdfBinarySha256` binds bytes only if the sealed bytes are stored and only if verification actually compares them; the metadata-only path currently reports `artifactVerified: true` without a comparison. Lifecycle ownership is PBI-033 §11 (`QDR-130`..`QDR-137`). No product code changed.
   - 2026-10-29: Plan status reconciled from `PLAN_DRAFT` to `IMPLEMENTED` after re-running `scripts/pbi042.sealEngineArtifactHash.test.ts` (13/13 PASS). Queue §B row already recorded implementation.
+  - 2026-10-30: added the "Verification basis (honesty block)" and a dated status line below. Facts confirmed: `scripts/pbi042.sealEngineArtifactHash.test.ts` runs 13/13 PASS when invoked directly, and is the only PBI-04x test that asserts behaviour rather than source text. Facts corrected: no wired command runs it; `scripts/pbi006.report_sealing.test.ts` — cited seven times in this file as passing evidence and as a Definition-of-Done gate — has never existed on any git ref. No existing prose in §A–§G was altered.
   - 2026-10-28: authored.
 -->
 
 # Implementation Plan — `PBI-042`: Report Seal Engine — Hash the Bytes, Not the Payload
 
 > **Backlog Work Item:** `PBI-042` (Report seal engine: hash the bytes, not the payload)
-> **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 13/13 PASS)
+> **Plan Status:** `IMPLEMENTED` (implemented 2026-10-28; TDD test re-verified 2026-10-29 — 13/13 PASS) — *as authored 2026-10-29; superseded by the verification-honesty audit 2026-10-30 → see [`docs/plans/2026-10-30-verification-honesty-pbi041-045-residue.md`](2026-10-30-verification-honesty-pbi041-045-residue.md). The `IMPLEMENTED` claim is retained verbatim for history; §E item 1, the §G "Human approval required" row and the closing "Next Step" paragraph still read `PLAN_DRAFT` and were NOT rewritten.*
+> **Plan Status (2026-10-30, additive):** `ARTIFACTS EXIST · TEST PASSES UNWIRED · ONE DEAD EVIDENCE POINTER`. `computeArtifactDigest()`, `createReportSealRecordWithArtifact()`, `verifyArtifactIntegrity()` and the `pdfBinarySha256` field are in the tree, and the 13/13 suite is behavioural. What is not true: the suite is run by nothing, and `pbi006.report_sealing.test.ts` — used throughout §B–§G as the regression baseline — has never existed.
 > **Parent Specification:** [`docs/features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md`](../features/reports-evidence/FEAT-REP-002-cryptographic-report-sealing.md)
 > **Backlog Entry:** [`docs/planning/05-PRODUCT-BACKLOG.md` §PBI-042](../planning/05-PRODUCT-BACKLOG.md#pbi-042-report-seal-engine-hash-the-bytes-not-the-payload)
 > **Governing Decision:** [`docs/decisions/ADR-0027-solar-storage-architecture.md`](../decisions/ADR-0027-solar-storage-architecture.md) (Proposed — decision A7: sealed evidence)
@@ -161,3 +164,29 @@ flowchart TD
 
 ### Next Step
 This plan is `PLAN_DRAFT`. It requires explicit user authorization before any implementation (per `AGENTS.md` §21.1 / queue protocol). Implementation is bounded to `src/services/reports/` and `src/components/planning/permitwise/` (dossier flow ordering) — no CI workflow changes, no commits.
+
+---
+
+## Verification basis (honesty block) — added 2026-10-30
+
+Re-checked against the working tree at `7ce0d0f` on 2026-10-30. Full evidence: [`2026-10-30-verification-honesty-pbi041-045-residue.md`](2026-10-30-verification-honesty-pbi041-045-residue.md) §A.3, §C, §D, §F.
+
+- **CONFIRMED by command:** `npx tsx --test scripts/pbi042.sealEngineArtifactHash.test.ts` → `ℹ tests 13 / pass 13 / fail 0`.
+- **CONFIRMED shipped, with a live consumer:** all four promised artifacts exist — `computeArtifactDigest()` (`src/services/reports/ReportSealEngine.ts:41`), `createReportSealRecordWithArtifact()` (`:88`, digest assigned at `:99`), `verifyArtifactIntegrity()` (`src/services/reports/ReportSealStore.ts:83,101`), and `pdfBinarySha256?` on the record type (`src/services/reports/types.ts:45`). It is consumed by `src/services/permitwise/FeasibilityDossierService.ts:56,286,324`, so this is a reachable path, not a stranded module.
+- **This is the only genuinely behavioural PBI-04x test.** `grep readFileSync scripts/pbi042.sealEngineArtifactHash.test.ts` → no matches; its `.includes()` calls (`:196`, `:200`) assert against a *generated seal record's* `canonicalJson`, not against repository source text. Use it as the reference pattern for the remediation task that converts the other four suites.
+- **AUTHORED BUT UNWIRED:** the 13/13 figure is reproduced by no wired command — absent from `package.json:15` (`test:quality`), `:17`, `:18`, `:19`, from `.github/workflows/`, and from `.githooks/`.
+- **DEAD EVIDENCE POINTER — the defect this block exists to record.** `scripts/pbi006.report_sealing.test.ts` is cited seven times in this file: as a Test Harness input (§header), as §D verification step 2, as DAG node T5, as an §E dependency row marked "EXISTS / 10/10 tests passing", as a §F regression risk, as the §G "Test readiness" row, and as a Definition-of-Done gate. **The file has never existed on any git ref:** `git log --all --oneline -- 'scripts/pbi006.report_sealing.test.ts' | wc -l` → `0`. It was not deleted or renamed — there is nothing to point at. §D step 2 as written fails on execution, and the DoD item "`pbi006.report_sealing.test.ts` still passes 10/10" is unevidenceable rather than merely unmet.
+- **Mitigating fact — do not over-read the above.** Real seal coverage does exist and *is* wired: `scripts/report-seal-engine.test.ts`, `scripts/report-seal-store.test.ts` and `scripts/report-seal-verification-routes.test.ts` all run under `test:domain` (`package.json:18`). Seal behaviour is therefore not untested; what is absent is the specific artifact this plan names, so the "10/10" figure has no referent and the §E "EXISTS" row is wrong.
+- **Status reconciliation left incomplete:** §E item 1, the §G "Human approval required" row and the "Next Step" paragraph above still read `PLAN_DRAFT` after the 2026-10-29 flip. Preserved unchanged; this block is the correction.
+- **What remains unverified:** the tampered-PDF **positive control** required by §B item 4 and §C `AC-042-02` — `verifyArtifactIntegrity()` has a `'tampered'` branch (`ReportSealStore.ts:80,98`) and the unwired suite covers it, but no wired command observes it, so the gate "has never been seen to fail" in CI in the `AGENTS.md` §18.10 sense. Also NOT RUN: any real Firestore round-trip.
+
+---
+
+## Addendum 2026-11-05 — digest is necessary, not sufficient
+
+`pdfBinarySha256` only binds an artifact if two further conditions hold, and neither does today:
+
+1. **The sealed bytes are retained.** `GET /api/commercial/artifacts/:sealId/download` returns JSON and states the PDF is not stored server-side (`server.ts:8080-8140`). A digest with no recoverable artifact cannot detect a substituted download.
+2. **Verification actually compares bytes.** The metadata-only branch of `ReportVerificationService.ts:188-190` sets `artifactVerified: true` whenever the record carries a digest, without comparing anything. That contradicts `AC-042-02` and must be corrected before any paid sealed delivery is offered.
+
+The lifecycle decisions — extend-until-fulfilled, first-download window start, private order-scoped artifact storage, verified-support recovery, and the retention gate — are recorded in [`QDR-130`..`QDR-137`](../engineering/DECISION-RECORDS.md) and owned by [`PBI-033` §11](2026-10-31-pbi-033-cryptographic-feasibility-seal-and-verification.md). They are additive to this plan and change no code here.

@@ -69,7 +69,7 @@ export const TenantUsageChart: React.FC = () => {
     <motion.div
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
-      className="p-5 rounded-xl bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-900 shadow-md space-y-4"
+      className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md space-y-4"
     >
       <div className="flex items-center gap-2 pb-3 border-b border-surface-200 dark:border-surface-900">
         <Activity className="w-5 h-5 text-primary-500" />

@@ -33,6 +33,7 @@
  *     MapLibre Source + Layers mounted in correct draw order.
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Added subtle line-blur outer glow layer for Refined Spatial Studio aesthetic.
  *   - Hierarchy: buffer (fill 0.12) < selection (fill 0.18, line 2.5)
  *     < draw (amber/snap) — never use beforeId overlays during tile resets
  *   - Point selections use circle with primary-500, white stroke, 6px radius
@@ -66,8 +67,19 @@ export const SelectionHighlightLayers: React.FC<SelectionHighlightLayersProps> =
         filter={['any', ['==', ['geometry-type'], 'Polygon'], ['==', ['geometry-type'], 'MultiPolygon']]}
         paint={{
           'fill-color': '#0e98d9',
-          'fill-opacity': 0.18,
+          'fill-opacity': 0.16,
           'fill-outline-color': '#006699'
+        }}
+      />
+      <Layer
+        id="capewise-selection-glow"
+        type="line"
+        filter={['any', ['==', ['geometry-type'], 'Polygon'], ['==', ['geometry-type'], 'MultiPolygon'], ['==', ['geometry-type'], 'LineString'], ['==', ['geometry-type'], 'MultiLineString']]}
+        paint={{
+          'line-color': '#0e98d9',
+          'line-width': 5,
+          'line-opacity': 0.28,
+          'line-blur': 3
         }}
       />
       <Layer

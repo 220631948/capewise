@@ -26,7 +26,8 @@
  *
  * DEPENDENCIES:
  *   - SpatialQueryResult from '@/services/spatialAnalysisBus'
- *   - @turf/turf (circle, bbox) to derive the summary geometry
+ *   - @turf/circle + @turf/bbox (aliased turfCircle/turfBbox) to derive the
+ *     summary geometry
  *   - lucide-react icons (X, MapPin, Layers, Info, ChevronRight,
  *     Activity, Bot)
  *
@@ -38,6 +39,9 @@
  *     notify MapPage.
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): off the `@turf/turf` barrel onto `@turf/circle` +
+ *     `@turf/bbox`, imported under aliases so the `circle`/`bbox` locals (and the
+ *     `{ bbox }` request key they feed) are untouched.
  *   - AI summary is best-effort; failures should not break the list.
  *   - Radius changes are pushed up, not applied locally.
  *   - 2026-09-05 responsive/a11y: width capped to 100vw-2rem (320px safe);
@@ -53,7 +57,10 @@ import { X, MapPin, Layers, Info, ChevronRight, Activity, Bot } from 'lucide-rea
 import { Button } from '@/components/ui/Button';
 import { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import { cn } from '@/lib/utils';
-import * as turf from '@turf/turf';
+// Aliased: the locals below are named `circle` and `bbox`, and `bbox` is the
+// `{ bbox }` request key, so neither local can be renamed.
+import turfBbox from '@turf/bbox';
+import turfCircle from '@turf/circle';
 
 interface RadiusResultsPanelProps {
   results: SpatialQueryResult[];
@@ -79,8 +86,8 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
   const handleGenerateSummary = async () => {
     try {
       setIsSummarizing(true);
-      const circle = turf.circle(center, radius, { units: 'meters' });
-      const bbox = turf.bbox(circle);
+      const circle = turfCircle(center, radius, { units: 'meters' });
+      const bbox = turfBbox(circle);
       
       const response = await fetch('/api/analytics/area-summary', {
         method: 'POST',
@@ -101,7 +108,7 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
   };
 
   return (
-    <div className="absolute top-4 right-4 w-[360px] max-w-[calc(100vw-2rem)] bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl shadow-2xl flex flex-col max-h-[85vh] z-50 animate-in slide-in-from-right-4">
+    <div className="absolute top-4 right-4 w-[360px] max-w-[calc(100vw-2rem)] bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 rounded-2xl shadow-2xl flex flex-col max-h-[85vh] z-[var(--z-drawer,50)] animate-in slide-in-from-right-4">
       {/* max-w cap: fixed 360px overflows 320px viewports */}
       {/* Header */}
       <div className="p-4 border-b border-surface-100 dark:border-surface-800 flex items-center justify-between">

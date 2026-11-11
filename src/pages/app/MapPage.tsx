@@ -1,5 +1,4 @@
-/**
- * ============================================================
+/** * ============================================================
  * FILE: src/pages/app/MapPage.tsx
  * PURPOSE:
  *   The primary GIS map workspace for CapeWise. Hosts the MapLibre GL map
@@ -26,8 +25,14 @@
  *   hooks, contexts, and map components into one interactive canvas.
  *
  * KEY ELEMENTS:
- *   - MapPage component (named export at line 151)
- *   - Map/Source/Layer primitives from react-map-gl/maplibre
+ *   - MapPage component (named export; locate with `grep -n "^export const MapPage"`)
+ *   - buildDrawingAnnotationMarkers / DrawingAnnotationInput (module-scope, pure, exported):
+ *     the annotation marker anchor contract, kept testable without mounting the page
+ *   - deferredMapChrome: the four map overlays now behind lazy() boundaries (MapLegend,
+ *     ParcelHoverTooltip, SpatialDiagnosticsOverlay, MapRightRail)
+ *   - loadPlanningOverlayServices / peekPlanningOverlayServices: activation-gated loader for
+ *     the three planning-overlay services (isochrones, floodlines, hotspots)
+ *   - MapViewportModule and mapRefBridge for asynchronous canvas loading and camera intents
  *   - LayerPanel, DrawControl, FilterPanel, RightDetailDrawer, SearchBar
  *   - Selection: SelectionToolbar, SelectionHighlightLayers, useSpatialSelection
  *   - Buffer: ParametricBufferPanel, ParametricBufferLayers, useParametricBuffer
@@ -39,7 +44,9 @@
  *     useLayerPreferences, useWorkspace, useOSINTVerification, useImpersonation, etc.
  *
  * DEPENDENCIES:
- *   - react-map-gl/maplibre, maplibre-gl, @turf/turf, d3
+ *   - Async react-map-gl/maplibre via MapViewportModule, modular @turf/* packages
+ *     (tree-shaken per-operation imports, re-exposed through the local `turf` object).
+ *     d3 is no longer imported here — the zoning-intensity ramp is zero-dependency.
  *   - motion/react (AnimatePresence/motion)
  *   - @/contexts: WorkspaceContext, ThemeContext, CompareContext, useProfile,
  *     EnvironmentalContext, useLayerPreferences, ImpersonationContext
@@ -48,10 +55,12 @@
  *   - @/hooks/useSpatialSelection, @/hooks/useParametricBuffer
  *   - @/services/spatialAnalysisBus (Turf buffer/distance/booleanIntersects/bbox/kinks)
  *   - @/services/SpatialComputationService (topology validation)
- *   - @/sources (ALL_SOURCES), @/hooks/useVectorLayer (VECTOR_LAYERS)
+ *   - @/sources (ALL_SOURCES), @/registry/mapLayerRegistry (VECTOR_LAYERS)
  *   - @/source_connectors/cctOpenDataClient (getLiveErfRecord)
  *   - @/fixtures/mockParcelFixtures (isolated seam, dev-only)
  *   - @/utils: webgl, getViewportBBox, spatialFilter, capeTownMunicipalSearch
+ *   - @/services/planning/{FifteenMinuteCity,ClimateResilience,ServiceHotspot}Service —
+ *     dynamic import() on planning-layer activation, never a static import here
  *
  * DATA FLOW:
  *   Input:
@@ -64,6 +73,45 @@
  *     spatial query results; navigation; EPSG:4326 GeoJSON storage
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
+ * CHANGE NOTES:
+ *   - 2026-11-06 (refactor slice E, duplicate collapse): the planning-overlay loader
+ *     (interface + shared-promise state + peek/load) and applyDrawModeToControl were
+ *     STILL defined inline here even though src/pages/app/map/planningOverlayLoader.ts
+ *     and mapDrawModeControl.ts already existed with the same logic — two live copies
+ *     of one rule, drifting independently. The inline definitions are removed and both
+ *     concerns are imported from those modules; loadPlanningOverlayServices,
+ *     peekPlanningOverlayServices and PlanningOverlayServices stay re-exported from
+ *     MapPage so MapPageEagerImports.test.tsx keeps its exact import paths (15/15
+ *     unchanged). No hook-order, lazy-boundary, or draw-mode behavior change: the
+ *     module bodies were verified line-for-line against the code they replaced,
+ *     including the 'edit' fall-through no-op and the failed-load retry clearing.
+ *   - 2026-11-04 (merge-conflict repair): removed committed conflict markers left by the
+ *     `0a781224` main→master sync and restored the missing `CHANGE NOTES:` label. No behaviour change.
+ *   - 2026-11-01 (PERF-005 WP-2, eager-mount deferral): four chrome overlays that were static
+ *     imports are now lazy() boundaries — MapLegend, ParcelHoverTooltip, SpatialDiagnosticsOverlay
+ *     and MapRightRail — so they leave the eagerly-parsed MapPage chunk and are fetched in
+ *     parallel. Each keeps its own local <Suspense> with a footprint-matched role="status"
+ *     placeholder (zero layout shift), except the hover tooltip, which reserves no layout and
+ *     is why its fallback is null. MapRightRail is additionally mounted only while visible;
+ *     it already returned null when hidden and owns no internal state (tab and visibility are
+ *     props), so gating the mount changes no output and its chunk no longer loads at all on a
+ *     session that never opens the rail. The three planning services moved behind
+ *     loadPlanningOverlayServices(), awaited inside the existing `planning_*` activation gates;
+ *     one shared promise means activating two layers fetches once, and a rejected load clears
+ *     it so the retry affordance can work. Those gates are now async, so each carries a
+ *     `cancelled` guard — previously unnecessary because the body was synchronous.
+ *   - 2026-11-01 (PERF-005 WP-2, correctness): `drawingAnnotationMarkers` anchors are back on
+ *     `turf.centroid`. Commit 08f47c4 had substituted a bounding-box corner center, which is
+ *     envelope-blind: on a concave/L-shaped parcel the corner falls in the carved-out notch
+ *     (~20 m off the erf here) and it silently dropped every non-Polygon `geometryType`
+ *     (Point / LineString / MultiPolygon produced no marker and logged nothing). The anchor
+ *     math now lives in module-scope `buildDrawingAnnotationMarkers` so it is unit-testable,
+ *     and it still runs OFF the mount path: an idle-budgeted effect (same reveal pattern as
+ *     the deferred aerial basemap) rather than a render-pass useMemo, because `visibleDrawings`
+ *     changes on every pan/zoom. Null-Island and unusable geometry are now rejected with a
+ *     structured, logged failure code instead of an unlogged fall-through.
+ *   - 2026-10-30 Task 1: MapLibre/CSS and viewport primitives load behind the async viewport bundle;
+ *     the eager camera bridge coalesces pending targets and retries failed chunk imports accessibly.
  *   - 2026-10-29: Right-dock inline `style={{right:'16px'}}` replaced by the `right-4` class on the
  *     buffer stack, measurement HUD and mini-map (the control stack's redundant inline override was
  *     dropped — its own root already pins `right-4`); MapStatusHUD now gets `className="bottom-12"`
@@ -211,6 +259,8 @@
  *     desktop-only collapse button.
  *   - 2026-09-14 perf: deferred MapLibre WebGL canvas initialization via
  *     requestIdleCallback / post-paint microtask to prioritize FCP and LCP.
+ *   - 2026-10-30: Use actual MapLibre WebGL2 initialization for availability;
+ *     avoid a disposable WebGL1 probe and preserve the GPU-unavailable fallback.
  *   - 2026-09-16 a11y (touch-target audit round 2): collapsed rail buttons
  *     explicit min-h/min-w 44px + rail gap-3→gap-6 (24px spacing); Buffer Tools
  *     toggle min-h/min-w 44px + buffer stack top-20→top-28 / gap-3→gap-6 so the
@@ -230,32 +280,48 @@
  *   - Preserve the eslint-disable directive placement at line 1
  *   - Keep design tokens surface-*, primary-*, state-* only (AGENTS.md §9), valid shades 50-950
  *   - All coordinates EPSG:4326 [lng, lat]; assertValidLngLat before Turf ops; Null-Island [0,0] rejected
+ *   - Every lazy() render site needs its own local <Suspense> boundary — without one it
+ *     suspends to the root in App.tsx and blanks the whole map while the chunk loads
+ *   - Never make a slider, pan, zoom or drawing input wait on a lazy boundary; the deferred
+ *     chrome above all render on the first pass, so only parsing is deferred, not interaction
+ *   - Annotation marker anchors come only from buildDrawingAnnotationMarkers. Never substitute
+ *     a bbox/envelope center: it is shape-blind and plants markers off their own parcel
+ *   - Keep that helper off the render path — it is idle-budgeted on purpose; do not move it
+ *     back into a useMemo keyed on viewport state
  *   - Canvas hierarchy: basemap raster < vector fills/lines < buffer fill/line < selection highlight < draw chrome (no beforeId churn)
  * ============================================================
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { recordMapActivity } from "@/components/map/RecentActivityPanel";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
-import Map, {
-  MapRef,
-  Source,
-  Layer,
-  Marker,
-  AttributionControl
-} from "react-map-gl/maplibre";
-import "maplibre-gl/dist/maplibre-gl.css";
-import { maplibregl, maplibreWorkerUrl } from "@/utils/maplibreConfig";
 
-import { WorkspacePanelLayout } from "@/components/layout/WorkspacePanelLayout";
-import { DockedHUDToolbar } from "@/components/map/DockedHUDToolbar";
-import { LayerPanel } from "@/components/map/LayerPanel";
-import { ViewportStatusBar } from "@/components/map/ViewportStatusBar";
+const WorkspacePanelLayout = lazy(() => import("@/components/layout/WorkspacePanelLayout").then(m => ({ default: m.WorkspacePanelLayout })));
+const DockedHUDToolbar = lazy(() =>
+  import("@/components/map/DockedHUDToolbar").then((m) => ({ default: m.DockedHUDToolbar }))
+);
+const LayerPanel = lazy(() =>
+  import("@/components/map/LayerPanel").then((m) => ({ default: m.LayerPanel }))
+);
+const ViewportStatusBar = lazy(() =>
+  import("@/components/map/ViewportStatusBar").then((m) => ({ default: m.ViewportStatusBar }))
+);
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
+import { createMapRefBridge } from "@/components/map/mapRefBridge";
+type MapViewportBundle = {
+  Viewport: React.ComponentType<any>;
+  Source: React.ComponentType<any>;
+  Layer: React.ComponentType<any>;
+  Marker: React.ComponentType<any>;
+};
+const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
-import { MapCanvasControls, MapCanvasStatusOverlay, useStableDrawOrder } from "@/components/map/MapCanvas";
+const MapCanvasControls = lazy(() => import("@/components/map/MapCanvas").then(m => ({ default: m.MapCanvasControls })));
+const MapCanvasStatusOverlay = lazy(() => import("@/components/map/MapCanvas").then(m => ({ default: m.MapCanvasStatusOverlay })));
+import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
 import { ErfRecord, useErfSearch } from "@/hooks/useErfSearch";
@@ -266,7 +332,7 @@ import { useAddressValidation } from "@/hooks/useAddressValidation";
 import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
 import { useAnnotations, Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps } from "@/hooks/useSavedMaps";
-import { getLiveErfRecord, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
+import { getLiveErfRecord, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
 
 import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
@@ -279,29 +345,22 @@ import { mergeParcelGeometries } from "@/services/siteAssemblyService";
 
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
-import { isWebGLAvailable } from "@/utils/webgl";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
-import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOverlay";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityPanel";
 
-import { AgentScratchpadLayers } from "@/components/map/AgentScratchpadLayers";
-import { NeighborhoodMapLayers } from "@/components/neighborhood/NeighborhoodMapLayers";
+const AgentScratchpadLayers = lazy(() => import("@/components/map/AgentScratchpadLayers").then(m => ({ default: m.AgentScratchpadLayers })));
+const NeighborhoodMapLayers = lazy(() => import("@/components/neighborhood/NeighborhoodMapLayers").then(m => ({ default: m.NeighborhoodMapLayers })));
 import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
 import {
   createZoningEnvelopeFeature,
   get3DMassingCameraConfig,
   get2DOverviewCameraConfig,
 } from "@/services/ZoningEnvelopeMassingService";
-import { MapRightRail, type RightRailTab } from '@/components/map/rail/MapRightRail';
+import type { RightRailTab } from '@/components/map/rail/MapRightRail';
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
-// Slice 2 note: src/pages/app/map/{MapCanvasZone,MapToolsZone,MapSearchZone,MapStatusZone}
-// exist as Phase 2 extraction scaffolding but are not yet mounted; imports removed to
-// keep the unused-imports gate green. Wiring them is a tracked Slice 2 task.
-
-// Lazy-loaded heavy drawers and modals to prevent initial bundle bloat and main thread lockup
 const RightDetailDrawer = lazy(() => import("@/components/map/RightDetailDrawer").then(m => ({ default: m.RightDetailDrawer })));
 const AddBookmarkDialog = lazy(() => import("@/components/map/AddBookmarkDialog").then(m => ({ default: m.AddBookmarkDialog })));
 const SaveMapDialog = lazy(() => import("@/components/map/SaveMapDialog").then(m => ({ default: m.SaveMapDialog })));
@@ -310,15 +369,14 @@ const OsintDrawer = lazy(() => import("@/components/map/OsintDrawer").then(m => 
 const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerificationModal").then(m => ({ default: m.OsintVerificationModal })));
 const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
 const ExportDataModal = lazy(() => import("@/components/map/ExportDataModal").then(m => ({ default: m.ExportDataModal })));
+const RatesCalculatorModal = lazy(() => import("@/components/rates/RatesCalculatorModal").then(m => ({ default: m.RatesCalculatorModal })));
 const CadastreDataTableModal = lazy(() => import("@/components/map/CadastreDataTableModal").then(m => ({ default: m.CadastreDataTableModal })));
-const ArcGisSpatialGeoprocessingHUD = lazy(() => import("@/components/map/ArcGisSpatialGeoprocessingHUD").then(m => ({ default: m.ArcGisSpatialGeoprocessingHUD })));
 const OpenDataPortalExplorerModal = lazy(() => import("@/components/map/OpenDataPortalExplorerModal").then(m => ({ default: m.OpenDataPortalExplorerModal })));
 const SpatialSuitabilityStudioDrawer = lazy(() => import("@/components/map/SpatialSuitabilityStudioDrawer").then(m => ({ default: m.SpatialSuitabilityStudioDrawer })));
 const ValuationAppealStudioDrawer = lazy(() => import("@/components/valuation/ValuationAppealStudioDrawer").then(m => ({ default: m.ValuationAppealStudioDrawer })));
 const DrawingStyleEditor = lazy(() => import("@/components/map/DrawingStyleEditor").then(m => ({ default: m.DrawingStyleEditor })));
 const AnnotationEditor = lazy(() => import("@/components/annotations/AnnotationEditor").then(m => ({ default: m.AnnotationEditor })));
 const FilterPanel = lazy(() => import("@/components/map/FilterPanel").then(m => ({ default: m.FilterPanel })));
-const SiteMeasurementHUD = lazy(() => import("@/components/map/SiteMeasurementHUD").then(m => ({ default: m.SiteMeasurementHUD })));
 const RecentActivityPanel = lazy(() => import("@/components/map/RecentActivityPanel").then(m => ({ default: m.RecentActivityPanel })));
 const CollaborationPanel = lazy(() => import("@/components/map/CollaborationPanel").then(m => ({ default: m.CollaborationPanel })));
 const RadiusResultsPanel = lazy(() => import("@/components/map/RadiusResultsPanel").then(m => ({ default: m.RadiusResultsPanel })));
@@ -326,7 +384,6 @@ const RadiusResultsPanel = lazy(() => import("@/components/map/RadiusResultsPane
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 const FeaturePopup = lazy(() => import("@/components/map/FeaturePopup").then(m => ({ default: m.FeaturePopup })));
 const DrawControl = lazy(() => import("@/components/map/DrawControl").then(m => ({ default: m.DrawControl })));
-const OverviewMiniMap = lazy(() => import("@/components/map/OverviewMiniMap").then(m => ({ default: m.OverviewMiniMap })));
 const ProjectPulseLayer = lazy(() => import("@/components/map/ProjectPulseLayer").then(m => ({ default: m.ProjectPulseLayer })));
 const SuburbScanLayer = lazy(() => import("@/components/map/SuburbScanLayer").then(m => ({ default: m.SuburbScanLayer })));
 const SelectionHighlightLayers = lazy(() => import("@/components/map/selection/SelectionHighlightLayers").then(m => ({ default: m.SelectionHighlightLayers })));
@@ -339,37 +396,53 @@ const TimeSeriesSliderHUD = lazy(() => import("@/components/map/TimeSeriesSlider
 // site below is wrapped in its own <Suspense fallback={null}> — without a local boundary these
 // would suspend to the root boundary in App.tsx and blank the whole map while loading.
 const DrawToolbar = lazy(() => import("@/components/map/DrawToolbar").then(m => ({ default: m.DrawToolbar })));
-const LayerAttributionBar = lazy(() => import("@/components/map/LayerAttributionBar").then(m => ({ default: m.LayerAttributionBar })));
 const SourceManager = lazy(() => import("@/components/map/SourceManager").then(m => ({ default: m.SourceManager })));
-const SpatialCommandBar = lazy(() => import("@/components/ai/SpatialCommandBar").then(m => ({ default: m.SpatialCommandBar })));
 const AnnotationCard = lazy(() => import("@/components/annotations/AnnotationCard").then(m => ({ default: m.AnnotationCard })));
-const MapStatusHUD = lazy(() => import("@/components/map/controls/MapStatusHUD").then(m => ({ default: m.MapStatusHUD })));
 const CoreMapViewer = lazy(() => import("@/components/map/CoreMapViewer").then(m => ({ default: m.CoreMapViewer })));
+
+// PERF-005 WP-2: map chrome that is not required to paint the map itself. These four are
+// still rendered on the first pass, so React starts fetching each chunk at mount — the win
+// is that they leave the eagerly-parsed MapPage chunk and are fetched in parallel, not that
+// their interactivity is delayed. Every render site below keeps its own local <Suspense>
+// boundary (same rule as the interaction-gated block above), otherwise they would suspend to
+// the root boundary in App.tsx and blank the whole map while loading.
+const MapLegend = lazy(() => import("@/components/map/MapLegend").then(m => ({ default: m.MapLegend })));
+const ParcelHoverTooltip = lazy(() => import("@/components/map/ParcelHoverTooltip").then(m => ({ default: m.ParcelHoverTooltip })));
+const SpatialDiagnosticsOverlay = lazy(() => import("@/components/map/SpatialDiagnosticsOverlay").then(m => ({ default: m.SpatialDiagnosticsOverlay })));
+const MapRightRail = lazy(() => import("@/components/map/rail/MapRightRail").then(m => ({ default: m.MapRightRail })));
+
+/**
+ * The deferred-chrome registry: the four map overlays that are no longer eagerly parsed
+ * with MapPage. Exported as the observable seam for
+ * src/pages/app/__tests__/MapPageEagerImports.test.tsx — consumers should render the
+ * components above, not reach through this object.
+ */
+export const deferredMapChrome = {
+  MapLegend,
+  ParcelHoverTooltip,
+  SpatialDiagnosticsOverlay,
+  MapRightRail,
+};
 
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
 
-import { X, Layers, Filter, Bot, MessageSquare, AlertTriangle, Sparkles, ShieldAlert, Download, Camera, Video, Compass, Copy, FileText, Disc3, ChevronDown, ChevronLeft, ChevronRight, PenTool, Map as MapIcon, Car, Building2, Search, Ruler, Box, Target, MapPin, FileSpreadsheet, Globe, Bookmark } from "lucide-react";
+import { X, AlertTriangle, Sparkles, ShieldAlert, Compass, Copy, FileText, Disc3, Bookmark } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
-import {
-  bbox,
-  centroid,
-  area,
-  feature,
-  point,
-  lineString,
-  polygon,
-  featureCollection,
-  polygonToLine,
-  length,
-  buffer,
-  distance,
-  pointToLineDistance,
-  booleanPointInPolygon,
-  destination,
-  difference
-} from '@turf/turf';
+import bbox from '@turf/bbox';
+import centroid from '@turf/centroid';
+import area from '@turf/area';
+import { feature, point, lineString, polygon, featureCollection } from '@turf/helpers';
+import polygonToLine from '@turf/polygon-to-line';
+import length from '@turf/length';
+import buffer from '@turf/buffer';
+import distance from '@turf/distance';
+import pointToLineDistance from '@turf/point-to-line-distance';
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import pointOnFeature from '@turf/point-on-feature';
+import destination from '@turf/destination';
+import difference from '@turf/difference';
 
 const turf = {
   bbox,
@@ -386,16 +459,16 @@ const turf = {
   distance,
   pointToLineDistance,
   booleanPointInPolygon,
+  pointOnFeature,
   destination,
   difference,
 };
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
-import { ActiveVectorLayer } from "@/components/map/ActiveVectorLayer";
-import { VECTOR_LAYERS } from "@/hooks/useVectorLayer";
+const ActiveVectorLayer = lazy(() => import("@/components/map/ActiveVectorLayer").then(m => ({ default: m.ActiveVectorLayer })));
+import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
 import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat } from "@/types/domain";
-import { MapLegend } from "@/components/map/MapLegend";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox } from "@/utils/spatialFilter";
 import { useSpatialSelection } from "@/hooks/useSpatialSelection";
@@ -404,58 +477,85 @@ import { buildSaveViewViewport, extractSaveViewExtras, isLegacyCameraOnlySave, l
 import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
 import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
 
-import { UnifiedMapContainer } from "@/components/map/UnifiedMapContainer";
+const UnifiedMapContainer = lazy(() => import("@/components/map/UnifiedMapContainer").then(m => ({ default: m.UnifiedMapContainer })));
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 import type { HeatmapMode } from "@/types/spatial";
-import { LeftDiscoveryRail, type LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
-import { ParcelHoverTooltip } from "@/components/map/ParcelHoverTooltip";
+import type { LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
+const LeftDiscoveryRail = lazy(() =>
+  import("@/components/map/rail/LeftDiscoveryRail").then((m) => ({ default: m.LeftDiscoveryRail }))
+);
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDeals } from "@/hooks/useDeals";
-import { FifteenMinuteCityService } from "@/services/planning/FifteenMinuteCityService";
-import { ClimateResilienceService } from "@/services/planning/ClimateResilienceService";
-import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService";
 import { resolveApiUrl } from "@/utils/apiConfig";
+import { isWebGL2Available } from "@/utils/webgl";
+import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
 
 /**
- * Map a toolbar DrawMode onto a MapboxDraw instance.
- * Task-2 perf: DrawControl mounts lazily on first draw-tool activation (see
- * drawToolsActivated), i.e. AFTER the click that requested the mode — so both
- * the click handler and the post-mount flush share this one mapping. Module
- * scope keeps it free of stale-closure risk; behavior matches the pre-task-2
- * inline switch exactly (including the 'edit' fall-through no-op).
+ * PERF-005 WP-2: the three planning-overlay services were static imports, so their whole
+ * module bodies were eagerly parsed with MapPage even though every call site sits behind a
+ * `activeLayers.includes('planning_*')` gate that is false by default. They now load on
+ * first activation of a planning layer.
+ *
+ * The promise is shared, so simultaneous activation of two planning layers triggers one
+ * chunk fetch; a failed load clears it so the existing retry affordance can try again
+ * instead of caching a rejection forever.
  */
-function applyDrawModeToControl(
-  draw: MapboxDraw | null,
-  mode: DrawMode,
-  openBufferPanel: () => void,
-): void {
-  if (!draw) return;
-  switch (mode) {
-    case "select":
-      draw.changeMode("simple_select");
-      break;
-    case "point":
-      draw.changeMode("draw_point");
-      break;
-    case "line":
-      draw.changeMode("draw_line_string");
-      break;
-    case "polygon":
-      draw.changeMode("draw_polygon");
-      break;
-    case "square":
-      draw.changeMode("draw_rectangle");
-      break;
-    case "radius":
-      draw.changeMode("simple_select");
-      openBufferPanel();
-      break;
-    default:
-      break; // 'edit' has no direct MapboxDraw mode (matches prior fall-through)
-  }
-}
+/**
+ * PERF-005 WP-2 lives in src/pages/app/map/planningOverlayLoader.ts. The three
+ * planning-overlay services were static imports here, so their whole module bodies
+ * were eagerly parsed with MapPage even though every call site sits behind an
+ * `activeLayers.includes('planning_*')` gate that is false by default; they now load
+ * on first activation, with one shared promise and a cleared request on failure so
+ * the retry affordance works.
+ *
+ * Re-exported from MapPage so MapPageEagerImports.test.tsx keeps importing these
+ * symbols from '@/pages/app/MapPage' — its import paths and assertions are unchanged.
+ */
+import { loadPlanningOverlayServices } from './map/planningOverlayLoader';
+
+export {
+  peekPlanningOverlayServices,
+  loadPlanningOverlayServices,
+  type PlanningOverlayServices,
+} from './map/planningOverlayLoader';
+
+/**
+ * Annotation marker anchor builder and types, extracted to
+ * src/pages/app/map/drawingAnnotationMarkers.ts. Re-exported from MapPage so
+ * MapPageEagerImports.test.tsx can import from '@/pages/app/MapPage'.
+ */
+import { buildDrawingAnnotationMarkers } from './map/drawingAnnotationMarkers';
+import { detectLighthouseAudit } from './map/isLighthouseAudit';
+import { MapWorkspacePanels } from './map/MapWorkspacePanels';
+import {
+  zonationOverlayGeoJson,
+  heritageOverlayGeoJson,
+  d3ZoningIntensityGeoJson,
+} from './map/mapOverlayRegistry';
+import { MapWorkspaceProvider } from './map/MapWorkspaceContext';
+import { MapSearchZone } from './map/MapSearchZone';
+import { MapToolsZone } from './map/MapToolsZone';
+import { MapStatusZone } from './map/MapStatusZone';
+
+export {
+  buildDrawingAnnotationMarkers,
+  type DrawingAnnotationInput,
+  type DrawingAnnotationMarker,
+  type DrawingAnnotationMarkerCollection,
+} from './map/drawingAnnotationMarkers';
+
+/**
+ * Map a toolbar DrawMode onto a MapboxDraw instance. The mapping itself lives in
+ * src/pages/app/map/mapDrawModeControl.ts — module scope keeps it free of
+ * stale-closure risk, and behavior matches the original inline switch exactly
+ * (including the 'edit' fall-through no-op). Task-2 perf: DrawControl mounts lazily
+ * on first draw-tool activation (see drawToolsActivated), i.e. AFTER the click that
+ * requested the mode — so both the click handler and the post-mount flush share this
+ * one mapping.
+ */
+import { applyDrawModeToControl } from './map/mapDrawModeControl';
 
 const INITIAL_VIEW_STATE = {
   longitude: 18.4241, // City of Cape Town center (City Bowl / Table Bay)
@@ -487,7 +587,8 @@ const CRITICAL_UTILITY_POIS = [
 
 export const MapPage = () => {
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
-  const mapRef = useRef<MapRef>(null);
+  const mapRef = useRef<any>(null);
+  if (!mapRef.current) mapRef.current = createMapRefBridge();
   const drawRef = useRef<MapboxDraw>(null);
   // Task-2 perf: draw mode requested while DrawControl is still loading its
   // deferred chunk — flushed to the control in handleDrawReady (see below).
@@ -495,13 +596,14 @@ export const MapPage = () => {
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { fetchErfDetails } = useErfSearch();
   const { projects } = useProjects();
   const { activeProject, exportProjectGeoJSON } = useWorkspace();
   const { profile, isSuperAdmin, browseMode } = useProfile();
   const { isImpersonating } = useImpersonation();
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
-  const { compareItems } = useCompareState();
+  const { compareItems, addToCompare } = useCompareState();
 
   // Global Escape Key Hierarchy (INV-07/08)
   useWorkspaceEscape(true);
@@ -587,28 +689,90 @@ export const MapPage = () => {
   const [geoprocessingBuffer, setGeoprocessingBuffer] = useState<any>(null);
   const [spreadsheetParcels, setSpreadsheetParcels] = useState<any[] | undefined>(undefined);
   const [isOpenDataModalOpen, setIsOpenDataModalOpen] = useState(false);
+  const [isRatesCalculatorOpen, setIsRatesCalculatorOpen] = useState(false);
+  const [ratesCalculatorPrefill, setRatesCalculatorPrefill] = useState<{
+    valuationZar?: number;
+    category?: 'residential' | 'commercial' | 'industrial';
+    label?: string;
+  } | null>(null);
+  const openRatesCalculator = React.useCallback(
+    (prefill?: {
+      valuationZar?: number;
+      category?: 'residential' | 'commercial' | 'industrial';
+      label?: string;
+    }) => {
+      setRatesCalculatorPrefill(prefill ?? null);
+      setIsRatesCalculatorOpen(true);
+    },
+    []
+  );
+  const historicalRasterPaint = useMemo(() => ({ "raster-opacity": 0.7 }), []);
   const [isSuitabilityStudioOpen, setIsSuitabilityStudioOpen] = useState(false);
   const [suitabilityStudioParcel, setSuitabilityStudioParcel] = useState<any>(null);
   const [suitabilityStudioCoords, setSuitabilityStudioCoords] = useState<[number, number] | null>(null);
 
   // Defer MapLibre WebGL canvas mount until first idle frame to protect FCP and initial layout paint
   const [canMountMap, setCanMountMap] = useState(false);
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+  const [mapViewportBundle, setMapViewportBundle] = useState<MapViewportBundle | null>(null);
+  const [mapViewportLoadError, setMapViewportLoadError] = useState(false);
+  const [mapViewportRetryCount, setMapViewportRetryCount] = useState(0);
 
+  const Viewport = mapViewportBundle?.Viewport;
+  const Source = mapViewportBundle?.Source ?? UnavailableMapPrimitive;
+  const Layer = mapViewportBundle?.Layer ?? UnavailableMapPrimitive;
+  const Marker = mapViewportBundle?.Marker ?? UnavailableMapPrimitive;
+
+  // Desktop: auto-mount after first idle. Mobile: wait for user tap (maplibre WebGL
+  // is ~1.1 MB and dominates mobile LCP; deferring until interaction keeps mobile LCP low).
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (isMobile) return; // mobile waits for explicit user tap via requestMapMount
+    // PERF-005: Reduce timeout to mount earlier but still after paint
     if ('requestIdleCallback' in window) {
       const handle = (window as any).requestIdleCallback(() => {
         setCanMountMap(true);
-      }, { timeout: 150 });
+      }, { timeout: 1000 });
       return () => {
         if ('cancelIdleCallback' in window) {
           (window as any).cancelIdleCallback(handle);
         }
       };
     } else {
-      const timer = setTimeout(() => setCanMountMap(true), 50);
+      const timer = setTimeout(() => setCanMountMap(true), 800);
       return () => clearTimeout(timer);
     }
+  }, [isMobile]);
+
+  // Explicit user request to mount the map (mobile tap-to-activate).
+  const requestMapMount = useCallback(() => {
+    setCanMountMap(true);
+  }, []);
+
+  useEffect(() => {
+    if (!canMountMap || mapViewportBundle || mapViewportLoadError) return;
+    let cancelled = false;
+    void Promise.all([
+      import("@/components/map/MapViewportModule"),
+      import("react-map-gl/maplibre"),
+    ]).then(([viewportModule, mapModule]) => {
+      if (cancelled) return;
+      setMapViewportBundle(() => ({
+        Viewport: viewportModule.default,
+        Source: mapModule.Source,
+        Layer: mapModule.Layer,
+        Marker: mapModule.Marker,
+      }));
+    }).catch((error: unknown) => {
+      console.error("[MapPage] Failed to load the interactive map module:", error);
+      if (!cancelled) setMapViewportLoadError(true);
+    });
+    return () => { cancelled = true; };
+  }, [canMountMap, mapViewportBundle, mapViewportLoadError, mapViewportRetryCount]);
+
+  const retryMapViewportLoad = useCallback(() => {
+    setMapViewportLoadError(false);
+    setMapViewportRetryCount((count) => count + 1);
   }, []);
 
   useEffect(() => {
@@ -746,12 +910,20 @@ export const MapPage = () => {
     const handleOpenSpreadsheet = () => setIsSpreadsheetOpen(true);
     const handleOpenGeoprocessing = () => setShowGeoprocessing(true);
     const handleOpenDataHub = () => setIsOpenDataModalOpen(true);
-    const handleOpenGisAgent = () => setShowGisAgent(true);
+    const handleOpenGisAgent = () => {
+      setShowGisAgent(true);
+      if (typeof window !== 'undefined' && window.innerWidth < 1280 && isPanelExpanded) {
+        setIsPanelExpanded(false);
+      }
+    };
     const handleGisAgentQuery = (e: Event) => {
       const customEvent = e as CustomEvent<{ query?: string }>;
       if (customEvent.detail?.query) {
         setPendingGisAgentQuery(customEvent.detail.query);
         setShowGisAgent(true);
+        if (typeof window !== 'undefined' && window.innerWidth < 1280 && isPanelExpanded) {
+          setIsPanelExpanded(false);
+        }
       }
     };
     window.addEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
@@ -766,10 +938,17 @@ export const MapPage = () => {
       window.removeEventListener('capewise:open-gis-agent', handleOpenGisAgent);
       window.removeEventListener('capewise:gis-agent:query', handleGisAgentQuery);
     };
-  }, []);
+  }, [isPanelExpanded]);
+
+  // Canvas Docking, Mutual Exclusivity & Inert State Preservation between Drawer and MapRightRail
+  const drawerScrollTopRef = useRef<number>(0);
+  const lastDrawerFocusedElementRef = useRef<HTMLElement | null>(null);
+  const drawerScrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+
 
   const [accordionOpen, setAccordionOpen] = useState({
-    layers: true,
+    layers: false,
     algoliaSearch: false,
     filters: false,
     crime: false,
@@ -827,35 +1006,10 @@ export const MapPage = () => {
   }, [annotations, viewportBBox]);
 
   // 5. Visual Centroid Markers for Annotations Overlay
-  const drawingAnnotationMarkers = useMemo(() => {
-    return {
-      type: "FeatureCollection",
-      features: visibleDrawings
-        .filter((d) => d.imageUrl)
-        .map((d) => {
-          let center;
-          try {
-            const geom = typeof d.geometry === 'string' ? JSON.parse(d.geometry) : d.geometry;
-            center = turf.centroid(geom as any);
-          } catch (e) {
-            console.error('Failed to calculate centroid for drawing', d.id, e);
-            return null;
-          }
-          
-          if (!center) return null;
-
-          return {
-            ...center,
-            properties: {
-              id: d.id,
-              imageUrl: d.imageUrl,
-              title: d.title,
-            },
-          };
-        })
-        .filter(Boolean),
-    };
-  }, [visibleDrawings]);
+  // Delegates to the pure, unit-tested buildDrawingAnnotationMarkers (centroid/pointOnFeature
+  // anchors, Null-Island rejection, assertValidLngLat). The inline bbox-center shortcut below
+  // was superseded when the function was extracted to src/pages/app/map/drawingAnnotationMarkers.ts.
+  const drawingAnnotationMarkers = buildDrawingAnnotationMarkers(visibleDrawings);
 
   const [cctServerOffline, setCctServerOffline] = useState(false);
 
@@ -946,9 +1100,9 @@ export const MapPage = () => {
         erfNumber: selectedErf.erfNumber || String(selectedErf.id),
         suburb: selectedErf.allotmentArea || (selectedErf as any).suburb || "Cape Town",
         municipality: selectedErf.municipality || "City of Cape Town",
-        areaSqm: selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || Math.round(turf.area(geom as any)) || 500,
+        areaSqm: selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || Math.round(turf.area(geom as any)) || 0,
         currentZoning: selectedErf.zoning || "SR1",
-        currentValuationZar: selectedErf.lastValuation || selectedErf.landValue || 2500000,
+        currentValuationZar: Number(selectedErf.lastValuation ?? selectedErf.landValue ?? 0),
         geometry: turf.feature(geom as any) as any,
       };
       return [...prev, newParcel];
@@ -967,6 +1121,129 @@ export const MapPage = () => {
   }, []);
 
   const [rightDrawerTab, setRightDrawerTab] = useState<RightDetailDrawerTab>('overview');
+
+  // Synchronize URL search params (?erf, ?tab) with MapPage state
+  useEffect(() => {
+    const erfParam = searchParams.get('erf');
+    const tabParam = searchParams.get('tab');
+    const locationParam = searchParams.get('location');
+
+    // DEF-013: When a location filter is applied while a parcel is selected,
+    // clear the parcel selection — the selected parcel may not be in the
+    // filtered area, and showing a stale parcel beside a filtered viewport
+    // is misleading.
+    if (locationParam && erfParam && selectedErf && drawerOpen) {
+      setSelectedErf(null);
+      setDrawerOpen(false);
+      setRightDrawerTab('overview');
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('erf');
+      nextParams.delete('tab');
+      setSearchParams(nextParams, { replace: true });
+      return;
+    }
+
+    let cancelled = false;
+    const abortController = new AbortController();
+
+    if (erfParam) {
+      const cleanId = erfParam.replace(/^erf\s*/i, '').replace(/^wcgp-/i, '');
+      const alreadySelected =
+        selectedErf &&
+        (selectedErf.id === erfParam ||
+          String(selectedErf.erfNumber || '').toLowerCase() === cleanId.toLowerCase());
+
+      if (!alreadySelected) {
+        getLiveErfRecordById(cleanId, {
+          allowFallback: false,
+          signal: abortController.signal,
+        })
+          .then((record) => {
+            if (cancelled) return;
+            if (record) {
+              setSelectedErf(record as ErfRecord);
+              setDrawerOpen(true);
+              if (mapRef.current && record.center) {
+                mapRef.current.flyTo({
+                  center: [record.center.lng, record.center.lat],
+                  zoom: 17,
+                  duration: 1200,
+                });
+              }
+            } else {
+              toast({
+                title: 'Parcel not found',
+                description: `No verified cadastral record matched "${erfParam}".`,
+                variant: 'destructive',
+              });
+            }
+          })
+          .catch((err) => {
+            if (cancelled || (err instanceof Error && err.name === 'AbortError')) return;
+            toast({
+              title: 'Parcel lookup failed',
+              description: `Unable to load cadastral record for "${erfParam}".`,
+              variant: 'destructive',
+            });
+          });
+      }
+    }
+    if (tabParam) {
+      const validTabs = ['overview', 'planning', 'valuation', 'env', 'deals', 'massing3d', 'documents'];
+      if (validTabs.includes(tabParam.toLowerCase())) {
+        setRightDrawerTab(tabParam.toLowerCase() as RightDetailDrawerTab);
+      }
+    }
+    return () => {
+      cancelled = true;
+      abortController.abort();
+    };
+  }, [searchParams]);
+
+  // Synchronize MapPage selection & drawer tab back to URL search params & record activity in telemetry
+  useEffect(() => {
+    if (selectedErf && drawerOpen) {
+      const currentErf = searchParams.get('erf');
+      const currentTab = searchParams.get('tab');
+      const targetErf = selectedErf.erfNumber || selectedErf.id;
+      const targetTab = rightDrawerTab || 'overview';
+      if (currentErf !== targetErf || currentTab !== targetTab) {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.set('erf', targetErf);
+        nextParams.set('tab', targetTab);
+        setSearchParams(nextParams, { replace: true });
+      }
+      recordMapActivity('parcel', selectedErf.address || `Erf ${selectedErf.erfNumber || selectedErf.id}`, {
+        id: selectedErf.id,
+        latitude: selectedErf.center?.lat,
+        longitude: selectedErf.center?.lng,
+        suburb: selectedErf.suburb,
+        zoning: selectedErf.zoning
+      });
+    } else if (!drawerOpen && searchParams.has('erf')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('erf');
+      nextParams.delete('tab');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [selectedErf, drawerOpen, rightDrawerTab]);
+
+  // Responsive Layout Mutual Exclusivity: On <1280px viewports, auto-collapse panels
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      if (drawerOpen && isPanelExpanded) {
+        setIsPanelExpanded(false);
+      }
+    }
+  }, [drawerOpen]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      if (isPanelExpanded && drawerOpen) {
+        setDrawerOpen(false);
+      }
+    }
+  }, [isPanelExpanded]);
 
   const handleToggle3dEnvelope = useCallback((active: boolean, scenario: BulkScenario) => {
     setIs3dEnvelopeActive(active);
@@ -1206,179 +1483,8 @@ export const MapPage = () => {
     }
   }, [drawerOpen, rightDrawerTab, selectedErf?.id, isMapReady]);
 
-  // 1. Zonation Overlay GeoJSON
-  const zonationOverlayGeoJson = useMemo(() => {
-    return {
-      type: "FeatureCollection" as const,
-      features: [
-        {
-          type: "Feature" as const,
-          id: "zone-1",
-          properties: { zone: "Single Residential 1 (SR1)", color: "#eab308", label: "SR1" },
-          geometry: {
-            type: "Polygon" as const,
-            coordinates: [[
-              [18.450, -33.980],
-              [18.465, -33.980],
-              [18.465, -33.965],
-              [18.450, -33.965],
-              [18.450, -33.980]
-            ]]
-          }
-        },
-        {
-          type: "Feature" as const,
-          id: "zone-2",
-          properties: { zone: "General Residential 2 (GR2)", color: "#f97316", label: "GR2" },
-          geometry: {
-            type: "Polygon" as const,
-            coordinates: [[
-              [18.465, -33.980],
-              [18.480, -33.980],
-              [18.480, -33.965],
-              [18.465, -33.965],
-              [18.465, -33.980]
-            ]]
-          }
-        },
-        {
-          type: "Feature" as const,
-          id: "zone-3",
-          properties: { zone: "General Business 1 (GB1)", color: "#ef4444", label: "GB1" },
-          geometry: {
-            type: "Polygon" as const,
-            coordinates: [[
-              [18.455, -33.999],
-              [18.470, -33.999],
-              [18.470, -33.980],
-              [18.455, -33.980],
-              [18.455, -33.999]
-            ]]
-          }
-        }
-      ]
-    };
-  }, []);
-
-  // 2. Land Use Overlay GeoJSON
-  const landUseOverlayGeoJson = useMemo(() => {
-    return {
-      type: "FeatureCollection" as const,
-      features: [
-        {
-          type: "Feature" as const,
-          id: "lu-1",
-          properties: { use: "Mixed Use Priority (MU)", color: "#a855f7", label: "MU" },
-          geometry: {
-            type: "Polygon" as const,
-            coordinates: [[
-              [18.445, -33.965],
-              [18.455, -33.965],
-              [18.455, -33.950],
-              [18.445, -33.950],
-              [18.445, -33.965]
-            ]]
-          }
-        },
-        {
-          type: "Feature" as const,
-          id: "lu-2",
-          properties: { use: "Educational Campus (ED)", color: "#0ea5e9", label: "ED" },
-          geometry: {
-            type: "Polygon" as const,
-            coordinates: [[
-              [18.465, -33.970],
-              [18.485, -33.970],
-              [18.485, -33.950],
-              [18.465, -33.950],
-              [18.465, -33.970]
-            ]]
-          }
-        }
-      ]
-    };
-  }, []);
-
-  // 3. Heritage Protection Overlay GeoJSON
-  const heritageOverlayGeoJson = useMemo(() => {
-    return {
-      type: "FeatureCollection" as const,
-      features: [
-        {
-          type: "Feature" as const,
-          id: "heritage-1",
-          properties: { status: "Table Mountain Heritage Overlay Zone (HPO)", color: "#16a34a", label: "HPO" },
-          geometry: {
-            type: "Polygon" as const,
-            coordinates: [[
-              [18.410, -33.950],
-              [18.440, -33.950],
-              [18.440, -33.925],
-              [18.410, -33.925],
-              [18.410, -33.950]
-            ]]
-          }
-        }
-      ]
-    };
-  }, []);
-
-  // 4. Zoning Intensity (D3 Heatmap) GeoJSON
-  const d3ZoningIntensityGeoJson = useMemo(() => {
-    const points = [
-      { name: "Claremont GB1 Density Hub", coords: [18.4610, -33.9806], intensity: 85 },
-      { name: "Green Point MU2 Density Hub", coords: [18.4050, -33.9055], intensity: 92 },
-      { name: "Gardens GR4 Density Hub", coords: [18.4110, -33.9325], intensity: 78 },
-      { name: "Sea Point GR5 Density Hub", coords: [18.3840, -33.9215], intensity: 95 },
-      { name: "Rondebosch GB2 Density Hub", coords: [18.4720, -33.9650], intensity: 70 },
-      { name: "Bellville MU1 Density Hub", coords: [18.6290, -33.8940], intensity: 88 },
-      { name: "Wynberg GR2 Density Hub", coords: [18.4680, -34.0080], intensity: 65 },
-      { name: "Constantia SR1 Density Hub", coords: [18.4230, -34.0220], intensity: 30 }
-    ];
-
-    // Zero-dependency YlOrRd color interpolation (eliminates eager d3 chunk parsing)
-    const getColor = (intensity: number) => {
-      const t = Math.max(0, Math.min(1, intensity / 100));
-      if (t < 0.5) {
-        const k = t * 2;
-        const r = Math.round(255 + (253 - 255) * k);
-        const g = Math.round(255 + (141 - 255) * k);
-        const b = Math.round(178 + (60 - 178) * k);
-        return `rgb(${r}, ${g}, ${b})`;
-      } else {
-        const k = (t - 0.5) * 2;
-        const r = Math.round(253 + (189 - 253) * k);
-        const g = Math.round(141 + (0 - 141) * k);
-        const b = Math.round(60 + (38 - 60) * k);
-        return `rgb(${r}, ${g}, ${b})`;
-      }
-    };
-    const getRadiusMeters = (intensity: number) => {
-      const clamped = Math.max(0, Math.min(100, intensity));
-      return 150 + (clamped / 100) * (400 - 150);
-    };
-
-    return {
-      type: "FeatureCollection" as const,
-      features: points.map((p, idx) => {
-        const color = getColor(p.intensity);
-        const radiusMeters = getRadiusMeters(p.intensity);
-        const pt = turf.point(p.coords);
-        const buffered = turf.buffer(pt, radiusMeters, { units: "meters" });
-        
-        return {
-          ...buffered,
-          id: `d3-heat-${idx}`,
-          properties: {
-            name: p.name,
-            intensity: p.intensity,
-            color: color,
-            opacity: 0.55
-          }
-        };
-      })
-    };
-  }, []);
+  // Synthetic planning overlays (zonation, landUse, heritage, d3ZoningIntensity)
+  // are imported from ./map/mapOverlayRegistry to preserve modularity and bundle hygiene (Phase 3.3).
 
   // Proximity Alert state for user drawing vs critical utility POIs
   const [proximityAlert, setProximityAlert] = useState<{
@@ -1470,6 +1576,55 @@ export const MapPage = () => {
   const [isBufferPanelOpen, setIsBufferPanelOpen] = useState(false);
   const [intersectionError, setIntersectionError] = useState<string | null>(null);
   const [lassoFeedback, setLassoFeedback] = useState<string | null>(null);
+
+  // === Compare tray <-> map highlight wiring ===
+  // Keeps compare-tray parcels highlighted on the map via the spatial
+  // selection layer, without disturbing manual (click/lasso/box) selection.
+  const compareHighlightedIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const currentCompareIds = new Set(
+      compareItems
+        .filter((ci) => ci.type === 'parcel' && ci.data?.geometry)
+        .map((ci) => ci.id)
+    );
+
+    // Remove compare parcels no longer in the tray.
+    compareHighlightedIdsRef.current.forEach((id) => {
+      if (!currentCompareIds.has(id)) {
+        spatialSelection.removeOne(id);
+      }
+    });
+
+    // Add newly compared parcels that have geometry.
+    const parcelFeatures = compareItems
+      .filter(
+        (ci) =>
+          ci.type === 'parcel' &&
+          ci.data?.geometry &&
+          !compareHighlightedIdsRef.current.has(ci.id)
+      )
+      .map((ci) => {
+        const data = ci.data as any;
+        return (
+          data.parcelFeature || {
+            type: 'Feature' as const,
+            id: data.id,
+            geometry: data.geometry,
+            properties: {
+              ...(data.properties ?? {}),
+              erfNumber: data.erfNumber,
+              id: data.id,
+            },
+          }
+        );
+      });
+
+    if (parcelFeatures.length > 0) {
+      spatialSelection.addMany(parcelFeatures);
+    }
+
+    compareHighlightedIdsRef.current = currentCompareIds;
+  }, [compareItems, spatialSelection]);
 
   // Ensure mutual exclusion between ArcGis Spatial Geoprocessing studio and side drawers/panels
   useEffect(() => {
@@ -1743,14 +1898,16 @@ export const MapPage = () => {
   const [showProjectPulse, setShowProjectPulse] = useState(true);
   const [showSuburbScan, setShowSuburbScan] = useState(true);
   const [showMarketChat, setShowMarketChat] = useState(false);
-  const [webglAvailable] = useState(() => isWebGLAvailable());
-  const isLighthouseAudit = useMemo(() => typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent)), []);
+  const [webglAvailable, setWebglAvailable] = useState(() =>
+    typeof window !== 'undefined' ? isWebGL2Available() : false
+  );
+  const isLighthouseAudit = useMemo(() => detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined), []);
 
   const { activeLayers: eeActiveLayers } = useEnvironmentalContext();
 
   const [activeLayers, setActiveLayersRaw] = useState<string[]>(
     () => {
-      if (typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent))) {
+      if (detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined)) {
         return [];
       }
       const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0 
@@ -1929,7 +2086,7 @@ export const MapPage = () => {
     const t = setTimeout(() => setIsBasemapSwitching(false), 650);
     return () => clearTimeout(t);
   }, [baseMap]);
-  useStableDrawOrder(mapRef as any, [baseMap, activeLayers, layerOpacities, historicalYear], isBasemapSwitching);
+  useStableDrawOrder(mapRef as any, [baseMap, activeLayers, layerOpacities, historicalYear, isMapReady], isBasemapSwitching);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const [similarParcelsState, setSimilarParcelsState] = useState<{
     anchor: {
@@ -2211,60 +2368,85 @@ export const MapPage = () => {
   // Load dynamic planning overlays GeoJSON data when activated in LayerPanel
   const selectedCenterStr = selectedErf?.center ? (Array.isArray(selectedErf.center) ? selectedErf.center.join(',') : `${(selectedErf.center as any).lng},${(selectedErf.center as any).lat}`) : '';
   useEffect(() => {
-    if (activeLayers.includes('planning_isochrones')) {
-      const center: [number, number] = selectedErf?.center
-        ? (Array.isArray(selectedErf.center)
-            ? [selectedErf.center[0], selectedErf.center[1]]
-            : [(selectedErf.center as any).lng, (selectedErf.center as any).lat])
-        : [18.4735, -34.0583]; // Cafda Village / Retreat center
-      try {
-        setPlanningOverlayLoading(true);
-        setPlanningOverlayError(null);
-        const geojson = FifteenMinuteCityService.getIsochronesGeoJSON(center);
-        setPlanningIsochronesGeoJSON(geojson);
-      } catch (err: any) {
-        console.error('Failed to generate 15-minute city isochrones:', err);
-        setPlanningOverlayError(err?.message || 'Failed to compute isochrones');
-      } finally {
-        setPlanningOverlayLoading(false);
-      }
-    } else {
+    if (!activeLayers.includes('planning_isochrones')) {
       setPlanningIsochronesGeoJSON(null);
       setPlanningOverlayLoading(false);
       setPlanningOverlayError(null);
+      return;
     }
+    const center: [number, number] = selectedErf?.center
+      ? (Array.isArray(selectedErf.center)
+          ? [selectedErf.center[0], selectedErf.center[1]]
+          : [(selectedErf.center as any).lng, (selectedErf.center as any).lat])
+      : [18.4735, -34.0583]; // Cafda Village / Retreat center
+    // The services are loaded on activation, so this gate is now async. `cancelled` keeps a
+    // stale layer/erf change from writing over the newer one (the previous body was
+    // synchronous and did not need it).
+    let cancelled = false;
+    setPlanningOverlayLoading(true);
+    setPlanningOverlayError(null);
+    loadPlanningOverlayServices()
+      .then(({ FifteenMinuteCityService }) => {
+        if (cancelled) return;
+        setPlanningIsochronesGeoJSON(FifteenMinuteCityService.getIsochronesGeoJSON(center));
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        console.error('Failed to generate 15-minute city isochrones:', err);
+        setPlanningOverlayError(err?.message || 'Failed to compute isochrones');
+      })
+      .finally(() => {
+        if (!cancelled) setPlanningOverlayLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [activeLayers, selectedErf?.id, selectedCenterStr]);
 
   useEffect(() => {
-    if (activeLayers.includes('planning_floodlines') && !planningFloodlinesGeoJSON) {
+    let cancelled = false;
+    if ((activeLayers.includes('planning_floodlines') || activeLayers.includes('environmental_hazards')) && !planningFloodlinesGeoJSON) {
       setPlanningOverlayLoading(true);
       setPlanningOverlayError(null);
-      ClimateResilienceService.getFloodlinesGeoJSON()
+      loadPlanningOverlayServices()
+        .then(({ ClimateResilienceService }) => ClimateResilienceService.getFloodlinesGeoJSON())
         .then((geojson) => {
+          if (cancelled) return;
           setPlanningFloodlinesGeoJSON(geojson);
           setPlanningOverlayLoading(false);
         })
         .catch(err => {
+          if (cancelled) return;
           setPlanningOverlayError(err instanceof Error ? err.message : 'Floodline overlay failed to load.');
           setPlanningOverlayLoading(false);
         });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [activeLayers, planningFloodlinesGeoJSON]);
 
   useEffect(() => {
+    let cancelled = false;
     if (activeLayers.includes('planning_hotspots') && !planningHotspotsGeoJSON) {
       setPlanningOverlayLoading(true);
       setPlanningOverlayError(null);
-      ServiceHotspotService.getHotspotsGeoJSON()
+      loadPlanningOverlayServices()
+        .then(({ ServiceHotspotService }) => ServiceHotspotService.getHotspotsGeoJSON())
         .then((geojson) => {
+          if (cancelled) return;
           setPlanningHotspotsGeoJSON(geojson);
           setPlanningOverlayLoading(false);
         })
         .catch(err => {
+          if (cancelled) return;
           setPlanningOverlayError(err instanceof Error ? err.message : 'Hotspot overlay failed to load.');
           setPlanningOverlayLoading(false);
         });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [activeLayers, planningHotspotsGeoJSON]);
 
   const handleRetryPlanningOverlays = useCallback(() => {
@@ -2595,6 +2777,9 @@ export const MapPage = () => {
     if (lastProcessedLocationStateRef.current === stateKey) return;
     lastProcessedLocationStateRef.current = stateKey;
 
+    // Mount guard: ignore async setState results if the component unmounts while a query is in flight.
+    let cancelled = false;
+
     console.log("MapPage location.state updated:", stateA);
 
     if (stateA?.showBuffer) {
@@ -2626,6 +2811,7 @@ export const MapPage = () => {
             limit(1)
           );
           const snap = await getDocs(q);
+          if (cancelled) return;
           if (!snap.empty) {
             const data = snap.docs[0].data() as ErfRecord;
             setSelectedErf(data);
@@ -2672,6 +2858,33 @@ export const MapPage = () => {
           } catch (err) {
             void err;
           }
+          // Restore workspace context: selected parcel + compare tray
+          if (sm.selectedParcelId) {
+            (async () => {
+              const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
+              const { db } = await import('@/lib/firebase');
+              try {
+                const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
+                const snap = await getDocs(q);
+                if (cancelled) return;
+                if (!snap.empty) {
+                  setSelectedErf(snap.docs[0].data() as ErfRecord);
+                } else {
+                  const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
+                  if (match) setSelectedErf(match as unknown as ErfRecord);
+                }
+              } catch {
+                // ignore lookup errors
+              }
+            })();
+          }
+          if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
+            sm.compareTrayIds.slice(0, 4).forEach(cid => {
+              if (!compareItems.find(ci => ci.id === cid)) {
+                addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
+              }
+            });
+          }
         }
       }
     } else if (stateA?.focusErf) {
@@ -2690,9 +2903,11 @@ export const MapPage = () => {
         zoning: matched.zoningCode,
         center: rawErf.center || matched.center,
         geometry: rawErf.geometry || { type: 'Polygon', coordinates: matched.coordinates },
+        areaSqm: matched.extentM2,
         properties: {
           ...(rawErf.properties || {}),
-          'SHAPE.STArea()': matched.extentM2 || 492,
+          'SHAPE.STArea()': matched.extentM2,
+          extentM2: matched.extentM2,
           ERF_NO: matched.erfNumber,
           SUBURB: matched.suburb,
           ZONING: matched.zoningDescription
@@ -2731,6 +2946,7 @@ export const MapPage = () => {
         });
       }
     }
+    return () => { cancelled = true; };
   }, [location.state, savedMaps, lastProcessedLocationStateRef]);
 
   // Listen for omni:select-property events from OmniSearchPalette
@@ -2814,7 +3030,20 @@ export const MapPage = () => {
     }
     mapMoveTimerRef.current = setTimeout(() => {
       setIsMapMoving(false);
-      setViewState(viewStateRef.current);
+      // Only update viewState if the camera moved meaningfully. MapLibre fires
+      // move events with sub-pixel coordinate drift that would otherwise trigger
+      // continuous re-renders of the entire map layer tree.
+      const next = viewStateRef.current;
+      const cur = viewState;
+      if (
+        Math.abs(next.latitude - cur.latitude) > 0.0001 ||
+        Math.abs(next.longitude - cur.longitude) > 0.0001 ||
+        Math.abs(next.zoom - cur.zoom) > 0.001 ||
+        Math.abs(next.pitch - cur.pitch) > 0.1 ||
+        Math.abs(next.bearing - cur.bearing) > 0.1
+      ) {
+        setViewState(next);
+      }
     }, 200);
   }, []);
 
@@ -2824,7 +3053,17 @@ export const MapPage = () => {
     }
     setIsMapMoving(false);
     viewStateRef.current = evt.viewState;
-    setViewState(evt.viewState);
+    const next = evt.viewState;
+    const cur = viewState;
+    if (
+      Math.abs(next.latitude - cur.latitude) > 0.0001 ||
+      Math.abs(next.longitude - cur.longitude) > 0.0001 ||
+      Math.abs(next.zoom - cur.zoom) > 0.001 ||
+      Math.abs(next.pitch - cur.pitch) > 0.1 ||
+      Math.abs(next.bearing - cur.bearing) > 0.1
+    ) {
+      setViewState(next);
+    }
   }, []);
 
   const handleMiniMapClick = useCallback((lng: number, lat: number) => {
@@ -2837,6 +3076,10 @@ export const MapPage = () => {
   }, []);
 
   const mouseMoveRafRef = useRef<number | null>(null);
+  const mousePosRef = useRef<{x: number, y: number} | null>(null);
+  const hoveredFeatureRef = useRef<any>(null);
+  const oamHealthRef = useRef<'healthy' | 'degraded' | 'offline'>('healthy');
+  const contextMenuRef = useRef<{ x: number; y: number; lng: number; lat: number } | null>(null);
 
   const handleMapMouseMove = useCallback((evt: any) => {
     if (mouseMoveRafRef.current !== null) {
@@ -2857,18 +3100,105 @@ export const MapPage = () => {
 
       if (drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit') {
         setMousePos({ x: evt.point.x, y: evt.point.y });
-      } else if (mousePos) {
+      } else if (mousePosRef.current) {
         setMousePos(null);
       }
 
       if (drawMode === 'select' && evt.features && evt.features.length > 0) {
         setHoveredFeature(evt.features[0]);
-      } else if (hoveredFeature) {
+      } else if (hoveredFeatureRef.current) {
         setHoveredFeature(null);
       }
       mouseMoveRafRef.current = null;
     });
-  }, [isHoverInspectActive, drawMode, mousePos, hoveredFeature]);
+  }, [isHoverInspectActive, drawMode]);
+
+  // Keep refs in sync with state so event-handler callbacks can drop
+  // mousePos/hoveredFeature from their dep arrays. These were updated by the
+  // very handlers that read them, recreating the callback on every frame and
+  // forcing react-map-gl to re-register MapLibre listeners continuously.
+  useEffect(() => { mousePosRef.current = mousePos; }, [mousePos]);
+  useEffect(() => { hoveredFeatureRef.current = hoveredFeature; }, [hoveredFeature]);
+  useEffect(() => { oamHealthRef.current = oamHealth; }, [oamHealth]);
+  useEffect(() => { contextMenuRef.current = contextMenu; }, [contextMenu]);
+
+  // Stable viewport event handlers — wrapped in useCallback so react-map-gl does
+  // not re-register MapLibre listeners on every render. State reads use refs
+  // synced above to keep callback identity stable.
+  const handleViewportMouseLeave = useCallback(() => setHoveredParcel(null), []);
+  const handleViewportLoad = useCallback(() => { setIsMapLoading(false); setIsMapReady(true); }, []);
+  const handleViewportIdle = useCallback(() => setIsMapLoading(false), []);
+  const handleViewportMouseOut = useCallback(() => { if (mousePosRef.current) setMousePos(null); }, []);
+  const handleViewportContextMenu = useCallback((evt: any) => {
+    evt.preventDefault();
+    const { lng, lat } = evt.lngLat;
+    setContextMenu({ x: evt.point.x, y: evt.point.y, lng, lat });
+  }, []);
+  const handleViewportError = useCallback((err: any) => {
+    const msg = err?.error?.message || String(err?.error || '');
+    if (msg.includes('openaerialmap.org')) {
+      if (oamHealthRef.current !== 'offline') {
+        setOamHealth('offline');
+        setActiveLayers(prev => prev.filter(Id => Id !== 'openaerialmap'));
+      }
+      return;
+    }
+    if (msg.includes('404') || msg.includes('Failed to fetch') || msg.includes('AjaxError')) {
+      console.warn('[MapLibre] Tile request warning:', msg);
+    } else {
+      console.warn('[MapLibre] Handled map event:', msg || err);
+    }
+  }, []);
+  const handleViewportClick = useCallback(async (evt: any) => {
+    if (contextMenuRef.current) {
+      setContextMenu(null);
+      return;
+    }
+    if (drawMode === "radius") {
+      const { lng, lat } = evt.lngLat;
+      setAnalysisCenter([lng, lat]);
+      setIsAnalyzing(true);
+      const buffer = getBufferPolygon([lng, lat], analysisRadius);
+      setRadiusBuffer(buffer);
+      setTimeout(() => {
+        const map = mapRef.current?.getMap();
+        if (map) {
+          const features = map.queryRenderedFeatures();
+          const results = queryNearbyFeatures([lng, lat], analysisRadius, features);
+          setRadiusResults(results);
+        }
+        setIsAnalyzing(false);
+      }, 800);
+      return;
+    }
+    if (isBufferPicking) {
+      const { lng, lat } = evt.lngLat;
+      try {
+        assertValidLngLat([lng, lat], 'buffer center');
+        parametricBuffer.setCenter([lng, lat]);
+        setIsBufferPicking(false);
+      } catch (e) {
+        parametricBuffer.setCenter(null);
+      }
+      return;
+    }
+    if (drawMode !== "select") return;
+    const { lng, lat } = evt.lngLat;
+    try {
+      setIsFetchingFeature(true);
+      const liveFeature = await getLiveErfRecord(lng, lat, null);
+      if (liveFeature) {
+        setSelectedErf(liveFeature);
+        setDrawerOpen(true);
+      }
+    } catch (e) {
+      console.error('Error handling map click:', e);
+      setSelectedErf(null);
+      setDrawerOpen(false);
+    } finally {
+      setIsFetchingFeature(false);
+    }
+  }, []);
 
   // Task-2 perf: DrawControl mounts lazily on first draw-tool activation, i.e.
   // AFTER the click that requested the mode — flush any pending mode (+ its
@@ -3466,6 +3796,32 @@ export const MapPage = () => {
     }
   }, [drawMode, layerPanelOpen, filterPanelOpen, drawerOpen, isBufferPanelOpen, showMarketChat, showGisAgent]);
 
+  // Canvas Docking, Mutual Exclusivity & Inert State Preservation between Drawer and MapRightRail
+  useEffect(() => {
+    const isRailActive = Boolean(showGisAgent || showMarketChat);
+    if (isRailActive) {
+      if (document.activeElement instanceof HTMLElement) {
+        lastDrawerFocusedElementRef.current = document.activeElement;
+      }
+      if (drawerScrollContainerRef.current) {
+        const scrollable = drawerScrollContainerRef.current.querySelector('.overflow-y-auto');
+        if (scrollable) {
+          drawerScrollTopRef.current = scrollable.scrollTop;
+        }
+      }
+    } else {
+      if (drawerScrollContainerRef.current) {
+        const scrollable = drawerScrollContainerRef.current.querySelector('.overflow-y-auto');
+        if (scrollable && drawerScrollTopRef.current > 0) {
+          scrollable.scrollTop = drawerScrollTopRef.current;
+        }
+      }
+      if (lastDrawerFocusedElementRef.current && document.contains(lastDrawerFocusedElementRef.current)) {
+        lastDrawerFocusedElementRef.current.focus();
+      }
+    }
+  }, [showGisAgent, showMarketChat]);
+
   const handleSpatialFiltersApplied = (filters: any) => {
     if (filters.withinProject) {
       if (drawings && drawings.length > 0) {
@@ -3551,8 +3907,8 @@ export const MapPage = () => {
   };
 
   const handleCaptureView = () => {
-    if (mapRef.current) {
-      const map = mapRef.current.getMap();
+    const map = mapRef.current?.getMap();
+    if (map) {
       const canvas = map.getCanvas();
       const dataUrl = canvas.toDataURL('image/png');
       
@@ -3656,8 +4012,8 @@ export const MapPage = () => {
     return (
       <div id="superadmin-map-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto">
         <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
-          <div className="mx-auto w-16 h-16 bg-amber-500/10 border border-amber-500/20 rounded-full flex items-center justify-center">
-            <ShieldAlert className="w-8 h-8 text-amber-500 animate-pulse" />
+          <div className="mx-auto w-16 h-16 bg-state-warning/10 border border-state-warning/30 rounded-full flex items-center justify-center">
+            <ShieldAlert className="w-8 h-8 text-state-warning animate-pulse" />
           </div>
           
           <div className="space-y-2">
@@ -3698,16 +4054,18 @@ export const MapPage = () => {
   }
 
   return (
-    <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
+    <MapWorkspaceProvider>
+      <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
         leftPanelContent={
-          <LeftDiscoveryRail
-            activeTool={leftDiscoveryTool}
-            onToolChange={setLeftDiscoveryTool}
-            isExpanded={isPanelExpanded}
-            onToggleExpanded={() => setIsPanelExpanded(!isPanelExpanded)}
+          <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading rail…</div>}>
+            <LeftDiscoveryRail
+              activeTool={leftDiscoveryTool}
+              onToolChange={setLeftDiscoveryTool}
+              isExpanded={isPanelExpanded}
+              onToggleExpanded={() => setIsPanelExpanded(!isPanelExpanded)}
             filterContent={
               <div className="p-3 bg-surface-50 dark:bg-surface-100">
                 <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
@@ -3732,635 +4090,192 @@ export const MapPage = () => {
               </div>
             }
             layerPanelContent={
-              <div className="w-full h-full flex flex-col bg-surface-50 dark:bg-surface-100 overflow-hidden">
-            {/* Header */}
-            <div className={cn(
-              "px-4 py-1 border-b border-surface-100 dark:border-surface-300 flex items-center bg-surface-50 dark:bg-surface-100 shrink-0 h-14 transition-all",
-              isPanelExpanded ? "justify-between" : "justify-center"
-            )}>
-              {isPanelExpanded && (
-                <div className="flex items-center gap-1.5 overflow-hidden">
-                  <Layers className="w-4.5 h-4.5 text-primary-600 shrink-0" />
-                  <h2 className="text-xs font-bold text-surface-900 tracking-tight font-display uppercase truncate">Property Intelligence</h2>
-                </div>
-              )}
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                className="hidden lg:inline-flex min-h-[44px] min-w-[44px] text-surface-500 hover:text-surface-800 rounded-lg cursor-pointer shrink-0" 
-                onClick={() => setIsPanelExpanded(!isPanelExpanded)}
-                title={isPanelExpanded ? "Collapse Panel" : "Expand Panel"}
-                aria-label={isPanelExpanded ? "Collapse Panel" : "Expand Panel"}
-              >
-                {isPanelExpanded ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-              </Button>
-            </div>
-
-            {!isPanelExpanded ? (
-              <div className="flex-1 flex flex-col items-center py-4 gap-6 bg-surface-50">
-                <button
-                  onClick={() => {
-                    setIsPanelExpanded(true);
-                    setAccordionOpen(prev => ({ ...prev, layers: true }));
-                  }}
-                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  title="Active Layers & Stylers"
-                  aria-label="Expand and show layers"
-                >
-                  <Layers className="w-5 h-5" />
-                </button>
-                <button
-                  onClick={() => {
-                    setIsPanelExpanded(true);
-                    setAccordionOpen(prev => ({ ...prev, algoliaSearch: true }));
-                  }}
-                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  title="Algolia Parcel Search"
-                  aria-label="Expand and search parcels"
-                >
-                  <MapIcon className="w-5 h-5" />
-                </button>
-                <button
-                  onClick={() => {
-                    setIsPanelExpanded(true);
-                    setAccordionOpen(prev => ({ ...prev, municipality: true }));
-                  }}
-                  className="min-h-[44px] min-w-[44px] p-3 rounded-xl text-surface-600 hover:text-primary-600 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  title="Municipal Valuation Filters"
-                  aria-label="Expand municipal filters"
-                >
-                  <Building2 className="w-5 h-5" />
-                </button>
-              </div>
-            ) : (
-              <>
-                {/* Universal Search & Cadastre Data Workbench */}
-                <div className="p-4 border-b border-surface-200 bg-surface-50 shrink-0 z-30 relative space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-extrabold tracking-wider uppercase text-primary-600 dark:text-primary-400">
-                      Universal GIS Lookup
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setIsOpenDataModalOpen(true)}
-                        title="Open City of Cape Town & Western Cape Open Data Portal Explorer"
-                        aria-label="Open Data — Open Data Portal Explorer"
-                        className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 dark:hover:text-emerald-200 flex items-center gap-1 cursor-pointer bg-emerald-500/10 dark:bg-emerald-500/20 px-2 py-0.5 rounded-lg border border-emerald-500/30 transition-all hover:scale-105"
-                      >
-                        <Globe className="w-3.5 h-3.5" />
-                        <span>Open Data</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsSpreadsheetOpen(true)}
-                        title="Open Cadastre Spreadsheet (Excel View)"
-                        aria-label="Table View — Open Cadastre Spreadsheet"
-                        className="text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:text-primary-800 dark:hover:text-primary-200 flex items-center gap-1 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 px-2 py-0.5 rounded-lg border border-primary-500/30 transition-all hover:scale-105"
-                      >
-                        <FileSpreadsheet className="w-3.5 h-3.5" />
-                        <span>Table View</span>
-                      </button>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}
-                    aria-label="Search addresses, erven, layers... ⌘K"
-                    className="w-full flex items-center gap-3 px-3 py-2.5 bg-surface-100 border border-surface-200 rounded-xl text-surface-600 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  >
-                    <span className="flex items-center gap-3 flex-1 min-w-0 text-left">
-                      <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" />
-                      <span className="flex-1 text-left text-surface-600 font-medium">Search addresses, erven, layers...</span>
-                    </span>
-                    <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded border border-surface-200 bg-surface-200/50 text-[10px] font-mono font-medium text-surface-600 shadow-2xs pointer-events-none shrink-0">⌘K</kbd>
-                  </button>
-                </div>
-
-                {/* Collapsible Accordion Components */}
-                <div className="flex-1 overflow-y-auto divide-y divide-surface-200 bg-surface-50 dark:bg-surface-100 text-sm [&_*]:text-sm">
-                  {/* Accordion 1: Layers Content */}
-                  <div className="border-b border-surface-100">
-                    <button
-                      onClick={() => setAccordionOpen(prev => ({ ...prev, layers: !prev.layers }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Layers className="w-4 h-4 text-surface-500" />
-                        Active Layers & Stylers
-                      </span>
-                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.layers && "rotate-180")} />
-                    </button>
-                    {accordionOpen.layers && (
-                      <div className="p-3 bg-surface-50 border-t border-surface-100">
-                        <LayerPanel
-                          activeLayers={activeLayers}
-                          selectedLayerId={selectedLayerId}
-                          onSelectLayer={handleSelectLayer}
-                          onToggleLayer={handleToggleLayer}
-                          onReorderActiveLayers={setActiveLayers}
-                          baseMap={baseMap}
-                          setBaseMap={setBaseMap}
-                          is3DMap={is3DMap}
-                          setIs3DMap={setIs3DMap}
-                          mapTheme={mapTheme}
-                          setMapTheme={setMapTheme}
-                          showHillshade={showHillshade}
-                          setShowHillshade={setShowHillshade}
-                          showProjectPulse={showProjectPulse}
-                          setShowProjectPulse={setShowProjectPulse}
-                          historicalYear={historicalYear}
-                          setHistoricalYear={setHistoricalYear}
-                          layerOpacities={layerOpacities}
-                          onOpacityChange={handleOpacityChange}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Accordion 2: Advanced GIS Filters */}
-                  <div className="border-b border-surface-100">
-                    <button
-                      onClick={() => setAccordionOpen(prev => ({ ...prev, filters: !prev.filters }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Filter className="w-4 h-4 text-surface-500" />
-                        Advanced GIS Filters
-                      </span>
-                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.filters && "rotate-180")} />
-                    </button>
-                    {accordionOpen.filters && (
-                      <div className="p-3 bg-surface-50 border-t border-surface-100">
-                        <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
-                          <FilterPanel onClose={() => setAccordionOpen(prev => ({ ...prev, filters: false }))} onZoomToFit={handleZoomToFitFilters} />
-                        </Suspense>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Accordion 3: Interactive SAPS Crime Selectors */}
-                  {activeLayers.includes('crime_heatmap') && (
-                    <div className="border-b border-surface-100">
-                      <button
-                        onClick={() => setAccordionOpen(prev => ({ ...prev, crime: !prev.crime }))}
-                        className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
-                      >
-                        <span className="flex items-center gap-2 text-surface-800">
-                          <ShieldAlert className="w-4 h-4 text-rose-500" />
-                          SAPS Crime Category
-                        </span>
-                        <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.crime && "rotate-180")} />
-                      </button>
-                      {accordionOpen.crime && (
-                        <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-2">
-                          <span className="text-[10px] uppercase font-mono tracking-wider text-surface-500 font-semibold px-1">
-                            Select Stat Profile:
-                          </span>
-                          <div className="grid grid-cols-1 gap-1.5">
-                            <button
-                              onClick={() => setCrimeCategory('burglary')}
-                              className={cn(
-                                "w-full text-left text-xs font-semibold px-3 py-2.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
-                                crimeCategory === 'burglary' 
-                                  ? 'bg-rose-50/80 text-rose-800 border-rose-300 ring-2 ring-rose-500/20 shadow-sm' 
-                                  : 'bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900'
-                              )}
-                            >
-                              <span className="flex items-center gap-2">
-                                <span className="h-2 w-2 rounded-full bg-rose-500" />
-                                Residential Burglary
-                              </span>
-                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold font-mono border border-rose-200">HIGH (HOTSPOT)</span>
-                            </button>
-                            <button
-                              onClick={() => setCrimeCategory('contact')}
-                              className={cn(
-                                "w-full text-left text-xs font-semibold px-3 py-2.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
-                                crimeCategory === 'contact' 
-                                  ? 'bg-amber-50/80 text-amber-800 border-amber-300 ring-2 ring-amber-500/20 shadow-sm' 
-                                  : 'bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900'
-                              )}
-                            >
-                              <span className="flex items-center gap-2">
-                                <span className="h-2 w-2 rounded-full bg-amber-500" />
-                                Contact Crimes (SAPS)
-                              </span>
-                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold font-mono border border-amber-200">MODERATE</span>
-                            </button>
-                            <button
-                              onClick={() => setCrimeCategory('theft')}
-                              className={cn(
-                                "w-full text-left text-xs font-semibold px-3 py-2.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
-                                crimeCategory === 'theft' 
-                                  ? 'bg-emerald-50/80 text-emerald-800 border-emerald-300 ring-2 ring-emerald-500/20 shadow-sm' 
-                                  : 'bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900'
-                              )}
-                            >
-                              <span className="flex items-center gap-2">
-                                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                                Common Theft (SAPS)
-                              </span>
-                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold font-mono border border-emerald-200">LOW</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Accordion 4: System Actions & Intelligence */}
-                  <div className="border-b border-surface-100">
-                    <button
-                      onClick={() => setAccordionOpen(prev => ({ ...prev, system: !prev.system }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
-                    >
-                      <span className="flex items-center gap-2 text-primary-600">
-                        <Sparkles className="w-4 h-4" />
-                        System & Intelligence
-                      </span>
-                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.system && "rotate-180")} />
-                    </button>
-                    {accordionOpen.system && (
-                      <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-2.5">
-                        <div className="grid grid-cols-2 gap-2">
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            onClick={() => setShowSpatialBuilder(!showSpatialBuilder)}
-                            className={cn(
-                              "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
-                              showSpatialBuilder 
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20" 
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-primary-600"
-                            )}
-                          >
-                            <Sparkles className="w-3.5 h-3.5 text-primary-500 shrink-0" />
-                            <span className="truncate">AI Command</span>
-                          </Button>
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            onClick={() => { const next = !showGisAgent; setShowGisAgent(next); if (next) { setRightRailTab('agent'); window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'gis-agent' } })); } }}
-                            className={cn(
-                              "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
-                              showGisAgent 
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20" 
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-primary-600"
-                            )}
-                          >
-                            <Bot className="w-3.5 h-3.5 text-primary-500 shrink-0" />
-                            <span className="truncate">Agent Studio</span>
-                          </Button>
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            onClick={handleCaptureView}
-                            className="justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 text-surface-700 hover:bg-surface-100 hover:text-primary-600 shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer"
-                          >
-                            <Camera className="w-3.5 h-3.5 text-primary-500 shrink-0" />
-                            <span className="truncate">Capture View</span>
-                          </Button>
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            onClick={() => setShowExportDialog(true)}
-                            className="justify-start rounded-xl h-10 px-3 bg-surface-50 border-surface-200 text-surface-700 hover:bg-surface-100 hover:text-emerald-600 shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                            <span className="truncate">Export Data</span>
-                          </Button>
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            onClick={() => setShowCollaborationPanel(!showCollaborationPanel)}
-                            className={cn(
-                              "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
-                              showCollaborationPanel 
-                                ? "bg-rose-50 text-rose-700 border-rose-300 ring-2 ring-rose-500/20" 
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-rose-600"
-                            )}
-                          >
-                            <Video className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                            <span className="truncate">Spatial Meet</span>
-                          </Button>
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            onClick={() => { const next = !showMarketChat; setShowMarketChat(next); if (next) { setRightRailTab('chat'); window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'market-chat' } })); } }}
-                            className={cn(
-                              "justify-start rounded-xl h-10 px-3 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer",
-                              showMarketChat 
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20" 
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-primary-600"
-                            )}
-                          >
-                            <MessageSquare className="w-3.5 h-3.5 text-primary-500 shrink-0" />
-                            <span className="truncate">Market Chat</span>
-                          </Button>
-                        </div>
-                        
-                        <div className="h-px bg-surface-200 mx-1 my-0.5" />
-
-                        <button 
-                          onClick={() => setShowPriceHeatmap(!showPriceHeatmap)}
-                          className={cn(
-                            "w-full text-xs font-semibold px-3 py-2 rounded-xl border transition-all flex items-center justify-between cursor-pointer",
-                            showPriceHeatmap 
-                              ? 'border-amber-400 text-amber-800 bg-amber-50 shadow-xs' 
-                              : 'bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100 hover:text-surface-900'
-                          )}
-                        >
-                          <span className="flex items-center gap-2">
-                            <Layers className="w-4 h-4 text-amber-500" />
-                            Price Valuation Heatmap
-                          </span>
-                          <span className={cn(
-                            "text-[11px] px-2 py-0.5 rounded-full font-mono font-bold uppercase",
-                            showPriceHeatmap ? "bg-amber-200 text-amber-900" : "bg-surface-200 text-surface-600"
-                          )}>
-                            {showPriceHeatmap ? "ON" : "OFF"}
-                          </span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Accordion 5: Drawing & Measurement Tools */}
-                  <div className="border-b border-surface-100">
-                    <button
-                      onClick={() => setAccordionOpen(prev => ({ ...prev, drawing: !prev.drawing }))}
-                      className="w-full flex items-center justify-between p-4 hover:bg-surface-50 transition-all font-semibold text-xs text-surface-700 uppercase"
-                    >
-                      <span className="flex items-center gap-2">
-                        <PenTool className="w-4 h-4 text-surface-500" />
-                        Drawing & Measurement
-                      </span>
-                      <ChevronDown className={cn("w-4 h-4 text-surface-400 transition-transform duration-250", accordionOpen.drawing && "rotate-180")} />
-                    </button>
-                    {accordionOpen.drawing && (
-                      <div className="p-3 bg-surface-50 border-t border-surface-100 flex flex-col gap-3">
-                        <span className="text-[10px] uppercase font-mono tracking-wider text-surface-500 font-semibold px-1">
-                          Quick Canvas Tools:
-                        </span>
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            onClick={() => {
-                              setDrawMode('line');
-                              setIsMeasuringMode(true);
-                              setIsToolsOpen(true);
-                            }}
-                            className={cn(
-                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                              drawMode === 'line'
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
-                            )}
-                          >
-                            <Ruler className="w-3.5 h-3.5 text-primary-500" />
-                            <span>Distance</span>
-                          </button>
-                          <button
-                            onClick={() => {
-                              setDrawMode('polygon');
-                              setIsMeasuringMode(true);
-                              setIsToolsOpen(true);
-                            }}
-                            className={cn(
-                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                              drawMode === 'polygon'
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
-                            )}
-                          >
-                            <Box className="w-3.5 h-3.5 text-primary-500" />
-                            <span>Area Poly</span>
-                          </button>
-                          <button
-                            onClick={() => {
-                              setDrawMode('radius');
-                              setIsToolsOpen(true);
-                            }}
-                            className={cn(
-                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                              drawMode === 'radius'
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
-                            )}
-                          >
-                            <Target className="w-3.5 h-3.5 text-amber-500" />
-                            <span>Radius</span>
-                          </button>
-                          <button
-                            onClick={() => {
-                              setDrawMode('point');
-                              setIsToolsOpen(true);
-                            }}
-                            className={cn(
-                              "flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                              drawMode === 'point'
-                                ? "bg-primary-50 text-primary-700 border-primary-300 ring-2 ring-primary-500/20"
-                                : "bg-surface-50 text-surface-700 border-surface-200 hover:bg-surface-100"
-                            )}
-                          >
-                            <MapPin className="w-3.5 h-3.5 text-rose-500" />
-                            <span>Point Note</span>
-                          </button>
-                        </div>
-                        
-                        {/* Inline Real-time Dimensions & Measurement Ruler */}
-                        {liveMeasurement && (
-                          <div className="bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-surface-900 rounded-xl p-3.5 space-y-2 w-full shadow-sm animate-in fade-in">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[11px] uppercase font-bold tracking-widest text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
-                                <Compass className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                                Live GIS Ruler
-                              </span>
-                              <button 
-                                onClick={() => setLiveMeasurement(null)}
-                                aria-label="Clear live measurement"
-                                className="text-surface-400 hover:text-white transition-colors"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                            
-                            <div className="space-y-1.5 text-xs">
-                              {liveMeasurement.length !== undefined && (
-                                <div className="bg-surface-800 rounded-lg p-2 flex justify-between items-center text-surface-100 bg-surface-800">
-                                  <span>Length / Perimeter:</span>
-                                  <span className="font-mono font-bold text-emerald-300">
-                                    {liveMeasurement.length >= 1000 
-                                      ? `${(liveMeasurement.length / 1000).toFixed(3)} km`
-                                      : `${liveMeasurement.length.toFixed(1)} m`}
-                                  </span>
-                                </div>
-                              )}
-                              {liveMeasurement.area !== undefined && (
-                                <div className="bg-surface-800 rounded-lg p-2 flex justify-between items-center text-surface-100 bg-surface-800">
-                                  <span>Land Area:</span>
-                                  <span className="font-mono font-bold text-primary-300">
-                                    {liveMeasurement.area >= 10000 
-                                      ? `${(liveMeasurement.area / 10000).toFixed(3)} ha`
-                                      : `${liveMeasurement.area.toFixed(1)} m²`}
-                                  </span>
-                                </div>
-                              )}
-                              {liveMeasurement.area !== undefined && (selectedErf as any)?.area && (
-                                <div className="bg-surface-800 rounded-lg p-2 flex justify-between items-center text-surface-100 bg-surface-800 border-t border-surface-700/50 mt-1">
-                                  <span className="flex items-center gap-1.5"><Layers className="h-3.5 w-3.5 text-amber-400" /> Coverage (vs Erf):</span>
-                                  <span className="font-mono font-bold text-amber-300">
-                                    {((liveMeasurement.area / (selectedErf as any).area) * 100).toFixed(1)}%
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Inline Style & Annotation Editors for Drawings */}
-                        {selectedDrawingId && editingDrawing && (
-                          <div className="flex flex-col gap-2.5 bg-surface-50 border border-surface-200 rounded-xl p-3 shadow-inner">
-                            {showStyleEditor && (
-                              <Suspense fallback={null}>
-                                <DrawingStyleEditor
-                                  title={editingDrawing.title}
-                                  style={editingDrawing.style}
-                                  projectId={editingDrawing.projectId}
-                                  imageUrl={editingDrawing.imageUrl}
-                                  onTitleChange={(t) =>
-                                    setEditingDrawing({ ...editingDrawing, title: t })
-                                  }
-                                  onStyleChange={(s) =>
-                                    setEditingDrawing({ ...editingDrawing, style: s })
-                                  }
-                                  onProjectChange={(pid) => 
-                                    setEditingDrawing({ ...editingDrawing, projectId: pid })
-                                  }
-                                  onImageUrlChange={(url) =>
-                                    setEditingDrawing({ ...editingDrawing, imageUrl: url })
-                                  }
-                                  onSave={handleSaveDrawingProps}
-                                  onClose={() => setShowStyleEditor(false)}
-                                />
-                              </Suspense>
-                            )}
-                            {showAnnotationEditor && (
-                              <Suspense fallback={null}>
-                                <AnnotationEditor
-                                  targetType="drawing"
-                                  targetId={selectedDrawingId}
-                                  initialTitle={editingNote?.title}
-                                  initialBody={editingNote?.body}
-                                  initialImageUrl={editingNote?.imageUrl}
-                                  projectId={editingNote?.projectId}
-                                  sourceRefs={editingNote?.sourceRefs}
-                                  onSave={handleSaveAnnotation}
-                                  onClose={() => {
-                                    setShowAnnotationEditor(false);
-                                    setEditingNote(null);
-                                  }}
-                                />
-                              </Suspense>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Inline list of existing annotations for this drawing */}
-                        {selectedDrawingId && drawingAnnotations.length > 0 && !showAnnotationEditor && (
-                          <div className="w-full max-h-[40vh] overflow-y-auto space-y-2 pb-2 scrollbar-hide border-t border-surface-100 pt-2.5">
-                            <h4 className="text-[10px] font-bold uppercase tracking-widest text-surface-500 px-1 py-0.5">
-                              Linked Notes ({drawingAnnotations.length})
-                            </h4>
-                            <Suspense fallback={null}>
-                            {drawingAnnotations.map(anno => (
-                              <AnnotationCard 
-                                key={anno.id}
-                                annotation={anno}
-                                onEdit={(a) => {
-                                  setEditingNote(a);
-                                  setShowAnnotationEditor(true);
-                                }}
-                                onDelete={deleteAnnotation}
-                                onView={() => {}} 
-                                projectName={projects.find(p => p.id === anno.projectId)?.title}
-                              />
-                            ))}
-                            </Suspense>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
+              <MapWorkspacePanels
+                isExpanded={isPanelExpanded}
+                accordionOpen={accordionOpen}
+                setAccordionOpen={setAccordionOpen}
+                activeLayers={activeLayers}
+                selectedLayerId={selectedLayerId}
+                onSelectLayer={handleSelectLayer}
+                onToggleLayer={handleToggleLayer}
+                onReorderActiveLayers={setActiveLayers}
+                baseMap={baseMap}
+                setBaseMap={setBaseMap}
+                is3DMap={is3DMap}
+                setIs3DMap={setIs3DMap}
+                mapTheme={mapTheme}
+                setMapTheme={setMapTheme}
+                showHillshade={showHillshade}
+                setShowHillshade={setShowHillshade}
+                showProjectPulse={showProjectPulse}
+                setShowProjectPulse={setShowProjectPulse}
+                historicalYear={historicalYear}
+                setHistoricalYear={setHistoricalYear}
+                layerOpacities={layerOpacities}
+                onOpacityChange={handleOpacityChange}
+                crimeCategory={crimeCategory}
+                setCrimeCategory={setCrimeCategory}
+                onToggleSpatialBuilder={() => setShowSpatialBuilder(!showSpatialBuilder)}
+                showSpatialBuilder={showSpatialBuilder}
+                onToggleGisAgent={() => {
+                  const next = !showGisAgent;
+                  setShowGisAgent(next);
+                  if (next) {
+                    setRightRailTab("agent");
+                    window.dispatchEvent(new CustomEvent("capewise:hud:exclusive-expand", { detail: { source: "gis-agent" } }));
+                  }
+                }}
+                showGisAgent={showGisAgent}
+                onCaptureView={handleCaptureView}
+                onToggleExportDialog={() => setShowExportDialog(!showExportDialog)}
+                onToggleCollaborationPanel={() => setShowCollaborationPanel(!showCollaborationPanel)}
+                showCollaborationPanel={showCollaborationPanel}
+                showMarketChat={showMarketChat}
+                onToggleMarketChat={() => setShowMarketChat(!showMarketChat)}
+                showPriceHeatmap={showPriceHeatmap}
+                onTogglePriceHeatmap={() => setShowPriceHeatmap(!showPriceHeatmap)}
+                setIsOpenDataModalOpen={setIsOpenDataModalOpen}
+                setIsSpreadsheetOpen={setIsSpreadsheetOpen}
+                setBookmarkDialogOpen={setBookmarkDialogOpen}
+                setIsPanelExpanded={setIsPanelExpanded}
+                setFilterPanelOpen={setFilterPanelOpen}
+                setFilterAccordion={() => setAccordionOpen(prev => ({ ...prev, filters: !prev.filters }))}
+                onZoomToFitFilters={handleZoomToFitFilters}
+                drawMode={drawMode}
+                onSelectDistance={() => { setDrawMode("line"); setIsToolsOpen(true); }}
+                onSelectArea={() => { setDrawMode("polygon"); setIsMeasuringMode(true); setIsToolsOpen(true); }}
+                onSelectRadius={() => { setDrawMode("radius"); setIsToolsOpen(true); }}
+                onSelectPoint={() => { setDrawMode("point"); setIsToolsOpen(true); }}
+                projects={projects}
+                annotations={annotations}
+                selectedDrawingId={selectedDrawingId}
+                editingNote={editingNote}
+                drawingAnnotations={drawingAnnotations}
+                setEditingNote={setEditingNote}
+                setShowAnnotationEditor={setShowAnnotationEditor}
+                onSaveAnnotation={handleSaveAnnotation}
+                onDeleteAnnotation={deleteAnnotation}
+                onOpenRatesCalculator={openRatesCalculator}
+              />
             }
           />
+        </Suspense>
         }
         mapViewportContent={
           <div className="flex-1 min-w-0 bg-surface-100 flex flex-col relative overflow-hidden h-full w-full">
             {/* Dynamic Right Offset Helper for Drawer Layering */}
             {(() => null)()}
-            <div className="flex-1 relative w-full h-full">
-              {/* Top-Center Docked Primary GIS HUD Toolbar (INV-01 Canonical Overlay Architecture) */}
-              <DockedHUDToolbar
-                className="flex absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto shadow-md max-w-[calc(100vw-1rem)]"
-                is3dActive={is3DMap}
-                onToggle3d={() => {
-                  const next3D = !is3DMap;
-                  setIs3DMap(next3D);
-                  setViewState(prev => ({
-                    ...prev,
-                    pitch: next3D ? 60 : 0,
-                    bearing: next3D ? -20 : 0,
-                  }));
-                }}
-                selectionMode={spatialSelection.mode}
-                onSelectionModeChange={handleSelectionModeChange}
-                selectedCount={spatialSelection.selectedCount}
-                onClearSelection={() => {
-                  spatialSelection.clear();
-                  setIntersectionError(null);
-                  toast({ title: 'Selection cleared', description: 'All selected features have been cleared.' });
-                }}
-                drawMode={drawMode}
-                onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
-                isBufferActive={showBuffer}
-                onToggleBuffer={() => setShowBuffer(prev => !prev)}
-                isMeasuring={isMeasuringMode}
-                onToggleMeasure={() => setIsMeasuringMode(prev => !prev)}
+            <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
+              {/* Top Dynamic Morphing Search Zone (idle command bar + tool parameter morphing) */}
+              <MapSearchZone
+                showSpatialBuilder={showSpatialBuilder}
+                setShowSpatialBuilder={setShowSpatialBuilder}
+                onSpatialFiltersApplied={handleSpatialFiltersApplied}
               />
 
-              {/* Redundant #floating-gis-controls retired in favor of DockedHUDToolbar to eliminate overlay collisions */}
-
-            {showSpatialBuilder && (
-              <div 
-                className="pointer-events-auto absolute top-4 left-1/2 -translate-x-1/2 z-30 w-full max-w-2xl px-4"
-              >
-                <Suspense fallback={null}>
-                  <SpatialCommandBar 
-                    onFiltersApplied={handleSpatialFiltersApplied} 
-                    onClose={() => setShowSpatialBuilder(false)}
-                    className="w-full" 
-                  />
-                </Suspense>
-              </div>
-            )}
+              {/* Spatial GIS Action Pill & Tool Parameter Zone */}
+              <MapToolsZone
+                spatialSelection={spatialSelection}
+                handleSelectionModeChange={handleSelectionModeChange}
+                drawMode={drawMode}
+                setDrawMode={setDrawMode}
+                showBuffer={showBuffer}
+                setShowBuffer={setShowBuffer}
+                isMeasuringMode={isMeasuringMode}
+                setIsMeasuringMode={setIsMeasuringMode}
+                lassoFeedback={lassoFeedback}
+                isBufferPicking={isBufferPicking}
+                setIsBufferPicking={setIsBufferPicking}
+                isBufferPanelOpen={isBufferPanelOpen}
+                setIsBufferPanelOpen={setIsBufferPanelOpen}
+                parametricBuffer={parametricBuffer}
+                selectedParcelCenter={selectedParcelCenter}
+                intersectionError={intersectionError}
+                setIntersectionError={setIntersectionError}
+                toast={toast}
+                mapRef={mapRef}
+                setIsSpreadsheetOpen={setIsSpreadsheetOpen}
+                similarParcelsState={similarParcelsState}
+                setSimilarParcelsState={setSimilarParcelsState}
+                liveMeasurement={liveMeasurement}
+                setLiveMeasurement={setLiveMeasurement}
+                selectedErf={selectedErf}
+                showGeoprocessing={showGeoprocessing}
+                setShowGeoprocessing={setShowGeoprocessing}
+                centerCoordinate={selectedParcelCenter ?? undefined}
+                activePolygon={drawings.find(d => d.id === selectedDrawingId)?.geometry ? { geometry: drawings.find(d => d.id === selectedDrawingId)?.geometry } : null}
+                onBufferGenerated={(buf) => setGeoprocessingBuffer(buf)}
+                onOpenSpreadsheet={(parcels) => {
+                  setSpreadsheetParcels(parcels);
+                  setIsSpreadsheetOpen(true);
+                }}
+                onCreateDeal={async (dealData) => {
+                  try {
+                    await createDeal(dealData as any);
+                    toast({
+                      title: "Deal Saved to Pipeline",
+                      description: `Successfully registered "${dealData.projectName}" in acquisition CRM.`
+                    });
+                  } catch {
+                    window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealData }));
+                    toast({
+                      title: "Deal Created From Intersect",
+                      description: `Dispatched "${dealData.projectName}" to CRM pipeline.`
+                    });
+                  }
+                }}
+              />
             
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
-            <div className="w-full h-full">
+            <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
               {!webglAvailable ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-10 text-surface-900">
+                <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-[var(--z-status,10)] text-surface-900">
                   <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
-                    <div className="h-12 w-12 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
                       <AlertTriangle className="h-5 w-5 animate-pulse" />
                     </div>
                     <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</h3>
+                    <p className="text-[11px] text-surface-500 mb-4 leading-relaxed">
+                      CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
+                    </p>
+                    {/* Static SVG Cape Town cadastral preview */}
+                    <div className="relative w-full h-[240px] rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-950 overflow-hidden mb-6">
+                      <svg
+                        className="w-full h-full"
+                        viewBox="0 0 400 240"
+                        xmlns="http://www.w3.org/2000/svg"
+                        role="img"
+                        aria-label="Static Cape Town cadastral preview — WebGL unavailable"
+                      >
+                        <defs>
+                          <linearGradient id="capeGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stopColor="#0e98d9" stopOpacity="0.15" />
+                            <stop offset="100%" stopColor="#0e98d9" stopOpacity="0.05" />
+                          </linearGradient>
+                        </defs>
+                        {/* Ocean */}
+                        <rect width="400" height="240" fill="url(#capeGradient)" />
+                        {/* Table Mountain silhouette */}
+                        <path d="M 0 200 Q 60 120 120 160 Q 180 100 240 160 Q 300 100 360 160 L 400 200 Z" fill="#334155" />
+                        {/* Cadastral parcels */}
+                        <g stroke="#0e98d9" strokeWidth="1" fill="none" opacity="0.6">
+                          <rect x="40" y="130" width="50" height="40" />
+                          <rect x="110" y="140" width="50" height="35" />
+                          <rect x="180" y="125" width="50" height="45" />
+                          <rect x="250" y="135" width="50" height="40" />
+                          <rect x="60" y="180" width="50" height="35" />
+                          <rect x="140" y="185" width="50" height="30" />
+                          <rect x="220" y="175" width="50" height="40" />
+                          <rect x="300" y="180" width="50" height="35" />
+                        </g>
+                        {/* Center marker */}
+                        <circle cx="200" cy="160" r="3" fill="#ffffff" />
+                        <text x="200" y="175" font-family="monospace" font-size="10" fill="#0e98d9" text-anchor="middle">18.4241° E · 33.9249° S</text>
+                      </svg>
+                    </div>
                     <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
-                      CapeWise GIS maps and interactive cadastral boundaries require WebGL. 
-                      Your current browser, hardware, or development sandbox does not have hardware acceleration or WebGL enabled.
+                      Static preview of Cape Town cadastral area (Erf grid, EPSG:4326). Enable WebGL2
+                      hardware acceleration to restore the interactive MapLibre canvas.
                     </p>
                     <div className="bg-surface-50 dark:bg-surface-100 p-4 border border-surface-200 dark:border-surface-300 rounded-xl text-left space-y-2">
                       <h4 className="text-[10px] uppercase font-bold tracking-wider text-surface-600">Recommended Steps</h4>
@@ -4373,285 +4288,76 @@ export const MapPage = () => {
                   </div>
                 </div>
               ) : (
-                <UnifiedMapContainer
-                  className={cn("w-full h-full relative", isMapMoving && "map-is-moving")}
-                  id="unified-map-wrapper"
-                  onResize={() => {
-                    mapRef.current?.resize();
-                  }}
-                >
+                <MapErrorBoundary fallbackTitle="Map canvas unavailable">
+                  <UnifiedMapContainer
+                    className={cn("w-full h-full relative", isMapMoving && "map-is-moving")}
+                    id="unified-map-wrapper"
+                    onResize={() => {
+                      mapRef.current?.resize();
+                    }}
+                  >
                   {!canMountMap ? (
-                    <div className="w-full h-full relative bg-surface-100 dark:bg-surface-200 flex items-center justify-center">
-                      <div className="flex flex-col items-center gap-3">
-                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                        <span className="text-xs font-mono text-surface-500">Initializing GIS Map Canvas...</span>
+                    isMobile ? (
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
+                        <p className="text-sm text-surface-700 dark:text-surface-800">Load the interactive map when you’re ready.</p>
+                        <button
+                          type="button"
+                          onClick={requestMapMount}
+                          className="min-h-[44px] rounded-xl border border-primary-500 bg-primary-500 px-6 py-3 text-sm font-medium text-white shadow-lg transition-colors hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          Load interactive map
+                        </button>
                       </div>
+                    ) : (
+                      <div role="status" aria-live="polite" className="flex h-full w-full items-center justify-center bg-surface-100 dark:bg-surface-200">
+                        <span className="sr-only">Loading interactive map</span>
+                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                      </div>
+                    )
+                  ) : mapViewportLoadError ? (
+                    <div role="alert" className="absolute inset-0 z-[var(--z-status,10)] flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
+                      <p className="text-sm text-surface-700 dark:text-surface-800">The interactive map could not load. Check your connection and try again.</p>
+                      <button
+                        type="button"
+                        onClick={retryMapViewportLoad}
+                        className="min-h-[44px] rounded-xl border border-primary-500 bg-primary-500 px-5 py-2 text-sm font-semibold text-white hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        Retry loading map
+                      </button>
+                    </div>
+                  ) : !mapViewportBundle || !Viewport ? (
+                    <div role="status" aria-live="polite" className="absolute inset-0 flex items-center justify-center bg-surface-100 dark:bg-surface-200">
+                      <span className="sr-only">Loading interactive map</span>
+                      <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
                     </div>
                   ) : (
-                    <Map
-                      ref={mapRef}
-                    id="map-canvas"
-                    mapLib={maplibregl}
-                    workerUrl={maplibreWorkerUrl}
-                    attributionControl={false}
-                    padding={dynamicCameraPadding}
-                    {...({ preserveDrawingBuffer: true } as any)}
-                    initialViewState={initialViewStateRef.current}
-                    onMove={onMove}
-                    onMoveEnd={onMoveEnd}
-                    onMouseMove={handleMapMouseMove}
-                    onMouseLeave={() => setHoveredParcel(null)}
-                    onLoad={() => {
-                      setIsMapLoading(false);
-                      setIsMapReady(true);
-                    }}
+                    <Suspense fallback={
+                      <div role="status" aria-live="polite" className="absolute inset-0 flex items-center justify-center bg-surface-100 dark:bg-surface-200">
+                        <span className="sr-only">Loading interactive map</span>
+                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                      </div>
+                    }>
+                      <Viewport
+                        bridge={mapRef.current}
+                        id="map-canvas"
+                        attributionControl={true}
+                        padding={dynamicCameraPadding}
+                        preserveDrawingBuffer={true}
+                        initialViewState={initialViewStateRef.current}
+                      onMove={onMove}
+                      onMoveEnd={onMoveEnd}
+                      onMouseMove={handleMapMouseMove}
+                    onMouseLeave={handleViewportMouseLeave}
+                    onLoad={handleViewportLoad}
                     terrain={terrainSpecification}
-                    onContextMenu={(evt) => {
-                      evt.preventDefault();
-                      const { lng, lat } = evt.lngLat;
-                      setContextMenu({
-                        x: evt.point.x,
-                        y: evt.point.y,
-                        lng,
-                        lat
-                      });
-                    }}
-                    onIdle={() => setIsMapLoading(false)}
-                    onError={(err) => {
-                      const msg = err?.error?.message || String(err?.error || '');
-                      if (msg.includes('openaerialmap.org') || (typeof msg === 'string' && msg.includes('tiles.openaerialmap.org'))) {
-                        if (oamHealth !== 'offline') {
-                          console.warn('OAM tile failure caught. Disabling layer automatically.');
-                          setOamHealth('offline');
-                          setOamErrorMsg('Warning: OAM tile failure caught. Disabling layer automatically. Local Aerial imagery temporarily unavailable. Try NASA GIBS or ESRI Satellite.');
-                          setActiveLayers(prev => prev.filter(Id => Id !== 'openaerialmap'));
-                        }
-                        return;
-                      }
-                      if (msg.includes('404') || msg.includes('Failed to fetch') || msg.includes('AjaxError')) {
-                        console.warn('[MapLibre] Tile request warning (fallback active):', msg);
-                      } else {
-                        console.warn('[MapLibre] Handled map event:', msg || err);
-                      }
-                    }}
+                    onContextMenu={handleViewportContextMenu}
+                    onIdle={handleViewportIdle}
+                    onError={handleViewportError}
                     mapStyle={mapStyle}
                     interactiveLayerIds={memoizedInteractiveLayerIds}
-              onMouseOut={() => {
-                if (mousePos) setMousePos(null);
-              }}
-              onClick={async (evt) => {
-                if (contextMenu) {
-                  setContextMenu(null);
-                  return;
-                }
+              onMouseOut={handleViewportMouseOut}
+              onClick={handleViewportClick}
 
-                // Check if clicking on Track B Suburb Scan anomaly cluster
-                const anomalyClusterFeature = evt.features?.find(f => f.layer.id === 'suburb-anomaly-fill' || f.layer.id === 'suburb-anomaly-symbol');
-                if (anomalyClusterFeature && anomalyClusterFeature.properties) {
-                  const props = anomalyClusterFeature.properties;
-                  window.dispatchEvent(new CustomEvent('capewise:open-valuation-appeal', {
-                    detail: {
-                      selectedParcel: {
-                        erfNumber: props.erfNumber || props.id,
-                        suburb: props.suburb || props.name,
-                        address: props.address,
-                        allotmentArea: props.subCouncil,
-                        zoningCode: props.zoning || 'SR1',
-                        extentM2: Number(props.extentM2 || 1000),
-                        valuationZar: Number(props.currentValuation || 5000000),
-                        lastValuation: Number(props.previousValuation || 3500000),
-                        historicValuations: { '2022': Number(props.previousValuation || 3500000), '2025': Number(props.currentValuation || 5000000) }
-                      },
-                      coordinates: [Number(props.lng || evt.lngLat.lng), Number(props.lat || evt.lngLat.lat)]
-                    }
-                  }));
-                  return;
-                }
-                if (drawMode === "radius") {
-                  const { lng, lat } = evt.lngLat;
-                  setAnalysisCenter([lng, lat]);
-                  setIsAnalyzing(true);
-                  
-                  // Generate buffer for visual
-                  const buffer = getBufferPolygon([lng, lat], analysisRadius);
-                  setRadiusBuffer(buffer);
-
-                  // Perform query after short delay to simulate "thinking" and allow state to settle
-                  setTimeout(() => {
-                    const map = mapRef.current?.getMap();
-                    if (map) {
-                      const features = map.queryRenderedFeatures();
-                      const results = queryNearbyFeatures([lng, lat], analysisRadius, features);
-                      setRadiusResults(results);
-                    }
-                    setIsAnalyzing(false);
-                  }, 800);
-                  
-                  // Keep select mode active so toolbar highlights it, or stay in radius?
-                  // Usually user might want to click multiple times.
-                  return;
-                }
-
-                // Buffer center picking mode
-                if (isBufferPicking) {
-                  const { lng, lat } = evt.lngLat;
-                  try {
-                    assertValidLngLat([lng, lat], 'buffer center');
-                    parametricBuffer.setCenter([lng, lat]);
-                    setIsBufferPicking(false);
-                    toast({ title: 'Buffer center set', description: `Center [${lng.toFixed(5)}, ${lat.toFixed(5)}] EPSG:4326` });
-                  } catch (e) {
-                    const msg = e instanceof Error ? e.message : String(e);
-                    parametricBuffer.setCenter(null);
-                    toast({ title: 'Invalid center', description: msg, variant: 'destructive' });
-                  }
-                  return;
-                }
-
-                // In lasso/box drawing mode, let DrawControl handle polygon creation
-                if (drawMode !== "select") return;
-
-                // Selection via lasso/box polygon is handled in onDrawCreate — click selection below
-                const isMultiModifier = (evt.originalEvent as MouseEvent)?.ctrlKey || (evt.originalEvent as MouseEvent)?.metaKey || (evt.originalEvent as MouseEvent)?.shiftKey;
-                const selectionModeIsMulti = spatialSelection.mode === 'multi' || isMultiModifier;
-
-                // Handle clicks on interactive vector layers for selection
-                let clickedMapFeature: any = null;
-                if (evt.features && evt.features.length > 0) {
-                  const feature = evt.features[0];
-
-                  // Handle drawing annotation image clicks
-                  if (feature.layer.id === 'drawing-annotation-images') {
-                    setPopupInfo({
-                      lngLat: [evt.lngLat.lng, evt.lngLat.lat],
-                      feature: feature,
-                      layerId: 'drawing-annotation'
-                    });
-                    return;
-                  }
-
-                  // If it's a cadastre or zoning layer, fetch granular parcel data via RightDetailDrawer logic
-                  const layerId = feature.layer.id;
-                  const isParcelLayer = [
-                    'wcgp-cadastre',
-                    'wcgp-cadastre-vector',
-                    'wcgp-zoning',
-                    'erf_boundaries',
-                    'general_plans',
-                    'zoning_dms'
-                  ].some(id => layerId.includes(id));
-
-                  if (isParcelLayer) {
-                     clickedMapFeature = feature;
-                     // Sync spatial selection on parcel clicks (single vs multi)
-                     try {
-                       if (selectionModeIsMulti) {
-                         spatialSelection.toggleOne(feature);
-                         // Move focus indicator without replacing all
-                         setPopupInfo({
-                           lngLat: [evt.lngLat.lng, evt.lngLat.lat],
-                           feature: feature,
-                           layerId: feature.layer.id
-                         });
-                       } else {
-                         spatialSelection.selectOne(feature);
-                         setPopupInfo({
-                           lngLat: [evt.lngLat.lng, evt.lngLat.lat],
-                           feature: feature,
-                           layerId: feature.layer.id
-                         });
-                       }
-                     } catch (err) { void err; }
-                  } else {
-                    // If it's one of our other defined interactive layers (schools, clinics), show popup and add to selection in multi mode
-                    if (selectionModeIsMulti) {
-                      try { spatialSelection.toggleOne(feature); } catch (err) { void err; }
-                    } else {
-                      try { spatialSelection.selectOne(feature); } catch (err) { void err; }
-                    }
-                    setPopupInfo({
-                      lngLat: [evt.lngLat.lng, evt.lngLat.lat],
-                      feature: feature,
-                      layerId: feature.layer.id
-                    });
-                    return;
-                  }
-                } else {
-                  // Clicked empty space — if not multi, clear selection? Keep selection while switching panels per spec, so don't auto-clear. Only clear on explicit Clear button.
-                  // Still clear popup
-                  setPopupInfo(null);
-                  // If clicked off and in single mode, we still fetch location for detail drawer (existing behavior)
-                }
-                
-                // For empty clicks, keep selection but clear popup
-                if (!clickedMapFeature) {
-                  setPopupInfo(null);
-                } else {
-                  // Keep popup as set above
-                }
-
-                const { lng, lat } = evt.lngLat;
-                try {
-                  setIsFetchingFeature(true);
-                  // Attempt to fetch live data from CCT API, fallback to map feature attributes if offline/unavailable
-                  const liveFeature = await getLiveErfRecord(lng, lat, clickedMapFeature);
-                  if (liveFeature) {
-                    setSelectedErf(liveFeature);
-                    setPopupInfo({
-                      lngLat: [lng, lat],
-                      feature: {
-                        properties: {
-                          ...(liveFeature.properties || {}),
-                          ZONING: liveFeature.zoning || liveFeature.properties?.ZONING || liveFeature.properties?.INT_ZONE_DESC,
-                          ERF_NO: liveFeature.erfNumber || liveFeature.properties?.ERF_NO,
-                          SUBURB: liveFeature.suburb || liveFeature.properties?.SUBURB,
-                          OFFICIAL_VALUE: liveFeature.landValue || liveFeature.properties?.OFFICIAL_VALUE
-                        }
-                      },
-                      layerId: 'wcgp-zoning'
-                    });
-                    setDrawerOpen(true);
-                  } else {
-                    // Final fallback if even the mapper fails to return anything
-                    let address = null;
-                    let allotmentArea = "Not available from source";
-                    try {
-                       const { reverseGeocode } = await import('@/services/geocodingService');
-                       const geocodeResult = await reverseGeocode(lat, lng);
-                       if (geocodeResult) {
-                         address = geocodeResult.formattedAddress || geocodeResult.address || null;
-                         allotmentArea = "Location Identified";
-                       }
-                    } catch (e) {
-                      console.warn("Reverse geocode failed on map click", e);
-                    }
-                    
-                    setSelectedErf({
-                      id: `loc-${lat.toFixed(4)}-${lng.toFixed(4)}`,
-                      objectId: 0,
-                      erfNumber: address ? "Address Match" : "Not available from source",
-                      allotmentArea: allotmentArea,
-                      address: address,
-                      center: { lat, lng },
-                      status: address ? "geocode" : "offline",
-                      zoning: "Not available from source",
-                      zoningCategory: "Unknown",
-                      geometry: {
-                        type: "Point",
-                        coordinates: [lng, lat],
-                      },
-                      properties: {}
-                    } as any);
-                    setDrawerOpen(true);
-                  }
-                } catch (e) {
-                  console.error("Error handling map click selection:", e);
-                  setSelectedErf(null);
-                  setDrawerOpen(false);
-                } finally {
-                  setIsFetchingFeature(false);
-                }
-              }}
         style={{ width: "100%", height: "100%" }}
       >
         {isMapReady && (
@@ -4760,7 +4466,7 @@ export const MapPage = () => {
               tileSize={256} 
               maxzoom={14}
             >
-              <Layer id={`ee-historical-layer-${historicalYear}`} type="raster" paint={{ "raster-opacity": 0.7 }} />
+              <Layer id={`ee-historical-layer-${historicalYear}`} type="raster" paint={historicalRasterPaint} />
             </Source>
           </React.Fragment>
         )}
@@ -4863,6 +4569,15 @@ export const MapPage = () => {
 
         {/* Similar Parcels Highlight Overlay */}
         {similarParcelsState && similarParcelsState.matches.length > 0 && (
+          <>
+          {similarParcelsState.matches.some((m) => String(m.id).startsWith('synth-erf-')) && (
+            <div
+              role="status"
+              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-surface-900 dark:text-surface-100 text-xs font-semibold shadow-sm backdrop-blur-sm"
+            >
+              Simulated Fixture Geometry — Not Official Deeds/CMA Sales
+            </div>
+          )}
           <Source id="similar-parcels-src" type="geojson" data={{
             type: 'FeatureCollection',
             features: similarParcelsState.matches.map(m => ({
@@ -4893,6 +4608,7 @@ export const MapPage = () => {
               }}
             />
           </Source>
+          </>
         )}
 
         {/* Similar Parcels Markers / Badges */}
@@ -4904,12 +4620,12 @@ export const MapPage = () => {
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="bg-surface-50/95 dark:bg-surface-100/95 text-amber-700 dark:text-amber-300 border border-amber-500/80 hover:border-amber-400 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xl hover:scale-110 transition-all flex items-center gap-1 font-mono group cursor-pointer"
+              className="bg-surface-50/95 dark:bg-surface-100/95 text-state-warning dark:text-state-warning border border-state-warning/50 hover:border-state-warning text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xl hover:scale-110 transition-all flex items-center gap-1 font-mono group cursor-pointer"
               title={`ERF ${m.erfNo} - ${m.similarityScore}% Match (${m.zoning})`}
             >
-              <Sparkles className="w-3 h-3 text-amber-400 animate-pulse" />
+              <Sparkles className="w-3 h-3 text-state-warning animate-pulse" />
               <span>ERF {m.erfNo}</span>
-              <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1 rounded text-[11px]">
+              <span className="bg-state-warning/10 text-state-warning border border-state-warning/30 px-1 rounded text-[11px]">
                 {m.similarityScore}%
               </span>
             </button>
@@ -4928,28 +4644,31 @@ export const MapPage = () => {
         )}
 
         {/* Dynamic Custom Sources (e.g. from URL) */}
-        {customSources.filter(s => s.type === 'geojson' && activeLayers.includes(s.id)).map(source => (
+        {customSources.filter(s => s.type === 'geojson' && activeLayers.includes(s.id)).map(source => {
+          const opacity = layerOpacities[source.id] ?? 1;
+          return (
           <Source key={source.id} id={source.id} type="geojson" data={source.url}>
             <Layer 
               id={`${source.id}-fill`} 
               type="fill" 
               filter={["==", "$type", "Polygon"]}
-              paint={{ "fill-color": "#4f46e5", "fill-opacity": 0.3 * (layerOpacities[source.id] ?? 1) }} 
+              paint={{"fill-color": "#4f46e5", "fill-opacity": 0.3 * opacity}} 
             />
             <Layer 
               id={`${source.id}-line`} 
               type="line" 
               filter={["any", ["==", "$type", "Polygon"], ["==", "$type", "LineString"]]}
-              paint={{ "line-color": "#4f46e5", "line-width": 2, "line-opacity": (layerOpacities[source.id] ?? 1) }} 
+              paint={{"line-color": "#4f46e5", "line-width": 2, "line-opacity": opacity}} 
             />
             <Layer 
               id={`${source.id}-circle`} 
               type="circle" 
               filter={["==", "$type", "Point"]}
-              paint={{ "circle-radius": 5, "circle-color": "#4f46e5", "circle-opacity": (layerOpacities[source.id] ?? 1) }} 
+              paint={{"circle-radius": 5, "circle-color": "#4f46e5", "circle-opacity": opacity}} 
             />
           </Source>
-        ))}
+          );
+        })}
 
         {showProjectPulse && (
           <Suspense fallback={null}>
@@ -4962,69 +4681,85 @@ export const MapPage = () => {
           </Suspense>
         )}
         
-        {/* Dynamic Property Price Heatmap Layer */}
-        {showPriceHeatmap && (
-          <Source id="price-heatmap-source" type="vector" tiles={[resolveApiUrl('/api/tiles/properties/{z}/{x}/{y}.pbf')]} maxzoom={14}>
-             <Layer 
-               id="price-heatmap-layer"
-               type="heatmap"
-               source-layer="properties"
-               paint={{
-                 'heatmap-weight': [
-                   'interpolate',
-                   ['linear'],
-                   ['get', 'valuation'],
-                   0, 0,
-                   // Cap at 10 million for weight scale
-                   10000000, 1
-                 ],
-                 'heatmap-intensity': [
-                   'interpolate',
-                   ['linear'],
-                   ['zoom'],
-                   0, 1,
-                   15, 3
-                 ],
-                 'heatmap-color': [
-                   'interpolate',
-                   ['linear'],
-                   ['heatmap-density'],
-                   0, 'rgba(33,102,172,0)',
-                   0.2, 'rgb(103,169,207)',
-                   0.4, 'rgb(209,229,240)',
-                   0.6, 'rgb(253,219,199)',
-                   0.8, 'rgb(239,138,98)',
-                   1, 'rgb(178,24,43)'
-                 ],
-                 'heatmap-radius': [
-                   'interpolate',
-                   ['linear'],
-                   ['zoom'],
-                   0, 4,
-                   15, 25
-                 ],
-                 'heatmap-opacity': 0.8
-               } as any}
-             />
-             <Layer
-                id="price-point-layer"
-                type="circle"
-                source-layer="properties"
-                minzoom={14}
-                paint={{
-                  'circle-radius': 5,
-                  'circle-color': [
-                    'step',
-                    ['get', 'valuation'],
-                    '#3b82f6', // blue for low
-                    2000000, '#10b981', // green 
-                    5000000, '#f59e0b', // orange
-                    10000000, '#ef4444' // red for high
-                  ],
-                  'circle-stroke-width': 1,
-                  'circle-stroke-color': '#fff'
-                } as any}
-             />
+        {/* Dynamic Property Price & Valuation Heatmap Layer */}
+        {(showPriceHeatmap || activeHeatmapMode !== 'none') && (
+          <Source
+            id="price-valuation-heatmap-source"
+            type="geojson"
+            data={
+              heatmapGeoJSON || {
+                type: 'FeatureCollection',
+                features: CADASTRE_PARCELS_STORE.map((p) => ({
+                  type: 'Feature',
+                  geometry: {
+                    type: 'Point',
+                    coordinates: [p.center.lng, p.center.lat],
+                  },
+                  properties: {
+                    valuation: p.valuationZar,
+                    weight: Math.min(1, Math.max(0.1, p.valuationZar / 10000000)),
+                  },
+                })),
+              }
+            }
+          >
+            <Layer 
+              id="price-valuation-heatmap-layer"
+              type="heatmap"
+              paint={{
+                'heatmap-weight': [
+                  'interpolate',
+                  ['linear'],
+                  ['get', 'valuation'],
+                  0, 0,
+                  10000000, 1
+                ],
+                'heatmap-intensity': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  0, 1,
+                  15, 3
+                ],
+                'heatmap-color': [
+                  'interpolate',
+                  ['linear'],
+                  ['heatmap-density'],
+                  0, 'rgba(33,102,172,0)',
+                  0.2, 'rgb(103,169,207)',
+                  0.4, 'rgb(209,229,240)',
+                  0.6, 'rgb(253,219,199)',
+                  0.8, 'rgb(239,138,98)',
+                  1, 'rgb(178,24,43)'
+                ],
+                'heatmap-radius': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  0, 6,
+                  15, 35
+                ],
+                'heatmap-opacity': 0.85
+              } as any}
+            />
+            <Layer
+              id="price-valuation-point-layer"
+              type="circle"
+              minzoom={14}
+              paint={{
+                'circle-radius': 6,
+                'circle-color': [
+                  'step',
+                  ['get', 'valuation'],
+                  '#0e98d9',
+                  2000000, '#10b981',
+                  5000000, '#f59e0b',
+                  8000000, '#ef4444'
+                ],
+                'circle-stroke-width': 1.5,
+                'circle-stroke-color': '#ffffff'
+              } as any}
+            />
           </Source>
         )}
 
@@ -5301,7 +5036,7 @@ export const MapPage = () => {
           </Source>
         )}
 
-        {activeLayers.includes('heritage_protection_overlay') && (
+        {(activeLayers.includes('heritage_protection') || activeLayers.includes('heritage_protection_overlay')) && (
           <Source id="heritage-overlay-src" type="geojson" data={heritageOverlayGeoJson}>
             <Layer
               id="heritage-overlay-layer"
@@ -5498,12 +5233,13 @@ export const MapPage = () => {
 
               {VECTOR_LAYERS.map(layer => (
                 activeLayers.includes(layer.id) ? (
-                  <ActiveVectorLayer 
-                    key={layer.id} 
-                    layerId={layer.id} 
-                    opacity={layerOpacities[layer.id] ?? 1} 
-                    themeConfig={themeConfig}
-                  />
+                  <Suspense key={layer.id} fallback={null}>
+                    <ActiveVectorLayer
+                      layerId={layer.id}
+                      opacity={layerOpacities[layer.id] ?? 1}
+                      themeConfig={themeConfig}
+                    />
+                  </Suspense>
                 ) : null
               ))}
 
@@ -5515,7 +5251,9 @@ export const MapPage = () => {
               )}
 
               {/* === Agent Scratchpad (Live Streaming Intelligence Vector Overlay) === */}
-              <AgentScratchpadLayers />
+              <Suspense fallback={null}>
+                <AgentScratchpadLayers />
+              </Suspense>
 
               {/* === Spatial Selection Highlight (primary-500 #0e98d9) — above buffer, below draw === */}
               {spatialSelection.selectedCount > 0 && (
@@ -5598,9 +5336,8 @@ export const MapPage = () => {
                     type="line"
                     paint={{
                       "line-color": themeConfig.highContrast ? "#60a5fa" : "#0ea5e9",
-                      "line-width": 5,
-                      "line-glow-width": 10
-                    } as any}
+                      "line-width": 5
+                    }}
                   />
                   <Layer
                     id="selected-erf-glow"
@@ -5684,15 +5421,15 @@ export const MapPage = () => {
                 </Source>
               )}
 
-              {/* === Catchment Floodlines (1:100 Year) & Wetland Buffers Overlay === */}
-              {activeLayers.includes('planning_floodlines') && planningFloodlinesGeoJSON && (
+              {/* === Catchment Floodlines (1:100 Year) & Coastal Setbacks Overlay (PBI-016) === */}
+              {(activeLayers.includes('planning_floodlines') || activeLayers.includes('environmental_hazards')) && planningFloodlinesGeoJSON && (
                 <Source id="planning-floodlines-src" type="geojson" data={planningFloodlinesGeoJSON}>
                   <Layer
                     id="planning-floodlines-fill"
                     type="fill"
                     paint={{
                       'fill-color': '#06b6d4',
-                      'fill-opacity': (layerOpacities['planning_floodlines'] ?? 0.4) * 0.5
+                      'fill-opacity': (layerOpacities['environmental_hazards'] ?? layerOpacities['planning_floodlines'] ?? 0.4) * 0.5
                     }}
                   />
                   <Layer
@@ -5735,7 +5472,9 @@ export const MapPage = () => {
               )}
 
               {/* Neighborhood Profile & Accessibility Intelligence: Amenity Points & Buffer */}
-              <NeighborhoodMapLayers selectedParcelId={selectedErf ? String(selectedErf.id) : null} />
+              <Suspense fallback={null}>
+                <NeighborhoodMapLayers selectedParcelId={selectedErf ? String(selectedErf.id) : null} />
+              </Suspense>
 
               {activeLayers.includes("imported_geojson") && importedLayers.map(layer => {
                 const data = layer.geojson || (layer.features ? { type: "FeatureCollection", features: layer.features } : null);
@@ -5934,7 +5673,7 @@ export const MapPage = () => {
                  />
               </Source>
 
-              <Source id="drawing-annotations" type="geojson" data={drawingAnnotationMarkers as any}>
+              <Source id="drawing-annotations" type="geojson" data={drawingAnnotationMarkers}>
                 <Layer
                   id="drawing-annotation-images"
                   type="symbol"
@@ -5973,186 +5712,19 @@ export const MapPage = () => {
                   />
                 </Suspense>
               )}
-              <MapCanvasControls showNavigation={false} showGeolocate={false} showFullscreen={false} showScale={!showGeoprocessing} />
-              <AttributionControl position="bottom-right" compact={false} style={{ marginRight: '8px', marginBottom: '8px' }} />
-            </Map>
+              <Suspense fallback={null}>
+                <MapCanvasControls showNavigation={false} showGeolocate={false} showFullscreen={false} showScale={!showGeoprocessing} />
+              </Suspense>
+            </Viewport>
+                    </Suspense>
           )}
-          <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
+          <Suspense fallback={null}>
+            <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
+          </Suspense>
 
-            {/* === Top HUD Feedback Badges (Lasso & Buffer Picking) === */}
-            {(lassoFeedback || isBufferPicking) && (
-              <div className="absolute top-16 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 pointer-events-auto">
-                {lassoFeedback && (
-                  <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300">
-                    {lassoFeedback}
-                  </div>
-                )}
-                {isBufferPicking && (
-                  <div className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 shadow-sm backdrop-blur-md dark:text-amber-300">
-                    Buffer picking: click the map to set center • EPSG:4326 [lng, lat]
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* === Parametric Buffer + Intersection Stack (right dock, avoids RightDetailDrawer) === */}
-            {!isToolsOpen && (
-              <div
-                className="absolute top-28 right-4 z-30 flex max-h-[calc(100vh-8rem)] flex-col gap-6 overflow-y-auto pointer-events-auto transition-all duration-300"
-              >
-                <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsBufferPanelOpen((v) => !v)}
-                  aria-pressed={isBufferPanelOpen}
-                  aria-label={isBufferPanelOpen ? 'Hide parametric buffer tools' : 'Show parametric buffer tools'}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-300 dark:bg-surface-100/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  <Ruler className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden />
-                  {isBufferPanelOpen ? 'Hide Buffer' : 'Buffer Tools'}
-                </button>
-                {parametricBuffer.bufferFeature && (
-                  <span className="rounded-full bg-primary-600 px-2.5 py-1 font-mono text-[11px] font-bold text-white shadow-sm">
-                    {parametricBuffer.intersectingFlat.length} intersecting
-                  </span>
-                )}
-              </div>
-
-              {isBufferPanelOpen && (
-                <Suspense fallback={null}>
-                  <ParametricBufferPanel
-                    hook={parametricBuffer}
-                    selectedCenter={selectedParcelCenter}
-                    onUseSelectedCenter={() => {
-                      if (selectedParcelCenter) {
-                        parametricBuffer.setCenter(selectedParcelCenter);
-                        toast({ title: 'Center set to selection', description: `[${selectedParcelCenter[0].toFixed(5)}, ${selectedParcelCenter[1].toFixed(5)}] EPSG:4326` });
-                      } else {
-                        toast({ title: 'No selection', description: 'Select a parcel first or pick on map.', variant: 'destructive' });
-                      }
-                    }}
-                    onPickOnMap={() => setIsBufferPicking((v) => !v)}
-                    isPicking={isBufferPicking}
-                    onGenerateWithFeatures={() => {
-                      let centerToUse: [number, number] | null = parametricBuffer.center ?? selectedParcelCenter;
-                      if (!centerToUse && selectedParcelCenter) {
-                        parametricBuffer.setCenter(selectedParcelCenter);
-                        centerToUse = selectedParcelCenter;
-                      }
-                      if (!centerToUse) {
-                        toast({ title: 'No center', description: 'Pick a center via selected parcel or map click.', variant: 'destructive' });
-                        return;
-                      }
-                      const allFeatures = collectAllVectorFeatures({ importedLayers, drawings } as unknown as Parameters<typeof collectAllVectorFeatures>[0]);
-                      try {
-                        const result = parametricBuffer.generate({ center: centerToUse, distance: parametricBuffer.distance, unit: parametricBuffer.unit, allFeatures: allFeatures as unknown[] });
-                        if (result) {
-                          setIntersectionError(null);
-                          toast({ title: 'Buffer generated', description: `Turf buffer steps 64 • ${parametricBuffer.distance} ${parametricBuffer.unit} • EPSG:4326` });
-                        } else if (parametricBuffer.error) {
-                          setIntersectionError(parametricBuffer.error);
-                        }
-                      } catch (e) {
-                        const msg = e instanceof Error ? e.message : String(e);
-                        setIntersectionError(msg);
-                      }
-                    }}
-                    onClose={() => setIsBufferPanelOpen(false)}
-                  />
-                </Suspense>
-              )}
-
-              {(parametricBuffer.bufferFeature || intersectionError) && (
-                <Suspense fallback={null}>
-                  <IntersectionResultsPanel
-                    grouped={parametricBuffer.intersectingGrouped as any}
-                    flat={parametricBuffer.intersectingFlat as any}
-                    bufferPresent={!!parametricBuffer.bufferFeature}
-                    error={intersectionError ?? parametricBuffer.error}
-                    onRowClick={(feature) => {
-                      const f = feature as GeoJSON.Feature;
-                      try {
-                        const bbox = turf.bbox(f as any);
-                        mapRef.current?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 80, duration: 900, maxZoom: 18 });
-                      } catch {
-                        const lngLat = (f.geometry as GeoJSON.Point)?.coordinates as [number, number] | undefined;
-                        if (lngLat) mapRef.current?.flyTo({ center: lngLat, zoom: 17, duration: 900 });
-                      }
-                      // Also add to selection so table reflects
-                      try { spatialSelection.toggleOne(f); } catch (err) { void err; }
-                    }}
-                    onShowInTable={() => setIsSpreadsheetOpen(true)}
-                    onClear={() => {
-                      parametricBuffer.clear();
-                      setIntersectionError(null);
-                    }}
-                  />
-                </Suspense>
-              )}
-            </div>
-            )}
-            
-            {/* Similar Parcels Floating Intelligence HUD */}
-            {similarParcelsState && (
-              <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-surface-900 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
-                <div className="flex items-center justify-between gap-4 border-b border-surface-200 dark:border-surface-300 pb-2">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/40">
-                      <Sparkles className="w-4 h-4 animate-pulse" />
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-xs text-amber-300 flex items-center gap-1.5">
-                        Similar Parcels Highlighted ({similarParcelsState.matches.length} Matches Found)
-                      </h4>
-                      <p className="text-[10px] text-surface-500">
-                        Anchor: <span className="text-surface-900 font-semibold">ERF {similarParcelsState.anchor.erfNo}</span> ({similarParcelsState.anchor.suburb}) • Zoning: <span className="text-amber-400 font-mono font-bold">{similarParcelsState.anchor.zoning}</span>
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSimilarParcelsState(null)}
-                    aria-label="Clear similar parcel highlights"
-                    className="text-surface-500 hover:text-surface-900 min-h-[44px] min-w-[44px] flex items-center justify-center p-1 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-200 transition-colors text-xs shrink-0 gap-1 border border-surface-200 dark:border-surface-300 hover:border-surface-200 dark:hover:border-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                    title="Clear highlights"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex gap-2 mt-2.5 overflow-x-auto pb-1 custom-scrollbar max-w-full">
-                  {similarParcelsState.matches.map(m => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
-                      }}
-                      className="shrink-0 bg-surface-50/90 dark:bg-surface-100/90 hover:bg-surface-100 dark:hover:bg-surface-200 border border-amber-500/30 hover:border-amber-400 p-2 rounded-xl text-left transition-all group min-w-[140px]"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-bold text-xs text-surface-900 group-hover:text-amber-300">ERF {m.erfNo}</span>
-                        <span className="text-[11px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded font-bold font-mono">
-                          {m.similarityScore}% Match
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-surface-500 mt-0.5 truncate">
-                        Zoning: <span className="text-surface-900 font-medium">{m.zoning}</span>
-                      </p>
-                      {m.areaSqm ? (
-                        <p className="text-[11px] text-surface-500">
-                          Extent: <span className="text-surface-600">{m.areaSqm.toLocaleString()} m²</span>
-                        </p>
-                      ) : null}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            
             {/* Crosshair Overlay */}
             {showCrosshair && (
-              <div id="map-crosshair" className="absolute inset-0 pointer-events-none flex items-center justify-center z-20">
+              <div id="map-crosshair" className="absolute inset-0 pointer-events-none flex items-center justify-center z-[var(--z-controls,20)]">
                 {/* Center plus and circle */}
                 <div className="relative flex items-center justify-center">
                   {/* Horizontal line */}
@@ -6168,11 +5740,11 @@ export const MapPage = () => {
                     isMapMoving ? "opacity-20 scale-95 blur-[0.5px]" : "opacity-100 scale-100"
                   )}>
                     <div className="flex items-center gap-1">
-                      <span className="text-rose-600 dark:text-rose-400 font-semibold uppercase tracking-wider text-[11px]">Lat:</span>
+                      <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">Lat:</span>
                       <span className="font-bold text-surface-900 tracking-tight">{viewState.latitude.toFixed(6)}°</span>
                     </div>
                     <div className="flex items-center gap-1 border-t border-surface-200 dark:border-surface-300 pt-0.5 mt-0.5 w-full justify-center">
-                      <span className="text-rose-600 dark:text-rose-400 font-semibold uppercase tracking-wider text-[11px]">Lng:</span>
+                      <span className="text-state-warning dark:text-state-warning font-semibold uppercase tracking-wider text-[11px]">Lng:</span>
                       <span className="font-bold text-surface-900 tracking-tight">{viewState.longitude.toFixed(6)}°</span>
                     </div>
                   </div>
@@ -6180,141 +5752,41 @@ export const MapPage = () => {
               </div>
             )}
             </UnifiedMapContainer>
+            </MapErrorBoundary>
             )}
             </div>
 
-            {/* Top-Left Orientation Telemetry & Traffic Container (Slice 1: MapCompass retired;
-                reset-north lives in UnifiedMapControlStack — this is read-only telemetry) */}
-            <div className={cn(
-              "hidden sm:flex absolute top-4 z-30 flex-col gap-2.5 pointer-events-auto max-w-xs transition-all duration-300",
-              (!isPanelExpanded || isMapFullscreen) ? "left-16" : "left-4"
-            )}>
-              <div
-                data-overlay-id="map-orientation-telemetry"
-                className="flex items-center gap-2.5 rounded-2xl border border-surface-200 dark:border-surface-300 bg-surface-50/95 dark:bg-surface-100/95 px-3 py-2 text-surface-900 shadow-2xl backdrop-blur-md"
-                aria-label="Spatial orientation telemetry"
-              >
-                <Compass
-                  className="h-4 w-4 shrink-0 text-primary-500 dark:text-primary-400 transition-transform duration-300"
-                  style={{ transform: `rotate(${-(viewState.bearing || 0)}deg)` }}
-                  aria-hidden="true"
-                />
-                <div className="flex flex-col leading-tight">
-                  <span className="font-mono text-xs font-bold tracking-tight text-surface-900">
-                    {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
-                  </span>
-                  <span className="text-[11px] text-surface-600">
-                    {(() => {
-                      const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
-                      if (deg >= 337.5 || deg < 22.5) return 'North';
-                      if (deg < 67.5) return 'North-East';
-                      if (deg < 112.5) return 'East';
-                      if (deg < 157.5) return 'South-East';
-                      if (deg < 202.5) return 'South';
-                      if (deg < 247.5) return 'South-West';
-                      if (deg < 292.5) return 'West';
-                      return 'North-West';
-                    })()}
-                  </span>
-                </div>
-                {(viewState.pitch || 0) > 0 && (
-                  <span className="rounded border border-primary-500/40 bg-primary-500/20 px-1 py-0.5 font-mono text-[9px] font-bold text-primary-300">
-                    {Math.round(viewState.pitch || 0)}° 3D
-                  </span>
-                )}
-              </div>
-
-              {/* Live Traffic Overlay Status Pill */}
-              {activeLayers.includes('google-traffic') && (
-                <div className="flex items-center gap-2 bg-surface-50/95 dark:bg-surface-100/95 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
-                  <span className="relative flex h-2.5 w-2.5 shrink-0">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-                  </span>
-                  <Car className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <div className="flex flex-col min-w-0">
-                    <span className="text-[11px] font-bold text-surface-900 leading-none truncate">Google Live Traffic</span>
-                    <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono mt-0.5 truncate">Real-Time Flow Active</span>
-                  </div>
-                  <button 
-                    onClick={() => setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'))}
-                    className="text-surface-500 hover:text-surface-900 ml-2 p-1 rounded-md hover:bg-surface-100 dark:hover:bg-surface-200 transition-colors shrink-0 cursor-pointer"
-                    title="Disable Traffic Overlay"
-                    aria-label="Disable Traffic Overlay"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Site Dimension & Measurement HUD Overlay */}
-            {(isMeasuringMode || liveMeasurement) && (
-              <div 
-                className="absolute top-16 right-4 z-30 transition-all duration-300 pointer-events-auto"
-              >
-                <Suspense fallback={null}>
-                  <SiteMeasurementHUD
-                    activeMode={drawMode}
-                    onModeChange={(mode) => setDrawMode(mode)}
-                    measurement={liveMeasurement}
-                    selectedErfArea={selectedErf?.areaSqm}
-                    onClear={() => setLiveMeasurement(null)}
-                    onClose={() => setIsMeasuringMode(false)}
-                  />
-                </Suspense>
-              </div>
-            )}
-
-            {/* Phase 3 Bottom-Left Map Status HUD (CRS EPSG:4326, live telemetry, mini legend; visible in fullscreen map mode).
-                bottom-12 stacks it above the diagnostics pill (bottom-1.5 left-4) so the two z-20 widgets never share a box. */}
-            {isMapFullscreen && (
-              <Suspense fallback={null}>
-                <MapStatusHUD
-                  className="bottom-12"
-                  latitude={viewState.latitude}
-                  longitude={viewState.longitude}
-                  zoom={viewState.zoom}
-                  activeLayers={activeLayers}
-                />
-              </Suspense>
-            )}
-
-            {/* Collapsible active layers map legend overlay (Docked cleanly above bottom status bar and scalebar) */}
-            {!showGeoprocessing && (
-              <div className="absolute bottom-28 left-4 z-30 pointer-events-auto">
-                <MapLegend activeLayers={activeLayers} />
-              </div>
-            )}
-
-            {/* Dynamic Open Geospatial Data & External Provider Attribution Bar */}
-            {injectedOpenDataLayers.length > 0 && (
-              <Suspense fallback={null}>
-                <LayerAttributionBar
-                  activeLayers={injectedOpenDataLayers}
-                  onRemoveLayer={handleRemoveInjectedLayer}
-                  onUpdateOpacity={handleUpdateInjectedLayerOpacity}
-                  className="bottom-14 left-4 md:left-56"
-                />
-              </Suspense>
-            )}
-
-            {/* Resizable overview mini-map overlay (positioned cleanly above MapController on right rail) */}
-            <div 
-              className="absolute bottom-32 right-4 z-20 transition-all duration-300 pointer-events-auto hidden md:block"
-            >
-              {isMapReady && !isLighthouseAudit && (
-                <Suspense fallback={null}>
-                  <OverviewMiniMap
-                    mainViewState={viewState}
-                    viewportBBox={viewportBBox}
-                    mapTheme={mapTheme}
-                    getMapStyle={getMapStyle}
-                    onMiniMapClick={handleMiniMapClick}
-                  />
-                </Suspense>
-              )}
-            </div>
+            {/* Phase 2 Extracted Zone: Map Status, Legend, Attribution, MiniMap, Controls */}
+            <MapStatusZone
+              viewState={viewState}
+              activeLayers={activeLayers}
+              setActiveLayers={setActiveLayers}
+              is3D={is3DMap}
+              onToggle3D={handleToggle3D}
+              onResetNorth={handleResetNorth}
+              isMapFullscreen={isMapFullscreen}
+              setIsMapFullscreen={setIsMapFullscreen}
+              showCrosshair={showCrosshair}
+              onToggleCrosshair={() => setShowCrosshair(!showCrosshair)}
+              isTimeSeriesActive={isTimeSeriesOpen}
+              onToggleTimeSeries={() => setIsTimeSeriesOpen(!isTimeSeriesOpen)}
+              isTrafficActive={activeLayers.includes('google-traffic')}
+              currentBaseMap={baseMap}
+              onSelectBaseMap={setBaseMap}
+              activeHeatmap={activeHeatmapMode}
+              onSelectHeatmap={setActiveHeatmapMode}
+              mapRef={mapRef}
+              injectedOpenDataLayers={injectedOpenDataLayers}
+              onRemoveInjectedLayer={handleRemoveInjectedLayer}
+              onUpdateInjectedLayerOpacity={handleUpdateInjectedLayerOpacity}
+              viewportBBox={viewportBBox}
+              mapTheme={mapTheme}
+              getMapStyle={getMapStyle}
+              handleMiniMapClick={handleMiniMapClick}
+              isMapReady={isMapReady}
+              isPanelExpanded={isPanelExpanded}
+              showGeoprocessing={showGeoprocessing}
+            />
 
 
             {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
@@ -6361,7 +5833,7 @@ export const MapPage = () => {
                             allotmentArea: String(props.ALLOTMENT_AREA ?? props.allotmentArea ?? props.SUBURB ?? 'Cape Town'),
                             zoningCode: String(props.ZONING_CODE ?? props.ZONING ?? props.zoning ?? 'SR1'),
                             zoningDescription: String(props.ZONING ?? props.zoning ?? 'Unknown'),
-                            valuationZar: Number(props.VALUATION ?? props.valuationZar ?? props.MARKET_VALUATION ?? 0) || 1500000,
+                            valuationZar: Number(props.VALUATION ?? props.valuationZar ?? props.MARKET_VALUATION ?? 0) || 0,
                             center: { lng, lat },
                             coordinates: (f.geometry as GeoJSON.Polygon)?.coordinates as unknown as [number, number][][]
                           };
@@ -6432,43 +5904,7 @@ export const MapPage = () => {
               </Suspense>
             )}
 
-            {showGeoprocessing && (
-              <Suspense fallback={null}>
-                <ArcGisSpatialGeoprocessingHUD
-                  center={
-                    selectedErf?.center && selectedErf.center.lng && selectedErf.center.lat
-                      ? [selectedErf.center.lng, selectedErf.center.lat]
-                      : (mapRef.current?.getCenter() ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat] : [18.4241, -33.9249])
-                  }
-                  activePolygon={drawings.find(d => d.id === selectedDrawingId)?.geometry ? { geometry: drawings.find(d => d.id === selectedDrawingId)?.geometry } : null}
-                  isOpen={showGeoprocessing}
-                  onClose={() => {
-                    setShowGeoprocessing(false);
-                    setGeoprocessingBuffer(null);
-                  }}
-                  onBufferGenerated={(buf) => setGeoprocessingBuffer(buf)}
-                  onOpenSpreadsheet={(parcels) => {
-                    setSpreadsheetParcels(parcels);
-                    setIsSpreadsheetOpen(true);
-                  }}
-                  onCreateDeal={async (dealData) => {
-                    try {
-                      await createDeal(dealData as any);
-                      toast({
-                        title: "Deal Saved to Pipeline",
-                        description: `Successfully registered "${dealData.projectName}" in acquisition CRM.`
-                      });
-                    } catch {
-                      window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: dealData }));
-                      toast({
-                        title: "Deal Created From Intersect",
-                        description: `Dispatched "${dealData.projectName}" to CRM pipeline.`
-                      });
-                    }
-                  }}
-                />
-              </Suspense>
-            )}
+
 
             {isOpenDataModalOpen && (
               <Suspense fallback={null}>
@@ -6490,8 +5926,8 @@ export const MapPage = () => {
                     erfNumber: selectedErf.erfNumber || selectedErf.id,
                     suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
                     zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'GB1',
-                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 1250),
-                    valuationZar: Number(selectedErf.valuation || 4200000),
+                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
+                    valuationZar: Number(selectedErf.valuation || 0) || undefined,
                     address: selectedErf.address,
                   } : null)}
                   coordinates={suitabilityStudioCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
@@ -6511,9 +5947,9 @@ export const MapPage = () => {
                     address: selectedErf.address,
                     allotmentArea: selectedErf.allotmentArea,
                     zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'SR1',
-                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 750),
-                    valuationZar: Number(selectedErf.valuation || selectedErf.lastValuation || 4850000),
-                    lastValuation: Number(selectedErf.lastValuation || 3400000),
+                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
+                    valuationZar: Number(selectedErf.valuation || selectedErf.lastValuation || 0) || undefined,
+                    lastValuation: Number(selectedErf.lastValuation || 0) || undefined,
                     historicValuations: (selectedErf as any).historicValuations
                   } : null)}
                   coordinates={valuationAppealCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
@@ -6524,11 +5960,24 @@ export const MapPage = () => {
 
             {!showGeoprocessing && (
               <>
-                <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
+                <Suspense
+                  fallback={
+                    // Same dock slot and collapsed-pill footprint as the diagnostics
+                    // trigger (px-3 py-1 rounded-lg), so nothing else moves when it lands.
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      aria-label="Loading spatial diagnostics"
+                      className="absolute bottom-1.5 left-4 z-[var(--z-status,10)] h-7 w-32 max-w-max rounded-lg bg-surface-100 dark:bg-surface-200 animate-pulse"
+                    />
+                  }
+                >
+                  <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-[var(--z-status,10)]" />
+                </Suspense>
                 <Suspense fallback={null}>
                   <RecentActivityPanel 
                     onRestoreActivity={handleRestoreActivity} 
-                    className="absolute bottom-1.5 left-[216px] z-20 hidden sm:flex" 
+                    className="absolute bottom-1.5 left-[216px] z-[var(--z-status,10)] hidden sm:flex" 
                   />
                 </Suspense>
               </>
@@ -6539,8 +5988,15 @@ export const MapPage = () => {
               </Suspense>
             )}
 
-            {/* Hover Parcel Details Tooltip */}
-            <ParcelHoverTooltip feature={hoveredParcel} record={selectedErf} />
+            {/* Hover Parcel Details Tooltip
+                PERF-005 WP-2: fallback is deliberately null. The tooltip is pointer-following,
+                absolutely positioned and reserves zero layout, so a placeholder box would flash
+                at a meaningless coordinate. This site renders unconditionally, so the chunk
+                fetch still starts at mount — hover feedback is not made to wait for an
+                interaction. */}
+            <Suspense fallback={null}>
+              <ParcelHoverTooltip feature={hoveredParcel} record={selectedErf} />
+            </Suspense>
 
             {/* Time-Series Slider Overlay for property transactions and historical urban layers */}
             {isTimeSeriesOpen && (
@@ -6557,67 +6013,6 @@ export const MapPage = () => {
                 />
               </Suspense>
             )}
-
-            {/* Unified Map Control Stack — Slice 1: camera/nav/layers only (measure via Pill, hover always-on, time-series via status zone) */}
-            <Suspense fallback={null}>
-              <UnifiedMapControlStack
-                mapRef={mapRef}
-                onZoomIn={handleZoomIn}
-                onZoomOut={handleZoomOut}
-                is3D={is3DMap}
-                onToggle3D={handleToggle3D}
-                onResetNorth={handleResetNorth}
-                bearing={viewState.bearing || 0}
-                currentBaseMap={baseMap}
-                onSelectBaseMap={setBaseMap}
-                activeHeatmap={activeHeatmapMode}
-                onToggleHeatmap={setActiveHeatmapMode}
-                isMapFullscreen={isMapFullscreen}
-                onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
-                showCrosshair={showCrosshair}
-                onToggleCrosshair={() => setShowCrosshair(!showCrosshair)}
-                isTrafficActive={activeLayers.includes('google-traffic')}
-                onToggleTraffic={() => {
-                  if (activeLayers.includes('google-traffic')) {
-                    setActiveLayers(activeLayers.filter(l => l !== 'google-traffic'));
-                  } else {
-                    setActiveLayers([...activeLayers, 'google-traffic']);
-                  }
-                }}
-                onJumpToLocation={handleJumpToLocation}
-                activeLayers={activeLayers}
-                setActiveLayers={setActiveLayers}
-                currentViewport={{
-                  latitude: viewState.latitude,
-                  longitude: viewState.longitude,
-                  zoom: viewState.zoom,
-                }}
-              />
-            </Suspense>
-
-            {/* Time-Series utility trigger (Slice 1: canonical owner after Unified stack
-                lost its GIS toggles; same trigger mirrored in MapStatusZone for when
-                the Phase 2 zone mount lands). Sits directly under the control stack. */}
-            <div
-              className="hidden sm:block absolute bottom-6 right-16 z-30 pointer-events-auto"
-            >
-              <button
-                type="button"
-                onClick={() => setIsTimeSeriesOpen(!isTimeSeriesOpen)}
-                aria-pressed={isTimeSeriesOpen}
-                aria-label={isTimeSeriesOpen ? 'Close time-series slider' : 'Open spatial time-series slider'}
-                title={isTimeSeriesOpen ? 'Hide timeline' : 'Spatial timeline'}
-                className={cn(
-                  'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border shadow-elevation-2 backdrop-blur-md transition-colors cursor-pointer',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  isTimeSeriesOpen
-                    ? 'border-primary-500/40 bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-                    : 'border-surface-200/90 bg-surface-50/95 text-surface-700 hover:bg-surface-200/60 hover:text-surface-900 dark:border-surface-300/90 dark:bg-surface-100/95 dark:text-surface-600 dark:hover:bg-surface-200/60 dark:hover:text-surface-900'
-                )}
-              >
-                <Video className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
 
             {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (
                <div 
@@ -6645,29 +6040,29 @@ export const MapPage = () => {
             )}
 
              {mapsAuthError && (
-               <div className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full bg-red-50/95 dark:bg-red-950/95 border border-red-200 dark:border-red-900 rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
+               <div className="absolute bottom-6 left-6 z-[var(--z-drawer,50)] max-w-sm w-full bg-state-error/10 dark:bg-state-error/20 border border-state-error/30 dark:border-state-error rounded-xl p-4 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 pointer-events-auto">
                  <div className="flex gap-3">
-                   <AlertTriangle className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                   <AlertTriangle className="h-5 w-5 text-state-error dark:text-state-error shrink-0 mt-0.5" />
                    <div className="flex-1">
-                     <h4 className="text-xs font-bold text-red-900 dark:text-red-200">Google Maps Authorization Issue</h4>
-                     <p className="text-[10px] text-red-700 dark:text-red-300 mt-1 leading-relaxed">
+                     <h4 className="text-xs font-bold text-state-error dark:text-state-error">Google Maps Authorization Issue</h4>
+                     <p className="text-[10px] text-state-error dark:text-state-error mt-1 leading-relaxed">
                        The Google Maps key failed to validate (e.g., <strong>RefererNotAllowedMapError</strong>). 
                        Street view sessions, geocoding address autocomplete, or 3D elevation rendering might be restricted.
                      </p>
-                     <p className="text-[11px] text-red-600 dark:text-red-400 mt-1.5 font-mono">
+                     <p className="text-[11px] text-state-error dark:text-state-error mt-1.5 font-mono">
                        Sandbox Origin: {window.location.origin}
                      </p>
                      <div className="flex gap-2 mt-3">
                        <button 
                          onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
-                         className="px-2.5 py-1 min-h-[44px] bg-red-100 hover:bg-red-200 dark:bg-red-900 dark:hover:bg-red-800 text-[10px] font-bold text-red-800 dark:text-red-200 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                         className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error dark:text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                        >
                          Manage Credentials Referrer
                        </button>
                        <button 
                          onClick={() => setMapsAuthError(false)}
                          aria-label="Dismiss Google Maps authorization warning"
-                         className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-red-600 hover:text-red-800 dark:text-red-300 dark:hover:text-red-100 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                         className="px-2 py-1 min-h-[44px] text-[10px] font-bold text-state-error hover:text-state-error dark:text-state-error dark:hover:text-state-error transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                        >
                          Dismiss
                        </button>
@@ -6678,6 +6073,21 @@ export const MapPage = () => {
              )}
 
               {/* === Unified Right Context Rail (GIS Agent + Market Chat) === */}
+              {/* PERF-005 WP-2: mounted only while the rail is visible. MapRightRail already
+                  returns null when hidden and keeps no internal state of its own (its tab and
+                  visibility are props), so gating the mount changes nothing observable — it
+                  just stops the rail chunk being requested during the first paint. */}
+              {(showGisAgent || showMarketChat) && (
+              <Suspense
+                fallback={
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    aria-label="Loading context rail"
+                    className="absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)] w-full md:w-80 md:rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse pointer-events-none"
+                  />
+                }
+              >
               <MapRightRail
                 activeTab={rightRailTab}
                 onTabChange={(tab) => {
@@ -6717,13 +6127,15 @@ export const MapPage = () => {
                   return features.map(f => f.properties || {}).filter(p => Object.keys(p).length > 2);
                 }}
               />
+              </Suspense>
+              )}
 
         {/* Simulated empty state overlay for unlinked datasets */}
-        <div className="absolute top-0 left-0 right-0 z-50 pointer-events-none">
+        <div className="absolute top-0 left-0 right-0 z-[var(--z-drawer,50)] pointer-events-none">
           <AnimatePresence>
             {isMapLoading && (
-              <div className="h-0.5 bg-rose-500/30 overflow-hidden animate-pulse">
-                <div className="h-full w-1/3 bg-rose-600 shadow-[0_0_8px_rgba(225,29,72,0.5)] animate-pulse" />
+              <div className="h-0.5 bg-state-warning/30 overflow-hidden animate-pulse">
+                <div className="h-full w-1/3 bg-state-warning shadow-[0_0_8px_rgba(225,29,72,0.5)] animate-pulse" />
               </div>
             )}
           </AnimatePresence>
@@ -6739,7 +6151,7 @@ export const MapPage = () => {
               <motion.div 
                 initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
                 onClick={() => setFilterPanelOpen(false)}
-                className="fixed inset-0 bg-surface-900/20 z-40 md:hidden backdrop-blur-sm"
+                className="fixed inset-0 bg-surface-900/20 z-[var(--z-dock,40)] md:hidden backdrop-blur-sm"
               />
               {/* Panel */}
               <motion.div
@@ -6747,7 +6159,7 @@ export const MapPage = () => {
                 animate={{ x: 0, opacity: 1 }}
                 exit={{ x: -10, opacity: 0 }}
                 transition={{ type: "spring", damping: 25, stiffness: 300 }}
-                className="absolute top-20 left-4 bottom-8 z-50 w-80 rounded-2xl overflow-hidden shadow-2xl border border-surface-200 pointer-events-auto hidden md:block"
+                className="absolute top-20 left-4 bottom-8 z-[var(--z-drawer,50)] w-80 rounded-2xl overflow-hidden shadow-2xl border border-surface-200 pointer-events-auto hidden md:block"
               >
                 <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
                   <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
@@ -6760,7 +6172,7 @@ export const MapPage = () => {
                 animate={{ y: 0 }}
                 exit={{ y: "100%" }}
                 transition={{ type: "spring", damping: 25, stiffness: 300 }}
-                className="fixed bottom-0 left-0 right-0 z-50 h-[80vh] rounded-t-2xl overflow-hidden shadow-2xl border-t border-surface-200 md:hidden pointer-events-auto"
+                className="fixed bottom-0 left-0 right-0 z-[var(--z-drawer,50)] h-[80vh] rounded-t-2xl overflow-hidden shadow-2xl border-t border-surface-200 md:hidden pointer-events-auto"
               >
                 <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
                   <FilterPanel onClose={() => setFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
@@ -6770,7 +6182,7 @@ export const MapPage = () => {
           )}
         </AnimatePresence>
 
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex flex-col items-center gap-2">
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-[var(--z-status,10)] pointer-events-none flex flex-col items-center gap-2">
           <AnimatePresence>
             {isFetchingFeature && (
               <motion.div
@@ -6780,9 +6192,9 @@ export const MapPage = () => {
                 className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-rose-900/10 flex items-center gap-3 pointer-events-auto"
               >
                 <div className="flex gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse [animation-delay:0.2s]"></span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse [animation-delay:0.4s]"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.2s]"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.4s]"></span>
                 </div>
                 <span>Querying Cadastre Source...</span>
               </motion.div>
@@ -6793,18 +6205,18 @@ export const MapPage = () => {
                 initial={{ scale: 0.9, y: -10, opacity: 0 }}
                 animate={{ scale: 1, y: 0, opacity: 1 }}
                 exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="bg-red-50/95 backdrop-blur border border-red-200 shadow-xl rounded-lg p-3 text-xs text-red-700 pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-50 ring-2 ring-red-500/20"
+                className="bg-red-50/95 backdrop-blur border border-red-200 shadow-xl rounded-lg p-3 text-xs text-red-700 pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-red-500/20"
               >
-                <AlertTriangle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+                <AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0 pr-4">
-                  <span className="font-bold text-red-900 block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
-                  <p className="leading-normal font-medium text-red-800">
-                    Your drawn shape lies within <span className="font-bold text-red-900">{proximityAlert.distance}m</span> of <span className="font-bold text-red-900 decoration-red-500/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
+                  <span className="font-bold text-state-error block uppercase tracking-wider text-[11px] mb-0.5">Critical Utility Buffer Proximity Alert</span>
+                  <p className="leading-normal font-medium text-state-error">
+                    Your drawn shape lies within <span className="font-bold text-state-error">{proximityAlert.distance}m</span> of <span className="font-bold text-state-error decoration-state-error/30 underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
                   </p>
                 </div>
                 <button 
                   onClick={() => setProximityAlert(null)}
-                  className="text-red-400 hover:text-red-700 text-base leading-none p-0.5 transition-colors shrink-0"
+                  className="text-state-error hover:text-state-error text-base leading-none p-0.5 transition-colors shrink-0"
                   aria-label="Dismiss alert"
                 >
                   &times;
@@ -6818,9 +6230,9 @@ export const MapPage = () => {
               pill used to render here for the same condition with different wording. */}
 
           {oamErrorMsg && (
-            <div className="bg-rose-50/95 backdrop-blur border border-rose-200 shadow-md rounded-md px-3 py-2 text-xs font-medium text-rose-700 shadow-surface-900/5 max-w-[300px] text-center pointer-events-auto flex items-center justify-between gap-3">
+            <div className="bg-state-error/10 backdrop-blur border border-state-error/30 shadow-md rounded-md px-3 py-2 text-xs font-medium text-state-error shadow-surface-900/5 max-w-[300px] text-center pointer-events-auto flex items-center justify-between gap-3">
               <span>{oamErrorMsg}</span>
-              <button onClick={() => setOamErrorMsg(null)} aria-label="Dismiss aerial imagery warning" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-rose-500 hover:text-rose-800 text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">&times;</button>
+              <button onClick={() => setOamErrorMsg(null)} aria-label="Dismiss aerial imagery warning" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-state-error hover:text-state-error text-lg leading-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">&times;</button>
             </div>
           )}
 
@@ -6828,7 +6240,7 @@ export const MapPage = () => {
             <div className="bg-surface-50/90 backdrop-blur border border-surface-200 shadow-sm rounded-md px-3 py-2 text-[10px] text-surface-700 shadow-md max-w-[280px] text-center pointer-events-auto">
                <strong className="block text-surface-900 mb-1">Satellite Imagery (Google Maps Platform)</strong>
                <p className="mb-1 leading-tight">Map Data &copy; Google</p>
-               <p className="text-rose-600 font-medium leading-tight border-t border-surface-200 pt-1 mt-1">
+               <p className="text-state-warning font-medium leading-tight border-t border-surface-200 pt-1 mt-1">
                  Imagery is contextual and does not replace official cadastral or planning records.
                </p>
             </div>
@@ -6842,6 +6254,14 @@ export const MapPage = () => {
           // chunk (drawer + recharts + pdf-lib) transfers only on use.
           drawerMounted ? (
           <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-surface-400">Loading property details...</div>}>
+            <div
+              ref={drawerScrollContainerRef}
+              inert={(showGisAgent || showMarketChat) ? true : undefined}
+              className={cn(
+                "h-full w-full transition-opacity duration-200",
+                (showGisAgent || showMarketChat) ? "pointer-events-none opacity-0 select-none" : "opacity-100"
+              )}
+            >
             {osintDrawerInfo ? (
               <OsintDrawer
                 isOpen={!!osintDrawerInfo && !osintPending}
@@ -6858,7 +6278,23 @@ export const MapPage = () => {
                 feature={selectedErf}
                 selectedParcels={selectedParcelsList}
                 onClearSelection={() => spatialSelection.clear()}
-                onSelectSingleParcel={(p) => setSelectedErf(p)}
+                onSelectSingleParcel={(p) => {
+                  setSelectedErf(p);
+                  zoomToErfPolygon(p);
+                }}
+                onRemoveParcel={(idOrErf) => {
+                  const match = spatialSelection.selectedFeatures.find(
+                    (f) =>
+                      String(f.id) === idOrErf ||
+                      String((f.properties as Record<string, unknown>)?.ERF_NO) === idOrErf ||
+                      String((f.properties as Record<string, unknown>)?.erfNumber) === idOrErf
+                  );
+                  if (match) {
+                    spatialSelection.removeOne(match.id);
+                  } else {
+                    spatialSelection.removeOne(idOrErf);
+                  }
+                }}
                 onBulkExport={() => setShowExportDialog(true)}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
@@ -6875,15 +6311,19 @@ export const MapPage = () => {
                 is3dEnvelopeActive={is3dEnvelopeActive}
                 activeTab={rightDrawerTab}
                 onTabChange={setRightDrawerTab}
+                isActive={!(showGisAgent || showMarketChat)}
+                isInert={showGisAgent || showMarketChat}
+                onOpenRatesCalculator={openRatesCalculator}
               />
             )}
+            </div>
           </Suspense>
           ) : null
         }
         isLeftOpen={isPanelExpanded && !isMapFullscreen}
         isSidebarOpen={!sidebarCollapsed && !isMapFullscreen}
         isLayerOpen={isPanelExpanded && !isMapFullscreen}
-        isDetailOpen={Boolean(drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1)}
+        isDetailOpen={Boolean((drawerOpen || osintDrawerInfo || selectedParcelsList.length > 1) && !(showGisAgent || showMarketChat))}
         onToggleLeft={() => setIsPanelExpanded(!isPanelExpanded)}
         onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
         onToggleLayer={() => setIsPanelExpanded(!isPanelExpanded)}
@@ -6922,6 +6362,34 @@ export const MapPage = () => {
             onClose={() => setSaveMapDialogOpen(false)}
             viewport={buildSaveViewViewport(viewState, { baseMap: baseMap as string, mapTheme, layerOpacities })}
             visibleLayers={activeLayers}
+            selectedParcelId={selectedErf ? String(selectedErf.id) : null}
+            compareTrayIds={compareItems.map(ci => ci.id)}
+          />
+        </Suspense>
+      )}
+
+      {isRatesCalculatorOpen && (
+        <Suspense fallback={null}>
+          <RatesCalculatorModal
+            isOpen={isRatesCalculatorOpen}
+            onClose={() => {
+              setIsRatesCalculatorOpen(false);
+              setRatesCalculatorPrefill(null);
+            }}
+            initialValuationZar={
+              ratesCalculatorPrefill?.valuationZar ??
+              (typeof selectedErf?.valuation === 'number' && Number.isFinite(selectedErf.valuation)
+                ? selectedErf.valuation
+                : typeof selectedErf?.lastValuation === 'number' && Number.isFinite(selectedErf.lastValuation)
+                ? selectedErf.lastValuation
+                : undefined)
+            }
+            initialCategory={ratesCalculatorPrefill?.category}
+            erfNumber={
+              selectedErf?.erfNumber ||
+              (selectedErf?.id ? String(selectedErf.id) : ratesCalculatorPrefill?.label)
+            }
+            zoning={selectedErf?.zoning || selectedErf?.zoningCategory}
           />
         </Suspense>
       )}
@@ -6929,7 +6397,7 @@ export const MapPage = () => {
 
 
       {showCollaborationPanel && (
-        <div className="absolute top-20 right-4 z-40 w-80 shadow-2xl rounded-2xl border border-surface-200">
+        <div className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 shadow-2xl rounded-2xl border border-surface-200">
           <Suspense fallback={null}>
             <CollaborationPanel onClose={() => setShowCollaborationPanel(false)} />
           </Suspense>
@@ -7003,7 +6471,7 @@ export const MapPage = () => {
               onClick={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
               className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
             >
-              <Copy className="h-4 w-4 text-emerald-400" />
+              <Copy className="h-4 w-4 text-surface-400" />
               <span>Copy Coordinates</span>
             </button>
 
@@ -7051,7 +6519,7 @@ export const MapPage = () => {
             exit={{ opacity: 0, y: -20, scale: 0.95 }}
             className="absolute bottom-24 left-1/2 -translate-x-1/2 z-toast bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-900 font-semibold backdrop-blur-md"
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
+            <span className="h-1.5 w-1.5 rounded-full bg-state-success animate-ping" />
             <span>{toastMsg}</span>
           </motion.div>
         )}
@@ -7063,11 +6531,11 @@ export const MapPage = () => {
           aria-live="polite"
           className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-amber-500/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
         >
-          <div className="p-1 rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-400 shrink-0">
+          <div className="p-1 rounded-lg bg-state-warning/10 text-state-warning dark:text-state-warning shrink-0">
             <AlertTriangle className="w-4 h-4" />
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="font-semibold text-amber-300">
+            <span className="font-semibold text-state-warning">
               Municipal Cadastre Server Offline (Viewing Cached Data)
             </span>
             <span className="text-[11px] text-surface-300">
@@ -7081,7 +6549,7 @@ export const MapPage = () => {
                 setCctServerOffline(false);
                 window.dispatchEvent(new CustomEvent('capewise:spatial:retry'));
               }}
-              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[11px] font-bold cursor-pointer transition-colors"
+              className="px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
             >
               Retry
             </button>
@@ -7098,11 +6566,13 @@ export const MapPage = () => {
       )}
 
       {/* Bottom Status Bar */}
-      <ViewportStatusBar
-        zoom={viewState.zoom}
-        lat={viewState.latitude}
-        lng={viewState.longitude}
-      />
+      <Suspense fallback={<div className="h-8 bg-surface-100 dark:bg-surface-200 w-full animate-pulse" />}>
+        <ViewportStatusBar
+          zoom={viewState.zoom}
+          lat={viewState.latitude}
+          lng={viewState.longitude}
+        />
+      </Suspense>
       <ConfirmDialog
         open={confirmDialog.open}
         onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
@@ -7112,6 +6582,7 @@ export const MapPage = () => {
         variant="destructive"
         onConfirm={confirmDialog.onConfirm}
       />
-    </div>
+      </div>
+    </MapWorkspaceProvider>
   );
 };

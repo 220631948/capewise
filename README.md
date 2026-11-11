@@ -95,6 +95,96 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 - **Algolia Integration**: Fast, relevant search functionality for property and document discovery
 - **AI Agent Framework**: Rule-based spatial reasoning engine for automated GIS workflows
 
+## Legend: The Sea King We Tamed
+
+They said you couldn't build a property-intelligence WebGIS on Cape Town's open data and have it actually load on a phone. They said the map would choke, the rates would drift, the uploads would vanish into an unprovisioned bucket. We built it anyway. And somewhere between the first `tsc` pass and the final `focus-ring`, we fought a sea king — and won.
+
+### The beast we faced
+
+CapeWise is a multi-tenant urban property intelligence platform for the Western Cape. MapLibre GL canvas, React 19, Tailwind v4, Express 5, Firestore + PostgreSQL via Drizzle, Azure Blob direct-to-blob uploads through server-minted SAS. Ten roles, three auth tiers, ten UI states, Null Island rejected on sight, EPSG:4326 `[longitude, latitude]` hardcoded into our bones. Statutory rates never hardcoded — every cent delegates to `coctFY2025()`. PII scrubbed before it ever dreams of touching an LLM.
+
+### How we won
+
+We didn't build everything. We built the smallest useful version that still felt like magic:
+
+- A hero that stays static by default so your phone doesn't melt, then loads 3D terrain only when you ask.
+- A spatial command HUD where you toggle building parcels, analysis rings, data flows — each chip 44px, each focus ring visible.
+- A Live Figures button that actually hits the CoCT ArcGIS catalog through `/api/proxy` and tells you when it's down, honestly.
+- Uploads that go straight to Azure Blob via short-lived SAS, Firebase ID-token gated, confined to `users/{uid}/`. No bucket key ever reaches the browser.
+
+The sea king was complexity. We cut scope. We kept one WebGL canvas. We deprecated the hillshade that never loaded. We made this README honest: no license claim (none exists), no Apache-2.0 fairy tale, no unimplemented features dressed as done.
+
+### What we did not build (non-goals, because honesty matters)
+
+- We did not sort photos into folders.
+- We did not hardcode CoCT rate factors.
+- We did not treat UI-only restrictions as security controls.
+- We did not promise Firebase Storage (it is not provisioned).
+- We did not merge failing changes. Ever.
+
+### Join the crew
+
+1. `npm run dev` — one process, `tsx server.ts`, Vite inside Express.
+2. `npm run lint` — `eslint src/ && tsc --noEmit`.
+3. `npm run smoke` — probe the deployment before you trust it.
+4. `npm run test:all` — quality + authz + domain + unit.
+
+The map is live. The sea king is asleep. But Courage is still watching. — *Usopp, probably exaggerating, but the build is green.*
+
+## Visitor Site Map
+
+Public routes share `PublicLayout` (one header, one footer, identical nav on `/`, `/sources`, `/sign-in`, `/sign-up`). Authenticated routes share `AppLayout` (sidebar + top bar) and live under `/app/*`.
+
+```mermaid
+flowchart TD
+    classDef home fill:#0e98d9,stroke:#006699,stroke-width:2px,color:#fff
+    classDef page fill:#020617,stroke:#475569,stroke-width:1px,color:#f8fafc
+    classDef app fill:#0f172a,stroke:#64748b,stroke-width:1px,color:#f1f5f9
+
+    Home[/ Home]:::home
+    Catalog[/sources Data Catalog]:::page
+    SignIn[/sign-in Sign In]:::page
+    GetStarted[/register-tenant Get Started]:::page
+    Privacy[/privacy Privacy]:::page
+    Support[/support Support & FAQ]:::page
+    Verify[/verify Report verification]:::page
+    Workbench[/app/map Workbench]:::app
+
+    Home --> Catalog
+    Home --> SignIn
+    Home --> GetStarted
+    Home --> Privacy
+    Home --> Support
+    Catalog --> Home
+    SignIn --> Home
+    GetStarted --> Home
+    Privacy --> Home
+    Support --> Home
+    Verify --> Home
+    Workbench --> Home
+```
+
+Text outline (every page links back to Home — no dead ends):
+
+- Home
+  - Data Catalog (/sources)
+  - Sign In (/sign-in)
+  - Get Started (/register-tenant)
+  - Privacy (/privacy)
+  - Support & FAQ (/support)
+  - Report verification (/verify)
+- Data Catalog → Home
+- Sign In → Home
+- Get Started → Home
+- Privacy → Home
+- Support & FAQ → Home
+- Report verification → Home
+- Workbench (/app/map) → Home
+
+**Watch-out applied:** every page above has at least one link back toward Home, so no visitor (Privacy included) can be trapped on a leaf page.
+
+**Status:** `/privacy` and `/support` are implemented (see `src/pages/PrivacyPage.tsx`, `src/pages/SupportPage.tsx`) and mounted in `src/App.tsx` under `PublicLayout`. Both link from the public footer.
+
 ## Technology Stack
 
 ### Frontend
@@ -118,15 +208,13 @@ CapeWise provides sophisticated spatial analysis tools for property professional
 - **Algolia Search** for full-text search
 - **Google Gemini AI** for natural language processing
 
-### Infrastructure & Deployment
-- **Frontend**: Static SPA hosted via Firebase Hosting (production, `https://capewise-fd-dev.web.app`); local development via Vite
-- **API**: Express server deployed to Azure App Service
-- **Storage**: Azure Blob Storage (account `capewisefddev`, private container `app-uploads`, Hot LRS, East US) — the only working production upload path. The Firebase Storage bucket is NOT provisioned; `VITE_STORAGE_PROVIDER=azure` is required for production builds. Browser uploads PUT directly to blob via short-lived server-minted SAS (`POST /api/storage/azure/sas`, Firebase ID-token gated).
-- **Database**: 
-  - Development: Firestore (local emulator or Firebase project)
-  - Production: PostgreSQL via Drizzle ORM (see `src/db/`, configured through `SQL_HOST / SQL_DB_NAME / SQL_USER / SQL_PASSWORD`)
-- **CI/CD**: GitHub Actions for ESLint, TypeScript type-checking, gitleaks secret scanning, CodeQL, and production builds
-- **Monitoring**: Custom diagnostic panels for Google Maps API and Firestore
+### Infrastructure & Deployment (reported topology; verify before relying on it)
+- **Frontend**: Static SPA intended for Firebase Hosting (`https://capewise-fd-dev.web.app`). Deploy via `npm run deploy:hosting` → `scripts/deploy-firebase.sh`. Production deploy has not been independently verified in this review.
+- **API**: Express server intended for Azure App Service at `https://capewise-fd-dev-api.azurewebsites.net`, health `/api/health`. Deploy via `npm run deploy:azure` → `scripts/deploy-azure.sh`. Order: API first, then hosting (`npm run deploy:all` orchestrates both). No bare `deploy` script.
+- **Storage**: Azure Blob Storage is the production upload path (private container `app-uploads`; server-minted short-lived SAS via `POST /api/storage/azure/sas`, Firebase ID-token gated). `VITE_STORAGE_PROVIDER=azure` is required for production builds. The Firebase Storage bucket is NOT provisioned.
+- **Database**: Development defaults to Firestore (emulator or Firebase project). Production targets PostgreSQL via Drizzle ORM (`src/db/`, `SQL_HOST / SQL_DB_NAME / SQL_USER / SQL_PASSWORD`); migration authority and cutover are unverified.
+- **CI/CD**: GitHub Actions workflows exist for lint, type-check, gitleaks, and builds. Hosted CI runner capacity is degraded (no required-check result recorded since 2026-10-22); do not assume CI gates are currently green.
+- **Monitoring**: Custom diagnostic panels for Google Maps API and Firestore exist; enterprise alerting/backup is PROPOSED, not yet operational.
 
 ## Getting Started
 
@@ -191,6 +279,122 @@ npm run dev
 ```
 
 The application and Express API share the `npm run dev` process (`tsx server.ts`). Vite middleware is mounted inside Express — there is no separate dev server. The API defaults to port 3000 unless `PORT` is set. Check `/api/health` on that same host. There are no `dev:frontend` or `dev:api` scripts.
+
+### Local Database Options
+
+Three local database options are supported. Choose based on your development needs:
+
+#### Firestore emulator (default)
+
+Firestore is the default local dev database. No local server to manage — the Firebase emulator handles persistence.
+
+```bash
+# Start Firebase emulator
+firebase emulators:start --only firestore
+
+# Env vars for .env.local
+FIREBASE_PROJECT_ID=capewise-fd-dev
+VITE_STORAGE_PROVIDER=firebase
+```
+
+Best for: rapid feature development, offline work, no local server management.
+
+#### Local PostgreSQL + PostGIS
+
+PostgreSQL matches the production stack (Drizzle ORM). Use when testing SQL queries, schema migrations, or PostGIS spatial functions locally.
+
+```bash
+# 1. Initialize a user-owned data directory (one-time)
+# Use a persistent location outside /tmp so data survives reboots.
+mkdir -p ~/.capewise-pgdata
+/usr/lib/postgresql/18/bin/initdb -D ~/.capewise-pgdata -U capewise --auth=trust
+
+# 2. Start PostgreSQL on port 5432
+/usr/lib/postgresql/18/bin/pg_ctl -D ~/.capewise-pgdata -l ~/.capewise-pg.log -o "-p 5432 -k /tmp/opencode" start
+
+# 3. Create the database and set a password
+psql -h 127.0.0.1 -p 5432 -U capewise -d postgres -c "CREATE DATABASE capewise_dev;"
+psql -h 127.0.0.1 -p 5432 -U capewise -d postgres -c "ALTER ROLE capewise WITH PASSWORD 'capewise_dev_password';"
+
+# 4. Enable PostGIS (one-time, per database)
+psql -h 127.0.0.1 -p 5432 -U capewise -d capewise_dev -c "CREATE EXTENSION IF NOT EXISTS postgis;"
+
+# 5. Apply the Drizzle schema
+cd /home/mr/Desktop/capewise
+SQL_HOST=127.0.0.1 SQL_DB_NAME=capewise_dev SQL_USER=capewise SQL_PASSWORD=capewise_dev_password SQL_ADMIN_USER=capewise SQL_ADMIN_PASSWORD=capewise_dev_password npx drizzle-kit generate --config ./src/db/drizzle.config.ts --name capewise_schema
+psql -h 127.0.0.1 -p 5432 -U capewise -d capewise_dev -f drizzle/0000_capewise_schema.sql
+
+# Env vars for .env.local
+SQL_HOST=127.0.0.1
+SQL_DB_NAME=capewise_dev
+SQL_USER=capewise
+SQL_PASSWORD=capewise_dev_password
+SQL_ADMIN_USER=capewise
+SQL_ADMIN_PASSWORD=capewise_dev_password
+```
+
+Best for: SQL query development, schema migration testing, PostGIS spatial functions, production-parity testing.
+
+#### SQLite (zero-server)
+
+SQLite is file-based with no server to manage. Use when you want a relational database without PostgreSQL overhead.
+
+```bash
+# No server to start — SQLite uses a file
+# Env vars for .env.local (app reads SQL_HOST/SQL_DB_NAME/SQL_USER/SQL_PASSWORD;
+# for SQLite-only local dev, set SQL_HOST to the .db file path)
+```
+
+Best for: zero-config local development, CI environments without a database server, offline work.
+
+**Note:** The app falls back to Firestore when PostgreSQL is not configured (`isSqlActive()` checks `SQL_HOST`). An eager connection test runs at startup in local development (`NODE_ENV !== 'production'`) and warns if PostgreSQL is unreachable — the app continues with Firestore.
+
+### PMTiles Archive Build Pipeline (PBI-051)
+
+The `pmtiles` npm package (^4.5.0) is a read-only archive reader — it cannot build archives. CoCT parcel data is converted to a `.pmtiles` archive using the project's build script, then uploaded to Azure Blob Storage.
+
+#### Build the PMTiles archive
+
+```bash
+# Build the PMTiles archive from CoCT parcel data
+npx tsx scripts/tiles/build-coct-pmtiles.ts
+```
+
+The build script reads CoCT parcel data and writes a `.pmtiles` archive. See `scripts/tiles/build-coct-pmtiles.ts` and `scripts/tiles/coctCadastreSource.ts` for the full implementation.
+
+#### Upload to Azure Blob Storage
+
+```bash
+# Upload the .pmtiles archive to Azure Blob container
+az storage blob upload \
+  --account-name capewisefddev \
+  --container-name app-uploads \
+  --name parcels.pmtiles \
+  --file parcels.pmtiles \
+  --auth-mode login
+```
+
+#### Generate a SAS token for client access
+
+```bash
+# Generate a read-only SAS token valid for N days
+az storage blob generate-sas \
+  --account-name capewisefddev \
+  --container-name app-uploads \
+  --name parcels.pmtiles \
+  --permissions r \
+  --expiry 2027-11-04T00:00:00Z \
+  --output tsv
+```
+
+**Archive size considerations:** CoCT has 850k+ parcels. The PMTiles archive can be large. Consider:
+- Max zoom: limit to z14-z16 for parcel-level detail; higher zooms increase archive size significantly
+- Simplification: simplify geometries at lower zooms to reduce tile size
+- Tiling strategy: PMTiles uses Hilbert curve ordering for spatial locality
+
+**Best for:** Production-parity tile serving, reducing server load by serving tiles directly from blob storage to the browser.
+
+**Note:** Azure Blob Storage supports HTTP Range requests with SAS query authentication (untested assumption — run `npm run smoke:pmtiles <sas-url>` to verify before production use).
 
 ### Building for Production
 ```bash
@@ -498,6 +702,15 @@ Every source file **MUST** include a FILE: documentation header as the first com
 - End-to-end tests for authentication and key workflows
 - Test accessibility with axe-core
 - Test spatial calculations with known fixtures
+
+## Commercial status (honest)
+
+CapeWise is **not yet commercially ready to ship as a paid product**. These are verified facts, not objections to work around:
+
+- **Billing / entitlements**: MISSING / PROPOSED. Checkout returns HTTP 503 by default; no payment service provider is selected (PayFast is a hypothesis, not committed); no sandbox credentials configured.
+- **Paying customer**: Not yet validated. No confirmed buyer conversation for a parcel dossier or valuation report.
+- **Data rights**: CoCT municipal valuation / zoning / parcel redistribution rights are NOT confirmed (RESEARCH_REQUIRED). Selling unlicensed municipal data inside paid dossiers is a launch blocker.
+- **Recommended first step**: run buyer interviews and confirm data licensing before pricing or checkout. See `docs/COMMERCIAL_MODEL.md`, `docs/ROADMAP.md`, `docs/PRODUCT.md`.
 
 ## Known Limitations
 

@@ -40,6 +40,8 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Priority 1B Truth Hygiene): Delegated sub-score rendering to
+ *     formatRiskSubScoreDisplay so null Services Risk renders 'Unknown / Not Assessed'.
  *   - 2026-10-28 (DEFECT-M2-002): the cadastre fetch effect is cancellation-guarded
  *     and clears stale parcelData on ID change, so rapid route transitions no longer
  *     set state after unmount or show the previous parcel's data.
@@ -68,7 +70,7 @@ import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { useCompareState } from '@/contexts/CompareContext';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { PriceForecastChart } from '@/components/charts/PriceForecastChart';
-import { PropertyRiskPanel } from '@/components/risk/PropertyRiskPanel';
+import { PropertyRiskPanel, formatRiskSubScoreDisplay } from '@/components/risk/PropertyRiskPanel';
 import { InsightPanel } from '@/components/ai/InsightPanel';
 import { usePriceForecast } from '@/hooks/usePriceForecast';
 import { useMarketSegments } from '@/hooks/useMarketSegments';
@@ -102,39 +104,51 @@ export const ParcelDetailPage = () => {
   useEffect(() => {
     // Guard: a rapid route change resolves this fetch after unmount (DEFECT-M2-002).
     let cancelled = false;
+    // QA-T-009: bound the upstream cadastre lookup to ~10s so an unknown parcel ID
+    // does not sit on a loading skeleton for ~60s (the robustFetch retry ladder
+    // has no overall deadline). Promise.race guarantees the deadline regardless
+    // of AbortSignal support in the proxy chain.
     if (parcelId) {
       const isCct = parcelId.startsWith('cct-');
       const isWcgp = parcelId.startsWith('wcgp-');
       setParcelData(null);
 
-      if (isCct || isWcgp) {
-        const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
-        setIsLoading(true);
-        setError(null);
-        getLiveErfRecordById(objectId).then(data => {
+      const DEADLINE_MS = 10000;
+      const deadline = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`Parcel lookup timed out after ${DEADLINE_MS}ms`)), DEADLINE_MS)
+      );
+
+      const runLookup = async (lookup: Promise<any | null>) => {
+        try {
+          const data = await Promise.race([lookup, deadline]);
           if (cancelled) return;
           if (!data) {
             setError("The requested parcel record could not be found in the live cadastre registry.");
           } else {
             setParcelData(data);
           }
-          setIsLoading(false);
-        }).catch(() => {
+        } catch (err: unknown) {
           if (cancelled) return;
-          setError("Unable to establish a secure connection to the spatial data source. Please verify your network or try again later.");
-          setIsLoading(false);
-        });
+          const isTimeout = err instanceof Error && err.message.includes('timed out');
+          setError(
+            isTimeout
+              ? "The requested parcel record could not be found in the live cadastre registry."
+              : "Unable to establish a secure connection to the spatial data source. Please verify your network or try again later."
+          );
+        } finally {
+          if (!cancelled) setIsLoading(false);
+        }
+      };
+
+      if (isCct || isWcgp) {
+        const objectId = parcelId.replace('cct-', '').replace('wcgp-', '');
+        setIsLoading(true);
+        setError(null);
+        runLookup(getLiveErfRecordById(objectId, { allowFallback: false }));
       } else {
         // Just try raw ID if no prefix
         setIsLoading(true);
-        getLiveErfRecordById(parcelId).then(data => {
-          if (cancelled) return;
-          if (data) setParcelData(data);
-          setIsLoading(false);
-        }).catch(() => {
-          if (cancelled) return;
-          setIsLoading(false);
-        });
+        runLookup(getLiveErfRecordById(parcelId, { allowFallback: false }));
       }
     } else {
       setIsLoading(false);
@@ -171,6 +185,9 @@ export const ParcelDetailPage = () => {
 
   const officialRollValue = parcelData?.properties?.OFFICIAL_VALUE ?? undefined;
   const hasInsufficientValuation = !!parcelData && officialRollValue == null;
+  // QA-F-001: only a record verified against the municipal source may be
+  // presented as live. Tier-2 fixtures and the fallback engine are demo data.
+  const isVerifiedRecord = parcelData?.provenance?.verificationStatus === 'verified-source-record';
   // P0 TRUST: never invent money — missing roll value stays null (Insufficient Data).
   const valuation = parcelData ? calculatePropertyValuation(
     parcelData.properties?.SHAPE_Area || 0,
@@ -233,7 +250,18 @@ export const ParcelDetailPage = () => {
               <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2 mb-1">
                 <MapIcon className="w-6 h-6 text-primary-600" />
                 {isLoading ? <Skeleton className="h-8 w-48" /> : (parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : 'Unknown Parcel')}
-                {!isLoading && parcelData && <Badge variant="secondary" className="bg-emerald-100 text-emerald-800 border-none font-mono text-xs">LIVE RECORD</Badge>}
+                {!isLoading && parcelData && (
+                  <Badge
+                    variant="secondary"
+                    className={
+                      isVerifiedRecord
+                        ? 'bg-emerald-100 text-emerald-800 border-none font-mono text-xs'
+                        : 'bg-amber-100 text-amber-800 border-none font-mono text-xs'
+                    }
+                  >
+                    {isVerifiedRecord ? 'LIVE RECORD' : 'DEMO — UNVERIFIED'}
+                  </Badge>
+                )}
               </h1>
               <div className="text-surface-500 flex items-center gap-1.5 text-sm">
                 <MapPin className="w-4 h-4" /> 
@@ -298,7 +326,15 @@ export const ParcelDetailPage = () => {
         <div className="max-w-4xl mx-auto space-y-6">
           <DataStatusBanner 
             sourceId="cct-parcels"
-            description={parcelData ? "Live parcel data is loaded via CCT Open Data. Attributes are subject to confirmation." : "Dataset status: Live connection establishing..."}
+            description={
+              parcelData
+                ? isVerifiedRecord
+                  ? `Live parcel data loaded from ${parcelData.provenance?.sourceName || 'the municipal source'}. Attributes are subject to confirmation.`
+                  : `Synthetic demo record from ${parcelData.provenance?.sourceName || 'a non-municipal source'}. Not a verified municipal parcel — do not rely on it for decisions.`
+                : error
+                  ? 'No parcel record was loaded.'
+                  : 'Dataset status: Live connection establishing...'
+            }
           />
           {hasInsufficientValuation && (
             <DataStatusBanner
@@ -317,7 +353,7 @@ export const ParcelDetailPage = () => {
             </div>
           ) : error ? (
             <ErrorState 
-              title="Data Acquisition Failed"
+              title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
               description={error}
               onRetry={() => window.location.reload()}
             />
@@ -488,36 +524,32 @@ export const ParcelDetailPage = () => {
                       </div>
 
                       <div className="grid grid-cols-1 gap-4">
-                        {propertyRisk?.subScores.map((sub, i) => (
-                          <div key={i} className="flex gap-4 p-4 rounded-lg bg-surface-50 border border-surface-100 group transition-all hover:bg-surface-50 hover:border-surface-200 hover:shadow-sm">
-                            <div className={cn(
-                              "w-1 h-auto rounded-full",
-                               sub.label === 'Critical' || sub.label === 'High' ? 'bg-rose-500' :
-                               sub.label === 'Moderate' ? 'bg-amber-500' :
-                               'bg-emerald-500'
-                            )} />
-                            <div className="flex-1">
-                              <div className="flex justify-between items-center mb-2">
-                                <h4 className="text-sm font-bold text-surface-900 uppercase tracking-tight">{sub.category}</h4>
-                                <span className={cn(
-                                  "text-xs font-mono font-bold px-2 py-0.5 rounded",
-                                  sub.label === 'Critical' || sub.label === 'High' ? 'text-rose-600 bg-rose-50' :
-                                  sub.label === 'Moderate' ? 'text-amber-600 bg-amber-50' :
-                                  'text-emerald-600 bg-emerald-50'
-                                )}>
-                                  {sub.score}/100
-                                </span>
+                        {propertyRisk?.subScores.map((sub, i) => {
+                          const display = formatRiskSubScoreDisplay(sub);
+                          return (
+                            <div key={i} className="flex gap-4 p-4 rounded-lg bg-surface-50 border border-surface-100 group transition-all hover:bg-surface-50 hover:border-surface-200 hover:shadow-sm">
+                              <div className={cn("w-1 h-auto rounded-full", display.barClass)} />
+                              <div className="flex-1">
+                                <div className="flex justify-between items-center mb-2 gap-2">
+                                  <h4 className="text-sm font-bold text-surface-900 uppercase tracking-tight">{sub.category}</h4>
+                                  <span className={cn(
+                                    "text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0",
+                                    display.badgeClass
+                                  )}>
+                                    {display.scoreText}
+                                  </span>
+                                </div>
+                                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+                                  {sub.factors.map((f, j) => (
+                                    <li key={j} className="text-[11px] text-surface-600 flex items-start gap-1.5">
+                                      <span className="text-surface-300 mt-1">•</span> {f}
+                                    </li>
+                                  ))}
+                                </ul>
                               </div>
-                              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
-                                {sub.factors.map((f, j) => (
-                                  <li key={j} className="text-[11px] text-surface-600 flex items-start gap-1.5">
-                                    <span className="text-surface-300 mt-1">•</span> {f}
-                                  </li>
-                                ))}
-                              </ul>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                       
                       <div className="mt-8 p-4 rounded-lg border border-primary-100 bg-primary-50/50">
@@ -580,7 +612,7 @@ export const ParcelDetailPage = () => {
               {/* Municipal Service Charges & Rates Assessment */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
                 <h4 className="text-sm font-bold text-surface-900 uppercase">CoCT Rates & Basic Service Charges</h4>
-                <div className="p-6 rounded-xl bg-surface-950 text-surface-100 border border-surface-900 shadow-xl">
+                <div className="p-6 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
                   <RatesServicesScorecard />
                 </div>
               </div>
@@ -588,7 +620,7 @@ export const ParcelDetailPage = () => {
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
                 <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis (1KM Buffer)</h4>
-                <div className="p-1 rounded-xl bg-surface-950 text-surface-100 border border-surface-900 shadow-xl">
+                <div className="p-1 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
                   <ComparableSalesPanel />
                 </div>
               </div>
@@ -633,7 +665,7 @@ export const ParcelDetailPage = () => {
                              location={parcelData.center} 
                              className="w-full h-full"
                           />
-                          <div className="absolute top-2 right-2 bg-surface-950/70 backdrop-blur-sm text-white text-[11px] px-2 py-0.5 rounded pointer-events-none">
+                          <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-white text-[11px] px-2 py-0.5 rounded pointer-events-none">
                              Google Street View™
                           </div>
                        </div>

@@ -39,22 +39,31 @@
  */
 import { type Page } from '@playwright/test';
 
+const roleEnvKey = {
+  super_admin: 'SUPERADMIN',
+  tenant_admin: 'TENANT_ADMIN',
+  standard_user: 'USER',
+} as const;
+
+type TestAccount = { email: string; password: string; uid: string };
+
+function testAccount(role: 'super_admin' | 'tenant_admin' | 'standard_user'): TestAccount {
+  const key = roleEnvKey[role];
+  const email = process.env[`DEV_TEST_${key}_EMAIL`];
+  const password = process.env[`DEV_TEST_${key}_PASSWORD`];
+  const uid = process.env[`DEV_TEST_${key}_UID`];
+  if (!email || !password || !uid) {
+    throw new Error(
+      `Missing dev test credentials for ${role}: set DEV_TEST_${key}_EMAIL, DEV_TEST_${key}_PASSWORD and DEV_TEST_${key}_UID`
+    );
+  }
+  return { email, password, uid };
+}
+
 export const SEEDED_ACCOUNTS = {
-  super_admin: {
-    email: 'fdavids0214@gmail.com',
-    password: 'CapeWise_Admin_2026!',
-    uid: 'o2U7PpFq2ofuPvVXNtxF9foxZdw1',
-  },
-  tenant_admin: {
-    email: 'admin@companya.com',
-    password: 'TenantAdmin_2026!',
-    uid: 'eKcr8xABVOR2STqPaptsMP3nAUZ2',
-  },
-  standard_user: {
-    email: 'user@companya.com',
-    password: 'StandardUser_2026!',
-    uid: 'JknQAR4KwQat2hHELdVoMrUs6rk2',
-  },
+  super_admin: testAccount('super_admin'),
+  tenant_admin: testAccount('tenant_admin'),
+  standard_user: testAccount('standard_user'),
 } as const;
 
 export type SeededRole = keyof typeof SEEDED_ACCOUNTS;
@@ -97,16 +106,18 @@ export async function ensureOnSignIn(page: Page): Promise<void> {
   await page.goto(`${BASE}/sign-in`, { waitUntil: 'domcontentloaded' });
   const email = page.locator('#email');
   const ready = await email
-    .waitFor({ state: 'visible', timeout: 8000 })
+    .waitFor({ state: 'visible', timeout: 5000 })
     .then(() => true)
     .catch(() => false);
   if (ready) return;
 
-  const signOut = page.getByRole('button', { name: /Sign Out Session/i });
-  if (await signOut.isVisible().catch(() => false)) {
-    await signOut.click();
-    await page.waitForURL(/\/sign-in/, { timeout: 10000 }).catch(() => {});
-  }
+  await page.evaluate(() => {
+    try {
+      localStorage.clear();
+      sessionStorage.clear();
+      indexedDB.deleteDatabase('firebaseLocalStorageDb');
+    } catch {}
+  }).catch(() => {});
   await page.goto(`${BASE}/sign-in`, { waitUntil: 'domcontentloaded' });
   await email.waitFor({ state: 'visible', timeout: 10000 });
 }
@@ -133,7 +144,9 @@ export async function signInViaUi(
   await ensureOnSignIn(page);
   await page.fill('#email', account.email);
   await page.fill('#password', account.password);
-  await page.getByRole('button', { name: /Initialize Session|Decrypting/i }).first().click();
+  const btn = page.getByRole('button', { name: /Initialize Session|Decrypting/i }).first();
+  await btn.waitFor({ state: 'visible', timeout: 10000 });
+  await btn.click();
   await page.waitForURL(/\/app/, { timeout: 30000 });
   await page.waitForTimeout(500);
 }

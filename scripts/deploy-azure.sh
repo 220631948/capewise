@@ -24,8 +24,8 @@ set -euo pipefail
 
 RESOURCE_GROUP="capewise-storage-rg"
 APP_NAME="capewise-fd-dev-api"
-ZIP_PATH="dist/azure-app.zip"
-STAGE_DIR="dist/azure-stage"
+ZIP_PATH=".deploy/azure/azure-app.zip"
+STAGE_DIR=".deploy/azure/azure-stage"
 NO_BUILD=false
 SKIP_SMOKE=false
 
@@ -84,7 +84,8 @@ if [ -f "firebase-applet-config.json" ]; then
 fi
 
 echo "    Zipping deployment artifact to ${ZIP_PATH}..."
-(cd "${STAGE_DIR}" && zip -q -r "../../${ZIP_PATH}" .)
+ZIP_ABS="$(pwd)/${ZIP_PATH}"
+(cd "${STAGE_DIR}" && zip -q -r "${ZIP_ABS}" .)
 if [ -d "${STAGE_DIR}" ]; then rm -rf "${STAGE_DIR}"; fi
 
 ZIP_SIZE_MB=$(du -m "${ZIP_PATH}" | cut -f1)

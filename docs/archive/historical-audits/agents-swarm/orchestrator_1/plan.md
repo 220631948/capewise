@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/agents-swarm/orchestrator_1/plan.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Master Plan & Verification Matrix: CapeWise Platform Hardening (plan.md)
 
 ## Phase 1: Spatial & Statutory Invariants Verification (R3)

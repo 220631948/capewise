@@ -5,9 +5,10 @@ PURPOSE: Canonical three-tier role model, firestore.rules anti-escalation surfac
 CANONICAL-FOR: firestore.rules, src/contexts/useLayerPreferences.ts,
   src/hooks/useMapSessionPersistence.ts, src/contexts/EnvironmentalContext.tsx,
   src/types/domain.ts, server.ts
-LAST-VERIFIED: 2026-10-14
+LAST-VERIFIED: 2026-11-11
 CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/tenancy-and-authorization.md during instruction-system refactor; fact corrections applied
   - 2026-10-14: AUDIT-2026-10 re-verified firestore.rules helper definition lines (82/100/118/132/162/176) at revision 5eab8fc; removed the unverified guard-block range cite. Algolia server-route cites (:1221/:1233/:1243) and persistence line cites were NOT re-verified in this pass — treat as approximate.
+  - 2026-11-11: Updated firestore.rules helper/collection line citations and recorded 2026-11-09 security hardening (/erfs, /source_catalog, /report_seals, /diagnostics, storage.rules /users/{userId}, claims-only resolveRequesterIdentity, Bearer-only resolvePlanningTenant).
 -->
 
 # Tenancy, Roles, and Map Preferences
@@ -31,17 +32,29 @@ Users may never write-escalate their own role. `firestore.rules` enforces this o
 - On `update`, `role` and `tenantId` must equal the existing document's values unless the
   writer carries `super_admin`.
 - On `create` there is no prior document to compare against; the rules use a denylist via
-  `isSelfEscalatingCreate()` (firestore.rules:176-185): a user cannot self-create as privileged
+  `isSelfEscalatingCreate()` (`firestore.rules:189-198`): a user cannot self-create as privileged
   roles via `role` (denylist `super_admin`, `superadmin`, `tenant_admin`, `owner` in
-  `isPrivilegedRoleValue()`, line 162), cannot set `isSuperAdmin: true`, cannot seed a privileged
+  `isPrivilegedRoleValue()`, line 175), cannot set `isSuperAdmin: true`, cannot seed a privileged
   entry into the `roles` array (`hasAny(...)` includes `super_admin`, `superadmin`,
   `tenant_admin`, `owner`), and cannot self-assign a non-null `tenantId` (tenant != null).
   Absent fields and `tenantId: null` remain legal.
 
-Helpers in use (definition lines, re-verified by AUDIT-2026-10 on 2026-10-14 at `5eab8fc`): `isSuperAdmin()` (line 82), `hasTenant(tenantId)` (line 100), `isTenantMember(tenantId)`
-(line 118), `isDocTenantMember()` (line 132), `isPrivilegedRoleValue(role)` (line 162),
-`isSelfEscalatingCreate()` (line 176). These form the anti-escalation surface for `/users/{uid}`
+Helpers in use (`firestore.rules` definition lines): `isSuperAdmin()` (line 95), `hasTenant(tenantId)` (line 113), `isTenantMember(tenantId)`
+(line 131), `isDocTenantMember()` (line 145), `isPrivilegedRoleValue(role)` (line 175),
+`isSelfEscalatingCreate()` (line 189). These form the anti-escalation surface for `/users/{uid}`
 and `/user_profiles/{uid}` create/update guards.
+
+Additional tenancy & access rules (hardened 2026-11-09):
+
+- `/erfs/{erfId}` (`firestore.rules:385-393`) and `/source_catalog/{sourceId}` (`firestore.rules:396-404`):
+  tenant-scoped reads (with legacy empty-`tenantId` read tolerance) and `isRequestTenantMatch()` writes.
+- `/report_seals/{sealId}` (`firestore.rules:531-534`): direct Firestore reads require `isAuth()` (public
+  unauthenticated seal verification routes through Express `GET /api/reports/verify/:sealId`).
+- `/diagnostics/{docId}` (`firestore.rules:537-541`): `create` requires `isAuth()` with `userId == request.auth.uid`.
+- `storage.rules` `/users/{userId}/{allPaths=**}` (`storage.rules:9-19`): reads restricted to owner
+  or `super_admin` (`request.auth.token.get('role', '') == 'super_admin'`).
+- `server.ts`: `resolveRequesterIdentity` authorizes from custom claims only (profile fallback removed)
+  and `resolvePlanningTenant` requires a verified Bearer token (header identity trust removed).
 
 If you add a new privileged role alias, add it to **every** denylist location: the literal set in
 `isPrivilegedRoleValue()` and the `roles.hasAny([...])` list inside `isSelfEscalatingCreate()`
@@ -72,7 +85,7 @@ signature changes.
 - `defaultViews`: `string[]`
 - `opacities`: `Record<string, number>`
 
-Reads are restricted to the owner and `super_admin` (`firestore.rules:232-241`).
+Reads are restricted to the owner and `super_admin` (`firestore.rules:260-269`).
 
 ## Write path, as actually implemented
 

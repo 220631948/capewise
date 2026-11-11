@@ -1,3 +1,10 @@
+<!--
+FILE: docs/archive/historical-audits/agents-swarm/teamwork/teamwork_preview_explorer_survey_2/handoff.md
+PURPOSE: Historical or superseded documentation retained as evidence, not current instruction.
+LAST-VERIFIED: 2026-11-06
+CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+-->
+
 # Handoff Report: R2 & A2 (Hybrid Data Intelligence & Federation) and R5 & A4 (Security Guardrails & Tenant Isolation)
 
 **Author:** teamwork_preview_explorer_survey_2  

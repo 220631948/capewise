@@ -80,6 +80,11 @@ export interface ValuationRollRecord {
   monthlyRatesZar: number;
   annualRatesZar: number;
   valuationSource?: string;
+  // Dual-Model fields (SAPOA v City of Cape Town, 30 April 2026)
+  uniformRateFactor?: number;
+  uniformMonthlyRatesZar?: number;
+  uniformAnnualRatesZar?: number;
+  sapoaLitigationNotice?: string;
 }
 
 export interface StatutoryGroundItem {
@@ -134,6 +139,16 @@ export interface ValuationAnomalyAnalysis {
   zoningActual: string;
   ratingCategoryRoll: string;
   hasCategoryMismatch: boolean;
+  dualModelComparison?: {
+    bandedModelMonthlyZar: number;
+    bandedModelAnnualZar: number;
+    uniformModelMonthlyZar: number;
+    uniformModelAnnualZar: number;
+    monthlyDifferentialZar: number;
+    annualDifferentialZar: number;
+    statutoryDisclaimer: string;
+  };
+  sapoaLitigationNotice?: string;
 }
 
 export type MpraObjectionFormType = 'FORM_A_RESIDENTIAL' | 'FORM_B_COMMERCIAL';
@@ -165,6 +180,16 @@ export interface MpraObjectionPayload {
   selectedComparables: ComparableAppealEvidence[];
   coordinates: [number, number]; // [lng, lat] EPSG:4326
   tenantId?: string;
+  dualModelComparison?: {
+    bandedModelMonthlyZar: number;
+    bandedModelAnnualZar: number;
+    uniformModelMonthlyZar: number;
+    uniformModelAnnualZar: number;
+    monthlyDifferentialZar: number;
+    annualDifferentialZar: number;
+    statutoryDisclaimer: string;
+  };
+  sapoaLitigationNotice?: string;
 }
 
 export interface MpraObjectionPacketResponse {

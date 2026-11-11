@@ -34,7 +34,7 @@
  *   - handleFlyToClick: dispatches 'map:center-on-feature' CustomEvent
  *
  * DEPENDENCIES:
- *   - @turf/turf (point, buffer, distance)
+ *   - @turf/helpers (point), @turf/buffer (buffer)
  *   - @/services/offlineCadastreService (searchOfflineCadastre, CORE_CAPE_TOWN_SEED_FIXTURES, OfflineParcelMetadata)
  *   - @/services/SpatialComputationService (SpatialComputationService)
  *   - @/types/confidence (DataConfidenceTier)
@@ -54,6 +54,9 @@
  *     Ranked top-10 ComparableResult list; map:center-on-feature events; onSelectCandidate / onFlyTo callbacks
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): `point` and `buffer` now come from `@turf/helpers` and
+ *     `@turf/buffer` instead of the `@turf/turf` barrel. DEPENDENCIES no longer
+ *     lists `distance` — the Haversine fast path replaced it, only comments mention it.
  *   - Task 3: Eliminated synthetic/fake candidate generator (polar angle/radius formulas, fake road names).
  *   - Task 3: Wired real candidate discovery via searchOfflineCadastre and CORE_CAPE_TOWN_SEED_FIXTURES.
  *   - Task 3: Implemented 100-pt scoring: zoning match (30), area delta (25), valuation delta (25), proximity (20).
@@ -69,7 +72,8 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import * as turf from '@turf/turf';
+import buffer from '@turf/buffer';
+import { point } from '@turf/helpers';
 import { 
   MapPin, 
   Compass, 
@@ -325,7 +329,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
     const cleanSubjectId = rawSubjectId.replace(/^(cct|wcgp)-/, '');
 
     // 1. Create active parcel centroid point in EPSG:4326 WGS84
-    const centroidNode = turf.point([lng, lat]);
+    const centroidNode = point([lng, lat]);
 
     // 2. Filter out subject parcel itself and validate candidate coordinates
     interface CandidateWithDistance {
@@ -366,7 +370,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
 
     // Build Turf buffer polygon in EPSG:4326 for GIS display
     const effectiveBufferKm = effectiveBufferM / 1000;
-    const bufferPolygon = turf.buffer(centroidNode, effectiveBufferKm, { units: 'kilometers' });
+    const bufferPolygon = buffer(centroidNode, effectiveBufferKm, { units: 'kilometers' });
 
     // Zoning family extraction helper (e.g. SR, GR, GB, MU, etc.)
     const extractFamily = (z: string) => {
@@ -554,7 +558,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
   return (
     <div className={cn("bg-surface-900/60 backdrop-blur-xl border border-surface-800 rounded-xl overflow-hidden shadow-2xl", className)}>
       {/* Structural Header styling */}
-      <div className="p-4 border-b border-surface-800/80 bg-surface-950/70 flex items-center justify-between">
+      <div className="p-4 border-b border-surface-800/80 bg-surface-900/70 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="p-1.5 rounded-lg bg-cyan-950/50 border border-cyan-800 text-cyan-400">
             <Activity className="w-4 h-4 text-cyan-400 animate-pulse" />
@@ -580,7 +584,7 @@ export const ComparableSalesFinder: React.FC<ComparableSalesFinderProps> = ({
 
       <div className="p-4 space-y-4">
         {/* Spatial Info Strip */}
-        <div className="flex items-center gap-3 p-3 rounded-lg border border-surface-800/80 bg-surface-950/30 text-surface-300 text-[11px] leading-relaxed">
+        <div className="flex items-center gap-3 p-3 rounded-lg border border-surface-800/80 bg-surface-900/30 text-surface-300 text-[11px] leading-relaxed">
           <Compass className="w-4 h-4 shrink-0 text-cyan-500 animate-spin-slow" />
           <p>
             An automated spatial buffer polygon computed <strong>{(effectiveKm * 1000).toLocaleString()} meters</strong> around centroid 

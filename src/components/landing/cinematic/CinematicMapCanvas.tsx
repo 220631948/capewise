@@ -205,6 +205,15 @@ export const CinematicMapCanvas = forwardRef<CinematicCanvasBridge, CinematicMap
               tileSize: 256,
               maxzoom: 15,
             },
+            'aws-terrarium-dem-hillshade': {
+              type: 'raster-dem',
+              tiles: [
+                'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
+              ],
+              encoding: 'terrarium',
+              tileSize: 256,
+              maxzoom: 15,
+            },
             'openfreemap-buildings': {
               type: 'vector',
               url: 'https://tiles.openfreemap.org/planet',
@@ -229,7 +238,7 @@ export const CinematicMapCanvas = forwardRef<CinematicCanvasBridge, CinematicMap
             {
               id: 'terrain-hillshade',
               type: 'hillshade',
-              source: 'aws-terrarium-dem',
+              source: 'aws-terrarium-dem-hillshade',
               paint: {
                 'hillshade-shadow-color': '#030712',
                 'hillshade-highlight-color': '#38bdf8',
@@ -306,7 +315,7 @@ export const CinematicMapCanvas = forwardRef<CinematicCanvasBridge, CinematicMap
         zoom: INITIAL_POSE.zoom,
         pitch: INITIAL_POSE.pitch,
         bearing: INITIAL_POSE.bearing,
-        attributionControl: { compact: true },
+        attributionControl: false,
       });
 
       // Initially disable interactive gestures for cinematic scroll control

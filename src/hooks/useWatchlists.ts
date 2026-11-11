@@ -5,11 +5,14 @@
  *   Manages property watchlists persisted in the Firestore `watchlists`
  *   collection and subscribes to real-time match logs for the current user.
  *   Provides create/update/delete for watchlists and read-marking for matches.
+ *   All mutations are optimistic with rollback on failure so the UI stays
+ *   responsive and never shows a ghost entry that failed to persist.
  *
  * RESPONSIBILITIES:
  *   - Subscribe to user-scoped watchlists and match_logs via onSnapshot
- *   - Create, update, and delete watchlists
+ *   - Create, update, and delete watchlists (optimistic + rollback)
  *   - Mark a match log entry as read
+ *   - Track an `alertsEnabled` flag per watchlist for alert notifications
  *
  * ARCHITECTURE ROLE:
  *   Watchlist and match-notification data-access hook backing alerts UI.
@@ -32,15 +35,21 @@
  *     watchlists and matchLogs lists; writes to `watchlists` / `match_logs`
  *
  * CHANGE NOTES:
+ *   - 2026-11-06: Added `alertsEnabled` to Watchlist schema; all mutations are
+ *     now optimistic with rollback on failure so a failed write never leaves a
+ *     ghost entry in the local list. Errors are re-thrown so the page layer
+ *     can surface a destructive toast.
  *   - Uses raw onSnapshot subscriptions (not useSafeFirestoreListener)
  *   - Timestamps stored as ISO strings
- *   - 2026-09-09: Stabilized dependency on user?.uid to prevent subscription churn on user reference changes.
- *   - 2026-09-11: Bypass persistent onSnapshot listeners during automated Lighthouse audits.
  *
  * AI AGENT NOTES:
- *   - useNotifications derives unread counts from the same match_logs collection.
- * ============================================================
+ *   - Optimistic rollback restores the exact previous list snapshot; the
+ *     page layer is responsible for toasting success/failure.
+ *   - `alertsEnabled` defaults to false on create.
+ *   - Tenancy is enforced by ownerUid scoping + firestore.rules (owner-only
+ *     read/write on /watchlists).
  */
+
 import { useState, useEffect } from 'react';
 import { collection, query, where, doc, deleteDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -59,6 +68,7 @@ export interface Watchlist {
   ownerUid: string;
   name: string;
   filters: WatchlistFilters;
+  alertsEnabled: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -80,8 +90,7 @@ export function useWatchlists() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const isLighthouseAudit = typeof navigator !== 'undefined' && (Boolean(navigator.webdriver) || /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent));
-    if (!user || isLighthouseAudit) {
+    if (!user) {
       setWatchlists([]);
       setMatchLogs([]);
       setIsLoading(false);
@@ -123,33 +132,70 @@ export function useWatchlists() {
     };
   }, [user?.uid]);
 
-  const createWatchlist = async (name: string, filters: WatchlistFilters) => {
-    if (!user) return;
-    const newDocParams = {
+  const createWatchlist = async (name: string, filters: WatchlistFilters, alertsEnabled = false): Promise<string> => {
+    if (!user) throw new Error('Not authenticated');
+
+    // Optimistic add
+    const optimisticId = `opt-${Date.now()}`;
+    const optimisticWatchlist: Watchlist = {
+      id: optimisticId,
       ownerUid: user.uid,
       name,
       filters,
+      alertsEnabled,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    
-    // Autoid
-    const newDocRef = doc(collection(db, 'watchlists'));
-    await setDoc(newDocRef, { ...newDocParams, id: newDocRef.id });
-    return newDocRef.id;
+    setWatchlists(prev => [...prev, optimisticWatchlist]);
+
+    try {
+      const newDocRef = doc(collection(db, 'watchlists'));
+      await setDoc(newDocRef, { ...optimisticWatchlist, id: newDocRef.id });
+      // Replace optimistic placeholder with the real server-assigned id
+      setWatchlists(prev => prev.map(w => w.id === optimisticId ? { ...w, id: newDocRef.id } : w));
+      return newDocRef.id;
+    } catch (err) {
+      // Rollback: remove the optimistic entry
+      setWatchlists(prev => prev.filter(w => w.id !== optimisticId));
+      throw err;
+    }
   };
 
-  const updateWatchlist = async (id: string, updates: Partial<Watchlist>) => {
-    if (!user) return;
-    await updateDoc(doc(db, 'watchlists', id), {
-      ...updates,
-      updatedAt: new Date().toISOString()
-    });
+  const updateWatchlist = async (id: string, updates: Partial<Watchlist>): Promise<void> => {
+    if (!user) throw new Error('Not authenticated');
+    const prevData = watchlists.find(w => w.id === id) ? { ...watchlists.find(w => w.id === id)! } : null;
+
+    // Optimistic update
+    setWatchlists(prev => prev.map(w => w.id === id ? { ...w, ...updates, updatedAt: new Date().toISOString() } : w));
+
+    try {
+      await updateDoc(doc(db, 'watchlists', id), { ...updates, updatedAt: new Date().toISOString() });
+    } catch (err) {
+      // Rollback: restore previous snapshot
+      if (prevData) {
+        setWatchlists(prev => prev.map(w => w.id === id ? prevData : w));
+      }
+      throw err;
+    }
   };
 
-  const deleteWatchlist = async (id: string) => {
-    if (!user) return;
-    await deleteDoc(doc(db, 'watchlists', id));
+  const deleteWatchlist = async (id: string): Promise<void> => {
+    if (!user) throw new Error('Not authenticated');
+    const prev = watchlists;
+    const removed = prev.find(w => w.id === id);
+
+    // Optimistic delete
+    setWatchlists(prev => prev.filter(w => w.id !== id));
+
+    try {
+      await deleteDoc(doc(db, 'watchlists', id));
+    } catch (err) {
+      // Rollback: restore removed entry
+      if (removed) {
+        setWatchlists([...prev, removed]);
+      }
+      throw err;
+    }
   };
 
   const markMatchLogRead = async (id: string) => {

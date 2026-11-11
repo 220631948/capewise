@@ -137,8 +137,8 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
 
     const usersToSeed = [
       {
-        uid: "o2U7PpFq2ofuPvVXNtxF9foxZdw1",
-        email: "fdavids0214@gmail.com",
+        uid: process.env.DEV_TEST_SUPERADMIN_UID || "o2U7PpFq2ofuPvVXNtxF9foxZdw1",
+        email: process.env.DEV_TEST_SUPERADMIN_EMAIL || "dev-superadmin@example.local",
         password: superAdminPassword,
         role: "super_admin",
         isSuperAdmin: true,
@@ -146,8 +146,8 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
         displayName: "CapeWise Super Administrator"
       },
       {
-        uid: "eKcr8xABVOR2STqPaptsMP3nAUZ2",
-        email: "admin@companya.com",
+        uid: process.env.DEV_TEST_TENANT_ADMIN_UID || "eKcr8xABVOR2STqPaptsMP3nAUZ2",
+        email: process.env.DEV_TEST_TENANT_ADMIN_EMAIL || "dev-tenant-admin@example.local",
         password: tenantAdminPassword,
         role: "tenant_admin",
         isSuperAdmin: false,
@@ -155,8 +155,8 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
         displayName: "Company A Admin"
       },
       {
-        uid: "JknQAR4KwQat2hHELdVoMrUs6rk2",
-        email: "user@companya.com",
+        uid: process.env.DEV_TEST_USER_UID || "JknQAR4KwQat2hHELdVoMrUs6rk2",
+        email: process.env.DEV_TEST_USER_EMAIL || "dev-user@example.local",
         password: standardUserPassword,
         role: "standard_user",
         isSuperAdmin: false,
@@ -215,16 +215,20 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
       await db.collection("users").doc(authUser.uid).set(userProfile, { merge: true });
       await db.collection("user_profiles").doc(authUser.uid).set(userProfile, { merge: true });
 
-      // Create alias document mappings for legacy system IDs (e.g., usr-3)
-      if (u.email === "admin@companya.com") {
-        const aliasProfile = { ...userProfile, aliasFor: authUser.uid, mappedUid: authUser.uid };
-        await db.collection("users").doc("usr-3").set(aliasProfile, { merge: true });
-        await db.collection("user_profiles").doc("usr-3").set(aliasProfile, { merge: true });
-      } else if (u.email === "fdavids0214@gmail.com") {
+      // Create alias document mappings for legacy system IDs (e.g., usr-3).
+      // Keyed by uid (env-configurable via DEV_TEST_*_UID) rather than hardcoded email.
+      const superAdminUid = process.env.DEV_TEST_SUPERADMIN_UID || "o2U7PpFq2ofuPvVXNtxF9foxZdw1";
+      const tenantAdminUid = process.env.DEV_TEST_TENANT_ADMIN_UID || "eKcr8xABVOR2STqPaptsMP3nAUZ2";
+      const standardUserUid = process.env.DEV_TEST_USER_UID || "JknQAR4KwQat2hHELdVoMrUs6rk2";
+      if (u.uid === superAdminUid) {
         const aliasProfile = { ...userProfile, aliasFor: authUser.uid, mappedUid: authUser.uid };
         await db.collection("users").doc("usr-1").set(aliasProfile, { merge: true });
         await db.collection("user_profiles").doc("usr-1").set(aliasProfile, { merge: true });
-      } else if (u.email === "user@companya.com") {
+      } else if (u.uid === tenantAdminUid) {
+        const aliasProfile = { ...userProfile, aliasFor: authUser.uid, mappedUid: authUser.uid };
+        await db.collection("users").doc("usr-3").set(aliasProfile, { merge: true });
+        await db.collection("user_profiles").doc("usr-3").set(aliasProfile, { merge: true });
+      } else if (u.uid === standardUserUid) {
         const aliasProfile = { ...userProfile, aliasFor: authUser.uid, mappedUid: authUser.uid };
         await db.collection("users").doc("usr-2").set(aliasProfile, { merge: true });
         await db.collection("user_profiles").doc("usr-2").set(aliasProfile, { merge: true });

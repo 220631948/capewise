@@ -61,6 +61,11 @@
  *     comment's closing delimiter. Under <html class="dark"> the editorial shell therefore fell back to
  *     the inverted dark literals (surface-950 #fff) → white-on-white. Restored the missing
  *     comment terminator so the pin at the file end is live again (see CHANGE NOTE above).
+ *   - 2026-11-07 (map redesign tokens, U1): Removed surface-950 from :root/.dark (LPD-005: only
+ *     inside .public-editorial). Fixed surface-300/surface-400 in :root (were text colors #6b7280/
+ *     #475569, now proper surface colors #cbd5e1/#94a3b8). Flipped dark-mode surface scale so
+ *     surface-50 is darkest and surface-900 is lightest. Added --radius-* tokens. Added
+ *     docs/ui-ux/token-changes.md.
  *
  * AI AGENT NOTES:
  *   - Use primary-, surface-, and state- tokens, never raw hex or slate/zinc
@@ -152,19 +157,6 @@
   --color-accent-rose-500: oklch(64.5% 0.246 16.439);
   --color-accent-rose-600: oklch(58.6% 0.253 17.585);
 
-  /* Map indigo utility classes to Cape Town ocean primary blues for seamless theme-wide compliance */
-  --color-indigo-50: #f0f7ff;
-  --color-indigo-100: #e0f2fe;
-  --color-indigo-200: #bae6fd;
-  --color-indigo-300: #7dd3fc;
-  --color-indigo-400: #38bdf8;
-  --color-indigo-500: #0e98d9;
-  --color-indigo-600: #006699;
-  --color-indigo-700: #0369a1;
-  --color-indigo-800: #075985;
-  --color-indigo-900: #0c4a6e;
-  --color-indigo-950: #082f49;
-
   /* Use CSS variables for surface colors so we can flip them in dark mode */
   --color-surface-50: var(--surface-50);
   --color-surface-100: var(--surface-100);
@@ -233,6 +225,14 @@
   --panel-right-min: 420px;
   --panel-right-max: 520px;
 
+  /* Border radius tokens — consistent rounding across map UI */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --radius-full: 9999px;
+
   /* Elevation scale — layered surface shadows via var indirection so .dark
      can strengthen contrast. Generates: shadow-elevation-1/2/3. */
   --shadow-elevation-1: var(--elevation-1);
@@ -266,7 +266,6 @@
   --surface-700: #334155;
   --surface-800: #1E293B;
   --surface-900: #0F172A;
-  --surface-950: #020617;
 
   /* Semantic status colors (light mode) */
   --state-success: #16a34a;
@@ -328,17 +327,16 @@
 }
 
 .dark {
-  --surface-50: #121211;
-  --surface-100: #1c1c1b;
-  --surface-200: #282826;
-  --surface-300: #57554e;
-  --surface-400: #969389;
-  --surface-500: #b5b2a6;
-  --surface-600: #cecbc0;
-  --surface-700: #e2dfd6;
-  --surface-800: #f1eee6;
-  --surface-900: #f8f6f0;
-  --surface-950: #ffffff;
+  --surface-50: #0F172A;
+  --surface-100: #1E293B;
+  --surface-200: #334155;
+  --surface-300: #475569;
+  --surface-400: #64748B;
+  --surface-500: #94A3B8;
+  --surface-600: #CBD5E1;
+  --surface-700: #E2E8F0;
+  --surface-800: #F1F5F9;
+  --surface-900: #F8FAFC;
 
   /* Semantic status colors (dark mode) */
   --state-success: #4ade80;
@@ -622,4 +620,53 @@ body {
   .spatial-pulse-beacon::before {
     animation: none !important;
   }
+}
+
+/* ============================================================
+ * DARK-MODE PORTAL CONTRAST GUARD (2026-11-04)
+ * Radix UI portals (Dialog, AlertDialog, DropdownMenu, Select,
+ * Toast, Tooltip) render to <body>, a sibling of #root, so they
+ * escape the .dark .public-editorial surface-token re-pin at
+ * index.css:457-476. Without this guard, toasts/dialogs on public
+ * routes render dark-on-dark (or light-on-light) in dark mode — a
+ * WCAG 1.4.3 failure.
+ *
+ * Force light surface + dark text for portal content when <html>
+ * has .dark. This is additive only; no existing rules modified.
+ * ============================================================ */
+.dark [data-radix-dialog-content],
+.dark [data-radix-alert-dialog-content],
+.dark [data-radix-dropdown-menu-content],
+.dark [data-radix-select-content],
+.dark [data-radix-tooltip-content] {
+  background-color: #F8FAFC !important; /* surface-50 */
+  color: #0F172A !important;            /* surface-900 */
+  border-color: #E2E8F0 !important;     /* surface-200 */
+}
+
+.dark [data-radix-dialog-content] *,
+.dark [data-radix-alert-dialog-content] *,
+.dark [data-radix-dropdown-menu-content] *,
+.dark [data-radix-select-content] *,
+.dark [data-radix-tooltip-content] * {
+  color: #0F172A !important; /* surface-900 for all descendant text */
+}
+
+.dark [data-radix-toast-root] {
+  background-color: #F8FAFC !important; /* surface-50 */
+  color: #0F172A !important;            /* surface-900 */
+  border-color: #E2E8F0 !important;     /* surface-200 */
+}
+
+.dark [data-radix-toast-root] * {
+  color: #0F172A !important;
+}
+
+/* Close buttons / icons inside portals: keep visible in dark mode */
+.dark [data-radix-dialog-close],
+.dark [data-radix-alert-dialog-close],
+.dark [data-radix-dropdown-menu-close],
+.dark [data-radix-select-close-trigger] {
+  color: #0F172A !important;
+  background-color: #E2E8F0 !important;
 }

@@ -329,7 +329,7 @@ export const PlanningPage: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-surface-50 dark:bg-surface-950 text-surface-900 dark:text-surface-100 overflow-hidden">
+    <div className="flex flex-col h-full w-full bg-surface-50 dark:bg-surface-900 text-surface-900 dark:text-surface-100 overflow-hidden">
       {/* Top Application Header */}
       <header className="px-6 py-4 bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-800 flex flex-wrap items-center justify-between gap-4 shrink-0 shadow-xs">
         <div className="flex items-center gap-3">
@@ -357,7 +357,7 @@ export const PlanningPage: React.FC = () => {
               id="planning-district-select"
               value={selectedGeography}
               onChange={(e) => setSelectedGeography(e.target.value)}
-              className="px-3 py-1.5 min-h-[44px] rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="px-3 py-1.5 min-h-[44px] rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <option value="Retreat / Cafda Village">Retreat / Cafda Village (Southern)</option>
               <option value="Mitchells Plain Urban Centre">Mitchells Plain Urban Centre</option>
@@ -586,7 +586,7 @@ export const PlanningPage: React.FC = () => {
               <div className="overflow-x-auto">
               <table className="w-full text-left text-xs min-w-[720px]">
                 <caption className="sr-only">Ranked affordable-housing candidate parcels with MCDA score, tier, and estimated yield</caption>
-                <thead className="bg-surface-50 dark:bg-surface-950/60 border-b border-surface-200 dark:border-surface-800 text-[10px] uppercase font-bold text-surface-400">
+                <thead className="bg-surface-50 dark:bg-surface-900/60 border-b border-surface-200 dark:border-surface-800 text-[10px] uppercase font-bold text-surface-400">
                   <tr>
                     <th scope="col" className="px-4 py-2.5">Erf / Address</th>
                     <th scope="col" className="px-4 py-2.5">Extent (m²)</th>
@@ -660,7 +660,7 @@ export const PlanningPage: React.FC = () => {
                   type="number"
                   value={infraUnitsInput}
                   onChange={(e) => setInfraUnitsInput(Number(e.target.value))}
-                  className="px-3 py-1.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 font-mono text-xs w-32 focus:ring-2 focus:ring-primary-500"
+                  className="px-3 py-1.5 rounded-lg border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 font-mono text-xs w-32 focus:ring-2 focus:ring-primary-500"
                 />
               </div>
 
@@ -721,7 +721,7 @@ export const PlanningPage: React.FC = () => {
               </h3>
               <div className="space-y-2">
                 {infraResult.projected.bottlenecksIdentified.map((b, i) => (
-                  <div key={i} className="p-3 rounded-lg bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 text-xs">
+                  <div key={i} className="p-3 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
                         {b.network.replace('_', ' ')}
@@ -802,7 +802,7 @@ export const PlanningPage: React.FC = () => {
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 {accessProfile.isochroneBands[2].destinationsCovered.map((d) => (
-                  <div key={d.id} className="p-3 rounded-lg bg-surface-50 dark:bg-surface-950 border border-surface-200 dark:border-surface-800 flex items-center justify-between">
+                  <div key={d.id} className="p-3 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-between">
                     <div>
                       <span className="font-semibold text-surface-900 dark:text-surface-100">{d.name}</span>
                       <span className="block text-[10px] text-surface-400 capitalize">{d.category.replace(/_/g, ' ')}</span>
@@ -1005,7 +1005,7 @@ export const PlanningPage: React.FC = () => {
               </div>
             </div>
 
-            <p className="p-3 rounded-lg bg-surface-100 dark:bg-surface-950/60 border border-surface-200 dark:border-surface-800 text-[10px] text-surface-400 italic">Community submissions are derived public inputs — advisory only, never authoritative for statutory decisions.</p>
+            <p className="p-3 rounded-lg bg-surface-100 dark:bg-surface-900/60 border border-surface-200 dark:border-surface-800 text-[10px] text-surface-400 italic">Community submissions are derived public inputs — advisory only, never authoritative for statutory decisions.</p>
             {communityPosts.length === 0 && !isLoadingStudios && (
               <p role="status" className="p-4 rounded-xl border border-dashed border-surface-200 dark:border-surface-800 text-xs text-surface-500">No community submissions yet for this tenant scope.</p>
             )}
@@ -1090,7 +1090,7 @@ export const PlanningPage: React.FC = () => {
                   <p className="text-[10px] font-semibold text-primary-600">[action] {rule.recommendedFollowUp}</p>
                 </div>
               ))}
-              <p className="p-3 rounded-lg bg-surface-100 dark:bg-surface-950/60 border border-surface-200 dark:border-surface-800 text-[10px] text-surface-400 italic">{screeningResult.advisoryDisclaimer}</p>
+              <p className="p-3 rounded-lg bg-surface-100 dark:bg-surface-900/60 border border-surface-200 dark:border-surface-800 text-[10px] text-surface-400 italic">{screeningResult.advisoryDisclaimer}</p>
             </div>
             )}
           </div>
@@ -1161,7 +1161,7 @@ export const PlanningPage: React.FC = () => {
                   <h4 className="font-bold text-surface-800 dark:text-surface-200 uppercase tracking-wider text-[11px]">
                     Executive Planning Summary (estimate, verify before use)
                   </h4>
-                  <p className="text-surface-600 dark:text-surface-400 bg-surface-50 dark:bg-surface-950 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+                  <p className="text-surface-600 dark:text-surface-400 bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
                     <span className="font-mono text-surface-400">[estimate]</span> {activeReport.executiveSummary}
                   </p>
                 </div>
@@ -1177,7 +1177,7 @@ export const PlanningPage: React.FC = () => {
                   </ul>
                 </div>
 
-                <details className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-950 p-4 text-xs">
+                <details className="rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900 p-4 text-xs">
                   <summary className="cursor-pointer font-bold text-surface-800 dark:text-surface-200 min-h-[44px] flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded">
                     Evidence drawer: sources, confidence, timestamps ({activeReport.evidenceCitations.length})
                   </summary>
@@ -1193,14 +1193,14 @@ export const PlanningPage: React.FC = () => {
           </div>
         )}
 
-        {/* STUDIO 11: SARS SECTION 13QUAD UDZ TAX STUDIO */}
+        {/* STUDIO 11: SARS SECTION 13QUAT UDZ TAX STUDIO */}
         {activeTab === 'tax_udz' && (
           <div id="studio-panel-tax_udz" role="tabpanel" aria-labelledby="studio-tab-tax_udz" className="space-y-6 animate-in fade-in">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
                   <Percent className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                  SARS Section 13quad UDZ Tax Incentive Studio
+                  SARS Section 13quat UDZ Tax Incentive Studio
                 </h2>
                 <p className="text-xs text-surface-500 mt-0.5">
                   Simulate accelerated depreciation write-offs, tax cash flow savings, and spatial eligibility across Cape Town's 3 promulgated Urban Development Zones.

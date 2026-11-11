@@ -52,7 +52,7 @@ export function createReportSealRecord(
   payload: CanonicalSealPayload,
   options: {
     parcelId: string;
-    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo';
+    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier';
     generatedByUserId?: string;
     expiresAt?: string | null;
   }
@@ -72,7 +72,7 @@ export function createReportSealRecord(
     zoningCode: payload.zoningCode,
     coordinates: payload.coordinates,
     tenantId: payload.tenantId,
-    generatedByUserId: options.generatedByUserId,
+    ...(options.generatedByUserId ? { generatedByUserId: options.generatedByUserId } : {}),
     generatedAt: payload.generatedAt,
     expiresAt: options.expiresAt ?? null,
     reportType: options.reportType,
@@ -89,7 +89,7 @@ export function createReportSealRecordWithArtifact(
   payload: CanonicalSealPayload,
   options: {
     parcelId: string;
-    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo';
+    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier';
     generatedByUserId?: string;
     expiresAt?: string | null;
   },

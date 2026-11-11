@@ -33,8 +33,8 @@
  *   Output: Search query execution, tool deactivation, mode transitions
  *
  * CHANGE NOTES:
- *   - 2026-10-04: Initial implementation per Phase 2 Decomposition.
- *   - 2026-10-26: Normalized search container to dark:bg-surface-100/95 to prevent dark-mode white inversion.
+ *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface-50/85 dark:surface-900/85, surface tokens, 44px touch targets), replaced text-white with text-surface-50, and ensured clear vertical spacing without collision.
+ *   - 2026-11-07: Safe-area insets, mobile max-width clamping, 44px minimum touch targets, and focus-visible rings for WCAG 2.2 AA compliance.
  *
  * AI AGENT NOTES:
  *   - Must avoid colliding with the north map orientation or top controls.
@@ -77,10 +77,10 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
   return (
     <div
       data-zone="map-search"
-      className="absolute top-3 left-1/2 -translate-x-1/2 isolate z-[var(--z-tool-strip,30)] pointer-events-auto flex flex-col items-center gap-2 max-w-2xl w-[92%] sm:w-auto"
+      className="absolute top-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 isolate z-[var(--z-tool-strip,30)] pointer-events-auto flex flex-col items-center gap-2 max-w-[calc(100vw-1rem)] w-[calc(100vw-1rem)] sm:max-w-2xl sm:w-auto px-2 sm:px-0"
     >
       {/* Dynamic Morphing Strip Container */}
-      <div className="flex items-center gap-2 bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-surface-200 dark:border-surface-800 shadow-xl rounded-2xl p-1.5 transition-all duration-300">
+      <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl p-1.5 transition-all duration-300 w-full sm:w-auto overflow-x-auto sm:overflow-visible scrollbar-none">
         {!isToolActive ? (
           /* Mode A: Idle Global Command Bar */
           <div className="flex items-center gap-2 px-2 py-1">
@@ -91,33 +91,33 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
                   new KeyboardEvent("keydown", { key: "k", metaKey: true }),
                 )
               }
-              className="flex items-center gap-2.5 text-xs text-surface-500 dark:text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer group"
-              aria-label="Universal GIS Command Search (⌘K)"
+              className="flex items-center gap-2.5 min-h-[44px] px-3 text-xs text-surface-500 dark:text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-xl"
               title="Search addresses, Erven, or prompt AI (⌘K)"
+              aria-label="Search addresses, Erven, or prompt AI (Command K)"
             >
-              <Search className="w-4 h-4 text-primary-500 group-hover:scale-110 transition-transform" />
+              <Search className="w-4 h-4 text-primary-500 group-hover:scale-110 transition-transform" aria-hidden="true" />
               <span className="font-medium hidden sm:inline">
                 Search Erf, Address, or Natural Query...
               </span>
               <span className="font-medium sm:hidden">Search GIS...</span>
-              <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700 bg-surface-100 dark:bg-surface-900 text-[10px] font-mono text-surface-500">
+              <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-surface-200/70 dark:border-surface-700/60 bg-surface-100 dark:bg-surface-800 text-[10px] font-mono tabular-nums text-surface-500">
                 ⌘K
               </kbd>
             </button>
 
-            <div className="h-4 w-px bg-surface-200 dark:bg-surface-800" />
+            <div className="h-4 w-px bg-surface-200/70 dark:bg-surface-700/60" />
 
             {/* AI Spatial Query Trigger */}
             <button
               type="button"
               onClick={() => setShowSpatialBuilder(!showSpatialBuilder)}
               className={cn(
-                "flex items-center gap-1.5 px-2 py-1 rounded-xl text-xs font-semibold transition-all cursor-pointer",
+                "flex items-center gap-1.5 min-h-[44px] px-3 py-1 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                 showSpatialBuilder
-                  ? "bg-primary-600 text-white shadow-sm"
-                  : "text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-900",
+                  ? "bg-primary-600 text-surface-50 shadow-sm"
+                  : "text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800",
               )}
-              aria-label="Toggle AI Spatial Query"
+              aria-label={showSpatialBuilder ? "AI Query — Close spatial builder" : "AI Query — Toggle AI Spatial Filter"}
               title="AI Spatial Filter & Natural Query Builder"
             >
               <Sparkles className="w-3.5 h-3.5 text-amber-500" />
@@ -127,7 +127,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
         ) : (
           /* Mode B: Active Tool Parameter Strip */
           <div className="flex items-center gap-3 px-2 py-1 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center gap-2 text-xs font-bold text-primary-600 dark:text-primary-400 uppercase tracking-wider">
+            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400">
               {activePrimaryTool === "draw" && <PenTool className="w-4 h-4" />}
               {activePrimaryTool === "measure" && <Ruler className="w-4 h-4" />}
               {activePrimaryTool === "buffer" && <Layers className="w-4 h-4" />}
@@ -137,13 +137,13 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
             {/* Injected Tool Actions (Draw controls, Buffer radius slider, etc.) */}
             {children}
 
-            <div className="h-4 w-px bg-surface-200 dark:bg-surface-800" />
+            <div className="h-4 w-px bg-surface-200/70 dark:bg-surface-700/60" />
 
             {/* Exit Tool Mode Button */}
             <button
               type="button"
               onClick={() => setActivePrimaryTool("none")}
-              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl p-1 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-900 transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Exit Tool Mode"
               title="Exit Tool Mode (Escape)"
             >

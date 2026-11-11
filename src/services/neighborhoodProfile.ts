@@ -31,7 +31,8 @@
  *   - calculateNeighborhoodProfile
  *
  * DEPENDENCIES:
- *   - @turf/turf (pointOnFeature, circle, distance, point)
+ *   - @turf/point-on-feature (pointOnFeature), @turf/circle (circle),
+ *     @turf/distance (distance), @turf/helpers (point)
  *   - src/types/neighborhood (PlaceRecord, CategorySummary, NearestCategoryIndicator, NeighborhoodProfileResult)
  *   - src/services/neighborhood/categoryMap (CATEGORY_PLACE_TYPES, CATEGORY_LABELS, CATEGORY_COVERAGE_CAVEATS)
  *
@@ -40,6 +41,9 @@
  *   Output: Complete NeighborhoodProfileResult and MapLibre GeoJSON FeatureCollection
  *
  * CHANGE NOTES:
+ *   - 2026-11-01 (PERF-005): the four Turf functions are imported from their own
+ *     `@turf/*` subpackages instead of the `@turf/turf` barrel. Binding names are
+ *     unchanged, so every call site is byte-identical (tree-shaking only).
  *   - 2026-09-13: Initial implementation per Operating Contract §2, §3, & Slice 2.
  *     Enforces routeDistanceMeters: null with explicit reason. Zero composite score.
  *     Categorizes Google Places POIs as 'provider' tier.
@@ -51,12 +55,10 @@
  * ============================================================
  */
 
-import {
-  pointOnFeature,
-  circle,
-  distance,
-  point,
-} from '@turf/turf';
+import pointOnFeature from '@turf/point-on-feature';
+import circle from '@turf/circle';
+import distance from '@turf/distance';
+import { point } from '@turf/helpers';
 import type { Feature, FeatureCollection, Geometry, Point, Polygon } from 'geojson';
 import {
   assertValidWgs84Coord,

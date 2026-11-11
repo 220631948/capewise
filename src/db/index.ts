@@ -18,6 +18,9 @@
  *
  * KEY ELEMENTS:
  *   - createPool(), sqlDb (drizzle instance)
+ *   - buildPoolConfig() — pure synchronous pg.PoolConfig builder shared by every
+ *     pool construction path, so the singleton and createPool() cannot drift
+ *   - runEagerConnectionTest(pool) — detached local-dev connectivity probe (never rejects)
  *   - CLOUD_SQL_CONNECTION_NAME default for Urban Property DB
  *
  * DEPENDENCIES:
@@ -33,6 +36,17 @@
  *
  * CHANGE NOTES:
  *   - Pool tuned to 25 max connections / 15s connect timeout.
+ *   - 2026-11-05 (build fix, re-applied): module evaluation no longer awaits
+ *     createPool(). The bundled CJS server (esbuild --format=cjs, dist/server.cjs)
+ *     rejects top-level await, so `npm run build` fails at
+ *     `const pool = await createPool()`. pg.Pool and drizzle() both connect lazily
+ *     on first query, so building the singleton synchronously changes no runtime
+ *     behaviour; the local-dev eager connectivity probe is preserved as a detached
+ *     promise (same logs, same gates, still never crashes production). Export
+ *     surface unchanged: `db` and `createPool` keep their previous signatures.
+ *     NOTE: this fix was reverted twice by concurrent in-flight work in this repo
+ *     (see git status on src/db/index.ts). Re-verify `npm run build` after any
+ *     rebase/merge that touches this file.
  *
  * AI AGENT NOTES:
  *   - Never log the SQL password.
@@ -44,8 +58,10 @@ import * as schema from './schema.ts';
 
 const { Pool } = pg;
 
-// Function to create a new connection pool
-export const createPool = () => {
+// Pure, synchronous pool configuration. Split out of createPool() so the
+// module-level singleton and any caller-built pool share one implementation
+// and can never drift.
+const buildPoolConfig = (): pg.PoolConfig => {
   const host = process.env.SQL_HOST;
   const user = process.env.SQL_USER;
   const password = process.env.SQL_PASSWORD;
@@ -80,11 +96,42 @@ export const createPool = () => {
     hasPassword: !!poolConfig.password
   });
 
-  return new Pool(poolConfig);
+  return poolConfig;
 };
 
-// Create the pool instance
-const pool = createPool();
+// Eager connection test in local development — fail fast so developers
+// know immediately if PostgreSQL isn't running, without crashing production.
+// Never rejects: a failure only warns and falls back to Firestore.
+const runEagerConnectionTest = async (pool: pg.Pool): Promise<void> => {
+  if (process.env.NODE_ENV === 'production' || !process.env.SQL_HOST) return;
+  try {
+    const client = await pool.connect();
+    try {
+      await client.query('SELECT 1');
+      console.log('[SQL] Eager connection test passed.');
+    } finally {
+      client.release();
+    }
+  } catch (err) {
+    console.warn('[SQL] Eager connection test failed:', err instanceof Error ? err.message : err);
+    console.warn('[SQL] Falling back to Firestore for durable storage.');
+  }
+};
+
+// Function to create a new connection pool
+export const createPool = async (): Promise<pg.Pool> => {
+  const pool = new Pool(buildPoolConfig());
+  await runEagerConnectionTest(pool);
+  return pool;
+};
+
+// Create the pool instance.
+// Synchronous on purpose: the bundled CJS server (dist/server.cjs) cannot hold a
+// top-level await, and neither `pg.Pool` nor `drizzle()` connects here — both open
+// sockets lazily on first query. The eager dev probe runs detached so a slow or
+// absent local Postgres never delays module evaluation.
+const pool = new Pool(buildPoolConfig());
+void runEagerConnectionTest(pool);
 
 // Prevent pool client errors from crashing the application 
 pool.on('error', (err) => {

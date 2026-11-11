@@ -62,7 +62,7 @@ export class ParcelPotentialService {
     const erfNumber = String(parcel.erfNumber || parcel.id || '1029');
     const suburb = parcel.suburb || parcel.allotmentArea || 'Cafda Village, Retreat';
     const address = parcel.address || `${erfNumber} Retreat Road, ${suburb}`;
-    const extentM2 = Number(parcel.areaSqm || (parcel.properties as any)?.['SHAPE.STArea()'] || 492);
+    const extentM2 = Number(parcel.areaSqm || (parcel.properties as any)?.['SHAPE.STArea()'] || (parcel.properties as any)?.extentM2 || 0);
     const rawZoning = String(parcel.zoning || parcel.zoningCategory || 'SR1').toUpperCase();
 
     // Map zoning rights

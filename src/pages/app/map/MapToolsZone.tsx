@@ -37,6 +37,12 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets), dynamic rightOffset integration via useMapWorkspace for drawer collision avoidance, clear vertical spacing below MapSearchZone, and replaced text-white with text-surface-50.
+ *   - 2026-11-07: Added responsive top margin and padding to spatial action pill to prevent notch collision.
+ *   - 2026-11-07: Converted ParametricBufferPanel and IntersectionResultsPanel to React.lazy() to resolve [INEFFECTIVE_DYNAMIC_IMPORT] warnings.
+ *   - 2026-11-01 (PERF-005): `bbox` imported from `@turf/bbox` instead of the
+ *     `@turf/turf` barrel. NOTE: this component still has zero importers — it is
+ *     converted for bundle hygiene only; deletion is a separate owner decision.
  *   - 2026-10-04: Extracted from MapPage.tsx monolith per Phase 2 Decomposition.
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
@@ -48,16 +54,18 @@
  * ============================================================
  */
 
-import React, { Suspense, type RefObject } from "react";
+import React, { Suspense, lazy, type RefObject } from "react";
 import type { MapRef } from "react-map-gl/maplibre";
 import { Ruler, Sparkles, X } from "lucide-react";
-import * as turf from "@turf/turf";
+import bbox from "@turf/bbox";
+import { cn } from "@/lib/utils";
 import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
-import { ParametricBufferPanel } from "@/components/map/buffer/ParametricBufferPanel";
-import { IntersectionResultsPanel } from "@/components/map/intersection/IntersectionResultsPanel";
+const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
+const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
 import { SiteMeasurementHUD } from "@/components/map/SiteMeasurementHUD";
 import { ArcGisSpatialGeoprocessingHUD } from "@/components/map/ArcGisSpatialGeoprocessingHUD";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import { useMapWorkspace } from "./MapWorkspaceContext";
 import type { DrawMode } from "@/components/map/DrawToolbar";
 
 export interface MapToolsZoneProps {
@@ -90,6 +98,10 @@ export interface MapToolsZoneProps {
   setShowGeoprocessing: (show: boolean) => void;
   centerCoordinate?: [number, number];
   onSelectParcelsFromGeoprocessing?: (parcels: any[]) => void;
+  activePolygon?: any;
+  onBufferGenerated?: (buffer: any) => void;
+  onOpenSpreadsheet?: (parcels: any[]) => void;
+  onCreateDeal?: (dealData: any) => Promise<void> | void;
 }
 
 export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
@@ -122,8 +134,21 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   setShowGeoprocessing,
   centerCoordinate,
   onSelectParcelsFromGeoprocessing,
+  activePolygon,
+  onBufferGenerated,
+  onOpenSpreadsheet,
+  onCreateDeal,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
+  const workspace = (() => {
+    try {
+      return useMapWorkspace();
+    } catch {
+      return null;
+    }
+  })();
+  const rightOffset = workspace?.rightOffset ?? 0;
+  const isSpatialBuilderOpen = workspace?.showSpatialBuilder ?? false;
 
   if (isMobileSheetOpen) {
     return null;
@@ -135,7 +160,14 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       className="absolute inset-0 pointer-events-none isolate z-[var(--z-tool-strip,30)]"
     >
       {/* Top-Center Spatial Action Pill */}
-      <div className="absolute top-16 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto">
+      <div
+        className={cn(
+          "absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto w-[calc(100%-0.75rem)] sm:w-auto max-w-[calc(100vw-0.75rem)] px-1 sm:px-0 transition-all duration-300",
+          isSpatialBuilderOpen
+            ? "top-[calc(env(safe-area-inset-top,0px)+17.5rem)]"
+            : "top-[calc(env(safe-area-inset-top,0px)+4.75rem)] sm:top-[calc(env(safe-area-inset-top,0px)+5rem)]"
+        )}
+      >
         <SpatialActionPill
           selectionMode={spatialSelection.mode}
           onSelectionModeChange={handleSelectionModeChange}
@@ -156,12 +188,12 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           onToggleMeasure={() => setIsMeasuringMode((prev) => !prev)}
         />
         {lassoFeedback && (
-          <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300">
+          <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300 max-w-full text-center">
             {lassoFeedback}
           </div>
         )}
         {isBufferPicking && (
-          <div className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 shadow-sm backdrop-blur-md dark:text-amber-300">
+          <div className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 shadow-sm backdrop-blur-md dark:text-amber-300 max-w-full text-center">
             Buffer picking: click map to set center • EPSG:4326 [lng, lat]
           </div>
         )}
@@ -169,8 +201,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 
       {/* Parametric Buffer Panel & Intersection Results (Right Dock offset) */}
       <div
-        style={{ right: "16px" }}
-        className="absolute top-28 flex max-h-[calc(100vh-8rem)] flex-col gap-6 overflow-y-auto pointer-events-auto transition-all duration-300"
+        style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
+        className="absolute top-[calc(env(safe-area-inset-top,0px)+7rem)] flex max-h-[calc(100vh-10rem)] sm:max-h-[calc(100vh-8rem)] flex-col gap-4 sm:gap-6 overflow-y-auto pointer-events-auto transition-all duration-300 w-[calc(100vw-1rem)] sm:w-auto right-2 sm:right-4 max-w-[calc(100vw-1rem)] sm:max-w-[min(45vw,26rem)]"
       >
         {showBuffer && (
           <div className="flex items-center gap-2">
@@ -183,7 +215,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                   ? "Hide parametric buffer tools"
                   : "Show parametric buffer tools"
               }
-              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200 bg-surface-50/95 px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md hover:bg-surface-100 dark:border-surface-300 dark:bg-surface-100/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 px-3.5 py-2 text-xs font-bold text-surface-700 dark:text-surface-300 shadow-xl backdrop-blur-md hover:bg-surface-100 dark:hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <Ruler
                 className="h-4 w-4 text-primary-600 dark:text-primary-400"
@@ -192,7 +224,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               {isBufferPanelOpen ? "Hide Buffer" : "Buffer Tools"}
             </button>
             {parametricBuffer.bufferFeature && (
-              <span className="rounded-full bg-primary-600 px-2.5 py-1 font-mono text-[11px] font-bold text-white shadow-sm">
+              <span className="rounded-full bg-primary-600 px-2.5 py-1 font-mono tabular-nums text-[11px] font-bold text-surface-50 shadow-sm">
                 {parametricBuffer.intersectingFlat.length} intersecting
               </span>
             )}
@@ -271,7 +303,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               onRowClick={(feature) => {
                 const f = feature as GeoJSON.Feature;
                 try {
-                  const b = turf.bbox(f as any);
+                  const b = bbox(f as any);
                   mapRef.current?.fitBounds(
                     [
                       [b[0], b[1]],
@@ -308,8 +340,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       {/* Site Measurement HUD Overlay */}
       {(isMeasuringMode || liveMeasurement) && (
         <div
-          style={{ right: "16px" }}
-          className="absolute top-16 pointer-events-auto"
+          style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : "16px" }}
+          className="absolute top-16 pointer-events-auto transition-all duration-300"
         >
           <Suspense fallback={null}>
             <SiteMeasurementHUD
@@ -326,19 +358,19 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 
       {/* Similar Parcels Floating Intelligence HUD */}
       {similarParcelsState && (
-        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto bg-surface-50/95 dark:bg-surface-100/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl p-3 text-surface-900 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
-          <div className="flex items-center justify-between gap-4 border-b border-surface-200 dark:border-surface-300 pb-2">
+        <div className="absolute bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-amber-500/50 rounded-xl shadow-xl p-3 text-surface-900 dark:text-surface-100 max-w-xl w-[92%] sm:w-auto animate-in fade-in slide-in-from-bottom-4 duration-300">
+          <div className="flex items-center justify-between gap-4 border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
             <div className="flex items-center gap-2">
-              <div className="p-1.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/40">
+              <div className="p-1.5 bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-xl border border-amber-500/40">
                 <Sparkles className="w-4 h-4 animate-pulse" />
               </div>
               <div>
-                <h4 className="font-bold text-xs text-amber-300 flex items-center gap-1.5">
+                <h4 className="font-bold text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
                   Similar Parcels Highlighted (
-                  {similarParcelsState.matches.length} Matches)
+                  <span className="font-mono tabular-nums">{similarParcelsState.matches.length}</span> Matches)
                 </h4>
-                <p className="text-[10px] text-surface-400">
-                  Anchor: ERF {similarParcelsState.anchor.erfNo} (
+                <p className="text-[10px] text-surface-500 dark:text-surface-400">
+                  Anchor: ERF <span className="font-mono tabular-nums">{similarParcelsState.anchor.erfNo}</span> (
                   {similarParcelsState.anchor.suburb}) • Zoning:{" "}
                   {similarParcelsState.anchor.zoning}
                 </p>
@@ -348,7 +380,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               type="button"
               onClick={() => setSimilarParcelsState(null)}
               aria-label="Clear similar parcel highlights"
-              className="text-surface-400 hover:text-surface-50 min-h-[36px] min-w-[36px] flex items-center justify-center p-1 rounded-lg hover:bg-surface-800 transition-colors"
+              className="text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -366,17 +398,17 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                     duration: 1200,
                   });
                 }}
-                className="shrink-0 bg-surface-900/90 hover:bg-surface-800 border border-amber-500/30 hover:border-amber-400 p-2 rounded-xl text-left transition-all min-w-[140px] cursor-pointer"
+                className="shrink-0 bg-surface-100/90 dark:bg-surface-800/90 hover:bg-surface-200/80 dark:hover:bg-surface-700/80 border border-amber-500/30 hover:border-amber-400 p-2 rounded-xl text-left transition-all min-w-[140px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono font-bold text-xs text-surface-100">
+                  <span className="font-mono tabular-nums font-bold text-xs text-surface-900 dark:text-surface-100">
                     ERF {m.erfNo}
                   </span>
-                  <span className="text-[11px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded font-bold font-mono">
+                  <span className="text-[11px] bg-amber-500/20 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded font-bold font-mono tabular-nums">
                     {m.similarityScore}%
                   </span>
                 </div>
-                <p className="text-[10px] text-surface-400 mt-0.5 truncate">
+                <p className="text-[10px] text-surface-500 dark:text-surface-400 mt-0.5 truncate">
                   Zoning: {m.zoning}
                 </p>
               </button>
@@ -386,13 +418,22 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       )}
 
       {/* ArcGIS Spatial Geoprocessing HUD */}
-      {showGeoprocessing && centerCoordinate && (
+      {showGeoprocessing && (
         <Suspense fallback={null}>
           <ArcGisSpatialGeoprocessingHUD
             isOpen={showGeoprocessing}
             onClose={() => setShowGeoprocessing(false)}
-            center={centerCoordinate}
+            center={
+              centerCoordinate ||
+              (mapRef.current?.getCenter()
+                ? [mapRef.current.getCenter().lng, mapRef.current.getCenter().lat]
+                : [18.4241, -33.9249])
+            }
+            activePolygon={activePolygon}
             onSelectParcels={onSelectParcelsFromGeoprocessing}
+            onBufferGenerated={onBufferGenerated}
+            onOpenSpreadsheet={onOpenSpreadsheet}
+            onCreateDeal={onCreateDeal}
           />
         </Suspense>
       )}
