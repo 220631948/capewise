@@ -7,16 +7,17 @@
  *   Valuation & Rates, Environment, and Deals & Notes.
  *
  * RESPONSIBILITIES:
- *   - Compose the 5 modular tabs (PropertyTab, PlanningTab, ValuationTab,
- *     EnvironmentTab, DealsTab) and DrawerTabBar
+ *   - Compose DrawerShell and the 5 lazy-loaded sections (OverviewSection,
+ *     PlanningSection, ValuationSection, EnvironmentSection, DealsSection)
  *   - Provide 3 adaptive selection modes:
  *       1. Single Erf Mode (5-category property intelligence dossier)
  *       2. Multi-Parcel Selection Mode (Portfolio assembly, aggregate KPIs, bulk actions)
  *       3. Drawing Mode (Geometry measurement, styles, linked annotations)
  *   - Implement boundary-safe Header Action Bar:
- *       * Primary CTA: `+ Add Deal`
- *       * Accessible secondary actions dropdown (`...`): PDF Dossier, Full View,
- *         Export Data, and Consult AI
+ *       * Primary CTA: `Export Dossier` (opens CommercialSnapshotCheckoutModal)
+ *       * Accessible secondary actions dropdown (`...`): + Add Acquisition Deal,
+ *         View Sample PDF (Sea Point Example), Quick Preview PDF, Full Screen
+ *         Dossier, Export Parcel Data, and Consult CapeWise AI
  *       * Close button (`X`) with 44px touch targets
  *   - Provide state-preserving annotation CRUD and CRM deal conversion
  *   - Enforce WCAG AA contrast (surface-50..900 tokens) and min-44px touch targets
@@ -29,6 +30,8 @@
  *   - 2026-11-11 (Priority 1A): Added commercialInitialProfile state + onOpenCommercialCheckout
  *     handoff to PropertyTab/DossierTierComparisonTable, reset default CTA to TIER_1_FACTUAL,
  *     and added public redacted Sea Point SAMPLE PDF link in secondary dropdown menu.
+ *   - 2026-11-09: Modularized into DrawerShell + 5 lazy-loaded section wrappers under
+ *     src/components/map/drawer/sections/ with React.Suspense boundaries.
  *   - 2026-11-07: Refined Spatial Studio aesthetic: adaptive glassmorphism & structured surface
  *     (bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-l border-surface-200/80 dark:border-surface-800 shadow-2xl),
  *     prominent commercial export CTA ("Export Dossier (R199)") with guest checkout support,
@@ -718,7 +721,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   setCommercialInitialProfile('TIER_1_FACTUAL');
                   setIsCommercialModalOpen(true);
                 }}
-                className="min-h-[44px] min-w-0 max-w-full text-xs bg-state-success hover:bg-state-success/90 text-surface-50 dark:text-surface-900 font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="min-h-[44px] min-w-0 max-w-full text-xs bg-state-success hover:bg-state-success/90 text-surface-50 font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 title="Get statutory property feasibility dossier and cryptographic verification seal"
               >
                 <FileStack className="h-3.5 w-3.5 shrink-0" />
@@ -743,14 +746,14 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     asChild
-                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <a
                       href={SAMPLE_SEA_POINT_PDF_HREF}
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      <Download className="h-4 w-4 text-primary-600" />
+                      <Download className="h-4 w-4 text-primary-600 dark:text-primary-400" />
                       <span>View Sample PDF (Sea Point Example)</span>
                     </a>
                   </DropdownMenuItem>
@@ -1031,25 +1034,26 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 };
 
 export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
-  if (!props.isOpen) return null;
-
-  // Register with the overlay registry so the shared Escape hierarchy (Modal ->
-  // Major Overlay -> In-flight Tool -> Search -> Left Dock) can see this drawer.
-  // Without it, handleGlobalEscape's major-overlay rung never fires and ESC falls
-  // through to MapPage's inline listener, which closes the drawer while leaving a
-  // higher-priority overlay (the GIS agent panel) open on the same press.
+  // Register with the overlay registry unconditionally (Rules of Hooks) so
+  // keeping drawerMounted=true across close transitions never crashes React #310.
   const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
   const setActiveMajorOverlay = useOverlayRegistry((s) => s.setActiveMajorOverlay);
 
   React.useEffect(() => {
+    if (!props.isOpen) return;
     setActiveMajorOverlay('right-drawer');
-    return () => setActiveMajorOverlay('none');
-  }, [setActiveMajorOverlay]);
+    return () => {
+      if (useOverlayRegistry.getState().activeMajorOverlay === 'right-drawer') {
+        setActiveMajorOverlay('none');
+      }
+    };
+  }, [props.isOpen, setActiveMajorOverlay]);
 
   // A higher-priority major overlay claiming the slot (e.g. the GIS agent panel
   // opened from the drawer) dismisses this drawer. 'right-drawer' is our own claim,
   // so it must not trigger a close, and 'none' is the transitional release state.
   React.useEffect(() => {
+    if (!props.isOpen) return;
     if (
       activeMajorOverlay !== 'none' &&
       activeMajorOverlay !== 'right-drawer' &&
@@ -1057,7 +1061,9 @@ export const RightDetailDrawer: React.FC<RightDetailDrawerProps> = (props) => {
     ) {
       props.setIsOpen(false);
     }
-  }, [activeMajorOverlay, props.setIsOpen, props.selectedParcels]);
+  }, [props.isOpen, activeMajorOverlay, props.setIsOpen, props.selectedParcels]);
+
+  if (!props.isOpen) return null;
 
 
   // Mode 2: Multi-Parcel Selection Mode

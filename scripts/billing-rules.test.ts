@@ -42,16 +42,24 @@ test('firestore.rules contains server-only /transactions collection', () => {
   );
 });
 
-test('firestore.rules contains public read /report_seals collection', () => {
+test('firestore.rules restricts /report_seals collection to authenticated read and server-only write', () => {
   const rulesContent = fs.readFileSync(path.resolve('firestore.rules'), 'utf-8');
+  const sealMatch = rulesContent.match(/match\s+\/report_seals\/\{sealId\}\s*\{([\s\S]*?)\}/);
 
   assert.ok(
-    rulesContent.includes('match /report_seals/{sealId}'),
+    sealMatch,
     'firestore.rules must define match /report_seals/{sealId}'
   );
 
-  assert.ok(
-    rulesContent.includes('allow read: if true;'),
-    'firestore.rules must allow public read for /report_seals'
+  assert.match(
+    sealMatch[1],
+    /allow read:\s*if\s+isAuth\(\);/,
+    'firestore.rules must restrict /report_seals read to authenticated users (isAuth())'
+  );
+
+  assert.match(
+    sealMatch[1],
+    /allow write:\s*if\s+false;/,
+    'firestore.rules must keep /report_seals write server-only (allow write: if false)'
   );
 });

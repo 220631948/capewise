@@ -690,6 +690,23 @@ export const MapPage = () => {
   const [spreadsheetParcels, setSpreadsheetParcels] = useState<any[] | undefined>(undefined);
   const [isOpenDataModalOpen, setIsOpenDataModalOpen] = useState(false);
   const [isRatesCalculatorOpen, setIsRatesCalculatorOpen] = useState(false);
+  const [ratesCalculatorPrefill, setRatesCalculatorPrefill] = useState<{
+    valuationZar?: number;
+    category?: 'residential' | 'commercial' | 'industrial';
+    label?: string;
+  } | null>(null);
+  const openRatesCalculator = React.useCallback(
+    (prefill?: {
+      valuationZar?: number;
+      category?: 'residential' | 'commercial' | 'industrial';
+      label?: string;
+    }) => {
+      setRatesCalculatorPrefill(prefill ?? null);
+      setIsRatesCalculatorOpen(true);
+    },
+    []
+  );
+  const historicalRasterPaint = useMemo(() => ({ "raster-opacity": 0.7 }), []);
   const [isSuitabilityStudioOpen, setIsSuitabilityStudioOpen] = useState(false);
   const [suitabilityStudioParcel, setSuitabilityStudioParcel] = useState<any>(null);
   const [suitabilityStudioCoords, setSuitabilityStudioCoords] = useState<[number, number] | null>(null);
@@ -4138,7 +4155,7 @@ export const MapPage = () => {
                 setShowAnnotationEditor={setShowAnnotationEditor}
                 onSaveAnnotation={handleSaveAnnotation}
                 onDeleteAnnotation={deleteAnnotation}
-                onOpenRatesCalculator={() => setIsRatesCalculatorOpen(true)}
+                onOpenRatesCalculator={openRatesCalculator}
               />
             }
           />
@@ -4449,7 +4466,7 @@ export const MapPage = () => {
               tileSize={256} 
               maxzoom={14}
             >
-              <Layer id={`ee-historical-layer-${historicalYear}`} type="raster" paint={useMemo(() => ({"raster-opacity": 0.7}), [])} />
+              <Layer id={`ee-historical-layer-${historicalYear}`} type="raster" paint={historicalRasterPaint} />
             </Source>
           </React.Fragment>
         )}
@@ -4627,28 +4644,31 @@ export const MapPage = () => {
         )}
 
         {/* Dynamic Custom Sources (e.g. from URL) */}
-        {customSources.filter(s => s.type === 'geojson' && activeLayers.includes(s.id)).map(source => (
+        {customSources.filter(s => s.type === 'geojson' && activeLayers.includes(s.id)).map(source => {
+          const opacity = layerOpacities[source.id] ?? 1;
+          return (
           <Source key={source.id} id={source.id} type="geojson" data={source.url}>
             <Layer 
               id={`${source.id}-fill`} 
               type="fill" 
               filter={["==", "$type", "Polygon"]}
-              paint={useMemo(() => ({"fill-color": "#4f46e5", "fill-opacity": 0.3 * (layerOpacities[source.id] ?? 1)}), [layerOpacities])} 
+              paint={{"fill-color": "#4f46e5", "fill-opacity": 0.3 * opacity}} 
             />
             <Layer 
               id={`${source.id}-line`} 
               type="line" 
               filter={["any", ["==", "$type", "Polygon"], ["==", "$type", "LineString"]]}
-              paint={useMemo(() => ({"line-color": "#4f46e5", "line-width": 2, "line-opacity": (layerOpacities[source.id] ?? 1)}), [layerOpacities])} 
+              paint={{"line-color": "#4f46e5", "line-width": 2, "line-opacity": opacity}} 
             />
             <Layer 
               id={`${source.id}-circle`} 
               type="circle" 
               filter={["==", "$type", "Point"]}
-              paint={useMemo(() => ({"circle-radius": 5, "circle-color": "#4f46e5", "circle-opacity": (layerOpacities[source.id] ?? 1)}), [layerOpacities])} 
+              paint={{"circle-radius": 5, "circle-color": "#4f46e5", "circle-opacity": opacity}} 
             />
           </Source>
-        ))}
+          );
+        })}
 
         {showProjectPulse && (
           <Suspense fallback={null}>
@@ -6293,7 +6313,7 @@ export const MapPage = () => {
                 onTabChange={setRightDrawerTab}
                 isActive={!(showGisAgent || showMarketChat)}
                 isInert={showGisAgent || showMarketChat}
-                onOpenRatesCalculator={() => setIsRatesCalculatorOpen(true)}
+                onOpenRatesCalculator={openRatesCalculator}
               />
             )}
             </div>
@@ -6352,15 +6372,23 @@ export const MapPage = () => {
         <Suspense fallback={null}>
           <RatesCalculatorModal
             isOpen={isRatesCalculatorOpen}
-            onClose={() => setIsRatesCalculatorOpen(false)}
+            onClose={() => {
+              setIsRatesCalculatorOpen(false);
+              setRatesCalculatorPrefill(null);
+            }}
             initialValuationZar={
-              typeof selectedErf?.valuation === 'number' && Number.isFinite(selectedErf.valuation)
+              ratesCalculatorPrefill?.valuationZar ??
+              (typeof selectedErf?.valuation === 'number' && Number.isFinite(selectedErf.valuation)
                 ? selectedErf.valuation
                 : typeof selectedErf?.lastValuation === 'number' && Number.isFinite(selectedErf.lastValuation)
                 ? selectedErf.lastValuation
-                : undefined
+                : undefined)
             }
-            erfNumber={selectedErf?.erfNumber || (selectedErf?.id ? String(selectedErf.id) : undefined)}
+            initialCategory={ratesCalculatorPrefill?.category}
+            erfNumber={
+              selectedErf?.erfNumber ||
+              (selectedErf?.id ? String(selectedErf.id) : ratesCalculatorPrefill?.label)
+            }
             zoning={selectedErf?.zoning || selectedErf?.zoningCategory}
           />
         </Suspense>
