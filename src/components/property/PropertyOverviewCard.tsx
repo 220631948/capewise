@@ -238,7 +238,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
   // Copy handlers
   const handleCopyCoords = useCallback(async () => {
     try {
-      await navigator.clipboard.writeText(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
+      await navigator.clipboard.writeText(`${lng.toFixed(5)}, ${lat.toFixed(5)}`);
       setCopiedCoords(true);
       setTimeout(() => setCopiedCoords(false), 2000);
     } catch {
