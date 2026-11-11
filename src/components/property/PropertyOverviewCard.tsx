@@ -87,6 +87,7 @@ import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import { cn } from '@/lib/utils';
+import { useToast } from '@/components/ui/useToast';
 
 export interface PropertyOverviewCardProps {
   feature: ErfRecord;
@@ -138,6 +139,10 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
   // Coordinates
   const lng = feature.center?.lng ?? (featAny.centroidLng as number) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[0] : 18.4241);
   const lat = feature.center?.lat ?? (featAny.centroidLat as number) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[1] : -33.9249);
+
+  // WGS84 label: human-readable order is [lat, lng] (EPSG:4326 interchange stays [lng, lat]).
+  // Card text and clipboard must bind this single string so they never diverge (MAP-002).
+  const coordsLabel = useMemo(() => `[${lat.toFixed(5)}, ${lng.toFixed(5)}]`, [lat, lng]);
 
   // UDZ Eligibility
   const udzEligibility = useMemo(() => {
@@ -236,15 +241,22 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
   const landUseSource = feature.properties?.LU_PRTY_USE_DESC ? 'LU_PRTY_USE_DESC' : 'AI Estimated';
 
   // Copy handlers
+  const { toast } = useToast();
+
   const handleCopyCoords = useCallback(async () => {
     try {
-      await navigator.clipboard.writeText(`${lng.toFixed(5)}, ${lat.toFixed(5)}`);
+      await navigator.clipboard.writeText(coordsLabel);
       setCopiedCoords(true);
+      toast({
+        title: "Coordinates copied",
+        description: `${coordsLabel} (lat, lng)`,
+        variant: "default",
+      });
       setTimeout(() => setCopiedCoords(false), 2000);
     } catch {
       // Clipboard unavailable fallback
     }
-  }, [lat, lng]);
+  }, [coordsLabel, toast]);
 
   const handleCopySg26 = useCallback(async () => {
     try {
@@ -499,7 +511,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
           </div>
           <div className="my-auto py-1">
             <p className="font-mono text-xs sm:text-sm font-bold text-surface-900 dark:text-surface-50 break-words leading-tight">
-              [{lng.toFixed(5)}, {lat.toFixed(5)}]
+              {coordsLabel}
             </p>
           </div>
           <div className="pt-1.5 border-t border-surface-200/60 dark:border-surface-700/60">
