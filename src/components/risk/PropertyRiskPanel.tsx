@@ -18,11 +18,12 @@
  *
  * KEY ELEMENTS:
  *   - PropertyRiskPanel component (props: risk, className)
+ *   - formatRiskSubScoreDisplay(sub): maps score === null to 'Unknown / Not Assessed'
  *   - getBandStyles / getBandColor helpers for RiskBand mapping
  *   - Deterministic SVG semicircle gauge (zero-overhead, no ResizeObserver)
  *
  * DEPENDENCIES:
- *   - PropertyRiskResult, RiskBand types (../../types/risk)
+ *   - PropertyRiskResult, RiskBand, RiskSubScore types (../../types/risk)
  *   - ConfidenceScoreBadge (../valuation/ConfidenceScoreBadge)
  *   - lucide-react icons, cn utility
  *
@@ -33,6 +34,8 @@
  *     Rendered gauge, sub-score list, and warnings
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Priority 1B Truth Hygiene): Added formatRiskSubScoreDisplay helper for
+ *     null/Unknown sub-scores (Services Risk) and migrated light/dark text token off white.
  *   - Replaced Recharts PieChart/ResponsiveContainer with native SVG semicircle
  *     gauge to eliminate React error #185 layout loops inside drawers and modals
  *   - Automated score based on available spatial data; not a
@@ -40,10 +43,65 @@
  * ============================================================
  */
 import React from 'react';
-import { PropertyRiskResult, RiskBand } from '../../types/risk';
+import { PropertyRiskResult, RiskBand, RiskSubScore } from '../../types/risk';
 import { ShieldAlert, Info, AlertTriangle } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ConfidenceScoreBadge } from '../valuation/ConfidenceScoreBadge';
+
+export interface FormattedRiskSubScoreDisplay {
+  labelText: string;
+  scoreText: string;
+  badgeClass: string;
+  barClass: string;
+}
+
+/**
+ * Formats a risk sub-score uniformly for panels and detail views.
+ * Uses base surface-* tokens without inverted dark overrides because
+ * src/index.css automatically inverts surface-* tokens under .dark.
+ */
+export function formatRiskSubScoreDisplay(sub: RiskSubScore): FormattedRiskSubScoreDisplay {
+  if (sub.label === 'Unknown' || sub.score === null) {
+    return {
+      labelText: 'Unknown / Not Assessed',
+      scoreText: 'Unknown / Not Assessed',
+      badgeClass: 'bg-surface-100 text-surface-700 border-surface-300',
+      barClass: 'bg-surface-400',
+    };
+  }
+
+  switch (sub.label) {
+    case 'Critical':
+      return {
+        labelText: sub.label,
+        scoreText: `${sub.score}/100`,
+        badgeClass: 'bg-red-50 text-red-700 border-red-200',
+        barClass: 'bg-rose-500',
+      };
+    case 'High':
+      return {
+        labelText: sub.label,
+        scoreText: `${sub.score}/100`,
+        badgeClass: 'bg-orange-50 text-orange-700 border-orange-200',
+        barClass: 'bg-rose-500',
+      };
+    case 'Moderate':
+      return {
+        labelText: sub.label,
+        scoreText: `${sub.score}/100`,
+        badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+        barClass: 'bg-amber-500',
+      };
+    case 'Low':
+    default:
+      return {
+        labelText: sub.label,
+        scoreText: `${sub.score}/100`,
+        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        barClass: 'bg-emerald-500',
+      };
+  }
+}
 
 interface Props {
   risk: PropertyRiskResult;
@@ -51,12 +109,13 @@ interface Props {
 }
 
 export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
-  const getBandStyles = (band: RiskBand) => {
+  const getBandStyles = (band: RiskBand | 'Unknown') => {
     switch (band) {
       case 'Critical': return 'bg-red-50 text-red-700 border-red-200';
       case 'High': return 'bg-orange-50 text-orange-700 border-orange-200';
       case 'Moderate': return 'bg-amber-50 text-amber-700 border-amber-200';
       case 'Low': return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      case 'Unknown': return 'bg-surface-100 text-surface-700 border-surface-300';
     }
   };
 
@@ -114,7 +173,7 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
           </svg>
           
           <div className="absolute bottom-0 text-center flex flex-col items-center">
-            <div className="text-3xl font-black text-surface-900 dark:text-white leading-none font-mono">{risk.totalScore}</div>
+            <div className="text-3xl font-black text-surface-900 leading-none font-mono">{risk.totalScore}</div>
             <div className={cn("px-2 py-0.5 mt-1 rounded border text-[10px] font-bold uppercase tracking-wider", getBandStyles(risk.band))}>
               {risk.band} Risk
             </div>
@@ -123,21 +182,24 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
       </div>
 
       <div className="space-y-3 mt-6">
-        {risk.subScores.map(sub => (
-          <div key={sub.category} className="bg-surface-50 border border-surface-100 rounded p-2">
-            <div className="flex justify-between items-center mb-1">
-              <span className="text-xs font-semibold text-surface-800">{sub.category}</span>
-              <span className={cn("text-[9px] px-1.5 py-0.5 rounded border font-bold uppercase", getBandStyles(sub.label))}>
-                 {sub.label}
-              </span>
+        {risk.subScores.map(sub => {
+          const display = formatRiskSubScoreDisplay(sub);
+          return (
+            <div key={sub.category} className="bg-surface-50 border border-surface-100 rounded p-2">
+              <div className="flex justify-between items-center mb-1 gap-2">
+                <span className="text-xs font-semibold text-surface-800">{sub.category}</span>
+                <span className={cn("text-[9px] px-1.5 py-0.5 rounded border font-bold uppercase shrink-0", display.badgeClass)}>
+                  {display.labelText}
+                </span>
+              </div>
+              {sub.factors.map((f, i) => (
+                <p key={i} className="text-[10px] text-surface-500 flex items-start gap-1 mt-0.5">
+                  <span className="text-surface-300 mt-0.5">•</span> {f}
+                </p>
+              ))}
             </div>
-            {sub.factors.map((f, i) => (
-              <p key={i} className="text-[10px] text-surface-500 flex items-start gap-1 mt-0.5">
-                <span className="text-surface-300 mt-0.5">•</span> {f}
-              </p>
-            ))}
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {risk.missingData.length > 0 && (

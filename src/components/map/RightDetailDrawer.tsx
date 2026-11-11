@@ -26,6 +26,9 @@
  *   into WorkspacePanelLayout.
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Priority 1A): Added commercialInitialProfile state + onOpenCommercialCheckout
+ *     handoff to PropertyTab/DossierTierComparisonTable, reset default CTA to TIER_1_FACTUAL,
+ *     and added public redacted Sea Point SAMPLE PDF link in secondary dropdown menu.
  *   - 2026-11-07: Refined Spatial Studio aesthetic: adaptive glassmorphism & structured surface
  *     (bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border-l border-surface-200/80 dark:border-surface-800 shadow-2xl),
  *     prominent commercial export CTA ("Export Dossier (R199)") with guest checkout support,
@@ -88,6 +91,10 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/DropdownMenu';
 import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
+import {
+  SAMPLE_SEA_POINT_PDF_HREF,
+  type DossierProfile,
+} from '@/components/commercial/DossierTierComparisonTable';
 
 // Modular drawer tab components & types
 import {
@@ -233,6 +240,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [editingNote, setEditingNote] = useState<Annotation | null>(null);
   const [isAddDealOpen, setIsAddDealOpen] = useState(false);
   const [isCommercialModalOpen, setIsCommercialModalOpen] = useState(false);
+  const [commercialInitialProfile, setCommercialInitialProfile] =
+    useState<DossierProfile>('TIER_1_FACTUAL');
   const { deals } = useDeals();
   const { toast } = useToast();
   const [compRadiusKm, setCompRadiusKm] = useState<number>(1.0);
@@ -657,6 +666,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     compDateWindowMonths,
     setCompDateWindowMonths,
     onOpenRatesCalculator,
+    onOpenCommercialCheckout: (profile?: DossierProfile) => {
+      setCommercialInitialProfile(profile ?? 'TIER_1_FACTUAL');
+      setIsCommercialModalOpen(true);
+    },
     isActive,
     isInert,
   };
@@ -701,7 +714,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               <Button
                 type="button"
                 size="sm"
-                onClick={() => setIsCommercialModalOpen(true)}
+                onClick={() => {
+                  setCommercialInitialProfile('TIER_1_FACTUAL');
+                  setIsCommercialModalOpen(true);
+                }}
                 className="min-h-[44px] min-w-0 max-w-full text-xs bg-state-success hover:bg-state-success/90 text-surface-50 dark:text-surface-900 font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 title="Get statutory property feasibility dossier and cryptographic verification seal"
               >
@@ -720,10 +736,24 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                     <MoreVertical className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl">
+                <DropdownMenuContent align="end" className="w-60 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl">
                   <DropdownMenuItem onClick={() => setIsAddDealOpen(true)} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <Building2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-                    <span>+ Add Acquisition Deal</span>                  </DropdownMenuItem>
+                    <span>+ Add Acquisition Deal</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    asChild
+                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <a
+                      href={SAMPLE_SEA_POINT_PDF_HREF}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Download className="h-4 w-4 text-primary-600" />
+                      <span>View Sample PDF (Sea Point Example)</span>
+                    </a>
+                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={handleDownloadPdf} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <Download className="h-4 w-4 text-surface-500 dark:text-surface-400" />
                     <span>Quick Preview PDF</span>
@@ -985,7 +1015,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           onClose={() => setIsCommercialModalOpen(false)}
           erfNumber={String(feature.erfNumber || feature.id || '')}
           suburb={String((feature as any).suburb || feature.allotmentArea || 'Cape Town')}
-          initialProfile="TIER_1_FACTUAL"
+          initialProfile={commercialInitialProfile}
           onComplete={(result) => {
             setIsCommercialModalOpen(false);
             toast({

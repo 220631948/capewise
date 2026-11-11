@@ -35,6 +35,8 @@
  *   Output: Exported types consumed by tab components and RightDetailDrawer
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Priority 1A): Added optional onOpenCommercialCheckout(initialProfile?: DossierProfile)
+ *     to DrawerTabContext so PropertyTab can launch Tier 1 or Tier 2 checkout directly.
  *   - 2026-09-16: Initial creation for Phase 3 drawer decomposition.
  *     Extracts shared types to prevent circular imports between tab files.
  *
@@ -49,6 +51,7 @@ import type { ErfRecord } from '@/hooks/useErfSearch';
 import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import type { Annotation } from '@/hooks/useAnnotations';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
+import type { DossierProfile } from '@/components/commercial/DossierTierComparisonTable';
 
 /** Canonical 5-category information architecture for RightDetailDrawer */
 export type CanonicalDrawerTab =
@@ -253,6 +256,8 @@ export interface DrawerTabContext {
     category?: 'residential' | 'commercial' | 'industrial';
     label?: string;
   }) => void;
+  /** Opens commercial dossier checkout pre-selected to Tier 1 or Tier 2 */
+  onOpenCommercialCheckout?: (initialProfile?: DossierProfile) => void;
 }
 
 /**

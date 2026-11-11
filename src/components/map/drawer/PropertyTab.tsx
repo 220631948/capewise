@@ -38,6 +38,8 @@
  *   Output: Action events (AddDeal, Open Notes, Compare, Ask AI)
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Priority 1A): Embedded compact DossierTierComparisonTable wired to
+ *     onOpenCommercialCheckout with static redacted Sea Point SAMPLE PDF preview link.
  *   - 2026-09-16: Extracted from RightDetailDrawer.tsx (Phase 3 decomposition).
  *   - 2026-11-07: Refined Spatial Studio aesthetic: purged non-compliant emerald/blue/amber
  *     classes in favor of state-success/state-warning/primary tokens; applied text-[10px]
@@ -71,6 +73,7 @@ import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
 import { AccessibilityScorecardCard } from '@/components/property/AccessibilityScorecardCard';
 import { detectOwnershipChange } from '@/services/ownershipService';
 import { cn, scrubPopiaData } from '@/lib/utils';
+import { DossierTierComparisonTable } from '@/components/commercial/DossierTierComparisonTable';
 import type { DrawerTabComponentProps } from './types';
 
 export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
@@ -83,6 +86,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   handleCompareClick,
   isComparing,
   coctRatesResult,
+  onOpenCommercialCheckout,
   className,
 }) => {
   return (
@@ -210,6 +214,13 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
           </div>
         )}
       </div>
+
+      {/* Compact dossier tier comparison & static sample preview */}
+      <DossierTierComparisonTable
+        variant="compact"
+        onSelectTier={onOpenCommercialCheckout}
+        className="mt-3"
+      />
 
       {/* Registry-resolved overlays and workflow action cards */}
       <ParcelOverlaysList parcel={feature as unknown as Record<string, unknown>} className="mt-3" />
