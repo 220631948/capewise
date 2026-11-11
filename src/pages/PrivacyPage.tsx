@@ -224,10 +224,64 @@ export const PrivacyPage: React.FC = () => {
 
         {/* POPIA */}
         <section className="space-y-4">
-          <h2 className="text-xl font-bold text-surface-50">POPIA &amp; consent</h2>
+          <h2 className="text-xl font-bold text-surface-50">POPIA, Section 18 Transparency &amp; Section 72 Cross-Border Transfers</h2>
           <p className="text-sm text-surface-300 leading-relaxed">
-            CapeWise operates under the South African Protection of Personal Information Act (POPIA). Analytics and marketing cookies are denied by default. No personal data is processed for profiling or automated decision-making without your explicit consent. You may withdraw consent at any time in settings; withdrawal does not affect the lawfulness of processing before withdrawal.
+            CapeWise operates under the South African Protection of Personal Information Act, 2013 (POPIA). Analytics and marketing cookies are denied by default. No personal information is processed for automated profiling without your explicit consent, and you may withdraw consent at any time in settings. Formal Information Officer registration with the Information Regulator (South Africa) is tracked as part of pre-launch compliance prior to general commercial release.
           </p>
+
+          <div className="bg-surface-900 border border-surface-800 rounded-xl p-5 overflow-x-auto">
+            <h3 className="text-sm font-semibold text-surface-100 mb-3">
+              POPIA Section 72 Cross-Border Processing Register
+            </h3>
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-surface-800">
+                  <th className="pb-2 pr-3 text-surface-200 font-mono">Processor / Service</th>
+                  <th className="pb-2 pr-3 text-surface-200 font-mono">Hosting Region</th>
+                  <th className="pb-2 pr-3 text-surface-200 font-mono">Data Scope</th>
+                  <th className="pb-2 text-surface-200 font-mono">Section 72 Safeguard</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-800">
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Azure App Service &amp; Blob Storage</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Azure East US</td>
+                  <td className="py-2.5 pr-3 text-surface-300">API runtime logs &amp; user-uploaded spatial files</td>
+                  <td className="py-2.5 text-surface-300">Microsoft DPA / Standard Contractual Clauses &amp; TLS encryption</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Firebase Authentication</td>
+                  <td className="py-2.5 pr-3 text-surface-300">us-west2 (Google Cloud)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Sign-in identity &amp; verified role claims</td>
+                  <td className="py-2.5 text-surface-300">Google Cloud Data Processing Addendum &amp; adequate protection</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Cloud Firestore</td>
+                  <td className="py-2.5 pr-3 text-surface-300">asia-southeast1 (Google Cloud)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">User preferences, saved dossiers &amp; org memberships</td>
+                  <td className="py-2.5 text-surface-300">Tenant-scoped rules &amp; Google Cloud DPA</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Gemini API</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Google Cloud global endpoints</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Scrubbed parcel attributes only (via <code className="font-mono text-surface-200">scrubParcelData</code>)</td>
+                  <td className="py-2.5 text-surface-300">Owner/contact PII stripped server-side before inference</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Algolia Search</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Managed search cluster</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Non-personal parcel search index queries</td>
+                  <td className="py-2.5 text-surface-300">Contractual DPA; search queries excluded from personal profiles</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Google Cloud (opt-in only)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Aggregated telemetry only after explicit consent</td>
+                  <td className="py-2.5 text-surface-300">Denied by default under POPIA consent controls</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
 
         {/* Contact */}
@@ -236,13 +290,17 @@ export const PrivacyPage: React.FC = () => {
             <Mail className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="font-semibold text-surface-200">Questions?</h3>
+            <h3 className="font-semibold text-surface-200">Questions &amp; PAIA / Access Requests</h3>
             <p className="text-sm text-surface-300">
-              If anything here is unclear, or you want to exercise a deletion or access request, visit{' '}
+              Review our{' '}
+              <Link to="/paia" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
+                PAIA Section 51 Manual
+              </Link>{' '}
+              or visit{' '}
               <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
                 Support &amp; FAQ
               </Link>{' '}
-              or contact us directly.
+              to submit an access, correction, or deletion request.
             </p>
           </div>
         </section>

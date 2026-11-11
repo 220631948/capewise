@@ -136,6 +136,11 @@ export interface RightDetailDrawerProps {
   is3dEnvelopeActive?: boolean;
   activeTab?: RightDetailDrawerTab;
   onTabChange?: (tab: RightDetailDrawerTab) => void;
+  onOpenRatesCalculator?: (prefill?: {
+    valuationZar?: number;
+    category?: 'residential' | 'commercial' | 'industrial';
+    label?: string;
+  }) => void;
   isActive?: boolean;
   isInert?: boolean;
 }
@@ -201,6 +206,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   is3dEnvelopeActive = false,
   activeTab: externalActiveTab,
   onTabChange,
+  onOpenRatesCalculator,
   isActive = true,
   isInert = false,
 }) => {
@@ -339,7 +345,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         confidenceCategory: (typeof feature.avmConfidenceScore === 'string' ? feature.avmConfidenceScore : feature.avmConfidenceScore && feature.avmConfidenceScore >= 80 ? 'High' : feature.avmConfidenceScore && feature.avmConfidenceScore >= 50 ? 'Moderate' : 'Low') as 'High' | 'Moderate' | 'Low',
         valuationMethod: 'Automated Valuation Model',
         valuationTimestamp: typeof feature.updatedAt === 'string' ? feature.updatedAt : '2026-09-04T00:00:00.000Z',
-        rentalEstimate: feature.estimatedValueAvm ? Math.round(feature.estimatedValueAvm * 0.006) : undefined,
+        rentalEstimate: undefined,
         marketSegment: marketSegment?.segment || "General",
         keyDrivers: (marketSegment?.drivers?.map((d) => (typeof d === 'string' ? d : JSON.stringify(d))) as string[]) || ["Location", "Zoning"],
       };
@@ -352,7 +358,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         confidenceCategory: 'High' as const,
         valuationMethod: 'Municipal Roll Valuation (GV2025)',
         valuationTimestamp: '2025-07-01T00:00:00.000Z',
-        rentalEstimate: Math.round(feature.lastValuation * 0.006),
+        rentalEstimate: undefined,
         marketSegment: marketSegment?.segment || "General",
         keyDrivers: ["Municipal Roll", "Historical Data"],
       };
@@ -544,13 +550,29 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const handleDownloadPdf = async () => {
     if (!feature) return;
     const featAny = feature as any;
+    const rawLng = feature.center?.lng ?? featAny.centroidLng;
+    const rawLat = feature.center?.lat ?? featAny.centroidLat;
+    if (
+      typeof rawLng !== 'number' ||
+      typeof rawLat !== 'number' ||
+      !Number.isFinite(rawLng) ||
+      !Number.isFinite(rawLat) ||
+      (rawLng === 0 && rawLat === 0)
+    ) {
+      toast({
+        title: "Missing verified parcel coordinates",
+        description: "Centroid coordinates are unavailable for generating a geospatial PDF report.",
+        variant: "destructive",
+      });
+      return;
+    }
     const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
     await generatePropertyPDFReport({
       erfNumber: String(feature.erfNumber || feature.id || 'N/A'),
       suburb: String(featAny.suburb || feature.allotmentArea || 'Cape Town Metro'),
       zoningCode: String(feature.zoning || 'N/A'),
       officialValue: feature.lastValuation || featAny.valuation || featAny.marketValueEstimate || null,
-      lngLat: [feature.center?.lng || featAny.centroidLng || 18.4241, feature.center?.lat || featAny.centroidLat || -33.9249],
+      lngLat: [rawLng, rawLat],
       areaSqm: featAny.extentSqm || featAny.areaSqm || null,
       properties: feature as Record<string, any>,
     });
@@ -634,6 +656,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     setCompZoningMatchOnly,
     compDateWindowMonths,
     setCompDateWindowMonths,
+    onOpenRatesCalculator,
     isActive,
     isInert,
   };
@@ -926,14 +949,14 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               feature.center?.lng != null && feature.center?.lat != null
                 ? [feature.center.lng, feature.center.lat]
                 : undefined,
-            value: feature.lastValuation || feature.landValue || 0,
+            value: (feature.lastValuation ?? feature.landValue ?? undefined) as number | undefined,
             valuationTier:
-              (feature.lastValuation || feature.landValue || 0) > 0
+              (feature.lastValuation ?? feature.landValue ?? 0) > 0
                 ? DataConfidenceTier.VERIFIED
                 : DataConfidenceTier.UNAVAILABLE,
             areaSqm: Number(feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
             areaTier: (feature.properties as any)?.['SHAPE.STArea()']
-              ? DataConfidenceTier.VERIFIED
+              ? DataConfidenceTier.COMPUTED
               : feature.areaSqm
               ? DataConfidenceTier.COMPUTED
               : DataConfidenceTier.UNAVAILABLE,

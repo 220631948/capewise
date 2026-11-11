@@ -91,6 +91,7 @@ import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
 import { resolveApiUrl } from '../../utils/apiConfig';
+import { useAuth } from '../../contexts/AuthContext';
 
 const THEMATIC_LAYER_IDS = new Set(['zoning_dms', 'zoning_overlay', 'land_use_overlay', 'zonation_overlay', 'sdf']);
 const LAND_USE_TIER_IDS = new Set(['single_residential', 'general_business', 'mixed_land_use', 'private_business_property', 'public_open_space', 'municipal_utility_reserves', 'heritage_protection', 'infrastructure_overlay']);
@@ -125,6 +126,10 @@ export const ActiveVectorLayer: React.FC<{
 }> = ({ layerId, opacity = 1, useVectorTiles, themeConfig, onRetry }) => {
   const config = useMemo(() => getVectorLayerById(layerId), [layerId]);
 
+  const { user, isAuthReady } = useAuth();
+  const isGuestSession = !isAuthReady || !user;
+  const isCadastreLayer = layerId === 'erf_boundaries' || layerId.includes('cadastre');
+
   // Determine whether this layer has server-side vector tile support
   const isTileCapable = useMemo(() => {
     return TILE_CAPABLE_LAYERS.has(layerId) || layerId.includes('cadastre');
@@ -133,21 +138,21 @@ export const ActiveVectorLayer: React.FC<{
   const [vectorTileFailed, setVectorTileFailed] = useState(false);
 
   // If useVectorTiles prop is explicitly provided, respect it unless streaming failed.
-  // Otherwise default to streaming vector tiles for all tile-capable layers.
+  // Guest sessions never hit auth-gated /api/tiles endpoints for non-cadastre layers.
   const effectiveUseVectorTiles = useMemo(() => {
     if (vectorTileFailed) return false;
+    if (!isCadastreLayer && isGuestSession) return false;
     if (typeof useVectorTiles === 'boolean') return useVectorTiles;
     return isTileCapable;
-  }, [vectorTileFailed, useVectorTiles, isTileCapable]);
+  }, [vectorTileFailed, isCadastreLayer, isGuestSession, useVectorTiles, isTileCapable]);
 
   // PBI-051: cadastral base layer renders from a public PMTiles archive via the
-  // globally-registered pmtiles:// protocol when the descriptor is enabled and
-  // the map zoom is within the archive range. Above the descriptor maxzoom the
-  // map falls back to /api/tiles so parcels remain visible at parcel scale.
+  // globally-registered pmtiles:// protocol when the descriptor is enabled.
+  // Guest sessions clamp to PMTiles across all zoom levels (native MapLibre overzooming)
+  // and keep useLegacyTileSource false even if pmtilesAvailable is false, avoiding /api/tiles 401 loops.
   const { spec: pmtilesSpec, descriptor } = useCadastralPmtilesSource();
   const pmtilesAvailable = Boolean(
-    pmtilesSpec?.kind === 'pmtiles' &&
-      (layerId === 'erf_boundaries' || layerId.includes('cadastre')),
+    pmtilesSpec?.kind === 'pmtiles' && isCadastreLayer,
   );
   const pmtilesMaxZoom = pmtilesSpec?.kind === 'pmtiles' ? pmtilesSpec.maxzoom : 15;
 
@@ -155,14 +160,33 @@ export const ActiveVectorLayer: React.FC<{
   const currentZoom = mapRef.current ? mapRef.current.getZoom() : 15;
 
   const usePmtilesSource = useMemo(() => {
-    return pmtilesAvailable && currentZoom <= pmtilesMaxZoom;
-  }, [pmtilesAvailable, currentZoom, pmtilesMaxZoom]);
+    if (!pmtilesAvailable) return false;
+    return isGuestSession ? pmtilesAvailable : currentZoom <= pmtilesMaxZoom;
+  }, [pmtilesAvailable, isGuestSession, currentZoom, pmtilesMaxZoom]);
 
   const useLegacyTileSource = useMemo(() => {
-    return effectiveUseVectorTiles && (layerId === 'erf_boundaries' || layerId.includes('cadastre')
-      ? !usePmtilesSource
-      : true);
-  }, [effectiveUseVectorTiles, usePmtilesSource]);
+    if (!effectiveUseVectorTiles) return false;
+    if (isCadastreLayer) {
+      return isGuestSession ? false : !usePmtilesSource;
+    }
+    return true;
+  }, [effectiveUseVectorTiles, isCadastreLayer, isGuestSession, usePmtilesSource]);
+
+  useEffect(() => {
+    const mapInstance = mapRef.current?.getMap?.();
+    if (!mapInstance) return;
+    const expectedSourceId = `src-${layerId}`;
+    const handleMapError = (evt: { sourceId?: string; error?: { status?: number } }) => {
+      const status = evt?.error?.status;
+      if (evt?.sourceId === expectedSourceId && (status === 401 || status === 403)) {
+        setVectorTileFailed(true);
+      }
+    };
+    mapInstance.on('error', handleMapError as never);
+    return () => {
+      mapInstance.off('error', handleMapError as never);
+    };
+  }, [mapRef, layerId]);
 
   const archiveAgeText = useMemo(() => {
     const retrievedAt = (descriptor as { sourceRetrievedAt?: string } | null)?.sourceRetrievedAt;

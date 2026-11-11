@@ -61,7 +61,9 @@
  */
 
 import React from 'react';
-import { Info, Sparkles, Filter } from 'lucide-react';
+import { Link } from 'react-router';
+import { Info, Sparkles, Filter, Calculator } from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { ValuationExplainPanel } from '@/components/valuation/ValuationExplainPanel';
 import { EstimatedValuePanel } from '@/components/valuation/EstimatedValuePanel';
 import { RentalEstimatePanel } from '@/components/rentals/RentalEstimatePanel';
@@ -71,8 +73,21 @@ import { TransactionAnomalyPanel } from '@/components/transactions/TransactionAn
 import { MarketSegmentsPanel } from '@/components/segments/MarketSegmentsPanel';
 import { ForecastPanel } from '@/components/forecast/ForecastPanel';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
+import {
+  computeCoctRates,
+  type CoctRatesCategory,
+} from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
+
+function resolveCategoryFromZoning(zoning?: string): CoctRatesCategory {
+  const z = String(zoning || '').toUpperCase();
+  if (/(?:^|[\s\-_/])(GI|IND)|INDUSTRIAL/i.test(z)) return 'industrial';
+  if (/(?:^|[\s\-_/])(GB|MU|LB|CI|BUS|COM)|COMMERCIAL|BUSINESS/i.test(z) && !/SINGLE RESIDENTIAL/i.test(z)) {
+    return 'commercial';
+  }
+  return 'residential';
+}
 
 export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
   feature,
@@ -91,18 +106,39 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
   setCompZoningMatchOnly,
   compDateWindowMonths,
   setCompDateWindowMonths,
+  onOpenRatesCalculator,
   className,
 }) => {
+  const rawValuationZar = feature.lastValuation ?? feature.landValue ?? valuationResult.estimatedValue ?? null;
+  const hasVerifiedValuation =
+    valuationResult.estimatedValue != null &&
+    valuationResult.valuationMethod !== 'Pending Calibration';
+  const ratesCategory = resolveCategoryFromZoning(feature.zoning);
+  const postSapoaRates = React.useMemo(() => {
+    if (typeof rawValuationZar !== 'number' || !Number.isFinite(rawValuationZar) || rawValuationZar <= 0) {
+      return null;
+    }
+    try {
+      return computeCoctRates({
+        marketValueZar: rawValuationZar,
+        category: ratesCategory,
+        includeFixedUtilities: true,
+      });
+    } catch {
+      return null;
+    }
+  }, [rawValuationZar, ratesCategory]);
+
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
       {/* Statutory Valuation & Rates Summary Banner */}
       <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4 dark:bg-primary-500/10 space-y-3 shadow-xs">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <p className="text-xs font-bold uppercase tracking-wider text-primary-700 dark:text-primary-300 flex items-center gap-1.5">
             <Info className="h-4 w-4 shrink-0" aria-hidden /> Valuation & Statutory Rates
           </p>
           <span className="rounded-full border border-state-success/30 bg-state-success/10 px-2.5 py-0.5 text-[9px] font-bold uppercase text-state-success">
-            GV2025 Roll
+            {postSapoaRates ? 'FY2026/27 Post-SAPOA' : 'GV2025 Roll'}
           </span>
         </div>
 
@@ -112,33 +148,70 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
           </span>
           <span className="text-surface-400">·</span>
           <span className="tabular-nums font-mono text-base font-bold text-state-success">
-            AVM: {valuationResult.estimatedValue != null ? `R ${valuationResult.estimatedValue.toLocaleString()}` : '—'}
+            AVM: {hasVerifiedValuation && valuationResult.estimatedValue != null ? `R ${valuationResult.estimatedValue.toLocaleString()}` : '—'}
           </span>
-          {valuationResult.confidenceCategory && (
+          {hasVerifiedValuation && valuationResult.confidenceCategory && (
             <span className="text-xs text-surface-500 tabular-nums">
               ({valuationResult.confidenceCategory} · {valuationResult.confidenceScore}%)
             </span>
           )}
         </div>
 
-        {coctRatesResult && (
-          <div className="pt-2 border-t border-primary-500/15 grid grid-cols-2 gap-3 text-xs">
+        {(postSapoaRates || coctRatesResult) && (
+          <div className="pt-2 border-t border-primary-500/15 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>
-              <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">Est. Monthly Rates:</span>
+              <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">FY2026/27 Post-SAPOA Monthly Rates:</span>
               <span className="tabular-nums font-mono font-bold text-primary-700 dark:text-primary-300 text-sm">
-                R {Math.round(coctRatesResult.monthlyPropertyRatesZar).toLocaleString()} / mo
+                R {Math.round(postSapoaRates ? postSapoaRates.monthlyRatesZar : coctRatesResult.monthlyPropertyRatesZar).toLocaleString()} / mo
               </span>
-              <span className="text-[10px] text-surface-400 block">R300k statutory rebate</span>
+              <span className="text-[10px] text-surface-500 block">
+                {postSapoaRates
+                  ? `Factor ${postSapoaRates.rateFactor.toFixed(6)} · Exempt R ${postSapoaRates.exemptValueZar.toLocaleString()}${coctRatesResult ? ` (Legacy FY2025: R ${Math.round(coctRatesResult.monthlyPropertyRatesZar).toLocaleString()}/mo)` : ''}`
+                  : 'Legacy FY2025 Roll tariff'}
+              </span>
             </div>
             <div>
-              <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">Total Utilities Est.:</span>
+              <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">Fixed Utility Tariffs:</span>
               <span className="tabular-nums font-mono font-bold text-surface-800 dark:text-surface-200 text-sm">
-                R {Math.round(coctRatesResult.totalMonthlyUtilityEstimateZar).toLocaleString()} / mo
+                {postSapoaRates?.totalFixedUtilitiesInclVatZar != null
+                  ? `R ${postSapoaRates.totalFixedUtilitiesInclVatZar.toLocaleString()} / mo`
+                  : 'Pending Annexure 6 PDF'}
               </span>
-              <span className="text-[10px] text-surface-400 block">Water / grid / refuse fixed tariffs</span>
+              <span className="text-[10px] text-surface-500 block">
+                {postSapoaRates?.utilitiesStatus === 'VERIFIED'
+                  ? 'Water, sanitation & refuse verified'
+                  : 'Excluded until primary CoCT Annexure 6 verification'}
+              </span>
             </div>
           </div>
         )}
+
+        <div className="pt-1">
+          {onOpenRatesCalculator ? (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenRatesCalculator({
+                  valuationZar: typeof rawValuationZar === 'number' && rawValuationZar > 0 ? rawValuationZar : undefined,
+                  category: ratesCategory,
+                  label: feature.erfNumber ? `ERF ${feature.erfNumber}` : undefined,
+                })
+              }
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-600 text-surface-50 hover:bg-primary-700 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <Calculator className="h-3.5 w-3.5" aria-hidden />
+              <span>Open Rates Calculator</span>
+            </button>
+          ) : (
+            <Link
+              to="/rates"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-600 text-surface-50 hover:bg-primary-700 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              <Calculator className="h-3.5 w-3.5" aria-hidden />
+              <span>Open Rates Calculator</span>
+            </Link>
+          )}
+        </div>
 
         {/* Statutory MPRA Lifecycle & Rates Policy Disclosure */}
         <div className="mt-2 pt-2 border-t border-primary-500/15 text-[11px] text-surface-600 dark:text-surface-400 space-y-1">
@@ -152,14 +225,35 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
         </div>
       </div>
 
-      {/* Valuation Explain Panel */}
-      <ValuationExplainPanel parcel={feature as unknown as Record<string, unknown>} />
+      {hasVerifiedValuation ? (
+        <>
+          {/* Valuation Explain Panel */}
+          <ValuationExplainPanel parcel={feature as unknown as Record<string, unknown>} />
 
-      {/* Estimated Value & Rental Analysis */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <EstimatedValuePanel valuation={valuationResult as any} />
-        {rentalEstimate && <RentalEstimatePanel estimate={rentalEstimate} />}
-      </div>
+          {/* Estimated Value & Rental Analysis */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <EstimatedValuePanel valuation={valuationResult as any} />
+            {rentalEstimate && <RentalEstimatePanel estimate={rentalEstimate} />}
+          </div>
+        </>
+      ) : (
+        <EmptyState
+          title="Insufficient Verified Market Data"
+          description="No verified municipal roll value or calibrated AVM figure is attached to this parcel yet. Run the standalone CoCT FY2026/27 Rates Calculator to model a custom valuation."
+          action={
+            onOpenRatesCalculator
+              ? {
+                  label: 'Open Rates Calculator',
+                  onClick: () =>
+                    onOpenRatesCalculator({
+                      category: ratesCategory,
+                      label: feature.erfNumber ? `ERF ${feature.erfNumber}` : undefined,
+                    }),
+                }
+              : undefined
+          }
+        />
+      )}
 
       {/* Historical Valuation Trend Chart */}
       {memoizedValuationTrends && memoizedValuationTrends.length > 0 && (
@@ -183,8 +277,8 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
       )}
 
       {/* Market Segments & Price Forecast */}
-      {marketSegment && <MarketSegmentsPanel segmentation={marketSegment} />}
-      {priceForecast && <ForecastPanel forecast={priceForecast} />}
+      {hasVerifiedValuation && marketSegment && <MarketSegmentsPanel segmentation={marketSegment} />}
+      {hasVerifiedValuation && priceForecast && <ForecastPanel forecast={priceForecast} />}
 
       {/* Comparable Sales CMA Filter Toolbar */}
       <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">

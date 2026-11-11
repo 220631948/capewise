@@ -251,7 +251,7 @@ import path from "path";
 import admin from 'firebase-admin';
 import { cert, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore';
 import { BigQuery } from '@google-cloud/bigquery';
 import fs from 'fs';
 import crypto from 'crypto';
@@ -455,8 +455,15 @@ const proxyLimiter = rateLimit({
 // Rate limiters for previously unprotected endpoints (M7)
 const cctCadastreLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
-  max: 60,
+  max: 30,
   message: { success: false, error: "Too many cadastre requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const searchLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 60,
+  message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -1507,7 +1514,7 @@ async function startServer() {
   // so the public municipal path (no tenantId, no token) keeps working while
   // tenant-scoped search requires a verified identity (401 anonymous, 403 on
   // tenant mismatch). Client-supplied tenancy never grants access on its own.
-  app.get('/api/search', async (req, res) => {
+  app.get('/api/search', searchLimiter, async (req, res) => {
     const query = req.query.q as string || '';
     const requestedTenantId = (req.query.tenantId as string) || undefined;
     if (extractBearerToken(req) && !adminApp) {
@@ -1626,21 +1633,25 @@ async function startServer() {
       try {
         const db = getDb();
         if (!db) {
-          return response.json({ hits: fallbackHits });
+          return response.json({
+            hits: fallbackHits,
+            warning: 'DEMO_FIXTURES_ACTIVE',
+            isDemoFallback: true,
+          });
         }
         // P0 TRUST tenant isolation: when tenantId supplied, scope Firestore reads
-        // to that tenant (where tenantId ==) and drop cross-tenant docs client-side.
+        // to that tenant (where tenantId ==) with bounded 250-doc cap.
         // Fallback fixtures are DEMO-labeled and never tenant production data.
         let snap;
         if (tenantId) {
           try {
-            snap = await db.collection('erfs').where('tenantId', '==', tenantId).get();
+            snap = await db.collection('erfs').where('tenantId', '==', tenantId).limit(250).get();
           } catch (tenantQueryErr: any) {
             console.error('[LOCAL_SEARCH_TENANT] tenant-scoped query failed:', tenantQueryErr?.message || tenantQueryErr);
             return response.status(500).json({ error: 'Search query failed', code: 'SEARCH_QUERY_FAILED' });
           }
         } else {
-          snap = await db.collection('erfs').get();
+          snap = await db.collection('erfs').orderBy(FieldPath.documentId()).limit(250).get();
         }
         const hits = snap.docs
           .map(doc => {
@@ -1674,11 +1685,24 @@ async function startServer() {
               String((item as Record<string, any>).erfNumber || '').toLowerCase().includes(q) ||
               ((item as Record<string, any>).suburb && String((item as Record<string, any>).suburb).toLowerCase().includes(q))
             );
-          });
-        return response.json({ hits: hits.length > 0 ? hits : fallbackHits });
+          })
+          .slice(0, 25);
+        if (hits.length > 0) {
+          return response.json({ hits, truncatedScanCap: 250 });
+        }
+        return response.json({
+          hits: fallbackHits,
+          warning: 'DEMO_FIXTURES_ACTIVE',
+          isDemoFallback: true,
+          truncatedScanCap: 250,
+        });
       } catch (err: any) {
         console.warn("[LOCAL_SEARCH_FALLBACK] Firestore unreachable or quota exceeded, returning cached fallback fixtures:", err.message);
-        return response.json({ hits: fallbackHits });
+        return response.json({
+          hits: fallbackHits,
+          warning: 'DEMO_FIXTURES_ACTIVE',
+          isDemoFallback: true,
+        });
       }
     };
 
