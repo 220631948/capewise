@@ -40,6 +40,14 @@
  *   - 2026-09-14: Initial creation for Antigravity Boost Product Evolution.
  *   - 2026-09-14 (Review Hardening): Added Section 13quad(1) land cost exclusion
  *     statutory requirement and Section 13quad(3) developer deemed cost percentages (55% / 30%).
+ *   - 2026-11-11 (S13quat Schedule Correction): Corrected newErection rate metadata to
+ *     20% + 8% x 10 succeeding years (11 years) per s13quat(3)(a) (was 20% + 5% x 16 /
+ *     17 years) and lowCostResidential to 25% + 13% x 5 + 10% (7 years) per
+ *     s13quat(3A)(a) (was 25% + 5% x 15 / 16 years); refurbishment (20% x 5,
+ *     s13quat(3)(b)) verified unchanged. Replaced unverified "SARS Interpretation Note
+ *     No. 68" citation (no such note exists) with the SARS IT12 Guide to the Urban
+ *     Development Zone Allowance plus SARS UDZ web guidance — field renamed
+ *     sarsInterpretationNote -> sarsGuideReference; zero external consumers.
  *   - 2026-09-14 (UDZ Task 2): Relabeled dataset as indicative approximations
  *     (boundaryQuality + provenanceNote per zone); removed authoritative/verified
  *     claims — verify against Gazette No. 26860 + SARS UDZ page.
@@ -138,7 +146,7 @@ export const COCT_UDZ_GEOJSON: GeoJSON.FeatureCollection = {
 export const SARS_UDZ_METADATA = {
   actName: 'Income Tax Act No. 58 of 1962, Section 13quad',
   gazettedNotice: 'Government Gazette No. 26860 (City of Cape Town Urban Development Zone)',
-  sarsInterpretationNote: 'SARS Interpretation Note No. 68 (Urban Development Zone)',
+  sarsGuideReference: 'SARS IT12 Guide to the Urban Development Zone Allowance (Issue 10) and SARS "How to work out what to claim" UDZ web guidance (updated 17/06/2026)',
   corporateTaxRate: 0.27,
   defaultDiscountRate: 0.10,
   maxIndividualTaxRate: 0.45,
@@ -151,17 +159,21 @@ export const SARS_UDZ_METADATA = {
     },
     newErection: {
       initialRate: 0.20,
-      subsequentRate: 0.05,
-      periodYears: 17,
+      subsequentRate: 0.08,
+      subsequentYears: 10,
+      periodYears: 11,
       totalPercent: 1.00,
-      description: '20% deduction in Year 1, followed by 5% per annum for the next 16 years (100% total over 17 years).'
+      description: '20% deduction in Year 1, followed by 8% per annum for the next 10 years (100% total over 11 years) — s13quat(3)(a).'
     },
     lowCostResidential: {
       initialRate: 0.25,
-      subsequentRate: 0.05,
-      periodYears: 16,
+      subsequentRate: 0.13,
+      subsequentYears: 5,
+      finalRate: 0.10,
+      finalYear: 7,
+      periodYears: 7,
       totalPercent: 1.00,
-      description: '25% deduction in Year 1, followed by 5% per annum for 15 years on qualifying low-cost residential units.'
+      description: '25% deduction in Year 1, 13% per annum for the next 5 years, then 10% in the following year (100% total over 7 years) — s13quat(3A)(a).'
     }
   },
   deemedCosts: {
@@ -171,17 +183,17 @@ export const SARS_UDZ_METADATA = {
   },
   complianceChecklist: [
     {
-      id: 'req-udz-coct-certificate',
-      title: 'CoCT Certificate of Occupancy',
-      code: 'OCC-CERT',
-      description: 'A formal occupancy certificate issued by the City of Cape Town confirming building completion or refurbishment under the National Building Regulations.',
+      id: 'req-udz-municipal-certificate',
+      title: 'Municipal UDZ Location Certificate',
+      code: 'UDZ-LOC-CERT',
+      description: 'A certificate issued by the municipality confirming that the building is located within an urban development zone, as the Act requires for the s13quat allowance.',
       mandatoryForClaim: true
     },
     {
-      id: 'req-udz-1-form',
-      title: 'SARS UDZ-1 or UDZ-2 Declaration',
-      code: 'SARS-UDZ',
-      description: 'Form UDZ-1 (for investors/owners incurring costs directly) or Form UDZ-2 (certificate from developer to first buyer of a unit).',
+      id: 'req-udz-tax-practitioner',
+      title: 'Registered Tax Practitioner Verification',
+      code: 'TAX-PRAC',
+      description: 'The allowance must be substantiated and verified by a registered tax practitioner before any claim; SARS form requirements must be confirmed with SARS directly.',
       mandatoryForClaim: true
     },
     {

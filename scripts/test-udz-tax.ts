@@ -36,6 +36,11 @@
  *   - 2026-09-14 (UDZ Task 2): Appended section 7 — every zone carries
  *     boundaryQuality 'indicative-approximate' + non-empty provenanceNote;
  *     checkEligibility propagates both fields on inside + outside paths.
+ *   - 2026-11-11 (S13quat Schedule Correction): Rewrote Case B assertions to the
+ *     s13quat(3)(a) new-erection schedule (20% + 8% x 10 = 11 years; previously
+ *     asserted 20% + 5% x 16 = 17) and Case C assertions to the s13quat(3A)(a)
+ *     low-cost residential schedule (25% + 13% x 5 + 10% = 7 years; previously
+ *     asserted 25% + 5% x 15 = 16).
  *   - 2026-09-14 (UDZ Task 3): Appended section 8 — extractTaxInputs capex /
  *     project-type extraction cases + plan() end-to-end tax input wiring.
  *
@@ -129,10 +134,11 @@ const newErectionCalc = UdzTaxService.calculateAmortization({
   discountRatePercent: 10
 });
 
-assert(newErectionCalc.annualSchedule.length === 17, 'New erection schedule has exactly 17 annual tranches');
+// Income Tax Act s13quat(3)(a): new erection — 20% in the year brought into use, then 8% in each of the 10 succeeding years (11-year schedule).
+assert(newErectionCalc.annualSchedule.length === 11, 'New erection schedule has exactly 11 annual tranches');
 assert(newErectionCalc.annualSchedule[0].ratePercent === 20, 'Year 1 write-off rate is 20% (R10,000,000)');
-assert(newErectionCalc.annualSchedule[1].ratePercent === 5, 'Year 2 write-off rate is 5% (R2,500,000)');
-assert(newErectionCalc.annualSchedule[16].ratePercent === 5, 'Year 17 write-off rate is 5%');
+assert(newErectionCalc.annualSchedule[1].ratePercent === 8, 'Year 2 write-off rate is 8% (R4,000,000)');
+assert(newErectionCalc.annualSchedule[10].ratePercent === 8, 'Year 11 (final) write-off rate is 8%');
 assert(newErectionCalc.totalWriteOffZar === 50000000, 'Total write-off equals 100% of Capex (R50,000,000)');
 assert(newErectionCalc.totalTaxSavingsZar === 13500000, 'Total tax savings equals R13,500,000 (27% of R50m)');
 
@@ -144,9 +150,12 @@ const lowCostCalc = UdzTaxService.calculateAmortization({
   discountRatePercent: 10
 });
 
-assert(lowCostCalc.annualSchedule.length === 16, 'Low-cost residential schedule has exactly 16 annual tranches');
+// Income Tax Act s13quat(3A)(a): low-cost residential — 25% in year 1, then 13% in each of the 5 succeeding years, then 10% in the following year (7-year schedule).
+assert(lowCostCalc.annualSchedule.length === 7, 'Low-cost residential schedule has exactly 7 annual tranches');
 assert(lowCostCalc.annualSchedule[0].ratePercent === 25, 'Year 1 write-off rate is 25% (R5,000,000)');
-assert(lowCostCalc.annualSchedule[1].ratePercent === 5, 'Year 2 write-off rate is 5% (R1,000,000)');
+assert(lowCostCalc.annualSchedule[1].ratePercent === 13, 'Year 2 write-off rate is 13% (R2,600,000)');
+assert(lowCostCalc.annualSchedule[5].ratePercent === 13, 'Year 6 (final 13% year) write-off rate is 13%');
+assert(lowCostCalc.annualSchedule[6].ratePercent === 10, 'Year 7 (final) write-off rate is 10% (R2,000,000)');
 assert(lowCostCalc.totalWriteOffZar === 20000000, 'Total write-off equals R20,000,000');
 assert(lowCostCalc.totalTaxSavingsZar === 9000000, 'Total tax savings equals R9,000,000 (45% of R20m)');
 
@@ -228,8 +237,8 @@ assert(polygonEligibility.distanceMeters === 0, 'Eligible polygon distance is 0'
 // 4. Compliance Checklist Verification
 console.log('\n--- 4. Statutory SARS Requirements & Disclaimers ---');
 assert(refurbCalc.sarsRequirements.length >= 4, 'Emits SARS statutory compliance requirements');
-assert(refurbCalc.sarsRequirements.some(r => r.code === 'OCC-CERT'), 'Requires CoCT Certificate of Occupancy');
-assert(refurbCalc.sarsRequirements.some(r => r.code === 'SARS-UDZ'), 'Requires SARS Form UDZ-1/2');
+assert(refurbCalc.sarsRequirements.some(r => r.code === 'UDZ-LOC-CERT'), 'Requires the municipal UDZ location certificate');
+assert(refurbCalc.sarsRequirements.some(r => r.code === 'TAX-PRAC'), 'Requires registered tax practitioner verification');
 assert(refurbCalc.sarsRequirements.some(r => r.code === 'LAND-EXCL'), 'Requires Statutory Exclusion of Land Cost (§13quad(1))');
 assert(refurbCalc.disclaimer.includes('Section 13quad'), 'Includes advisory statutory disclaimer');
 

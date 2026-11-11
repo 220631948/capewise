@@ -9,7 +9,7 @@
  * RESPONSIBILITIES:
  *   - Validate coordinates [lon, lat] and reject Null-Island [0,0]
  *   - Check property eligibility against CoCT UDZ demarcations
- *   - Calculate multi-year accelerated depreciation schedules (5, 16, or 17 years)
+ *   - Calculate multi-year accelerated depreciation schedules (5, 7, or 11 years)
  *   - Compute corporate or personal tax savings and Net Present Value (NPV)
  *   - Emit Tier-0 computed evidence items with authoritative statutory citations
  *
