@@ -24,7 +24,7 @@
  *
  * DEPENDENCIES:
  *   - react, react-router (useNavigate)
- *   - @/components/suburb (SuburbTable, SuburbAcknowledgementBanner, SuburbChoroplethLayer)
+ *   - @/components/suburb (SuburbTable, SuburbAcknowledgementBanner, SuburbChoroplethLayer, SuburbTermsOfUseBanner)
  *   - @/types/suburb (SuburbListItem)
  *   - @/components/ui (DataStatusBanner, ErrorState)
  *   - lucide-react icons
@@ -35,6 +35,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-10: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md
+ *   - 2026-11-11: Added SuburbAcknowledgementBanner and SuburbTermsOfUseBanner for data-provenance gating
  *
  * AI AGENT NOTES:
  *   - Public page (no auth required); acknowledgement banner is data-provenance, not auth.
@@ -47,6 +48,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { SuburbListItem } from '@/types/suburb';
+import {
+  SuburbTable,
+  SuburbTermsOfUseBanner,
+} from '@/components/suburb';
 
 export const SuburbIndexPage: React.FC = () => {
   const navigate = useNavigate();
@@ -59,12 +64,14 @@ export const SuburbIndexPage: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [isAcknowledged, setIsAcknowledged] = useState(false);
+  const [isTermsAcknowledged, setIsTermsAcknowledged] = useState(false);
   const [mapMetric, setMapMetric] = useState<'medianValueZar' | 'zarPerSqm' | 'propertyCount' | 'valueChangePct'>('medianValueZar');
 
   const ACK_KEY = 'suburb-dashboard-acknowledged';
+  const TERMS_KEY = 'suburb-terms-acknowledged';
 
   useEffect(() => {
-    const stored = localStorage.getItem('suburb-dashboard-acknowledged');
+    const stored = localStorage.getItem(ACK_KEY);
     if (stored) {
       try {
         const parsed = JSON.parse(stored);
@@ -77,8 +84,26 @@ export const SuburbIndexPage: React.FC = () => {
     }
   }, []);
 
+  useEffect(() => {
+    const stored = localStorage.getItem(TERMS_KEY);
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored);
+        if (parsed.acknowledged === true) {
+          setIsTermsAcknowledged(true);
+        }
+      } catch {
+        // ignore parse errors
+      }
+    }
+  }, []);
+
   const handleAcknowledge = () => {
     setIsAcknowledged(true);
+  };
+
+  const handleTermsAccept = () => {
+    setIsTermsAcknowledged(true);
   };
 
   const fetchSuburbs = useCallback(async () => {
@@ -161,24 +186,47 @@ export const SuburbIndexPage: React.FC = () => {
 
       <div role="region" aria-label="Suburb Comparison Dashboard" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="max-w-7xl mx-auto space-y-6">
-          <div id="acknowledgement-banner" />
-          <div id="data-status-banner" />
-          <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 p-4 shadow-xs">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100">Colour the map by:</h3>
-                <select
-                  className="min-h-[44px] bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
-                >
-                  <option value="medianValueZar">Median Value (ZAR)</option>
-                  <option value="zarPerSqm">ZAR/m²</option>
-                  <option value="propertyCount">Properties on Record</option>
-                  <option value="valueChangePct">Value Change (%)</option>
-                </select>
+          {!isAcknowledged && (
+            <SuburbTermsOfUseBanner
+              isOpen={!isAcknowledged}
+              onAcknowledge={handleAcknowledge}
+            />
+          )}
+          {isAcknowledged && (
+            <>
+              <div id="data-status-banner" />
+              <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 p-4 shadow-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
+                      Colour the map by:
+                    </h3>
+                    <select
+                      className="min-h-[44px] bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
+                      value={mapMetric}
+                      onChange={(e) => setMapMetric(e.target.value as typeof mapMetric)}
+                    >
+                      {mapMetrics.map((m) => (
+                        <option key={m.key} value={m.key}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-          <div id="suburb-table" />
+              <SuburbTable
+                suburbs={suburbs}
+                isLoading={isLoading}
+                error={error}
+                sortBy={sortBy}
+                sortDir={sortDir}
+                onSort={handleSort}
+                searchQuery={searchQuery}
+                onSearchChange={handleSearchChange}
+              />
+            </>
+          )}
         </div>
       </div>
     </div>
