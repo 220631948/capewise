@@ -106,6 +106,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ThemeToggle } from '@/components/ThemeToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
+import { signOutUser } from '@/lib/firebase';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
@@ -126,7 +128,16 @@ export const AppLayout = () => {
   const { unreadCount } = useNotifications();
   const { isMapFullscreen } = useTheme();
   const { services, checkAllServices } = useConnectionHealth();
-  const { error: profileError } = useProfile();
+  const { profile, error: profileError } = useProfile();
+
+  const handleSignOut = async () => {
+    try {
+      await signOutUser();
+    } catch {
+      // signOutUser already clears claim cache + map local state on its own
+      // error path; surface nothing fatal to the user.
+    }
+  };
 
   const isAnyOffline = services.some(s => s.status === 'offline');
   const isAnyDegraded = services.some(s => s.status === 'degraded');
@@ -311,7 +322,7 @@ export const AppLayout = () => {
               <span className={cn("h-1.5 w-1.5 rounded-full", statusColorDot)} />
               <span>{connectionStatusLabel}</span>
               <span className="text-surface-600" aria-hidden="true">|</span>
-              <span>EPSG:4326</span>
+              <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
             </button>
 
             {/* Connectivity Health Indicator Badge */}
@@ -367,25 +378,51 @@ export const AppLayout = () => {
               )}
             </button>
 
-            {/* Profiling thumbnail avatar status */}
-            <button
-              type="button"
-              onClick={() => navigate('/app/profile')}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              aria-label="Open profile settings"
-            >
-              {user?.photoURL ? (
-                <img 
-                  src={user.photoURL} 
-                  alt={user.displayName || 'User profile'} 
-                  className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors" 
-                />
-              ) : (
-                <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-emerald-800 dark:text-emerald-300 font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
-                  {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
-                </span>
-              )}
-            </button>
+            {/* Profiling thumbnail avatar status + account menu (FUNC-002) */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  aria-label="Open account menu"
+                >
+                  {user?.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={user.displayName || 'User profile'}
+                      className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors"
+                    />
+                  ) : (
+                    <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-emerald-800 dark:text-emerald-300 font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
+                      {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
+                    </span>
+                  )}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl p-0">
+                <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800">
+                  <p className="text-xs font-medium text-surface-900 dark:text-surface-100">
+                    {user?.displayName || user?.email || 'User'}
+                  </p>
+                  <p className="text-[10px] text-surface-500 dark:text-surface-400 truncate">
+                    {user?.email || '—'}
+                  </p>
+                </div>
+                <div className="px-4 py-2 text-[10px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider border-b border-surface-200/50 dark:border-surface-800/50">
+                  {profile?.role ? profile.role.charAt(0).toUpperCase() + profile.role.slice(1) : 'STANDARD_USER'} · {profile?.tenantId || 'TENANT_COMPANYA'}
+                </div>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
+                  <span>Profile &amp; Settings</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error dark:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <span className="h-4 w-4 shrink-0 text-state-error dark:text-rose-400">🚪</span>
+                  <span>Sign Out Session</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </header>
 
