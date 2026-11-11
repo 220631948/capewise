@@ -54,7 +54,7 @@
 import type { Express, RequestHandler, Response } from 'express';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { enrichSuburbStats } from '../../services/suburbValuationService';
+import { enrichSuburbStats, type CoctSuburbValuationRow } from '../../services/suburbValuationService';
 import type { SuburbChoroplethFeature, SuburbListItem } from '../../types/suburb';
 
 const VALUATIONS_URL =
@@ -159,7 +159,7 @@ export function applySuburbQuery(
   };
 }
 
-async function fetchValuationRows(): Promise<Record<string, unknown>[]> {
+async function fetchValuationRows(): Promise<CoctSuburbValuationRow[]> {
   const params = new URLSearchParams({
     where: '1=1',
     outFields: 'OFFICIAL_SUBURB,NUM_RES_PROP,MED_LAND_EXTENT_m2,GV2022_VAL,GV2025_VAL',
@@ -182,7 +182,9 @@ async function fetchValuationRows(): Promise<Record<string, unknown>[]> {
     if (payload?.error) {
       throw new Error(payload.error.message ?? 'CoCT valuations returned an error');
     }
-    return (payload.features ?? []).map((f) => f.attributes ?? {});
+    return (payload.features ?? []).map(
+      (f) => (f.attributes ?? {}) as CoctSuburbValuationRow
+    );
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
       throw new UpstreamTimeoutError('CoCT valuations timed out');
@@ -193,10 +195,25 @@ async function fetchValuationRows(): Promise<Record<string, unknown>[]> {
   }
 }
 
-async function loadSuburbStats(): Promise<StatsSnapshot> {
-  if (statsCache && Date.now() - statsCache.fetchedAt < STATS_TTL_MS) {
-    return statsCache;
+interface StatsResult {
+  snapshot: StatsSnapshot;
+  /** True when the served snapshot is older than the TTL (upstream unavailable). */
+  stale: boolean;
+}
+
+async function loadSuburbStats(): Promise<StatsResult> {
+  const now = Date.now();
+  const fresh = statsCache && now - statsCache.fetchedAt < STATS_TTL_MS;
+  if (fresh) return { snapshot: statsCache, stale: false };
+
+  // Serve whatever we have immediately (even if expired), then refresh in the
+  // background so an upstream stall never blocks the public dashboard.
+  if (statsCache) {
+    void refreshStatsInBackground();
+    return { snapshot: statsCache, stale: true };
   }
+
+  // No cache at all: block on the upstream (first request populates the cache).
   if (!statsInFlight) {
     statsInFlight = (async () => {
       const rows = await fetchValuationRows();
@@ -210,7 +227,22 @@ async function loadSuburbStats(): Promise<StatsSnapshot> {
       statsInFlight = null;
     });
   }
-  return statsInFlight;
+  return { snapshot: await statsInFlight, stale: false };
+}
+
+/** Refetch valuations in the background; failures keep the expired cache live. */
+function refreshStatsInBackground(): void {
+  void (async () => {
+    try {
+      const rows = await fetchValuationRows();
+      statsCache = {
+        suburbs: enrichSuburbStats(rows),
+        fetchedAt: Date.now(),
+      };
+    } catch {
+      // Keep serving the expired cache; the next request retries.
+    }
+  })();
 }
 
 function choroplethPathCandidates(): string[] {
@@ -297,9 +329,9 @@ export function registerSuburbRoutes(
   app.get('/api/suburbs', ...middleware, async (req, res) => {
     const query = parseSuburbQuery(req.query as Record<string, unknown>);
     let snapshot: StatsSnapshot;
-    let stale = false;
+    let stale: boolean;
     try {
-      snapshot = await loadSuburbStats();
+      ({ snapshot, stale } = await loadSuburbStats());
     } catch (error) {
       if (!statsCache) {
         console.error('[suburbs] upstream failure', error);
@@ -328,9 +360,9 @@ export function registerSuburbRoutes(
 
   app.get('/api/suburbs/choropleth', ...middleware, async (_req, res) => {
     let statsSnapshot: StatsSnapshot;
-    let stale = false;
+    let stale: boolean;
     try {
-      statsSnapshot = await loadSuburbStats();
+      ({ snapshot: statsSnapshot, stale } = await loadSuburbStats());
     } catch (error) {
       if (!statsCache) {
         console.error('[suburbs] choropleth stats failure', error);

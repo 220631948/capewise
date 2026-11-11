@@ -84,7 +84,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
         )}
       </td>
       <td className="py-3 px-4 tabular-nums font-mono text-surface-700 dark:text-surface-300">
-        {suburb.propertyCount.toLocaleString('en-ZA')}
+        {suburb.propertyCount == null ? '—' : suburb.propertyCount.toLocaleString('en-ZA')}
       </td>
     </tr>
   );

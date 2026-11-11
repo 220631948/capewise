@@ -48,7 +48,7 @@ export interface SuburbListItem {
   medianValueZar: number | null;
   /** Median value ÷ median land extent. A ratio of medians, not a per-parcel rate. */
   zarPerSqm: number | null;
-  propertyCount: number;
+  propertyCount: number | null;
   valueChangePct: number | null;
   provenanceBadge: string;
   geometry?: GeoJSON.Polygon;

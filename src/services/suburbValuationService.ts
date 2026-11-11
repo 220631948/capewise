@@ -71,7 +71,7 @@ export function enrichSuburbStats(rows: CoctSuburbValuationRow[]): SuburbListIte
         suburb,
         medianValueZar,
         zarPerSqm,
-        propertyCount: row.NUM_RES_PROP ?? 0,
+        propertyCount: row.NUM_RES_PROP ?? null,
         valueChangePct,
         provenanceBadge: PROVENANCE_BADGE,
       } satisfies SuburbListItem;
