@@ -64,6 +64,13 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-11-09 SECURITY/CSP: Added Content-Security-Policy, X-Content-Type-Options,
+ *     X-Frame-Options, Referrer-Policy, and Permissions-Policy headers in startServer();
+ *     hardened /api/proxy (exact 20-host Set, HTTPS-only, DNS private-IP block,
+ *     redirect: 'manual', 10s timeout, proxyLimiter); added rate limiters on
+ *     cadastre/search/admin/register-tenant routes; removed profile fallback in
+ *     resolveRequesterIdentity and header identity trust in resolvePlanningTenant;
+ *     scoped GET /api/workspaces to caller tenant.
  *   - 2026-10-28 (PBI-039 Commercial Wedge): Mounted /api/billing/create-checkout-session,
  *     /api/billing/webhook, /api/billing/entitlements/status, and /api/billing/mock-complete
  *     backed by PaymentGatewayService with PayFast and Mock providers. Updated

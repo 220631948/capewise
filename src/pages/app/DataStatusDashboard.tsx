@@ -20,8 +20,9 @@
  *   - SOURCES constant (source status manifest)
  *
  * DEPENDENCIES:
- *   - lucide-react icons
- *   - React only (no data-layer imports)
+ *   - react, lucide-react icons
+ *   - @/components/ui/useToast (useToast)
+ *   - @/contexts/AuthContext (useAuth)
  *
  * DATA FLOW:
  *   Input:
@@ -30,6 +31,8 @@
  *     Rendered source health dashboard
  *
  * CHANGE NOTES:
+ *   - 2026-11-09: Guarded live diagnostic probe/ping actions with authenticated
+ *     user context (useAuth) and toast feedback.
  *   - Status values are static sample data, not real monitoring output
  *   - TRACK R7: header clarified as Diagnostics Lab curated manifest with DEMO banner (copy-only)
  *   - 2026-09-04 UI/UX: validation log table gains caption/scope/tabular-nums.

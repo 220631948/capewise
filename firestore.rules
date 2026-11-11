@@ -32,6 +32,10 @@ rules_version = '2';
  *     allow/deny per match path
  *
  * CHANGE NOTES:
+ *   - 2026-11-09 SECURITY: Tenant-scoped /erfs and /source_catalog reads/writes
+ *     (preserving legacy empty-tenantId read tolerance), restricted /report_seals
+ *     direct reads to isAuth(), and required userId == request.auth.uid on
+ *     /diagnostics creates.
  *   - P0 TRUST (2026-09-27): `create` on /users and /user_profiles was
  *     `isOwner(uid) && isRequestUidMatch()` only, so any user could create their
  *     own document with `role: 'super_admin'` / `isSuperAdmin: true` and be

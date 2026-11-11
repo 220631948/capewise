@@ -3,77 +3,45 @@
  * ============================================================
  * FILE: src/components/property/RatesServicesScorecard.tsx
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's components layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: src/components/property/RatesServicesScorecard.tsx
- * PURPOSE:
  *   Year-aware municipal rates and services scorecard for the active
- *   parcel. Delegates statutory tariff math to
- *   SpatialComputationService.computeValuationMatrix for a selectable
- *   financial year and renders the resulting utility breakdown.
+ *   parcel. Resolves commercial category via SpatialComputationService,
+ *   computes FY2026/27 post-SAPOA property rates via computeCoctRates(),
+ *   and gates fixed utilities behind ANNEXURE6_FIXED_UTILITIES_VERIFIED.
  *
  * RESPONSIBILITIES:
  *   - Allow selecting an assessment year (2024/2025/2026)
- *   - Compute the valuation matrix via SpatialComputationService
- *   - Render 4-tile service breakdown and aggregate monthly bill
+ *   - Compute legacy band context via computeValuationMatrix and FY2026/27
+ *     rates via computeCoctRates()
+ *   - Render service breakdown tiles, "Pending PDF" utility status when
+ *     unverified, and Rates Calculator trigger
  *
  * ARCHITECTURE ROLE:
- *   Client surface for the shared spatial computation service; keeps
- *   tariff formulas in the service layer and presentation in the card.
+ *   Client surface for SpatialComputationService; keeps tariff formulas in
+ *   the service layer and presentation in the scorecard.
  *
  * KEY ELEMENTS:
- *   - RatesServicesScorecard component (props: className)
- *   - ratesMatrix useMemo: computeValuationMatrix(valuation, zoning, year)
- *   - breakdownBlocks: display metadata for each service tile
+ *   - RatesServicesScorecard component (props: className, onOpenRatesCalculator)
+ *   - computation useMemo: computeValuationMatrix + computeCoctRates
  *
  * DEPENDENCIES:
- *   - SpatialComputationService (../../services/SpatialComputationService)
- *   - useSiteReport hook, lucide-react icons, cn utility
+ *   - SpatialComputationService, computeCoctRates (../../services/SpatialComputationService)
+ *   - ANNEXURE6_FIXED_UTILITIES_VERIFIED (@/config/complianceFlags)
+ *   - useSiteReport (@/hooks/useSiteReport), react-router (Link), lucide-react, cn
  *
  * DATA FLOW:
  *   Input:
  *     parcel from useSiteReport; selectedYear state
  *   Output:
- *     monthlyPropertyRatesZar, water/electricity/refuse bases,
- *     totalMonthlyUtilityEstimateZar
+ *     FY2026/27 monthly rates and gated fixed-utility tiles (ZAR/month)
  *
  * CHANGE NOTES:
- *   - Tariffs shift dynamically on July 1st annually per CoCT
- *   - Estimates are advisory with POPIA disclaimer
+ *   - 2026-11-11 (Slice 1A): Integrated computeCoctRates() FY2026/27 post-SAPOA
+ *     rates and ANNEXURE6_FIXED_UTILITIES_VERIFIED gating; collapsed duplicate
+ *     FILE: header blocks.
+ *
+ * AI AGENT NOTES:
+ *   - Never hardcode property-rate factors or unverified utility charges.
+ *   - Estimates are advisory only; legal disclaimer is rendered in UI.
  * ============================================================
  */
 import React, { useMemo, useState } from 'react';

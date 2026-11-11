@@ -42,12 +42,16 @@
  *   - SpatialComputationService.filterComparableSales:
  *     CMA Studio dynamic radius, zoning match, and recency filtering with variance stats.
  *   - SpatialComputationService.calculateBuffer: guarded turf.buffer wrapper.
+ *   - COCT_POST_SAPOA_2026_27_FACTORS / computeCoctRates / checkValuationSanityZar:
+ *     Slice 1A FY2026/27 post-SAPOA rates engine and input sanity guard.
  *
  * DEPENDENCIES:
- *   - @turf/turf (point, distance, buffer, kinks, bbox, centroid)
+ *   - @turf/* modular packages (point, distance, buffer, kinks, bbox, centroid)
  *   - ../types/spatial (SpatialValidationResult, MunicipalValuationBand,
  *     ValuationMatrixResult, ComparablePropertySale, LngLatTuple, ProjectedXY,
  *     CmaFilterOptions, CmaCandidate, CmaAnalysisResult)
+ *   - ../config/complianceFlags (ANNEXURE6_FIXED_UTILITIES_VERIFIED)
+ *   - ../components/property/coctUtilityTariffs (COCT_ANNEXURE6_2026_27_METER_CHARGES, CoctWaterMeterSizeMm)
  *
  * DATA FLOW:
  *   Input:
@@ -61,6 +65,11 @@
  *     buffer FeatureCollections.
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Slice 1A): Added COCT_POST_SAPOA_2026_27_FACTORS, computeCoctRates(),
+ *     and checkValuationSanityZar() for FY2026/27 post-SAPOA uniform rates with
+ *     R620k residential exemption (capped at R8M) and Annexure 6 utility gating;
+ *     updated calculateValuation() commercial detection to word-boundary regex
+ *     excluding SINGLE RESIDENTIAL.
  *   - 2026-10-28: coctMonthlyRates delegates through the canonical FY2025 entry.
  *   - 2026-10-27: validateGeometry now rejects out-of-range/Null-Island
  *     positions, unclosed or short rings, and unsupported geometry types

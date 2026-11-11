@@ -3,78 +3,48 @@
  * ============================================================
  * FILE: src/components/property/RatesScorecard.tsx
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's components layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - FY2025 property rates delegate to the canonical coctFY2025 entry point.
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: src/components/property/RatesScorecard.tsx
- * PURPOSE:
  *   Computes an estimated monthly municipal rates and services
- *   scorecard for the active parcel. Maps the property valuation to
- *   a Cape Town valuation band and applies residential/commercial
- *   rate factors plus fixed water, electricity, and refuse charges.
+ *   scorecard for the active parcel using the Slice 1A FY2026/27
+ *   post-SAPOA rates engine (computeCoctRates) and gates Annexure 6
+ *   fixed utility charges behind ANNEXURE6_FIXED_UTILITIES_VERIFIED.
  *
  * RESPONSIBILITIES:
- *   - Resolve valuation and commercial status from the parcel
- *   - Map valuation to a ValuationBand (A-D) and compute monthly rates
- *   - Render 4-tile breakdown, band summary, and aggregate bill
+ *   - Resolve official valuation and zoning-derived commercial status
+ *   - Compute FY2026/27 post-SAPOA rates via computeCoctRates()
+ *   - Gate water, sanitation, and refuse fixed tariffs behind
+ *     ANNEXURE6_FIXED_UTILITIES_VERIFIED (showing "Pending PDF" until verified)
+ *   - Render breakdown tiles, valuation band context, and Rates Calculator trigger
  *
  * ARCHITECTURE ROLE:
- *   Client-side CoCT tariff estimator in the property report stack;
- *   produces advisory monthly cost breakdowns from parcel attributes.
+ *   Client-side CoCT rates scorecard in the parcel report stack;
+ *   consumes SpatialComputationService and complianceFlags.
  *
  * KEY ELEMENTS:
  *   - ValuationBand interface
- *   - RatesScorecard component (props: className)
- *   - scorecardReport useMemo: band lookup + rate/service math
+ *   - RatesScorecard component (props: className, onOpenRatesCalculator)
+ *   - scorecardReport useMemo: CoCT FY2026/27 rates + gated utility math
  *
  * DEPENDENCIES:
- *   - useSiteReport hook for the active parcel
- *   - lucide-react icons, cn utility
+ *   - useSiteReport hook (@/hooks/useSiteReport)
+ *   - SpatialComputationService, computeCoctRates (@/services/SpatialComputationService)
+ *   - ANNEXURE6_FIXED_UTILITIES_VERIFIED (@/config/complianceFlags)
+ *   - react-router (Link), lucide-react icons, cn (@/lib/utils)
  *
  * DATA FLOW:
  *   Input:
- *     parcel from useSiteReport (OFC_VAL / OFFICIAL_VALUE, zoning)
+ *     parcel from useSiteReport (OFC_VAL / OFFICIAL_VALUE / OFFICIAL_VAL, zoning)
  *   Output:
- *     breakdown items, activeBand, totalBill (ZAR per month)
+ *     breakdown items, activeBand, postSapoa result, Rates Calculator link/trigger
  *
  * CHANGE NOTES:
- *   - Applies R300,000 residential exemption and standard rate factors
- *     (0.0063 residential, 0.0126 commercial)
- *   - Estimates are advisory; POPIA disclaimer shown in UI
+ *   - 2026-11-11 (Slice 1A): Migrated property rates to computeCoctRates()
+ *     FY2026/27 post-SAPOA factors and gated Annexure 6 fixed utilities behind
+ *     ANNEXURE6_FIXED_UTILITIES_VERIFIED; collapsed duplicate FILE: header blocks.
+ *
+ * AI AGENT NOTES:
+ *   - Never hardcode rate factors or unverified utility tariffs; delegate to
+ *     computeCoctRates() / coctFY2025().
+ *   - Estimates are advisory only; statutory disclaimer is rendered in UI.
  * ============================================================
  */
 import React, { useMemo } from 'react';
