@@ -349,6 +349,8 @@ import { useBookmarks } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityPanel";
+import { SuburbChoroplethLayer } from "@/components/suburb/SuburbChoroplethLayer";
+import { SuburbListItem } from "@/types/suburb";
 
 const AgentScratchpadLayers = lazy(() => import("@/components/map/AgentScratchpadLayers").then(m => ({ default: m.AgentScratchpadLayers })));
 const NeighborhoodMapLayers = lazy(() => import("@/components/neighborhood/NeighborhoodMapLayers").then(m => ({ default: m.NeighborhoodMapLayers })));
@@ -722,6 +724,35 @@ export const MapPage = () => {
   const Source = mapViewportBundle?.Source ?? UnavailableMapPrimitive;
   const Layer = mapViewportBundle?.Layer ?? UnavailableMapPrimitive;
   const Marker = mapViewportBundle?.Marker ?? UnavailableMapPrimitive;
+
+// Suburb Comparison Dashboard state
+const [suburbs, setSuburbs] = useState<SuburbListItem[]>([]);
+const [isSuburbsLoading, setIsSuburbsLoading] = useState(false);
+const [suburbsError, setSuburbsError] = useState<string | null>(null);
+const [suburbMapMetric, setSuburbMapMetric] = useState<'medianValueZar' | 'zarPerSqm' | 'propertyCount' | 'valueChangePct'>('medianValueZar');
+const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
+
+  // Suburb Comparison Dashboard data fetching
+  const fetchSuburbs = useCallback(async () => {
+    setIsSuburbsLoading(true);
+    setSuburbsError(null);
+    try {
+      const response = await fetch('/api/suburbs');
+      if (!response.ok) throw new Error(`Failed to load suburbs: ${response.status}`);
+      const data = await response.json();
+      setSuburbs(data.suburbs || []);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unknown error loading suburbs';
+      setSuburbsError(message);
+      setSuburbs([]);
+    } finally {
+      setIsSuburbsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSuburbs();
+  }, [fetchSuburbs]);
 
   // Desktop: auto-mount after first idle. Mobile: wait for user tap (maplibre WebGL
   // is ~1.1 MB and dominates mobile LCP; deferring until interaction keeps mobile LCP low).
@@ -4678,6 +4709,15 @@ export const MapPage = () => {
         {showSuburbScan && (
           <Suspense fallback={null}>
             <SuburbScanLayer visible={showSuburbScan} />
+          </Suspense>
+        )}
+        {showSuburbChoropleth && (
+          <Suspense fallback={null}>
+            <SuburbChoroplethLayer
+              suburbs={suburbs}
+              metric={suburbMapMetric}
+              mapRef={mapRef}
+            />
           </Suspense>
         )}
         
