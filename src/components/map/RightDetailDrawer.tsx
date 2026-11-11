@@ -446,6 +446,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     if (!feature) return;
     if (isComparing(feature.id)) {
       removeFromCompare(feature.id);
+      toast({
+        title: "Removed from comparison",
+        description: `ERF ${feature.erfNumber || feature.id} removed from comparison tray.`,
+        variant: "default",
+      });
     } else {
       addToCompare({
         id: String(feature.id),
@@ -453,6 +458,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         type: 'parcel',
         projectId: null,
         data: feature as any,
+      });
+      toast({
+        title: "Added to comparison",
+        description: `ERF ${feature.erfNumber || feature.id} added to comparison tray.`,
+        variant: "default",
       });
     }
   };
