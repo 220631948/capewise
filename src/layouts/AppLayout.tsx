@@ -118,6 +118,7 @@ export const AppLayout = () => {
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between
   // renders (React #310). App-map QA 2026-10-04.
@@ -130,11 +131,16 @@ export const AppLayout = () => {
   const { profile, error: profileError } = useProfile();
 
   const handleSignOut = async () => {
+    setSignOutError(null);
     try {
       await logout();
-    } catch {
-      // logout runs the SEC-001 storage purge + Firebase sign-out; surface
-      // nothing fatal to the user on the error path.
+    } catch (error) {
+      // logout runs the SEC-001 storage purge + Firebase sign-out. Report a
+      // failed sign-out so the session is not silently left active on a
+      // shared device; leave a clear retry action.
+      setSignOutError(
+        error instanceof Error ? error.message : 'Sign-out failed. Try again.',
+      );
     }
   };
 
@@ -261,6 +267,25 @@ export const AppLayout = () => {
               className="text-[10px] bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-amber-200 transition-all cursor-pointer"
             >
               Re-sync Session
+            </button>
+          </div>
+        )}
+
+        {/* Sign-out failure banner: kept visible until sign-out succeeds or is retried. */}
+        {signOutError && (
+          <div className="bg-state-error text-white px-6 py-2.5 border-b border-state-error flex items-center justify-between z-50 animate-fade-in text-xs font-medium">
+            <span className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
+              Sign-out failed — {signOutError.replace(/"/g, '')}. Your session may still be active on this device.
+            </span>
+            <button
+              onClick={() => {
+                setSignOutError(null);
+                void handleSignOut();
+              }}
+              className="text-[10px] bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-rose-200 transition-all cursor-pointer"
+            >
+              Retry Sign-out
             </button>
           </div>
         )}

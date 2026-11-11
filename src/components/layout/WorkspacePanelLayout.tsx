@@ -940,7 +940,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
             A single docked button per sheet restores the previous breakpoint's arrangement. */}
         {!effectiveLeftOpen && !isDetailOpen && !isMapFullscreen && (
           <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[var(--z-dock,40)] flex items-center gap-2">
-            {leftPanelContent && (
+            {leftPanelContent && !effectiveLeftOpen && (
               <button
                 type="button"
                 onClick={() => {
