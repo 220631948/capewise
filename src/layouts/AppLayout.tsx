@@ -409,7 +409,7 @@ export const AppLayout = () => {
                   </p>
                 </div>
                 <div className="px-4 py-2 text-[10px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider border-b border-surface-200/50 dark:border-surface-800/50">
-                  {profile?.role ? profile.role.charAt(0).toUpperCase() + profile.role.slice(1) : 'STANDARD_USER'} · {profile?.tenantId || 'TENANT_COMPANYA'}
+                  {profile?.role ? profile.role.charAt(0).toUpperCase() + profile.role.slice(1) : 'STANDARD_USER'} · {profile?.tenantId ? profile.tenantId : profile ? 'No workspace' : 'Loading…'}
                 </div>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">

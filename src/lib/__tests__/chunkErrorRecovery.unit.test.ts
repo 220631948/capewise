@@ -90,9 +90,9 @@ describe('chunkErrorRecovery (FUNC-001)', () => {
     assert.strictEqual(freshTab.reloadCount(), 1, 'new tab gets one fresh reload, not zero');
   });
 
-  test('4. Blocked sessionStorage falls through to one reload rather than a white screen', () => {
+  test('4. Blocked sessionStorage skips auto-reload to prevent reload loops', () => {
     const stub = installWithStubs({ throwOnStorage: true });
     stub.fire();
-    assert.strictEqual(stub.reloadCount(), 1, 'private-mode browsers still recover once');
+    assert.strictEqual(stub.reloadCount(), 0, 'private-mode browsers skip auto-reload to prevent loops; manual recovery retained');
   });
 });

@@ -626,8 +626,8 @@ export default function DealsPage() {
         </div>
 
         {isUsingFixtures && (
-          <div role="status" aria-label="Demo fixtures active" className="flex items-start gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-200">
-            <span className="inline-flex shrink-0 items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-amber-300">Demo</span>
+          <div role="status" aria-label="Demo fixtures active" className="flex items-start gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+            <span className="inline-flex shrink-0 items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-amber-700 dark:text-amber-300">Demo</span>
             <p className="font-mono">
               Showing {enrichedDeals.length} synthetic DEMO fixtures totaling {formatZar(demoPipelineValue)} DEMO — production pipeline {formatZar(totalPipelineValue)}. Fixtures excluded from production totals; create a deal to replace demo.
             </p>
