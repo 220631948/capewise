@@ -96,7 +96,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
               aria-label="Search addresses, Erven, or prompt AI (Command K)"
             >
               <Search className="w-4 h-4 text-primary-500 group-hover:scale-110 transition-transform" aria-hidden="true" />
-              <span className="font-medium hidden sm:inline">
+              <span className="font-medium hidden sm:inline truncate pr-28">
                 Search Erf, Address, or Natural Query...
               </span>
               <span className="font-medium sm:hidden">Search GIS...</span>
