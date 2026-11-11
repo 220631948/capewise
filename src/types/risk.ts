@@ -16,7 +16,7 @@
  * KEY ELEMENTS:
  *   - RiskBand ('Low' | 'Moderate' | 'High' | 'Critical')
  *   - ConfidenceBand ('High' | 'Moderate' | 'Low')
- *   - RiskSubScore (category, score, label, factors)
+ *   - RiskSubScore (category, score: number | null, label: RiskBand | 'Unknown', factors)
  *   - PropertyRiskResult (totalScore, band, subScores, confidenceScore,
  *     confidenceBand, missingData, evaluatedAt)
  *
@@ -30,6 +30,8 @@
  *     PropertyRiskPanel renders the band, sub-scores, and influencing factors.
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Priority 1B Truth Hygiene): Widened RiskSubScore.score (number | null)
+ *     and label (RiskBand | 'Unknown') for unassessed infrastructure categories.
  *   - Band unions drive coloring; adding bands breaks styling switches.
  *   - missingData feeds the 'insufficient data' messaging.
  *
@@ -43,8 +45,8 @@ export type ConfidenceBand = 'High' | 'Moderate' | 'Low';
 
 export interface RiskSubScore {
   category: string;
-  score: number; // 0-100
-  label: RiskBand;
+  score: number | null; // 0-100 when assessed; null when Unknown / Not Assessed
+  label: RiskBand | 'Unknown';
   factors: string[];
 }
 

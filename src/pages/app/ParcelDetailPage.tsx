@@ -40,6 +40,8 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; printable report
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Priority 1B Truth Hygiene): Delegated sub-score rendering to
+ *     formatRiskSubScoreDisplay so null Services Risk renders 'Unknown / Not Assessed'.
  *   - 2026-10-28 (DEFECT-M2-002): the cadastre fetch effect is cancellation-guarded
  *     and clears stale parcelData on ID change, so rapid route transitions no longer
  *     set state after unmount or show the previous parcel's data.
@@ -68,7 +70,7 @@ import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { useCompareState } from '@/contexts/CompareContext';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { PriceForecastChart } from '@/components/charts/PriceForecastChart';
-import { PropertyRiskPanel } from '@/components/risk/PropertyRiskPanel';
+import { PropertyRiskPanel, formatRiskSubScoreDisplay } from '@/components/risk/PropertyRiskPanel';
 import { InsightPanel } from '@/components/ai/InsightPanel';
 import { usePriceForecast } from '@/hooks/usePriceForecast';
 import { useMarketSegments } from '@/hooks/useMarketSegments';
@@ -522,36 +524,32 @@ export const ParcelDetailPage = () => {
                       </div>
 
                       <div className="grid grid-cols-1 gap-4">
-                        {propertyRisk?.subScores.map((sub, i) => (
-                          <div key={i} className="flex gap-4 p-4 rounded-lg bg-surface-50 border border-surface-100 group transition-all hover:bg-surface-50 hover:border-surface-200 hover:shadow-sm">
-                            <div className={cn(
-                              "w-1 h-auto rounded-full",
-                               sub.label === 'Critical' || sub.label === 'High' ? 'bg-rose-500' :
-                               sub.label === 'Moderate' ? 'bg-amber-500' :
-                               'bg-emerald-500'
-                            )} />
-                            <div className="flex-1">
-                              <div className="flex justify-between items-center mb-2">
-                                <h4 className="text-sm font-bold text-surface-900 uppercase tracking-tight">{sub.category}</h4>
-                                <span className={cn(
-                                  "text-xs font-mono font-bold px-2 py-0.5 rounded",
-                                  sub.label === 'Critical' || sub.label === 'High' ? 'text-rose-600 bg-rose-50' :
-                                  sub.label === 'Moderate' ? 'text-amber-600 bg-amber-50' :
-                                  'text-emerald-600 bg-emerald-50'
-                                )}>
-                                  {sub.score}/100
-                                </span>
+                        {propertyRisk?.subScores.map((sub, i) => {
+                          const display = formatRiskSubScoreDisplay(sub);
+                          return (
+                            <div key={i} className="flex gap-4 p-4 rounded-lg bg-surface-50 border border-surface-100 group transition-all hover:bg-surface-50 hover:border-surface-200 hover:shadow-sm">
+                              <div className={cn("w-1 h-auto rounded-full", display.barClass)} />
+                              <div className="flex-1">
+                                <div className="flex justify-between items-center mb-2 gap-2">
+                                  <h4 className="text-sm font-bold text-surface-900 uppercase tracking-tight">{sub.category}</h4>
+                                  <span className={cn(
+                                    "text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0",
+                                    display.badgeClass
+                                  )}>
+                                    {display.scoreText}
+                                  </span>
+                                </div>
+                                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+                                  {sub.factors.map((f, j) => (
+                                    <li key={j} className="text-[11px] text-surface-600 flex items-start gap-1.5">
+                                      <span className="text-surface-300 mt-1">•</span> {f}
+                                    </li>
+                                  ))}
+                                </ul>
                               </div>
-                              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
-                                {sub.factors.map((f, j) => (
-                                  <li key={j} className="text-[11px] text-surface-600 flex items-start gap-1.5">
-                                    <span className="text-surface-300 mt-1">•</span> {f}
-                                  </li>
-                                ))}
-                              </ul>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                       
                       <div className="mt-8 p-4 rounded-lg border border-primary-100 bg-primary-50/50">

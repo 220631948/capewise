@@ -52,7 +52,8 @@
  *     distanceToCoast is not null; weights are renormalized by weightSum.
  *   - Compliance score = min(restrictions * 15 + 30, 90).
  *   - Confidence = 100 - (missingDataCount * 25), clamped >= 0.
- *   - Services Risk is a hard-coded default (score 10) for the region.
+ *   - Services Risk reports score: null / label: 'Unknown' / 'Unknown / Not Assessed'
+ *     when live municipal utility & fibre telemetry is unavailable, and is omitted from weighted scoring.
  *
  * AI AGENT NOTES:
  *   - Keep band thresholds (80/60/30) consistent between getRiskBand and
@@ -131,23 +132,21 @@ export function calculatePropertyRisk(
     complianceFactors.push('No active stop-work orders');
   }
 
-  // Infrastructure Risk (Calculated based on defaults for the region)
-  const infraScore = 10;
+  // Services Risk: no live municipal utility or fibre telemetry feed exists yet.
+  missingData.push('Services Risk');
   const infraFactors = [
-    'Stable utility grid connection',
-    'Municipal water pressure within spec',
-    'Fibre-to-the-home coverage: 100%'
+    'Municipal services & fibre coverage: Unknown / Not Assessed (no live municipal telemetry feed)'
   ];
-  
+
   subScores.push({ category: 'Flood Risk', score: floodScore, label: getRiskBand(floodScore), factors: floodFactors });
   subScores.push({ category: 'Zoning Risk', score: zoningScore, label: getRiskBand(zoningScore), factors: zoningFactors });
   subScores.push({ category: 'Compliance Risk', score: complianceScore, label: getRiskBand(complianceScore), factors: complianceFactors });
-  subScores.push({ category: 'Services Risk', score: infraScore, label: getRiskBand(infraScore), factors: infraFactors });
-  
+  subScores.push({ category: 'Services Risk', score: null, label: 'Unknown', factors: infraFactors });
+
   if (distanceToCoast !== null) {
     subScores.push({ category: 'Hazard Exposure', score: exposureScore, label: getRiskBand(exposureScore), factors: exposureFactors });
   }
-  
+
   // Weights
   const weights = {
     'Flood Risk': 0.35,
@@ -156,10 +155,11 @@ export function calculatePropertyRisk(
     'Services Risk': 0.1,
     'Hazard Exposure': distanceToCoast !== null ? 0.25 : 0,
   };
-  
+
   let totalScore = 0;
   let weightSum = 0;
   subScores.forEach(s => {
+    if (s.score === null) return;
     const w = weights[s.category as keyof typeof weights] || 0;
     totalScore += s.score * w;
     weightSum += w;
