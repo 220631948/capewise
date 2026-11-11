@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Municipal Rates Modelling Cape Town | FY2025 | CapeWise</title>
+<meta name="description" content="Cape Town municipal rates modelling for developers: FY2025 sliding-tier band table with residential exemption, monthly rates estimates and multi-year comparison. A model &mdash; confirm with the City." />
+<link rel="canonical" href="https://capewise.co.za/municipal-rates-modelling-cape-town" />
+<meta name="theme-color" content="#0e98d9" />
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "Municipal rates modelling Cape Town | CapeWise",
+  "url": "https://capewise.co.za/municipal-rates-modelling-cape-town",
+  "description": "Cape Town municipal rates modelling: FY2025 sliding-tier band table.",
+  "isPartOf": {
+    "@type": "WebSite",
+    "name": "CapeWise",
+    "url": "https://capewise.co.za/"
+  }
+}
+</script>
+<style>
+  :root{--primary:#0e98d9;--surface-950:#0b1120;--surface-900:#0f172a;--surface-800:#1e293b;--surface-400:#94a3b8;--surface-300:#cbd5e1;--text:#f8fafc}
+  *{box-sizing:border-box} html{scroll-behavior:smooth}
+  body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--surface-950);color:var(--text);line-height:1.6}
+  a{color:var(--primary);text-decoration:none} a:hover{text-decoration:underline}
+  .container{max-width:720px;margin:0 auto;padding:0 1.5rem}
+  header{background:var(--surface-900);border-bottom:1px solid var(--surface-800);position:sticky;top:0;z-index:10}
+  header .container{display:flex;align-items:center;justify-content:space-between;padding:1rem 0}
+  .brand{font-weight:800;font-size:1.25rem;letter-spacing:-0.02em}
+  .brand span{color:var(--primary)}
+  nav a{margin-left:1.25rem;font-size:0.9rem;color:var(--surface-400);font-weight:600}
+  nav a:hover{color:var(--text)}
+  main{padding:3rem 0}
+  h1{font-size:2rem;font-weight:800;line-height:1.2;letter-spacing:-0.02em;margin:0 0 1rem}
+  h1 .accent{color:var(--primary)}
+  h2{font-size:1.25rem;font-weight:700;margin:2rem 0 0.75rem;color:var(--text)}
+  p{color:var(--surface-300);margin:0 0 1rem}
+  ul{color:var(--surface-300);padding-left:1.25rem;margin:0 0 1rem}
+  li{margin:0.35rem 0}
+  .badge{display:inline-block;font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;padding:0.2rem 0.5rem;border-radius:4px;border:1px solid var(--primary);color:var(--primary);margin-bottom:1rem}
+  .cta{display:inline-block;background:var(--primary);color:#fff;font-weight:700;padding:0.7rem 1.4rem;border-radius:8px;margin-top:1rem}
+  .cta:hover{opacity:0.9}
+  .card{background:var(--surface-900);border:1px solid var(--surface-800);border-radius:10px;padding:1.25rem;margin:1.25rem 0}
+  .muted{color:var(--surface-400);font-size:0.85rem}
+  table{width:100%;border-collapse:collapse;margin:1rem 0;font-size:0.9rem}
+  th,td{border:1px solid var(--surface-800);padding:.5rem .75rem;text-align:left;color:var(--surface-300)}
+  th{background:var(--surface-800);color:var(--text)}
+  footer{border-top:1px solid var(--surface-800);padding:2rem 0;margin-top:3rem;color:var(--surface-400);font-size:0.85rem}
+</style>
+</head>
+<body>
+<header>
+  <div class="container">
+    <a href="/" class="brand">Cape<span>Wise</span></a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/sources">Data Catalog</a>
+      <a href="/app/map">Live Map</a>
+    </nav>
+  </div>
+</header>
+<main class="container">
+  <span class="badge">Cape Town municipal rates &middot; FY2025 band model</span>
+  <h1>Municipal rates modelling for Cape Town property development</h1>
+  <p>Model monthly municipal property rates for a Cape Town parcel using the product's own FY2025 sliding-tier band table, with the residential exemption and a multi-year fiscal comparison. This is a model to work from &mdash; confirm current tariffs with the City of Cape Town.</p>
+
+  <div class="card">
+    <h2>What the model does</h2>
+    <ul>
+      <li>Computes sliding-tier monthly property rates from the FY2025 band table.</li>
+      <li>Applies the residential exemption.</li>
+      <li>Produces a multi-year fiscal comparison for valuation scenarios.</li>
+      <li>Values feed feasibility scoring and the cryptographic due-diligence dossier.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Valuation rates &mdash; never hardcoded</h2>
+    <table>
+      <tr><th>Item</th><th>Source</th></tr>
+      <tr><td>Monthly property rates (ZAR)</td><td>coctFY2025() &mdash; canonical Cape Town FY2025 computation</td></tr>
+      <tr><td>Residential exemption</td><td>FY2025 band table logic</td></tr>
+      <tr><td>Hardcoded tariff figures</td><td>None &mdash; delegated to coctFY2025()</td></tr>
+    </table>
+    <p class="muted">Per AGENTS.md &sect;5, valuation rates are never hardcoded; they delegate to coctFY2025().</p>
+  </div>
+
+  <div class="card">
+    <h2>What to consider</h2>
+    <ul>
+      <li>The band table is this product's model, not an enacted tariff list &mdash; confirm current rates with the City.</li>
+      <li>MPRA Section 49 objection packets are generated client-side and sealed server-side (SHA-256), but do not substitute for formal council approval.</li>
+      <li>No inventing of valuations; the server recomputes rates and rejects material mismatches (&gt;1% tolerance).</li>
+    </ul>
+  </div>
+
+  <p class="muted">Data jurisdiction: City of Cape Town / Western Cape. Spatial standard: EPSG:4326.</p>
+  <a href="/app/map" class="cta">Model rates on the live map</a>
+</main>
+<footer class="container">
+  CapeWise &middot; <a href="/cadastral-mapping-cape-town">Cadastral mapping</a> &middot;
+  <a href="/zoning-screening-cape-town">Zoning screening</a> &middot;
+  <a href="/property-intelligence-cape-town">Property intelligence</a>
+</footer>
+</body>
+</html>
