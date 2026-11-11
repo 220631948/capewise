@@ -220,7 +220,15 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       authInitialized = true;
       let currentToken: string | null = null;
       let tokenClaims: Record<string, any> | null = null;
-      
+      // Identity this invocation started for. A logout (or a newer token event
+      // for another user) that lands while we await inside must stop this
+      // callback from re-writing claims or publishing the stale user.
+      const isStale = () =>
+        isLoggingOutRef.current ||
+        !isMountedRef.current ||
+        (auth.currentUser && auth.currentUser !== (currentUser ?? null)) ||
+        (!auth.currentUser && currentUser !== null);
+
       if (currentUser) {
         // A new authenticated session has started: clear the logout guard so
         // the periodic claims refresh runs again for this session.
@@ -239,10 +247,13 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
             // A user's custom tenant claims are considered available if role and/or tenantId is defined
             if (tokenClaims && (tokenClaims.role || tokenClaims.tenantId)) {
               hasCustomClaims = true;
+              // The session may have changed while we awaited: never re-seed
+              // storage or publish state for a user who is no longer signed in.
+              if (isStale()) return;
               (currentUser as any).tenantId = tokenClaims.tenantId || null;
               (currentUser as any).role = tokenClaims.role || null;
               (currentUser as any).superadmin = tokenClaims.superadmin || false;
-              
+
               localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
               localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
               break;
@@ -270,7 +281,8 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
                   role: profileData.role || 'viewer',
                   superadmin: profileData.role === 'super_admin' || false
                 };
-                
+
+                if (isStale()) return;
                 localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
                 localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
                 break;
@@ -299,6 +311,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         if (!hasCustomClaims) {
           try {
             const tokenResult = await currentUser.getIdTokenResult(false);
+            if (isStale()) return;
             tokenClaims = tokenResult.claims;
             (currentUser as any).tenantId = tokenClaims.tenantId || null;
             (currentUser as any).role = tokenClaims.role || null;
@@ -315,6 +328,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       }
       
       if (!isMountedRef.current) return;
+      // A logout (or a newer token event) overtook this invocation mid-flight:
+      // do not publish this user's state or resolve auth readiness.
+      if (isLoggingOutRef.current) return;
       setUser(currentUser);
       setClaims(tokenClaims);
       // Explicitly resolve only AFTER claims polling/fallback finishes in both branches (user and null)

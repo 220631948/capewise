@@ -160,16 +160,16 @@ export interface PipelineStageConfig {
 }
 
 export const PIPELINE_STAGES: PipelineStageConfig[] = [
-  { id: 'lead', label: 'Discovery / Sourcing', badge: 'Sourcing', color: 'text-sky-400', border: 'border-sky-500/30', bg: 'bg-sky-500/10', text: 'text-sky-300' },
-  { id: 'qualified', label: 'Qualified Acquisition', badge: 'Qualified', color: 'text-primary-400', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-primary-300' },
-  { id: 'site_analysis', label: 'Site & Zoning Rights', badge: 'DMS Rights', color: 'text-cyan-400', border: 'border-cyan-500/30', bg: 'bg-cyan-500/10', text: 'text-cyan-300' },
-  { id: 'due_diligence', label: 'Due Diligence & Audit', badge: 'Audit / OSINT', color: 'text-purple-400', border: 'border-purple-500/30', bg: 'bg-purple-500/10', text: 'text-purple-300' },
-  { id: 'valuation', label: 'Valuation & Fiscal Review', badge: 'GV2025 Roll', color: 'text-amber-400', border: 'border-amber-500/30', bg: 'bg-amber-500/10', text: 'text-amber-300' },
-  { id: 'negotiation', label: 'Commercial Negotiation', badge: 'Negotiating', color: 'text-orange-400', border: 'border-orange-500/30', bg: 'bg-orange-500/10', text: 'text-orange-300' },
-  { id: 'offer', label: 'Offer / LOI Execution', badge: 'Offer / LOI', color: 'text-pink-400', border: 'border-pink-500/30', bg: 'bg-pink-500/10', text: 'text-pink-300' },
-  { id: 'under_contract', label: 'Under Contract / Escrow', badge: 'In Escrow', color: 'text-teal-400', border: 'border-teal-500/30', bg: 'bg-teal-500/10', text: 'text-teal-300' },
-  { id: 'closed', label: 'Closed Won / Registered', badge: 'Closed Won', color: 'text-emerald-400', border: 'border-emerald-500/30', bg: 'bg-emerald-500/15', text: 'text-emerald-300' },
-  { id: 'lost', label: 'Closed Lost / Archived', badge: 'Closed Lost', color: 'text-rose-400', border: 'border-rose-500/30', bg: 'bg-rose-500/10', text: 'text-rose-300' },
+  { id: 'lead', label: 'Discovery / Sourcing', badge: 'Sourcing', color: 'text-sky-400', border: 'border-sky-500/30', bg: 'bg-sky-500/10', text: 'text-sky-700 dark:text-sky-300' },
+  { id: 'qualified', label: 'Qualified Acquisition', badge: 'Qualified', color: 'text-primary-400', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-primary-700 dark:text-primary-300' },
+  { id: 'site_analysis', label: 'Site & Zoning Rights', badge: 'DMS Rights', color: 'text-cyan-400', border: 'border-cyan-500/30', bg: 'bg-cyan-500/10', text: 'text-cyan-700 dark:text-cyan-300' },
+  { id: 'due_diligence', label: 'Due Diligence & Audit', badge: 'Audit / OSINT', color: 'text-purple-400', border: 'border-purple-500/30', bg: 'bg-purple-500/10', text: 'text-purple-700 dark:text-purple-300' },
+  { id: 'valuation', label: 'Valuation & Fiscal Review', badge: 'GV2025 Roll', color: 'text-amber-400', border: 'border-amber-500/30', bg: 'bg-amber-500/10', text: 'text-amber-700 dark:text-amber-300' },
+  { id: 'negotiation', label: 'Commercial Negotiation', badge: 'Negotiating', color: 'text-orange-400', border: 'border-orange-500/30', bg: 'bg-orange-500/10', text: 'text-orange-700 dark:text-orange-300' },
+  { id: 'offer', label: 'Offer / LOI Execution', badge: 'Offer / LOI', color: 'text-pink-400', border: 'border-pink-500/30', bg: 'bg-pink-500/10', text: 'text-pink-700 dark:text-pink-300' },
+  { id: 'under_contract', label: 'Under Contract / Escrow', badge: 'In Escrow', color: 'text-teal-400', border: 'border-teal-500/30', bg: 'bg-teal-500/10', text: 'text-teal-700 dark:text-teal-300' },
+  { id: 'closed', label: 'Closed Won / Registered', badge: 'Closed Won', color: 'text-emerald-400', border: 'border-emerald-500/30', bg: 'bg-emerald-500/15', text: 'text-emerald-700 dark:text-emerald-300' },
+  { id: 'lost', label: 'Closed Lost / Archived', badge: 'Closed Lost', color: 'text-rose-400', border: 'border-rose-500/30', bg: 'bg-rose-500/10', text: 'text-rose-700 dark:text-rose-300' },
 ];
 
 const FALLBACK_FIXTURE_DEALS: Deal[] = [
@@ -1045,7 +1045,7 @@ export default function DealsPage() {
                           )}
                           {visibleColumns.priority && (
                             <td className={rowPadding}>
-                              <span className={cn('text-[10px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border', deal.priority === 'High' ? 'bg-rose-500/20 text-rose-300 border-rose-500/30' : deal.priority === 'Medium' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' : 'bg-surface-200 text-surface-700 border-surface-400')}>{deal.priority}</span>
+                              <span className={cn('text-[10px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border', deal.priority === 'High' ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/30' : deal.priority === 'Medium' ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/30' : 'bg-surface-200 text-surface-700 border-surface-400')}>{deal.priority}</span>
                             </td>
                           )}
                           {visibleColumns.valuation && (

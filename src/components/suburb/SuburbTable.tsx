@@ -67,8 +67,9 @@ export interface SuburbTableProps {
   onRetry: () => void;
 }
 
+// Metric columns rendered beside the dedicated (separately sortable) Suburb
+// header. `suburb` is deliberately absent here: it has its own <th>.
 const SORTABLE_COLUMNS: SuburbSortField[] = [
-  'suburb',
   'medianValueZar',
   'zarPerSqm',
   'valueChangePct',
@@ -119,13 +120,37 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
   onRetry,
 }) => {
   if (error) {
+    // Keep the search control rendered: "Retry" repeats the same query, so the
+    // user must be able to correct or clear the search from the error state.
     return (
-      <div className="bg-state-error/10 border border-state-error/30 rounded-xl p-6 text-center">
-        <p className="text-state-error font-medium">Failed to load suburb data</p>
-        <p className="text-sm text-surface-500 mt-1">{error}</p>
-        <Button variant="outline" className="mt-4" onClick={onRetry}>
-          Retry
-        </Button>
+      <div className="space-y-4">
+        <div className="bg-state-error/10 border border-state-error/30 rounded-xl p-6 text-center">
+          <p className="text-state-error font-medium">Failed to load suburb data</p>
+          <p className="text-sm text-surface-500 mt-1">{error}</p>
+          <div className="flex items-center justify-center gap-3 mt-4">
+            <Button variant="outline" onClick={onRetry}>
+              Retry
+            </Button>
+            {searchQuery && (
+              <Button variant="ghost" onClick={() => onSearchChange('')}>
+                Clear search
+              </Button>
+            )}
+          </div>
+        </div>
+        <div className="relative max-w-md mx-auto">
+          <Search
+            className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400"
+            aria-hidden="true"
+          />
+          <Input
+            type="search"
+            placeholder="Search suburbs..."
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            className="pl-10 min-h-[44px] text-sm"
+          />
+        </div>
       </div>
     );
   }

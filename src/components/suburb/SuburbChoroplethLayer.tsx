@@ -92,10 +92,16 @@ const FILL_LAYER_ID = 'suburb-choropleth-fill';
 const LINE_LAYER_ID = 'suburb-choropleth-line';
 
 let cachedFeatures: SuburbChoroplethFeature[] | null = null;
+let cachedFeaturesAt = 0;
 let inFlight: Promise<SuburbChoroplethFeature[]> | null = null;
+// Matches the server's 10-minute stats TTL: without an expiry, reopening the
+// map keeps colouring polygons from a snapshot the table has already replaced.
+const CACHE_TTL_MS = 10 * 60 * 1000;
 
 async function loadFeatures(): Promise<SuburbChoroplethFeature[]> {
-  if (cachedFeatures) return cachedFeatures;
+  if (cachedFeatures && Date.now() - cachedFeaturesAt < CACHE_TTL_MS) {
+    return cachedFeatures;
+  }
   if (!inFlight) {
     // The shared request owns its lifetime: one component unmounting must not
     // abort a fetch another visible instance is still awaiting.
@@ -109,6 +115,7 @@ async function loadFeatures(): Promise<SuburbChoroplethFeature[]> {
       }
       const payload = (await response.json()) as SuburbChoroplethResponse;
       cachedFeatures = payload.features ?? [];
+      cachedFeaturesAt = Date.now();
       return cachedFeatures;
     })().finally(() => {
       inFlight = null;
@@ -159,7 +166,9 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
   useEffect(() => {
     if (!visible) return;
     let mounted = true;
-    if (cachedFeatures) {
+    // Only reuse the cache while it is fresh; otherwise revalidate against the
+    // API so reopen shows the same snapshot the table shows.
+    if (cachedFeatures && Date.now() - cachedFeaturesAt < CACHE_TTL_MS) {
       setFeatures(cachedFeatures);
       return;
     }
