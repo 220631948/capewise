@@ -322,15 +322,17 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         }
         
         currentToken = getCachedGoogleAccessToken();
+        if (isStale()) return;
         setGoogleAccessToken(currentToken);
       } else {
+        if (isStale()) return;
         setGoogleAccessToken(null);
       }
-      
+
       if (!isMountedRef.current) return;
-      // A logout (or a newer token event) overtook this invocation mid-flight:
+      // A logout or a newer token event overtook this invocation mid-flight:
       // do not publish this user's state or resolve auth readiness.
-      if (isLoggingOutRef.current) return;
+      if (isStale()) return;
       setUser(currentUser);
       setClaims(tokenClaims);
       // Explicitly resolve only AFTER claims polling/fallback finishes in both branches (user and null)
