@@ -310,11 +310,11 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                     New Building Erection
                   </span>
                   <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
-                    17 Years
+                    11 Years
                   </span>
                 </div>
                 <p className="text-[11px] text-surface-500">
-                  20% in Year 1, followed by 5% per annum for 16 years (100% total write-off).
+                  20% in Year 1, followed by 8% per annum over the next 10 years (100% over 11 years).
                 </p>
               </button>
 
@@ -333,11 +333,11 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                     Low-Cost Residential
                   </span>
                   <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
-                    16 Years
+                    7 Years
                   </span>
                 </div>
                 <p className="text-[11px] text-surface-500">
-                  25% in Year 1, followed by 5% per annum for 15 years on qualifying affordable units.
+                  25% in Year 1, followed by 13% per annum for 5 years, then 10% in year 7 (100% over 7 years).
                 </p>
               </button>
             </div>

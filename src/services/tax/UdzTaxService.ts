@@ -9,7 +9,7 @@
  * RESPONSIBILITIES:
  *   - Evaluate EPSG:4326 parcel coordinates against CoCT UDZ spatial polygons
  *   - Calculate nearest straight-line geodesic distance if outside boundary
- *   - Generate multi-year statutory amortization schedules (5-yr, 16-yr, 17-yr)
+ *   - Generate multi-year statutory amortization schedules (5-yr, 7-yr, 11-yr)
  *   - Compute corporate and individual tax cash savings and Net Present Value (NPV)
  *   - Provide compliance requirement checklists and legal citations
  *
@@ -42,6 +42,14 @@
  *     added support for polygon and multi-polygon parcel spatial intersection via
  *     turf.booleanIntersects, added Section 13quad(3) developer deemed cost calculation
  *     modes (55% new, 30% refurb), and clamped custom inputs safely.
+ *   - 2026-11-11 (S13quat Schedule Correction): Corrected statutory amortization
+ *     schedules — s13quat(3)(a) new erection now 20% year 1 + 8% x 10 succeeding years
+ *     (11 years, was 20% + 5% x 16); s13quat(3A)(a) low-cost residential now 25% + 13% x 5
+ *     + 10% (7 years, was 25% + 5% x 15). s13quat(3)(b) refurbishment (20% x 5) verified
+ *     unchanged. Disclaimer reworded to the certificate issued by the municipality
+ *     confirming the building is within an urban development zone (Form UDZ-1/2 and
+ *     CoCT Occupancy Certificate references removed — certificate-of-occupancy definition
+ *     deleted by TLAA 2009; form names unverified).
  *   - 2026-09-14 (UDZ Task 2): Propagate boundaryQuality ('indicative-approximate')
  *     + provenanceNote from the matched/nearest zone into every UdzEligibilityResult
  *     (eligible + outside paths) for UI, registry, and agent-evidence consumers.
@@ -219,17 +227,20 @@ export class UdzTaxService {
         rates.push(0.20); // 20% each year for 5 years
       }
     } else if (projectType === 'new_erection') {
-      yearsCount = 17;
+      // s13quat(3)(a): 20% in the year brought into use + 8% in each of the 10 succeeding years (11-year total).
+      yearsCount = 11;
       rates.push(0.20); // Year 1: 20%
-      for (let i = 1; i < 17; i++) {
-        rates.push(0.05); // Years 2-17: 5% each year
+      for (let i = 1; i < 11; i++) {
+        rates.push(0.08); // Years 2-11: 8% each year
       }
     } else if (projectType === 'low_cost_residential') {
-      yearsCount = 16;
+      // s13quat(3A)(a): 25% in year 1 + 13% in each of the 5 succeeding years + 10% in the following year (7-year total).
+      yearsCount = 7;
       rates.push(0.25); // Year 1: 25%
-      for (let i = 1; i < 16; i++) {
-        rates.push(0.05); // Years 2-16: 5% each year
+      for (let i = 1; i < 6; i++) {
+        rates.push(0.13); // Years 2-6: 13% each year
       }
+      rates.push(0.10); // Year 7: 10%
     }
 
     const schedule: UdzYearSchedule[] = [];
@@ -276,7 +287,7 @@ export class UdzTaxService {
         completed: false
       })),
       statutoryReference: SARS_UDZ_METADATA.actName,
-      disclaimer: 'Advisory tax simulation under SARS Section 13quad. Final claims require formal documentation (Form UDZ-1/2, CoCT Occupancy Certificate, Exclusion of Land Cost) and verification by a registered tax practitioner.'
+      disclaimer: 'Advisory tax simulation under SARS Section 13quad. Final claims require formal documentation — including a certificate issued by the municipality confirming that the building is located within an urban development zone, and the exclusion of land cost from qualifying expenditure — and verification by a registered tax practitioner.'
     };
   }
 
