@@ -49,6 +49,7 @@ import { type Annotation } from "@/hooks/useAnnotations";
 import { type DrawMode } from "@/components/map/DrawToolbar";
 import {
   Building2,
+  Calculator,
   ChevronDown,
   FileSpreadsheet,
   Filter,
@@ -141,6 +142,7 @@ export interface MapWorkspacePanelsProps {
   setShowAnnotationEditor: (open: boolean) => void;
   onSaveAnnotation: (data: any) => void;
   onDeleteAnnotation: (id: string) => void;
+  onOpenRatesCalculator?: () => void;
 }
 
 export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
@@ -201,6 +203,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
   setShowAnnotationEditor,
   onSaveAnnotation,
   onDeleteAnnotation,
+  onOpenRatesCalculator,
 }) => {
   const toggleAccordion = (key: keyof MapWorkspacePanelsProps["accordionOpen"]) => {
     setAccordionOpen(prev => ({ ...prev, [key]: !prev[key] }));
@@ -537,6 +540,17 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                   <MessageSquare className="w-3.5 h-3.5 text-primary-500 shrink-0" />
                   <span className="truncate">Market Chat</span>
                 </Button>
+                {onOpenRatesCalculator && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={onOpenRatesCalculator}
+                    className="col-span-2 justify-start rounded-xl min-h-[44px] h-11 px-3.5 bg-surface-50 dark:bg-surface-800/60 border-surface-200/70 dark:border-surface-700/60 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400 shadow-xs flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <Calculator className="w-3.5 h-3.5 text-primary-500 shrink-0" />
+                    <span className="truncate">Rates Calculator (FY2026/27)</span>
+                  </Button>
+                )}
               </div>
 
               <div className="h-px bg-surface-200/70 dark:bg-surface-700/60 mx-1 my-0.5" />

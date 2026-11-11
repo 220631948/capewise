@@ -18,26 +18,128 @@
  *   SpatialComputationService.coctFY2025() bands (AGENTS.md §5), never here.
  *
  * KEY ELEMENTS:
- *   - COCT_TARIFF_CONFIG: dated tariff configuration object
+ *   - COCT_TARIFF_CONFIG: dated tariff configuration object (FY2024/2025)
+ *   - COCT_ANNEXURE6_2026_27_METER_CHARGES: complete meter-size matrix (15..150mm)
  *
- * DEPENDENCIES: none (no imports, no env, no services)
+ * DEPENDENCIES:
+ *   - ../../config/complianceFlags (ANNEXURE6_FIXED_UTILITIES_VERIFIED)
  *
  * DATA FLOW:
  *   Input:  none (compile-time constants)
- *   Output: COCT_TARIFF_CONFIG consumed by TariffEstimator
+ *   Output: COCT_TARIFF_CONFIG consumed by TariffEstimator;
+ *           COCT_ANNEXURE6_2026_27_METER_CHARGES consumed by computeCoctRates()
  *
  * CHANGE NOTES:
- *   - Values are the FY2024/2025 tariff book figures; they will drift once a
- *     new CoCT budget lands, hence the explicit effectiveFrom/effectiveTo.
- *   - Electricity step 1 is bounded at 600 kWh; step 2 applies above it.
- *   - Sanitation is billed as a percentage of metered water volume (70%).
+ *   - Values in COCT_TARIFF_CONFIG are the FY2024/2025 tariff book figures;
+ *     they remain intact for TariffEstimator.tsx.
+ *   - 2026-11-11: Added FY2026/27 CoCT Annexure 6 meter-size fixed charge table
+ *     covering all 9 standard meter diameters (15..150mm) and refuse bins.
+ *     Portal figures remain marked PORTAL_PROVISIONAL_REQUIRES_PDF while
+ *     ANNEXURE6_FIXED_UTILITIES_VERIFIED === false.
  *
  * AI AGENT NOTES:
- *   - Never add property-rate factors here; delegate to coctFY2025().
+ *   - Never add property-rate factors here; delegate to coctFY2025() or computeCoctRates().
  *   - When refreshing a fiscal year, update fiscalYear and effectiveTo together.
  *   - These figures are ESTIMATES for product display, not a billing authority.
  * ============================================================
  */
+
+import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '../../config/complianceFlags';
+
+export type CoctWaterMeterSizeMm = 15 | 20 | 25 | 32 | 40 | 50 | 80 | 100 | 150;
+
+export type Annexure6EntryStatus =
+  | 'VERIFIED'
+  | 'PORTAL_PROVISIONAL_REQUIRES_PDF'
+  | 'PENDING_ANNEXURE6_PDF_VERIFICATION';
+
+export interface Annexure6ChargeEntry {
+  readonly exVat: number | null;
+  readonly inclVat: number | null;
+  readonly status: Annexure6EntryStatus;
+}
+
+const PROVISIONAL_STATUS: Annexure6EntryStatus = ANNEXURE6_FIXED_UTILITIES_VERIFIED
+  ? 'VERIFIED'
+  : 'PORTAL_PROVISIONAL_REQUIRES_PDF';
+
+const PENDING_ENTRY: Annexure6ChargeEntry = {
+  exVat: null,
+  inclVat: null,
+  status: 'PENDING_ANNEXURE6_PDF_VERIFICATION',
+};
+
+export const COCT_ANNEXURE6_2026_27_METER_CHARGES: {
+  readonly fiscalYear: '2026/2027';
+  readonly verifiedByPrimaryPdf: boolean;
+  readonly water: {
+    readonly domestic: Record<CoctWaterMeterSizeMm, Annexure6ChargeEntry>;
+    readonly nonDomestic: Record<CoctWaterMeterSizeMm, Annexure6ChargeEntry>;
+  };
+  readonly sanitation: {
+    readonly domestic: Record<CoctWaterMeterSizeMm, Annexure6ChargeEntry>;
+    readonly nonDomestic: Record<CoctWaterMeterSizeMm, Annexure6ChargeEntry>;
+  };
+  readonly refuse: {
+    readonly domestic240L: Annexure6ChargeEntry;
+    readonly nonDomestic: Annexure6ChargeEntry;
+  };
+} = {
+  fiscalYear: '2026/2027',
+  verifiedByPrimaryPdf: ANNEXURE6_FIXED_UTILITIES_VERIFIED,
+  water: {
+    domestic: {
+      15: { exVat: 90.13, inclVat: 103.65, status: PROVISIONAL_STATUS },
+      20: { exVat: 90.13, inclVat: 103.65, status: PROVISIONAL_STATUS },
+      25: { exVat: 251.09, inclVat: 288.75, status: PROVISIONAL_STATUS },
+      32: { exVat: 251.09, inclVat: 288.75, status: PROVISIONAL_STATUS },
+      40: { exVat: 643.82, inclVat: 740.39, status: PROVISIONAL_STATUS },
+      50: { exVat: 1005.96, inclVat: 1156.85, status: PROVISIONAL_STATUS },
+      80: PENDING_ENTRY,
+      100: PENDING_ENTRY,
+      150: PENDING_ENTRY,
+    },
+    nonDomestic: {
+      15: { exVat: 160.93, inclVat: 185.07, status: PROVISIONAL_STATUS },
+      20: { exVat: 286.45, inclVat: 329.42, status: PROVISIONAL_STATUS },
+      25: { exVat: 447.37, inclVat: 514.48, status: PROVISIONAL_STATUS },
+      32: PENDING_ENTRY,
+      40: PENDING_ENTRY,
+      50: PENDING_ENTRY,
+      80: PENDING_ENTRY,
+      100: PENDING_ENTRY,
+      150: PENDING_ENTRY,
+    },
+  },
+  sanitation: {
+    domestic: {
+      15: { exVat: 49.27, inclVat: 56.66, status: PROVISIONAL_STATUS },
+      20: { exVat: 49.27, inclVat: 56.66, status: PROVISIONAL_STATUS },
+      25: { exVat: 137.25, inclVat: 157.84, status: PROVISIONAL_STATUS },
+      32: PENDING_ENTRY,
+      40: { exVat: 351.91, inclVat: 404.70, status: PROVISIONAL_STATUS },
+      50: PENDING_ENTRY,
+      80: PENDING_ENTRY,
+      100: PENDING_ENTRY,
+      150: PENDING_ENTRY,
+    },
+    nonDomestic: {
+      15: { exVat: 115.67, inclVat: 133.03, status: PROVISIONAL_STATUS },
+      20: { exVat: 205.90, inclVat: 236.79, status: PROVISIONAL_STATUS },
+      25: PENDING_ENTRY,
+      32: PENDING_ENTRY,
+      40: PENDING_ENTRY,
+      50: PENDING_ENTRY,
+      80: PENDING_ENTRY,
+      100: PENDING_ENTRY,
+      150: PENDING_ENTRY,
+    },
+  },
+  refuse: {
+    domestic240L: { exVat: 185.22, inclVat: 213.00, status: PROVISIONAL_STATUS },
+    nonDomestic: PENDING_ENTRY,
+  },
+};
 
 // CoCT FY2024/2025 utility tariff constants (effective 1 July 2024 - 30 June 2025).
 // Source: City of Cape Town Approved Budget & Tariff Book (FY 2024/2025).

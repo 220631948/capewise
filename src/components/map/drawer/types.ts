@@ -246,6 +246,13 @@ export interface DrawerTabContext {
   setCompZoningMatchOnly: (match: boolean) => void;
   compDateWindowMonths: number;
   setCompDateWindowMonths: (months: number) => void;
+
+  /** Rates calculator launcher */
+  onOpenRatesCalculator?: (prefill?: {
+    valuationZar?: number;
+    category?: 'residential' | 'commercial' | 'industrial';
+    label?: string;
+  }) => void;
 }
 
 /**

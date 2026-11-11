@@ -225,11 +225,19 @@ test('no forged mock identity remains in server authorization', () => {
     !/bearerToken\s*===\s*'dev-mock-id-token'/.test(server),
     'the dev-mock bearer bypass must not exist in resolvePlanningTenant',
   );
-  // A missing Admin app must fail closed in production.
+  // M15: header identity trust is removed; missing Bearer tokens must throw unconditionally.
+  const planningStart = server.indexOf('const resolvePlanningTenant');
+  const planningEnd = server.indexOf('const resolvePlanningParcel', planningStart);
+  assert.ok(planningStart !== -1 && planningEnd > planningStart, 'resolvePlanningTenant body must exist');
+  const planningBody = stripComments(server.slice(planningStart, planningEnd));
+  assert.ok(
+    !/req\.headers\[['"]x-(?:user-role|tenant-id|user-id)['"]\]/.test(planningBody),
+    'resolvePlanningTenant must never trust caller identity headers (M15)',
+  );
   assert.match(
-    server,
-    /!adminApp\)[\s\S]{0,400}?NODE_ENV\s*===\s*'production'[\s\S]{0,400}?throw/,
-    'a missing Firebase Admin must throw in production, not trust caller headers',
+    planningBody,
+    /bearerToken\.length\s*===\s*0[\s\S]{0,200}?throw/,
+    'resolvePlanningTenant must fail closed when Bearer token is missing',
   );
 });
 
@@ -283,7 +291,7 @@ test('sign-in page cannot mint a privileged session', () => {
 // Claims-first authorization (2026-09-27 privilege-containment follow-up)
 // ---------------------------------------------------------------------------
 
-test('requester identity is resolved claims-first with a profile fallback', () => {
+test('requester identity is resolved claims-only without profile fallback (M13)', () => {
   // 1. Super-admin role aliases are declared in one place and both are honored.
   assert.match(
     server,
@@ -298,25 +306,8 @@ test('requester identity is resolved claims-first with a profile fallback', () =
     'the superadmin alias must normalize to super_admin',
   );
 
-  // 3. Profile fallback walks the canonical collection first, then the mirror.
-  const usersIdx = serverCode.indexOf("'users'");
-  const profilesIdx = serverCode.indexOf("'user_profiles'");
-  assert.ok(usersIdx !== -1 && profilesIdx !== -1, 'resolver must read both profile collections');
-  assert.ok(
-    usersIdx < profilesIdx,
-    'the canonical /users collection must be consulted before the user_profiles mirror',
-  );
-
-  // 4. A profile may only fill a gap; it must never override a verified claim.
-  assert.ok(
-    /if\s*\(\s*!\s*role\s*&&/.test(serverCode) && /if\s*\(\s*!\s*tenantResolved\s*&&/.test(serverCode),
-    'profile fields must be gap-filled only (guarded by !role / !tenantResolved)',
-  );
-
-  // 5. Least privilege. The resolver itself grants no default privilege: an
-  //    unresolvable identity stays role=null, which yields isSuperAdmin=false and
-  //    isTenantAdmin=false. The `standard_user` floor lives in the provisioning
-  //    path, not here.
+  // 3. Least privilege & M13 claims-only boundary: resolver never reads req.body
+  //    or /users or /user_profiles mirror collections to upgrade/supplement claims.
   const resolverStart = serverCode.indexOf('const resolveRequesterIdentity');
   const resolverEnd = serverCode.indexOf('const normalized = role', resolverStart);
   assert.ok(resolverStart !== -1 && resolverEnd > resolverStart, 'resolver body must be locatable');
@@ -325,23 +316,12 @@ test('requester identity is resolved claims-first with a profile fallback', () =
     !/req\.body/.test(resolverBody),
     'the resolver must not read role or tenant from the request body',
   );
-  // The only privileged assignment is the gap-guarded server-maintained mirror flag.
-  const privilegedAssignments = [...resolverBody.matchAll(/role\s*=\s*['"]([^'"]+)['"]/g)].map(
-    (m) => m[1]!,
-  );
-  for (const assigned of privilegedAssignments) {
-    assert.ok(
-      assigned === 'super_admin',
-      `resolver must not synthesize an arbitrary role (found ${assigned})`,
-    );
-  }
-  assert.match(
-    resolverBody,
-    /if\s*\(\s*!\s*role\s*&&\s*d\?\.isSuperAdmin\s*===\s*true\s*\)/,
-    'the super_admin mirror fallback must be guarded so it cannot outrank a claim',
+  assert.ok(
+    !/['"](?:users|user_profiles)['"]/.test(resolverBody),
+    'M13: resolveRequesterIdentity must authorize from verified claims only (no /users or /user_profiles fallback)',
   );
 
-  // 6. The provisioning path floors unknown identities at standard_user.
+  // 4. The provisioning path floors unknown identities at standard_user.
   assert.match(
     serverCode,
     /currentClaims\.role\s*\|\|\s*profileRole\s*\|\|\s*['"]standard_user['"]/,

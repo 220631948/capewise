@@ -66,19 +66,20 @@ const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
   {
     provider: 'City of Cape Town',
     dataset: 'Municipal Cadastre, Zoning (DMS) & Valuation Roll',
-    license: 'OGL-CCT (Open Government Licence)',
+    license: 'City of Cape Town Open Data Portal Terms of Use',
     attribution: 'Contains data from City of Cape Town Open Data Portal.',
     termsUrl: 'https://odp-cctegis.opendata.arcgis.com/',
     commercialStatus: 'Open Gov',
-    note: 'Municipal property rates calculations are statutory estimates based on the 2025/2026 CoCT budget tariff framework and do not replace official municipal valuation certificates.'
+    note: 'Municipal property rates calculations are estimates based on the 2026/2027 CoCT budget tariff framework and do not replace official municipal valuation certificates. Commercial clearance with the City of Cape Town is verified separately.'
   },
   {
     provider: 'Western Cape Government',
     dataset: 'Provincial Cadastre, Farms & Administrative Boundaries',
-    license: 'Western Cape Provincial Open Data',
+    license: 'Western Cape Government Open Data Portal Terms',
     attribution: 'Western Cape Government Spatial Data Directory.',
     termsUrl: 'https://gis.westerncape.gov.za/',
-    commercialStatus: 'Open Gov'
+    commercialStatus: 'Open Gov',
+    note: 'Dataset redistribution terms vary by custodian; verify commercial licensing before external syndication.'
   },
   {
     provider: 'OpenStreetMap Contributors',
@@ -92,10 +93,11 @@ const STATUTORY_CREDITS: StatutoryCreditEntry[] = [
   {
     provider: 'Open-Meteo',
     dataset: 'Live Ambient Weather & Atmospheric Observations',
-    license: 'CC BY 4.0 International',
+    license: 'CC BY 4.0 International (Non-Commercial Free Tier)',
     attribution: 'Weather data by Open-Meteo.com (CC BY 4.0).',
     termsUrl: 'https://open-meteo.com/en/licence',
-    commercialStatus: 'Permitted'
+    commercialStatus: 'Permitted',
+    note: 'Open-Meteo free API tier permits non-commercial use only; commercial deployment requires an Open-Meteo Commercial Plan.'
   },
   {
     provider: 'European Space Agency (ESA) / Copernicus',
@@ -155,7 +157,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
       aria-modal="true"
       aria-labelledby="attribution-title"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/75 p-4 backdrop-blur-xs"
     >
       <div
         onClick={e => e.stopPropagation()}

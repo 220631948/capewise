@@ -105,6 +105,15 @@ const PrivacyPage = lazy(() =>
 const SupportPage = lazy(() =>
   import('@/pages/SupportPage').then(m => ({ default: m.SupportPage }))
 );
+const RatesCalculatorPage = lazy(() =>
+  import('@/pages/RatesCalculatorPage').then(m => ({ default: m.RatesCalculatorPage }))
+);
+const PaiaPage = lazy(() =>
+  import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
+);
+const TermsPage = lazy(() =>
+  import('@/pages/TermsPage').then(m => ({ default: m.TermsPage }))
+);
 
 const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
@@ -233,7 +242,10 @@ export default function App() {
                       {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
                       <Route path="/verify" element={<VerifyReportPage />} />
                       <Route path="/verify/:sealId" element={<VerifyReportPage />} />
+                      <Route path="/rates" element={<RatesCalculatorPage />} />
                       <Route path="/privacy" element={<PrivacyPage />} />
+                      <Route path="/paia" element={<PaiaPage />} />
+                      <Route path="/terms" element={<TermsPage />} />
                       <Route path="/support" element={<SupportPage />} />
                       {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
                           404 instead of silently redirecting to the landing page. */}

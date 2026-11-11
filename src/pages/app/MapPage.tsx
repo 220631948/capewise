@@ -332,7 +332,7 @@ import { useAddressValidation } from "@/hooks/useAddressValidation";
 import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
 import { useAnnotations, Annotation } from "@/hooks/useAnnotations";
 import { useSavedMaps } from "@/hooks/useSavedMaps";
-import { getLiveErfRecord, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
+import { getLiveErfRecord, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
 
 import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
@@ -369,6 +369,7 @@ const OsintDrawer = lazy(() => import("@/components/map/OsintDrawer").then(m => 
 const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerificationModal").then(m => ({ default: m.OsintVerificationModal })));
 const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
 const ExportDataModal = lazy(() => import("@/components/map/ExportDataModal").then(m => ({ default: m.ExportDataModal })));
+const RatesCalculatorModal = lazy(() => import("@/components/rates/RatesCalculatorModal").then(m => ({ default: m.RatesCalculatorModal })));
 const CadastreDataTableModal = lazy(() => import("@/components/map/CadastreDataTableModal").then(m => ({ default: m.CadastreDataTableModal })));
 const OpenDataPortalExplorerModal = lazy(() => import("@/components/map/OpenDataPortalExplorerModal").then(m => ({ default: m.OpenDataPortalExplorerModal })));
 const SpatialSuitabilityStudioDrawer = lazy(() => import("@/components/map/SpatialSuitabilityStudioDrawer").then(m => ({ default: m.SpatialSuitabilityStudioDrawer })));
@@ -688,6 +689,7 @@ export const MapPage = () => {
   const [geoprocessingBuffer, setGeoprocessingBuffer] = useState<any>(null);
   const [spreadsheetParcels, setSpreadsheetParcels] = useState<any[] | undefined>(undefined);
   const [isOpenDataModalOpen, setIsOpenDataModalOpen] = useState(false);
+  const [isRatesCalculatorOpen, setIsRatesCalculatorOpen] = useState(false);
   const [isSuitabilityStudioOpen, setIsSuitabilityStudioOpen] = useState(false);
   const [suitabilityStudioParcel, setSuitabilityStudioParcel] = useState<any>(null);
   const [suitabilityStudioCoords, setSuitabilityStudioCoords] = useState<[number, number] | null>(null);
@@ -1081,9 +1083,9 @@ export const MapPage = () => {
         erfNumber: selectedErf.erfNumber || String(selectedErf.id),
         suburb: selectedErf.allotmentArea || (selectedErf as any).suburb || "Cape Town",
         municipality: selectedErf.municipality || "City of Cape Town",
-        areaSqm: selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || Math.round(turf.area(geom as any)) || 500,
+        areaSqm: selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || Math.round(turf.area(geom as any)) || 0,
         currentZoning: selectedErf.zoning || "SR1",
-        currentValuationZar: selectedErf.lastValuation || selectedErf.landValue || 2500000,
+        currentValuationZar: Number(selectedErf.lastValuation ?? selectedErf.landValue ?? 0),
         geometry: turf.feature(geom as any) as any,
       };
       return [...prev, newParcel];
@@ -1124,41 +1126,49 @@ export const MapPage = () => {
       return;
     }
 
+    let cancelled = false;
+    const abortController = new AbortController();
+
     if (erfParam) {
-      const cleanId = erfParam.replace(/^erf\s*/i, '').replace(/^wcgp-/i, '').toLowerCase();
-      const matched = CADASTRE_PARCELS_STORE.find(
-        p => p.id.toLowerCase() === erfParam.toLowerCase() ||
-             p.erfNumber.toLowerCase() === cleanId ||
-             p.id.toLowerCase().endsWith(cleanId)
-      );
-      if (matched && (!selectedErf || (selectedErf.erfNumber !== matched.erfNumber && selectedErf.id !== matched.id))) {
-        const enrichedErf: ErfRecord = {
-          id: matched.id,
-          erfNumber: matched.erfNumber,
-          allotmentArea: matched.allotmentArea,
-          suburb: matched.suburb,
-          municipality: matched.municipality,
-          zoning: matched.zoningCode,
-          center: matched.center,
-          geometry: { type: 'Polygon', coordinates: matched.coordinates },
-          areaSqm: matched.extentM2,
-          properties: {
-            'SHAPE.STArea()': matched.extentM2,
-            extentM2: matched.extentM2,
-            ERF_NO: matched.erfNumber,
-            SUBURB: matched.suburb,
-            ZONING: matched.zoningDescription
-          }
-        };
-        setSelectedErf(enrichedErf);
-        setDrawerOpen(true);
-        if (mapRef.current && matched.center) {
-          mapRef.current.flyTo({
-            center: [matched.center.lng, matched.center.lat],
-            zoom: 17,
-            duration: 1200
+      const cleanId = erfParam.replace(/^erf\s*/i, '').replace(/^wcgp-/i, '');
+      const alreadySelected =
+        selectedErf &&
+        (selectedErf.id === erfParam ||
+          String(selectedErf.erfNumber || '').toLowerCase() === cleanId.toLowerCase());
+
+      if (!alreadySelected) {
+        getLiveErfRecordById(cleanId, {
+          allowFallback: false,
+          signal: abortController.signal,
+        })
+          .then((record) => {
+            if (cancelled) return;
+            if (record) {
+              setSelectedErf(record as ErfRecord);
+              setDrawerOpen(true);
+              if (mapRef.current && record.center) {
+                mapRef.current.flyTo({
+                  center: [record.center.lng, record.center.lat],
+                  zoom: 17,
+                  duration: 1200,
+                });
+              }
+            } else {
+              toast({
+                title: 'Parcel not found',
+                description: `No verified cadastral record matched "${erfParam}".`,
+                variant: 'destructive',
+              });
+            }
+          })
+          .catch((err) => {
+            if (cancelled || (err instanceof Error && err.name === 'AbortError')) return;
+            toast({
+              title: 'Parcel lookup failed',
+              description: `Unable to load cadastral record for "${erfParam}".`,
+              variant: 'destructive',
+            });
           });
-        }
       }
     }
     if (tabParam) {
@@ -1167,6 +1177,10 @@ export const MapPage = () => {
         setRightDrawerTab(tabParam.toLowerCase() as RightDetailDrawerTab);
       }
     }
+    return () => {
+      cancelled = true;
+      abortController.abort();
+    };
   }, [searchParams]);
 
   // Synchronize MapPage selection & drawer tab back to URL search params & record activity in telemetry
@@ -4118,6 +4132,7 @@ export const MapPage = () => {
                 setShowAnnotationEditor={setShowAnnotationEditor}
                 onSaveAnnotation={handleSaveAnnotation}
                 onDeleteAnnotation={deleteAnnotation}
+                onOpenRatesCalculator={() => setIsRatesCalculatorOpen(true)}
               />
             }
           />
@@ -4531,6 +4546,15 @@ export const MapPage = () => {
 
         {/* Similar Parcels Highlight Overlay */}
         {similarParcelsState && similarParcelsState.matches.length > 0 && (
+          <>
+          {similarParcelsState.matches.some((m) => String(m.id).startsWith('synth-erf-')) && (
+            <div
+              role="status"
+              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-surface-900 dark:text-surface-100 text-xs font-semibold shadow-sm backdrop-blur-sm"
+            >
+              Simulated Fixture Geometry — Not Official Deeds/CMA Sales
+            </div>
+          )}
           <Source id="similar-parcels-src" type="geojson" data={{
             type: 'FeatureCollection',
             features: similarParcelsState.matches.map(m => ({
@@ -4561,6 +4585,7 @@ export const MapPage = () => {
               }}
             />
           </Source>
+          </>
         )}
 
         {/* Similar Parcels Markers / Badges */}
@@ -5782,7 +5807,7 @@ export const MapPage = () => {
                             allotmentArea: String(props.ALLOTMENT_AREA ?? props.allotmentArea ?? props.SUBURB ?? 'Cape Town'),
                             zoningCode: String(props.ZONING_CODE ?? props.ZONING ?? props.zoning ?? 'SR1'),
                             zoningDescription: String(props.ZONING ?? props.zoning ?? 'Unknown'),
-                            valuationZar: Number(props.VALUATION ?? props.valuationZar ?? props.MARKET_VALUATION ?? 0) || 1500000,
+                            valuationZar: Number(props.VALUATION ?? props.valuationZar ?? props.MARKET_VALUATION ?? 0) || 0,
                             center: { lng, lat },
                             coordinates: (f.geometry as GeoJSON.Polygon)?.coordinates as unknown as [number, number][][]
                           };
@@ -5875,8 +5900,8 @@ export const MapPage = () => {
                     erfNumber: selectedErf.erfNumber || selectedErf.id,
                     suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
                     zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'GB1',
-                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 1250),
-                    valuationZar: Number(selectedErf.valuation || 4200000),
+                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
+                    valuationZar: Number(selectedErf.valuation || 0) || undefined,
                     address: selectedErf.address,
                   } : null)}
                   coordinates={suitabilityStudioCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
@@ -5896,9 +5921,9 @@ export const MapPage = () => {
                     address: selectedErf.address,
                     allotmentArea: selectedErf.allotmentArea,
                     zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'SR1',
-                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 750),
-                    valuationZar: Number(selectedErf.valuation || selectedErf.lastValuation || 4850000),
-                    lastValuation: Number(selectedErf.lastValuation || 3400000),
+                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
+                    valuationZar: Number(selectedErf.valuation || selectedErf.lastValuation || 0) || undefined,
+                    lastValuation: Number(selectedErf.lastValuation || 0) || undefined,
                     historicValuations: (selectedErf as any).historicValuations
                   } : null)}
                   coordinates={valuationAppealCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
@@ -6262,6 +6287,7 @@ export const MapPage = () => {
                 onTabChange={setRightDrawerTab}
                 isActive={!(showGisAgent || showMarketChat)}
                 isInert={showGisAgent || showMarketChat}
+                onOpenRatesCalculator={() => setIsRatesCalculatorOpen(true)}
               />
             )}
             </div>
@@ -6312,6 +6338,24 @@ export const MapPage = () => {
             visibleLayers={activeLayers}
             selectedParcelId={selectedErf ? String(selectedErf.id) : null}
             compareTrayIds={compareItems.map(ci => ci.id)}
+          />
+        </Suspense>
+      )}
+
+      {isRatesCalculatorOpen && (
+        <Suspense fallback={null}>
+          <RatesCalculatorModal
+            isOpen={isRatesCalculatorOpen}
+            onClose={() => setIsRatesCalculatorOpen(false)}
+            initialValuationZar={
+              typeof selectedErf?.valuation === 'number' && Number.isFinite(selectedErf.valuation)
+                ? selectedErf.valuation
+                : typeof selectedErf?.lastValuation === 'number' && Number.isFinite(selectedErf.lastValuation)
+                ? selectedErf.lastValuation
+                : undefined
+            }
+            erfNumber={selectedErf?.erfNumber || (selectedErf?.id ? String(selectedErf.id) : undefined)}
+            zoning={selectedErf?.zoning || selectedErf?.zoningCategory}
           />
         </Suspense>
       )}
