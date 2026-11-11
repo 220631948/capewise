@@ -6438,7 +6438,7 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
           >
             <div className="px-2 py-1.5 border-b border-surface-200 dark:border-surface-300 mb-1 text-[11px] font-mono text-surface-500 uppercase tracking-widest flex items-center justify-between">
               <span>Map Coordinates</span>
-              <span>EPSG:4326</span>
+              <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
             </div>
             
             <button

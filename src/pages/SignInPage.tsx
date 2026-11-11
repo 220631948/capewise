@@ -70,6 +70,7 @@ const WebGLBackground = lazy(() =>
 );
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SignInPage = () => {
@@ -222,6 +223,9 @@ export const SignInPage = () => {
          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
          className="flex flex-col items-center justify-center p-4 w-full relative z-10"
       >
+         <div className="w-full flex justify-end mb-2">
+          <ThemeToggle variant="button" className="ml-auto" />
+        </div>
         <div className="mb-8 text-center flex flex-col items-center">
           <div className="w-14 h-14 bg-surface-900/60 rounded-2xl flex items-center justify-center border border-surface-700/50 mb-5 backdrop-blur-xl shadow-[0_0_30px_rgba(14,152,217,0.15)] ring-1 ring-primary-500/20">
             <MapPin aria-hidden="true" className="h-6 w-6 text-primary-400 drop-shadow-[0_0_8px_rgba(14,152,217,0.5)]" />
