@@ -52,6 +52,7 @@ import './index.css';
 import { installApiFetchInterceptor } from './utils/apiConfig';
 import { initAnalytics } from './services/analytics/ga4AnalyticsHelper';
 import { initSentry, captureException } from './lib/sentry';
+import { installChunkErrorRecovery } from './lib/chunkErrorRecovery';
 
 // Initialize Sentry error tracking and telemetry early
 initSentry();
@@ -61,6 +62,9 @@ installApiFetchInterceptor();
 
 // Initialize GA4 analytics early (no-op unless a measurement ID is configured; consent denied by default)
 initAnalytics();
+
+// Recover from stale lazy-route chunks after a deploy (blank-screen guard)
+installChunkErrorRecovery();
 
 // Intercept and handle Vite HMR websocket failed connections gracefully to avoid console crash logs
 window.addEventListener('unhandledrejection', (event) => {

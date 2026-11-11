@@ -100,7 +100,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
         onAddDeal={() => {
           setIsAddDealOpen(true);
           toast({
-            title: "Added to Deal Pipeline",
+            title: "New deal details opened",
             description: `${erfLabel} pre-populated in the new-deal modal.`,
             variant: "default",
           });
