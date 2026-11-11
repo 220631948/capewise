@@ -74,6 +74,7 @@ import { AccessibilityScorecardCard } from '@/components/property/AccessibilityS
 import { detectOwnershipChange } from '@/services/ownershipService';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { DossierTierComparisonTable } from '@/components/commercial/DossierTierComparisonTable';
+import { useToast } from '@/components/ui/useToast';
 import type { DrawerTabComponentProps } from './types';
 
 export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
@@ -89,13 +90,27 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   onOpenCommercialCheckout,
   className,
 }) => {
+  const { toast } = useToast();
+  const erfLabel = feature ? `ERF ${feature.erfNumber || feature.id}` : 'this parcel';
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
       {/* Enhanced Property Overview Card */}
       <PropertyOverviewCard
         feature={feature}
-        onAddDeal={() => setIsAddDealOpen(true)}
+        onAddDeal={() => {
+          setIsAddDealOpen(true);
+          toast({
+            title: "Added to Deal Pipeline",
+            description: `${erfLabel} pre-populated in the new-deal modal.`,
+            variant: "default",
+          });
+        }}
         onAskAI={() => {
+          toast({
+            title: "Asking CapeWise AI",
+            description: `Analyzing ${erfLabel} for zoning, bulk headroom, and statutory rates.`,
+            variant: "default",
+          });
           window.dispatchEvent(new CustomEvent("capewise:open-gis-agent"));
           window.dispatchEvent(new CustomEvent("capewise:gis-agent:query", {
             detail: { query: `Analyze ERF ${feature.erfNumber || feature.id} in ${feature.allotmentArea || (feature as any).suburb || "Cape Town"} for zoning bulk and statutory rates` }
@@ -113,6 +128,11 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
               lngLat: [feature.center?.lng || featAny.centroidLng || 18.4241, feature.center?.lat || featAny.centroidLat || -33.9249],
               areaSqm: featAny.extentSqm || featAny.areaSqm || null,
               properties: feature as Record<string, any>,
+            });
+            toast({
+              title: "Report generated",
+              description: `PDF summary ready for ${erfLabel}.`,
+              variant: "default",
             });
           }
         }}
