@@ -2760,6 +2760,9 @@ export const MapPage = () => {
     if (lastProcessedLocationStateRef.current === stateKey) return;
     lastProcessedLocationStateRef.current = stateKey;
 
+    // Mount guard: ignore async setState results if the component unmounts while a query is in flight.
+    let cancelled = false;
+
     console.log("MapPage location.state updated:", stateA);
 
     if (stateA?.showBuffer) {
@@ -2791,6 +2794,7 @@ export const MapPage = () => {
             limit(1)
           );
           const snap = await getDocs(q);
+          if (cancelled) return;
           if (!snap.empty) {
             const data = snap.docs[0].data() as ErfRecord;
             setSelectedErf(data);
@@ -2845,6 +2849,7 @@ export const MapPage = () => {
               try {
                 const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
                 const snap = await getDocs(q);
+                if (cancelled) return;
                 if (!snap.empty) {
                   setSelectedErf(snap.docs[0].data() as ErfRecord);
                 } else {
@@ -2924,6 +2929,7 @@ export const MapPage = () => {
         });
       }
     }
+    return () => { cancelled = true; };
   }, [location.state, savedMaps, lastProcessedLocationStateRef]);
 
   // Listen for omni:select-property events from OmniSearchPalette

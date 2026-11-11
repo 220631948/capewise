@@ -9,7 +9,6 @@
  * RESPONSIBILITIES:
  *   - Render email/password and Google sign-in forms
  *   - Restore internal pathname, query, and hash after successful authentication
- *   - Run auth diagnostics on failure (runAuthDiagnostics)
  *   - Provide forgot-password reset flow
  *
  * ARCHITECTURE ROLE:
@@ -24,7 +23,7 @@
  *   - react (lazy, Suspense), react-router (useNavigate, useLocation)
  *   - firebase/auth (sendPasswordResetEmail)
  *   - @/contexts/AuthContext, @/lib/firebase
- *   - @/utils/authRetry (signInWithRetry), @/utils/authDiagnostics
+ *   - @/utils/authRetry (signInWithRetry)
  *   - @/components/ui/WebGLBackground (lazy), motion/react, lucide-react
  *
  * DATA FLOW:
@@ -62,7 +61,6 @@ import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { signInWithRetry } from '@/utils/authRetry';
-import { runAuthDiagnostics } from '@/utils/authDiagnostics';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { motion } from 'motion/react';
 const WebGLBackground = lazy(() =>
@@ -169,9 +167,6 @@ export const SignInPage = () => {
       setError('');
       setIsCredentialAlert(false);
       setIsLoading(true);
-      
-      // Run diagnostic check to identify mismatched state in active console
-      await runAuthDiagnostics().catch(() => {});
       
       // NOTE: no dev-login fallback here. This page previously retried failed
       // credential sign-ins against the privileged `/api/auth/dev-login` route,
