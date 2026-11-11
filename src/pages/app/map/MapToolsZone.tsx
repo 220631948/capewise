@@ -56,7 +56,7 @@
 
 import React, { Suspense, lazy, type RefObject } from "react";
 import type { MapRef } from "react-map-gl/maplibre";
-import { Ruler, Sparkles, X } from "lucide-react";
+import { Layers, Ruler, Sparkles, X } from "lucide-react";
 import bbox from "@turf/bbox";
 import { cn } from "@/lib/utils";
 import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
@@ -96,6 +96,8 @@ export interface MapToolsZoneProps {
   selectedErf: any;
   showGeoprocessing: boolean;
   setShowGeoprocessing: (show: boolean) => void;
+  showSuburbChoropleth: boolean;
+  onToggleSuburbChoropleth: () => void;
   centerCoordinate?: [number, number];
   onSelectParcelsFromGeoprocessing?: (parcels: any[]) => void;
   activePolygon?: any;
@@ -132,6 +134,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   selectedErf,
   showGeoprocessing,
   setShowGeoprocessing,
+  showSuburbChoropleth,
+  onToggleSuburbChoropleth,
   centerCoordinate,
   onSelectParcelsFromGeoprocessing,
   activePolygon,
@@ -204,6 +208,29 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
         style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
         className="absolute top-[calc(env(safe-area-inset-top,0px)+7rem)] flex max-h-[calc(100vh-10rem)] sm:max-h-[calc(100vh-8rem)] flex-col gap-4 sm:gap-6 overflow-y-auto pointer-events-auto transition-all duration-300 w-[calc(100vw-1rem)] sm:w-auto right-2 sm:right-4 max-w-[calc(100vw-1rem)] sm:max-w-[min(45vw,26rem)]"
       >
+        <button
+          type="button"
+          onClick={onToggleSuburbChoropleth}
+          aria-pressed={showSuburbChoropleth}
+          aria-label={
+            showSuburbChoropleth
+              ? 'Hide suburb valuation choropleth'
+              : 'Show suburb valuation choropleth'
+          }
+          className="self-start inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 px-3.5 py-2 text-xs font-bold text-surface-700 dark:text-surface-300 shadow-xl backdrop-blur-md hover:bg-surface-100 dark:hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+        >
+          <Layers
+            className={cn(
+              'h-4 w-4',
+              showSuburbChoropleth
+                ? 'text-primary-600 dark:text-primary-400'
+                : 'text-surface-500 dark:text-surface-400'
+            )}
+            aria-hidden
+          />
+          Suburb values
+        </button>
+
         {showBuffer && (
           <div className="flex items-center gap-2">
             <button

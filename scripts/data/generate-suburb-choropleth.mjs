@@ -1,0 +1,249 @@
+/**
+ * ============================================================
+ * FILE: scripts/data/generate-suburb-choropleth.mjs
+ * PURPOSE:
+ *   Regenerates public/data/suburb-choropleth.geojson from the
+ *   City of Cape Town "Official Suburb" polygon layer.
+ *
+ * RESPONSIBILITIES:
+ *   - Page through the CoCT FeatureServer for all suburb polygons
+ *   - Simplify geometry (~20 m max offset) and round to 5 decimals
+ *   - Convert Esri rings to GeoJSON Polygon/MultiPolygon
+ *   - Refuse to overwrite the artifact on an incomplete response
+ *
+ * ARCHITECTURE ROLE:
+ *   Build-time data pipeline. The runtime never calls the upstream
+ *   host: /api/suburbs/choropleth reads the committed artifact, so a
+ *   slow or unavailable upstream cannot break the dashboard.
+ *
+ * KEY ELEMENTS:
+ *   - HOSTS: production citymaps host first, ESAP QA host as fallback.
+ *     QA returns MapServer 503s intermittently and rejects unpaginated
+ *     f=geojson queries; f=json + pages works on both.
+ *   - OUTPUT: public/data/suburb-choropleth.geojson (EPSG:4326 lon/lat)
+ *
+ * DEPENDENCIES:
+ *   - node >= 22 (global fetch), node:fs/promises
+ *
+ * DATA FLOW:
+ *   Input: ArcGIS REST query (outSR=4326, f=json, 200-feature pages)
+ *   Output: FeatureCollection<Polygon|MultiPolygon> with { suburb, suburbKey }
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-11: Initial creation, then switched from f=geojson to f=json
+ *     because the QA host rejects unpaginated geojson exports.
+ *
+ * AI AGENT NOTES:
+ *   - Run with: npm run data:suburbs
+ *   - Coordinates stay EPSG:4326 [longitude, latitude] per AGENTS.md.
+ *   - Ring orientation is normalised with the shoelace formula: clockwise
+ *     rings are outers, counter-clockwise rings become holes of the
+ *     smallest outer that contains them. Islands that ArcGIS happens to
+ *     encode counter-clockwise would render as holes; acceptable for a
+ *     fill-only city-scale choropleth.
+ * ============================================================
+ */
+
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const OUTPUT_PATH = resolve(__dirname, '../../public/data/suburb-choropleth.geojson');
+// Upstream drops pages between attempts, so cache each page until the run finishes.
+const PAGE_CACHE_DIR = join(tmpdir(), 'capewise-suburb-choropleth-pages');
+
+const SERVICE_PATH =
+  '/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/3/query';
+const HOSTS = [
+  'https://citymaps.capetown.gov.za',
+  'https://esapqa.capetown.gov.za',
+];
+const PAGE_SIZE = 200;
+const EXPECTED_MIN_FEATURES = 700;
+const REQUEST_TIMEOUT_MS = 120_000;
+const PAGE_ATTEMPTS = 40;
+
+function buildUrl(host, offset) {
+  const params = new URLSearchParams({
+    where: '1=1',
+    outFields: 'OFC_SBRB_NAME,SL_OFC_SBRB_KEY',
+    returnGeometry: 'true',
+    outSR: '4326',
+    f: 'json',
+    orderByFields: 'OBJECTID',
+    resultOffset: String(offset),
+    resultRecordCount: String(PAGE_SIZE),
+    // ~20 m at Cape Town latitude: enough for a city-scale choropleth and
+    // it cuts the payload from tens of MB to a few hundred KB.
+    maxAllowableOffset: '0.0002',
+    geometryPrecision: '5',
+  });
+  return `${host}${SERVICE_PATH}?${params.toString()}`;
+}
+
+async function fetchJson(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error(`upstream HTTP ${response.status}`);
+    const payload = await response.json();
+    if (payload?.error) {
+      throw new Error(`upstream error ${payload.error.code}: ${payload.error.message}`);
+    }
+    return payload;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const pageCachePath = (offset) => join(PAGE_CACHE_DIR, `page-${offset}.json`);
+
+async function readCachedPage(offset) {
+  try {
+    return JSON.parse(await readFile(pageCachePath(offset), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+async function writeCachedPage(offset, payload) {
+  await mkdir(PAGE_CACHE_DIR, { recursive: true });
+  await writeFile(pageCachePath(offset), JSON.stringify(payload));
+}
+
+/** Both City GIS hosts return transient 400/503s under load; retry with backoff. */
+async function fetchPage(offset) {
+  const cached = await readCachedPage(offset);
+  if (cached) {
+    console.log(`    @${offset} cached`);
+    return cached;
+  }
+  let lastError;
+  for (let attempt = 0; attempt < PAGE_ATTEMPTS; attempt++) {
+    const host = HOSTS[attempt % HOSTS.length];
+    try {
+      const payload = await fetchJson(buildUrl(host, offset));
+      await writeCachedPage(offset, payload);
+      return payload;
+    } catch (error) {
+      lastError = error;
+      console.warn(`    @${offset} attempt ${attempt + 1} on ${new URL(host).host}: ${error.message}`);
+      await sleep(Math.min(20_000, 1500 * 2 ** Math.min(attempt, 5)));
+    }
+  }
+  throw lastError;
+}
+
+async function fetchAllFeatures() {
+  const features = [];
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const page = await fetchPage(offset);
+    const batch = page.features ?? [];
+    features.push(...batch);
+    process.stdout.write(`  @${offset}: ${batch.length} features\n`);
+    if (batch.length < PAGE_SIZE) break;
+  }
+  return features;
+}
+
+function signedArea(ring) {
+  let sum = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    sum += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+  }
+  return sum / 2;
+}
+
+/** Esri rings -> GeoJSON Polygon/MultiPolygon (clockwise = outer). */
+export function ringsToGeometry(rings) {
+  if (!Array.isArray(rings) || rings.length === 0) return null;
+  const valid = rings.filter((ring) => Array.isArray(ring) && ring.length >= 4);
+  if (valid.length === 0) return null;
+
+  const outers = [];
+  const holes = [];
+  for (const ring of valid) {
+    // Shoelace positive area = counter-clockwise.
+    (signedArea(ring) <= 0 ? outers : holes).push(ring);
+  }
+  // No consistent orientation upstream: treat every ring as its own part.
+  if (outers.length === 0) {
+    return valid.length === 1
+      ? { type: 'Polygon', coordinates: [valid[0]] }
+      : { type: 'MultiPolygon', coordinates: valid.map((ring) => [ring]) };
+  }
+
+  const polygons = outers.map((ring) => [ring]);
+  for (const hole of holes) {
+    polygons.sort(
+      (a, b) => Math.abs(signedArea(a[0])) - Math.abs(signedArea(b[0]))
+    );
+    const target = polygons.find((polygon) => pointInRing(hole[0], polygon[0]));
+    if (target) target.push(hole);
+  }
+  return polygons.length === 1
+    ? { type: 'Polygon', coordinates: polygons[0] }
+    : { type: 'MultiPolygon', coordinates: polygons };
+}
+
+function pointInRing(point, ring) {
+  const [x, y] = point;
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function toFeatureCollection(rawFeatures) {
+  const features = [];
+  const seen = new Set();
+  for (const feature of rawFeatures) {
+    const name = String(feature?.attributes?.OFC_SBRB_NAME ?? '').trim().toUpperCase();
+    const key = feature?.attributes?.SL_OFC_SBRB_KEY ?? null;
+    const geometry = ringsToGeometry(feature?.geometry?.rings);
+    if (!name || !geometry || seen.has(name)) continue;
+    seen.add(name);
+    features.push({
+      type: 'Feature',
+      properties: { suburb: name, suburbKey: typeof key === 'number' ? key : null },
+      geometry,
+    });
+  }
+  if (features.length < EXPECTED_MIN_FEATURES) {
+    throw new Error(`only ${features.length} usable polygons after filtering`);
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+async function main() {
+  const startedAt = Date.now();
+  const rawFeatures = await fetchAllFeatures();
+  const collection = toFeatureCollection(rawFeatures);
+  await mkdir(dirname(OUTPUT_PATH), { recursive: true });
+  const serialized = JSON.stringify(collection);
+  await writeFile(OUTPUT_PATH, serialized);
+  await rm(PAGE_CACHE_DIR, { recursive: true, force: true });
+  console.log(
+    `wrote ${collection.features.length} suburb polygons ` +
+      `(${(serialized.length / 1024).toFixed(0)} KB) to ${OUTPUT_PATH} ` +
+      `in ${((Date.now() - startedAt) / 1000).toFixed(1)}s`
+  );
+}
+
+const isDirectRun = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirectRun) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exit(1);
+  });
+}

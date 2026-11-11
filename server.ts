@@ -428,6 +428,7 @@ import {
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
+import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -7034,6 +7035,15 @@ Your answers MUST adhere to the following rules:
       planningError(res, err);
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // EXP-01: Suburb comparison dashboard (public read-only valuation surface)
+  //
+  // Public by product decision: /suburbs is a lead-generation page, so these
+  // routes carry the shared planning limiter but no requireAuth(). Handlers
+  // live in src/server/routes/suburbRoutes.ts.
+  // ---------------------------------------------------------------------------
+  registerSuburbRoutes(app, { limiter: planningLimiter });
 
   // ---------------------------------------------------------------------------
   // FEAT-SOL-001 / PBI-046: Solar Site Shell, Roof Capture & Per-Site CRS

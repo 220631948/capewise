@@ -386,6 +386,7 @@ const FeaturePopup = lazy(() => import("@/components/map/FeaturePopup").then(m =
 const DrawControl = lazy(() => import("@/components/map/DrawControl").then(m => ({ default: m.DrawControl })));
 const ProjectPulseLayer = lazy(() => import("@/components/map/ProjectPulseLayer").then(m => ({ default: m.ProjectPulseLayer })));
 const SuburbScanLayer = lazy(() => import("@/components/map/SuburbScanLayer").then(m => ({ default: m.SuburbScanLayer })));
+const SuburbChoroplethLayer = lazy(() => import("@/components/suburb/SuburbChoroplethLayer").then(m => ({ default: m.SuburbChoroplethLayer })));
 const SelectionHighlightLayers = lazy(() => import("@/components/map/selection/SelectionHighlightLayers").then(m => ({ default: m.SelectionHighlightLayers })));
 const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
 const ParametricBufferLayers = lazy(() => import("@/components/map/buffer/ParametricBufferLayers").then(m => ({ default: m.ParametricBufferLayers })));
@@ -1121,6 +1122,25 @@ export const MapPage = () => {
   }, []);
 
   const [rightDrawerTab, setRightDrawerTab] = useState<RightDetailDrawerTab>('overview');
+
+  // EXP-01: ?layer=suburbs toggles the suburb valuation choropleth.
+  const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(
+    () => new URLSearchParams(window.location.search).get('layer') === 'suburbs'
+  );
+  useEffect(() => {
+    setShowSuburbChoropleth(searchParams.get('layer') === 'suburbs');
+  }, [searchParams]);
+
+  const toggleSuburbChoropleth = useCallback(() => {
+    const next = !showSuburbChoropleth;
+    setShowSuburbChoropleth(next);
+    setSearchParams((prevParams) => {
+      const params = new URLSearchParams(prevParams);
+      if (next) params.set('layer', 'suburbs');
+      else params.delete('layer');
+      return params;
+    }, { replace: true });
+  }, [showSuburbChoropleth, setSearchParams]);
 
   // Synchronize URL search params (?erf, ?tab) with MapPage state
   useEffect(() => {
@@ -4202,6 +4222,8 @@ export const MapPage = () => {
                 selectedErf={selectedErf}
                 showGeoprocessing={showGeoprocessing}
                 setShowGeoprocessing={setShowGeoprocessing}
+                showSuburbChoropleth={showSuburbChoropleth}
+                onToggleSuburbChoropleth={toggleSuburbChoropleth}
                 centerCoordinate={selectedParcelCenter ?? undefined}
                 activePolygon={drawings.find(d => d.id === selectedDrawingId)?.geometry ? { geometry: drawings.find(d => d.id === selectedDrawingId)?.geometry } : null}
                 onBufferGenerated={(buf) => setGeoprocessingBuffer(buf)}
@@ -4678,6 +4700,11 @@ export const MapPage = () => {
         {showSuburbScan && (
           <Suspense fallback={null}>
             <SuburbScanLayer visible={showSuburbScan} />
+          </Suspense>
+        )}
+        {showSuburbChoropleth && (
+          <Suspense fallback={null}>
+            <SuburbChoroplethLayer visible metric="medianValueZar" />
           </Suspense>
         )}
         

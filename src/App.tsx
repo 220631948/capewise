@@ -117,6 +117,7 @@ const TermsPage = lazy(() =>
 
 const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
+const SuburbIndexPage = lazy(() => import('@/pages/app/SuburbIndexPage').then(m => ({ default: m.SuburbIndexPage })));
 const ProjectsPage = lazy(() => import('@/pages/app/ProjectsPage').then(m => ({ default: m.ProjectsPage })));
 const SavedMapsPage = lazy(() => import('@/pages/app/SavedMapsPage').then(m => ({ default: m.SavedMapsPage })));
 const BookmarksPage = lazy(() => import('@/pages/app/BookmarksPage').then(m => ({ default: m.BookmarksPage })));
@@ -243,6 +244,8 @@ export default function App() {
                       <Route path="/verify" element={<VerifyReportPage />} />
                       <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                       <Route path="/rates" element={<RatesCalculatorPage />} />
+                      {/* EXP-01: public suburb comparison dashboard (SEO / lead-gen). */}
+                      <Route path="/suburbs" element={<SuburbIndexPage />} />
                       <Route path="/privacy" element={<PrivacyPage />} />
                       <Route path="/paia" element={<PaiaPage />} />
                       <Route path="/terms" element={<TermsPage />} />
@@ -256,6 +259,8 @@ export default function App() {
                     <Route path="/app" element={<AppLayout />}>
                       <Route index element={<IndexRedirect />} />
                       <Route path="map" element={<MapPage />} />
+                      {/* EXP-01: same public data, workspace chrome, guest-capable. */}
+                      <Route path="suburbs" element={<SuburbIndexPage />} />
                       {/* Guest-capable 3D explorer (ADR-QA-014/015). Map3DPage reads
                           only optional workspace/profile state, so it is safe
                           outside TenantAuthGuard. */}

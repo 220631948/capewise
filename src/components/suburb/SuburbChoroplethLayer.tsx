@@ -1,0 +1,198 @@
+/**
+ * ============================================================
+ * FILE: src/components/suburb/SuburbChoroplethLayer.tsx
+ * PURPOSE:
+ *   Suburb polygon choropleth for the MapPage, filled by a chosen
+ *   GV2025 metric.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch GET /api/suburbs/choropleth once per session (module cache)
+ *   - Rank features and assign a sequential palette colour per feature
+ *   - Render fill + boundary layers via react-map-gl
+ *
+ * ARCHITECTURE ROLE:
+ *   Map overlay mounted inside MapPage's <Map>, following the same
+ *   declarative Source/Layer pattern as SuburbScanLayer. Geometry is
+ *   never fetched from the City directly: the API serves a committed,
+ *   simplified polygon artifact joined to the valuation snapshot.
+ *
+ * KEY ELEMENTS:
+ *   - SuburbChoroplethLayer({ visible, metric })
+ *   - SUBURB_METRICS: metric metadata (label, palette, direction)
+ *
+ * DEPENDENCIES:
+ *   - react, react-map-gl/maplibre (Source, Layer)
+ *   - @/types/suburb
+ *
+ * DATA FLOW:
+ *   Input: /api/suburbs/choropleth (EPSG:4326 polygons + metrics)
+ *   Output: fill/line layers on the MapLibre canvas
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-10: Initial circle-from-centroid sketch.
+ *   - 2026-11-11: Rewritten as a polygon choropleth. The centroid variant
+ *     needed per-parcel centroids that the valuation table does not carry,
+ *     and would have required scanning ~900k parcels at request time.
+ *
+ * AI AGENT NOTES:
+ *   - Never fetch the City's FeatureServer from the browser; it is a QA host
+ *     that times out and is not CORS-friendly for heavy geometry.
+ *   - Colours are computed per feature rather than via a MapLibre expression
+ *     so the palette stays identical to the legend/table copy.
+ *   - Coordinates are EPSG:4326 [longitude, latitude].
+ * ============================================================
+ */
+
+import React, { useEffect, useMemo, useState } from 'react';
+import { Layer, Source } from 'react-map-gl/maplibre';
+import type { SuburbChoroplethFeature, SuburbChoroplethResponse } from '@/types/suburb';
+
+export type SuburbMetric =
+  | 'medianValueZar'
+  | 'zarPerSqm'
+  | 'valueChangePct'
+  | 'propertyCount';
+
+export const SUBURB_METRICS: Record<
+  SuburbMetric,
+  { label: string; palette: string[]; ascending: boolean }
+> = {
+  medianValueZar: {
+    label: 'Median value (ZAR)',
+    palette: ['#e0f3db', '#a8ddb5', '#7bccc4', '#4eb3d3', '#2b8cbe', '#0868ac'],
+    ascending: true,
+  },
+  zarPerSqm: {
+    label: 'Value density (R/m²)',
+    palette: ['#efedf5', '#dadaeb', '#bcbddc', '#9e9ac8', '#807dba', '#54278f'],
+    ascending: true,
+  },
+  propertyCount: {
+    label: 'Properties on record',
+    palette: ['#fee8c8', '#fdd49e', '#fdbb84', '#fc8d59', '#d7301f', '#7f0000'],
+    ascending: true,
+  },
+  valueChangePct: {
+    label: 'Change 2022→2025',
+    // Diverging: growth is green, decline is red.
+    palette: ['#d73027', '#fdae61', '#ffffbf', '#a6d96a', '#1a9850'],
+    ascending: true,
+  },
+};
+
+export interface SuburbChoroplethLayerProps {
+  visible: boolean;
+  metric?: SuburbMetric;
+}
+
+const SOURCE_ID = 'suburb-choropleth';
+const FILL_LAYER_ID = 'suburb-choropleth-fill';
+const LINE_LAYER_ID = 'suburb-choropleth-line';
+
+let cachedFeatures: SuburbChoroplethFeature[] | null = null;
+let inFlight: Promise<SuburbChoroplethFeature[]> | null = null;
+
+async function loadFeatures(signal: AbortSignal): Promise<SuburbChoroplethFeature[]> {
+  if (cachedFeatures) return cachedFeatures;
+  if (!inFlight) {
+    inFlight = (async () => {
+      const response = await fetch('/api/suburbs/choropleth', { signal });
+      if (!response.ok) {
+        throw new Error(`Suburb boundaries unavailable (${response.status})`);
+      }
+      const payload = (await response.json()) as SuburbChoroplethResponse;
+      cachedFeatures = payload.features ?? [];
+      return cachedFeatures;
+    })().finally(() => {
+      inFlight = null;
+    });
+  }
+  return inFlight;
+}
+
+function assignColors(
+  features: SuburbChoroplethFeature[],
+  metric: SuburbMetric
+): SuburbChoroplethFeature[] {
+  const palette = SUBURB_METRICS[metric].palette;
+  const values = features
+    .map((f) => f.properties[metric])
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+    .sort((a, b) => a - b);
+
+  if (values.length === 0) return features;
+
+  const min = values[0];
+  const span = values[values.length - 1] - min || 1;
+
+  return features.map((feature) => {
+    const value = feature.properties[metric];
+    const fillColor =
+      typeof value === 'number' && Number.isFinite(value)
+        ? palette[
+            Math.min(
+              palette.length - 1,
+              Math.max(0, Math.floor(((value - min) / span) * palette.length))
+            )
+          ]
+        : '#00000000';
+    return { ...feature, properties: { ...feature.properties, fillColor } };
+  });
+}
+
+export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
+  visible,
+  metric = 'medianValueZar',
+}) => {
+  const [features, setFeatures] = useState<SuburbChoroplethFeature[]>(
+    () => cachedFeatures ?? []
+  );
+
+  useEffect(() => {
+    if (!visible || cachedFeatures) return;
+    const controller = new AbortController();
+    loadFeatures(controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setFeatures(loaded);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        console.warn('[suburbs] choropleth unavailable:', err);
+      });
+    return () => controller.abort();
+  }, [visible]);
+
+  const data = useMemo(() => {
+    if (!visible || features.length === 0) return null;
+    return {
+      type: 'FeatureCollection' as const,
+      features: assignColors(features, metric),
+    };
+  }, [features, metric, visible]);
+
+  if (!visible || !data) return null;
+
+  return (
+    <Source id={SOURCE_ID} type="geojson" data={data}>
+      <Layer
+        id={FILL_LAYER_ID}
+        type="fill"
+        paint={{
+          'fill-color': ['get', 'fillColor'],
+          'fill-opacity': 0.55,
+        }}
+      />
+      <Layer
+        id={LINE_LAYER_ID}
+        type="line"
+        paint={{
+          'line-color': '#ffffff',
+          'line-opacity': 0.35,
+          'line-width': 0.6,
+        }}
+      />
+    </Source>
+  );
+};
+
+export default SuburbChoroplethLayer;
