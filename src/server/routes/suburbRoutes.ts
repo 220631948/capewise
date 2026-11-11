@@ -184,7 +184,10 @@ async function fetchValuationRows(): Promise<CoctSuburbValuationRow[]> {
     if (payload?.error) {
       throw new Error(payload.error.message ?? 'CoCT valuations returned an error');
     }
-    return (payload.features ?? []).map(
+    if (!Array.isArray(payload?.features)) {
+      throw new Error('CoCT valuations returned no feature array');
+    }
+    return payload.features.map(
       (f) => (f.attributes ?? {}) as CoctSuburbValuationRow
     );
   } catch (error) {

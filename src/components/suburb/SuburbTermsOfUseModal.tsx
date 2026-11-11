@@ -56,11 +56,13 @@ import { Button } from "@/components/ui/Button";
 export interface SuburbTermsOfUseBannerProps {
   isOpen: boolean;
   onAcknowledge: () => void;
+  onClose?: () => void;
 }
 
 export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
   isOpen,
   onAcknowledge,
+  onClose,
 }) => {
   const handleAccept = () => {
     try {
@@ -148,7 +150,7 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
           </div>
         </AlertDialogDescription>
         <AlertDialogFooter>
-          <AlertDialogCancel>
+          <AlertDialogCancel onClick={onClose}>
             Not now
           </AlertDialogCancel>
           <AlertDialogAction onClick={handleAccept}>

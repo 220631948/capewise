@@ -50,6 +50,9 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
     <tr className="hover:bg-surface-100/50 dark:hover:bg-surface-800/50 transition-colors">
       <td className="py-3 px-4 font-medium text-surface-900 dark:text-surface-100">
         {suburb.suburb}
+        <div className="text-[10px] text-surface-500 dark:text-surface-400 mt-0.5">
+          {suburb.provenanceBadge}
+        </div>
       </td>
       <td className="py-3 px-4 tabular-nums font-mono text-surface-700 dark:text-surface-300">
         {formatZar(suburb.medianValueZar)}
@@ -69,18 +72,23 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
         {change == null ? (
           <span className="text-surface-400 italic">—</span>
         ) : (
-          <span
-            className={
-              change > 0
-                ? 'text-state-success font-medium'
-                : change < 0
-                  ? 'text-state-error font-medium'
-                  : 'text-surface-500'
-            }
-          >
-            {change > 0 ? '+' : ''}
-            {change.toFixed(1)}%
-          </span>
+          <>
+            <span
+              className={
+                change > 0
+                  ? 'text-state-success font-medium'
+                  : change < 0
+                    ? 'text-state-error font-medium'
+                    : 'text-surface-500'
+              }
+            >
+              {change > 0 ? '+' : ''}
+              {change.toFixed(1)}%
+            </span>
+            <div className="text-[10px] text-surface-500 dark:text-surface-400 mt-0.5">
+              Computed: GV2022 → GV2025
+            </div>
+          </>
         )}
       </td>
       <td className="py-3 px-4 tabular-nums font-mono text-surface-700 dark:text-surface-300">

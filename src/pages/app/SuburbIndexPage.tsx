@@ -87,6 +87,7 @@ export const SuburbIndexPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [hasAcknowledged, setHasAcknowledged] = useState(readAcknowledged);
   const [reloadToken, setReloadToken] = useState(0);
+  const [modalOpen, setModalOpen] = useState(!hasAcknowledged);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -167,7 +168,10 @@ export const SuburbIndexPage: React.FC = () => {
     setSearchInput(value);
   }, []);
 
-  const handleAcknowledge = useCallback(() => setHasAcknowledged(true), []);
+  const handleAcknowledge = useCallback(() => {
+    setHasAcknowledged(true);
+    setModalOpen(false);
+  }, []);
   const handleRetry = useCallback(() => setReloadToken((n) => n + 1), []);
 
   const breadcrumb = useMemo(
@@ -242,7 +246,11 @@ export const SuburbIndexPage: React.FC = () => {
         </div>
       </div>
 
-      <SuburbTermsOfUseBanner isOpen={!hasAcknowledged} onAcknowledge={handleAcknowledge} />
+      <SuburbTermsOfUseBanner
+        isOpen={modalOpen}
+        onAcknowledge={handleAcknowledge}
+        onClose={() => setModalOpen(false)}
+      />
     </div>
   );
 };

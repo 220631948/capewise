@@ -401,8 +401,25 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     // SEC-001 (2026-11-11 QA): drop every remaining CapeWise-namespaced key
     // (claims, prefs, activity, workspace snaps) from both storages. Theme
     // lives under `vite-ui-theme` and intentionally survives.
+    // SEC-001 (2026-11-11 QA): drop every remaining CapeWise-namespaced key
+    // (claims, prefs, activity, workspace snaps) from both storages. Theme
+    // lives under `vite-ui-theme` and intentionally survives.
+    // Acquire each storage inside its own catch boundary so a SecurityError
+    // on one storage (private/sandboxed mode) cannot short-circuit logout()
+    // before Firebase sign-out runs.
     if (typeof window !== 'undefined') {
-      purgeCapewiseStorage([window.localStorage, window.sessionStorage]);
+      const storages: Storage[] = [];
+      try {
+        storages.push(window.localStorage);
+      } catch {
+        // Storage restricted (private/sandboxed mode): skip this storage.
+      }
+      try {
+        storages.push(window.sessionStorage);
+      } catch {
+        // Storage restricted (private/sandboxed mode): skip this storage.
+      }
+      purgeCapewiseStorage(storages);
     }
     await signOutUser();
     setUser(null);

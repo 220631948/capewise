@@ -954,6 +954,17 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 Discovery
               </button>
             )}
+            {!leftPanelContent && !isLayerOpen && onToggleLayer && (
+              <button
+                type="button"
+                onClick={onToggleLayer}
+                className="pointer-events-auto flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-lg text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                aria-label="Open layer panel"
+              >
+                <ChevronRight className="w-4 h-4" />
+                Layer
+              </button>
+            )}
           </div>
         )}
       </div>

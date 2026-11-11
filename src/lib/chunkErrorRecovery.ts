@@ -49,6 +49,16 @@ const RELOAD_GUARD_KEY = 'cw_chunk_reload_attempted';
 export function installChunkErrorRecovery(): void {
   if (typeof window === 'undefined') return;
 
+  // Reset the per-tab guard on each successful load so a later deployment
+  // gets its own single recovery reload instead of being permanently blocked
+  // by a guard left over from an earlier deploy.
+  try {
+    window.sessionStorage.removeItem(RELOAD_GUARD_KEY);
+  } catch {
+    // Storage unavailable: guard cannot be reset here; recovery stays gated
+    // by the listener's own catch boundary.
+  }
+
   window.addEventListener('vite:preloadError', (event) => {
     // Accept the event so Vite does not also rethrow it into the app's error
     // boundary after we navigate/reload (vite:preloadError contract).

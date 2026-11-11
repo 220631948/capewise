@@ -92,11 +92,16 @@ const LINE_LAYER_ID = 'suburb-choropleth-line';
 let cachedFeatures: SuburbChoroplethFeature[] | null = null;
 let inFlight: Promise<SuburbChoroplethFeature[]> | null = null;
 
-async function loadFeatures(signal: AbortSignal): Promise<SuburbChoroplethFeature[]> {
+async function loadFeatures(): Promise<SuburbChoroplethFeature[]> {
   if (cachedFeatures) return cachedFeatures;
   if (!inFlight) {
+    // The shared request owns its lifetime: one component unmounting must not
+    // abort a fetch another visible instance is still awaiting.
+    const controller = new AbortController();
     inFlight = (async () => {
-      const response = await fetch('/api/suburbs/choropleth', { signal });
+      const response = await fetch('/api/suburbs/choropleth', {
+        signal: controller.signal,
+      });
       if (!response.ok) {
         throw new Error(`Suburb boundaries unavailable (${response.status})`);
       }
@@ -150,16 +155,17 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
 
   useEffect(() => {
     if (!visible || cachedFeatures) return;
-    const controller = new AbortController();
-    loadFeatures(controller.signal)
+    let mounted = true;
+    loadFeatures()
       .then((loaded) => {
-        if (!controller.signal.aborted) setFeatures(loaded);
+        if (mounted) setFeatures(loaded);
       })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        console.warn('[suburbs] choropleth unavailable:', err);
+      .catch((err) => {
+        if (mounted) console.warn('[suburbs] choropleth unavailable:', err);
       });
-    return () => controller.abort();
+    return () => {
+      mounted = false;
+    };
   }, [visible]);
 
   const data = useMemo(() => {
