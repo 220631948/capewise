@@ -77,13 +77,22 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
   };
 
   return (
-    <AlertDialog open={isOpen}>
+    // Terms gate: dismissible only via the acknowledgement (or the explicit
+    // "Not now" refusal that navigates away). Escape / backdrop taps cannot
+    // strand a first-time visitor with the modal hidden and no reopen action.
+    <AlertDialog
+      open={isOpen}
+      onOpenChange={(next) => {
+        if (next) return; // already gated by `isOpen`
+        onClose?.();
+      }}
+    >
       <AlertDialogTrigger asChild>
         <Button variant="outline" size="sm" disabled>
           {/* Placeholder trigger - modal is controlled by isOpen prop */}
         </Button>
       </AlertDialogTrigger>
-      <AlertDialogContent>
+      <AlertDialogContent onEscapeKeyDown={(event) => event.preventDefault()}>
         <AlertDialogHeader>
           <AlertDialogTitle>Data Provenance &amp; Terms of Use</AlertDialogTitle>
         </AlertDialogHeader>

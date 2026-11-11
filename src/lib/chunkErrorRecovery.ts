@@ -42,6 +42,44 @@
  */
 
 const RELOAD_GUARD_KEY = 'cw_chunk_reload_attempted';
+const RECOVERY_BANNER_ID = 'cw-chunk-recovery-banner';
+
+/**
+ * Renders a visible manual recovery action once the automatic reload guard is
+ * exhausted. Used so a later deployment that invalidates another chunk in the
+ * same tab is not left silently stuck on an unresolved route.
+ */
+function showManualRecoveryBanner(): void {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById(RECOVERY_BANNER_ID)) return;
+
+  const banner = document.createElement('div');
+  banner.id = RECOVERY_BANNER_ID;
+  banner.setAttribute('role', 'alert');
+  banner.style.cssText = [
+    'position:fixed', 'left:0', 'right:0', 'bottom:0', 'z-index:2147483647',
+    'display:flex', 'align-items:center', 'justify-content:space-between',
+    'gap:12px', 'padding:10px 16px',
+    'background:#7f1d1d', 'color:#fff',
+    'font:12px ui-sans-serif, system-ui, sans-serif',
+  ].join(';');
+
+  const text = document.createElement('span');
+  text.textContent = 'A new version of CapeWise was deployed. Reload to continue.';
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Reload';
+  button.style.cssText = [
+    'min-height:44px', 'padding:0 16px', 'border:1px solid rgba(255,255,255,0.4)',
+    'border-radius:9999px', 'background:rgba(255,255,255,0.15)', 'color:#fff',
+    'font:inherit', 'font-weight:700', 'cursor:pointer',
+  ].join(';');
+  button.addEventListener('click', () => window.location.reload());
+
+  banner.append(text, button);
+  document.body.appendChild(banner);
+}
 
 /**
  * Installs the single-reload recovery handler. Idempotent.
@@ -69,6 +107,12 @@ export function installChunkErrorRecovery(): void {
 
     if (!alreadyReloaded && storageAvailable) {
       window.location.reload();
+      return;
     }
+
+    // Guard exhausted or storage unavailable: the guard stays persistent (no
+    // blind reset), so expose a visible manual recovery path instead of
+    // leaving the requested route silently unresolved.
+    showManualRecoveryBanner();
   });
 }

@@ -249,7 +249,7 @@ export const SuburbIndexPage: React.FC = () => {
       <SuburbTermsOfUseBanner
         isOpen={modalOpen}
         onAcknowledge={handleAcknowledge}
-        onClose={() => setModalOpen(false)}
+        onClose={() => navigate(isWorkspace ? '/app/map' : '/')}
       />
     </div>
   );

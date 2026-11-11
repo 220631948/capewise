@@ -68,6 +68,32 @@ test('rings with too few points are ignored', () => {
   assert.equal(ringsToGeometry([[0, 0], [1, 1]]), null);
 });
 
+test('an unclosed ring is ignored instead of producing invalid geometry', () => {
+  // ArcGIS sometimes omits the closing vertex; this must not reach the artifact.
+  const UNCLOSED = [
+    [0, 0],
+    [0, 10],
+    [10, 10],
+    [10, 0],
+  ];
+  assert.equal(ringsToGeometry([UNCLOSED]), null);
+  // A valid closed ring still passes alongside an unclosed sibling.
+  const geometry = ringsToGeometry([UNCLOSED, OUTER]);
+  assert.equal(geometry.type, 'Polygon');
+  assert.deepEqual(geometry.coordinates, [OUTER]);
+});
+
+test('rings holding non-finite coordinates are ignored', () => {
+  const BROKEN = [
+    [Number.NaN, 0],
+    [0, 10],
+    [10, 10],
+    [10, 0],
+    [Number.NaN, 0],
+  ];
+  assert.equal(ringsToGeometry([BROKEN]), null);
+});
+
 test('rings lacking a consistent orientation fall back to separate parts', () => {
   const first = HOLE;
   const second = HOLE.map(([x, y]) => [x + 40, y + 40]);

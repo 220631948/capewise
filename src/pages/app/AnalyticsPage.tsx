@@ -905,6 +905,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
   ];
 
   const handleRunBqQuery = async (queryToRun?: string) => {
+    // Single client-side eligibility gate for every entry point (Run button,
+    // BigQuery tab, template selection). A disabled button is not server
+    // authorization; server-side enforcement remains authoritative.
+    if (profile?.role === 'STANDARD_USER') {
+      setBqError("Requires Tenant Admin or Data Engineer role to run BigQuery jobs.");
+      return;
+    }
     const finalQuery = queryToRun || sqlQuery;
     setIsBqRunning(true);
     setBqError(null);

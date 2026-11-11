@@ -165,10 +165,25 @@ function signedArea(ring) {
   return sum / 2;
 }
 
+/**
+ * A GeoJSON ring must be closed (first point === last point) and hold only
+ * finite coordinate pairs. ArcGIS sometimes returns an unclosed ring; writing
+ * one produces invalid polygon geometry in the artifact.
+ */
+function isValidRing(ring) {
+  if (!Array.isArray(ring) || ring.length < 4) return false;
+  if (ring.some((pt) => !Array.isArray(pt) || pt.length < 2 || !pt.every((n) => Number.isFinite(n)))) {
+    return false;
+  }
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  return first[0] === last[0] && first[1] === last[1];
+}
+
 /** Esri rings -> GeoJSON Polygon/MultiPolygon (clockwise = outer). */
 export function ringsToGeometry(rings) {
   if (!Array.isArray(rings) || rings.length === 0) return null;
-  const valid = rings.filter((ring) => Array.isArray(ring) && ring.length >= 4);
+  const valid = rings.filter((ring) => isValidRing(ring));
   if (valid.length === 0) return null;
 
   const outers = [];

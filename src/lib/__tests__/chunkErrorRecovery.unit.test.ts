@@ -16,10 +16,11 @@ interface StubHandle {
   fire: () => void;
   reloadCount: () => number;
   guardValue: () => string | null;
+  hasRecoveryBanner: () => boolean;
 }
 
-function installWithStubs(options?: { throwOnStorage?: boolean }): StubHandle {
-  const store = new Map<string, string>();
+function installWithStubs(options?: { throwOnStorage?: boolean; store?: Map<string, string> }): StubHandle {
+  const store = options?.store ?? new Map<string, string>();
   const listeners: Array<() => void> = [];
   let reloads = 0;
 
@@ -61,6 +62,8 @@ function installWithStubs(options?: { throwOnStorage?: boolean }): StubHandle {
     fire: () => listeners.forEach((l) => l()),
     reloadCount: () => reloads,
     guardValue: () => store.get('cw_chunk_reload_attempted') ?? null,
+    hasRecoveryBanner: () =>
+      typeof document !== 'undefined' && document.getElementById('cw-chunk-recovery-banner') !== null,
   };
 }
 
@@ -94,5 +97,20 @@ describe('chunkErrorRecovery (FUNC-001)', () => {
     const stub = installWithStubs({ throwOnStorage: true });
     stub.fire();
     assert.strictEqual(stub.reloadCount(), 0, 'private-mode browsers skip auto-reload to prevent loops; manual recovery retained');
+  });
+
+  test('5. The guard persists across a reload: a second failure must not reload again', () => {
+    // Simulates the reload boundary by re-installing the handler with the SAME
+    // sessionStorage, as a reloaded page would see it. A persistent missing
+    // chunk must not cause an infinite reload loop.
+    const shared = new Map<string, string>();
+    const first = installWithStubs({ store: shared });
+    first.fire();
+    assert.strictEqual(first.reloadCount(), 1, 'first stale chunk triggers one reload');
+
+    const second = installWithStubs({ store: shared });
+    second.fire();
+    assert.strictEqual(second.reloadCount(), 0, 'the reloaded page must not reload again');
+    assert.strictEqual(shared.get('cw_chunk_reload_attempted'), '1', 'guard persists across installs');
   });
 });

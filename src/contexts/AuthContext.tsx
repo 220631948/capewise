@@ -198,6 +198,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   // Function to initialize the auth listener
   const unsubscribeRef = React.useRef<(() => void) | null>(null);
   const isMountedRef = React.useRef(true);
+  // Set before logout begins so an in-flight periodic claims refresh cannot
+  // re-write capewise_cached_claims after the sign-out purge.
+  const isLoggingOutRef = React.useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -335,8 +338,12 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     if (!user || !isAuthReady) return;
 
     const intervalId = setInterval(async () => {
+      // An in-flight refresh cannot be cancelled by clearInterval; bail before
+      // it writes claims so the logout purge wins.
+      if (isLoggingOutRef.current || !isMountedRef.current) return;
       try {
         const tokenResult = await user.getIdTokenResult(true); // force refresh
+        if (isLoggingOutRef.current || !isMountedRef.current) return;
         const customClaims = tokenResult.claims;
         if (customClaims && (customClaims.role || customClaims.tenantId)) {
           setClaims(customClaims);
@@ -384,6 +391,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   }, []);
 
   const logout = useCallback(async () => {
+    // SEC-001 (2026-11-11 QA): set the logout flag before any await so an
+    // in-flight periodic claims refresh aborts before it can write storage.
+    isLoggingOutRef.current = true;
     // Harmless no-op on current builds; retained to destroy any legacy key that
     // predates the purge-on-mount in the provider above.
     try {
@@ -398,15 +408,16 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     // Decision A (2026-09-28): Server-side restore only. Clear all local map
     // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
     clearAllMapLocalState();
-    // SEC-001 (2026-11-11 QA): drop every remaining CapeWise-namespaced key
-    // (claims, prefs, activity, workspace snaps) from both storages. Theme
-    // lives under `vite-ui-theme` and intentionally survives.
-    // SEC-001 (2026-11-11 QA): drop every remaining CapeWise-namespaced key
-    // (claims, prefs, activity, workspace snaps) from both storages. Theme
-    // lives under `vite-ui-theme` and intentionally survives.
-    // Acquire each storage inside its own catch boundary so a SecurityError
-    // on one storage (private/sandboxed mode) cannot short-circuit logout()
-    // before Firebase sign-out runs.
+    await signOutUser();
+    setUser(null);
+    setClaims(null);
+    setGoogleAccessToken(null);
+    // Purge AFTER sign-out so nothing the session did during sign-out can
+    // re-seed storage. SEC-001 (2026-11-11 QA): drop every remaining
+    // CapeWise-namespaced key (claims, prefs, activity, workspace snaps) from
+    // both storages. Theme lives under `vite-ui-theme` and intentionally
+    // survives. Each storage is acquired inside its own catch boundary so a
+    // SecurityError on one storage cannot skip the other.
     if (typeof window !== 'undefined') {
       const storages: Storage[] = [];
       try {
@@ -421,10 +432,6 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       }
       purgeCapewiseStorage(storages);
     }
-    await signOutUser();
-    setUser(null);
-    setClaims(null);
-    setGoogleAccessToken(null);
   }, []);
 
   const role = useMemo(() => {
