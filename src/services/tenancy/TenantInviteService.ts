@@ -217,6 +217,9 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
     if (tenantId) {
       q = q.where('tenantId', '==', tenantId);
     }
+    // Bound reads: most recent 50 invites per tenant. Requires the
+    // tenant_invites(tenantId ASC, createdAt DESC) composite index.
+    q = q.orderBy('createdAt', 'desc').limit(50);
     const snap = await q.get();
     return snap.docs.map((d: any) => ({ code: d.id, ...d.data() } as TenantInviteRecord));
   }

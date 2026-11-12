@@ -137,7 +137,12 @@ export const ProjectsPage = () => {
                   {searchQuery ? '' : 'Create a project to organize saved maps and bookmarks.'}
                </p>
             </div>
-         ) : (
+         ) : (<>
+            {projects.length === 50 && !isLoading && (
+              <div className="mb-4 p-3 bg-surface-100 border border-surface-200 rounded-md text-xs text-surface-600">
+                Showing the <strong>50 most recently updated</strong> projects. Use search to find older projects.
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                {filteredProjects.map((project) => (
                   <Link key={project.id} to={`/app/projects/${project.id}`} className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-6 hover:shadow-md transition-shadow relative flex flex-col h-full">
@@ -183,6 +188,7 @@ export const ProjectsPage = () => {
                   </Link>
                ))}
             </div>
+             </>
          )}
       </div>
    );

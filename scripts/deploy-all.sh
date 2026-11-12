@@ -28,6 +28,12 @@ echo "===================================================="
 
 # 1. Run full local build
 echo "==> 1. Building unified production artifacts..."
+# Production env overrides. Vite gives process.env the highest priority, so these
+# beat the shared .env / .env.local files: .env sets VITE_USE_FIREBASE_EMULATOR=true
+# (live email allow-list fallback for super_admin) and .env.local sets
+# VITE_STORAGE_PROVIDER=firebase (bucket that is not provisioned).
+export VITE_USE_FIREBASE_EMULATOR=false
+export VITE_STORAGE_PROVIDER=azure
 npm run build
 
 # 2. Deploy Azure Backend (skip smoke during individual step, will run at end)

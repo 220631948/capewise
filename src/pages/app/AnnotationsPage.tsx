@@ -44,12 +44,56 @@
 import React, { useState } from 'react';
 import { useAnnotations, Annotation } from '@/hooks/useAnnotations';
 import { useProjects } from '@/hooks/useProjects';
+import type { SavedProject } from '@/hooks/useProjects';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
 import { EmptyState, Skeleton, Button } from '@/components/ui';
 import { MessageSquare, Search, Map as MapIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
+
+/**
+ * Pure annotation list filtering (search + target type).
+ * Extracted from AnnotationsPage so it can be unit-tested without React,
+ * Firebase, or ESM mocking. Takes the raw annotation list + project list and
+ * returns the subset matching the search query (against title, body, target
+ * type, or attributed project name) and the optional target-type filter.
+ */
+export function filterAnnotations(
+  annotations: Annotation[],
+  projects: SavedProject[],
+  searchQuery: string,
+  filterType: string,
+): Annotation[] {
+  const getProjectName = (projectId?: string): string | undefined => {
+    if (!projectId) return undefined;
+    return projects.find((p) => p.id === projectId)?.title;
+  };
+
+  const q = searchQuery.toLowerCase();
+
+  return annotations.filter((a) => {
+    const projName = getProjectName(a.projectId)?.toLowerCase() || '';
+    const matchesSearch =
+      a.title.toLowerCase().includes(q) ||
+      a.body.toLowerCase().includes(q) ||
+      a.targetType.toLowerCase().includes(q) ||
+      projName.includes(q);
+
+    if (filterType !== 'all' && a.targetType !== filterType) return false;
+
+    return matchesSearch;
+  });
+}
+
+/**
+ * Resolve a project's display title by id. Exported alongside filterAnnotations
+ * so callers can attribute filtered results without re-deriving the lookup.
+ */
+export const getProjectNameById = (projects: SavedProject[], projectId?: string): string | undefined => {
+  if (!projectId) return undefined;
+  return projects.find((p) => p.id === projectId)?.title;
+};
 
 export const AnnotationsPage = () => {
   const navigate = useNavigate();
@@ -59,26 +103,7 @@ export const AnnotationsPage = () => {
   const [filterType, setFilterType] = useState<string>('all');
   const [editingAnnotation, setEditingAnnotation] = useState<Annotation | null>(null);
 
-  const getProjectName = (projectId?: string) => {
-    if (!projectId) return undefined;
-    return projects.find(p => p.id === projectId)?.title;
-  };
-
-  // getProjectName must be declared before this filter: it is a `const`, so calling it
-  // above its declaration throws a TDZ ReferenceError that unmounts AppLayout whenever
-  // the user has at least one annotation (annotations.filter callback runs at render).
-  const filteredAnnotations = annotations.filter(a => {
-    const projName = getProjectName(a.projectId)?.toLowerCase() || '';
-    const matchesSearch =
-      a.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      a.body.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      a.targetType.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      projName.includes(searchQuery.toLowerCase());
-
-    if (filterType !== 'all' && a.targetType !== filterType) return false;
-
-    return matchesSearch;
-  });
+  const filteredAnnotations = filterAnnotations(annotations, projects, searchQuery, filterType);
 
   const handleUpdate = async (data: any) => {
     if (!editingAnnotation) return;
@@ -182,7 +207,7 @@ export const AnnotationsPage = () => {
               onEdit={setEditingAnnotation}
               onDelete={deleteAnnotation}
               onView={handleView}
-              projectName={getProjectName(annotation.projectId)}
+              projectName={getProjectNameById(projects, annotation.projectId)}
             />
           ))}
         </div>

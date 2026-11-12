@@ -509,7 +509,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   }`}
                 >
                   <span className="text-xs font-semibold">{opt.label}</span>
-                  <span className="text-[11px] font-mono opacity-85">{opt.factorLabel}</span>
+                  <span className="text-[11px] font-mono text-primary-500 dark:text-primary-400">{opt.factorLabel}</span>
                 </button>
               );
             })}

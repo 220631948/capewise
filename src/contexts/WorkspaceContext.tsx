@@ -97,21 +97,28 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!user || projectsLoading) return;
 
+    const storedId = localStorage.getItem('workspace_active_project_id');
+
     if (projects.length === 0) {
-      const storedId = localStorage.getItem('workspace_active_project_id') || 'proj-default-workspace';
-      if (activeProjectId !== storedId) {
-        setActiveProjectId(storedId);
+      // No projects returned (empty or first load). Respect any stored choice;
+      // fall back to the default local workspace id.
+      const target = storedId || 'proj-default-workspace';
+      if (activeProjectId !== target) {
+        setActiveProjectId(target);
+        localStorage.setItem('workspace_active_project_id', target);
       }
-    } else {
-      const currentStillExists = activeProjectId && projects.some(p => p.id === activeProjectId);
-      if (!currentStillExists) {
-        const firstId = projects[0].id;
-        if (activeProjectId !== firstId) {
-          setActiveProjectId(firstId);
-          localStorage.setItem('workspace_active_project_id', firstId);
-        }
+    } else if (!storedId) {
+      // No preference stored: auto-select the most recent project in the
+      // bounded window. Requires the saved_projects composite index.
+      const firstId = projects[0].id;
+      if (activeProjectId !== firstId) {
+        setActiveProjectId(firstId);
+        localStorage.setItem('workspace_active_project_id', firstId);
       }
     }
+    // A stored id exists but the project fell out of the bounded (<=50) list:
+    // do not silently switch or overwrite localStorage. Honor the user's choice;
+    // ProjectsPage renders an honest empty/truncated state instead.
   }, [user?.uid, projectsLoading, projects, activeProjectId]);
 
   const defaultFallbackProject: SavedProject = useMemo(() => ({

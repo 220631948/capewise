@@ -45,7 +45,7 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, doc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, orderBy, limit, doc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc, getDocs, deleteDoc, waitForAuthToBeReady } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -85,7 +85,9 @@ export function useProjects() {
     try {
       const q = query(
         collection(db, 'saved_projects'),
-        where('tenantId', '==', user.tenantId || user.uid)
+        where('tenantId', '==', user.tenantId || user.uid),
+        orderBy('updatedAt', 'desc'),
+        limit(50)
       );
       const snap = await withFirestoreRetry(() => getDocs(q));
       const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as SavedProject));
