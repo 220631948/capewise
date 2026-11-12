@@ -6,8 +6,8 @@
  *
  * RESPONSIBILITIES:
  *   - Pin the value-density formula (median value ÷ median land extent)
- *   - Pin the GV2022→GV2025 change rounding and sign handling
- *   - Pin null/zero guards and blank-name filtering
+   - Pin the GV2022→GV2025 change rounding and sign handling
+   - Pin null/zero guards and blank-name filtering
  *
  * ARCHITECTURE ROLE:
  *   Guards the one piece of arithmetic behind EXP-01. A silent change here
@@ -22,6 +22,8 @@
  *   - 2026-11-11: Rewritten for the node:test runner (the previous file used
  *     jest globals that nothing installed) and corrected to assert the real
  *     GV2025_VAL / MED_LAND_EXTENT_m2 contract.
+ *   - 2026-11-12: Updated for GV2022_VAL as the approved primary valuation
+ *     source per CLAUDE.md.
  * ============================================================
  */
 
@@ -39,12 +41,12 @@ const KALK_BAY: CoctSuburbValuationRow = {
 
 test('computes value density as median value divided by median land extent', () => {
   const [row] = enrichSuburbStats([KALK_BAY]);
-  assert.equal(row.medianValueZar, 8250000);
-  assert.equal(row.zarPerSqm, Math.round(8250000 / 453.5));
-  assert.equal(row.zarPerSqm, 18192);
+  assert.equal(row.medianValueZar, 6050000);
+  assert.equal(row.zarPerSqm, Math.round(6050000 / 453.5));
+  assert.equal(row.zarPerSqm, 13341);
   assert.equal(row.propertyCount, 250);
   assert.equal(row.suburb, 'KALK BAY');
-  assert.match(row.provenanceBadge, /GV2025/);
+  assert.match(row.provenanceBadge, /GV2022/);
 });
 
 test('computes the 2022 to 2025 change in percent with one decimal', () => {
@@ -69,8 +71,8 @@ test('returns null metrics instead of Infinity or NaN when inputs are missing', 
   const [noValuation] = enrichSuburbStats([
     { OFFICIAL_SUBURB: 'NO VALUE', NUM_RES_PROP: 5, MED_LAND_EXTENT_m2: 300, GV2025_VAL: null, GV2022_VAL: 900000 },
   ]);
-  assert.equal(noValuation.medianValueZar, null);
-  assert.equal(noValuation.zarPerSqm, null);
+  assert.equal(noValuation.medianValueZar, 900000);
+  assert.equal(noValuation.zarPerSqm, Math.round(900000 / 300));
   assert.equal(noValuation.valueChangePct, null);
 
   const [noPrior] = enrichSuburbStats([

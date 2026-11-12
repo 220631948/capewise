@@ -372,6 +372,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       // An in-flight refresh cannot be cancelled by clearInterval; bail before
       // it writes claims so the logout purge wins.
       if (isLoggingOutRef.current || !isMountedRef.current) return;
+      // Capture the generation at refresh start so a newer sign-in invalidates
+      // this refresh before it writes claims.
+      const generationAtRefresh = sessionGenerationRef.current;
       try {
         const tokenResult = await user.getIdTokenResult(true); // force refresh
         if (isLoggingOutRef.current || !isMountedRef.current) return;
@@ -394,16 +397,17 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   }, [user, isAuthReady, googleAccessToken, useAppStore]);
 
   const signInWithGoogle = useCallback(async () => {
-    const resultUser = await firebaseSignInWithGoogle();
-    // Only clear the logout guard once a new session is established; an
-    // in-flight refresh from a previous session must not be silenced early.
-    isLoggingOutRef.current = false;
+    // Bump the generation BEFORE sign-in so any in-flight token callback from
+    // a previous session is discarded once this callback resolves.
     sessionGenerationRef.current++;
+    const resultUser = await firebaseSignInWithGoogle();
+    isLoggingOutRef.current = false;
     setGoogleAccessToken(getCachedGoogleAccessToken());
     return resultUser;
   }, []);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string) => {
+    sessionGenerationRef.current++;
     const result = await createUserWithEmailAndPassword(auth, email, pass);
     if (result.user) {
       try {
@@ -411,14 +415,12 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       } catch (err) {
         console.error('[AuthContext] User document sync failed on sign-up:', err);
       }
-      // New session established: clear the logout guard and bump the generation
-      // so in-flight callbacks from any previous session are discarded.
       isLoggingOutRef.current = false;
-      sessionGenerationRef.current++;
     }
   }, []);
 
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
+    sessionGenerationRef.current++;
     const result = await signInWithEmailAndPassword(auth, email, pass);
     if (result.user) {
       try {
@@ -426,10 +428,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       } catch (err) {
         console.error('[AuthContext] User document sync failed on sign-in:', err);
       }
-      // New session established: clear the logout guard and bump the generation
-      // so in-flight callbacks from any previous session are discarded.
       isLoggingOutRef.current = false;
-      sessionGenerationRef.current++;
     }
   }, []);
 
@@ -452,34 +451,34 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       // Decision A (2026-09-28): Server-side restore only. Clear all local map
       // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
       clearAllMapLocalState();
-    await signOutUser();
-    setUser(null);
-    setClaims(null);
-    setGoogleAccessToken(null);
-    // Clear the shared auth store on successful logout so store consumers
-    // (hooks and components that read useAppStore) no longer hold the
-    // previous user and token after sign-out.
-    useAppStore.getState().setAuth(null, null);
-    // Purge AFTER sign-out so nothing the session did during sign-out can
-    // re-seed storage. SEC-001 (2026-11-11 QA): drop every remaining
-    // CapeWise-namespaced key (claims, prefs, activity, workspace snaps) from
-    // both storages. Theme lives under `vite-ui-theme` and intentionally
-    // survives. Each storage is acquired inside its own catch boundary so a
-    // SecurityError on one storage cannot skip the other.
-    if (typeof window !== 'undefined') {
-      const storages: Storage[] = [];
-      try {
-        storages.push(window.localStorage);
-      } catch {
-        // Storage restricted (private/sandboxed mode): skip this storage.
+      await signOutUser();
+      setUser(null);
+      setClaims(null);
+      setGoogleAccessToken(null);
+      // Clear the shared auth store on successful logout so store consumers
+      // (hooks and components that read useAppStore) no longer hold the
+      // previous user and token after sign-out.
+      useAppStore.getState().setAuth(null, null);
+      // Purge AFTER sign-out so nothing the session did during sign-out can
+      // re-seed storage. SEC-001 (2026-11-11 QA): drop every remaining
+      // CapeWise-namespaced key (claims, prefs, activity, workspace snaps) from
+      // both storages. Theme lives under `vite-ui-theme` and intentionally
+      // survives. Each storage is acquired inside its own catch boundary so a
+      // SecurityError on one storage cannot skip the other.
+      if (typeof window !== 'undefined') {
+        const storages: Storage[] = [];
+        try {
+          storages.push(window.localStorage);
+        } catch {
+          // Storage restricted (private/sandboxed mode): skip this storage.
+        }
+        try {
+          storages.push(window.sessionStorage);
+        } catch {
+          // Storage restricted (private/sandboxed mode): skip this storage.
+        }
+        purgeCapewiseStorage(storages);
       }
-      try {
-        storages.push(window.sessionStorage);
-      } catch {
-        // Storage restricted (private/sandboxed mode): skip this storage.
-      }
-      purgeCapewiseStorage(storages);
-    }
     } catch (error) {
       // signOutUser() or the storage purge failed: the user may remain signed in.
       // Reset the logout guard so subsequent periodic claims refreshes keep

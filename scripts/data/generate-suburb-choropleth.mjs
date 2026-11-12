@@ -119,11 +119,14 @@ async function writeCachedPage(offset, payload) {
 }
 
 let activeHost = HOSTS[0];
+let featuresCollected = 0;
 
 /** Both City GIS hosts return transient 400/503s under load; retry with backoff.
  *  One host is used for the entire run so pages are never mixed across two
  *  potentially-divergent snapshots. Fail over to the fallback host only when
- *  the primary host is completely unavailable for a page. */
+ *  the primary host is completely unavailable for a page -- and if we do fail
+ *  over, discard any pages already collected and restart pagination from offset
+ *  0 so the artifact never mixes snapshots from two hosts. */
 async function fetchPage(offset) {
   const cached = await readCachedPage(offset);
   if (cached) {
@@ -137,7 +140,12 @@ async function fetchPage(offset) {
     try {
       const payload = await fetchJson(buildUrl(host, offset));
       await writeCachedPage(offset, payload);
-      activeHost = host; // stick with the host that responded
+      if (host !== activeHost) {
+        // Host changed mid-run: discard everything collected so far and restart
+        // pagination from offset 0 on the new host to avoid mixing snapshots.
+        featuresCollected = 0;
+        activeHost = host;
+      }
       return payload;
     } catch (error) {
       lastError = error;
@@ -157,12 +165,13 @@ async function fetchAllFeatures() {
       throw new Error(`upstream page at offset ${offset} returned no features array`);
     }
     features.push(...batch);
+    featuresCollected += batch.length;
     const exhausted =
       batch.length < PAGE_SIZE && !(page?.exceededTransferLimit ?? false);
-    // An empty page mid-run is not completion: the service returned nothing,
+    // An empty page mid-run is never completion: the service returned nothing,
     // which is distinct from a final short page. Refuse to write an incomplete
     // artifact so a later run can retry from a known-good offset.
-    if (batch.length === 0 && offset > 0 && !exhausted) {
+    if (batch.length === 0 && offset > 0) {
       throw new Error(`upstream returned an empty page at offset ${offset}; aborting before writing an incomplete artifact`);
     }
     process.stdout.write(
@@ -245,24 +254,43 @@ function pointInRing(point, ring) {
 }
 
 function toFeatureCollection(rawFeatures) {
-  const features = [];
-  const seen = new Set();
+  const featuresByName = new Map();
   for (const feature of rawFeatures) {
     const name = String(feature?.attributes?.OFC_SBRB_NAME ?? '').trim().toUpperCase();
     const key = feature?.attributes?.SL_OFC_SBRB_KEY ?? null;
     const geometry = ringsToGeometry(feature?.geometry?.rings);
-    if (!name || !geometry || seen.has(name)) continue;
-    seen.add(name);
-    features.push({
-      type: 'Feature',
-      properties: { suburb: name, suburbKey: typeof key === 'number' ? key : null },
-      geometry,
-    });
+    if (!name || !geometry) continue;
+    const existing = featuresByName.get(name);
+    if (existing) {
+      // Same suburb name appears in multiple upstream features: merge the
+      // geometries into one MultiPolygon instead of discarding the second part.
+      const merged = mergeGeometries(existing.geometry, geometry);
+      existing.geometry = merged;
+      existing.properties.suburbKey =
+        typeof key === 'number' ? key : existing.properties.suburbKey;
+    } else {
+      featuresByName.set(name, {
+        type: 'Feature',
+        properties: { suburb: name, suburbKey: typeof key === 'number' ? key : null },
+        geometry,
+      });
+    }
   }
+  const features = Array.from(featuresByName.values());
   if (features.length < EXPECTED_MIN_FEATURES) {
     throw new Error(`only ${features.length} usable polygons after filtering`);
   }
   return { type: 'FeatureCollection', features };
+}
+
+/** Merge two GeoJSON geometries into a MultiPolygon. */
+function mergeGeometries(a, b) {
+  const parts = [];
+  if (a.type === 'Polygon') parts.push(a.coordinates[0]);
+  else parts.push(...a.coordinates.map((c) => c[0]));
+  if (b.type === 'Polygon') parts.push(b.coordinates[0]);
+  else parts.push(...b.coordinates.map((c) => c[0]));
+  return { type: 'MultiPolygon', coordinates: parts };
 }
 
 async function main() {

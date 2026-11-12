@@ -171,7 +171,11 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
   const mountedRef = useRef(true);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      mountedRef.current = false;
+      return;
+    }
+    mountedRef.current = true;
     // Only reuse the cache while it is fresh; otherwise revalidate against the
     // API so reopen shows the same snapshot the table shows.
     if (cachedFeatures && Date.now() - cachedFeaturesAt < CACHE_TTL_MS) {
@@ -209,13 +213,24 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
       if (Date.now() - cachedFeaturesAt >= CACHE_TTL_MS) {
         cachedFeatures = null;
         cachedFeaturesAt = 0;
-        loadFeatures().then((loaded) => {
-          if (mountedRef.current) setFeatures(loaded);
-        });
+        loadFeatures()
+          .then((loaded) => {
+            if (mountedRef.current) setFeatures(loaded);
+          })
+          .catch((err) => {
+            if (!mountedRef.current) return;
+            console.warn('[suburbs] periodic choropleth refresh failed:', err);
+            setFeatures([]);
+            onError?.(
+              err instanceof Error
+                ? `Suburb values unavailable: ${err.message}`
+                : 'Suburb values unavailable.'
+            );
+          });
       }
     }, CACHE_TTL_MS / 2);
     return () => clearInterval(id);
-  }, [visible]);
+  }, [visible, onError]);
 
   const data = useMemo(() => {
     if (!visible || features.length === 0) return null;

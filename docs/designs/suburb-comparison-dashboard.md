@@ -21,7 +21,7 @@ Two routes serve the same page:
 
 A single `SuburbIndexPage` serves both; it is layout-aware via `useLocation` pathname (an `/app` prefix renders workspace chrome).
 
-**Data Source:** CoCT Open Data Portal — `Valuations_Suburbs_for_2022_and_2025` FeatureServer (GV2025 General Valuation Roll).
+**Data Source:** CoCT Open Data Portal — `Valuations_Suburbs_for_2022_and_2025` FeatureServer (GV2022 General Valuation Roll).
 
 **Key Principle:** Data provenance is explicit. Every metric carries a provenance badge. Users must accept the terms of use before accessing the dashboard.
 
@@ -32,7 +32,7 @@ A single `SuburbIndexPage` serves both; it is layout-aware via `useLocation` pat
 1. **Entry** → Navigate to `/suburbs` (public) or `/app/suburbs` (authenticated).
 2. **Terms of Use** → `SuburbTermsOfUseModal` explains data source, limitations, and CoCT Terms of Use. User must accept to proceed.
 3. **Dashboard** → Sortable, searchable table of suburbs with:
-   - Median Value (ZAR) — from GV2025_VAL
+   - Median Value (ZAR) — from GV2022_VAL
    - Indicative value density — `median value ÷ median land extent` (ZAR/m²). Tooltip states it is a **ratio of medians, not a median of per-parcel rates**.
    - Properties on Record — NUM_RES_PROP
    - Value Change (%) — `(GV2025_VAL − GV2022_VAL) / GV2022_VAL × 100`, signed and coloured.

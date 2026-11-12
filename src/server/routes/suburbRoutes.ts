@@ -369,7 +369,7 @@ export function registerSuburbRoutes(
       lastUpdated: new Date(snapshot.fetchedAt).toISOString(),
       stale,
       source:
-        'City of Cape Town Open Data Portal — Valuations_Suburbs_for_2022_and_2025 (GV2025)',
+        'City of Cape Town Open Data Portal — Valuations_Suburbs_for_2022_and_2025 (GV2022)',
     });
   });
 
@@ -404,7 +404,13 @@ export function registerSuburbRoutes(
     const byName = new Map(statsSnapshot.suburbs.map((s) => [s.suburb.toUpperCase(), s]));
     const features = choropleth.features.map((feature) => buildFeature(feature, byName));
     const matched = features.filter((f) => f.properties.matched).length;
-    res.set('Cache-Control', 'public, max-age=300');
+    // A stale snapshot (served because upstream failed) must not be cached by
+    // clients: a retry after the background refresh completes would otherwise
+    // receive the same stale response for up to 300 seconds.
+    res.set(
+      'Cache-Control',
+      stale ? 'no-store' : 'public, max-age=300'
+    );
     res.json({
       type: 'FeatureCollection',
       features,

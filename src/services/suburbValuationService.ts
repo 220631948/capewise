@@ -2,12 +2,12 @@
  * ============================================================
  * FILE: src/services/suburbValuationService.ts
  * PURPOSE:
- *   Turns CoCT GV2025 suburb valuation rows into the dashboard's
+ *   Turns CoCT suburb valuation rows into the dashboard's
  *   SuburbListItem contract (median value, value density, change).
  *
  * RESPONSIBILITIES:
- *   - Map GV2025_VAL -> medianValueZar
- *   - Compute value density = GV2025_VAL / MED_LAND_EXTENT_m2
+ *   - Map GV2022_VAL -> medianValueZar  (GV Roll 2022 is the approved source)
+ *   - Compute value density = GV2022_VAL / MED_LAND_EXTENT_m2
  *   - Compute value change % = (GV2025 - GV2022) / GV2022
  *   - Tag rows with the provenance badge; drop blank suburb names
  *
@@ -30,10 +30,12 @@
  *   - 2026-11-11: Corrected stale header (claimed MED_TOT_BLD_AREA_m2 as an
  *     input), added an input type, and documented that value density is a
  *     ratio of medians rather than a median of per-parcel rates.
+ *   - 2026-11-12: Use GV2022_VAL as medianValueZar (approved valuation source
+ *     per CLAUDE.md); GV2025_VAL now only feeds valueChangePct.
  *
  * AI AGENT NOTES:
- *   - zarPerSqm is deliberately GV2025_VAL / MED_LAND_EXTENT_m2. It is NOT a
- *     median of parcel-level R/m²: do not relabel it as one in UI copy.
+ *   - medianValueZar = GV2022_VAL / MED_LAND_EXTENT_m2. It is NOT a median of
+ *     per-parcel rates: do not relabel it as one in UI copy.
  *   - Guard null/zero extents to avoid division by zero.
  *   - numerics only: rounding lives here so the UI never re-rounds.
  * ============================================================
@@ -50,21 +52,21 @@ export interface CoctSuburbValuationRow {
   GV2025_VAL?: number | null;
 }
 
-const PROVENANCE_BADGE = 'CCT Open Data Portal — municipal valuation roll GV2025';
+const PROVENANCE_BADGE = 'CCT Open Data Portal — municipal valuation roll GV2022';
 
 export function enrichSuburbStats(rows: CoctSuburbValuationRow[]): SuburbListItem[] {
   return rows
     .map((row) => {
       const suburb = (row.OFFICIAL_SUBURB ?? '').trim();
-      const medianValueZar = row.GV2025_VAL ?? null;
+      const medianValueZar = row.GV2022_VAL ?? null;
       const landExtent = row.MED_LAND_EXTENT_m2;
       const zarPerSqm =
         medianValueZar != null && landExtent != null && landExtent > 0
           ? Math.round(medianValueZar / landExtent)
           : null;
       const valueChangePct =
-        row.GV2022_VAL != null && row.GV2022_VAL > 0 && medianValueZar != null
-          ? Math.round(((medianValueZar - row.GV2022_VAL) / row.GV2022_VAL) * 1000) / 10
+        row.GV2025_VAL != null && row.GV2022_VAL != null && row.GV2022_VAL > 0
+          ? Math.round(((row.GV2025_VAL - row.GV2022_VAL) / row.GV2022_VAL) * 1000) / 10
           : null;
 
       return {

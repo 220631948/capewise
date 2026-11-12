@@ -849,19 +849,19 @@ export const MapPage = () => {
   // hands the visitor the working layer, not just a picture. Runs once; unknown/failed ids are
   // dropped silently — the map simply opens on its default state.
   const deepLinkDatasetRef = useRef<string | null>(null);
+  const deepLinkDatasetId = new URLSearchParams(location.search).get('dataset');
   useEffect(() => {
     if (deepLinkDatasetRef.current !== null) return;
-    const requested = new URLSearchParams(location.search).get('dataset');
-    deepLinkDatasetRef.current = requested ?? '';
-    if (!requested) return;
-    const dataset = getOpenDatasetById(requested);
+    deepLinkDatasetRef.current = deepLinkDatasetId ?? '';
+    if (!deepLinkDatasetId) return;
+    const dataset = getOpenDatasetById(deepLinkDatasetId);
     if (!dataset) return;
     let cancelled = false;
     queryOpenDatasetGeoJson(dataset, { limit: 120 })
       .then((payload) => { if (!cancelled) handleAddDatasetToMap(dataset, payload); })
       .catch(() => { /* layer stays unloaded; guest map still usable */ });
     return () => { cancelled = true; };
-  }, [handleAddDatasetToMap, location.search]);
+  }, [deepLinkDatasetId, handleAddDatasetToMap]);
 
 
   const handleUpdateInjectedLayerOpacity = useCallback((layerId: string, opacity: number) => {

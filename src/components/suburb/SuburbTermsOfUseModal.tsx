@@ -92,7 +92,7 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
           {/* Placeholder trigger - modal is controlled by isOpen prop */}
         </Button>
       </AlertDialogTrigger>
-      <AlertDialogContent onEscapeKeyDown={(event) => event.preventDefault()}>
+      <AlertDialogContent onEscapeKeyDown={(event) => event.preventDefault()} className="max-h-[85vh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>Data Provenance &amp; Terms of Use</AlertDialogTitle>
         </AlertDialogHeader>
@@ -108,7 +108,7 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
               >
                 City of Cape Town Open Data Portal
               </a>
-              . All statistics are derived from the official General Valuation 2025 (GV2025)
+              . All statistics are derived from the official General Valuation 2022 (GV2022)
               roll published by the City of Cape Town. Indicative value density is CapeWise's
               calculation — median value ÷ median land extent, a ratio of two medians rather
               than a median of per-parcel rates.
