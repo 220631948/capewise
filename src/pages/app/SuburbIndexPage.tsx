@@ -202,7 +202,7 @@ export const SuburbIndexPage: React.FC = () => {
               </h1>
               <p className="mt-1 text-sm text-surface-600 dark:text-surface-400 max-w-2xl">
                 Compare City of Cape Town suburbs by median municipal valuation, indicative
-                value density and property count from the GV2025 valuation roll.
+                value density and property count from the GV2022 valuation roll.
               </p>
             </div>
             {isWorkspace && (
@@ -245,7 +245,7 @@ export const SuburbIndexPage: React.FC = () => {
 
           <p className="text-xs text-surface-500 dark:text-surface-400">
             Source: City of Cape Town Open Data Portal — Valuations_Suburbs_for_2022_and_2025
-            (GV2025). Value density is an indicative ratio of medians, not a per-parcel rate.
+            (GV2022). Value density is an indicative ratio of medians, not a per-parcel rate.
             CapeWise is not the custodian of this data.
           </p>
         </div>

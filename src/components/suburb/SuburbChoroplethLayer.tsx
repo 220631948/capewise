@@ -134,7 +134,14 @@ function assignColors(
     .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
     .sort((a, b) => a - b);
 
-  if (values.length === 0) return features;
+  if (values.length === 0) {
+    // No numeric values: assign transparent fill so MapLibre doesn't default
+    // to black for missing data.
+    return features.map((feature) => ({
+      ...feature,
+      properties: { ...feature.properties, fillColor: '#00000000' },
+    }));
+  }
 
   // Diverging metrics (valueChangePct): anchor at zero so negative values
   // stay red and positive values stay green regardless of the data range.

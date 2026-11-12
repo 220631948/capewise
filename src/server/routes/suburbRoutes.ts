@@ -162,42 +162,58 @@ export function applySuburbQuery(
 }
 
 async function fetchValuationRows(): Promise<CoctSuburbValuationRow[]> {
-  const params = new URLSearchParams({
-    where: '1=1',
-    outFields: 'OFFICIAL_SUBURB,NUM_RES_PROP,MED_LAND_EXTENT_m2,GV2022_VAL,GV2025_VAL',
-    returnGeometry: 'false',
-    f: 'json',
-  });
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-  try {
-    const response = await fetch(`${VALUATIONS_URL}?${params.toString()}`, {
-      signal: controller.signal,
+  const allRows: CoctSuburbValuationRow[] = [];
+  let offset = 0;
+  const PAGE_SIZE = 200;
+  let exceededTransferLimit = true;
+
+  while (exceededTransferLimit) {
+    const params = new URLSearchParams({
+      where: '1=1',
+      outFields: 'OFFICIAL_SUBURB,NUM_RES_PROP,MED_LAND_EXTENT_m2,GV2022_VAL,GV2025_VAL',
+      returnGeometry: 'false',
+      f: 'json',
+      orderByFields: 'OBJECTID',
+      resultOffset: String(offset),
+      resultRecordCount: String(PAGE_SIZE),
     });
-    if (!response.ok) {
-      throw new Error(`CoCT valuations HTTP ${response.status}`);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+    try {
+      const response = await fetch(`${VALUATIONS_URL}?${params.toString()}`, {
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        throw new Error(`CoCT valuations HTTP ${response.status}`);
+      }
+      const payload = (await response.json()) as {
+        features?: Array<{ attributes?: Record<string, unknown> }>;
+        error?: { message?: string };
+        exceededTransferLimit?: boolean;
+      };
+      if (payload?.error) {
+        throw new Error(payload.error.message ?? 'CoCT valuations returned an error');
+      }
+      if (!Array.isArray(payload?.features)) {
+        throw new Error('CoCT valuations returned no feature array');
+      }
+      allRows.push(
+        ...payload.features.map(
+          (f) => (f.attributes ?? {}) as CoctSuburbValuationRow
+        )
+      );
+      exceededTransferLimit = !!payload.exceededTransferLimit;
+      offset += PAGE_SIZE;
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new UpstreamTimeoutError('CoCT valuations timed out');
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
     }
-    const payload = (await response.json()) as {
-      features?: Array<{ attributes?: Record<string, unknown> }>;
-      error?: { message?: string };
-    };
-    if (payload?.error) {
-      throw new Error(payload.error.message ?? 'CoCT valuations returned an error');
-    }
-    if (!Array.isArray(payload?.features)) {
-      throw new Error('CoCT valuations returned no feature array');
-    }
-    return payload.features.map(
-      (f) => (f.attributes ?? {}) as CoctSuburbValuationRow
-    );
-  } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      throw new UpstreamTimeoutError('CoCT valuations timed out');
-    }
-    throw error;
-  } finally {
-    clearTimeout(timer);
   }
+  return allRows;
 }
 
 interface StatsResult {
@@ -258,7 +274,7 @@ function choroplethPathCandidates(): string[] {
   const cwd = process.cwd();
   return [
     resolve(cwd, 'public/data/suburb-choropleth.geojson'),
-    resolve(cwd, 'dist/public/data/suburb-choropleth.geojson'),
+    resolve(cwd, 'dist/data/suburb-choropleth.geojson'),
   ];
 }
 

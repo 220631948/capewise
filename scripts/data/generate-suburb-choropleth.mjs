@@ -158,8 +158,19 @@ async function fetchPage(offset) {
 
 async function fetchAllFeatures() {
   const features = [];
-  for (let offset = 0; ; offset += PAGE_SIZE) {
+  let lastHost = activeHost;
+  let offset = 0;
+  for (;;) {
     const page = await fetchPage(offset);
+    if (activeHost !== lastHost) {
+      // Host changed mid-run: discard everything collected so far and
+      // restart pagination from offset 0 on the new host to avoid mixing
+      // snapshots from two hosts.
+      features.length = 0;
+      offset = -1; // will become 0 below
+      lastHost = activeHost;
+      continue;
+    }
     const batch = page.features ?? [];
     if (!Array.isArray(page.features)) {
       throw new Error(`upstream page at offset ${offset} returned no features array`);
@@ -178,6 +189,7 @@ async function fetchAllFeatures() {
       `  @${offset}: ${batch.length} features${exhausted ? ' (final page)' : ''}\n`
     );
     if (exhausted) break;
+    offset += PAGE_SIZE;
   }
   return features;
 }
@@ -283,13 +295,13 @@ function toFeatureCollection(rawFeatures) {
   return { type: 'FeatureCollection', features };
 }
 
-/** Merge two GeoJSON geometries into a MultiPolygon. */
+/** Merge two GeoJSON geometries into a MultiPolygon, preserving every ring. */
 function mergeGeometries(a, b) {
   const parts = [];
-  if (a.type === 'Polygon') parts.push(a.coordinates[0]);
-  else parts.push(...a.coordinates.map((c) => c[0]));
-  if (b.type === 'Polygon') parts.push(b.coordinates[0]);
-  else parts.push(...b.coordinates.map((c) => c[0]));
+  if (a.type === 'Polygon') parts.push(...a.coordinates);
+  else parts.push(...a.coordinates);
+  if (b.type === 'Polygon') parts.push(...b.coordinates);
+  else parts.push(...b.coordinates);
   return { type: 'MultiPolygon', coordinates: parts };
 }
 

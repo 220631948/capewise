@@ -85,7 +85,7 @@ const COLUMN_LABELS: Record<SuburbSortField, string> = {
 };
 
 const COLUMN_HINTS: Partial<Record<SuburbSortField, string>> = {
-  medianValueZar: 'Median residential valuation on the GV2025 roll (GV2025_VAL).',
+  medianValueZar: 'Median residential valuation on the GV2022 roll (GV2022_VAL).',
   zarPerSqm:
     'Indicative value density: median value ÷ median land extent. A ratio of two medians, not a median of per-parcel rates.',
   valueChangePct: 'Computed change in median valuation between the GV2022 and GV2025 rolls.',

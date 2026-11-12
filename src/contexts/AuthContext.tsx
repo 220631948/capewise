@@ -223,23 +223,28 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       authInitialized = true;
       let currentToken: string | null = null;
       let tokenClaims: Record<string, any> | null = null;
+      // Capture the sign-in generation at callback start. A newer sign-in
+      // bumps sessionGenerationRef, so an older in-flight callback aborts
+      // before it can restore a stale user/role.
+      const generation = sessionGenerationRef.current;
       // Identity this invocation started for. A logout (or a newer token event
       // for another user) that lands while we await inside must stop this
       // callback from re-writing claims or publishing the stale user.
       const isStale = () =>
         isLoggingOutRef.current ||
         !isMountedRef.current ||
+        sessionGenerationRef.current !== generation ||
         (auth.currentUser && auth.currentUser !== (currentUser ?? null)) ||
         (!auth.currentUser && currentUser !== null);
-      // Capture the sign-in generation at callback start. A newer sign-in
-      // bumps sessionGenerationRef, so an older in-flight callback aborts
-      // before it can restore a stale user/role.
-      const generation = sessionGenerationRef.current;
 
       if (currentUser) {
         // A new authenticated session has started: clear the logout guard so
-        // the periodic claims refresh runs again for this session.
-        isLoggingOutRef.current = false;
+        // the periodic claims refresh runs again for this session. Only clear
+        // if logout is not in progress; a token event during sign-out must
+        // not reopen the guard.
+        if (!isLoggingOutRef.current) {
+          isLoggingOutRef.current = false;
+        }
         let attempts = 0;
         const maxAttempts = 30; // 30 attempts * 200ms = 6 seconds max wait time for claims
         let hasCustomClaims = false;
@@ -256,7 +261,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
               hasCustomClaims = true;
               // The session may have changed while we awaited: never re-seed
               // storage or publish state for a user who is no longer signed in.
-              if (isStale()) return;
+              // A newer sign-in bumps sessionGenerationRef, so an older callback
+              // aborts before writing claims to storage.
+              if (isStale() || sessionGenerationRef.current !== generation) return;
               (currentUser as any).tenantId = tokenClaims.tenantId || null;
               (currentUser as any).role = tokenClaims.role || null;
               (currentUser as any).superadmin = tokenClaims.superadmin || false;
@@ -289,7 +296,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
                   superadmin: profileData.role === 'super_admin' || false
                 };
 
-                if (isStale()) return;
+                if (isStale() || sessionGenerationRef.current !== generation) return;
                 localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
                 localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
                 break;
@@ -318,7 +325,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         if (!hasCustomClaims) {
           try {
             const tokenResult = await currentUser.getIdTokenResult(false);
-            if (isStale()) return;
+            if (isStale() || sessionGenerationRef.current !== generation) return;
             tokenClaims = tokenResult.claims;
             (currentUser as any).tenantId = tokenClaims.tenantId || null;
             (currentUser as any).role = tokenClaims.role || null;
@@ -377,9 +384,17 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       const generationAtRefresh = sessionGenerationRef.current;
       try {
         const tokenResult = await user.getIdTokenResult(true); // force refresh
+        // A newer sign-in bumped the generation while this refresh was pending;
+        // reject it before it overwrites the new session's claims.
+        if (sessionGenerationRef.current !== generationAtRefresh) return;
         if (isLoggingOutRef.current || !isMountedRef.current) return;
         const customClaims = tokenResult.claims;
         if (customClaims && (customClaims.role || customClaims.tenantId)) {
+          // Re-check generation before writing state: an older callback for
+          // the same Firebase user can resolve after a newer sign-in callback
+          // has already published updated claims.
+          if (sessionGenerationRef.current !== generationAtRefresh) return;
+          if (auth.currentUser && auth.currentUser !== user) return;
           setClaims(customClaims);
           (user as any).tenantId = customClaims.tenantId || null;
           (user as any).role = customClaims.role || null;
@@ -450,7 +465,13 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     try {
       // Decision A (2026-09-28): Server-side restore only. Clear all local map
       // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
-      clearAllMapLocalState();
+      // Wrapped in its own try/catch so a cleanup failure never prevents
+      // Firebase sign-out from running.
+      try {
+        clearAllMapLocalState();
+      } catch {
+        // Map cleanup failure must not block Firebase sign-out.
+      }
       await signOutUser();
       setUser(null);
       setClaims(null);
