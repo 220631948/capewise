@@ -37,6 +37,8 @@
  *   - 2026-09-14: Created for Antigravity Boost Product Evolution.
  *   - 2026-09-14 (Review Hardening): Added acquisitionMode support for Section 13quad(3)
  *     developer deemed cost ratios (55% new, 30% refurbishment).
+ *   - 2026-11-11 (S13quat Schedule Correction): Comment aligned to corrected statutory
+ *     schedules (5, 7, or 11 years).
  *
  * AI AGENT NOTES:
  *   - Cost is 0 cents (deterministic statutory computation).

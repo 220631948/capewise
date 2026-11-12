@@ -141,7 +141,7 @@ Coordinate Input [longitude, latitude] (EPSG:4326)
 2. **Regression Testing**:
    - Run `npx tsx src/services/planning/capewise-quality.regression.test.ts` (must maintain 33/33 pass).
    - Run `npx tsx scripts/test-dossier-trust.ts` (must maintain 50/50 pass).
-   - Run `npx tsx scripts/test-udz-tax.ts` (must maintain 97/97 pass).
+   - Run `npx tsx scripts/test-udz-tax.ts` (must maintain 99/99 pass).
    - Run `npx tsc --noEmit` (0 errors).
    - Run `npx eslint --quiet "src/"` (0 errors).
 3. **Build Gate**:
