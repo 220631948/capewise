@@ -30,6 +30,8 @@
  *   - 2026-11-11 (Priority 1A): Added commercialInitialProfile state + onOpenCommercialCheckout
  *     handoff to PropertyTab/DossierTierComparisonTable, reset default CTA to TIER_1_FACTUAL,
  *     and added public redacted Sea Point SAMPLE PDF link in secondary dropdown menu.
+ *   - 2026-11-11 (D6): Removed the nested overflow-y-auto wrapper; DrawerShell is now the
+ *     single scroll owner so the detail drawer never shows two scrollbars.
  *   - 2026-11-09: Modularized into DrawerShell + 5 lazy-loaded section wrappers under
  *     src/components/map/drawer/sections/ with React.Suspense boundaries.
  *   - 2026-11-07: Refined Spatial Studio aesthetic: adaptive glassmorphism & structured surface
@@ -791,8 +793,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       }
     >
       {/* Main Tab Content Area */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 flex flex-col gap-4">
-        <DrawerErrorBoundary>
+      <DrawerErrorBoundary>
           {!feature ? (
             <div className="flex flex-col items-center justify-center text-center py-8 px-4 flex-1">
               <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center text-surface-400 mb-4">
@@ -954,7 +955,6 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
             </>
           )}
         </DrawerErrorBoundary>
-      </div>
 
       {/* Note Editor Overlay Modal */}
       {isEditingNote && feature && (
