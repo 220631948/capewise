@@ -258,7 +258,7 @@ function choroplethPathCandidates(): string[] {
   const cwd = process.cwd();
   return [
     resolve(cwd, 'public/data/suburb-choropleth.geojson'),
-    resolve(cwd, 'dist/data/suburb-choropleth.geojson'),
+    resolve(cwd, 'dist/public/data/suburb-choropleth.geojson'),
   ];
 }
 

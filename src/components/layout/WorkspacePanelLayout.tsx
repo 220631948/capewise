@@ -938,9 +938,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
         {/* Mobile reopen affordance: both sheets collapsed leaves the map alone with no way back.
             A single docked button per sheet restores the previous breakpoint's arrangement. */}
-        {!effectiveLeftOpen && !isDetailOpen && !isMapFullscreen && (
+        {!isDetailOpen && !isMapFullscreen && (
           <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[var(--z-dock,40)] flex items-center gap-2">
-            {leftPanelContent && !effectiveLeftOpen && (
+            {leftPanelContent && !isLeftOpen && (
               <button
                 type="button"
                 onClick={() => {

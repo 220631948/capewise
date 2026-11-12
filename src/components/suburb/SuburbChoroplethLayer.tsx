@@ -43,7 +43,7 @@
  * ============================================================
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Layer, Source } from 'react-map-gl/maplibre';
 import type { SuburbChoroplethFeature, SuburbChoroplethResponse } from '@/types/suburb';
 
@@ -168,10 +168,10 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
   const [features, setFeatures] = useState<SuburbChoroplethFeature[]>(
     () => cachedFeatures ?? []
   );
+  const mountedRef = useRef(true);
 
   useEffect(() => {
     if (!visible) return;
-    let mounted = true;
     // Only reuse the cache while it is fresh; otherwise revalidate against the
     // API so reopen shows the same snapshot the table shows.
     if (cachedFeatures && Date.now() - cachedFeaturesAt < CACHE_TTL_MS) {
@@ -180,11 +180,13 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
     }
     loadFeatures()
       .then((loaded) => {
-        if (mounted) setFeatures(loaded);
+        if (mountedRef.current) setFeatures(loaded);
       })
       .catch((err: unknown) => {
-        if (!mounted) return;
+        if (!mountedRef.current) return;
         console.warn('[suburbs] choropleth unavailable:', err);
+        // A failed refresh must not leave stale polygons on the map.
+        setFeatures([]);
         // The toggle is enabled but nothing draws: surface the failure so the
         // user sees an explanation instead of an apparently broken control.
         onError?.(
@@ -194,9 +196,26 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
         );
       });
     return () => {
-      mounted = false;
+      mountedRef.current = false;
     };
   }, [visible, onError]);
+
+  // Revalidate the choropleth cache while the map stays open, so an open tab
+  // does not display hours-old valuation colours after the table has refreshed
+  // to a newer snapshot.
+  useEffect(() => {
+    if (!visible) return;
+    const id = setInterval(() => {
+      if (Date.now() - cachedFeaturesAt >= CACHE_TTL_MS) {
+        cachedFeatures = null;
+        cachedFeaturesAt = 0;
+        loadFeatures().then((loaded) => {
+          if (mountedRef.current) setFeatures(loaded);
+        });
+      }
+    }, CACHE_TTL_MS / 2);
+    return () => clearInterval(id);
+  }, [visible]);
 
   const data = useMemo(() => {
     if (!visible || features.length === 0) return null;

@@ -118,7 +118,12 @@ async function writeCachedPage(offset, payload) {
   await writeFile(pageCachePath(offset), JSON.stringify(payload));
 }
 
-/** Both City GIS hosts return transient 400/503s under load; retry with backoff. */
+let activeHost = HOSTS[0];
+
+/** Both City GIS hosts return transient 400/503s under load; retry with backoff.
+ *  One host is used for the entire run so pages are never mixed across two
+ *  potentially-divergent snapshots. Fail over to the fallback host only when
+ *  the primary host is completely unavailable for a page. */
 async function fetchPage(offset) {
   const cached = await readCachedPage(offset);
   if (cached) {
@@ -126,11 +131,13 @@ async function fetchPage(offset) {
     return cached;
   }
   let lastError;
+  const otherHost = HOSTS.find((h) => h !== activeHost);
   for (let attempt = 0; attempt < PAGE_ATTEMPTS; attempt++) {
-    const host = HOSTS[attempt % HOSTS.length];
+    const host = attempt < Math.ceil(PAGE_ATTEMPTS / 2) ? activeHost : otherHost;
     try {
       const payload = await fetchJson(buildUrl(host, offset));
       await writeCachedPage(offset, payload);
+      activeHost = host; // stick with the host that responded
       return payload;
     } catch (error) {
       lastError = error;
@@ -146,9 +153,18 @@ async function fetchAllFeatures() {
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const page = await fetchPage(offset);
     const batch = page.features ?? [];
+    if (!Array.isArray(page.features)) {
+      throw new Error(`upstream page at offset ${offset} returned no features array`);
+    }
     features.push(...batch);
     const exhausted =
       batch.length < PAGE_SIZE && !(page?.exceededTransferLimit ?? false);
+    // An empty page mid-run is not completion: the service returned nothing,
+    // which is distinct from a final short page. Refuse to write an incomplete
+    // artifact so a later run can retry from a known-good offset.
+    if (batch.length === 0 && offset > 0 && !exhausted) {
+      throw new Error(`upstream returned an empty page at offset ${offset}; aborting before writing an incomplete artifact`);
+    }
     process.stdout.write(
       `  @${offset}: ${batch.length} features${exhausted ? ' (final page)' : ''}\n`
     );

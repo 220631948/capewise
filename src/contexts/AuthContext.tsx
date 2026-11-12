@@ -201,6 +201,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   // Set before logout begins so an in-flight periodic claims refresh cannot
   // re-write capewise_cached_claims after the sign-out purge.
   const isLoggingOutRef = React.useRef(false);
+  // Increments on every new sign-in so an in-flight token callback from a
+  // previous session cannot restore a stale role after a new user signs in.
+  const sessionGenerationRef = React.useRef(0);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -228,6 +231,10 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         !isMountedRef.current ||
         (auth.currentUser && auth.currentUser !== (currentUser ?? null)) ||
         (!auth.currentUser && currentUser !== null);
+      // Capture the sign-in generation at callback start. A newer sign-in
+      // bumps sessionGenerationRef, so an older in-flight callback aborts
+      // before it can restore a stale user/role.
+      const generation = sessionGenerationRef.current;
 
       if (currentUser) {
         // A new authenticated session has started: clear the logout guard so
@@ -333,6 +340,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       // A logout or a newer token event overtook this invocation mid-flight:
       // do not publish this user's state or resolve auth readiness.
       if (isStale()) return;
+      // A newer sign-in bumped the generation: an older callback must not
+      // restore a stale role or user into state/storage.
+      if (sessionGenerationRef.current !== generation) return;
       setUser(currentUser);
       setClaims(tokenClaims);
       // Explicitly resolve only AFTER claims polling/fallback finishes in both branches (user and null)
@@ -384,14 +394,16 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   }, [user, isAuthReady, googleAccessToken, useAppStore]);
 
   const signInWithGoogle = useCallback(async () => {
-    isLoggingOutRef.current = false;
     const resultUser = await firebaseSignInWithGoogle();
+    // Only clear the logout guard once a new session is established; an
+    // in-flight refresh from a previous session must not be silenced early.
+    isLoggingOutRef.current = false;
+    sessionGenerationRef.current++;
     setGoogleAccessToken(getCachedGoogleAccessToken());
     return resultUser;
   }, []);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string) => {
-    isLoggingOutRef.current = false;
     const result = await createUserWithEmailAndPassword(auth, email, pass);
     if (result.user) {
       try {
@@ -399,11 +411,14 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       } catch (err) {
         console.error('[AuthContext] User document sync failed on sign-up:', err);
       }
+      // New session established: clear the logout guard and bump the generation
+      // so in-flight callbacks from any previous session are discarded.
+      isLoggingOutRef.current = false;
+      sessionGenerationRef.current++;
     }
   }, []);
-  
+
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
-    isLoggingOutRef.current = false;
     const result = await signInWithEmailAndPassword(auth, email, pass);
     if (result.user) {
       try {
@@ -411,6 +426,10 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       } catch (err) {
         console.error('[AuthContext] User document sync failed on sign-in:', err);
       }
+      // New session established: clear the logout guard and bump the generation
+      // so in-flight callbacks from any previous session are discarded.
+      isLoggingOutRef.current = false;
+      sessionGenerationRef.current++;
     }
   }, []);
 
@@ -429,9 +448,10 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     } catch {
       // Storage unavailable; never fatal on sign-out.
     }
-    // Decision A (2026-09-28): Server-side restore only. Clear all local map
-    // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
-    clearAllMapLocalState();
+    try {
+      // Decision A (2026-09-28): Server-side restore only. Clear all local map
+      // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
+      clearAllMapLocalState();
     await signOutUser();
     setUser(null);
     setClaims(null);
@@ -459,6 +479,13 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         // Storage restricted (private/sandboxed mode): skip this storage.
       }
       purgeCapewiseStorage(storages);
+    }
+    } catch (error) {
+      // signOutUser() or the storage purge failed: the user may remain signed in.
+      // Reset the logout guard so subsequent periodic claims refreshes keep
+      // running instead of being permanently blocked.
+      isLoggingOutRef.current = false;
+      throw error;
     }
   }, []);
 

@@ -137,13 +137,6 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
                   for official property records and statutory valuation purposes.
                 </span>
               </div>
-              <div className="flex items-start gap-3">
-                <Info className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" />
-                <span className="font-medium">
-                  No commercial redistribution permitted. Use of this data is subject to the City
-                  of Cape Town Open Data Terms of Use.
-                </span>
-              </div>
               <div className="flex items-start gap-2">
                 <span className="text-surface-500 dark:text-surface-400">
                   View full terms:
