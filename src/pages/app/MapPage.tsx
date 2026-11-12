@@ -848,11 +848,8 @@ export const MapPage = () => {
   // loads that verified CoCT open-data layer onto the map on first mount, so a story chapter
   // hands the visitor the working layer, not just a picture. Runs once; unknown/failed ids are
   // dropped silently — the map simply opens on its default state.
-  const deepLinkDatasetRef = useRef<string | null>(null);
   const deepLinkDatasetId = new URLSearchParams(location.search).get('dataset');
   useEffect(() => {
-    if (deepLinkDatasetRef.current !== null) return;
-    deepLinkDatasetRef.current = deepLinkDatasetId ?? '';
     if (!deepLinkDatasetId) return;
     const dataset = getOpenDatasetById(deepLinkDatasetId);
     if (!dataset) return;

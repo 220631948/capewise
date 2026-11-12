@@ -119,6 +119,7 @@ async function writeCachedPage(offset, payload) {
 }
 
 let activeHost = HOSTS[0];
+let featuresCollected = 0;
 
 /** Both City GIS hosts return transient 400/503s under load; retry with backoff.
  *  Pick one host for the entire run so pages are never mixed across two
@@ -170,9 +171,12 @@ async function fetchAllFeatures() {
     const exhausted =
       batch.length < PAGE_SIZE && !(page?.exceededTransferLimit ?? false);
     // An empty page at offset > 0 means the upstream has no more data; this is
-    // valid completion. Only offset 0 with an empty batch is a real error
-    // (no data at all).
+    // valid completion. An empty page with exceededTransferLimit is a transient
+    // error - the upstream says there's more data but returned nothing.
     if (batch.length === 0 && offset > 0) {
+      if (exceededTransferLimit) {
+        throw new Error(`upstream returned an empty page at offset ${offset} but reported more data; aborting before writing an incomplete artifact`);
+      }
       break;
     }
     process.stdout.write(

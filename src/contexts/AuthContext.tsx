@@ -403,7 +403,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         if (tokenEventSeqRef.current !== eventSeqAtRefresh) return;
         // Firebase may have signed the user out without this context's
         // logout() running; reject any result for a different user.
-        if (auth.currentUser && auth.currentUser !== user) return;
+        if (auth.currentUser !== user) return;
         if (isLoggingOutRef.current || !isMountedRef.current) return;
         const customClaims = tokenResult.claims;
         if (customClaims && (customClaims.role || customClaims.tenantId)) {
@@ -432,10 +432,12 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     if (isLoggingOutRef.current) {
       throw new Error('Sign-out in progress; please try again.');
     }
-    const resultUser = await firebaseSignInWithGoogle();
-    // Only bump the generation after a successful sign-in; a failed attempt
-    // must not strand auth initialization.
     sessionGenerationRef.current++;
+    const resultUser = await firebaseSignInWithGoogle();
+    // Re-check: logout may have started while we were signing in.
+    if (isLoggingOutRef.current) {
+      throw new Error('Sign-out in progress; sign-in aborted.');
+    }
     isLoggingOutRef.current = false;
     setGoogleAccessToken(getCachedGoogleAccessToken());
     return resultUser;
