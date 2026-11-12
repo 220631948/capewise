@@ -432,8 +432,10 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     if (isLoggingOutRef.current) {
       throw new Error('Sign-out in progress; please try again.');
     }
-    sessionGenerationRef.current++;
     const resultUser = await firebaseSignInWithGoogle();
+    // Bump generation only after successful sign-in; a failed attempt must
+    // not strand pending token callbacks.
+    sessionGenerationRef.current++;
     // Re-check: logout may have started while we were signing in.
     if (isLoggingOutRef.current) {
       throw new Error('Sign-out in progress; sign-in aborted.');
@@ -451,13 +453,6 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     sessionGenerationRef.current++;
     isLoggingOutRef.current = false;
     if (result.user) {
-      try {
-        await ensureUserDocuments(result.user);
-      } catch (err) {
-        console.error('[AuthContext] User document sync failed on sign-up:', err);
-      }
-    }
-  }, []);
 
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
     if (isLoggingOutRef.current) {
