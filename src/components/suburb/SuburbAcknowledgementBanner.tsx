@@ -66,7 +66,7 @@ export const SuburbAcknowledgementBanner: React.FC<SuburbAcknowledgementBannerPr
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-950/95 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="ack-title" aria-describedby="ack-desc">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-900/95 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="ack-title" aria-describedby="ack-desc">
       <div className="w-full max-w-2xl bg-surface-900 rounded-2xl border border-primary-500/20 p-6 md:p-8 shadow-2xl animate-in fade-in zoom-in-95">
         <div className="flex items-start gap-4">
           <div className="flex-shrink-0 mt-1">

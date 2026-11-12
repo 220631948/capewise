@@ -59,23 +59,26 @@ export const AnnotationsPage = () => {
   const [filterType, setFilterType] = useState<string>('all');
   const [editingAnnotation, setEditingAnnotation] = useState<Annotation | null>(null);
 
-  const filteredAnnotations = annotations.filter(a => {
-    const projName = getProjectName(a.projectId)?.toLowerCase() || '';
-    const matchesSearch = 
-      a.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      a.body.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      a.targetType.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      projName.includes(searchQuery.toLowerCase());
-    
-    if (filterType !== 'all' && a.targetType !== filterType) return false;
-    
-    return matchesSearch;
-  });
-
   const getProjectName = (projectId?: string) => {
     if (!projectId) return undefined;
     return projects.find(p => p.id === projectId)?.title;
   };
+
+  // getProjectName must be declared before this filter: it is a `const`, so calling it
+  // above its declaration throws a TDZ ReferenceError that unmounts AppLayout whenever
+  // the user has at least one annotation (annotations.filter callback runs at render).
+  const filteredAnnotations = annotations.filter(a => {
+    const projName = getProjectName(a.projectId)?.toLowerCase() || '';
+    const matchesSearch =
+      a.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      a.body.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      a.targetType.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      projName.includes(searchQuery.toLowerCase());
+
+    if (filterType !== 'all' && a.targetType !== filterType) return false;
+
+    return matchesSearch;
+  });
 
   const handleUpdate = async (data: any) => {
     if (!editingAnnotation) return;

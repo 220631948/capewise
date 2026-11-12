@@ -71,6 +71,17 @@ interface TriPanelDashboardProps {
   onCreateProject?: () => void;
 }
 
+/**
+ * Dashboard preview cap. The component header ("Active & Recent Projects Grid")
+ * is a summary surface; the full list lives at /app/projects behind
+ * "View All Projects" (:234-241). Without a cap, one tenant with 1169 workspaces
+ * rendered ~105k characters of DOM text (~1169 cards) and unmounted nothing but
+ * rendered everything. The heading still reports projects.length so the total
+ * stays honest. Virtualization is unnecessary here: this grid is inside an
+ * already-scrolling page, so a display cap is the cheaper correct fix.
+ */
+const DASHBOARD_PROJECT_LIMIT = 12;
+
 export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
   projects,
   onCreateProject
@@ -249,7 +260,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {projects.map((proj) => (
+            {projects.slice(0, DASHBOARD_PROJECT_LIMIT).map((proj) => (
               <Card 
                 key={proj.id}
                 onClick={() => navigate(`/app/projects/${proj.id}`)}

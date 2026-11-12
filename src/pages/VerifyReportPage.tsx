@@ -243,7 +243,7 @@ export const VerifyReportPage: React.FC = () => {
             <button
               type="submit"
               disabled={loading || !searchQuery.trim()}
-              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-surface-800 disabled:text-surface-500 text-white font-medium text-sm transition-colors shadow-sm"
+              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-surface-800 disabled:text-surface-400 text-white font-medium text-sm transition-colors shadow-sm"
             >
               {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Verify Certificate'}
             </button>

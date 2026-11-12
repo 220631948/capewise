@@ -99,7 +99,11 @@ export function useProjects() {
         return timeB - timeA;
       });
       if (isMounted) {
-        setProjects(data);
+        // Must be `deduped`, not `data`: this array is deduped by document id AND
+        // sorted by updatedAt (desc) above. Setting `data` discarded both, leaving
+        // the sort/no-op safety net documented at :92 as dead code and making list
+        // order whatever Firestore returned.
+        setProjects(deduped);
       }
     } catch (err: any) {
       if (!err?.message?.includes('permissions') && err?.code !== 'permission-denied') {
