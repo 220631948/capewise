@@ -11,6 +11,10 @@ CHANGE NOTES:
     D3 KPI grid is 2-col at text-base; acquisition/parameter grids moved to container queries
     after the browser pass showed 3-up collisions at drawer width; D9 gated by an acknowledgement
     checkbox with disabled→enabled asserted in TC-1A-3.
+  - 2026-11-12 (docs sync): §3 D3 now records the shipped grid (`@container` + 2 columns at
+    `text-base`, no 4-up step) instead of the planned `@2xl:grid-cols-4`; §5 marks its
+    "CapeWise today" column as the 2026-11-11 pre-fix state so the 5% schedules read as the
+    corrected defect, not current behaviour. Numbers audited against the branch, not re-run.
 -->
 
 # Plan — Map Drawer Visual Defects + s13quat Statutory Truth Fix
@@ -90,9 +94,10 @@ is planned for either, and no commit is claimed for them.
   ~336px drawer (4 × ~75px cards). Value `<p>`s (`:557`, `:570`, `:583`, `:596`) lack
   `whitespace-nowrap`/`tabular-nums`, so `R 2 047` breaks. Local `formatZar` (`:161-167`) duplicates the
   shared `src/utils/formatters.ts:33-53`.
-- **Fix:**
-  1. `:551` — convert to a container query (`@container` + `@md:grid-cols-2 @2xl:grid-cols-4`) so the
-     grid reads the drawer's real width, not the window's.
+- **Fix (as shipped):**
+  1. `:551` — container query (`@container` + `grid-cols-2`) so the grid reads the drawer's real
+     width, not the window's; values at `text-base`. The draft planned
+     `@md:grid-cols-2 @2xl:grid-cols-4`; the browser pass shipped two columns with no 4-up step.
   2. Value paragraphs — `whitespace-nowrap tabular-nums`, drop the `sm:text-xl` step-up.
   3. Delete the local `formatZar`, call the shared formatter (decision 5, whole-Rand).
 
@@ -155,15 +160,20 @@ See §2. Nothing in §3 touches them.
 ## 5. s13quat statutory correction (decision 8 + 10)
 
 **Research verdict (sourced):** the law is **20% in year 1 + 8% in each of the 10 succeeding years
-= 100% over 11 years** — s13quat(3)(a). CapeWise's code implements **20% + 5% × 16 (17 years)**,
-which exists nowhere in the Act. The correct schedule survives only in
+= 100% over 11 years** — s13quat(3)(a). Before this branch, CapeWise's code implemented
+**20% + 5% × 16 (17 years)**, which exists nowhere in the Act. The correct schedule survives only in
 `docs/competitive/competitive-evidence.md:92`.
 
-| Case | Statutory schedule (sourced) | CapeWise today | Correct? |
+> **Post-implementation note (2026-11-12):** the third column below records the **pre-fix state
+> measured on 2026-11-11** and is kept as the defect record. The correction landed in commit
+> `5f6e25eb` (engine `ebc99b4c`), so the current schedules are the statutory ones in the middle
+> column. Do not read the right-hand numbers as current behaviour.
+
+| Case | Statutory schedule (sourced) | CapeWise before the fix (2026-11-11) | Correct? |
 |---|---|---|---|
-| New building erection (UDZ) | 20% + 8% × 10 = 100% over 11 yrs | 20% + 5% × 16 = 100% over 17 yrs | **WRONG** |
-| Improvement / refurbishment (UDZ) | 20% × 5 yrs (s13quat(3)(b)) | 20% × 5 yrs | correct |
-| Low-cost residential (UDZ) | 25% + 13% × 5 + 10% yr 7 = 7 yrs | 25% + 5% × 15 = 16 yrs | **WRONG** |
+| New building erection (UDZ) | 20% + 8% × 10 = 100% over 11 yrs | 20% + 5% × 16 = 100% over 17 yrs | **WAS WRONG — now statutory** |
+| Improvement / refurbishment (UDZ) | 20% × 5 yrs (s13quat(3)(b)) | 20% × 5 yrs | correct, unchanged |
+| Low-cost residential (UDZ) | 25% + 13% × 5 + 10% yr 7 = 7 yrs | 25% + 5% × 15 = 16 yrs | **WAS WRONG — now statutory** |
 
 **Citations:** Income Tax Act 58 of 1962 s13quat(3)(a)/(b)/(3A) (amendments through the 2026 Amendment
 Acts); SARS "How to work out what to claim" (updated 17/06/2026); SARS IT12 UDZ Guide (Issue 10);
