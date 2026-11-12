@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-11-12 SECURITY/CSP: script-src keeps 'unsafe-inline' out and instead allows
+ *     the index.html theme bootstrap by sha256 hash; style-src restores 'unsafe-inline'
+ *     because the SPA sets inline style attributes in 52 source files (map controls,
+ *     tooltips, drawer layout). The strict style-src blocked all of them.
  *   - 2026-11-09 SECURITY/CSP: Added Content-Security-Policy, X-Content-Type-Options,
  *     X-Frame-Options, Referrer-Policy, and Permissions-Policy headers in startServer();
  *     hardened /api/proxy (exact 20-host Set, HTTPS-only, DNS private-IP block,
@@ -538,8 +542,8 @@ async function startServer() {
     res.setHeader(
       'Content-Security-Policy',
       "default-src 'self'; " +
-      "script-src 'self' https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://maps.googleapis.com; " +
-      "style-src 'self' https://fonts.googleapis.com; " +
+      "script-src 'self' 'sha256-0uGHljZ46UVU2dIjjpxuXd7DyFBtqaDQFo1CCbDJg/c=' https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://maps.googleapis.com; " +
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
       "font-src 'self' data:; " +
       "img-src 'self' data: blob: https:; " +
       "connect-src 'self' https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; " +
