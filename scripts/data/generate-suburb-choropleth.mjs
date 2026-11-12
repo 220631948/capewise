@@ -191,7 +191,7 @@ async function fetchAllFeatures() {
       `  @${offset}: ${batch.length} features${exhausted ? ' (final page)' : ''}\n`
     );
     if (exhausted) break;
-    offset += PAGE_SIZE;
+    offset += batch.length;
   }
   return features;
 }

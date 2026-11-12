@@ -327,6 +327,7 @@ import { useProjects } from "@/hooks/useProjects";
 import { ErfRecord, useErfSearch } from "@/hooks/useErfSearch";
 import { AnimatePresence, motion } from "motion/react";
 import { type DrawMode } from "@/components/map/DrawToolbar";
+import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
 import { useAddressValidation } from "@/hooks/useAddressValidation";
 
 import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
@@ -491,7 +492,6 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDeals } from "@/hooks/useDeals";
 import { resolveApiUrl } from "@/utils/apiConfig";
 import { isWebGL2Available } from "@/utils/webgl";
-import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
 
 /**
  * PERF-005 WP-2: the three planning-overlay services were static imports, so their whole
@@ -4706,11 +4706,13 @@ export const MapPage = () => {
         )}
         {showSuburbChoropleth && (
           <Suspense fallback={null}>
-            <SuburbChoroplethLayer
-              visible
-              metric="medianValueZar"
-              onError={setSuburbChoroplethError}
-            />
+            <MapErrorBoundary fallback={<div className="text-xs text-surface-500">Suburb values unavailable</div>}>
+              <SuburbChoroplethLayer
+                visible
+                metric="medianValueZar"
+                onError={setSuburbChoroplethError}
+              />
+            </MapErrorBoundary>
           </Suspense>
         )}
         {showSuburbChoropleth && suburbChoroplethError && (

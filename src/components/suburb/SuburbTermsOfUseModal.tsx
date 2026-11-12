@@ -56,7 +56,7 @@ import { Button } from "@/components/ui/Button";
 export interface SuburbTermsOfUseBannerProps {
   isOpen: boolean;
   onAcknowledge: () => void;
-  onClose?: () => void;
+  onClose: () => void;
 }
 
 export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({

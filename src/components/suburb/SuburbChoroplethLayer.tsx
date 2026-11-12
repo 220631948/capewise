@@ -191,6 +191,9 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
       setFeatures(cachedFeatures);
       return;
     }
+    // Cache is expired: clear stale features before refresh so the map
+    // doesn't show old valuations while loadFeatures() runs.
+    setFeatures([]);
     loadFeatures()
       .then((loaded) => {
         if (mountedRef.current) setFeatures(loaded);
@@ -259,6 +262,7 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
       <Layer
         id={FILL_LAYER_ID}
         type="fill"
+        beforeId="d3-zoning-intensity-layer"
         paint={{
           'fill-color': ['get', 'fillColor'],
           'fill-opacity': 0.55,
@@ -267,6 +271,7 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
       <Layer
         id={LINE_LAYER_ID}
         type="line"
+        beforeId="d3-zoning-intensity-layer"
         paint={{
           'line-color': '#ffffff',
           'line-opacity': 0.35,

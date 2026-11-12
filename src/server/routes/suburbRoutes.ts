@@ -244,8 +244,15 @@ async function loadSuburbStats(): Promise<StatsResult> {
       statsRefreshInFlight = (async () => {
         try {
           const rows = await fetchValuationRows();
+          const enriched = enrichSuburbStats(rows);
+          // Reject an empty enriched snapshot: if all upstream rows have blank
+          // suburb names, caching an empty array for 10 minutes would make the
+          // dashboard and choropleth lose their statistics.
+          if (enriched.length === 0) {
+            throw new Error('CoCT valuations produced no usable suburbs');
+          }
           const snapshot: StatsSnapshot = {
-            suburbs: enrichSuburbStats(rows),
+            suburbs: enriched,
             fetchedAt: Date.now(),
           };
           // Only adopt a newer snapshot so an out-of-order refresh cannot

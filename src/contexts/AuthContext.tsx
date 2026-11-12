@@ -292,6 +292,10 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
               const profileData = profileSnap.data();
               if (profileData && profileData.tenantId) {
                 hasCustomClaims = true;
+                // Check staleness before writing to currentUser: an older
+                // callback for the same Firebase user can finish after a
+                // newer token event publishes a different role.
+                if (isStale() || sessionGenerationRef.current !== generation) return;
                 (currentUser as any).tenantId = profileData.tenantId;
                 (currentUser as any).role = profileData.role || 'viewer';
                 (currentUser as any).superadmin = profileData.role === 'super_admin' || false;
@@ -303,8 +307,6 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
                   role: profileData.role || 'viewer',
                   superadmin: profileData.role === 'super_admin' || false
                 };
-
-                if (isStale() || sessionGenerationRef.current !== generation) return;
                 localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
                 localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
                 break;
@@ -423,16 +425,23 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   }, [user, isAuthReady, googleAccessToken, useAppStore]);
 
   const signInWithGoogle = useCallback(async () => {
-    // Clear the logout guard at the start of sign-in so a token event from
-    // the new session isn't mistaken for a logout-in-progress event and discarded.
-    isLoggingOutRef.current = false;
+    // A logout may be in progress: do not start a new sign-in until it
+    // completes, otherwise the pending signOutUser() could sign out the
+    // newly authenticated user.
+    if (isLoggingOutRef.current) {
+      throw new Error('Sign-out in progress; please try again.');
+    }
     sessionGenerationRef.current++;
     const resultUser = await firebaseSignInWithGoogle();
+    isLoggingOutRef.current = false;
     setGoogleAccessToken(getCachedGoogleAccessToken());
     return resultUser;
   }, []);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string) => {
+    if (isLoggingOutRef.current) {
+      throw new Error('Sign-out in progress; please try again.');
+    }
     sessionGenerationRef.current++;
     isLoggingOutRef.current = false;
     const result = await createUserWithEmailAndPassword(auth, email, pass);
@@ -446,6 +455,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   }, []);
 
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
+    if (isLoggingOutRef.current) {
+      throw new Error('Sign-out in progress; please try again.');
+    }
     sessionGenerationRef.current++;
     isLoggingOutRef.current = false;
     const result = await signInWithEmailAndPassword(auth, email, pass);
@@ -484,6 +496,10 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         // Map cleanup failure must not block Firebase sign-out.
       }
       await signOutUser();
+      // Reset the logout guard after a successful sign-out so a new session
+      // can start. If Firebase fires a new token event (e.g. another tab
+      // signed in), it will be processed normally.
+      isLoggingOutRef.current = false;
       setUser(null);
       setClaims(null);
       setGoogleAccessToken(null);
