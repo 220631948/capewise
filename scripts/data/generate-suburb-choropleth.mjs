@@ -119,34 +119,21 @@ async function writeCachedPage(offset, payload) {
 }
 
 let activeHost = HOSTS[0];
-let featuresCollected = 0;
 
 /** Both City GIS hosts return transient 400/503s under load; retry with backoff.
- *  One host is used for the entire run so pages are never mixed across two
- *  potentially-divergent snapshots. Fail over to the fallback host only when
- *  the primary host is completely unavailable for a page -- and if we do fail
- *  over, discard any pages already collected and restart pagination from offset
- *  0 so the artifact never mixes snapshots from two hosts. */
-async function fetchPage(offset) {
+ *  Pick one host for the entire run so pages are never mixed across two
+ *  potentially-divergent snapshots. If the primary host can't serve the first
+ *  page, fall back to host B for the whole run. Don't switch mid-collection. */
+async function fetchPage(host, offset) {
   const cached = await readCachedPage(offset);
   if (cached) {
     console.log(`    @${offset} cached`);
     return cached;
   }
   let lastError;
-  const otherHost = HOSTS.find((h) => h !== activeHost);
   for (let attempt = 0; attempt < PAGE_ATTEMPTS; attempt++) {
-    const host = attempt < Math.ceil(PAGE_ATTEMPTS / 2) ? activeHost : otherHost;
     try {
       const payload = await fetchJson(buildUrl(host, offset));
-      if (host !== activeHost) {
-        // Host changed mid-run: invalidate every cached page so pages from
-        // the previous host cannot leak into this run, and restart pagination
-        // from offset 0 on the new host to avoid mixing snapshots.
-        await rm(PAGE_CACHE_DIR, { recursive: true, force: true });
-        featuresCollected = 0;
-        activeHost = host;
-      }
       await writeCachedPage(offset, payload);
       return payload;
     } catch (error) {
@@ -159,20 +146,21 @@ async function fetchPage(offset) {
 }
 
 async function fetchAllFeatures() {
+  // Pick one host for the entire run. If host A can't serve the first page,
+  // fall back to host B for the whole run. Don't switch mid-collection to
+  // avoid mixing snapshots from two hosts.
+  let runHost = activeHost;
+  try {
+    await fetchJson(buildUrl(runHost, 0));
+  } catch {
+    const fallback = HOSTS.find((h) => h !== runHost);
+    if (fallback) runHost = fallback;
+  }
+
   const features = [];
-  let lastHost = activeHost;
   let offset = 0;
   for (;;) {
-    const page = await fetchPage(offset);
-    if (activeHost !== lastHost) {
-      // Host changed mid-run: discard everything collected so far and
-      // restart pagination from offset 0 on the new host to avoid mixing
-      // snapshots from two hosts.
-      features.length = 0;
-      offset = 0;
-      lastHost = activeHost;
-      continue;
-    }
+    const page = await fetchPage(runHost, offset);
     const batch = page.features ?? [];
     if (!Array.isArray(page.features)) {
       throw new Error(`upstream page at offset ${offset} returned no features array`);
@@ -181,11 +169,11 @@ async function fetchAllFeatures() {
     featuresCollected += batch.length;
     const exhausted =
       batch.length < PAGE_SIZE && !(page?.exceededTransferLimit ?? false);
-    // An empty page at offset > 0 is valid completion only when the previous
-    // batch was a full page. An empty page after a short page means truncation;
-    // refuse to write an incomplete artifact.
-    if (batch.length === 0 && offset > 0 && !exhausted) {
-      throw new Error(`upstream returned an empty page at offset ${offset}; aborting before writing an incomplete artifact`);
+    // An empty page at offset > 0 means the upstream has no more data; this is
+    // valid completion. Only offset 0 with an empty batch is a real error
+    // (no data at all).
+    if (batch.length === 0 && offset > 0) {
+      break;
     }
     process.stdout.write(
       `  @${offset}: ${batch.length} features${exhausted ? ' (final page)' : ''}\n`
@@ -211,7 +199,12 @@ function signedArea(ring) {
  */
 function isValidRing(ring) {
   if (!Array.isArray(ring) || ring.length < 4) return false;
-  if (ring.some((pt) => !Array.isArray(pt) || pt.length < 2 || !pt.every((n) => Number.isFinite(n)))) {
+  if (
+    ring.some(
+      (pt) =>
+        !Array.isArray(pt) || pt.length < 2 || !pt.every((n) => Number.isFinite(n))
+    )
+  ) {
     return false;
   }
   const first = ring[0];

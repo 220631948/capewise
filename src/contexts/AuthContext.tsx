@@ -392,11 +392,15 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       // Capture the generation at refresh start so a newer sign-in invalidates
       // this refresh before it writes claims.
       const generationAtRefresh = sessionGenerationRef.current;
+      const eventSeqAtRefresh = tokenEventSeqRef.current;
       try {
         const tokenResult = await user.getIdTokenResult(true); // force refresh
         // A newer sign-in bumped the generation while this refresh was pending;
         // reject it before it overwrites the new session's claims.
         if (sessionGenerationRef.current !== generationAtRefresh) return;
+        // A newer token event completed while this refresh was pending;
+        // reject it before it overwrites newer claims.
+        if (tokenEventSeqRef.current !== eventSeqAtRefresh) return;
         // Firebase may have signed the user out without this context's
         // logout() running; reject any result for a different user.
         if (auth.currentUser && auth.currentUser !== user) return;
@@ -425,14 +429,13 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   }, [user, isAuthReady, googleAccessToken, useAppStore]);
 
   const signInWithGoogle = useCallback(async () => {
-    // A logout may be in progress: do not start a new sign-in until it
-    // completes, otherwise the pending signOutUser() could sign out the
-    // newly authenticated user.
     if (isLoggingOutRef.current) {
       throw new Error('Sign-out in progress; please try again.');
     }
-    sessionGenerationRef.current++;
     const resultUser = await firebaseSignInWithGoogle();
+    // Only bump the generation after a successful sign-in; a failed attempt
+    // must not strand auth initialization.
+    sessionGenerationRef.current++;
     isLoggingOutRef.current = false;
     setGoogleAccessToken(getCachedGoogleAccessToken());
     return resultUser;
@@ -442,9 +445,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     if (isLoggingOutRef.current) {
       throw new Error('Sign-out in progress; please try again.');
     }
+    const result = await createUserWithEmailAndPassword(auth, email, pass);
     sessionGenerationRef.current++;
     isLoggingOutRef.current = false;
-    const result = await createUserWithEmailAndPassword(auth, email, pass);
     if (result.user) {
       try {
         await ensureUserDocuments(result.user);
@@ -459,7 +462,6 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       throw new Error('Sign-out in progress; please try again.');
     }
     sessionGenerationRef.current++;
-    isLoggingOutRef.current = false;
     const result = await signInWithEmailAndPassword(auth, email, pass);
     if (result.user) {
       try {
@@ -467,6 +469,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       } catch (err) {
         console.error('[AuthContext] User document sync failed on sign-in:', err);
       }
+      isLoggingOutRef.current = false;
     }
   }, []);
 
