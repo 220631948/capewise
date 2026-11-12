@@ -48,7 +48,7 @@ export const SuburbRow: React.FC<SuburbRowProps> = ({ suburb }) => {
   const change = suburb.valueChangePct;
   return (
     <tr className="hover:bg-surface-100/50 dark:hover:bg-surface-800/50 transition-colors">
-      <td className="py-3 px-4 font-medium text-surface-900 dark:text-surface-100">
+      <td className="py-3 px-4 font-medium text-surface-900 dark:text-surface-100 sticky left-0 bg-surface-100 dark:bg-surface-900 z-10">
         {suburb.suburb}
         <div className="text-[10px] text-surface-500 dark:text-surface-400 mt-0.5">
           {suburb.provenanceBadge}

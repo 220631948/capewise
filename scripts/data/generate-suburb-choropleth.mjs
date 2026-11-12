@@ -139,13 +139,15 @@ async function fetchPage(offset) {
     const host = attempt < Math.ceil(PAGE_ATTEMPTS / 2) ? activeHost : otherHost;
     try {
       const payload = await fetchJson(buildUrl(host, offset));
-      await writeCachedPage(offset, payload);
       if (host !== activeHost) {
-        // Host changed mid-run: discard everything collected so far and restart
-        // pagination from offset 0 on the new host to avoid mixing snapshots.
+        // Host changed mid-run: invalidate every cached page so pages from
+        // the previous host cannot leak into this run, and restart pagination
+        // from offset 0 on the new host to avoid mixing snapshots.
+        await rm(PAGE_CACHE_DIR, { recursive: true, force: true });
         featuresCollected = 0;
         activeHost = host;
       }
+      await writeCachedPage(offset, payload);
       return payload;
     } catch (error) {
       lastError = error;
@@ -167,7 +169,7 @@ async function fetchAllFeatures() {
       // restart pagination from offset 0 on the new host to avoid mixing
       // snapshots from two hosts.
       features.length = 0;
-      offset = -1; // will become 0 below
+      offset = 0;
       lastHost = activeHost;
       continue;
     }
@@ -179,10 +181,10 @@ async function fetchAllFeatures() {
     featuresCollected += batch.length;
     const exhausted =
       batch.length < PAGE_SIZE && !(page?.exceededTransferLimit ?? false);
-    // An empty page mid-run is never completion: the service returned nothing,
-    // which is distinct from a final short page. Refuse to write an incomplete
-    // artifact so a later run can retry from a known-good offset.
-    if (batch.length === 0 && offset > 0) {
+    // An empty page at offset > 0 is valid completion only when the previous
+    // batch was a full page. An empty page after a short page means truncation;
+    // refuse to write an incomplete artifact.
+    if (batch.length === 0 && offset > 0 && !exhausted) {
       throw new Error(`upstream returned an empty page at offset ${offset}; aborting before writing an incomplete artifact`);
     }
     process.stdout.write(
@@ -298,9 +300,9 @@ function toFeatureCollection(rawFeatures) {
 /** Merge two GeoJSON geometries into a MultiPolygon, preserving every ring. */
 function mergeGeometries(a, b) {
   const parts = [];
-  if (a.type === 'Polygon') parts.push(...a.coordinates);
+  if (a.type === 'Polygon') parts.push(a.coordinates);
   else parts.push(...a.coordinates);
-  if (b.type === 'Polygon') parts.push(...b.coordinates);
+  if (b.type === 'Polygon') parts.push(b.coordinates);
   else parts.push(...b.coordinates);
   return { type: 'MultiPolygon', coordinates: parts };
 }

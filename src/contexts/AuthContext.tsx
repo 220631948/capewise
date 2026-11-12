@@ -204,6 +204,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   // Increments on every new sign-in so an in-flight token callback from a
   // previous session cannot restore a stale role after a new user signs in.
   const sessionGenerationRef = React.useRef(0);
+  // Increments on every onIdTokenChanged callback so an overtaken callback
+  // (older result completing after a newer one) cannot overwrite newer claims.
+  const tokenEventSeqRef = React.useRef(0);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -227,6 +230,10 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       // bumps sessionGenerationRef, so an older in-flight callback aborts
       // before it can restore a stale user/role.
       const generation = sessionGenerationRef.current;
+      // Capture the event sequence at callback start. A newer token event
+      // bumps tokenEventSeqRef, so an older in-flight callback aborts before
+      // it can overwrite newer claims.
+      const eventSeq = ++tokenEventSeqRef.current;
       // Identity this invocation started for. A logout (or a newer token event
       // for another user) that lands while we await inside must stop this
       // callback from re-writing claims or publishing the stale user.
@@ -234,6 +241,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         isLoggingOutRef.current ||
         !isMountedRef.current ||
         sessionGenerationRef.current !== generation ||
+        tokenEventSeqRef.current !== eventSeq ||
         (auth.currentUser && auth.currentUser !== (currentUser ?? null)) ||
         (!auth.currentUser && currentUser !== null);
 
@@ -387,6 +395,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         // A newer sign-in bumped the generation while this refresh was pending;
         // reject it before it overwrites the new session's claims.
         if (sessionGenerationRef.current !== generationAtRefresh) return;
+        // Firebase may have signed the user out without this context's
+        // logout() running; reject any result for a different user.
+        if (auth.currentUser && auth.currentUser !== user) return;
         if (isLoggingOutRef.current || !isMountedRef.current) return;
         const customClaims = tokenResult.claims;
         if (customClaims && (customClaims.role || customClaims.tenantId)) {
@@ -412,17 +423,18 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   }, [user, isAuthReady, googleAccessToken, useAppStore]);
 
   const signInWithGoogle = useCallback(async () => {
-    // Bump the generation BEFORE sign-in so any in-flight token callback from
-    // a previous session is discarded once this callback resolves.
+    // Clear the logout guard at the start of sign-in so a token event from
+    // the new session isn't mistaken for a logout-in-progress event and discarded.
+    isLoggingOutRef.current = false;
     sessionGenerationRef.current++;
     const resultUser = await firebaseSignInWithGoogle();
-    isLoggingOutRef.current = false;
     setGoogleAccessToken(getCachedGoogleAccessToken());
     return resultUser;
   }, []);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string) => {
     sessionGenerationRef.current++;
+    isLoggingOutRef.current = false;
     const result = await createUserWithEmailAndPassword(auth, email, pass);
     if (result.user) {
       try {
@@ -430,12 +442,12 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       } catch (err) {
         console.error('[AuthContext] User document sync failed on sign-up:', err);
       }
-      isLoggingOutRef.current = false;
     }
   }, []);
 
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
     sessionGenerationRef.current++;
+    isLoggingOutRef.current = false;
     const result = await signInWithEmailAndPassword(auth, email, pass);
     if (result.user) {
       try {
@@ -443,7 +455,6 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       } catch (err) {
         console.error('[AuthContext] User document sync failed on sign-in:', err);
       }
-      isLoggingOutRef.current = false;
     }
   }, []);
 
@@ -468,7 +479,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       // Wrapped in its own try/catch so a cleanup failure never prevents
       // Firebase sign-out from running.
       try {
-        clearAllMapLocalState();
+        await clearAllMapLocalState();
       } catch {
         // Map cleanup failure must not block Firebase sign-out.
       }

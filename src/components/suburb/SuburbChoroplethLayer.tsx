@@ -173,7 +173,9 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
   onError,
 }) => {
   const [features, setFeatures] = useState<SuburbChoroplethFeature[]>(
-    () => cachedFeatures ?? []
+    // Don't seed with stale cached data: if the cache is expired, start empty
+    // so the map doesn't show old valuations while loadFeatures() runs.
+    () => (cachedFeatures && Date.now() - cachedFeaturesAt < CACHE_TTL_MS ? cachedFeatures : [])
   );
   const mountedRef = useRef(true);
 
@@ -220,6 +222,9 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
       if (Date.now() - cachedFeaturesAt >= CACHE_TTL_MS) {
         cachedFeatures = null;
         cachedFeaturesAt = 0;
+        // Clear stale features before refresh so the map doesn't show old
+        // valuations while the refresh is in flight.
+        setFeatures([]);
         loadFeatures()
           .then((loaded) => {
             if (mountedRef.current) setFeatures(loaded);

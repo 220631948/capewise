@@ -104,11 +104,11 @@ Returns the committed polygon artifact (`public/data/suburb-choropleth.geojson`,
 ## 5. Data Provenance & Disclaimers
 
 **Mandatory Disclaimer** (rendered in terms-of-use modal):
-> "All median values and indicative value density are derived from the City of Cape Town General Valuation 2025 (GV2025) roll. Indicative value density is a ratio of medians (median value ÷ median land extent), not a median of per-parcel rates. Property counts are factual. Data is supplied without any remuneration, accuracy disclaimed, and use is strictly at your own risk per CoCT Open Data Terms of Use. No commercial redistribution permitted."
+> "All median values and indicative value density are derived from the City of Cape Town General Valuation 2022 (GV2022) roll. Indicative value density is a ratio of medians (median value ÷ median land extent), not a median of per-parcel rates. Property counts are factual. Data is supplied without any remuneration, accuracy disclaimed, and use is strictly at your own risk per CoCT Open Data Terms of Use."
 
 **Per-Row Provenance Badges:**
-- Median Value & Value Density: "Provenance — official GV2025 municipal valuation"
-- Property Count: "Factual — parcel count from GV2025 roll"
+- Median Value & Value Density: "Provenance — official GV2022 municipal valuation"
+- Property Count: "Factual — parcel count from GV2022 roll"
 - Value Change: "Computed — GV2022 to GV2025 rolls"
 - Freshness: `lastUpdated` timestamp; `stale` flag when cache is expired
 

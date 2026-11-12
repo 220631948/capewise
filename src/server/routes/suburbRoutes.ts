@@ -167,19 +167,22 @@ async function fetchValuationRows(): Promise<CoctSuburbValuationRow[]> {
   const PAGE_SIZE = 200;
   let exceededTransferLimit = true;
 
-  while (exceededTransferLimit) {
-    const params = new URLSearchParams({
-      where: '1=1',
-      outFields: 'OFFICIAL_SUBURB,NUM_RES_PROP,MED_LAND_EXTENT_m2,GV2022_VAL,GV2025_VAL',
-      returnGeometry: 'false',
-      f: 'json',
-      orderByFields: 'OBJECTID',
-      resultOffset: String(offset),
-      resultRecordCount: String(PAGE_SIZE),
-    });
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-    try {
+  // One deadline for the complete pagination operation so the documented
+  // 8-second limit applies to the entire fetch, not per-page.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+
+  try {
+    while (exceededTransferLimit) {
+      const params = new URLSearchParams({
+        where: '1=1',
+        outFields: 'OFFICIAL_SUBURB,NUM_RES_PROP,MED_LAND_EXTENT_m2,GV2022_VAL,GV2025_VAL',
+        returnGeometry: 'false',
+        f: 'json',
+        orderByFields: 'OBJECTID',
+        resultOffset: String(offset),
+        resultRecordCount: String(PAGE_SIZE),
+      });
       const response = await fetch(`${VALUATIONS_URL}?${params.toString()}`, {
         signal: controller.signal,
       });
@@ -204,14 +207,21 @@ async function fetchValuationRows(): Promise<CoctSuburbValuationRow[]> {
       );
       exceededTransferLimit = !!payload.exceededTransferLimit;
       offset += PAGE_SIZE;
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
-        throw new UpstreamTimeoutError('CoCT valuations timed out');
-      }
-      throw error;
-    } finally {
-      clearTimeout(timer);
     }
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new UpstreamTimeoutError('CoCT valuations timed out');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+
+  // Reject an empty upstream dataset: caching an empty result for 10 minutes
+  // would make both the dashboard and choropleth lose their statistics
+  // instead of reporting an upstream failure.
+  if (allRows.length === 0) {
+    throw new Error('CoCT valuations returned an empty dataset');
   }
   return allRows;
 }
@@ -411,6 +421,16 @@ export function registerSuburbRoutes(
       console.error('[suburbs] polygon artifact missing', error);
       res.status(503).json({
         error: 'Suburb boundary artifact is missing from this build.',
+        code: 'CHOROPLETH_UNAVAILABLE',
+        hint: 'Run `npm run data:suburbs` and rebuild.',
+      });
+      return;
+    }
+
+    if (!Array.isArray(choropleth.features)) {
+      console.error('[suburbs] polygon artifact has no features array');
+      res.status(503).json({
+        error: 'Suburb boundary artifact is malformed.',
         code: 'CHOROPLETH_UNAVAILABLE',
         hint: 'Run `npm run data:suburbs` and rebuild.',
       });
