@@ -4714,7 +4714,11 @@ export const MapPage = () => {
           </Suspense>
         )}
         {showSuburbChoropleth && suburbChoroplethError && (
-          <div className="absolute left-1/2 top-16 -translate-x-1/2 z-30 max-w-md rounded-xl bg-state-error px-4 py-2 text-xs font-medium text-white shadow-lg">
+          <div
+            role="alert"
+            aria-live="polite"
+            className="absolute left-1/2 top-16 -translate-x-1/2 z-30 max-w-md rounded-xl bg-state-error px-4 py-2 text-xs font-medium text-white shadow-lg"
+          >
             {suburbChoroplethError}
           </div>
         )}

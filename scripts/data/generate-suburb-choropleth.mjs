@@ -70,7 +70,7 @@ const PAGE_ATTEMPTS = 40;
 function buildUrl(host, offset) {
   const params = new URLSearchParams({
     where: '1=1',
-    outFields: 'OFC_SBRB_NAME,SL_OFC_SBRB_KEY',
+    outFields: 'OFC_SBRB_NAME',
     returnGeometry: 'true',
     outSR: '4326',
     f: 'json',

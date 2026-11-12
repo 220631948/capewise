@@ -148,6 +148,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
             placeholder="Search suburbs..."
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
+            aria-label="Search suburbs by name"
             className="pl-10 min-h-[44px] text-sm"
           />
         </div>

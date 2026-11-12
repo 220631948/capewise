@@ -353,7 +353,13 @@ export function registerSuburbRoutes(
     }
 
     const { suburbs, total, totalPages } = applySuburbQuery(snapshot.suburbs, query);
-    res.set('Cache-Control', 'public, max-age=60');
+    // A stale snapshot (served because upstream failed) must not be cached by
+    // clients: a retry after the background refresh completes would otherwise
+    // receive the same stale response for up to 60 seconds.
+    res.set(
+      'Cache-Control',
+      stale ? 'no-store' : 'public, max-age=60'
+    );
     res.json({
       suburbs,
       total,

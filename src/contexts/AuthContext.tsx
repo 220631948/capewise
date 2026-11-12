@@ -436,6 +436,10 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     setUser(null);
     setClaims(null);
     setGoogleAccessToken(null);
+    // Clear the shared auth store on successful logout so store consumers
+    // (hooks and components that read useAppStore) no longer hold the
+    // previous user and token after sign-out.
+    useAppStore.getState().setAuth(null, null);
     // Purge AFTER sign-out so nothing the session did during sign-out can
     // re-seed storage. SEC-001 (2026-11-11 QA): drop every remaining
     // CapeWise-namespaced key (claims, prefs, activity, workspace snaps) from

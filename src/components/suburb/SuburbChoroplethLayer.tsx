@@ -136,20 +136,26 @@ function assignColors(
 
   if (values.length === 0) return features;
 
-  const min = values[0];
-  const span = values[values.length - 1] - min || 1;
+  // Diverging metrics (valueChangePct): anchor at zero so negative values
+  // stay red and positive values stay green regardless of the data range.
+  const isDiverging = metric === 'valueChangePct';
+  const min = isDiverging ? Math.min(values[0], 0) : values[0];
+  const max = isDiverging ? Math.max(values[values.length - 1], 0) : values[values.length - 1];
+  const span = max - min || 1;
 
   return features.map((feature) => {
     const value = feature.properties[metric];
-    const fillColor =
-      typeof value === 'number' && Number.isFinite(value)
-        ? palette[
-            Math.min(
-              palette.length - 1,
-              Math.max(0, Math.floor(((value - min) / span) * palette.length))
-            )
-          ]
-        : '#00000000';
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return { ...feature, properties: { ...feature.properties, fillColor: '#00000000' } };
+    }
+    // Position in [0, 1]: zero maps to the center color (#ffffbf) for diverging.
+    const ratio = isDiverging
+      ? 0.5 + 0.5 * (value / Math.max(Math.abs(min), Math.abs(max), 1))
+      : (value - min) / span;
+    const clamped = Math.min(1, Math.max(0, ratio));
+    const fillColor = palette[
+      Math.min(palette.length - 1, Math.floor(clamped * palette.length))
+    ];
     return { ...feature, properties: { ...feature.properties, fillColor } };
   });
 }

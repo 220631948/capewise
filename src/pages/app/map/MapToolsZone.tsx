@@ -214,8 +214,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           aria-pressed={showSuburbChoropleth}
           aria-label={
             showSuburbChoropleth
-              ? 'Hide suburb valuation choropleth'
-              : 'Show suburb valuation choropleth'
+              ? 'Suburb values: hide choropleth'
+              : 'Suburb values: show choropleth'
           }
           className="self-start inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 px-3.5 py-2 text-xs font-bold text-surface-700 dark:text-surface-300 shadow-xl backdrop-blur-md hover:bg-surface-100 dark:hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
         >

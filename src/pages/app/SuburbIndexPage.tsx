@@ -133,6 +133,11 @@ export const SuburbIndexPage: React.FC = () => {
         setSuburbs(payload.suburbs ?? []);
         setTotal(payload.total ?? 0);
         setTotalPages(payload.totalPages ?? 1);
+        // Synchronize local page with the page the API actually served: if the
+        // suburb count fell while the user was on a later page, the API clamps
+        // and returns the last available page. Reflect that so the pager stays
+        // consistent with the rendered rows.
+        setPage(payload.page ?? 1);
         setLastUpdated(payload.lastUpdated ?? null);
         setIsStale(Boolean(payload.stale));
       } catch (err) {
