@@ -34,6 +34,9 @@
  *     cluster is min-w-0 ml-auto flex-wrap justify-end, so the Export Dossier CTA
  *     plus dropdown no longer overflow a narrow drawer. The CTA label truncates
  *     and recovers full text via its existing title attribute.
+ *   - 2026-11-11: Sole scroll owner for drawer content (scroll-p-6 keeps focused
+ *     anchors clear of the sticky badge bar); the nested scroll container in
+ *     RightDetailDrawer was removed so the drawer never shows two scrollbars.
  * ============================================================
  */
 import { useCallback, type FC, type ReactNode } from 'react';
@@ -133,7 +136,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
       </div>
 
       {/* Main Tab Content Area */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 flex flex-col gap-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 flex flex-col gap-4 scroll-p-6">
         {children}
       </div>
     </div>

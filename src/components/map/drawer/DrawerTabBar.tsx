@@ -11,6 +11,8 @@
  *   - Ensure full WCAG AA contrast compliance and min 44px touch targets
  *   - Render dynamic badges for notes, assembled parcels, or custom counts
  *   - Support smooth horizontal scrolling with overflow containment
+ *   - Below 1024px all tabs remain visible as compact icon + short-label pills;
+ *     no overflow dropdown is used on any viewport.
  *
  * ARCHITECTURE ROLE:
  *   Presentational component rendered at the top of the drawer panel,
@@ -37,23 +39,26 @@
  *     `title`; the overflow-count badge carries text-[11px] (10px was below the
  *     AA legibility floor for a non-essential label) and announces its value via
  *     `aria-label`, which it already did.
+ *   - 2026-11-11: tabs now share drawer width via flex-1 min-w-0, with the icon
+ *     stacked above a 10px short label; the Environment short label is "Enviro" so
+ *     no tab truncates at 390px, and each tab carries the full label as aria-label.
+ *     The MOBILE_VISIBLE_TABS overflow dropdown and the undefined
+ *     `scrollbar-none` class were removed — all five tabs render at every viewport.
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Info, Scale, Coins, Trees, FileStack, Layers, MoreHorizontal } from 'lucide-react';
+import React, { useCallback } from 'react';
+import { Info, Scale, Coins, Trees, FileStack, Layers } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
-import { Button } from '@/components/ui/Button';
 import type { DrawerTab, CanonicalDrawerTab, RightDetailDrawerTab } from './types';
 import { normalizeDrawerTab } from './types';
 
 export const CANONICAL_DRAWER_TABS: DrawerTab[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'planning', label: 'Planning & Rights' },
-  { id: 'valuation', label: 'Valuation & Rates' },
-  { id: 'environment', label: 'Environment' },
-  { id: 'deals', label: 'Deals & Notes' },
+  { id: 'overview', label: 'Overview', short: 'Overview' },
+  { id: 'planning', label: 'Planning & Rights', short: 'Planning' },
+  { id: 'valuation', label: 'Valuation & Rates', short: 'Valuation' },
+  { id: 'environment', label: 'Environment', short: 'Enviro' },
+  { id: 'deals', label: 'Deals & Notes', short: 'Deals' },
 ];
 
 const TAB_ICONS: Record<string, React.ElementType> = {
@@ -63,8 +68,6 @@ const TAB_ICONS: Record<string, React.ElementType> = {
   environment: Trees,
   deals: FileStack,
 };
-
-const OverflowIcon: React.ElementType = MoreHorizontal;
 
 export interface DrawerTabBarProps {
   tabs?: DrawerTab[];
@@ -77,8 +80,6 @@ export interface DrawerTabBarProps {
   className?: string;
 }
 
-const MOBILE_VISIBLE_TABS = 2;
-
 export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
   tabs = CANONICAL_DRAWER_TABS,
   activeTab,
@@ -88,20 +89,6 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
   className,
 }) => {
   const normalizedActive = normalizeDrawerTab(activeTab);
-  const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
-  const [windowWidth, setWindowWidth] = useState<number | null>(null);
-
-  useEffect(() => {
-    const handleResize = () => setWindowWidth(typeof window !== 'undefined' ? window.innerWidth : null);
-    window.addEventListener('resize', handleResize);
-    handleResize();
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  const isMobile = typeof windowWidth === 'number' && windowWidth < 1024;
-  const showOverflow = isMobile && tabs.length > MOBILE_VISIBLE_TABS;
-  const visibleTabs = showOverflow ? tabs.slice(0, MOBILE_VISIBLE_TABS) : tabs;
-  const overflowTabs = showOverflow ? tabs.slice(MOBILE_VISIBLE_TABS) : [];
 
   const renderTab = useCallback(
     (tab: DrawerTab) => {
@@ -122,25 +109,28 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
           role="tab"
           aria-selected={isSelected}
           aria-controls={`panel-${tab.id}`}
+          aria-label={tab.label}
           tabIndex={isSelected ? 0 : -1}
           onClick={() => onTabChange(tab.id)}
           className={cn(
-            "px-3 py-2 min-h-[44px] min-w-[44px] shrink-0 text-xs font-semibold rounded-lg transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none",
+            "flex-1 min-w-0 px-1 py-1.5 min-h-[44px] shrink-0 text-xs font-semibold rounded-lg transition-all whitespace-nowrap inline-flex flex-col items-center justify-center gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none",
             isSelected
               ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-semibold border border-primary-500/20 shadow-2xs"
               : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100/80 dark:hover:bg-surface-800/80 border border-transparent"
           )}
         >
-          <IconComponent className={cn("h-3.5 w-3.5 shrink-0", isSelected ? "text-primary-600 dark:text-primary-400" : "text-surface-400 dark:text-surface-500")} />
-          <span className="truncate max-w-[140px]" title={tab.label}>{tab.label}</span>
-          {badgeValue !== undefined && (
-            <span
-              className="inline-flex items-center justify-center bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 tabular-nums font-mono text-[11px] font-bold rounded-full h-4 min-w-4 px-1.5 border border-primary-200 dark:border-primary-800"
-              aria-label={`${badgeValue} items`}
-            >
-              {badgeValue}
-            </span>
-          )}
+          <IconComponent className={cn("h-4 w-4 shrink-0", isSelected ? "text-primary-600 dark:text-primary-400" : "text-surface-400 dark:text-surface-500")} />
+          <span className="flex items-center gap-1 min-w-0 max-w-full">
+            <span className="truncate text-[10px] leading-none" title={tab.label}>{tab.short ?? tab.label}</span>
+            {badgeValue !== undefined && (
+              <span
+                className="inline-flex items-center justify-center bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 tabular-nums font-mono text-[10px] font-bold rounded-full h-3.5 min-w-3.5 px-1 border border-primary-200 dark:border-primary-800"
+                aria-label={`${badgeValue} items`}
+              >
+                {badgeValue}
+              </span>
+            )}
+          </span>
         </button>
       );
     },
@@ -150,47 +140,14 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
   return (
     <div
       className={cn(
-        "flex px-2 py-1.5 gap-1.5 border-b border-surface-200/80 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md overflow-x-auto min-w-0 scrollbar-none rounded-b-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring",
+        "flex px-2 py-1.5 gap-1.5 border-b border-surface-200/80 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md overflow-x-auto min-w-0 rounded-b-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring",
         className
       )}
       role="tablist"
       aria-label="Parcel detail categories"
       tabIndex={0}
     >
-      {visibleTabs.map(renderTab)}
-      {showOverflow && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => setOverflowMenuOpen((prev) => !prev)}
-              className="min-h-[44px] min-w-[44px] px-3 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100/80 dark:hover:bg-surface-800/80 border border-transparent"
-              aria-label="More tabs"
-              aria-expanded={overflowMenuOpen}
-            >
-              <MoreHorizontal className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">More</span>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl p-1">
-            {overflowTabs.map((tab) => (
-              <DropdownMenuItem
-                key={tab.id}
-                onClick={() => {
-                  onTabChange(tab.id);
-                  setOverflowMenuOpen(false);
-                }}
-                className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-xs text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                <OverflowIcon className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{tab.label}</span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+      {tabs.map(renderTab)}
     </div>
   );
 };

@@ -40,6 +40,8 @@
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (D9): Added required acknowledgement checkbox (zone polygons indicative,
+ *     not tax advice); the checkout CTA stays disabled until it is ticked.
  *   - 2026-11-11 (Priority 1A / PBI-NEXT-1): Replaced duplicated inline tier buttons with shared
  *     DossierTierComparisonTable (variant="full"), wired DOSSIER_TIERS catalog, synced
  *     initialProfile/suburb on modal reopen via useEffect, and enlarged dialog to scrollable max-w-2xl.
@@ -134,6 +136,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   } | null>(null);
   const [error, setError] = useState<CheckoutError | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
 
   useEffect(() => {
     setSelectedProfile(initialProfile);
@@ -438,12 +441,30 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 onSelectTier={setSelectedProfile}
               />
 
+              {/* Acknowledgement gate: zone boundaries are indicative; not tax advice */}
+              <div className="flex items-start gap-3 p-3 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-800/50">
+                <input
+                  type="checkbox"
+                  id="checkout-acknowledge"
+                  checked={acknowledged}
+                  onChange={(e) => setAcknowledged(e.target.checked)}
+                  className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-surface-300 rounded focus-visible:ring-2 focus-visible:ring-primary-500"
+                  aria-label="I acknowledge that zone boundaries are indicative, this is not tax advice, and I will verify against the official cadastre and a registered tax practitioner"
+                />
+                <label
+                  htmlFor="checkout-acknowledge"
+                  className="text-xs leading-relaxed text-surface-700 dark:text-surface-300 cursor-pointer"
+                >
+                  I acknowledge that UDZ zone polygons are indicative approximations — verify against the official cadastre and gazetted demarcation. This simulation is not tax advice; confirm eligibility and write-off rates with a registered tax practitioner before claiming.
+                </label>
+              </div>
+
               {/* Checkout button */}
               <Button
                 onClick={() => {
                   void handleLookup();
                 }}
-                disabled={isLoading}
+                disabled={isLoading || !acknowledged}
                 className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 disabled:opacity-50"
               >
                 {isLoading ? (

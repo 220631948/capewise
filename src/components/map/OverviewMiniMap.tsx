@@ -30,6 +30,8 @@
  *     Overview map + extent box rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-11-11: Removed the debug width×height telemetry span from the header
+ *     (`size` state retained for the layout math).
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets on minimize/maximize button), micro-labels, and font-mono tabular-nums telemetry coordinates.
  *   - 2026-09-08: Memoized miniMapStyle and gated viewport Source on isMiniMapReady onLoad to prevent MapLibre style diff failure warnings.
  *   - Locked to zoom ~5 to keep regional context.
@@ -235,11 +237,6 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500 font-mono">Overview Map</span>
         </div>
         <div className="flex items-center gap-1">
-          {isOpen && (
-            <span className="text-[10px] font-mono tabular-nums font-bold text-surface-400 mr-1.5">
-              {size.width}x{size.height}
-            </span>
-          )}
           <button 
             onClick={() => setIsOpen(!isOpen)}
             aria-label={isOpen ? "Minimize mini-map" : "Maximize mini-map"}

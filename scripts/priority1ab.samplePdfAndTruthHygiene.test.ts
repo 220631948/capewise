@@ -18,6 +18,11 @@
  *
  * ARCHITECTURE ROLE:
  *   Verification gate wired into package.json test:quality.
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-11: TC-1A-3 now ticks the new acknowledgement checkbox (zone
+ *     polygons indicative / not tax advice) and asserts checkout stays disabled
+ *     until it is ticked.
  * ============================================================
  */
 
@@ -202,6 +207,23 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
           b.textContent?.includes('Create Checkout Session')
         );
         assert.ok(submitButton, 'Create Checkout Session button must exist');
+        assert.strictEqual(
+          (submitButton as HTMLButtonElement).disabled,
+          true,
+          'Checkout must stay disabled until the acknowledgement is ticked'
+        );
+
+        const ackCheckbox = container.querySelector('#checkout-acknowledge') as HTMLInputElement | null;
+        assert.ok(ackCheckbox, 'Acknowledgement checkbox must render before payment');
+        await act(async () => {
+          ackCheckbox.click();
+        });
+        assert.strictEqual(
+          (submitButton as HTMLButtonElement).disabled,
+          false,
+          'Checkout must enable after the acknowledgement is ticked'
+        );
+
         await act(async () => {
           submitButton.click();
           await Promise.resolve();

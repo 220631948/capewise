@@ -2,16 +2,20 @@
 FILE: docs/planning/2026-11-11-map-drawer-visual-and-s13quat-truth-fix.md
 PURPOSE: Implementation plan for the right-detail-drawer visual defects reported in the 2026-11-11 map
   screenshots, plus the s13quat statutory schedule correction surfaced by the same investigation.
-LAST-VERIFIED: 2026-11-11 (source-traced at HEAD 8d4d089, branch main; no code changes made yet)
-AUTHORITY: PROPOSED — awaiting explicit user approval before IMPLEMENT
+LAST-VERIFIED: 2026-11-12 (implemented on fix/map-drawer-visual-s13quat; gates + browser pass at 1440/1024/390, light and dark)
+AUTHORITY: APPROVED — implemented per the 14 interview decisions in §1
 CHANGE NOTES:
   - 2026-11-11: Drafted from a 3-scout code investigation, a sourced statute research pass, and a
     14-question user interview. No production evidence claimed.
+  - 2026-11-12: Implemented. D2 labels stack icon-over-text with "Enviro" at the 390px floor;
+    D3 KPI grid is 2-col at text-base; acquisition/parameter grids moved to container queries
+    after the browser pass showed 3-up collisions at drawer width; D9 gated by an acknowledgement
+    checkbox with disabled→enabled asserted in TC-1A-3.
 -->
 
 # Plan — Map Drawer Visual Defects + s13quat Statutory Truth Fix
 
-> **Status:** PROPOSED (PLAN mode). No code is written until this document is approved.
+> **Status:** IMPLEMENTED on `fix/map-drawer-visual-s13quat` (2026-11-12).
 > **Branch:** `fix/map-drawer-visual-s13quat`, cut from `origin/master`, rebased before push.
 > **Trunk check:** `git rev-parse --abbrev-ref origin/HEAD` at run time (a `main` branch also exists —
 > do not assume the rename completed).
