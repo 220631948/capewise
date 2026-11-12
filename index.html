@@ -167,18 +167,21 @@
          empty app shell for bots and AI readers (fixes SEO-005 and the missing h1).
          Mirrors the verified hero copy; React mounts into #root below and does not
          touch this sibling. Kept visible so users and bots see the same heading. -->
-    <header id="seo-identity" class="bg-surface-950 text-white px-6 py-5 sm:px-8 sm:py-8 border-b border-surface-800">
-      <div class="max-w-7xl mx-auto">
-        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white drop-shadow-sm">
-          Cape Town property intelligence &mdash; 3D cadastral mapping, zoning screening &amp; municipal rates modelling
-        </h1>
-        <p class="mt-2 text-sm sm:text-base leading-relaxed text-surface-300 max-w-2xl">
-          CapeWise is an urban property intelligence platform for Cape Town developers and planners. Bring parcel
-          cadastre, DMS 2015 zoning and FY2025 municipal rates modelling into one workspace, buffer what came back,
-          and export it with the sources and the gaps named. Advisory analysis &mdash; not a statutory determination.
-        </p>
-      </div>
-    </header>
+    <div class="public-editorial">
+      <!-- LPD-005: surface-950 is sanctioned only inside .public-editorial pages; the shell
+           header sits outside #root/PublicLayout, so wrap it so bg-surface-950 resolves to #020617
+           instead of transparent (white-on-near-white WCAG 1.4.3 failure on every public route). -->
+      <header id="seo-identity" class="bg-surface-950 text-white px-6 py-5 sm:px-8 sm:py-8 border-b border-surface-800">
+        <div class="max-w-7xl mx-auto">
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white drop-shadow-sm">Cape Town property intelligence &mdash; 3D cadastral mapping, zoning screening &amp; municipal rates modelling</h1>
+          <p class="mt-2 text-sm sm:text-base leading-relaxed text-surface-300 max-w-2xl">
+            CapeWise is an urban property intelligence platform for Cape Town developers and planners. Bring parcel
+            cadastre, DMS 2015 zoning and FY2025 municipal rates modelling into one workspace, buffer what came back,
+            and export it with the sources and the gaps named. Advisory analysis &mdash; not a statutory determination.
+          </p>
+        </div>
+      </header>
+    </div>
 
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

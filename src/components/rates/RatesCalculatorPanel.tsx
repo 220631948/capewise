@@ -610,7 +610,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
               <button
                 type="button"
                 onClick={handleSaveSnapshot}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-500 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-600 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <CheckCircle2 className="h-4 w-4" />
                 <span>Save Estimate Snapshot</span>
