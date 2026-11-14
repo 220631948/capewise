@@ -36,6 +36,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHealthHandler, registerHealthRoute } from './healthRoute.ts';
 
+function makeDeps(hasAdmin = true) {
+  return {
+    getAdminApp: () => (hasAdmin ? ({ name: 'test', options: {} } as any) : null),
+    getDb: () => null,
+    getDrizzle: () => null,
+    getBlobClient: () => null,
+  };
+}
+
 function makeRes() {
   const result: { statusCode?: number; body?: unknown } = {};
   return {
@@ -54,7 +63,7 @@ function makeRes() {
 }
 
 test('createHealthHandler returns stable public health payload with admin present', () => {
-  const handler = createHealthHandler({ getAdminApp: () => ({}) });
+  const handler = createHealthHandler(makeDeps(true));
   const { res, result } = makeRes();
   handler({} as never, res as never, (() => {}) as never);
   const body = result.body as Record<string, unknown>;
@@ -66,7 +75,7 @@ test('createHealthHandler returns stable public health payload with admin presen
 });
 
 test('createHealthHandler reports hasAdmin false when admin app missing', () => {
-  const handler = createHealthHandler({ getAdminApp: () => null });
+  const handler = createHealthHandler(makeDeps(false));
   const { res, result } = makeRes();
   handler({} as never, res as never, (() => {}) as never);
   const body = result.body as Record<string, unknown>;
@@ -77,7 +86,7 @@ test('createHealthHandler reports hasAdmin false when admin app missing', () => 
 test('registerHealthRoute serves GET /api/health publicly (no auth middleware)', async () => {
   const express = (await import('express')).default;
   const app = express();
-  registerHealthRoute(app, { getAdminApp: () => null });
+  registerHealthRoute(app, makeDeps(false));
   const http = await import('node:http');
   const srv = http.createServer(app);
   srv.listen(0);

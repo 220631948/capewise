@@ -5,13 +5,13 @@
  *   Enterprise immutable audit logging service for CapeWise (FEAT-ENT-001 / PBI-018 / OBS-001).
  *   Provides structured, POPIA-compliant append-only event recording across tenant-scoped
  *   collections (/tenants/{tenantId}/auditLogs) and platform collections
- *   (/__platform__/superadmin/auditLogs), with salted IP hashing and PII/secret redaction.
+ *   (/platform/auditLogs/entries), with salted IP hashing and PII/secret redaction.
  *
  * RESPONSIBILITIES:
  *   - Hash client IP addresses using SHA-256 + secret salt to avoid storing raw IPs.
  *   - Redact credentials, tokens, secrets, and mask email addresses in metadata.
  *   - Route tenant events to /tenants/{tenantId}/auditLogs/{logId} and platform events
- *     to /__platform__/superadmin/auditLogs/{logId}.
+ *     to /platform/auditLogs/entries/{logId}.
  *   - Enforce tenant-confinement and authorization on log querying.
  *
  * ARCHITECTURE ROLE:
@@ -199,10 +199,11 @@ export class FirestoreAuditLogStore implements AuditLogStore {
 
   async writeEntry(entry: AuditLogEntry): Promise<void> {
     if (!this.db) {
-      console.warn('[AUDIT_STORE] No Firestore instance provided; write ignored');
-      return;
+      // Throw rather than return silently: logEvent's strict mode must be able
+      // to report the entry as not persisted.
+      throw new Error('[AUDIT_STORE] No Firestore instance provided');
     }
-    if (entry.scope === 'tenant' && entry.tenantId && entry.tenantId !== '__platform__' && entry.tenantId !== 'default') {
+    if (entry.scope === 'tenant' && entry.tenantId && entry.tenantId !== 'platform' && entry.tenantId !== 'default') {
       await this.db
         .collection('tenants')
         .doc(entry.tenantId)
@@ -211,9 +212,9 @@ export class FirestoreAuditLogStore implements AuditLogStore {
         .set(entry);
     } else {
       await this.db
-        .collection('__platform__')
-        .doc('superadmin')
-        .collection('auditLogs')
+        .collection('platform')
+        .doc('auditLogs')
+        .collection('entries')
         .doc(entry.id)
         .set(entry);
     }
@@ -232,7 +233,7 @@ export class FirestoreAuditLogStore implements AuditLogStore {
       }
       colRef = this.db.collection('tenants').doc(filter.tenantId).collection('auditLogs');
     } else if (filter.scope === 'platform' || !filter.tenantId) {
-      colRef = this.db.collection('__platform__').doc('superadmin').collection('auditLogs');
+      colRef = this.db.collection('platform').doc('auditLogs').collection('entries');
     } else {
       colRef = this.db.collection('tenants').doc(filter.tenantId).collection('auditLogs');
     }
@@ -260,14 +261,22 @@ export class AuditLogService {
     private readonly salt: string = process.env.AUDIT_IP_SALT ?? DEFAULT_SALT
   ) {}
 
-  async logEvent(input: AuditLogInput): Promise<AuditLogEntry> {
+  /**
+   * Record an audit entry.
+   *
+   * `options.strict` rethrows a store write failure instead of only logging
+   * it. Callers that promise persistence (e.g. the HTTP route answering 200)
+   * must use it: a swallowed write failure would report an entry that was
+   * never stored.
+   */
+  async logEvent(input: AuditLogInput, options: { strict?: boolean } = {}): Promise<AuditLogEntry> {
     const isPlatform =
       !input.tenantId ||
-      input.tenantId === '__platform__' ||
+      input.tenantId === 'platform' ||
       input.tenantId === 'default' ||
-      input.actor.role === 'super_admin' && (!input.tenantId || input.tenantId === '__platform__');
+      input.actor.role === 'super_admin' && (!input.tenantId || input.tenantId === 'platform');
 
-    const effectiveTenantId = isPlatform ? '__platform__' : input.tenantId!;
+    const effectiveTenantId = isPlatform ? 'platform' : input.tenantId!;
     const effectiveScope: 'tenant' | 'platform' = isPlatform ? 'platform' : 'tenant';
 
     const ipHash = input.actor.ipHash ?? hashIpAddress(input.actor.rawIp, this.salt);
@@ -304,6 +313,9 @@ export class AuditLogService {
         tenantId: entry.tenantId,
         error: err?.message,
       });
+      // strict: the caller asserted persistence, so a failed write must not be
+      // reported back as a stored entry.
+      if (options.strict) throw err;
     }
 
     return entry;

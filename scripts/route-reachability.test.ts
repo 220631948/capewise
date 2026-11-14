@@ -218,7 +218,7 @@ test('POST on a private route also fails closed, not just GET', { timeout: 60000
   // NOT in PRIVATE_FAIL_CLOSED: a GET to it does not match a route, and the
   // unauthenticated 401 seen on unmatched /api paths would satisfy the assertion
   // without requireAuth on the route ever running.
-  for (const path of ['/api/db/field-observations/REACHABILITY-TEST', '/api/db/sync-user']) {
+  for (const path of ['/api/db/field-observations/REACHABILITY-TEST', '/api/db/sync-user', '/api/admin/audit-log']) {
     const status = await statusOf(path, 'POST');
     assert.equal(status, 401, `unauthenticated POST ${path} must not reach the write path, got ${status}`);
   }
