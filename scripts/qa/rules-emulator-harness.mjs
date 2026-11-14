@@ -107,7 +107,8 @@ async function runOuter() {
     return EXIT.BLOCKED;
   }
 
-  const cmd = `firebase emulators:exec -c "${TMP_CONFIG}" --only firestore --project ${project} "node \\"${SELF}\\" --inner"`;
+  const innerWrapper = resolve(dirname(SELF), 'rules-emulator-harness.cjs');
+  const cmd = `firebase emulators:exec -c "${TMP_CONFIG}" --only firestore --project ${project} "node \\"${innerWrapper}\\" --inner"`;
   return new Promise((res) => {
     const child = spawn(cmd, { cwd: REPO_ROOT, stdio: 'inherit', shell: true });
     child.on('error', (e) => {

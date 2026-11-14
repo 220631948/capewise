@@ -107,6 +107,8 @@ export function createAuthStatusHandler(
   return async (req, res) => {
       const db = deps.getDb();
       if (!db) return res.status(500).json({ error: 'Firestore down' });
+      // Cache-Control: public, max-age=60 — unauthenticated health probe; 1 read per 60s per client
+      res.setHeader('Cache-Control', 'public, max-age=60');
       try {
         const usersSnap = await db.collection('users').limit(1).get();
         return res.json({ exists: !usersSnap.empty });

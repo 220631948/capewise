@@ -45,11 +45,9 @@
 #
 # Backend gap: this ships the static SPA only (dist/); /api/* has no prod
 # host (no apphosting.yaml yet) — see README "Deployment" and AGENTS.md §8.
-name: Deploy Firebase Hosting (merge)
+name: Deploy Firebase Hosting (merge) — LEGACY, INERT
 
 on:
-  push:
-    branches: [ master, main ]
   workflow_dispatch:
 
 permissions:

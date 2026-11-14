@@ -136,18 +136,23 @@ export function useQuotaMonitor() {
       setHasWarned(true);
       console.warn(`[useQuotaMonitor] Quota warning threshold breached at ${newCount}/${quotaLimit} calls (80%+)`);
       
-      // Log to Audit trail
-      await auditService.logAction({
-        action: 'quota_warning',
-        targetId: 'google_maps_api',
-        targetTenant: tenantId || 'system',
-        metadata: {
-          currentUsageCount: newCount,
-          quotaLimit,
-          warningTriggerPercent: WARNING_PERCENTAGE * 100,
-          timestamp: new Date().toISOString()
-        }
-      });
+      // Log to Audit trail. Quota telemetry must never break the interaction
+      // path that called recordApiCall (pan / zoom / base-map switch).
+      try {
+        await auditService.logAction({
+          action: 'quota_warning',
+          targetId: 'google_maps_api',
+          targetTenant: tenantId || 'system',
+          metadata: {
+            currentUsageCount: newCount,
+            quotaLimit,
+            warningTriggerPercent: WARNING_PERCENTAGE * 100,
+            timestamp: new Date().toISOString()
+          }
+        });
+      } catch (err) {
+        console.warn('[useQuotaMonitor] Could not record quota warning audit event.', err);
+      }
     }
   };
 

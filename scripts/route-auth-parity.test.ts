@@ -55,6 +55,7 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     { method: 'post', path: '/api/analytics/bigquery' },
     { method: 'post', path: '/api/maps/session' },
     { method: 'get', path: '/api/admin/audit-logs' },
+    { method: 'post', path: '/api/admin/audit-log' },
     { method: 'post', path: '/api/admin/invites' },
     { method: 'get', path: '/api/admin/invites' },
     { method: 'delete', path: '/api/admin/invites/:code' },

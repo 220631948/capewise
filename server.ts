@@ -40,6 +40,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     never surface on the public path
  *   - /api/db/property-notes|field-observations|property-leads GET: requireAuth
  *     + RequesterScope ownership (super_admin sees all, others own rows only)
+ *   - POST /api/admin/audit-log: requireAuth + adminWriteLimiter server-side
+ *     writer for both audit scopes (tenant /tenants/{tenantId}/auditLogs and
+ *     platform /platform/auditLogs/entries), which firestore.rules closes to
+ *     client writes; identity and tenant scope are stamped from the verified
+ *     token, never from the request body (R-OPS-03 unblock)
  *   - /api/permitwise/parcels/:sg26/opportunity-eval: authenticated indicative
  *     single-parcel scenario scoring with caller-input provenance disclosure
  *   - /api/permitwise/parcels/:sg26/dossier: authenticated PBI-032 seal
@@ -64,6 +69,24 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-11-13 HEALTH/READY: Added GET /api/health/ready endpoint probing Firestore,
+ *     PostgreSQL (Drizzle), and Azure Blob via registerHealthRoute(app, deps) which
+ *     registers both liveness (/api/health) and readiness (/api/health/ready).
+ *   - 2026-11-13 PII GUARD: Added scrubLlmPayload middleware (src/server/middleware/llmPayloadScrubber.ts)
+ *     applied to /api/gemini, /api/spatial-analyze, /api/gisAgent, /api/analytics/area-summary
+ *     to recursively strip PII fields (ownerName, ownerType, ownershipCategory, idNumber, etc.)
+ *     before payloads reach LLM endpoints.
+ *   - 2026-11-13 BILLING/SECURITY: `/api/billing/webhook` fail-closed — missing/undefined
+ *     `provider.verifyWebhook` now returns `false` (was `?? true`). `/api/billing/mock-complete`
+ *     gated behind `MOCK_PAYFAST==='true' && NODE_ENV!=='production'`; returns 404 otherwise
+ *     (was callable by any authenticated user in any environment). Implements PBI-039/PBI-040
+ *     T4 (fail-closed webhook) and T5 (mock-complete gate) from
+ *     docs/plans/2026-10-30-pbi-039-040-payment-provider-single-factory.md.
+ *   - 2026-11-13 TENANT REGISTRATION: Removed self-service /api/register-tenant route that
+ *     allowed any user to self-mint tenant_admin claims.
+ *   - 2026-11-13 AUDIT INTEGRITY: All audit writes now route through POST /api/admin/audit-log
+ *     server endpoint with Admin SDK. Client writes to tenant-scoped auditLogs denied by
+ *     firestore.rules; failures are thrown, not swallowed (R-OPS-03 unblock).
  *   - 2026-11-09 SECURITY/CSP: Added Content-Security-Policy, X-Content-Type-Options,
  *     X-Frame-Options, Referrer-Policy, and Permissions-Policy headers in startServer();
  *     hardened /api/proxy (exact 20-host Set, HTTPS-only, DNS private-IP block,
@@ -268,6 +291,7 @@ import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
+import { scrubLlmPayload } from './src/server/middleware/llmPayloadScrubber.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports, used server-side for spatial buffer/intersection/distance APIs.
@@ -1230,7 +1254,18 @@ async function startServer() {
   });
 
   // Health Check - MOVE TO TOP
-  registerHealthRoute(app, { getAdminApp: () => adminApp });
+  const { createPool } = await import('./src/db/index.ts');
+  const pool = createPool();
+  const { db: drizzleDb } = await import('./src/db/index.ts');
+  const { BlobServiceClient } = await import('@azure/storage-blob');
+  const blobClient = BlobServiceClient.fromConnectionString(process.env.AZURE_STORAGE_CONNECTION_STRING || '');
+
+  registerHealthRoute(app, {
+    getAdminApp: () => adminApp,
+    getDb: getDb,
+    getDrizzle: () => drizzleDb,
+    getBlobClient: () => blobClient,
+  });
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
@@ -1779,7 +1814,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/gemini', geminiLimiter, async (req, res) => {
+  app.post('/api/gemini', geminiLimiter, scrubLlmPayload, async (req, res) => {
     const { action, payload } = req.body;
     const apiKey = process.env.GEMINI_API_KEY;
 
@@ -2306,7 +2341,7 @@ Return JSON only.`;
     }
   });
 
-  app.post('/api/spatial-analyze', requireAuth(), async (req, res) => {
+  app.post('/api/spatial-analyze', requireAuth(), scrubLlmPayload, async (req, res) => {
     if (!adminApp) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
@@ -2836,6 +2871,90 @@ Your answers MUST adhere to the following rules:
         return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }
       return res.status(500).json({ error: err.message || 'Internal audit log query failure' });
+    }
+  });
+
+  /**
+   * R-OPS-03 unblock — the platform audit twin writer.
+   *
+   * Client `AuditService` posts here for all audit entries. The server writes via
+   * Admin SDK to both tenant-scoped (/tenants/{tenantId}/auditLogs) and
+   * platform-scoped (/platform/auditLogs/entries) collections. Actor identity
+   * is stamped from the verified token, never from the request body.
+   */
+  app.post('/api/admin/audit-log', requireAuth(), adminWriteLimiter, async (req, res) => {
+    const { identity } = (req as AuthedRequest).auth;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+
+    const action = typeof body.action === 'string' ? body.action.trim() : '';
+    if (!action || action.length > 128) {
+      return res.status(400).json({ error: 'action is required (max 128 chars)' });
+    }
+
+    const requestedTenant = typeof body.targetTenant === 'string' ? body.targetTenant.trim() : '';
+    const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : '';
+    const justification = typeof body.justification === 'string' ? body.justification : '';
+    const metadata =
+      body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata)
+        ? (body.metadata as Record<string, unknown>)
+        : {};
+
+    if (!identity.uid) {
+      return res.status(401).json({ error: 'Unauthenticated identity' });
+    }
+
+    // Tenant scope comes from the verified token, never from the request body:
+    // a client-supplied tenantId would otherwise let any authenticated user
+    // write into another tenant's audit collection. A super_admin may target
+    // another tenant explicitly; everyone else is confined to their own.
+    const wantsPlatformScope =
+      !requestedTenant || requestedTenant === 'system' || requestedTenant === 'none';
+    let tenantId: string | undefined;
+    if (identity.isSuperAdmin) {
+      tenantId = wantsPlatformScope ? undefined : requestedTenant;
+    } else {
+      if (!identity.tenantId) {
+        return res
+          .status(403)
+          .json({ error: 'Audit entries require a tenant-scoped identity' });
+      }
+      tenantId = identity.tenantId;
+    }
+    const tenantMismatch =
+      !identity.isSuperAdmin &&
+      Boolean(requestedTenant) &&
+      !wantsPlatformScope &&
+      requestedTenant !== identity.tenantId;
+
+    try {
+      const entry = await getAuditLogService().logEvent(
+        {
+          ...(tenantId ? { tenantId } : {}),
+          action,
+          outcome: 'success',
+          actor: {
+            uid: identity.uid,
+            email: identity.email ?? undefined,
+            role: identity.role || undefined,
+            rawIp: req.ip,
+            userAgent: typeof req.get('user-agent') === 'string' ? req.get('user-agent') : undefined,
+          },
+          resourceType: 'audit_action',
+          resourceId: targetId || undefined,
+          metadata: {
+            ...metadata,
+            ...(justification ? { justification } : {}),
+            // The tenant actually used is the token's; record what the client
+            // claimed so a mismatch stays visible in the trail itself.
+            ...(tenantMismatch ? { requestedTenant } : {}),
+          },
+        },
+        { strict: true },
+      );
+      return res.json({ success: true, id: entry.id });
+    } catch (err: any) {
+      console.error('[AUDIT_LOG_ROUTE] Failed to persist audit entry:', err);
+      return res.status(500).json({ error: err.message || 'Failed to record audit log' });
     }
   });
 
@@ -3585,7 +3704,7 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
-      const isValid = await (paymentService as any).provider?.verifyWebhook?.(req.headers, payload) ?? true;
+      const isValid = await (paymentService as any).provider?.verifyWebhook?.(req.headers, payload) ?? false;
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
@@ -3671,8 +3790,11 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  // 4. Mock payment completion (dev/test offline bypass)
+  // 4. Mock payment completion (dev/test offline bypass) — gated behind env flag, never in production
   app.post("/api/billing/mock-complete", requireAuth({ structuredErrors: true }), async (req: any, res) => {
+    if (process.env.MOCK_PAYFAST !== 'true' || process.env.NODE_ENV === 'production') {
+      return res.status(404).json({ error: "Not found" });
+    }
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
@@ -4728,7 +4850,7 @@ Your answers MUST adhere to the following rules:
     return res.json(COCT_UDZ_GEOJSON);
   });
 
-  app.post('/api/gisAgent', mapsLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/gisAgent', mapsLimiter, requireAuth(), scrubLlmPayload, async (req, res) => {
     const db = getDb();
     if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
 
@@ -5344,7 +5466,7 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/analytics/area-summary', requireAuth(), async (req, res) => {
+  app.post('/api/analytics/area-summary', requireAuth(), scrubLlmPayload, async (req, res) => {
     try {
       const { bbox } = req.body;
       if (!Array.isArray(bbox) || bbox.length !== 4) {
@@ -5741,55 +5863,11 @@ Your answers MUST adhere to the following rules:
   app.use('/api/raster/stac', mapsLimiter);
   app.use(createNdviRouter());
 
-  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-    const { tenantName } = req.body;
-
-    if (!tenantName) {
-       return res.status(400).json({error: "Missing tenantName"});
-    }
-
-    try {
-      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
-      const { decodedToken } = (req as AuthedRequest).auth;
-      const uid = decodedToken.uid;
-      const email = decodedToken.email || '';
-
-      const tenantId = 'tenant_' + Math.random().toString(36).substr(2, 9);
-      
-      // Create Tenant
-      await db.collection('tenants').doc(tenantId).set({
-        id: tenantId,
-        name: tenantName,
-        status: "active"
-      });
-
-      // Set custom claims
-      const claims: any = { role: 'tenant_admin', tenantId };
-      await adminApp.auth().setCustomUserClaims(uid, claims);
-
-      // Save to Firestore
-      const firestoreUser = {
-        uid: uid,
-        email: email,
-        role: 'tenant_admin',
-        tenantId: tenantId,
-        isSuperAdmin: false
-      };
-
-      await db.collection('users').doc(uid).set(firestoreUser);
-      
-      // We must generate a new custom token for the user to sign in with,
-      // so they can immediately get the new claims in the client without needing to re-login manually
-      const customToken = await adminApp.auth().createCustomToken(uid, claims);
-
-      res.json({ message: "Tenant registered successfully", tenantId, customToken });
-    } catch(err: any) {
-      console.error("REGISTER_TENANT_ERROR", err.stack);
-      res.status(500).json({error: err.message});
-    }
-  });
+  // DEPRECATED: Self-service tenant registration removed.
+  // Use /api/admin/invites (tenant_admin/super_admin) to create invites,
+  // then /api/invite/validate to redeem them.
+  // This endpoint existed to allow any authenticated user to self-mint tenant_admin claims.
+  // It is replaced by the invite-based flow which enforces role ceilings and cross-tenant rebind protection.
 
   app.get('/api/workspaces', requireAuth(), async (req, res) => {
     // Bearer verify handled by requireAuth (Phase 2); the previous dev-mode

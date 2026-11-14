@@ -118,7 +118,7 @@ test('AuditLogService - logEvent routes tenant-scoped and platform events correc
 
   // Platform-wide event
   const platformEventInput: AuditLogInput = {
-    tenantId: '__platform__',
+    tenantId: 'platform',
     actor: {
       uid: 'super-001',
       role: 'super_admin',
@@ -131,7 +131,7 @@ test('AuditLogService - logEvent routes tenant-scoped and platform events correc
 
   const savedPlatformEvent = await service.logEvent(platformEventInput);
   assert.strictEqual(savedPlatformEvent.scope, 'platform');
-  assert.strictEqual(savedPlatformEvent.tenantId, '__platform__');
+  assert.strictEqual(savedPlatformEvent.tenantId, 'platform');
 
   // Verify stored entries in store
   const allTenantLogs = await store.queryEntries({ tenantId: 'tenant-coct-01' });
@@ -162,7 +162,7 @@ test('AuditLogService - queryLogs enforces strict tenant isolation & role bounda
   });
 
   await service.logEvent({
-    tenantId: '__platform__',
+    tenantId: 'platform',
     actor: { uid: 'super-1', role: 'super_admin' },
     action: 'system.bootstrap',
     outcome: 'success',

@@ -100,6 +100,21 @@ jobs:
       - name: Run Quality Regression Tests
         run: npm run test:quality
 
+      - name: Run Authorization Tests
+        run: npm run test:authz
+
+      - name: Run Domain Tests
+        run: npm run test:domain
+
+      - name: Run Unit Tests
+        run: npm run test:unit
+
+      - name: Run Firestore Rules Tests
+        run: npm run test:rules
+
+      - name: Run Compliance Check
+        run: npm run compliance:check
+
       # Conflict-marker integrity. Markers inside comments still compile, so ESLint, tsc,
       # the build and the quality suite all pass while the repository carries merge debris —
       # exactly how 0a781224 shipped 13 marker-bearing files to a default branch. Full-tree
