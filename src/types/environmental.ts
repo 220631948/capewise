@@ -166,7 +166,7 @@ export interface SolarCoverageBoundary {
  * Used by Firestore cache invalidation and quota tracking.
  */
 export const EVIDENCE_CLASS_TTL_MS = {
-  solar: 30 * 24 * 60 * 60 * 1000,           // 30 days (static geometry)
+  solar: 25 * 24 * 60 * 60 * 1000,           // 25 days (P0-E: below §20.2 bound)
   zoning: 30 * 24 * 60 * 60 * 1000,          // 30 days (quarterly cadence)
   osm: 24 * 60 * 60 * 1000,                  // 24 hours (daily drift)
   environmental: 30 * 60 * 1000,             // 30 minutes (AQ minute-scale, solar static)

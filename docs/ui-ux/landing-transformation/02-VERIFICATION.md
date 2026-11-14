@@ -2263,14 +2263,14 @@ JSON at `.qa/a35-destinations-live.json`.
 | `/` | 200 | `/` | `Cape Town, mapped.` | 0 | 11 063 | 0 |
 | `/app/map` | 200 | `/app/map` | `CapeWise Interactive Spatial Intelligence Map` | **1** | 2 201 | 0 |
 | `/sources` | 200 | `/sources` | `Spatial Data Catalog` | 0 | 9 320 | 0 |
-| `/sign-in` | 200 | `/sign-in` | `Access Terminal` | 0 | 483 | 0 |
+| `/sign-in` | 200 | `/sign-in` | `Sign in to CapeWise` | 0 | 483 | 0 |
 | `/register-tenant` | 200 | `/register-tenant` | **null** | 0 | 443 | 0 |
 | `/app/deals` | 200 | `/app/deals` | `Network Error` *(transient — see below)* | 0 | 131 | 5 → 0 |
 
 **VERIFIED RESULT — no dead-end CTA, and the map really is open to a signed-out visitor.** `/app/map` mounts
 `maplibregl` = 1 with a `<canvas>` and exposes `Search address, erf, AI spatial query, layers…`,
-`Systems Normal | EPSG:4326`, `Direct Geo-Sync Live`, `Switch to dark theme` — all without redirecting to auth. `/sign-in`
-renders `Access Terminal` with `Initialize Session`, `Forgot Security Key?`, `Google SSO`. `/sources` is public, h1 +
+`Systems Normal | EPSG:4326`, `Live sync`, `Switch to dark theme` — all without redirecting to auth. `/sign-in`
+renders `Sign in to CapeWise` with `Sign in`, `Forgot password?`, `Google SSO`. `/sources` is public, h1 +
 7 h2. **No route returned a non-200, and `redirectedDuringSettle` was false on every one.**
 
 **This is the finding I nearly got wrong, and the correction matters more than the finding.** The first `/app/deals`
@@ -2281,7 +2281,7 @@ refutations, both run before writing this section:
 
 1. `curl` for that exact chunk returned **HTTP 200, 80 010 bytes over HTTP/2 and again over HTTP/1.1** — the asset
    exists and is intact, so the SPA was not serving a stale or missing bundle.
-2. Three further navigations to `/app/deals` in a clean context settled on **`/sign-in`, `h1: "Access Terminal"`,
+2. Three further navigations to `/app/deals` in a clean context settled on **`/sign-in`, `h1: "Sign in to CapeWise"`,
    483 chars, `errors: []`** every time.
 
 **Observed:** one QUIC protocol failure on this machine. **Inferred:** `ErrorBoundary` + a lazy chunk turns any transient

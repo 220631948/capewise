@@ -75,6 +75,9 @@ test-results/
 .agents/
 .omg/
 .ai-memory/
+# sapper-v2 engagement fact graph (working memory, one JSON per node). Machine-local
+# by design: facts reference hosts/creds/flags, so commit only with explicit review.
+.sapper/
 *.png
 !docs/testing/assets/**/*.png
 !public/assets/sprites/**/*.png

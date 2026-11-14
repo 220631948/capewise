@@ -62,6 +62,7 @@ const MapLegend = lazy(() => import("@/components/map/MapLegend").then(m => ({ d
 const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
 import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
 import { LayerAttributionBar } from "@/components/map/LayerAttributionBar";
+import { GeographicScopeBar } from "@/components/map/GeographicScopeBar";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
 import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOverlay";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
@@ -228,6 +229,9 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             </button>
           </div>
         )}
+
+          {/* Geographic Scope Bar — active suburb scope with chips + clear (Part C.12) */}
+          <GeographicScopeBar />
       </div>
 
       {/* Fullscreen Telemetry HUD */}

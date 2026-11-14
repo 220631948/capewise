@@ -1,227 +1,184 @@
-# CapeWise Security Audit Design Document
+<!--
+FILE: docs/designs/suburb-comparison-dashboard.md
+PURPOSE: Specification for the Suburb Comparison Dashboard feature (EXP-01).
+LAST-VERIFIED: 2026-11-11
+CHANGE NOTES:
+  - 2026-11-11: Shipped behaviour — public /suburbs route, value-density rename,
+    choropleth via static artifact (npm run data:suburbs), terms-modal gate,
+    lastUpdated/stale freshness reporting.
+  - 2026-11-10: Initial creation per EXP-01 Suburb Development Headroom
+-->
 
-* **Author:** COURAGE THE COWARDLY DOG
-* **Date:** 2026-11-08
-* **Status:** Draft
-* **Target:** https://capewise-fd-dev.web.app/ (Firebase Hosting SPA)
-* **Backend:** Express on ports 3001/3010 (Azure)
+# Suburb Comparison Dashboard — Design Specification (EXP-01)
 
-## The Problem
+## 1. Overview
 
-CapeWise is a Firebase-hosted SPA with an Express backend that handles commercial wedge/parcel data. The application has several security concerns:
+The Suburb Comparison Dashboard provides a public, unauthenticated view of City of Cape Town municipal valuation data at the suburb level. Users can compare suburbs by median valuation, indicative value density, property count, and value change (GV2022 → GV2025).
 
-1. Firebase configuration (including apiKey) is exposed in client-side code at `src/lib/firebase.ts`
-2. Hybrid Firebase + Express authentication with `verifyIdToken` on protected endpoints
-3. CORS configured with an allowlist but allows credentialed cross-origin requests
-5. No Content-Security-Policy header is set
-6. Firestore security rules are reported as "production" but unverified
-7. Multiple third-party API keys (Google Maps, etc.) may be exposed
+Two routes serve the same page:
+- **`/suburbs`** — public, SEO/lead-gen, wrapped in `PublicLayout`, with nav + footer links.
+- **`/app/suburbs`** — authenticated, wrapped in `AppLayout`, alongside the guest-capable `map` route.
 
-Agents need a controlled, auditable way to run web penetration testing tools against this target.
+A single `SuburbIndexPage` serves both; it is layout-aware via `useLocation` pathname (an `/app` prefix renders workspace chrome).
 
-## Overview
+**Data Source:** CoCT Open Data Portal — `Valuations_Suburbs_for_2022_and_2025` FeatureServer (GV2022 General Valuation Roll).
 
-This design specifies using the kali-pentest-mcp MCP server at `/home/mr/.kali-pentest-mcp/server.py` to run web penetration testing against https://capewise-fd-dev.web.app/ and its Express backend. The server exposes 15 tools including recon, enum, vuln, exploit, zap, sslscan, wafw00f, hydra, wpscan, ffuf, report, mobile, job-status, job-cancel, and health.
+**Key Principle:** Data provenance is explicit. Every metric carries a provenance badge. Users must accept the terms of use before accessing the dashboard.
 
-All evidence is written to `/home/mr/sec-reports/` with SHA-256 integrity manifests. Non-allowlisted targets require pre-approval via `sudo kali-pentest approve <job_id> <target>`.
+---
 
-## Goals
+## 2. User Flow
 
-1. Perform OWASP Top 10 security audit on capewise-fd-dev.web.app
-2. Test Firebase Auth integration and ID token validation on Express backend
-3. Identify exposed API keys and secrets in client-side code
-4. Test CORS misconfigurations on Express backend
-5. Verify SSL/TLS configuration with sslscan
-6. Detect WAF with wafw00f
-7. Run directory/file enumeration with ffuf and gobuster
-8. Run vulnerability scan with nuclei
-9. Run ZAP active scan via REST API
-10. Write all evidence to /home/mr/sec-reports/ with integrity verification
+1. **Entry** → Navigate to `/suburbs` (public) or `/app/suburbs` (authenticated).
+2. **Terms of Use** → `SuburbTermsOfUseModal` explains data source, limitations, and CoCT Terms of Use. User must accept to proceed.
+3. **Dashboard** → Sortable, searchable table of suburbs with:
+   - Median Value (ZAR) — from GV2022_VAL
+   - Indicative value density — `median value ÷ median land extent` (ZAR/m²). Tooltip states it is a **ratio of medians, not a median of per-parcel rates**.
+   - Properties on Record — NUM_RES_PROP
+   - Value Change (%) — `(GV2025_VAL − GV2022_VAL) / GV2022_VAL × 100`, signed and coloured.
+4. **Map Integration** → Choropleth layer on MapPage, opt-in via `?layer=suburbs` plus a "Suburb values" toggle in `MapToolsZone`, coloured by `medianValueZar`.
 
-## Non-Goals
+---
 
-1. Testing external network targets beyond capewise-fd-dev.web.app and localhost
-2. Burp Suite automation (Community edition has no REST API)
-3. Docker isolation for exploit tools (host execution in v1)
-4. Mobile app testing (no mobile app in scope)
-5. Idempotency keys or automatic rollback (deferred to v2)
+## 3. UI Components
 
-## Technical Plan
+| Component | File | Purpose |
+|-----------|------|---------|
+| `SuburbIndexPage` | `src/pages/app/SuburbIndexPage.tsx` | Route-level page, data fetching, state management, layout-aware |
+| `SuburbTable` | `src/components/suburb/SuburbTable.tsx` | Sortable, searchable table with loading/error/empty/stale states |
+| `SuburbRow` | `src/components/suburb/SuburbRow.tsx` | Individual suburb row with provenance badges |
+| `SuburbTermsOfUseModal` | `src/components/suburb/SuburbTermsOfUseModal.tsx` | Terms-of-use acceptance gate on first visit |
+| `SuburbChoroplethLayer` | `src/components/suburb/SuburbChoroplethLayer.tsx` | Choropleth layer coloured by metric |
+| `SuburbScanLayer` | `src/components/map/SuburbScanLayer.tsx` | Existing valuation-anomaly overlay (unchanged) |
 
-### Architecture Overview
+---
 
-```
-[AI Agent] --> [MCP Phase Tool] --> [Allowlist Check] --> [Target Validation] --> [Execution Manager] --> [Evidence to /home/mr/sec-reports/]
-                                                            |
-                                                            v
-                                                     [Unix Socket Approval] (for non-allowlisted targets)
-```
+## 4. API Contract
 
-### Components
+**Endpoint:** `GET /api/suburbs`
 
-1. **MCP Server** (`/home/mr/.kali-pentest-mcp/server.py`)
-   - Raw `mcp` 1.22.0 library
-   - Exposes 15 phase tools
-   - Exposes health endpoint via MCP
-   - Checks Unix socket for approval records before each scan
-   - Serves FastAPI web dashboard on port 8765
+**Query Parameters:**
+- `search` (string) — suburb name filter
+- `sort` (string) — `suburb` | `medianValueZar` | `zarPerSqm` | `propertyCount` | `valueChangePct`
+- `dir` (string) — `asc` | `desc`
+- `page` (integer) — 1-based page number
+- `pageSize` (integer) — items per page (max 100)
 
-2. **Allowlist Module**
-   - Reads allowlist.json (localhost, localhost:*, 127.0.0.1, 127.0.0.1/*, ::1, *.lan, *.local)
-   - Checks every target before any scan
-
-3. **Approval Module**
-   - Unix socket listener for `kali-pentest approve <id>` records
-   - Admin CLI run in real terminal with sudo writes approval to socket
-   - Append-only audit log to `/home/mr/sec-reports/audit/`
-
-4. **Phase Tool Modules**
-   - recon: whatweb (quick, synchronous)
-   - enum: gobuster, dirb, nikto (quick to medium)
-   - vuln: nuclei (long)
-   - exploit: commix, hydra (long, requires pre-approval)
-   - wpscan: WordPress scanner (requires pre-approval)
-   - ffuf: Web fuzzer (requires pre-approval)
-   - zap: ZAP proxy automation (requires pre-approval)
-   - sslscan: SSL/TLS scanner
-   - wafw00f: WAF detector
-   - report: Aggregate evidence into markdown
-   - mobile: apktool (static), frida (dynamic) - N/A for this engagement
-
-5. **Execution Manager**
-   - All tools synchronous with agent-chosen timeout (max 3600 seconds)
-   - Checkpoint/resume: each scan writes checkpoint state
-   - Concurrency cap (default 3) + per-target lock with 30-minute TTL
-
-6. **Observability Module**
-   - Structured JSON logs with agent attribution and correlation ID
-   - Health endpoint
-   - Append-only audit log
-
-7. **Evidence Module**
-   - Writes to /home/mr/sec-reports/ with 0700 permissions
-   - SHA-256 checksums to manifest file
-   - Each evidence file embeds schema_version (1) and false_positive flag
-
-8. **Web Dashboard** (FastAPI, port 8765)
-   - GET / - dashboard index
-   - GET /evidence - list all evidence files
-   - POST /evidence/{filename}/false-positive - flag/unflag false positives
-   - GET /approvals - list pending approval records
-   - GET /health - server health status
-
-### Files to Create
-
-- `/home/mr/.kali-pentest-mcp/server.py` - MCP server implementation (EXISTS)
-- `/home/mr/.kali-pentest-mcp/allowlist.json` - allowlist configuration (EXISTS)
-- `/home/mr/.kali-pentest-mcp/config.yaml` - server configuration (EXISTS)
-- `/home/mr/.kali-pentest-mcp/kali-pentest-cli` - admin CLI for approvals (EXISTS)
-- `/home/mr/.kali-pentest-mcp/install.sh` - install script for agent roots (EXISTS)
-- `/home/mr/sec-reports/` - evidence directory (EXISTS, 0700)
-- `/home/mr/sec-reports/audit/` - audit log directory (EXISTS)
-- `/home/mr/.kali-pentest-mcp/locks/` - concurrency lock directory (EXISTS)
-
-### Files to Modify
-
-- OpenCode MCP config (`~/.config/opencode/opencode.json`) - kali-pentest-mcp registered (EXISTS)
-- Claude Code MCP config (`~/.claude/settings.json`) - kali-pentest-mcp registered (EXISTS)
-- Antigravity/Gemini MCP config (`~/.gemini/mcp_config.json`) - kali-pentest-mcp registered (EXISTS)
-- Codex MCP config (`~/.codex/config.toml`) - kali-pentest-mcp registered (EXISTS)
-- CapeWise `.mcp.json` - kali-pentest-mcp registered (EXISTS)
-- CapeWise `.claude/settings.local.json` - Skill(kali-pentest) permitted (EXISTS)
-- CapeWise `AGENTS.md` - Kali Pentest MCP Integration section added (EXISTS)
-
-### API Changes
-
-None to existing tools. The MCP server adds 15 tool endpoints (9 original + 6 new: hydra, wpscan, ffuf, zap, sslscan, wafw00f).
-
-## Alternatives Considered
-
-### Alternative A: Use kali-pentest-mcp server (this concept)
-**Status:** Adopted
-Provides allowlist enforcement, Unix-socket approval, structured observability, and Docker-free host execution.
-
-### Alternative B: Direct shell invocation
-**Status:** Rejected by author
-Zero new code but no allowlist enforcement, no approval channel, no structured observability.
-
-### Alternative C: Burp Suite automation
-**Status:** Rejected by author
-Burp Community has no REST API and no headless mode.
-
-### Alternative D: Evidence-only MCP server
-**Status:** Rejected by author
-Filesystem MCP server already covers evidence read/write.
-
-## Detailed Implementation
-
-### Implementation Order
-
-1. Install kali-pentest-mcp server (COMPLETE)
-2. Register MCP server into agent roots (COMPLETE)
-3. Start ZAP daemon (COMPLETE - running on port 8080)
-4. Start kali-pentest-mcp server (COMPLETE - running)
-5. Start FastAPI dashboard (COMPLETE - tested)
-6. Run recon on capewise-fd-dev.web.app
-7. Run enum on capewise-fd-dev.web.app
-8. Run vuln scan with nuclei
-9. Run sslscan on SSL/TLS endpoints
-10. Run wafw00f to detect WAF
-11. Run ZAP active scan
-12. Generate report
-
-### Files to Create
-
-- `/home/mr/.kali-pentest-mcp/server.py` - MCP server (15 tools)
-- `/home/mr/.kali-pentest-mcp/allowlist.json` - allowlist configuration
-- `/home/mr/.kali-pentest-mcp/config.yaml` - server configuration
-- `/home/mr/.kali-pentest-mcp/kali-pentest-cli` - admin CLI
-- `/home/mr/.kali-pentest-mcp/install.sh` - install script
-- `/home/mr/sec-reports/` - evidence directory
-- `/home/mr/sec-reports/audit/` - audit log directory
-- `/home/mr/.kali-pentest-mcp/locks/` - concurrency lock directory
-
-### MCP Tool Endpoints
-
-```
-recon(target, timeout) -> JobResult
-enum(target, timeout) -> JobResult
-vuln(target, timeout) -> JobResult
-exploit(target, timeout, job_id) -> JobResult
-wpscan(target, timeout, job_id) -> JobResult
-ffuf(target, wordlist, timeout, job_id) -> JobResult
-zap(target, timeout, job_id) -> JobResult
-sslscan(target, timeout, job_id) -> JobResult
-wafw00f(target, timeout, job_id) -> JobResult
-report(target) -> ReportResult
-mobile(target, mode, timeout) -> JobResult
-job-status(job_id) -> JobStatus
-job-cancel(job_id) -> CancelResult
-health() -> HealthStatus
+**Response:**
+```json
+{
+  "suburbs": [
+    {
+      "suburb": "Camps Bay",
+      "medianValueZar": 15000000,
+      "zarPerSqm": 18192,
+      "propertyCount": 50,
+      "valueChangePct": 36.4,
+      "provenanceBadge": "CCT Open Data Portal — municipal valuation roll GV2022",
+      "centroid": [18.380, -33.955]
+    }
+  ],
+  "total": 659,
+  "page": 1,
+  "pageSize": 20,
+  "totalPages": 33,
+  "lastUpdated": "2026-11-11T09:00:00.000Z",
+  "stale": false,
+  "source": "City of Cape Town Open Data Portal — Valuations_Suburbs_for_2022_and_2025 (GV2022)"
+}
 ```
 
-### Return Type Definitions
+`lastUpdated` is the snapshot fetch timestamp; `stale` is `true` when an expired cache is served because the upstream is unavailable.
 
-**JobResult:** { job_id: str, status: str, output_path: str, exit_code: int, duration_seconds: float }
-**JobStatus:** { job_id: str, status: str, progress_percent: float, started_at: str, updated_at: str }
-**CancelResult:** { job_id: str, cancelled: bool, reason: str }
-**HealthStatus:** { status: str, version: str, uptime_seconds: float, checks: list }
-**ReportResult:** { target: str, report_path: str, findings_count: int, severity_counts: dict }
+**Choropleth Endpoint:** `GET /api/suburbs/choropleth`
 
-### Concurrency and Locking
+Returns the committed polygon artifact (`public/data/suburb-choropleth.geojson`, EPSG:4326) joined to suburb stats, with `matched` / `unmatched` counts and `lastUpdated`. Generated at build time via `npm run data:suburbs`. Returns `503 CHOROPLETH_UNAVAILABLE` when the artifact is missing from the build.
 
-- Concurrency cap: configurable in config.yaml, default 3
-- Per-target lock: one scan per target at a time
-- Lock TTL: 1800 seconds (30 minutes)
-- Lock file location: /home/mr/.kali-pentest-mcp/locks/
+**Error Responses:**
+- `502 UPSTREAM_UNAVAILABLE` — CoCT API unreachable or error, no cache
+- `504 UPSTREAM_TIMEOUT` — CoCT API timed out (8 s), no cache
+- `503 CHOROPLETH_UNAVAILABLE` — polygon artifact missing from the build
 
-### Evidence Integrity
+---
 
-- Each evidence file embeds schema_version (1) and false_positive flag
-- SHA-256 checksums to manifest.json
-- Manifest updated atomically via temp+replace with fcntl lock
-- Retention policy: prune reports older than 30 days (lazy prune on each scan start)
+## 5. Data Provenance & Disclaimers
 
-### No Code Generated
+**Mandatory Disclaimer** (rendered in terms-of-use modal):
+> "All median values and indicative value density are derived from the City of Cape Town General Valuation 2022 (GV2022) roll. Indicative value density is a ratio of medians (median value ÷ median land extent), not a median of per-parcel rates. Property counts are factual. Data is supplied without any remuneration, accuracy disclaimed, and use is strictly at your own risk per CoCT Open Data Terms of Use. No commercial redistribution permitted."
 
-This section contains file paths, rationales, pseudocode signatures, and implementation order only. No actual implementation code is generated here, per egm-draft rules.
+**Per-Row Provenance Badges:**
+- Median Value & Value Density: "Provenance — official GV2022 municipal valuation"
+- Property Count: "Factual — parcel count from GV2022 roll"
+- Value Change: "Computed — GV2022 to GV2025 rolls"
+- Freshness: `lastUpdated` timestamp; `stale` flag when cache is expired
+
+---
+
+## 6. Accessibility (WCAG AA)
+
+- Terms modal: role="dialog", aria-modal, focus trap, visible focus ring
+- Table headers: native `<button>` with `aria-sort`, keyboard operable (Enter/Space)
+- Search input: label-in-name, debounced ≥300ms
+- Colour contrast: design tokens only (surface-*, primary-*, state-*, focus-ring)
+- Touch targets: min 44px
+- Choropleth toggle: `aria-pressed` on "Suburb values" button
+
+---
+
+## 7. Performance
+
+- Server-side pagination, search, sort (max 100 rows/page)
+- Upstream fetch timeout: 8 s (AbortController)
+- Stats cache: 10 min TTL with stale-serve
+- Skeleton loaders matching final dimensions (CLS prevention)
+- Choropleth artifact served from memory cache after build-time generation
+- No client-side heavy computation
+
+---
+
+## 8. Acceptance Criteria
+
+| ID | Criterion |
+|----|-----------|
+| AC-01 | `/suburbs` loads public layout; `/app/suburbs` loads app layout; same page component |
+| AC-02 | Terms-of-use modal gates first visit |
+| AC-03 | Table displays all suburbs with 4 metric columns |
+| AC-04 | Sorting works on all 5 sortable fields (keyboard + mouse), nulls last |
+| AC-05 | Search filters by suburb name (debounced ≥300ms), request-race guarded |
+| AC-06 | Empty, loading, error, stale states displayed correctly |
+| AC-07 | Provenance badges visible on every metric |
+| AC-08 | Upstream timeout returns 504, upstream error returns 502, missing artifact returns 503 |
+| AC-09 | `lastUpdated` stamp exposed; `stale` flag when cache expired |
+| AC-10 | No hardcoded colours — only design tokens |
+| AC-11 | WCAG AA contrast verified on all interactive elements |
+| AC-12 | Choropleth opt-in via `?layer=suburbs` + MapToolsZone toggle |
+
+---
+
+## 9. Related Files
+
+- `src/pages/app/SuburbIndexPage.tsx`
+- `src/components/suburb/SuburbTable.tsx`
+- `src/components/suburb/SuburbRow.tsx`
+- `src/components/suburb/SuburbTermsOfUseModal.tsx`
+- `src/components/suburb/SuburbChoroplethLayer.tsx`
+- `src/components/map/SuburbScanLayer.tsx`
+- `src/pages/app/map/MapToolsZone.tsx`
+- `src/pages/app/MapPage.tsx` (`?layer=suburbs` wiring)
+- `src/server/routes/suburbRoutes.ts` (`/api/suburbs`, `/api/suburbs/choropleth`)
+- `src/services/suburbValuationService.ts`
+- `src/types/suburb.ts`
+- `scripts/data/generate-suburb-choropleth.mjs` (`npm run data:suburbs`)
+- `server.ts` (route registration)
+- `src/App.tsx`, `src/layouts/PublicLayout.tsx` (routes + nav/footer links)
+
+---
+
+## 10. Deferred / Out of Scope
+
+- LayerPanel / MapLegend registration for the choropleth
+- Metric selector in map UI (fixed `medianValueZar`)
+- Suburb detail drill-down page
+- Export to CSV/PDF
+- Comparison mode (select multiple suburbs)
+- Historical trend charts per suburb

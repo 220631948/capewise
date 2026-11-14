@@ -34,6 +34,7 @@
  *     projects list; writes to the `saved_projects` collection
  *
  * CHANGE NOTES:
+ *   - 2026-11-12: fetchProjects now adds orderBy('updatedAt','desc') and limit(50) to bound Firestore reads; client-side dedupe + sort retained. Requires firestore.indexes.json composite index on saved_projects(tenantId ASC, updatedAt DESC).
  *   - Projects sort by updatedAt descending
  *   - A project can carry a serialized mapState for restoring viewports
  *   - Added waitForAuthToBeReady guard before all queries/mutations to ensure tenantId hydrated
@@ -45,7 +46,7 @@
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, doc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, orderBy, limit, doc, serverTimestamp } from 'firebase/firestore';
 import { setDoc, updateDoc, getDocs, deleteDoc, waitForAuthToBeReady } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -85,7 +86,9 @@ export function useProjects() {
     try {
       const q = query(
         collection(db, 'saved_projects'),
-        where('tenantId', '==', user.tenantId || user.uid)
+        where('tenantId', '==', user.tenantId || user.uid),
+        orderBy('updatedAt', 'desc'),
+        limit(50)
       );
       const snap = await withFirestoreRetry(() => getDocs(q));
       const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as SavedProject));

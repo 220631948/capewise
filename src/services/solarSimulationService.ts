@@ -97,21 +97,37 @@ export const SEASONAL_PRESETS: Record<SeasonalPreset, { month: number; day: numb
 
 /**
  * Calculates exact astronomical sun position for given date & coordinates
+ *
+ * NOTE: suncalc's getPosition expects the date in LOCAL TIME at the target
+ * coordinates. Cape Town is SAST (UTC+2). We extract UTC components from the
+ * input date and reconstruct a date whose local-time reading equals Cape Town
+ * local time, so suncalc reads the correct hour/minute for the target location.
  */
 export function calculateSunPosition(
   date: Date,
   lat = CAPE_TOWN_COORDINATES.lat,
   lng = CAPE_TOWN_COORDINATES.lng
 ): SunPositionData {
-  const pos = SunCalc.getPosition(date, lat, lng);
+  // suncalc expects local time; Cape Town is UTC+2 (SAST).
+  // Build a date from UTC components + timezone offset so that getHours()
+  // returns the Cape Town local hour regardless of system timezone.
+  const tzOffsetHours = CAPE_TOWN_COORDINATES.timezoneOffsetHours;
+  const localDate = new Date(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate(),
+    date.getUTCHours() + tzOffsetHours,
+    date.getUTCMinutes(),
+    date.getUTCSeconds()
+  );
+  const pos = SunCalc.getPosition(localDate, lat, lng);
   
-  // SunCalc returns altitude in radians (-PI/2 to PI/2)
-  const altitudeDeg = (pos.altitude * 180) / Math.PI;
+  // suncalc v2 returns altitude/azimuth in degrees already — no radian conversion
+  const altitudeDeg = pos.altitude;
   const zenithDeg = Math.max(0, 90 - altitudeDeg);
 
-  // SunCalc azimuth is in radians from South towards West.
-  // Standard navigation compass heading (0 = North, 90 = East, 180 = South, 270 = West):
-  let azimuthDeg = ((pos.azimuth * 180) / Math.PI + 180) % 360;
+  // suncalc v2 azimuth is already in compass degrees (0 = North)
+  let azimuthDeg = pos.azimuth % 360;
   if (azimuthDeg < 0) azimuthDeg += 360;
 
   const isDaylight = altitudeDeg > 0;
@@ -227,8 +243,19 @@ export function evaluateWinterSolsticeCompliance(targetDate?: Date): {
   // Sample every 15 minutes between 09:00 and 15:00 (6 hours window = 24 intervals)
   for (let m = 0; m <= 360; m += 15) {
     const sampleDate = new Date(winterSolstice.getTime() + m * 60 * 1000);
-    const pos = SunCalc.getPosition(sampleDate, CAPE_TOWN_COORDINATES.lat, CAPE_TOWN_COORDINATES.lng);
-    const altDeg = (pos.altitude * 180) / Math.PI;
+    // suncalc expects local time; build from UTC components + SAST offset
+    const tzOffsetHours = CAPE_TOWN_COORDINATES.timezoneOffsetHours;
+    const localSampleDate = new Date(
+      sampleDate.getUTCFullYear(),
+      sampleDate.getUTCMonth(),
+      sampleDate.getUTCDate(),
+      sampleDate.getUTCHours() + tzOffsetHours,
+      sampleDate.getUTCMinutes(),
+      sampleDate.getUTCSeconds()
+    );
+    const pos = SunCalc.getPosition(localSampleDate, CAPE_TOWN_COORDINATES.lat, CAPE_TOWN_COORDINATES.lng);
+    // suncalc v2 returns altitude in degrees already
+    const altDeg = pos.altitude;
     if (altDeg >= 10.0) {
       validHours += 0.25;
     }

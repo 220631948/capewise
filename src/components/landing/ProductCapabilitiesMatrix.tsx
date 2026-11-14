@@ -10,7 +10,7 @@
  * RESPONSIBILITIES:
  *   - Render domain-filtered capability matrix covering all CW-* feature codes
  *   - Display verified implementation statuses (Production, Beta, Planned)
- *   - Provide statutory / technical standards metadata (DMS 2015, EPSG:4326, Turf.js)
+ *   - Provide technical standards metadata (DMS 2015, EPSG:4326, Turf.js)
  *   - Ensure full WCAG 2.2 AA accessibility and keyboard navigation
  *
  * ARCHITECTURE ROLE:
@@ -96,9 +96,8 @@ export const FEATURE_SPECS: FeatureSpec[] = [
     status: "PRODUCTION",
     technicalBasis: "Esri REST FeatureServer + Algolia / Express Search",
     description:
-      "Instant lookup across 850,000+ City of Cape Town cadastre parcels with address, SG26 code, and suburb prefix autocomplete.",
+      "Instant lookup across City of Cape Town cadastre parcels with address, SG26 code, and suburb prefix autocomplete.",
     highlights: [
-      "Sub-50ms search response",
       "Full 26-digit SG key parsing",
       "Allotment area resolution",
     ],
@@ -145,7 +144,7 @@ export const FEATURE_SPECS: FeatureSpec[] = [
     description:
       "Deterministic parameter evaluation for Single Residential (SR1/SR2), General Residential (GR1-GR6), General Business (GB1-GB7), Mixed Use (MU1-MU3), and Industrial zones.",
     highlights: [
-      "23 statutory base zones modeled",
+      "23 base zones modeled (CoCT DMS 2015)",
       "Primary & additional use rights",
       "Consent use qualification checks",
     ],
@@ -173,7 +172,7 @@ export const FEATURE_SPECS: FeatureSpec[] = [
     status: "BETA",
     technicalBasis: "Municipal Planning By-Law (Section 35 & 42)",
     description:
-      "Automated screening comparing proposed architectural massing against statutory zoning limits to identify required land-use departure applications.",
+      "Automated screening comparing proposed architectural massing against municipal zoning limits (DMS 2015) to identify required land-use departure applications.",
     highlights: [
       "Dimensional variance detection",
       "By-law section cross-referencing",
@@ -190,7 +189,7 @@ export const FEATURE_SPECS: FeatureSpec[] = [
     status: "PRODUCTION",
     technicalBasis: "CoCT Temporal Sliding-Scale Valuation Band Model",
     description:
-      "Municipal rates modeling incorporating FY2024, FY2025, and FY2026 sliding rate factors, residential statutory exclusions, and commercial sliding ratios.",
+      "Municipal rates modeling incorporating FY2024, FY2025, and FY2026 sliding rate factors, residential band-model exclusions (FY2025 table), and commercial sliding ratios.",
     highlights: [
       "Residential rebate threshold model",
       "Commercial tariff calculations",
@@ -222,7 +221,7 @@ export const FEATURE_SPECS: FeatureSpec[] = [
     status: "PRODUCTION",
     technicalBasis: "CoCT Stormwater & Catchment Management GIS",
     description:
-      "Spatial intersection analysis identifying statutory 1:100-year flood lines, coastal setback buffers, and low-lying wetland detention areas across the metro.",
+      "Spatial intersection analysis identifying 1:100-year catchment floodlines (advisory screening), coastal setback buffers, and low-lying wetland detention areas across the metro.",
     highlights: [
       "Catchment floodline collision check",
       "Low-lying stormwater basin detection",
@@ -409,7 +408,7 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
           id="capabilities-heading"
           eyebrow="Feature Specifications"
           title="Product Capabilities & Specifications"
-          subtitle="Explore the complete specification matrix powering CapeWise — verified statutory calculations, geoprocessing algorithms, enterprise security, and spatial AI tools."
+          subtitle="Explore the complete specification matrix powering CapeWise — geoprocessing algorithms, enterprise security, and spatial AI tools."
         />
 
         {/* Domain Filter Pills */}

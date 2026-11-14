@@ -40,6 +40,7 @@
  *     Routed UI tree wrapped in providers, Google Maps APIProvider
  *
  * CHANGE NOTES:
+ *   - 2026-11-12: /app/team route now wrapped in RequireRole allowedRoles={["tenant_admin","super_admin"]}.
  *   - 2026-10-17: Gate privileged route components before mounting them;
  *     role checks use resolved claims and never email addresses.
  *   - Licensed under Apache-2.0 (see @license / SPDX header above)
@@ -291,7 +292,7 @@ export default function App() {
                         <Route path="projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
                         <Route path="projects/:projectId" element={<RequireAuth><ProjectDetailPage /></RequireAuth>} />
                         <Route path="tasks" element={<RequireAuth><TasksPage /></RequireAuth>} />
-                        <Route path="team" element={<RequireAuth><TenantUsersPage /></RequireAuth>} />
+                        <Route path="team" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantUsersPage /></RequireRole></RequireAuth>} />
                         <Route path="team/invite" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantAddUserPage /></RequireRole></RequireAuth>} />
                         <Route path="team/:uid/edit" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantUserRolePage /></RequireRole></RequireAuth>} />
                         <Route path="roles" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantRolesPage /></RequireRole></RequireAuth>} />

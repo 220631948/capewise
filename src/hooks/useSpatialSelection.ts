@@ -45,6 +45,9 @@
  *     rendered by SelectionHighlightLayers on MapLibre.
  *
  * CHANGE NOTES:
+ *   - 2026-11-13: Phase 4 — added SelectionAction + applySelectionAction
+ *     (New/Add/Remove/Intersect) and a shared toSelectedFeature mapper,
+ *     replacing four duplicated feature-to-selection blocks.
  *   - Multi-select preserves prior selection; single replaces it
  *   - Lasso/box accept either a GeoJSON Polygon geometry or a Feature
  *     and internally run true intersection to populate selection
@@ -73,6 +76,9 @@ const turf = { feature, centroid };
 import { queryIntersectingFeatures } from '@/services/spatialAnalysisBus';
 
 export type SelectionMode = 'single' | 'multi' | 'lasso' | 'box';
+
+/** ArcGIS-style selection set operations. */
+export type SelectionAction = 'new' | 'add' | 'remove' | 'intersect';
 
 export interface SelectedFeature {
   id: string;
@@ -115,6 +121,18 @@ function toLngLat(feature: GeoJSON.Feature): [number, number] | undefined {
   }
 }
 
+function toSelectedFeature(feature: GeoJSON.Feature & { layer?: { id: string } }): SelectedFeature {
+  const props = (feature.properties ?? {}) as Record<string, unknown>;
+  return {
+    id: deriveFeatureId(feature),
+    sourceId: feature.layer?.id ?? (props.layerId as string) ?? 'unknown',
+    feature,
+    properties: props,
+    geometry: feature.geometry as GeoJSON.Geometry,
+    lngLat: toLngLat(feature),
+  };
+}
+
 export function useSpatialSelection() {
   const [mode, setMode] = useState<SelectionMode>('single');
   const [selected, setSelected] = useState<Map<string, SelectedFeature>>(new Map());
@@ -136,40 +154,22 @@ export function useSpatialSelection() {
   const selectOne = useCallback((rawFeature: unknown) => {
     const feature = rawFeature as GeoJSON.Feature & { layer?: { id: string } };
     if (!feature?.geometry) return;
-    const id = deriveFeatureId(feature);
-    const props = (feature.properties ?? {}) as Record<string, unknown>;
-    const sourceId = (feature as { layer?: { id: string } }).layer?.id ?? (props.layerId as string) ?? 'unknown';
-    const next: SelectedFeature = {
-      id,
-      sourceId,
-      feature: feature as GeoJSON.Feature,
-      properties: props,
-      geometry: feature.geometry,
-      lngLat: toLngLat(feature as GeoJSON.Feature)
-    };
-    setSelected(new Map([[id, next]]));
-    setLastSelectedId(id);
+    const selectedFeature = toSelectedFeature(feature);
+    setSelected(new Map([[selectedFeature.id, selectedFeature]]));
+    setLastSelectedId(selectedFeature.id);
   }, []);
 
   const toggleOne = useCallback((rawFeature: unknown) => {
     const feature = rawFeature as GeoJSON.Feature & { layer?: { id: string } };
     if (!feature?.geometry) return;
-    const id = deriveFeatureId(feature);
+    const selectedFeature = toSelectedFeature(feature);
+    const id = selectedFeature.id;
     setSelected((prev) => {
       const next = new Map(prev);
       if (next.has(id)) {
         next.delete(id);
       } else {
-        const props = (feature.properties ?? {}) as Record<string, unknown>;
-        const sourceId = (feature as { layer?: { id: string } }).layer?.id ?? (props.layerId as string) ?? 'unknown';
-        next.set(id, {
-          id,
-          sourceId,
-          feature: feature as GeoJSON.Feature,
-          properties: props,
-          geometry: feature.geometry,
-          lngLat: toLngLat(feature as GeoJSON.Feature)
-        });
+        next.set(id, selectedFeature);
       }
       return next;
     });
@@ -183,17 +183,8 @@ export function useSpatialSelection() {
       const next = new Map(prev);
       list.forEach((feature) => {
         if (!feature?.geometry) return;
-        const id = deriveFeatureId(feature);
-        const props = (feature.properties ?? {}) as Record<string, unknown>;
-        const sourceId = (feature as { layer?: { id: string } }).layer?.id ?? (props.layerId as string) ?? 'unknown';
-        next.set(id, {
-          id,
-          sourceId,
-          feature: feature as GeoJSON.Feature,
-          properties: props,
-          geometry: feature.geometry,
-          lngLat: toLngLat(feature as GeoJSON.Feature)
-        });
+        const selectedFeature = toSelectedFeature(feature);
+        next.set(selectedFeature.id, selectedFeature);
       });
       return next;
     });
@@ -204,21 +195,47 @@ export function useSpatialSelection() {
     const next = new Map<string, SelectedFeature>();
     list.forEach((feature) => {
       if (!feature?.geometry) return;
-      const id = deriveFeatureId(feature);
-      const props = (feature.properties ?? {}) as Record<string, unknown>;
-      const sourceId = (feature as { layer?: { id: string } }).layer?.id ?? (props.layerId as string) ?? 'unknown';
-      next.set(id, {
-        id,
-        sourceId,
-        feature: feature as GeoJSON.Feature,
-        properties: props,
-        geometry: feature.geometry,
-        lngLat: toLngLat(feature as GeoJSON.Feature)
-      });
+      const selectedFeature = toSelectedFeature(feature);
+      next.set(selectedFeature.id, selectedFeature);
     });
     setSelected(next);
     if (next.size > 0) setLastSelectedId(Array.from(next.keys())[0] ?? null);
   }, []);
+
+  /**
+   * Apply an ArcGIS-style selection set operation to the current selection.
+   * `new` replaces, `add` unions, `remove` subtracts, `intersect` keeps only
+   * ids present in both sets. Features without geometry are ignored.
+   */
+  const applySelectionAction = useCallback(
+    (action: SelectionAction, rawFeatures: unknown[]) => {
+      if (action === 'new') {
+        replaceWithMany(rawFeatures);
+        return;
+      }
+      const list = rawFeatures as Array<GeoJSON.Feature & { layer?: { id: string } }>;
+      const incoming = new Map<string, SelectedFeature>();
+      list.forEach((feature) => {
+        if (!feature?.geometry) return;
+        const selectedFeature = toSelectedFeature(feature);
+        incoming.set(selectedFeature.id, selectedFeature);
+      });
+      setSelected((prev) => {
+        const next = new Map(prev);
+        if (action === 'add') {
+          incoming.forEach((value, key) => next.set(key, value));
+        } else if (action === 'remove') {
+          incoming.forEach((_value, key) => next.delete(key));
+        } else {
+          for (const key of Array.from(next.keys())) {
+            if (!incoming.has(key)) next.delete(key);
+          }
+        }
+        return next;
+      });
+    },
+    [replaceWithMany]
+  );
 
   const removeOne = useCallback((id: string) => {
     const key = String(id);
@@ -269,6 +286,7 @@ export function useSpatialSelection() {
     toggleOne,
     addMany,
     replaceWithMany,
+    applySelectionAction,
     removeOne,
     clear,
     selectByPolygon,

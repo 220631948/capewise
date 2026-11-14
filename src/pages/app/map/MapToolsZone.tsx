@@ -37,6 +37,9 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *   - 2026-11-13 (Phase 4): lazy-mounts SelectionWorkbench for select-by-attribute /
+ *     select-by-location; new optional getSelectionFeatures prop supplies the vector
+ *     snapshot; circle entry routes to the parametric buffer (single circle engine).
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets), dynamic rightOffset integration via useMapWorkspace for drawer collision avoidance, clear vertical spacing below MapSearchZone, and replaced text-white with text-surface-50.
  *   - 2026-11-07: Added responsive top margin and padding to spatial action pill to prevent notch collision.
  *   - 2026-11-07: Converted ParametricBufferPanel and IntersectionResultsPanel to React.lazy() to resolve [INEFFECTIVE_DYNAMIC_IMPORT] warnings.
@@ -62,6 +65,7 @@ import { cn } from "@/lib/utils";
 import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
 const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
 const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
+const SelectionWorkbench = lazy(() => import("@/components/map/selection/SelectionWorkbench").then(m => ({ default: m.SelectionWorkbench })));
 import { SiteMeasurementHUD } from "@/components/map/SiteMeasurementHUD";
 import { ArcGisSpatialGeoprocessingHUD } from "@/components/map/ArcGisSpatialGeoprocessingHUD";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
@@ -102,6 +106,8 @@ export interface MapToolsZoneProps {
   onBufferGenerated?: (buffer: any) => void;
   onOpenSpreadsheet?: (parcels: any[]) => void;
   onCreateDeal?: (dealData: any) => Promise<void> | void;
+  /** Returns the current vector feature snapshot for attribute/location queries. */
+  getSelectionFeatures?: () => GeoJSON.Feature[];
 }
 
 export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
@@ -138,7 +144,9 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   onBufferGenerated,
   onOpenSpreadsheet,
   onCreateDeal,
+  getSelectionFeatures,
 }) => {
+  const [isQueryBuilderOpen, setIsQueryBuilderOpen] = React.useState(false);
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const workspace = (() => {
     try {
@@ -186,6 +194,16 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           onToggleBuffer={() => setShowBuffer((prev) => !prev)}
           isMeasuring={isMeasuringMode}
           onToggleMeasure={() => setIsMeasuringMode((prev) => !prev)}
+          onOpenQueryBuilder={getSelectionFeatures ? () => setIsQueryBuilderOpen((prev) => !prev) : undefined}
+          onSelectByCircle={() => {
+            setShowBuffer(true);
+            setIsBufferPicking(true);
+            setIsBufferPanelOpen(true);
+            toast({
+              title: "Circle selection",
+              description: "Click the map to place the centre, then set the radius in Buffer Tools.",
+            });
+          }}
         />
         {lassoFeedback && (
           <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300 max-w-full text-center">
@@ -198,6 +216,28 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           </div>
         )}
       </div>
+
+      {/* Select-by-attribute / select-by-location workbench */}
+      {isQueryBuilderOpen && getSelectionFeatures && (
+        <div className="absolute left-1/2 top-[calc(env(safe-area-inset-top,0px)+9.25rem)] z-[var(--z-tool-strip,30)] max-h-[calc(100vh-12rem)] -translate-x-1/2 overflow-y-auto px-1 pointer-events-auto w-full sm:w-auto flex justify-center">
+          <Suspense fallback={null}>
+            <SelectionWorkbench
+              getFeatures={getSelectionFeatures}
+              sourceFeatures={(spatialSelection.selectedFeatures ?? []).map((entry: { feature: GeoJSON.Feature }) => entry.feature)}
+              selectedCount={spatialSelection.selectedCount ?? 0}
+              onApply={(action, features) => {
+                spatialSelection.applySelectionAction(action, features);
+                toast({
+                  title: `${features.length} feature${features.length === 1 ? '' : 's'} selected`,
+                  description: `Selection action: ${action}.`,
+                });
+              }}
+              onClear={() => spatialSelection.clear()}
+              onClose={() => setIsQueryBuilderOpen(false)}
+            />
+          </Suspense>
+        </div>
+      )}
 
       {/* Parametric Buffer Panel & Intersection Results (Right Dock offset) */}
       <div

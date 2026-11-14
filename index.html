@@ -115,6 +115,7 @@
         Input: static markup. Output: browser-parsed document for React.
 
       CHANGE NOTES:
+        - 2026-11-12: Added inline script removing #seo-identity hero band unless window.location.pathname === '/', preventing 2nd H1/stray band on /app/* routes.
         - 2026-10-11: <title> was shortened to match the og:title / twitter:title
           already on this page. The dropped suffix implied municipal authority the
           product does not have; the 2026-10-09 meta pass rewrote the descriptions
@@ -182,6 +183,16 @@
         </div>
       </header>
     </div>
+
+    <script>
+      // Scope the static SEO shell hero to the homepage only.
+      // index.html is served for every SPA route, so #seo-identity would
+      // otherwise render a stray band and second H1 on /app/* routes.
+      if (window.location.pathname !== '/') {
+        const el = document.getElementById('seo-identity');
+        if (el) el.remove();
+      }
+    </script>
 
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

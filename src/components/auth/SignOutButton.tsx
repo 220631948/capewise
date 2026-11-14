@@ -27,6 +27,7 @@
  *     Button click triggers logout + navigation.
  *
  * CHANGE NOTES:
+ *   - 2026-11-12: "Sign Out Session"→"Sign out" (aria-label, title, visible text).
  *   - Uses ghost Button variant with red hover styling.
  *   - Accessibility: adaptive text-surface-600 dark:text-surface-400 for WCAG AA contrast on both light headers and dark sidebars.
  *
@@ -64,8 +65,8 @@ export const SignOutButton: React.FC<SignOutButtonProps> = ({ className, isColla
       <Button
         variant="ghost"
         onClick={handleSignOut}
-        aria-label="Sign Out Session"
-        title="Sign Out Session"
+        aria-label="Sign out"
+        title="Sign out"
         className={cn(
           "h-10 w-10 p-0 mx-auto flex items-center justify-center text-surface-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all cursor-pointer rounded-lg border border-transparent focus-visible:ring-2 focus-visible:ring-focus-ring",
           className
@@ -80,15 +81,15 @@ export const SignOutButton: React.FC<SignOutButtonProps> = ({ className, isColla
     <Button
       variant="ghost"
       onClick={handleSignOut}
-      aria-label="Sign Out Session"
-      title="Sign Out Session"
+      aria-label="Sign out"
+      title="Sign out"
       className={cn(
         "flex items-center gap-2 text-[11px] font-medium text-surface-600 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/15 transition-all cursor-pointer border border-transparent focus-visible:ring-2 focus-visible:ring-focus-ring",
         className
       )}
     >
       <LogOut className="w-3.5 h-3.5 shrink-0" />
-      <span>Sign Out Session</span>
+      <span>Sign out</span>
     </Button>
   );
 };

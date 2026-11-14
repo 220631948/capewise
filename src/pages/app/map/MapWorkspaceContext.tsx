@@ -205,7 +205,7 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
 
   // Layers
   const [activeLayers, setActiveLayers] = useState<string[]>(
-    initialState?.activeLayers || ["cadastre", "zoning"]
+    initialState?.activeLayers || ["cadastre", "zoning", "suburb_boundaries"]
   );
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(
     initialState?.selectedLayerId ?? null

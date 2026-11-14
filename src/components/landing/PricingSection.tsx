@@ -90,16 +90,16 @@ const ACCESS_TIERS: AccessTier[] = [
     name: "Explore & Instant Reports",
     tag: "Guest · Pay-per-dossier",
     description:
-      "Open the Cape Town map in your browser and purchase statutory reports on demand.",
+      "Open the Cape Town map in your browser and purchase feasibility dossiers on demand.",
     features: [
       "Cadastral and zoning layers for the City of Cape Town with FY2025 rates scorecard",
-      "Pay-Per-Export Feasibility Dossiers (R199 Factual Snapshot / R450 Full Feasibility)",
-      "Cryptographic SHA-256 tamper-evident seal and 24-hour verification token",
-      "No account or subscription required to purchase single-parcel reports",
+      "Pay-Per-Export Feasibility Dossiers — rate figures are advisory; confirm current tariffs with the City",
+      "SHA-256 content fingerprint on report data",
+      "No account or subscription required to request single-parcel reports",
     ],
     ctaText: "Open the live map",
     ctaLink: "/app/map",
-    ctaNote: "Instant report checkout available on any parcel.",
+    ctaNote: "Report generation is advisory; confirm figures with the City.",
     featured: true,
   },
   {
@@ -127,7 +127,7 @@ const ACCESS_TIERS: AccessTier[] = [
       "High-volume programmatic API access and spatial vector tile syndication.",
     features: [
       "Dedicated Firestore partition and custom municipal scheme rule configuration",
-      "Audit logging, SSO federation, and tenant boundary enforcement",
+      "SSO federation, tenant boundary enforcement, and SHA-256 report fingerprints",
       "Conveyancer, valuer, and developer platform integration",
       "Service-level guarantees and priority data refresh",
     ],
