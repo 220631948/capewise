@@ -74,6 +74,8 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-11-13 (Phase 4): passes getSelectionFeatures (collectAllVectorFeatures over
+ *     imported layers + drawings) into MapToolsZone for the selection workbench.
  *   - 2026-11-06 (refactor slice E, duplicate collapse): the planning-overlay loader
  *     (interface + shared-promise state + peek/load) and applyDrawModeToControl were
  *     STILL defined inline here even though src/pages/app/map/planningOverlayLoader.ts
@@ -388,6 +390,7 @@ const FeaturePopup = lazy(() => import("@/components/map/FeaturePopup").then(m =
 const DrawControl = lazy(() => import("@/components/map/DrawControl").then(m => ({ default: m.DrawControl })));
 const ProjectPulseLayer = lazy(() => import("@/components/map/ProjectPulseLayer").then(m => ({ default: m.ProjectPulseLayer })));
 const SuburbScanLayer = lazy(() => import("@/components/map/SuburbScanLayer").then(m => ({ default: m.SuburbScanLayer })));
+const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
 const SelectionHighlightLayers = lazy(() => import("@/components/map/selection/SelectionHighlightLayers").then(m => ({ default: m.SelectionHighlightLayers })));
 const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
 const ParametricBufferLayers = lazy(() => import("@/components/map/buffer/ParametricBufferLayers").then(m => ({ default: m.ParametricBufferLayers })));
@@ -1943,7 +1946,7 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
       }
       const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0 
         ? initialSession.activeLayers 
-        : ['erf_boundaries', 'zoning_dms'];
+        : ['erf_boundaries', 'zoning_dms', 'suburb_boundaries'];
       // Lean Core Default: Initialize cold-start viewports with only primary Land Parcels + Zoning
       // (~2-3MB payload, ~400 DOM nodes) to eliminate 45MB network storms and main-thread blocking.
       const cappedLayers = rawLayers.length <= 5 ? rawLayers : ['erf_boundaries', 'zoning_dms'];
@@ -4255,6 +4258,7 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
                     });
                   }
                 }}
+                getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
               />
             
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
@@ -4720,8 +4724,19 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
             />
           </Suspense>
         )}
-        
-        {/* Dynamic Property Price & Valuation Heatmap Layer */}
+
+        {/* Official CoCT suburb boundaries — default-on, independently toggleable.
+            Queryable-only (no source contract): geometry arrives at runtime through
+            /api/proxy from the municipal suburbs FeatureServer. */}
+        {activeLayers.includes('suburb_boundaries') && (
+          <Suspense fallback={null}>
+            <SuburbBoundaryLayer
+              visible={activeLayers.includes('suburb_boundaries')}
+              bbox={viewportBBox}
+              themeKey={mapTheme}
+            />
+          </Suspense>
+        )}        {/* Dynamic Property Price & Valuation Heatmap Layer */}
         {(showPriceHeatmap || activeHeatmapMode !== 'none') && (
           <Source
             id="price-valuation-heatmap-source"
@@ -5826,6 +5841,7 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
               isMapReady={isMapReady}
               isPanelExpanded={isPanelExpanded}
               showGeoprocessing={showGeoprocessing}
+              isTableDrawerOpen={isSpreadsheetOpen}
             />
 
 

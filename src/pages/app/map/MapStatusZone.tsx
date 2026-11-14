@@ -62,6 +62,7 @@ const MapLegend = lazy(() => import("@/components/map/MapLegend").then(m => ({ d
 const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
 import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
 import { LayerAttributionBar } from "@/components/map/LayerAttributionBar";
+import { GeographicScopeBar } from "@/components/map/GeographicScopeBar";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
 import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOverlay";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
@@ -103,6 +104,8 @@ export interface MapStatusZoneProps {
   isMapReady: boolean;
   isPanelExpanded: boolean;
   showGeoprocessing?: boolean;
+  /** True while the full-width bottom Table View drawer is open. */
+  isTableDrawerOpen?: boolean;
 }
 
 export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
@@ -134,6 +137,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   isMapReady,
   isPanelExpanded,
   showGeoprocessing = false,
+  isTableDrawerOpen = false,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const workspace = (() => {
@@ -228,6 +232,9 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             </button>
           </div>
         )}
+
+          {/* Geographic Scope Bar — active suburb scope with chips + clear (Part C.12) */}
+          <GeographicScopeBar />
       </div>
 
       {/* Fullscreen Telemetry HUD */}
@@ -260,23 +267,29 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
         />
       )}
 
-      {/* Overview Mini-Map (Bottom-Right, above control stack) */}
-      <div
-        style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
-        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+8rem)] right-2 sm:right-4 pointer-events-auto hidden lg:block transition-all duration-300"
-      >
-        {isMapReady && (
-          <Suspense fallback={null}>
-            <OverviewMiniMap
-              mainViewState={viewState}
-              viewportBBox={viewportBBox}
-              mapTheme={mapTheme}
-              getMapStyle={getMapStyle}
-              onMiniMapClick={handleMiniMapClick}
-            />
-          </Suspense>
-        )}
-      </div>
+      {/* Overview Mini-Map (Bottom-Right, above control stack).
+          Hidden while the bottom Table View drawer is open: this block is
+          positioned against MapStatusZone's own container with a +8rem bottom
+          offset, while the drawer docks to the map-canvas area, so its lower
+          edge would peek out from under the drawer. */}
+      {!isTableDrawerOpen && (
+        <div
+          style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
+          className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+8rem)] right-2 sm:right-4 pointer-events-auto hidden lg:block transition-all duration-300"
+        >
+          {isMapReady && (
+            <Suspense fallback={null}>
+              <OverviewMiniMap
+                mainViewState={viewState}
+                viewportBBox={viewportBBox}
+                mapTheme={mapTheme}
+                getMapStyle={getMapStyle}
+                onMiniMapClick={handleMiniMapClick}
+              />
+            </Suspense>
+          )}
+        </div>
+      )}
 
       {/* Unified Map Control Stack (Bottom-Right: camera/nav/layers only — Slice 1) */}
       <div

@@ -120,11 +120,11 @@ The only console/network noise on emulator pages is `net::ERR_CONNECTION_REFUSED
 
 **Sign-in flow (verified via emulator):**
 1. User navigates to `/sign-in`
-2. "Initialize Session" button is initially disabled while Firebase initializes; waits for `enabled` state
+2. "Sign in" button is initially disabled while Firebase initializes; waits for `enabled` state
 3. User enters email + password, clicks button
 4. `signInWithRetry(auth, email, password)` called; on success, user redirected to stored `from` path or `/app/map`
 5. On failure, `getAuthErrorMessage` maps Firebase error codes to user-friendly messages; error rendered in `role="alert"` live region
-6. "Forgot Security Key?" opens password reset dialog (`sendPasswordResetEmail`)
+6. "Forgot password?" opens password reset dialog (`sendPasswordResetEmail`)
 
 **Sign-up flow (verified via emulator):**
 1. User navigates to `/sign-up`

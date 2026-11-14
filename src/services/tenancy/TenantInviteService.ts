@@ -23,6 +23,9 @@
  *
  * DEPENDENCIES:
  *   - node:crypto (randomBytes)
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-12: FirestoreTenantInviteStore.listInvites now chains .orderBy('createdAt','desc').limit(50) to bound reads; InMemoryTenantInviteStore unaffected (no query ordering).
  * ============================================================
  */
 
@@ -217,6 +220,7 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
     if (tenantId) {
       q = q.where('tenantId', '==', tenantId);
     }
+    q = q.orderBy('createdAt', 'desc').limit(50);
     const snap = await q.get();
     return snap.docs.map((d: any) => ({ code: d.id, ...d.data() } as TenantInviteRecord));
   }

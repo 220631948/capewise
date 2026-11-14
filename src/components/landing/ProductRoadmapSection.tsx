@@ -115,7 +115,7 @@ export const ROADMAP_TRACKS: RoadmapTrack[] = [
         title: "CoCT GV2025 Rates Engine",
         tag: "Fiscal Analytics",
         description: "Multi-year temporal valuation bands modeling residential rebates and commercial sliding ratios.",
-        deliverables: ["First R300k statutory exclusion", "Water & refuse overhead aggregation", "Multi-year temporal tables"],
+        deliverables: ["FY2025 band-model residential rebate", "Water & refuse overhead aggregation", "Multi-year temporal tables"],
         icon: TrendingUp,
       },
     ],

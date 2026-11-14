@@ -400,6 +400,16 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     }
 
     const maplibreMap = map.getMap();
+    // Layers without a URL (e.g. client-derived suburb boundaries) have nothing to fetch.
+    if (!layerConfig.url) {
+      safeSetState(() => {
+        setData({ type: 'FeatureCollection', features: [] });
+        setError(null);
+        setLoading(false);
+      });
+      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: 0 });
+      return;
+    }
     if (layerConfig.minzoom && maplibreMap.getZoom() < layerConfig.minzoom) {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();

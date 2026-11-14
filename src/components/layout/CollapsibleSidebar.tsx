@@ -35,6 +35,7 @@
  *     Navigation links; browseMode toggle; context-based rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-11-12: Brand text "CAPEWISE GIS SYSTEM PORTAL"→"CapeWise / Cape Town property intelligence".
  *   - Begins with a 'use client'; directive (must stay line 1).
  *   - 2026-10-28 (B3): reverted the interim neutral-900/800 dark pin to the auto-flipping
  *     surface ramp (bg-surface-50 dark:bg-surface-100). Light theme gets light chrome;
@@ -245,10 +246,10 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 className="flex flex-col font-display leading-tight shrink-0"
               >
                 <span className="font-bold text-xs tracking-wider text-surface-900">
-                  CAPEWISE GIS
+                  CapeWise
                 </span>
-                <span className="font-mono text-[9px] uppercase tracking-widest text-surface-500 mt-0.5">
-                  SYSTEM PORTAL
+                <span className="font-mono text-[9px] tracking-widest text-surface-500 mt-0.5">
+                  Cape Town property intelligence
                 </span>
               </motion.div>
             )}

@@ -33,6 +33,7 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2026-11-12: Sign-in copy remediated — H1 "Access Terminal"→"Sign in to CapeWise"; button "Initialize Session"/"Decrypting..."→"Sign in"/"Signing in…"; "Forgot Security Key?"→"Forgot password?"; "Need specialized access?"→"New to CapeWise? Create an account". Form ids (#email, #password, submit) unchanged.
  *   - 2026-10-17: Preserve complete internal return destinations after sign-in;
  *     recovery dialogs restore focus to the button that opened them.
  *   - Accessibility: all text classes raised to >= text-xs (12px), opacities >= 90%
@@ -225,8 +226,8 @@ export const SignInPage = () => {
           <div className="w-14 h-14 bg-surface-900/60 rounded-2xl flex items-center justify-center border border-surface-700/50 mb-5 backdrop-blur-xl shadow-[0_0_30px_rgba(14,152,217,0.15)] ring-1 ring-primary-500/20">
             <MapPin aria-hidden="true" className="h-6 w-6 text-primary-400 drop-shadow-[0_0_8px_rgba(14,152,217,0.5)]" />
           </div>
-          <h1 className="text-3xl font-semibold tracking-tight text-surface-50 mb-2 font-display">Access Terminal</h1>
-          <p className="text-surface-200 text-sm font-light tracking-wide">Authenticate to secure spatial workspace</p>
+          <h1 className="text-3xl font-semibold tracking-tight text-surface-50 mb-2 font-display">Sign in to CapeWise</h1>
+          <p className="text-surface-200 text-sm font-light tracking-wide">Sign in to open your Cape Town property intelligence workspace.</p>
         </div>
 
         <Card 
@@ -298,10 +299,10 @@ export const SignInPage = () => {
                 </div>
               </div>
               <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 flex items-center justify-center text-surface-50 min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-[0_0_20px_rgba(14,152,217,0.2)] hover:shadow-[0_0_30px_rgba(14,152,217,0.4)] transition-all active:scale-[0.98] border border-primary-400/20" disabled={isLoading || isGoogleLoading}>
-                {isLoading ? 'Decrypting...' : 'Initialize Session'}
+                {isLoading ? 'Signing in...' : 'Sign in'}
               </Button>
               <div className="text-center">
-                  <button type="button" onClick={openPasswordRecovery} className="text-xs text-surface-200 hover:text-primary-300 font-bold uppercase tracking-widest transition-colors min-h-[44px] inline-flex items-center">Forgot Security Key?</button>
+                  <button type="button" onClick={openPasswordRecovery} className="text-xs text-surface-200 hover:text-primary-300 font-bold uppercase tracking-widest transition-colors min-h-[44px] inline-flex items-center">Forgot password?</button>
               </div>
             </form>
 
@@ -414,7 +415,7 @@ export const SignInPage = () => {
           <CardFooter className="flex flex-col gap-5 bg-surface-50/[0.02] p-8 pt-6 border-t border-surface-700/40">
              <div className="text-center w-full">
               <p className="text-xs text-surface-200 font-light">
-                Need specialized access? <Link to="/sign-up" className="text-primary-400 hover:text-primary-300 font-medium transition-colors">Create Account</Link>
+                New to CapeWise? <Link to="/sign-up" className="text-primary-400 hover:text-primary-300 font-medium transition-colors">Create an account</Link>
               </p>
             </div>
             <div className="flex w-full items-center justify-between gap-4">

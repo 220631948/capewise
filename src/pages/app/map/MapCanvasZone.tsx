@@ -53,6 +53,7 @@ import { cn } from "@/lib/utils";
 import { UnifiedMapContainer } from "@/components/map/UnifiedMapContainer";
 import { CoreMapViewer } from "@/components/map/CoreMapViewer";
 import { FeaturePopup } from "@/components/map/FeaturePopup";
+import { SuburbLayer } from "@/components/map/SuburbLayer";
 import {
   MapCanvasControls,
   MapCanvasStatusOverlay,
@@ -252,6 +253,11 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
                 >
                   {/* Vector, Raster, GeoJSON, and Drawing Layers */}
                   {children}
+
+                  {/* Suburb boundaries — default-on layer for geographic scope selection (Part 3) */}
+                  {activeLayers.includes('suburb_boundaries') && (
+                    <SuburbLayer visible={true} />
+                  )}
 
                   {/* Feature Popup */}
                   {popupInfo && !drawerOpen && (

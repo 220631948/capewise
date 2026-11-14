@@ -37,6 +37,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-11-12: Connectivity badge copy "Direct Geo-Sync Live"→"Live sync" (aria-label and visible text).
  *   - 2026-11-08: Split connectivity health pill: amber cached sync for degraded/offline remote probes, reserving red offline state strictly for browser !navigator.onLine (UX-001).
  *   - 2026-10-28 (B6 contrast): elevated user avatar initial to text-emerald-800 dark:text-emerald-300
  *     and pipe separator to text-surface-600 with aria-hidden="true" to pass WCAG 2.2 AA (4.5:1).
@@ -338,7 +339,7 @@ export const AppLayout = () => {
             )}
               onClick={checkAllServices}
               title="Connection status with geospatial providers"
-              aria-label={!isOnline ? "Working offline" : isAnyOffline ? "Geospatial services degraded / cached" : "Direct geo-sync live"}
+              aria-label={!isOnline ? "Working offline" : isAnyOffline ? "Geospatial services degraded / cached" : "Live sync"}
             >
               {!isOnline ? (
                 <>
@@ -355,7 +356,7 @@ export const AppLayout = () => {
               ) : (
                 <>
                   <Wifi className="h-3 w-3 text-emerald-500" />
-                  <span className="hidden sm:inline">Direct Geo-Sync Live</span>
+                  <span className="hidden sm:inline">Live sync</span>
                   <span className="sm:hidden sr-only">Live</span>
                 </>
               )}

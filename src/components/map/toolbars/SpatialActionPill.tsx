@@ -39,6 +39,8 @@
  *     Callbacks for tool activations, mode mutations, and selection clearing.
  *
  * CHANGE NOTES:
+ *   - 2026-11-13 (Phase 4): selection dropdown gains Circle/Radius (routes to the
+ *     parametric buffer) and "Select by attribute / location" (query workbench).
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets on all buttons including chevron and clear button), replaced text-white with surface tokens, and tabular-nums selected count.
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
  *     Blueprint (Decision 1, Phase 3). Consolidates SelectionToolbar, DrawToolbar,
@@ -66,7 +68,8 @@ import {
   ChevronDown,
   Layers,
   CircleDot,
-  PenTool
+  PenTool,
+  Filter
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -93,6 +96,10 @@ export interface SpatialActionPillProps {
   isMeasuring?: boolean;
   /** Toggle measurement mode */
   onToggleMeasure?: () => void;
+  /** Open select-by-attribute / select-by-location workbench */
+  onOpenQueryBuilder?: () => void;
+  /** Start the circle (radius) selection flow via the parametric buffer */
+  onSelectByCircle?: () => void;
   className?: string;
 }
 
@@ -107,6 +114,8 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
   onToggleBuffer,
   isMeasuring = false,
   onToggleMeasure,
+  onOpenQueryBuilder,
+  onSelectByCircle,
   className,
 }) => {
   const [selectMenuOpen, setSelectMenuOpen] = useState(false);
@@ -298,6 +307,41 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                   <span className="text-[10px] text-surface-500 font-medium">Draw freeform boundary</span>
                 </div>
               </button>
+              {onSelectByCircle && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectByCircle();
+                    setSelectMenuOpen(false);
+                  }}
+                  className="flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:bg-surface-800"
+                >
+                  <CircleDot className="w-4 h-4 shrink-0" />
+                  <div className="flex flex-col text-left">
+                    <span>Circle / Radius</span>
+                    <span className="text-[10px] text-surface-500 font-medium">Centre + radius buffer</span>
+                  </div>
+                </button>
+              )}
+              {onOpenQueryBuilder && (
+                <>
+                  <div className="my-1 h-px bg-surface-200 dark:bg-surface-700" role="separator" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenQueryBuilder();
+                      setSelectMenuOpen(false);
+                    }}
+                    className="flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:bg-surface-800"
+                  >
+                    <Filter className="w-4 h-4 shrink-0" />
+                    <div className="flex flex-col text-left">
+                      <span>Select by attribute / location</span>
+                      <span className="text-[10px] text-surface-500 font-medium">Query builder</span>
+                    </div>
+                  </button>
+                </>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
