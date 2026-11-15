@@ -130,7 +130,10 @@ Client and server share a single endpoint and an `action` field (`server.ts:1273
 *   Unknown actions must return **400** (`server.ts:1740`). Add new actions **in lockstep on
     both sides** (client dispatcher in `src/services/geminiService.ts` and the server switch).
 *   The route is auth-gated (`requireAuth()`); spatial payloads follow the EPSG:4326
-    `[lng, lat]` interchange invariant (AGENTS.md §2).
+    `[lng, lat]` interchange invariant (AGENTS.md §2). **Server-side PII scrub:** `scrubObject(req.body.payload)`
+    runs before any value reaches the Gemini SDK (VQ-001); `llmPayloadScrubber` middleware
+    (`src/server/middleware/llmPayloadScrubber.ts`) is the authoritative scrub point and cannot
+    be bypassed by a direct API call.
 
 ---
 
@@ -139,7 +142,9 @@ Client and server share a single endpoint and an `action` field (`server.ts:1273
 *   **PII scrub mandate:** always run `geminiService.scrubParcelData`
     (`src/services/geminiService.ts:99`; strips owner name/type/category/id) before **any**
     parcel payload reaches the proxy or the Firebase AI path. **Never send raw owner fields
-    to an LLM.** This applies to chat, insights, areaSummary, and any new action.
+    to an LLM.** This applies to chat, insights, areaSummary, and any new action. In addition,
+    the `/api/gemini` proxy runs `scrubObject(req.body.payload)` server-side before the
+    Gemini SDK (VQ-001) — this is the authoritative scrub point and cannot be bypassed.
 *   **Missing `GEMINI_API_KEY`:** the proxy returns **HTTP 200** with `{ fallback: true }`
     (`server.ts:1277-1296`) — not an error, not a crash — so the client deterministic
     fallback engine engages (`areaSummary` returns a template-derived packet there).

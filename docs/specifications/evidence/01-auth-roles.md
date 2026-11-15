@@ -99,9 +99,9 @@ Literal counts across `src/`, `server.ts`, `functions/src`, `scripts` (command r
 | Route | Line | Gate | Notes |
 |---|---|---|---|
 | `POST /api/auth/dev-login` | 1032 | `devLoginLimiter` + registered only if `ALLOW_DEV_LOGIN==='true'` AND valid `DEV_AUTH_USERS` (`server.ts:901,949,961`) | mints privileged custom tokens from an env-supplied email/password list |
-| `POST /api/admin/bootstrap` | 2851 | **no authentication**; requires `ADMIN_BOOTSTRAP_SECRET` match (2856-2865) | creates Auth user, `setCustomUserClaims({role,tenantId})` incl. `super_admin` (2894), returns `generatePasswordResetLink` (2906-2908) |
+| `POST /api/admin/bootstrap` | 2791 | `adminBootstrapLimiter` + `requireAuth()` + `adminRequireRole(['super_admin','tenant_admin'])` + 3-role allowlist; `ADMIN_BOOTSTRAP_SECRET` match still required (2796-2811); only a `super_admin` actor may assign `super_admin` (2827) | creates/looks up Auth user, `setCustomUserClaims({role,tenantId})` (2847), returns `generatePasswordResetLink` (VQ-002) |
 | `GET /api/admin/auth-diagnostics` | 2914 | `adminRequireRole(['super_admin'])` | body is a hardcoded 3-email/3-uid fixture list (2921-2925) |
-| `GET /api/auth/status` | 2942 | none (public) | returns `{exists}` from `users` collection emptiness |
+| `GET /api/auth/status` | 3139 | none (public by contract) | returns generic `{status: 'ok'}` from a bounded `users` read — no existence oracle (VQ-004) |
 | `POST /api/auth/seed-if-empty` | 3234 | `devSeedLimiter`, registered only if `ALLOW_DEV_SEED==='true'` + valid `BOOTSTRAP_SEED_USERS` (3178,3213,3225) | creates accounts + super_admin claims |
 | `POST /api/admin/create-user` | 3299 | `adminRequireRole(['tenant_admin','owner'])` | role allowlist 3317; no-super-cannot-mint-super 3321; tenant match 3311 |
 | `POST /api/admin/invite` | 3361 | `adminRequireRole(['tenant_admin','owner'])` | writes `adminInvites` + `tenantUsers` (unruled collections) |

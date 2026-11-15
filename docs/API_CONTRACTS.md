@@ -99,7 +99,7 @@ The inventory above stays the template; this section records what the **checked-
 | `/api/mcp/sse` :5470, `/api/mcp/messages` :5514 | `mcpLimiter` only | Key/ownership posture tracked under R-SEC-06; not certifying |
 | `/api/reports/verify/:sealId` :6888, `/api/planning/dossier/verify/:sha256` :6961 | public | Intended public verification endpoints (seals are the authorization) |
 | `/api/billing/*` | auth+roles | `create-customer-portal` is a **hardcoded 503 stub** (:3766–3775 `PORTAL_NOT_CONFIGURED`); checkout/webhook/subscription live |
-| `/api/admin/bootstrap` :2880 | `ADMIN_BOOTSTRAP_SECRET` | Secret-gated, not ID-token-gated |
+| `/api/admin/bootstrap` | `adminBootstrapLimiter` + `requireAuth()` + `adminRequireRole(['super_admin','tenant_admin'])` + role allowlist; `ADMIN_BOOTSTRAP_SECRET` still required | ID-token-gated (VQ-002); tenant admins may bootstrap, but only a super_admin may grant `super_admin` |
 | `/api/proxy` `allowedDomains` :702–720 | 17 hosts, suffix match | 2 tool-declared hosts missing; 8 allowlist hosts undeclared (R-OPS-02) |
 
 ## Standard response-envelope recommendation (PROPOSED)
