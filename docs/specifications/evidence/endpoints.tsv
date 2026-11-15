@@ -13,6 +13,7 @@ GET	/api/streetview/static	-	mapsLimiter	2570
 GET	/api/map/static-thumbnail	-	mapsLimiter	2773
 GET	/api/property/streetview-availability	-	mapsLimiter	2809
 POST	/api/admin/bootstrap	-	-	2851
+POST	/api/admin/audit-log	guard	adminWriteLimiter	2885
 GET	/api/admin/auth-diagnostics	guard	-	2914
 GET	/api/auth/status	-	-	2942
 POST	/api/auth/seed-if-empty	-	devSeedLimiter	3234

@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/02-CURRENT-CAPABILITY-MATRIX.md
 PURPOSE: Granular, forensic audit of verified codebase capabilities versus partial implementations and missing functionality.
-LAST-VERIFIED: 2026-10-30 (payment-provider claims re-read against `server.ts` at HEAD; factual correction only — no runtime or deployment acceptance)
+LAST-VERIFIED: 2026-11-13 (T4/T5 implemented: legacy webhook fail-closed, mock-complete gated; checkout 503 still pending T2)
 AUTHORITY: High (Codebase Ground Truth)
 CHANGE NOTES:
+  - 2026-11-13: T4 (legacy `/api/billing/webhook` fail-closed) and T5 (`/api/billing/mock-complete` gated behind `MOCK_PAYFAST==='true' && NODE_ENV!=='production'`) implemented in `server.ts`. The 2026-10-30 note claiming "unconfigured checkout/webhook/mock-complete routes DO return 503... webhooks fail closed" was aspirational — checkout 503 still pending T2 (single factory), legacy webhook fail-closed now done, mock-complete gate now done. Read current payment state from `docs/plans/2026-10-30-pbi-039-040-payment-provider-single-factory.md`.
   - 2026-10-30 (B-T1/B-T2 follow-up, commit 01820c3 on verification-honesty): the payment-behavior corrections logged in the note below are themselves now partly superseded — unconfigured checkout/webhook/mock-complete routes DO return 503 {code:PSP_NOT_CONFIGURED}, webhooks fail closed, and non-COMPLETE webhook payloads can no longer mint entitlement tokens. Read current payment state from docs/plans/2026-10-30-pbi-039-040-payment-provider-single-factory.md, not from in-line prose (AGENTS.md section 15: prefer pointers to restatement).
   - 2026-10-30 (PAYMENT-PROVIDER-CONFLICT): corrected the false `503 PSP_NOT_CONFIGURED` claim about checkout in three places (`CAP-021` §2 row, §3 item 3, portfolio-limits bullet) to the verified behavior — mock-provider-only path on the PBI-039 snapshot routes and mock fallback on the legacy billing path; no 503 exists in code. The claim was accurate from `c6bb32d` (2026-10-11) until `19bba44` (2026-10-28). Evidence + remediation plan: `docs/plans/2026-10-30-pbi-039-040-payment-provider-single-factory.md`. No capability promoted; CAP-021 stays `PARTIAL`.
   - 2026-10-16 (QDR-053): Synchronized actual buyer/continuation decisions and qualified historical claims; factual corrections only.

@@ -1,8 +1,10 @@
 <!--
 FILE: docs/qa/TRANSACTION_INTEGRITY.md
 PURPOSE: Source-only integrity and auditability review of checkouts, webhooks, transaction ledgers, report seals, and fulfillment.
-LAST-VERIFIED: 2026-11-02
-CHANGE NOTES: Initial Wave 3 read-only review; no payment/API calls, charges, or live data changes.
+LAST-VERIFIED: 2026-11-13 (P1 findings on legacy webhook fail-open and mock-complete gate updated — both mitigated in server.ts)
+CHANGE NOTES:
+  - 2026-11-13: Legacy `/api/billing/webhook` fail-open (`?? true`) fixed to fail-closed (`?? false`) at `server.ts:3588`. `/api/billing/mock-complete` now gated behind `MOCK_PAYFAST==='true' && NODE_ENV!=='production'` (returns 404 otherwise) at `server.ts:3675-3682`. Updated P1 findings and line references.
+  - 2026-11-02: Initial Wave 3 read-only review; no payment/API calls, charges, or live data changes.
 -->
 
 # Transaction Integrity and Auditability Review
@@ -28,11 +30,11 @@ There is no SQL billing or payment ledger in the inspected implementation. Sourc
 
 ### P1 — Public webhook routes can reach unconditional Mock signature acceptance
 
-`MockPaymentProvider.verifyWebhook()` always returns true (`src/services/commercial/PaymentGatewayService.ts:151-169`). The `/api/commercial/webhook/payment` route uses `getPaymentGateway()`, which always constructs Mock (`server.ts:637-650,7837-7884`), then processes caller-supplied `COMPLETE` fields without authentication. The older `/api/billing/webhook` also defaults to Mock if PayFast credentials are absent and invokes `provider.verifyWebhook()` directly (`server.ts:3861-3875,3925-3974`). Its Mock branch is permissive; PayFast verification also returns true when no passphrase exists (`PaymentGatewayService.ts:220-231`). The newer `verifyWebhookSignature()` returns false when provider is absent (`:415-421`), but these route factories do not consistently delegate to the newer fail-closed factory. Production configuration was not inspected; webhook/settlement behavior is **MOCKED / NOT VERIFIED**.
+`MockPaymentProvider.verifyWebhook()` always returns true (`src/services/commercial/PaymentGatewayService.ts:151-169`). The `/api/commercial/webhook/payment` route uses `getPaymentGateway()`, which always constructs Mock (`server.ts:637-650,7837-7884`), then processes caller-supplied `COMPLETE` fields without authentication. **PARTIALLY MITIGATED 2026-11-13:** The older `/api/billing/webhook` now fails closed when `provider.verifyWebhook` is missing/undefined — changed from `?? true` to `?? false` at `server.ts:3588`. However, if PayFast credentials are absent, the factory still selects Mock (`server.ts:3796-3811`), and Mock's `verifyWebhook()` still returns `true`. PayFast verification also returns true when no passphrase exists (`PaymentGatewayService.ts:220-231`). The newer `verifyWebhookSignature()` returns false when provider is absent (`:415-421`), but these route factories do not consistently delegate to the newer fail-closed factory. Production configuration was not inspected; webhook/settlement behavior is **MOCKED / NOT VERIFIED**.
 
 ### P1 — The payment UI and backend include an authenticated no-payment completion path
 
-`/api/billing/mock-complete` requires only a Firebase-authenticated user; no explicit dev/test flag or provider state is checked (`server.ts:4025-4068`). The visible `useDossierEntitlement` client calls it automatically whenever the checkout response has `isMock` (`src/hooks/useDossierEntitlement.ts:184-213`). The billing factory marks itself mock when PayFast credentials are absent (`server.ts:3861-3865`), so an unconfigured deployment can complete a “paid” flow without payment. This is separate from the unauthenticated `/api/commercial/webhook/payment` route above. No mock endpoint was called; deployed provider status is unknown.
+**PARTIALLY MITIGATED 2026-11-13:** `/api/billing/mock-complete` now gated behind `MOCK_PAYFAST==='true' && NODE_ENV!=='production'` (`server.ts:3675-3682`); returns 404 when gate conditions not met. The endpoint is no longer reachable in production or when `MOCK_PAYFAST` is not explicitly `true`. The visible `useDossierEntitlement` client calls it automatically whenever the checkout response has `isMock` (`src/hooks/useDossierEntitlement.ts:184-213`). The billing factory marks itself mock when PayFast credentials are absent (`server.ts:3796-3811`), so an unconfigured deployment can complete a "paid" flow without payment — but only if `MOCK_PAYFAST===true` is set. This is separate from the unauthenticated `/api/commercial/webhook/payment` route above. No mock endpoint was called; deployed provider status is unknown.
 
 ### P1 — Checkout session is not persisted, and provider payload omits entitlement binding fields
 

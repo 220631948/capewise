@@ -90,7 +90,7 @@ Sources are classified into four authoritative tiers:
 | `SRC-021` | `evidence/10-docs-history.md` | Governance & Drift | 2026-10-07 | Documented divergence between historical governance claims and actual codebase implementation; established root source of truth. |
 | `SRC-022` | `evidence/CONTRACT.md` | Coordination Contract | 2026-10-07 | Establishes locked ID registries and canonical terminology across the engineering suite. |
 | `SRC-023` | `evidence/verified-core.md` | Verified Core Facts | 2026-10-07 | High-density distillation of probed repository realities used across all specifications. |
-| `SRC-024` | `evidence/endpoints.tsv` | Machine-Readable Endpoints | 2026-10-07 | Tab-separated catalog of all 99 Express API endpoints with HTTP method, route, guard status, and source line numbers. |
+| `SRC-024` | `evidence/endpoints.tsv` | Machine-Readable Endpoints | 2026-10-07 | Tab-separated catalog of all 100 Express API endpoints with HTTP method, route, guard status, and source line numbers. |
 
 ---
 

@@ -1,8 +1,9 @@
 <!--
-FILE: docs/specifications/evidence/evidence/01-auth-roles.md
+FILE: docs/specifications/evidence/01-auth-roles.md
 PURPOSE: Forensic evidence pack from the 2026-10-07 repository audit that underpins the docs/specifications/ suite.
-LAST-VERIFIED: 2026-10-07 (imported verbatim from the /tmp/capewise-spec forensic scratch tree on 2026-10-07; secret values redacted at import, nothing else altered.)
+LAST-VERIFIED: 2026-11-14 (impersonation audit-write path re-verified against the working tree; all other findings retain their 2026-10-07 evidence and were not re-run.)
 CHANGE NOTES: Redacted at import: codes=4, emails=1
+  - 2026-11-14: corrected the impersonation audit-write entry — no direct client Firestore write; `logAction` POSTs to `/api/admin/audit-log`, failures throw client-side and return HTTP 500 server-side, and the legacy platform collection is read-only historical. Also corrected the `firestore.rules` match-block rows for the audit collections (client writes are denied on the legacy platform and `/audit_logs` paths; platform writes target `/platform/auditLogs/entries`).
 -->
 
 # Evidence Pack 01 — Authentication, Authorization, Tenancy, Roles
@@ -149,11 +150,12 @@ Helpers (`firestore.rules:74-184`), verbatim logic:
 | `isPrivilegedRoleValue(role)` | 162 | `role in ['super_admin','superadmin','tenant_admin','owner']` |
 | `isSelfEscalatingCreate()` | 176 | `isSuperAdmin-ish create blocked if data.isSuperAdmin==true OR isPrivilegedRoleValue(data.role) OR data.roles.hasAny(['super_admin','superadmin','tenant_admin','owner']) OR (data.tenantId != null && != '')` |
 
-Match blocks (all 33 paths, exhaustive):
+Match blocks (all 33 paths, exhaustive). Line numbers are the 2026-10-07 positions and shifted when the
+audit collections were reorganised; only rows 2–3 were re-derived on 2026-11-14.
 
 1. `/system/{docId}` — `read: if true; write: if false` (187-190)
-2. `/__platform__/superadmin/auditLogs/{logId}` — `read, write: if isSuperAdmin()` (193-195)
-3. `/audit_logs/{logId}` — `read, write: if isSuperAdmin()` (197-199)
+2. `/__platform__/superadmin/auditLogs/{logId}` — as of 2026-10-07 `read, write: if isSuperAdmin()` (193-195); **in the current `firestore.rules`** this is a legacy read-only collection: `get, list: if isSuperAdmin()`, `create, update, delete: if false` (203-208). Platform writes now target `/platform/auditLogs/entries/{logId}` — server Admin SDK only, client `create, update, delete: if false` (210-214).
+3. `/audit_logs/{logId}` — as of 2026-10-07 `read, write: if isSuperAdmin()` (197-199); **in the current `firestore.rules`** `get, list: if isSuperAdmin()`, `create, update, delete: if false` (216-219).
 4. `/users/{uid}` — read `isOwner || isDocTenantMember || isSuperAdmin`; create `isOwner(uid) && isRequestUidMatch() && (isSuperAdmin() || !isSelfEscalatingCreate())`; update `isSuperAdmin() || (isOwner(uid) && role==role && isSuperAdmin==isSuperAdmin && tenantId==tenantId)`; delete `isSuperAdmin()` (202-212)
 5. `/user_profiles/{uid}` — identical shape to `/users/{uid}` (215-225)
 6. `/userPreferences/{uid}` — read/write `isOwner(uid) || isSuperAdmin()` (228-231)
@@ -312,11 +314,12 @@ Audit trail (three parallel, mutually inconsistent records):
 1. `impersonation_logs` (server, Admin SDK, `{adminUid, targetUid, timestamp}` only) — no `firestore.rules`
    match → unreadable by any client, including super_admin.
 2. `auditService.logAction({action:'impersonation_start'|'impersonation_end', targetTenant:'system', …})`
-   from the browser (`ImpersonationContext.tsx:181-189,227-232`) → writes
-   `/__platform__/superadmin/auditLogs/{id}` which requires `isSuperAdmin()` claims to write
-   (`firestore.rules:194`) and is skipped when `targetTenant==='system'` for the tenant copy
-   (`src/services/AuditService.ts:107-118`). Failures are swallowed to `console.error`
-   (`AuditService.ts:131`).
+   from the browser (`ImpersonationContext.tsx:181-189,227-232`) → POSTs to
+   `/api/admin/audit-log` (`src/services/AuditService.ts:72-100`) with no direct Firestore write;
+   the route stamps actor identity, IP and user agent from the verified token/request and writes
+   platform scope to `/platform/auditLogs/entries/{id}` via Admin SDK (`server.ts:2885`).
+   Failures now throw client-side (`AuditService.ts:94-97`) and answer HTTP 500 server-side when the
+   entry was not persisted.
 3. `diagnostics` collection (`firestore.rules:457-461`, create allowed for any authenticated user) surfaced
    on `SuperAdminDashboard.fetchLogs` (`src/pages/app/SuperAdminDashboard.tsx:74-96`).
 
@@ -654,11 +657,11 @@ client-shipped code; `server.ts:2921-2925` hard-codes three account emails + UID
   never an authorization signal" contract (`firestore.rules:61-67`) and AGENTS.md §6, and the guardrail test
   only checks `server.ts`/`firestore.rules` (`security-guardrails.test.ts:329,350`) — the client is unguarded.
 - **R-6 (MEDIUM-HIGH) — audit trail is unreliable and partly fictional.** `impersonation_logs` is unreadable
-  (no rule) and its UI substitutes invented rows (`ImpersonationLogsPage.tsx:61-76`); the client-side audit
-  path requires `super_admin` claims to write at all (`firestore.rules:194`) and swallows failures
-  (`AuditService.ts:131`); `ipAddress` is hardcoded `'127.0.0.1'` (`AuditService.ts:102`) so every audit row's
-  origin field is false; `tenants/{t}/auditLogs` allows `create` by *any* tenant member
-  (`firestore.rules:262`) with `update/delete` denied — an append-only log any member can forge entries into.
+  (no rule) and its UI substitutes invented rows (`ImpersonationLogsPage.tsx:61-76`); the browser-side audit
+  path POSTs to `/api/admin/audit-log` and throws on failure (`AuditService.ts:72-100`), and client creates on
+  `tenants/{t}/auditLogs` are now denied (`firestore.rules:296-300`). At the 2026-10-07 audit this path required
+  `super_admin` claims to write at all (`firestore.rules:194`) and swallowed failures (`AuditService.ts:131`), and
+  every row's origin was the hardcoded `'127.0.0.1'` (`AuditService.ts:102`).
 - **R-7 (MEDIUM) — admin surfaces are reachable by any authenticated user** because routes carry no role guard
   (FACT 41); three of five super-admin pages render real shells to `standard_user`, and two contain no role
   check at all. Combined with R-8 this is a class of "authorization enforced only client-side".
@@ -716,7 +719,7 @@ client-shipped code; `server.ts:2921-2925` hard-codes three account emails + UID
 | `onboarding.ts:31` "defaultZoom 14" | matches `onboarding.ts:100` but that file is dead (FACT 35) |
 | `AuthContext.tsx:8-16` header "tracks custom tenant claims… retries claims resolution on login" | Accurate, but the header omits that it also synthesizes claims from Firestore and grafts them onto the `User` object (FACT 3) |
 | `App.tsx:56` "decoupled /app/map from TenantAuthGuard for public-first guest map access per Decision D-01" | True (`App.tsx:223`) — but `/app/map` is likewise outside `RequireAuth`, so an unauthenticated session renders the map page (only `MapPage.tsx:3597` browse-mode branch) |
-| `ImpersonationContext.tsx:5-13` "enforces read-only mode and writes audit log entries" | Read-only is a client boolean (FACT 20); audit writes require super claims and swallow errors (R-6) |
+| `ImpersonationContext.tsx:5-13` "enforces read-only mode and writes audit log entries" | Read-only is a client boolean (FACT 20); audit writes now POST to `/api/admin/audit-log` and throw on failure (R-6) |
 | `adminEmails.ts:6-12` "Single source of truth for the platform super-admin allow-list" | `server.ts:2921-2925` hard-codes a *different* email/uid fixture list; `useProfile.ts:108` adds `admin@companya.com` as a special case outside the allow-list |
 | AGENTS.md §12 "no second server" / docs' claims about deployed rules | `firebase.json` deploys `firestore.rules`+`storage.rules`, but a stale second rules copy is on disk (FACT 56) — deployment source-of-truth ambiguity |
 | `SuperAdminRolesPage.tsx:46-47` asserts super_admin permissions include `write:all_tenants`, `bypass:isolation` | No code enforces these tokens anywhere (FACT 33) |

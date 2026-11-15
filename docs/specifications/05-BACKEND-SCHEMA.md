@@ -3,7 +3,7 @@ FILE: docs/specifications/05-BACKEND-SCHEMA.md
 PURPOSE: Defines the data architecture CapeWise actually runs today — Firestore document
   stores, the Drizzle/PostgreSQL side store, and the dormant PostGIS layer — plus the
   intended target model, constraints, indexing, transactions and migration strategy.
-LAST-VERIFIED: 2026-10-08 against firestore.rules, storage.rules, src/db/schema.ts,
+LAST-VERIFIED: 2026-11-14 (audit write target corrected to `/platform/auditLogs/entries`; line 689-690 updated)
   src/db/drizzle.config.ts, src/db/index.ts, src/db/operations.ts,
   src/db/postgres-planning-schema.sql, src/types/capewise.ts, server.ts.
 CHANGE NOTES:
@@ -686,9 +686,7 @@ TTL mechanism is configured (INFERRED from absence; confirm in the console befor
 
 ## 17. Auditability
 
-Available today: `audit_logs` (super-admin only), `__platform__/superadmin/auditLogs`,
-`tenants/{t}/auditLogs` and `tenants/{t}/system_internal/auditLogs` (append-only),
-`match_logs` (append-only), `impersonation` logs surfaced at `/app/admin-impersonation-logs`,
+Available today: `audit_logs` (super-admin only, legacy; client writes denied), `/__platform__/superadmin/auditLogs` (legacy read-only historical), `/platform/auditLogs/entries` (server Admin SDK only), `tenants/{t}/auditLogs` (server Admin SDK only), `tenants/{t}/system_internal/auditLogs` (append-only, server), `match_logs` (append-only), `impersonation` logs surfaced at `/app/admin-impersonation-logs`,
 and the planned `evidence` table (JSONB `inputs_json`/`outputs_json` + `provenance` + `version`)
 which is the right shape for computational provenance.
 

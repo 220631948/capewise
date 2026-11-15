@@ -1,7 +1,7 @@
 <!--
 FILE: docs/planning/05-PRODUCT-BACKLOG.md
 PURPOSE: Actionable, multi-dimensionally scored product backlog items (PBIs) for engineering and autonomous agent intake.
-LAST-VERIFIED: 2026-11-06 (reconciliation pass, docs-only: PBI-050 marked IMPLEMENTED on master; PBI-052-054 stale `PBI-051` prerequisite labels corrected and landing status recorded)
+LAST-VERIFIED: 2026-11-14 (PBI-018 problem statement and acceptance criteria corrected to reflect implemented state per SPEC-UPDATE-090; platform audit target is `/platform/auditLogs/entries`, legacy `/__platform__/superadmin/auditLogs` is read-only historical)
 AUTHORITY: High (Actionable Work Queue)
 CHANGE NOTES:
   - 2026-11-06 (reconciliation pass, docs-only; no scoring or wave change): PBI-050 §2 cell set to `IMPLEMENTED` on master with deployment approval outstanding (plan records `Mode: IMPLEMENTED`; pilot suite inside `test:quality`; stale PR #558 must be closed, not merged). §3 PBI-052/053/054: the `PBI-051` prerequisite label was false for all three (none reads PMTiles) — replaced with each item's genuine blocker (pgRouting unprovisioned; TiTiler host absent + `stacSentinelNdvi` owner conflict; boundary-data owner decision), and 2026-11-05 landing status recorded.
@@ -219,15 +219,15 @@ To compare candidates using explicit estimates and evidence confidence, each ite
 ---
 
 ### `PBI-018`: Enterprise Immutable Audit Logging Stream
-- **Type:** `COMPLIANCE` | **Priority:** `P2` | **Complexity:** `M` | **Wave:** `WAVE-4`
+- **Type:** `COMPLIANCE` | **Priority:** `P2` | **Complexity:** `M` | **Wave:** `WAVE-4` | **Status:** `IMPLEMENTED` (2026-11-14, `SPEC-UPDATE-090`)
 - **Parent Feature:** `FEAT-ENT-001` | **Owner Specification:** `docs/features/enterprise/FEAT-ENT-001-immutable-audit-logging.md`, `docs/plans/2026-10-12-pbi-001-sec-008-maps-session-auth-and-pbi-018-audit-logging.md`
-- **Problem Statement:** Audit writes are currently fragmented across `/tenants/{tenantId}/auditLogs` (`server.ts:7498`), `/__platform__/superadmin/auditLogs` (`firestore.rules:193`), and `/audit_logs`, `firestore.rules:196-198` still allows `super_admin` to mutate/delete platform audit logs, security-sensitive routes lack standardized audit emission (`OBS-001`), and `src/components/admin/RBACDiagnosticView.tsx:41-55` silently falls back to hardcoded mock rows (`superadmin123`).
-- **Scope:** Standardize on `/tenants/{tenantId}/auditLogs/{logId}` for tenant-scoped events and `/__platform__/superadmin/auditLogs/{logId}` for platform events; enforce `allow update, delete: if false;` on all audit collections in `firestore.rules`; implement centralized `AuditLogService` with POPIA-compliant SHA-256 `ipHash` and PII redaction; expose `GET /api/admin/audit-logs`; wire `RBACDiagnosticView.tsx` to live API with zero mock fallback in production.
-- **Acceptance Criteria:**
+- **Problem Statement (historical):** Audit writes were fragmented across `/tenants/{tenantId}/auditLogs` (`server.ts:7498`), `/__platform__/superadmin/auditLogs` (`firestore.rules:193`), and `/audit_logs`; `firestore.rules:196-198` allowed `super_admin` to mutate/delete platform audit logs; security-sensitive routes lacked standardized audit emission (`OBS-001`); `RBACDiagnosticView.tsx:41-55` silently fell back to hardcoded mock rows (`superadmin123`).
+- **Scope (as implemented):** Standardized on `/tenants/{tenantId}/auditLogs/{logId}` for tenant-scoped events and `/platform/auditLogs/entries/{logId}` for platform events (server Admin SDK only); enforced `allow update, delete: if false;` on all audit collections in `firestore.rules`; legacy `/__platform__/superadmin/auditLogs` and `/audit_logs` are read-only historical; implemented centralized `AuditLogService` with POPIA-compliant SHA-256 `ipHash` and PII redaction; exposed `GET /api/admin/audit-logs` (`server.ts:2822`); wired `RBACDiagnosticView.tsx` to live API with zero mock fallback.
+- **Acceptance Criteria (verified):**
   - `GIVEN` any privileged mutation across onboarding, invites, member addition, role synchronization, billing, or dossier export
   - `WHEN` the handler executes (succeeding or failing authorization)
-  - `THEN` an append-only `AuditLogRecord` is written with `ipHash` (never raw IP) and redacted PII.
-  - `AND` `firestore.rules` denies `update` and `delete` on `/tenants/{tenantId}/auditLogs/{logId}` and `/__platform__/superadmin/auditLogs/{logId}` for all principals including `super_admin`.
+  - `THEN` an append-only `AuditLogRecord` is written with `ipHash` (never raw IP) and redacted PII via `POST /api/admin/audit-log` (`server.ts:2885`, `requireAuth()` + `adminWriteLimiter`).
+  - `AND` `firestore.rules` denies `update` and `delete` on `/tenants/{tenantId}/auditLogs/{logId}`, `/platform/auditLogs/entries/{logId}`, `/__platform__/superadmin/auditLogs/{logId}`, and `/audit_logs/{logId}` for all principals including `super_admin` (client writes denied; server Admin SDK bypasses rules).
   - `AND` `GET /api/admin/audit-logs` confines `tenant_admin` callers to `req.auth.identity.tenantId` while allowing `super_admin` filtered queries, and `RBACDiagnosticView.tsx` renders explicit empty/error states instead of mock data.
 
 ---

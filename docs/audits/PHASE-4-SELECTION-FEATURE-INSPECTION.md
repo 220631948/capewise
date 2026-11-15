@@ -9,6 +9,9 @@ CHANGE NOTES:
     anchor, and the verification command formatting.
   - 2026-11-13: Workbench now renders the specific validation/geometry message
     after "Query needs attention"; this record updated to match.
+  - 2026-11-13: Delivered the generic attribute table (C.5) and geographic
+    scope propagation (C.12), fixed the per-component scope defect, and
+    refreshed the wiring and verification sections.
 -->
 
 # Phase 4 — Selection & Feature Inspection (Part C.4–C.6)
@@ -94,41 +97,74 @@ that contains the query point matches `crosses` when the polygon is the target.
 - Mounted from `MapToolsZone`; opened from the selection menu in
   `SpatialActionPill` (no new floating button)
 
-### 5. Circle selection
+### 5. Generic feature attribute table
+`src/services/attributeTableService.ts`, `src/components/map/selection/FeatureAttributeTable.tsx`
+
+- Layer-agnostic table for every selectable vector feature
+  (`CadastreDataTableModal` stays the parcel spreadsheet)
+- Pure helpers derive columns (capped at 40), run a case-insensitive search
+  across all property values, apply the active suburb scope, sort with numeric
+  vs string typing and nulls last, and serialise RFC 4180 CSV
+- Rows are virtualized (`@tanstack/react-virtual`), columns are drag-resizable,
+  and the header shows "matched of total" plus the active scope count
+- Map ↔ table sync uses one id scheme (`src/utils/featureId.ts`): selected rows
+  highlight from `selectedIds`; row click = New, Ctrl/Cmd = add, Shift = range add
+- Snapshot-on-open with Refresh; CSV exports exactly the filtered, sorted view
+- Opened from the selection menu or the workbench header; mounted in
+  `MapToolsZone`
+
+### 6. Circle selection
 The selection menu's **Circle / Radius** entry routes to the existing
 parametric buffer flow (map centre pick + radius + true geometry intersection)
 rather than adding a second circle-selection implementation. Click, rectangle
 (box), polygon (lasso/freehand), and multi-select were already present.
+
+### 7. Geographic scope propagation
+`src/services/geographicScopeStore.ts` (new), `src/hooks/useGeographicScope.ts`
+
+- Fixed a real defect: the hook held scope in per-component `useState`, so a
+  suburb clicked in `SuburbLayer` never reached `GeographicScopeBar`, tables, or
+  analysis cards. State now lives in one module store read through
+  `useSyncExternalStore`; `activeSuburbs` is exposed as `ReadonlySet<string>`
+- The workbench filters its snapshot by the active scope before evaluating
+  attribute or location queries, and reports "features in N suburbs"
+- The attribute table applies the same scope filter and shows a scope chip
 
 ## Wiring
 
 | File | Change |
 |---|---|
 | `src/pages/app/MapPage.tsx` | Passes `getSelectionFeatures` (seam-collected vector snapshot) to `MapToolsZone` |
-| `src/pages/app/map/MapToolsZone.tsx` | Owns workbench open state, lazy-loads it, maps Apply to `applySelectionAction` |
-| `src/components/map/toolbars/SpatialActionPill.tsx` | Adds Circle and Query entries to the selection dropdown |
-| `src/hooks/useSpatialSelection.ts` | Set operations + shared feature mapper |
+| `src/pages/app/map/MapToolsZone.tsx` | Owns workbench and attribute-table open state, lazy-loads both, maps Apply to `applySelectionAction` |
+| `src/components/map/toolbars/SpatialActionPill.tsx` | Adds Circle, Query, and Attribute table entries to the selection dropdown |
+| `src/hooks/useSpatialSelection.ts` | Set operations + shared feature mapper; imports `deriveFeatureId` |
+| `src/hooks/useGeographicScope.ts` | Reads the shared store via `useSyncExternalStore` |
+| `src/services/geographicScopeStore.ts` | Process-wide scope + per-suburb cache with subscribers |
 
 ## Not done in this phase (named, not hidden)
 
-- **Generic attribute table for every layer.** `CadastreDataTableModal` remains
-  the full spreadsheet and map↔table sync remains cadastre-scoped. Other layers
-  are inspected through the workbench's virtualized result list.
 - **Circle as a distinct draw mode.** Reuses the parametric buffer path.
 - **Selection persistence.** Selection is still in-memory only.
-- **Geographic scope propagation to queries.** The workbench queries the whole
-  loaded feature snapshot; scope-aware filtering is the next Phase 4 slice
-  (Part C.12).
+- **Per-column filters in the generic table.** Search is global; per-column
+  filters remain in `CadastreDataTableModal`.
 
 ## Verification
 
 - `npx tsc --noEmit`: clean (exit 0, re-run 2026-11-13)
-- `npx eslint "src/" --quiet`: 0 errors (exit 0, re-run 2026-11-13)
-- `npm run test:quality`: 563 passed / 0 failed (551 baseline + 12 new; re-run
+- `npx eslint "src/" --quiet`: 0 errors, 1442 warnings (pre-existing) (re-run
+  2026-11-13)
+- `npm run test:quality`: 583 passed / 0 failed (563 previous + 20 new; re-run
   2026-11-13)
 - `npm run ui:tokens`: passed (re-run 2026-11-13)
+- `npm run docs:links`: passed (re-run 2026-11-13)
+- `npm run governance:gate`: passed (re-run 2026-11-13)
 
-New test file: `src/services/__tests__/selectionQuery.test.ts` (12 tests —
+New test files: `src/services/__tests__/selectionQuery.test.ts` (12 tests —
 operator semantics, AND/OR composition, validation, field descriptors,
 within/contains/overlaps, metres-not-kilometres distance, buffering, invalid
-geometry).
+geometry), `src/services/__tests__/attributeTableService.test.ts` (14 tests —
+suburb lookup, column derivation/cap, search, scope filter, typed sort, nulls
+last, non-mutation, CSV escaping) and
+`src/services/__tests__/geographicScopeStore.test.ts` (6 tests — additive
+updates, snapshot identity, remove/clear, subscriber lifecycle, shared reads,
+cache reset).
