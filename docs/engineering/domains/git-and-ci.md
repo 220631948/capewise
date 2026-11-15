@@ -59,6 +59,12 @@ calling it. Verified 2026-10-02.
 A second workflow, **`CodeQL Security Analysis`** (`.github/workflows/codeql.yml`), runs
 SAST. Verify it too before merge.
 
+A third workflow, **`Security Scan`** (`.github/workflows/security-scan.yml`), runs a weekly
+`npm audit --audit-level=high` (schedule `0 6 * * 1`, plus `workflow_dispatch`). It complements
+`ci.yml` (gitleaks + CodeQL) but is **not** a PR-time gate — there is no
+`.github/workflows/security.yml` in this repository. PR-time security enforcement comes from
+`ci.yml`'s `validate` job plus the local `npm run security:scan` (gitleaks whole-history).
+
 ## Testing reality (no `npm test`)
 
 There is no unified `npm test`. The real gates are `tsx --test` npm scripts:
