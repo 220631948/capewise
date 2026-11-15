@@ -119,7 +119,22 @@ export class AuditAuthorizationError extends Error {
 
 const DEFAULT_SALT = 'capewise-audit-salt-v1';
 
-export function hashIpAddress(rawIp?: string | null, salt: string = process.env.AUDIT_IP_SALT ?? DEFAULT_SALT): string {
+/**
+ * Resolve the audit IP salt. Requires AUDIT_IP_SALT to be configured;
+ * refuses to fall back to a hardcoded default so weak/silent hashing
+ * cannot be introduced by misconfiguration.
+ */
+function getAuditSalt(): string {
+  const salt = process.env.AUDIT_IP_SALT;
+  if (!salt || salt === DEFAULT_SALT) {
+    throw new Error(
+      '[AUDIT] AUDIT_IP_SALT environment variable is required; refusing to run with a default/weak salt'
+    );
+  }
+  return salt;
+}
+
+export function hashIpAddress(rawIp?: string | null, salt: string = getAuditSalt()): string {
   if (!rawIp || typeof rawIp !== 'string' || rawIp.trim() === '') {
     return 'anonymous';
   }
@@ -258,7 +273,7 @@ export class FirestoreAuditLogStore implements AuditLogStore {
 export class AuditLogService {
   constructor(
     private readonly store: AuditLogStore,
-    private readonly salt: string = process.env.AUDIT_IP_SALT ?? DEFAULT_SALT
+    private readonly salt: string = getAuditSalt()
   ) {}
 
   /**
@@ -269,7 +284,7 @@ export class AuditLogService {
    * must use it: a swallowed write failure would report an entry that was
    * never stored.
    */
-  async logEvent(input: AuditLogInput, options: { strict?: boolean } = {}): Promise<AuditLogEntry> {
+  async logEvent(input: AuditLogInput, options: { strict?: boolean } = { strict: true }): Promise<AuditLogEntry> {
     const isPlatform =
       !input.tenantId ||
       input.tenantId === 'platform' ||
