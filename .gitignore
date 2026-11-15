@@ -222,6 +222,22 @@ qa_artifacts/
 .capewise-pgdata/
 .capewise-pg.log
 
+# Security-loop state bus: local, non-destructive evidence with endpoint/parameter
+# pointers. Never commit; it is working state, not a repository contract.
+.security-loop/
+
+# Agent-generated temporary tsconfig scopes used for scoped tsc runs.
+tsconfig.*.tmp.json
+
 # Root navigation atlas is tracked despite the blanket *.md rule (2026-10-26 Phase 1).
 !PROJECT_MAP.md
+
+.perch
+.logs
+.idea
+.vscode
+planning
+plans
+playwright-report
+
 
