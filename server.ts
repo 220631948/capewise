@@ -291,7 +291,7 @@ import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
-import { scrubLlmPayload } from './src/server/middleware/llmPayloadScrubber.ts';
+import { scrubLlmPayload, scrubObject } from './src/server/middleware/llmPayloadScrubber.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports, used server-side for spatial buffer/intersection/distance APIs.
@@ -956,18 +956,16 @@ async function startServer() {
 
   app.use('/api', cors({
     origin: (origin, callback) => {
+      // Origin-less requests are non-browser clients (health probes, server-to-server).
+      // They get no CORS grant but must not be failed: `origin: false` omits the headers,
+      // and credentials are only ever granted to an allowlisted browser origin.
       if (!origin) {
-        // Allow non-browser clients (curl, server-to-server) with no origin
-        callback(null, true);
+        callback(null, false);
         return;
       }
-      if (allowedCorsOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error(`CORS origin blocked: ${origin}`));
-      }
+      callback(null, allowedCorsOrigins.includes(origin));
     },
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
+    methods: ['GET', 'POST', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'x-requested-with'],
     credentials: true,
     maxAge: 3600,
@@ -1258,7 +1256,17 @@ async function startServer() {
   const pool = createPool();
   const { db: drizzleDb } = await import('./src/db/index.ts');
   const { BlobServiceClient } = await import('@azure/storage-blob');
-  const blobClient = BlobServiceClient.fromConnectionString(process.env.AZURE_STORAGE_CONNECTION_STRING || '');
+  // Optional dependency: absent/malformed config must not abort startup. registerHealthRoute
+  // treats a null client as "storage not configured"; upload routes fail per-request instead.
+  let blobClient: InstanceType<typeof BlobServiceClient> | null = null;
+  const blobConnectionString = process.env.AZURE_STORAGE_CONNECTION_STRING;
+  if (blobConnectionString) {
+    try {
+      blobClient = BlobServiceClient.fromConnectionString(blobConnectionString);
+    } catch (err: any) {
+      console.warn('[STORAGE] Azure Blob client unavailable:', err?.message);
+    }
+  }
 
   registerHealthRoute(app, {
     getAdminApp: () => adminApp,
@@ -1816,6 +1824,12 @@ async function startServer() {
 
   app.post('/api/gemini', geminiLimiter, scrubLlmPayload, async (req, res) => {
     const { action, payload } = req.body;
+    // VQ-001: scrub PII from payload before any value reaches the Gemini SDK.
+    // The upstream scrubLlmPayload middleware only touches res.locals; this is
+    // the authoritative server-side scrub on the request path.
+    if (payload && typeof payload === 'object') {
+      scrubObject(payload);
+    }
     const apiKey = process.env.GEMINI_API_KEY;
 
     // Quota-burn & Prompt injection guardrails (TD-1)
@@ -2749,7 +2763,7 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/admin/bootstrap', adminBootstrapLimiter, async (req, res) => {
+  app.post('/api/admin/bootstrap', adminBootstrapLimiter, requireAuth(), adminRequireRole(['super_admin', 'tenant_admin']), async (req, res) => {
     const db = getDb();
     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     
@@ -2781,6 +2795,12 @@ Your answers MUST adhere to the following rules:
     const assignedRole = role || 'tenant_admin';
     if (!ASSIGNABLE_ROLES.includes(assignedRole)) {
       return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
+    }
+
+    // Anti-self-escalation: only an authenticated super_admin may grant super_admin.
+    const actorIdentity = (req as AuthedRequest).auth.identity;
+    if (assignedRole === 'super_admin' && actorIdentity?.role !== 'super_admin') {
+      return res.status(403).json({ error: "Forbidden: only super_admin may grant super_admin" });
     }
 
     try {
@@ -3090,7 +3110,7 @@ Your answers MUST adhere to the following rules:
   };
   app.get('/api/admin/auth-diagnostics', adminRequireRole(['super_admin']), createAuthDiagnosticsHandler(authDiagnosticsDeps));
 
-  app.get('/api/auth/status', createAuthStatusHandler(authDiagnosticsDeps));
+  app.get('/api/auth/status', requireAuth(), createAuthStatusHandler(authDiagnosticsDeps));
 
   // Core helper function: verifyOrProvisionUser
   // Checks for existence of user IDs (like 'usr-3') in both SQL user table, Firebase Auth, and Firestore before proceeding with impersonation, auto-creating a stub if missing.
