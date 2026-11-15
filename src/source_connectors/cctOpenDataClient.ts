@@ -566,6 +566,9 @@ export async function queryCCTParcelById(objectId: string, options: { signal?: A
 
 export async function searchCCTParcels(searchTerm: string) {
   const cleanTerm = searchTerm.trim();
+  // VQ-005: escape single quotes so user input cannot break out of the ArcGIS
+  // REST WHERE string literal (classic WHERE-clause injection).
+  const escapedTerm = cleanTerm.replace(/'/g, "''");
   const cacheKey = `search_parcels_${cleanTerm.toLowerCase()}`;
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
@@ -593,11 +596,11 @@ export async function searchCCTParcels(searchTerm: string) {
   }
 
   const isNumeric = /^\d+$/.test(cleanTerm);
-  let where = `TAG_VALUE LIKE '${cleanTerm.toUpperCase()}%' OR Town_name LIKE '${cleanTerm.toUpperCase()}%'`;
+  let where = `TAG_VALUE LIKE '${escapedTerm.toUpperCase()}%' OR Town_name LIKE '${escapedTerm.toUpperCase()}%'`;
   if (isNumeric) {
-    where = `TAG_VALUE = '${cleanTerm}'`;
+    where = `TAG_VALUE = '${escapedTerm}'`;
   } else {
-    where = `Town_name LIKE '${cleanTerm.toUpperCase()}%' OR MUNICNAME LIKE '${cleanTerm.toUpperCase()}%'`;
+    where = `Town_name LIKE '${escapedTerm.toUpperCase()}%' OR MUNICNAME LIKE '${escapedTerm.toUpperCase()}%'`;
   }
   
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=*&returnGeometry=true&resultRecordCount=10`;
