@@ -498,6 +498,15 @@ const searchLimiter = rateLimit({
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
+// CSP violation reports are browser-initiated and unauthenticated; cap the
+// volume so a noisy page cannot flood the log or the event loop.
+const cspReportLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 30,
+  message: { code: "RATE_LIMITED", message: "Too many CSP reports." },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 const adminBootstrapLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
@@ -556,7 +565,8 @@ async function startServer() {
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    // VQ-012: HSTS preload (add after HTTPS stability confirmed and domain submitted to hstspreload.org).
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
     res.setHeader(
@@ -572,7 +582,8 @@ async function startServer() {
       "child-src 'self' blob:; " +
       "object-src 'none'; " +
       "frame-ancestors 'none'; " +
-      "base-uri 'self';"
+      "base-uri 'self'; " +
+      "report-uri https://capewise-fd-dev-api.azurewebsites.net/api/csp-report;"
     );
     next();
   });
@@ -1275,6 +1286,22 @@ async function startServer() {
     getBlobClient: () => blobClient,
   });
 
+  // CSP violation sink (VQ-009). Browsers POST `application/csp-report`; the
+  // global express.json() ignores that media type, so parse it here. Nothing is
+  // persisted: one bounded log line per report, 204 back to the browser.
+  app.post(
+    '/api/csp-report',
+    cspReportLimiter,
+    express.json({ type: ['application/csp-report', 'application/json'], limit: '16kb' }),
+    (req, res) => {
+      const report = (req.body || {})['csp-report'] || req.body || {};
+      const directive = String(report['effective-directive'] || report['violated-directive'] || 'unknown').slice(0, 64);
+      const blocked = String(report['blocked-uri'] || '').slice(0, 200);
+      console.warn('[CSP_REPORT]', directive, blocked);
+      res.status(204).end();
+    },
+  );
+
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
   //
@@ -1469,21 +1496,20 @@ async function startServer() {
       // Bearer verify + identity resolution handled by requireAuth (Phase 2).
       const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
 
-      // Require explicit tenantId for non-super callers to prevent cross-tenant mutation
-      if (!isSuper) {
-        if (!tenantId) {
-          return res.status(400).json({ error: "tenantId is required for this operation", code: 'TENANT_ID_REQUIRED' });
-        }
-        if (callerTenantId !== tenantId) {
-          return res.status(403).json({ error: "Forbidden: Cannot process GeoJSON for a different tenant" });
-        }
+      // Derive effective tenant from verified JWT identity. Super-admin may act on behalf of a specific tenant.
+      const effectiveTenantId = isSuper ? (tenantId || callerTenantId) : callerTenantId;
+      if (!effectiveTenantId) {
+        return res.status(400).json({ error: "tenantId is required for this operation", code: 'TENANT_ID_REQUIRED' });
+      }
+      if (!isSuper && tenantId && tenantId !== callerTenantId) {
+        return res.status(403).json({ error: "Forbidden: Cannot process GeoJSON for a different tenant" });
       }
 
       const layerRef = db.collection('imported_geojson').doc(layerId);
       const layerSnap = await layerRef.get();
       if (layerSnap.exists) {
         const layerData = layerSnap.data();
-        if (!isSuper && layerData?.tenantId && layerData.tenantId !== callerTenantId) {
+        if (!isSuper && layerData?.tenantId && layerData.tenantId !== effectiveTenantId) {
           return res.status(403).json({ error: 'Forbidden: Cannot process GeoJSON for another tenant' });
         }
       }
@@ -1514,17 +1540,16 @@ async function startServer() {
       // Bearer verify + identity resolution handled by requireAuth (Phase 2).
       const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
 
-      // Require explicit tenantId for non-super callers to prevent cross-tenant mutation
-      if (!isSuper) {
-        if (!tenantId) {
-          return res.status(400).json({ error: "tenantId is required for this operation", code: 'TENANT_ID_REQUIRED' });
-        }
-        if (callerTenantId !== tenantId) {
-          return res.status(403).json({ error: "Forbidden: Cannot recompute tiles for a different tenant" });
-        }
+      // Derive effective tenant from verified JWT identity. Super-admin may act on behalf of a specific tenant.
+      const effectiveTenantId = isSuper ? (tenantId || callerTenantId) : callerTenantId;
+      if (!effectiveTenantId) {
+        return res.status(400).json({ error: "tenantId is required for this operation", code: 'TENANT_ID_REQUIRED' });
+      }
+      if (!isSuper && tenantId && tenantId !== callerTenantId) {
+        return res.status(403).json({ error: "Forbidden: Cannot recompute tiles for a different tenant" });
       }
 
-      const targetTenant = tenantId || callerTenantId;
+      const targetTenant = effectiveTenantId;
       console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${targetTenant}...`);
       // In a real environment, this would call tippecanoe or a tile server API
       // Here we just simulate success
@@ -3110,7 +3135,8 @@ Your answers MUST adhere to the following rules:
   };
   app.get('/api/admin/auth-diagnostics', adminRequireRole(['super_admin']), createAuthDiagnosticsHandler(authDiagnosticsDeps));
 
-  app.get('/api/auth/status', requireAuth(), createAuthStatusHandler(authDiagnosticsDeps));
+  // Public reachability: /api/auth/status is unauthenticated by contract (endpoints.tsv row 17).
+  app.get('/api/auth/status', createAuthStatusHandler(authDiagnosticsDeps));
 
   // Core helper function: verifyOrProvisionUser
   // Checks for existence of user IDs (like 'usr-3') in both SQL user table, Firebase Auth, and Firestore before proceeding with impersonation, auto-creating a stub if missing.
@@ -9548,6 +9574,16 @@ Your answers MUST adhere to the following rules:
 
   // Register Sentry error-handling middleware after all routes
   setupServerErrorHandler(app);
+
+  // VQ-007: Centralized production error middleware. Returns a generic,
+  // non-revealing message to the client in production; detail is already
+  // captured server-side via Sentry (scrubbed by serverBeforeSendScrubber).
+  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (res.headersSent) return _next(err);
+    const isProd = process.env.NODE_ENV === 'production';
+    const status = err.status || err.statusCode || 500;
+    res.status(status).json({ error: isProd ? 'Internal server error' : err.message });
+  });
 
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
