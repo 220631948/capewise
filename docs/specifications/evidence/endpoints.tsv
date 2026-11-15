@@ -12,10 +12,10 @@ GET	/api/places/details/:placeId	-	mapsLimiter	2429
 GET	/api/streetview/static	-	mapsLimiter	2570
 GET	/api/map/static-thumbnail	-	mapsLimiter	2773
 GET	/api/property/streetview-availability	-	mapsLimiter	2809
-POST	/api/admin/bootstrap	-	-	2851
+POST	/api/admin/bootstrap	guard	adminBootstrapLimiter	2791
 POST	/api/admin/audit-log	guard	adminWriteLimiter	2885
 GET	/api/admin/auth-diagnostics	guard	-	2914
-GET	/api/auth/status	-	-	2942
+GET	/api/auth/status	-	-	3139
 POST	/api/auth/seed-if-empty	-	devSeedLimiter	3234
 POST	/api/admin/create-user	guard	-	3299
 POST	/api/admin/invite	guard	-	3361
