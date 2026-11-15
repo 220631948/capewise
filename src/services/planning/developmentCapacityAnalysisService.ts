@@ -286,7 +286,7 @@ export function calculateCapacityForParcels(
     areaSqm?: number;
     geometry?: unknown;
   }>,
-  scope?: { activeSuburbs: Set<string>; isCitywide: boolean }
+  scope?: { activeSuburbs: ReadonlySet<string>; isCitywide: boolean }
 ): DevelopmentCapacityAnalysisResult {
   const activeSuburbs = scope?.activeSuburbs ?? new Set<string>();
   const isCitywide = scope?.isCitywide ?? true;
@@ -325,7 +325,7 @@ export function calculateCapacityForParcels(
  * from the CoCT ODP address point endpoint or live cadastre source.
  */
 export function calculateCapacityFromDemoStore(
-  scope?: { activeSuburbs: Set<string>; isCitywide: boolean }
+  scope?: { activeSuburbs: ReadonlySet<string>; isCitywide: boolean }
 ): DevelopmentCapacityAnalysisResult {
   const parcels = (CADASTRE_PARCELS_STORE || []).map((p) => ({
     id: p.id,

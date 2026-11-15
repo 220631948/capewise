@@ -46,7 +46,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Check, Filter, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { Check, Filter, MapPin, Plus, RefreshCw, Table2, Trash2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { SelectionAction } from '@/hooks/useSpatialSelection';
 import {
@@ -62,6 +62,8 @@ import {
   type FieldDescriptor,
 } from '@/services/attributeQueryService';
 import { selectByLocation, type SpatialRelation } from '@/services/locationQueryService';
+import { useGeographicScope } from '@/hooks/useGeographicScope';
+import { filterFeatures } from '@/services/attributeTableService';
 
 export interface SelectionWorkbenchProps {
   /** Returns the current vector feature snapshot (seam-collected). */
@@ -72,6 +74,8 @@ export interface SelectionWorkbenchProps {
   onApply: (action: SelectionAction, features: GeoJSON.Feature[]) => void;
   onClear: () => void;
   onClose: () => void;
+  /** Opens the generic attribute table; omitted when the host has no table. */
+  onOpenTable?: () => void;
   className?: string;
 }
 
@@ -227,10 +231,16 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
   onApply,
   onClear,
   onClose,
+  onOpenTable,
   className,
 }) => {
   const [tab, setTab] = useState<'attributes' | 'location'>('attributes');
   const [features, setFeatures] = useState<GeoJSON.Feature[] | null>(null);
+  const { activeSuburbs, isCitywide, scopeSuburbs } = useGeographicScope();
+  const scopedFeatures = useMemo(() => {
+    if (!features) return null;
+    return isCitywide ? features : filterFeatures(features, { scopeSuburbs: activeSuburbs });
+  }, [features, activeSuburbs, isCitywide]);
   const [fields, setFields] = useState<FieldDescriptor[]>([]);
   const [conditions, setConditions] = useState<Condition[]>([]);
   const [conjunction, setConjunction] = useState<'and' | 'or'>('and');
@@ -282,27 +292,27 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
   };
 
   const runAttributeQuery = useCallback((): QueryOutcome => {
-    if (!features) return { features: [], error: 'No features loaded yet.', total: 0 };
+    if (!scopedFeatures) return { features: [], error: 'No features loaded yet.', total: 0 };
     const filter = buildFilter(conditions, conjunction);
     if (!filter) {
-      return { features: [], error: 'Add at least one complete condition.', total: features.length };
+      return { features: [], error: 'Add at least one complete condition.', total: scopedFeatures.length };
     }
     const validation = validateFilter(filter);
     if (!validation.valid) {
-      return { features: [], error: validation.error ?? 'Invalid query.', total: features.length };
+      return { features: [], error: validation.error ?? 'Invalid query.', total: scopedFeatures.length };
     }
-    const result = evaluateFilterAgainstFeatures(filter, features);
+    const result = evaluateFilterAgainstFeatures(filter, scopedFeatures);
     return { features: result.features, error: null, total: result.totalCount };
-  }, [conditions, conjunction, features]);
+  }, [conditions, conjunction, scopedFeatures]);
 
   const runLocationQuery = useCallback((): QueryOutcome => {
-    if (!features) return { features: [], error: 'No features loaded yet.', total: 0 };
+    if (!scopedFeatures) return { features: [], error: 'No features loaded yet.', total: 0 };
     const sources = sourceFeatures.filter((feature) => Boolean(feature.geometry));
     if (sources.length === 0) {
       return {
         features: [],
         error: 'Select one or more features on the map to use as the source geometry.',
-        total: features.length,
+        total: scopedFeatures.length,
       };
     }
 
@@ -312,22 +322,22 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
     const numericBuffer = Number(bufferMeters);
 
     for (const source of sources) {
-      const result = selectByLocation(features, {
+      const result = selectByLocation(scopedFeatures, {
         geometry: source.geometry,
         relation,
         distanceMeters: Number.isFinite(numericDistance) ? numericDistance : 0,
         bufferMeters: Number.isFinite(numericBuffer) && numericBuffer > 0 ? numericBuffer : 0,
       });
       if (result.error) {
-        return { features: [], error: result.error, total: features.length };
+        return { features: [], error: result.error, total: scopedFeatures.length };
       }
       result.features.forEach((feature) => {
         if (!excluded.has(feature)) matched.add(feature);
       });
     }
 
-    return { features: Array.from(matched), error: null, total: features.length };
-  }, [bufferMeters, distanceMeters, features, relation, sourceFeatures]);
+    return { features: Array.from(matched), error: null, total: scopedFeatures.length };
+  }, [bufferMeters, distanceMeters, relation, scopedFeatures, sourceFeatures]);
 
   const preview = () => setOutcome(tab === 'attributes' ? runAttributeQuery() : runLocationQuery());
 
@@ -367,6 +377,16 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           )}
         </div>
         <div className="flex items-center gap-1">
+          {onOpenTable && (
+            <button
+              type="button"
+              onClick={onOpenTable}
+              aria-label="Open attribute table"
+              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-surface-500 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:bg-surface-800 dark:hover:text-surface-100"
+            >
+              <Table2 className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={refresh}
@@ -411,11 +431,13 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
       </div>
 
       <p className="mb-2 text-[11px] text-surface-500 dark:text-surface-400" aria-live="polite">
-        {features === null
+        {scopedFeatures === null
           ? 'Loading features…'
-          : features.length === 0
-            ? 'No selectable features are currently loaded. Enable a vector layer.'
-            : `${features.length} selectable features loaded.`}
+          : scopedFeatures.length === 0
+            ? isCitywide
+              ? 'No selectable features are currently loaded. Enable a vector layer.'
+              : 'No selectable features in the active suburb scope.'
+            : `${scopedFeatures.length} selectable features${isCitywide ? '' : ` in ${scopeSuburbs.length} suburb${scopeSuburbs.length === 1 ? '' : 's'}`}.`}
       </p>
 
       {tab === 'attributes' && (

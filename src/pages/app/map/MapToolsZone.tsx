@@ -38,8 +38,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-13 (Phase 4): lazy-mounts SelectionWorkbench for select-by-attribute /
- *     select-by-location; new optional getSelectionFeatures prop supplies the vector
- *     snapshot; circle entry routes to the parametric buffer (single circle engine).
+ *     select-by-location and FeatureAttributeTable for the generic attribute table;
+ *     new optional getSelectionFeatures prop supplies the vector snapshot; circle
+ *     entry routes to the parametric buffer (single circle engine).
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets), dynamic rightOffset integration via useMapWorkspace for drawer collision avoidance, clear vertical spacing below MapSearchZone, and replaced text-white with text-surface-50.
  *   - 2026-11-07: Added responsive top margin and padding to spatial action pill to prevent notch collision.
  *   - 2026-11-07: Converted ParametricBufferPanel and IntersectionResultsPanel to React.lazy() to resolve [INEFFECTIVE_DYNAMIC_IMPORT] warnings.
@@ -66,6 +67,7 @@ import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
 const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
 const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
 const SelectionWorkbench = lazy(() => import("@/components/map/selection/SelectionWorkbench").then(m => ({ default: m.SelectionWorkbench })));
+const FeatureAttributeTable = lazy(() => import("@/components/map/selection/FeatureAttributeTable").then(m => ({ default: m.FeatureAttributeTable })));
 import { SiteMeasurementHUD } from "@/components/map/SiteMeasurementHUD";
 import { ArcGisSpatialGeoprocessingHUD } from "@/components/map/ArcGisSpatialGeoprocessingHUD";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
@@ -147,6 +149,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   getSelectionFeatures,
 }) => {
   const [isQueryBuilderOpen, setIsQueryBuilderOpen] = React.useState(false);
+  const [isAttributeTableOpen, setIsAttributeTableOpen] = React.useState(false);
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const workspace = (() => {
     try {
@@ -195,6 +198,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           isMeasuring={isMeasuringMode}
           onToggleMeasure={() => setIsMeasuringMode((prev) => !prev)}
           onOpenQueryBuilder={getSelectionFeatures ? () => setIsQueryBuilderOpen((prev) => !prev) : undefined}
+          onOpenAttributeTable={getSelectionFeatures ? () => setIsAttributeTableOpen((prev) => !prev) : undefined}
+          isAttributeTableOpen={isAttributeTableOpen}
           onSelectByCircle={() => {
             setShowBuffer(true);
             setIsBufferPicking(true);
@@ -234,6 +239,25 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               }}
               onClear={() => spatialSelection.clear()}
               onClose={() => setIsQueryBuilderOpen(false)}
+              onOpenTable={getSelectionFeatures ? () => setIsAttributeTableOpen(true) : undefined}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Generic feature attribute table (map ↔ table selection sync) */}
+      {isAttributeTableOpen && getSelectionFeatures && (
+        <div className="pointer-events-none absolute inset-x-2 bottom-2 z-[var(--z-tool-strip,30)] flex justify-center sm:inset-x-4 sm:bottom-4">
+          <Suspense fallback={null}>
+            <FeatureAttributeTable
+              getFeatures={getSelectionFeatures}
+              selectedIds={spatialSelection.selectedIds ?? new Set<string>()}
+              onApplySelection={(action, features) => {
+                spatialSelection.applySelectionAction(action, features);
+              }}
+              onClearSelection={() => spatialSelection.clear()}
+              onClose={() => setIsAttributeTableOpen(false)}
+              className="pointer-events-auto w-full max-w-[72rem]"
             />
           </Suspense>
         </div>
