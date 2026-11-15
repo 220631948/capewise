@@ -1,9 +1,10 @@
 <!--
 FILE: docs/plans/2026-10-15-first-r200-customer-wedge-and-open-mcp-plan.md
 PURPOSE: Owner-approved R200 concierge product intent, conditional operating preparation, deferred automation and preserved inherited plan.
-LAST-VERIFIED: 2026-10-30 (payment-route rows re-read against `server.ts` at HEAD; source inspection only — packaging/legal/seal rows remain as recorded 2026-10-19)
+LAST-VERIFIED: 2026-11-13 (T4/T5 implemented: legacy webhook fail-closed, mock-complete gated; checkout 503 still pending T2)
 AUTHORITY: Conditional planning only; no application implementation, charge or deployment authorization
 CHANGE NOTES:
+  - 2026-11-13: T4 (legacy `/api/billing/webhook` fail-closed) and T5 (`/api/billing/mock-complete` gated behind `MOCK_PAYFAST==='true' && NODE_ENV!=='production'`) implemented in `server.ts`. The 2026-10-30 note claiming "unconfigured checkout/webhook/mock-complete routes DO return 503... webhooks fail closed" was aspirational — checkout 503 still pending T2 (single factory), legacy webhook fail-closed now done, mock-complete gate now done. Read current payment state from `docs/plans/2026-10-30-pbi-039-040-payment-provider-single-factory.md`.
   - 2026-10-30 (B-T1/B-T2 follow-up, commit 01820c3 on verification-honesty): the payment-behavior corrections logged in the note below are themselves now partly superseded — unconfigured checkout/webhook/mock-complete routes DO return 503 {code:PSP_NOT_CONFIGURED}, webhooks fail closed, and non-COMPLETE webhook payloads can no longer mint entitlement tokens. Read current payment state from docs/plans/2026-10-30-pbi-039-040-payment-provider-single-factory.md, not from in-line prose (AGENTS.md section 15: prefer pointers to restatement).
   - 2026-10-30 (PAYMENT-PROVIDER-CONFLICT): corrected decision row **E** and the §6 Billing row — checkout does not return `503 PSP_NOT_CONFIGURED` (no 503 exists in code; both paths run on the mock provider), and the webhook is not acknowledgement-only. The 503 was real from `c6bb32d` 2026-10-11 until `19bba44` 2026-10-28. Evidence + remediation plan: `2026-10-30-pbi-039-040-payment-provider-single-factory.md`. Concierge bypass decision, R199/R450 packaging, QDR-052/053 gates and all authorization limits unchanged; no implementation authorization granted.
   - 2026-10-19 (Wave 1 Reconciliation): Codified approved Dual-Tier packaging (R199 Factual Snapshot / R450 Planning Feasibility), High Court rates shock judicial notice (SAPOA v City of Cape Town, 30 April 2026), two-stage dual-digest cryptographic sealing, POPIA separable identity layer, fail-closed cadastre gap ledger, and deterministic in-process geoprocessing.
@@ -11,7 +12,7 @@ CHANGE NOTES:
   - 2026-10-16 (QDR-060): Supersedes QDR-059 for this package; both buyer groups remain research candidates.
   - 2026-10-16 (QDR-055/058): Both buyer groups retained as discovery candidates after parallel-session conflict; three-paid/twelve-conversation continuation gate preserved.
   - 2026-10-16: qualified the source and professional-scope questions. City policy supports released open-data business use; exact item/service/map rights and the precise regulatory scope remain unresolved. No offer/publication, contact, charge or implementation is authorized.
-  - 2026-10-15: reconciled six interview rounds and exact Markdown authorization; superseded inherited execution claims.
+  - 2026-10-15: reconciled six interview rounds and exact MarkDown authorization; superseded inherited execution claims.
 -->
 
 # PBI-039 — R200 agent planning/source brief: conditional preparation plan

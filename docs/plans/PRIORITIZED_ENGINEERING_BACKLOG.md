@@ -1,8 +1,10 @@
 <!--
 FILE: docs/plans/PRIORITIZED_ENGINEERING_BACKLOG.md
 PURPOSE: Ranked engineering tasks with evidence, acceptance, tests, ownership and decision blockers.
-LAST-VERIFIED: 2026-10-12
-CHANGE NOTES: SEC-001 reconciled to implemented source (dea33ca) with contract-test evidence. 2026-10-12 post-implementation pass reconciled SEC-002 (PBI-019), SEC-008 (PBI-001), OBS-001 (PBI-018), and DOC-004 (ADR-001/002 body reconciliation) to implemented/verified status.
+LAST-VERIFIED: 2026-11-14 (OBS-001 audit write target corrected to `/platform/auditLogs/entries`; legacy `/__platform__/superadmin/auditLogs` is read-only historical)
+CHANGE NOTES:
+  - 2026-11-14: Corrected OBS-001 audit write target from `/__platform__/superadmin/auditLogs` to `/platform/auditLogs/entries` (server Admin SDK); legacy collection is read-only historical.
+  - 2026-10-12: SEC-001 reconciled to implemented source (dea33ca) with contract-test evidence. 2026-10-12 post-implementation pass reconciled SEC-002 (PBI-019), SEC-008 (PBI-001), OBS-001 (PBI-018), and DOC-004 (ADR-001/002 body reconciliation) to implemented/verified status.
 -->
 
 # Prioritized Engineering Backlog — 2026-10-12
@@ -170,7 +172,7 @@ P0 denotes critical security/data/correctness risk; P1 high-impact reliability/a
 ### OBS-001 — Structured audit logging for security-sensitive routes
 - **Category/status:** Observability/compliance; IMPLEMENTED in source (2026-10-12, `PBI-018` / `FEAT-ENT-001` / `ENAB-014`).
 - **Problem/evidence (historical gap):** audit logging was previously absent in `server.ts`.
-- **Current implementation:** `src/services/audit/AuditLogService.ts` writes immutable append-only audit logs to `/tenants/{tenantId}/auditLogs/{logId}` and `/__platform__/superadmin/auditLogs/{logId}` with salted SHA-256 IP hashing (`hashIpAddress`) and recursive secret redaction (`redactAuditMetadata`); client writes blocked in `firestore.rules:189–285`; `GET /api/admin/audit-logs` (`server.ts:8035–8135`) wired to `src/components/admin/RBACDiagnosticView.tsx:50–130` with mock `superadmin123` fallback removed.
+- **Current implementation:** `src/services/audit/AuditLogService.ts` writes immutable append-only audit logs to `/tenants/{tenantId}/auditLogs/{logId}` and `/platform/auditLogs/entries/{logId}` with salted SHA-256 IP hashing (`hashIpAddress`) and recursive secret redaction (`redactAuditMetadata`); client writes blocked in `firestore.rules:189–285` (legacy `/__platform__/superadmin/auditLogs` and `/audit_logs` are read-only historical); `GET /api/admin/audit-logs` (`server.ts:2822–2920`) wired to `src/components/admin/RBACDiagnosticView.tsx:50–130` with mock `superadmin123` fallback removed.
 - **Affected modules:** `src/services/audit/AuditLogService.ts`, `server.ts`, `firestore.rules`, `src/components/admin/RBACDiagnosticView.tsx`, `scripts/pbi018.audit_logging.test.ts`.
 - **Dependencies:** SEC-001/SEC-008 principal resolution.
 - **Acceptance (met in source):** Structured events (`actorUid`, `tenantId`, `action`, `outcome`, `ipHash`, redacted `metadata`); zero secrets/raw IPs in logs; verified by `scripts/pbi018.audit_logging.test.ts` (6/6 PASS) and `scripts/firestore_rules.static.test.ts` (4/4 PASS).

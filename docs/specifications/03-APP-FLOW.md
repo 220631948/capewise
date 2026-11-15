@@ -2,11 +2,12 @@
 FILE: docs/specifications/03-APP-FLOW.md
 PURPOSE: The movement layer of the CapeWise specification spine — how actors actually enter,
   navigate, transact, fail and recover inside the application, modelled as named flows.
-LAST-VERIFIED: 2026-10-17 sign-in return and recovery-focus scope only; full census 2026-10-08 against src/App.tsx, src/main.tsx, src/layouts/{AppLayout,PublicLayout}.tsx,
+LAST-VERIFIED: 2026-11-14 (FLOW-013 audit-write error path re-verified against the working tree; sign-in return and recovery-focus scope 2026-10-17; full census 2026-10-08 against src/App.tsx, src/main.tsx, src/layouts/{AppLayout,PublicLayout}.tsx,
   src/components/{RequireAuth,TenantSwitcher}.tsx, src/components/auth/*, src/components/layout/*,
   src/components/map/rail/LeftDiscoveryRail.tsx, src/contexts/{AuthContext,useProfile,ConnectionHealthContext,
-  ImpersonationContext}.tsx, src/hooks/*, src/pages/**, firestore.rules, server.ts, firebase.json.
+  ImpersonationContext}.tsx, src/hooks/*, src/pages/**, firestore.rules, server.ts, firebase.json — otherwise unchanged)
 CHANGE NOTES:
+  - 2026-11-14 (FLOW-013 only, source-verified): the impersonation audit path now POSTs to `/api/admin/audit-log`; it no longer writes Firestore from the browser, failures throw client-side and return HTTP 500 server-side, and actor/IP/role are stamped server-side. Other flows and the historical census remain unchanged.
   - 2026-10-17 (scoped browser QA): sign-in return navigation now retains internal pathname,
     query, and hash; password-recovery dismissal restores its opening button's focus.
     FLOW-011's project-page fixture finding is superseded by the scoped amendment below.
@@ -831,12 +832,12 @@ FLOW-011 claims to verified status.
 | Decision points | D1 Read-only? `isReadOnly` is a **client boolean** keyed on the impersonator's role (`ImpersonationContext.tsx:88`); no server enforces read-only, so write ability is the *target's* claims. D2 Whether an SA may impersonate to view a map at all — the SA map barrier (FLOW-019) pushes support toward impersonation as the only working path, generating audit noise |
 | Validation | Claims check server-side; no re-authentication step (no step-up), no expiry, no per-session consent record |
 | Alternate paths | Tenant switcher (`TenantSwitcher.tsx:140-207`) is effectively impersonation of a *tenant* rather than a user: it POSTs `/api/onboard` with the target `tenantId` and re-mints claims — with no membership check and no audit entry |
-| Error paths | E1 The audit UI renders **fabricated rows** because `impersonation_logs` has no `firestore.rules` match and is therefore unreadable by any client, including an SA (`ImpersonationLogsPage.tsx:61-76`) — and the fallback rows contain a personal email address committed in source. E2 The browser-side audit path (`auditService.logAction`) requires `super_admin` claims to write at all (`firestore.rules:194`), is skipped for `targetTenant === 'system'`, and swallows failures to `console.error` (`AuditService.ts:107-118,131`); `ipAddress` is hardcoded `'127.0.0.1'` (`:102`), so every audit row's origin field is false. E3 `stopImpersonation` mints a bare token for the admin, relying on stored claims; if the admin abandons the session mid-flight, nothing revokes it (`revokeRefreshTokens` is only called by `/api/admin/force-password-reset`) |
+| Error paths | E1 The audit UI renders **fabricated rows** because `impersonation_logs` has no `firestore.rules` match and is therefore unreadable by any client, including an SA (`ImpersonationLogsPage.tsx:61-76`) — and the fallback rows contain a personal email address committed in source. E2 The browser-side audit path (`auditService.logAction`) performs no direct Firestore write: it requires an authenticated session and POSTs to `POST /api/admin/audit-log`, throwing on a missing session or a non-2xx response (`AuditService.ts:72-100`); the route stamps actor identity, role, `req.ip` and user agent from the verified token/request, so the client `ipAddress` field is unused, and it answers HTTP 500 when the entry was not persisted (`server.ts:2885-2958`). E3 `stopImpersonation` mints a bare token for the admin, relying on stored claims; if the admin abandons the session mid-flight, nothing revokes it (`revokeRefreshTokens` is only called by `/api/admin/force-password-reset`) |
 | Recovery paths | Banner "Exit impersonation" → token swap back; a hard reload lands on the restored session |
 | Completion state | Admin saw the target's UI; a trustworthy audit record **should** exist |
 | Side effects | Full session replacement; claims cache rewritten |
 | Data Read | `user_profiles/{target}`, `impersonation_logs` (unreadable) |
-| Data Written | `impersonation_logs` (server), audit log docs (client, best-effort) |
+| Data Written | `impersonation_logs` (server), audit log docs (server route; client POST) |
 | Notifications | Banner while active; toast on start/end (client-generated) |
 | Permission checks | Server 403 unless SA or same-tenant TA; client banner only |
 | Related requirements | PRD-FR-006, PRD-FR-027 · PRD-BR-005 · TRD-SEC-006, TRD-OBS-002 · DB-ENT-034/035/008 · Phase 3 |

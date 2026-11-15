@@ -7,8 +7,18 @@ PURPOSE:
   Cartography services.
 LAST-VERIFIED: 2026-11-13
 CHANGE NOTES:
-  - 2026-11-13: EGM review (Stages 5-8, consolidated report; see
-    consolidated_review_report.md / goldfish_review_report.md) resolved.
+  - 2026-11-13: EGM review (Stages 5-8) resolved; evidence artifacts live at the
+    repository root (`consolidated_review_report.md`, `goldfish_review_report.md`),
+    not beside this file. Post-review docs audit pass: removed a fabricated
+    `SourceManager.registerRuntimeLayer` API and a non-existent
+    `metadata.runtimeMounted` flag (actual registry metadata is
+    `isRenderable: false, isQueryable: true`); replaced the JSX sketch with the
+    real mount contract (`visible`/`bbox`/`themeKey`/`onStatusChange`); named the
+    existing `onStatusChange` partial-failure mechanism instead of the
+    non-existent `SuburbBoundaryErrorState`; corrected `omni:select-property`,
+    `MapLegend.tsx` line range and `handleToggleLayer` citation; gave
+    hover/click selection an owning file; marked the §9 paint-site counts as
+    unverified.
     Recorded already-shipped components as existing work; scoped the proposal
     to the URL-persistence delta; added Alternatives Considered; named the
     single scope owner; rewrote Risks with security/scalability/composability;
@@ -35,7 +45,7 @@ anything else. ArcGIS Pro and ArcGIS Urban are the functional reference for beha
 Not assumptions — each line is file:line evidence.
 
 - `src/components/map/LayerPanel.tsx:585,592` — the suburb toggle calls `onToggleLayer`,
-  prop-threaded from `src/pages/app/MapPage.tsx:4100` as `handleToggleLayer`, which mutates
+  prop-threaded from `src/pages/app/MapPage.tsx:4101` as `handleToggleLayer`, which mutates
   MapPage-local state (`MapPage.tsx:1908,1922`).
 - `src/pages/app/map/MapWorkspaceContext.tsx:207-209` — a *different* `activeLayers` array,
   initialised to `["cadastre","zoning","suburb_boundaries"]`, is what the workspace holds.
@@ -65,13 +75,15 @@ Not assumptions — each line is file:line evidence.
   equal-interval, geometric-interval, standard-deviation and manual classification all
   exist in `src/services/classificationService.ts` (`calculateBreaks`, `getClassIndex`,
   `formatBreakLabel`). At audit time (three read-only audits, 2026-11-12) they were absent.
-- `src/components/map/MapLegend.tsx:227-250` lists 15 hardcoded layer groups; a layer
+- `src/components/map/MapLegend.tsx:223-336` lists 15 hardcoded layer groups; a layer
   outside that list has no legend. The declared `gradient` legend type
   (`src/registry/mapLayerRegistry.ts:143`) is never rendered. Text drift exists:
   `MapLegend.tsx:231-233` says fill-opacity 0.06 where the paint is 0.12.
 - `src/components/map/CadastreDataTableModal.tsx` is a capable attribute table
   (sort, per-column filter, virtualisation over 500 rows, export). Map→table selection does
-  not exist; table→map is one-way via a dispatched `omni:select-property` nobody listens to.
+  not exist; table→map is wired — MapPage registers `omni:select-property` at
+  `src/pages/app/MapPage.tsx:2968` with `handleOmniSelect` (`:2957-2967`), which selects
+  the erf, zooms and opens the drawer.
 - `src/components/suburb/SuburbChoroplethLayer.tsx:119-121` emits a synthetic
   `{"type":"Point","coordinates":[0,0]}` feature when geometry is missing.
 - `src/pages/app/SuburbIndexPage.tsx` fetches `GET /api/suburbs`, which no handler
@@ -147,33 +159,37 @@ and rendered behind `activeLayers.includes('suburb_boundaries')` in its own `<Su
 renders fill, line and a symbol label layer, mounted from MapPage's own `<Map>` block. Its
 geometry comes from a live catalog fetch through `/api/proxy`, never from the parcel store.
 
-Imperative mount code in `MapPage.tsx` `<Map>` block:
+The actual mount in `MapPage.tsx:4692-4698` (verified against the shipped code):
 
 ```tsx
 {activeLayers.includes('suburb_boundaries') && (
-  <Suspense fallback={<SuburbBoundaryLoading />}>
+  <Suspense fallback={null}>
     <SuburbBoundaryLayer
-      active={activeLayers.includes('suburb_boundaries')}
-      selectedSuburb={activeSuburb}
-      onSelectSuburb={handleSuburbSelect}
-      onClearSuburb={handleClearSuburb}
+      visible={activeLayers.includes('suburb_boundaries')}
+      bbox={viewportBBox}
+      themeKey={mapTheme}
     />
   </Suspense>
 )}
 ```
 
-`SuburbBoundaryLayer` registers itself with `SourceManager` on mount via
-`sourceManager.registerRuntimeLayer('suburb_boundaries', layerRef)`, so `isSourceActive`
-returns `true` once mounted (see §6.1, `runtimeMounted: true`).
+The prop contract is the shipped `SuburbBoundaryLayerProps`
+(`src/components/map/SuburbBoundaryLayer.tsx:77-84`): `visible`, optional `bbox`
+(`[minLng, minLat, maxLng, maxLat]`, EPSG:4326), optional `themeKey`, optional
+`onStatusChange`. Layer visibility is driven directly by the `activeLayers` array, not by
+`SourceManager` activity. No `registerRuntimeLayer` API exists and no `runtimeMounted` flag
+is read by anything — neither is required for the layer to render, and inventing them would
+be dead code.
 
 No static source contract is registered, by design: runtime-fetched GeoJSON is mounted
 imperatively by its own component, matching the existing CoCT sources that ship
 `mapLibreSource: null` and `mapLibreLayers: []`. The registry entry at
 `src/registry/mapLayerRegistry.ts:279-298` declares
-`metadata.isRenderable: true, metadata.isQueryable: true, metadata.runtimeMounted: true`.
-`SourceManager.isSourceActive` treats a layer with `runtimeMounted: true` as active once
-mounted imperatively, so the layer remains discoverable by legend, persistence and toggle
-systems instead of being incorrectly marked inactive.
+`metadata.isRenderable: false, metadata.isQueryable: true` — the exact queryable-only
+pattern this section prescribes; `metadata.isRenderable` is a documentation field and is
+not consulted by `SourceManager.tsx:96-127`, which reads the top-level source fields.
+Discoverability by legend, persistence and toggle comes from the registry id
+(`coct-suburb-boundaries`) plus the `activeLayers` array, both of which already flow.
 
 ### 6.2 One state owner
 
@@ -221,21 +237,27 @@ The truthful-legend mechanism is already structural: legend labels and colours d
 the same breaks and colours that build the paint, so legend drift is impossible. The zoning
 unique-value pattern in `ThematicStyles.ts` proves the same invariant for unique values and
 extends rather than breaks. Remaining work: define the per-layer renderer description object
-consumed by these services, and replace the hardcoded groups in `MapLegend.tsx:227-250` with
+consumed by these services, and replace the hardcoded groups in `MapLegend.tsx:223-336` with
 renderer-driven legend entries. Known-value classification fixtures go in
 `src/services/__tests__/classification.fixtures.test.ts` (new), one fixture per method.
 
 ### 6.5 Failure handling
 
-A failed, truncated or over-limit fetch renders no polygons and shows the
-`SuburbBoundaryErrorState` component (a named partial-failure state with a `Retry` control).
-No synthetic geometry is substituted — `SuburbChoroplethLayer.tsx:119-121`'s existing
-`{"type":"Point","coordinates":[0,0]}` fallback is removed (§7 Modified). The error state
-emits no `[0,0]` coordinate.
+A failed, truncated or over-limit fetch renders no polygons. The shipped layer reports
+every load outcome through its `onStatusChange(status, detail)` callback
+(`src/components/map/SuburbBoundaryLayer.tsx:83,136-139,176-187`), emitting
+`'idle' | 'loading' | 'ready' | 'partial' | 'empty' | 'error'`
+(:69-75) with `featureCount`/`message` detail. The new work is the host-side renderer of
+those statuses: a named partial-failure banner (with a `Retry` control that re-mounts the
+layer) driven by `onStatusChange`. No `SuburbBoundaryErrorState` component exists today and
+none is assumed to. No synthetic geometry is substituted —
+`SuburbChoroplethLayer.tsx:119-121`'s existing `{"type":"Point","coordinates":[0,0]}`
+fallback is removed (§7 Modified). No `[0,0]` coordinate is ever emitted by this layer.
 
 ## 7. Files
 
-Already present: `src/components/map/SuburbBoundaryLayer.tsx` (mounted);
+Already present: `src/components/map/SuburbBoundaryLayer.tsx` (mounted, renders
+fill/line/symbol + fetch/status plumbing; **no pointer interaction yet**);
 `src/services/classificationService.ts`, `src/services/graduatedColoursRendererService.ts`,
 `src/services/legendService.ts`; `src/hooks/useGeographicScope.ts` and
 `src/components/map/GeographicScopeBar.tsx` (scope owner and scope UI, already wired).
@@ -244,16 +266,25 @@ New: `src/services/__tests__/classification.fixtures.test.ts`; renderer/legend w
 alongside.
 
 Modified:
-- `src/pages/app/MapPage.tsx` — single canonical owner of `activeLayers` that feeds
-  `SourceManager`; keep `SuburbBoundaryLayer` default-on; imperative mount code (§6.3);
-  interactive layer ids.
-- `src/hooks/useGeographicScope.ts` — add URL-query persistence via `useSuburbScope` (§6.3).
+- `src/pages/app/MapPage.tsx` — single canonical owner of the `activeLayers` array that
+  feeds `SourceManager`; keep `SuburbBoundaryLayer` default-on; imperative mount code
+  (§6.1); render the partial-failure banner from `onStatusChange` (§6.5); pass the
+  canonical suburb id down to the layer; interactive layer ids.
+- `src/components/map/SuburbBoundaryLayer.tsx` — **owns goals §3 and acceptance criteria
+  2-3** (hover + click): add `feature-state` hover highlight and a name readout, plus a
+  click handler that selects by stable canonical id into `useGeographicScope.addSuburb`
+  and reflects the scope in the URL. The shipped component today has no pointer handlers;
+  without this change those acceptance criteria have no owning file.
+- `src/hooks/useGeographicScope.ts` — add URL-query persistence via `useSuburbScope`
+  (§6.3).
 - `src/hooks/useSuburbScope.ts` (new) — thin hook wrapping `useGeographicScope` for
   `?suburb=` read/validate on mount (§6.3).
-- `src/registry/mapLayerRegistry.ts` — `metadata.isRenderable: true, isQueryable: true,
-  runtimeMounted: true` (§6.1); no new source contract.
-- `src/components/map/MapLegend.tsx` — renderer-driven legend replacing the hardcoded
-  groups.
+- `src/registry/mapLayerRegistry.ts` — renderer fields for the renderer-derived legend.
+  No source-contract change and no metadata change: `metadata.isRenderable: false`,
+  `metadata.isQueryable: true` (:297) already record the queryable-only pattern and stay
+  as they are (§6.1).
+- `src/components/map/MapLegend.tsx` — renderer-driven legend replacing the 15 hardcoded
+  groups in the `:223-336` list.
 - `src/components/map/LayerPanel.tsx` — toggle writes to MapPage's canonical `activeLayers`
   array only.
 - `src/pages/app/map/MapWorkspaceContext.tsx` — consumer only; reads canonical
@@ -303,11 +334,15 @@ migration.
 
 ## 9. Logged debt, explicitly not this campaign
 
-Roughly forty raw-hex paint sites across `ActiveVectorLayer.tsx`, `MapPage.tsx`,
-`mapOverlayRegistry.ts`, `SuburbLayer.tsx`, `SuburbScanLayer.tsx`, `DrawControl.tsx`,
-`SuburbChoroplethLayer.tsx` and `NeighborhoodMapLayers.tsx`; 167 forbidden Tailwind classes
-in `src/components/map/**` and `src/pages/app/map/**`; `EnvironmentalLegend.tsx` static
-scale labels that read no paint; the suburb comparison dashboard endpoint and route.
+Unverified 2026-11-12 estimates, not re-derived since: roughly forty raw-hex paint sites
+across `src/components/map/ActiveVectorLayer.tsx`, `src/pages/app/MapPage.tsx`,
+`src/pages/app/map/mapOverlayRegistry.ts`, `src/components/map/SuburbLayer.tsx`,
+`src/components/map/SuburbScanLayer.tsx`, `src/components/map/DrawControl.tsx`,
+`src/components/suburb/SuburbChoroplethLayer.tsx` and
+`src/components/neighborhood/NeighborhoodMapLayers.tsx`; 167 forbidden Tailwind classes in
+`src/components/map/**` and `src/pages/app/map/**`;
+`src/components/map/EnvironmentalLegend.tsx` static scale labels that read no paint; the
+suburb comparison dashboard endpoint and route.
 
 ## 10. Acceptance criteria
 
