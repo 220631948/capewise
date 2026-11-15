@@ -516,7 +516,7 @@ and `/api/cct-cadastre` (`:824`, base + `/*splat`). The columns now reconcile wi
 |---|---|---|---|---|
 | `/api/planning` | 15 | 0 | 15 | Rate-limited but unauthenticated; includes submissions POST, `agent/execute`, `suitability/evaluate`, `dossier/generate`, `simulate-infrastructure` |
 | `/api/maps` | 11 | 0 | 11 | Google Platform proxies — quota/cost exposure to anonymous callers. Corrected from 10/10: `/api/maps/elevation` `:4107` was missing |
-| `/api/admin` | 9 | 8 | 4 | **Well guarded** (`adminRequireRole`), except `/api/admin/bootstrap` |
+| `/api/admin` | 9 | 8 | 4 | **Well guarded** (`adminRequireRole`); `/api/admin/bootstrap` gained `requireAuth()` + `adminRequireRole` + a limiter under VQ-002 |
 | `/api/db` | 8 | 7 | 0 | Notes/observations/leads CRUD; the DELETE on `property-notes/:noteId` is unguarded. Three of these 8 patterns are the GET+POST twins on `:propertyId` that collapse to 5 unique paths |
 | `/api/context` | 7 | 0 | 0 | Weather/air/fires/seismic/EO/dossier/enrich; reads are plausibly public, the two POSTs are not |
 | `/api/auth` | 6 | 3 | 5 | Includes `dev-login` handler pair and `seed-if-empty` |

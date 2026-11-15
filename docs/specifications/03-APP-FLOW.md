@@ -466,10 +466,11 @@ Notable properties, each of which is a flow-level risk rather than a stylistic o
   `standard_user` / `tenant_admin` claims for two named tenants
   (`server.ts:7108-7136,7214-7215`), with no expiry and no per-user uniqueness. The literals are not
   reproduced here (security policy); their presence in committed source is itself the finding.
-- **`/api/admin/bootstrap`** is unauthenticated and unrate-limited, gated only by a shared-secret
-  string compare; it can create Auth users, mint `super_admin` claims and returns a live
-  password-reset link to the caller (`server.ts:2851-2912`). TBD whether the secret is provisioned in
-  the live deployment; if unset the route 503s and is effectively disabled (OQ-F05).
+- **`/api/admin/bootstrap`** now requires an ID token plus `super_admin`/`tenant_admin` role and is
+  rate-limited (`adminBootstrapLimiter`); the shared secret remains a second factor (VQ-002). It can
+  create Auth users, mint `super_admin` claims (only a `super_admin` actor may do so) and returns a
+  live password-reset link to the caller. TBD whether the secret is provisioned in the live
+  deployment; if unset the route 503s and is effectively disabled (OQ-F05).
 - **Authorization can be decided from a fabricated profile.** `useProfile` synthesizes a fallback
   profile carrying `tenantId: 'tenant_companya'` and an email-derived role after 2 500 ms, on any
   listener error, or **immediately when `navigator.webdriver` or a Lighthouse UA is detected**

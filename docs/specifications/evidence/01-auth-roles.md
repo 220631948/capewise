@@ -450,9 +450,9 @@ client-shipped code; `server.ts:2921-2925` hard-codes three account emails + UID
 20. FACT — Impersonation is gated inside the handler, not the route: both `/api/impersonate` and
     `/api/auth/impersonate` register `requireAuth()` only (`server.ts:7992-7993`), with the admin check at
     `7936-7939`. Auto-provisioning (`verifyOrProvisionUser`) is super-only (7945-7951).
-21. FACT — `/api/admin/bootstrap` is the only privileged route with **no** authentication middleware; its
+21. FACT (as of 2026-10-07; **superseded by VQ-002**, see the I-3 table) — `/api/admin/bootstrap` was the only privileged route with **no** authentication middleware; its
     sole control is a shared `ADMIN_BOOTSTRAP_SECRET` string comparison, and it responds with a generated
-    password-reset link (`server.ts:2851-2912`). It has no rate limiter (contrast: every other privileged
+    password-reset link (`server.ts:2851-2912`). It had no rate limiter (contrast: every other privileged
     route carries `impersonateLimiter`/`devSeedLimiter`/`devLoginLimiter`).
 22. FACT — Dev-only privileged minting is env-gated and fail-closed: `ALLOW_DEV_LOGIN` + `DEV_AUTH_USERS`
     (`server.ts:901,916-961`) and `ALLOW_DEV_SEED` + `BOOTSTRAP_SEED_USERS` (`server.ts:3178-3225`), each with
@@ -641,9 +641,10 @@ client-shipped code; `server.ts:2921-2925` hard-codes three account emails + UID
 - **R-2 (HIGH) — Hardcoded backdoor invite codes** `[REDACTED invite code — live value remains in server.ts:7108-7136]` / `[REDACTED invite code — live value remains in server.ts:7108-7136]` auto-seeded on demand and
   minting `standard_user` / `tenant_admin` claims for `tenant_coct_statutory` / `tenant_primary`
   (`server.ts:7108-7136,7214-7215`). Also no expiry and no per-user uniqueness in this path.
-- **R-3 (HIGH) — `/api/admin/bootstrap` is unauthenticated and unrate-limited**, gated only by a shared-secret
-  string compare, can create Auth users, mint `super_admin` claims, and returns a live password-reset link to
-  the caller (`server.ts:2851-2912`).
+- **R-3 (HIGH, closed by VQ-002) — `/api/admin/bootstrap` was unauthenticated and unrate-limited**, gated only by a shared-secret
+  string compare, could create Auth users, mint `super_admin` claims, and returned a live password-reset link to
+  the caller (`server.ts:2851-2912`). **Fixed by VQ-002:** `requireAuth()` + `adminRequireRole` +
+  `adminBootstrapLimiter` now precede the secret check.
 - **R-4 (HIGH) — authorization decided from a fabricated profile.** `useProfile` synthesizes a fallback profile
   with `tenantId:'tenant_companya'` and an email-derived `super_admin`/`tenant_admin` role after 2.5 s, on any
   listener error, or immediately in webdriver/Lighthouse contexts (`useProfile.ts:108-159`). `TenantAuthGuard`

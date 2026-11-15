@@ -431,7 +431,7 @@ Mutating POST/DELETE with **no authentication** (FACT, gate column §2):
 - `POST /api/analytics/area-summary` (5319) — runs a real BigQuery job per request, unlimited.
 - `ALL /api/proxy` (647) and `ALL /api/cct-cadastre` (824) — unlimited anonymous relay off the server's IP to 17 external hosts.
 - `POST /api/valuation/anomaly-scan` (6562), `POST /api/valuation/appeal/generate-packet` (6634) — never call `resolvePlanningTenant`; produce ZAR figures + PDFs.
-- `POST /api/admin/bootstrap` (2851) — **creates Firebase Auth accounts and sets `super_admin` custom claims**, gated only by a shared secret in the JSON body.
+- `POST /api/admin/bootstrap` (2851) — **creates Firebase Auth accounts and sets `super_admin` custom claims**, gated only by a shared secret in the JSON body. **Superseded by VQ-002:** the route now also requires an ID token + admin role and is rate-limited (see §2 table).
 - `DELETE /api/db/property-notes/:noteId` (5701) — not "unauthenticated" but bypasses the shared guard (inline `verifyIdToken` + raw claim read).
 Read-side cross-tenant exposure without any auth: `GET /api/tiles/properties/…` (4492), `GET /api/tiles/:layerId/…` (4680), `GET /api/property/enrichment/:propertyId` (4465).
 
@@ -462,7 +462,7 @@ Read-side cross-tenant exposure without any auth: `GET /api/tiles/properties/…
 - Hardcoded MCP dev key literal `cw-dev-mcp-key-2026` (`server.ts:5140`) — and the non-production branch admits requests with **no** credential at all (`5138-5139`), so any staging/pre-prod process running with `NODE_ENV !== 'production'` exposes the MCP tool suite unauthenticated.
 - Fallback secret literal in `src/server/functions/seedDatabase.ts:114` (`ADMIN_BOOTSTRAP_SECRET || <literal>`).
 - `cryptoRandomBytes(32)` temp password generated and immediately discarded (`server.ts:7273`) — the account is then unreachable by password; `requiresPasswordSetup:true` is the only signal (`7301`).
-- `/api/admin/bootstrap` compares the shared secret with `!==` (`2863`) — timing-unsafe (INFERRED), and returns a live `generatePasswordResetLink` value to the caller (`2906-2908`).
+- `/api/admin/bootstrap` compares the shared secret with `!==` (`2863`) — timing-unsafe (INFERRED), and returns a live `generatePasswordResetLink` value to the caller (`2906-2908`). **Superseded by VQ-002:** the comparison is now SHA-256 + `timingSafeEqual` (`2803-2811`); the reset link is still returned.
 - `AGENTS.md §5`'s own claim that `verifyOrProvisionUser` "still contains hard-coded legacy passwords" is **no longer true** — see §6 D6.
 - `server.ts:571` logs `saKey.trim().substring(0, 15)` on parse failure — first 15 chars of a service-account key string to stdout. Flagged as a handling concern; no value reproduced here.
 
