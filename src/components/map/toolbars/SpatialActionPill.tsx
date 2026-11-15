@@ -69,7 +69,8 @@ import {
   Layers,
   CircleDot,
   PenTool,
-  Filter
+  Filter,
+  Table2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -100,6 +101,10 @@ export interface SpatialActionPillProps {
   onOpenQueryBuilder?: () => void;
   /** Start the circle (radius) selection flow via the parametric buffer */
   onSelectByCircle?: () => void;
+  /** Toggle the generic feature attribute table */
+  onOpenAttributeTable?: () => void;
+  /** Whether the attribute table is currently open */
+  isAttributeTableOpen?: boolean;
   className?: string;
 }
 
@@ -116,6 +121,8 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
   onToggleMeasure,
   onOpenQueryBuilder,
   onSelectByCircle,
+  onOpenAttributeTable,
+  isAttributeTableOpen = false,
   className,
 }) => {
   const [selectMenuOpen, setSelectMenuOpen] = useState(false);
@@ -341,6 +348,28 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                     </div>
                   </button>
                 </>
+              )}
+              {onOpenAttributeTable && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenAttributeTable();
+                    setSelectMenuOpen(false);
+                  }}
+                  aria-pressed={isAttributeTableOpen}
+                  className={cn(
+                    'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    isAttributeTableOpen
+                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                      : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+                  )}
+                >
+                  <Table2 className="w-4 h-4 shrink-0" />
+                  <div className="flex flex-col text-left">
+                    <span>Attribute table</span>
+                    <span className="text-[10px] text-surface-500 font-medium">Browse and select features</span>
+                  </div>
+                </button>
               )}
             </motion.div>
           )}

@@ -74,6 +74,7 @@ import centroid from '@turf/centroid';
 
 const turf = { feature, centroid };
 import { queryIntersectingFeatures } from '@/services/spatialAnalysisBus';
+import { deriveFeatureId } from '@/utils/featureId';
 
 export type SelectionMode = 'single' | 'multi' | 'lasso' | 'box';
 
@@ -87,25 +88,6 @@ export interface SelectedFeature {
   properties: Record<string, unknown>;
   geometry: GeoJSON.Geometry;
   lngLat?: [number, number];
-}
-
-function deriveFeatureId(feature: GeoJSON.Feature & { layer?: { id: string } }): string {
-  const props = (feature.properties ?? {}) as Record<string, unknown>;
-  const candidate =
-    (feature.id as string | undefined) ??
-    (props.OBJECTID as string | number | undefined)?.toString() ??
-    (props.id as string | undefined) ??
-    (props.ERF_NO as string | undefined) ??
-    (props.erfNumber as string | undefined);
-  if (candidate) return String(candidate);
-  // fallback: hash geometry coordinates prefix
-  try {
-    const geom = feature.geometry as unknown as { coordinates?: unknown };
-    const coordStr = JSON.stringify(geom.coordinates)?.slice(0, 40) ?? Math.random().toString(36).slice(2, 8);
-    return `feat-${coordStr.replace(/[^a-zA-Z0-9]/g, '')}`;
-  } catch {
-    return `feat-${Math.random().toString(36).slice(2, 8)}`;
-  }
 }
 
 function toLngLat(feature: GeoJSON.Feature): [number, number] | undefined {

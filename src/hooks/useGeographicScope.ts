@@ -41,6 +41,9 @@
  *     activeSuburbs set + derived values consumed by filter chains
  *
  * CHANGE NOTES:
+ *   - 2026-11-13: State moved to the shared geographicScopeStore; the hook
+ *     now reads it via useSyncExternalStore. Previously each caller owned a
+ *     private useState, so suburb clicks never reached the scope bar.
  *   - 2026-11-12: Created for Phase 1 (Core Map + Suburb Interaction)
  *   - Cache threshold N=5 per user decision; above 5, queries re-run
  *   - Scope is additive: adding a suburb never removes existing ones
@@ -48,14 +51,23 @@
  * ============================================================
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import {
+  addSuburbToScope,
+  clearGeographicScope,
+  getActiveSuburbsSnapshot,
+  getCachedSuburbResults as readCachedSuburbResults,
+  removeSuburbFromScope,
+  setCachedSuburbResults as writeCachedSuburbResults,
+  subscribeToGeographicScope,
+} from '@/services/geographicScopeStore';
 
 /** Cache threshold: below this many suburbs, cache per-suburb results and union them. */
 export const SUBURB_CACHE_THRESHOLD = 5;
 
 export interface GeographicScopeState {
   /** Set of suburb names currently in scope. Empty = citywide (no geographic filter). */
-  activeSuburbs: Set<string>;
+  activeSuburbs: ReadonlySet<string>;
   /** Number of suburbs in scope. */
   scopeSize: number;
   /** True when scope is empty (citywide — no geographic filter applied). */
@@ -79,8 +91,13 @@ export interface GeographicScopeState {
 }
 
 export function useGeographicScope(): GeographicScopeState {
-  const [activeSuburbs, setActiveSuburbs] = useState<Set<string>>(new Set());
-  const suburbResultCache = useMemo(() => new Map<string, unknown[]>(), []);
+  // Shared module store: every consumer sees the same scope (SuburbLayer clicks
+  // must reach GeographicScopeBar and every table/analysis surface).
+  const activeSuburbs = useSyncExternalStore(
+    subscribeToGeographicScope,
+    getActiveSuburbsSnapshot,
+    getActiveSuburbsSnapshot
+  );
 
   const scopeSize = activeSuburbs.size;
   const isCitywide = scopeSize === 0;
@@ -90,44 +107,23 @@ export function useGeographicScope(): GeographicScopeState {
     [activeSuburbs]
   );
 
-  const addSuburb = useCallback((suburbName: string) => {
-    setActiveSuburbs((prev) => {
-      if (prev.has(suburbName)) return prev;
-      const next = new Set(prev);
-      next.add(suburbName);
-      return next;
-    });
-  }, []);
-
-  const removeSuburb = useCallback((suburbName: string) => {
-    setActiveSuburbs((prev) => {
-      if (!prev.has(suburbName)) return prev;
-      const next = new Set(prev);
-      next.delete(suburbName);
-      return next;
-    });
-  }, []);
-
-  const clearScope = useCallback(() => {
-    setActiveSuburbs(new Set());
-  }, []);
+  const addSuburb = useCallback((suburbName: string) => addSuburbToScope(suburbName), []);
+  const removeSuburb = useCallback((suburbName: string) => removeSuburbFromScope(suburbName), []);
+  const clearScope = useCallback(() => clearGeographicScope(), []);
 
   const isInScope = useCallback(
-    (suburbName: string) => activeSuburbs.has(suburbName),
+    (suburbName: string) => activeSuburbs.has(suburbName.trim()),
     [activeSuburbs]
   );
 
   const getCachedSuburbResults = useCallback(
-    (suburbName: string): unknown[] | undefined =>
-      suburbResultCache.get(suburbName),
-    [suburbResultCache]
+    (suburbName: string): unknown[] | undefined => readCachedSuburbResults(suburbName),
+    []
   );
 
   const setCachedSuburbResults = useCallback(
-    (suburbName: string, results: unknown[]) => {
-      suburbResultCache.set(suburbName, results);
-    },
-    [suburbResultCache]
+    (suburbName: string, results: unknown[]) => writeCachedSuburbResults(suburbName, results),
+    []
   );
 
   return {

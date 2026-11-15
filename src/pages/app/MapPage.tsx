@@ -1970,7 +1970,9 @@ export const MapPage = () => {
             
             // Log keyboard trigger audit event
             import('@/services/AuditService').then(({ auditService }) => {
-              auditService.logAction({
+              // Returned so the rejection is chained to the .catch below;
+              // an unreturned promise here escapes as an unhandled rejection.
+              return auditService.logAction({
                 action: 'map_preset_saved',
                 targetId: targetPreset.id,
                 targetTenant: profile?.tenantId || 'tenant_coct_statutory',
@@ -1980,6 +1982,8 @@ export const MapPage = () => {
                   presetName: targetPreset.name,
                 }
               });
+            }).catch((err) => {
+              console.warn('[MapPage] Failed to log preset shortcut audit event', err);
             });
           }
         }

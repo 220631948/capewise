@@ -141,7 +141,7 @@ export const SuburbCapacityRow: React.FC<SuburbCapacityRowProps> = ({
 
 interface DevelopmentCapacityCardProps {
   /** Optional scope override; if omitted, uses useGeographicScope hook */
-  scope?: { activeSuburbs: Set<string>; isCitywide: boolean };
+  scope?: { activeSuburbs: ReadonlySet<string>; isCitywide: boolean };
   /** Title override */
   title?: string;
   /** Description override */
