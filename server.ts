@@ -7032,34 +7032,6 @@ Your answers MUST adhere to the following rules:
   });
 
   // ---------------------------------------------------------------------------
-  // PermitWise Multi-Parcel Consolidation Yield Uplift (PBI-031 / FEAT-PERM-003)
-  // Computes statutory consolidation lift, DMS Item 21/22 caps, and DC advisory
-  // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/assembly/consolidation-yield', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleConsolidationYieldRequest(req, res, {});
-  });
-
-  // ---------------------------------------------------------------------------
-  // PermitWise Scheme Amendment Detection & Reassessment Trigger (PBI-035 / FEAT-PERM-004)
-  // Evaluates regulatory scheme currency and triggers discounted superseding reassessments
-  // ---------------------------------------------------------------------------
-  app.get('/api/permitwise/parcels/:sg26/scheme-currency', planningLimiter, async (req, res) => {
-    const db = getDb();
-    const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleSchemeCurrencyRequest(req as any, res, { sealStore });
-  });
-
-  app.get('/api/permitwise/schemes/versions', planningLimiter, (req, res) => {
-    handleListSchemeVersionsRequest(req, res, {});
-  });
-
-  app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    const db = getDb();
-    const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleDossierReassessmentRequest(req as any, res, { sealStore });
-  });
-
-  // ---------------------------------------------------------------------------
   // PermitWise Development Opportunity & Bulk Headroom Scoring Engine (PBI-028 / FEAT-PERM-003)
   // Computes statutory envelopes, PT1/PT2 parking relief, and ADR-0025 MCDA scores
   // ---------------------------------------------------------------------------
@@ -7158,17 +7130,6 @@ Your answers MUST adhere to the following rules:
     } catch (err: any) {
       planningError(res, err);
     }
-  });
-
-  // ---------------------------------------------------------------------------
-  // FEAT-SOL-001 / PBI-046: Solar Site Shell, Roof Capture & Per-Site CRS
-  // ---------------------------------------------------------------------------
-  app.post('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), (req: any, res: any) => {
-    handleCreateSolarSiteRequest(req, res, solarSiteService);
-  });
-
-  app.get('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true }), (req: any, res: any) => {
-    handleGetSolarSiteRequest(req, res, solarSiteService);
   });
 
   // ---------------------------------------------------------------------------
