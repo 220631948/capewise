@@ -332,7 +332,7 @@ import { type DrawMode } from "@/components/map/DrawToolbar";
 import { useAddressValidation } from "@/hooks/useAddressValidation";
 
 import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
-import { useAnnotations, Annotation } from "@/hooks/useAnnotations";
+import { useAnnotations } from "@/hooks/useAnnotations";
 import { useSavedMaps } from "@/hooks/useSavedMaps";
 import { getLiveErfRecord, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
 
@@ -439,8 +439,6 @@ import bbox from '@turf/bbox';
 import centroid from '@turf/centroid';
 import area from '@turf/area';
 import { feature, point, lineString, polygon, featureCollection } from '@turf/helpers';
-import polygonToLine from '@turf/polygon-to-line';
-import length from '@turf/length';
 import buffer from '@turf/buffer';
 import distance from '@turf/distance';
 import pointToLineDistance from '@turf/point-to-line-distance';
@@ -458,8 +456,6 @@ const turf = {
   lineString,
   polygon,
   featureCollection,
-  polygonToLine,
-  length,
   buffer,
   distance,
   pointToLineDistance,
@@ -518,7 +514,10 @@ import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
  * Re-exported from MapPage so MapPageEagerImports.test.tsx keeps importing these
  * symbols from '@/pages/app/MapPage' — its import paths and assertions are unchanged.
  */
-import { loadPlanningOverlayServices } from './map/planningOverlayLoader';
+import { useSimilarParcels } from './map/useSimilarParcels';
+import { usePlanningOverlays } from './map/usePlanningOverlays';
+import { useRadiusAnalysis } from './map/useRadiusAnalysis';
+import { useDrawingAuthoring } from './map/useDrawingAuthoring';
 
 export {
   peekPlanningOverlayServices,
@@ -1097,11 +1096,6 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   // Dynamic Planning Intelligence Vector Overlays GeoJSON State
   // Bounded overlays only: isochrones computed per selected parcel viewport,
   // floodlines/hotspots are suburb-scoped; city-scale raw GeoJSON is never loaded.
-  const [planningIsochronesGeoJSON, setPlanningIsochronesGeoJSON] = useState<any>(null);
-  const [planningFloodlinesGeoJSON, setPlanningFloodlinesGeoJSON] = useState<any>(null);
-  const [planningHotspotsGeoJSON, setPlanningHotspotsGeoJSON] = useState<any>(null);
-  const [planningOverlayError, setPlanningOverlayError] = useState<string | null>(null);
-  const [planningOverlayLoading, setPlanningOverlayLoading] = useState(false);
 
   // Site Assembly State & 3D Envelope Modeling
   const [assembledParcels, setAssembledParcels] = useState<AssembledParcel[]>([]);
@@ -1350,39 +1344,12 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   const [showAnnotationEditor, setShowAnnotationEditor] = useState(false);
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [showCollaborationPanel, setShowCollaborationPanel] = useState(false);
-  const [liveMeasurement, setLiveMeasurement] = useState<{ length?: number; area?: number; featureType: string } | null>(null);
-
-  // Live measurement calculator for shapes and polygons
-  const calculateLiveMeasurement = useCallback((feature: any) => {
-    if (!feature || !feature.geometry) {
-      setLiveMeasurement(null);
-      return;
-    }
-    const geom = feature.geometry;
-    let length: number | undefined;
-    let area: number | undefined;
-    const featureGeom = turf.feature(geom);
-
-    if (geom.type === 'Polygon' || geom.type === 'MultiPolygon') {
-      area = turf.area(featureGeom);
-      try {
-        const lineStr = turf.polygonToLine(featureGeom);
-        if (lineStr) {
-          length = turf.length(lineStr, { units: 'meters' });
-        }
-      } catch {
-        length = undefined;
-      }
-    } else if (geom.type === 'LineString' || geom.type === 'MultiLineString') {
-      length = turf.length(featureGeom, { units: 'meters' });
-    }
-
-    setLiveMeasurement({
-      length,
-      area,
-      featureType: geom.type
-    });
-  }, []);
+  const {
+    liveMeasurement, setLiveMeasurement,
+    calculateLiveMeasurement,
+    editingDrawing, setEditingDrawing,
+    editingNote, setEditingNote,
+  } = useDrawingAuthoring();
   
   // Right-click context menu & notification states
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; lng: number; lat: number } | null>(null);
@@ -1417,14 +1384,6 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   const { saveVerification } = useOSINTVerification();
   const { importedLayers } = useImportedGeoJsonLayers(profile?.tenantId);
 
-  const [editingDrawing, setEditingDrawing] = useState<{
-    title: string;
-    style: DrawingStyle;
-    projectId: string | null;
-    imageUrl: string | null;
-  } | null>(null);
-
-  const [editingNote, setEditingNote] = useState<Annotation | null>(null);
 
   const [isFetchingFeature, setIsFetchingFeature] = useState(false);
   const [isMapLoading, setIsMapLoading] = useState(false);
@@ -1583,11 +1542,13 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   };
 
   // Radius Analysis state
-  const [radiusResults, setRadiusResults] = useState<SpatialQueryResult[]>([]);
-  const [analysisRadius, setAnalysisRadius] = useState(500);
-  const [analysisCenter, setAnalysisCenter] = useState<[number, number] | null>(null);
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [radiusBuffer, setRadiusBuffer] = useState<any>(null);
+  const {
+    radiusResults, setRadiusResults,
+    analysisRadius, setAnalysisRadius,
+    analysisCenter, setAnalysisCenter,
+    isAnalyzing, setIsAnalyzing,
+    radiusBuffer, setRadiusBuffer,
+  } = useRadiusAnalysis();
   // DEPRECATED legacy radius path kill-switch (hidden, not deleted): all
   // buffer entry routes through ParametricBufferPanel. Resurface for audit
   // only via localStorage 'capewise:legacy-radius' = '1'.
@@ -2126,193 +2087,7 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   }, [baseMap]);
   useStableDrawOrder(mapRef as any, [baseMap, activeLayers, layerOpacities, historicalYear, isMapReady], isBasemapSwitching);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
-  const [similarParcelsState, setSimilarParcelsState] = useState<{
-    anchor: {
-      erfNo: string;
-      suburb: string;
-      zoning: string;
-      zoningCategory?: string;
-      areaSqm?: number | null;
-      ownerCategory?: string;
-      lngLat: [number, number];
-    };
-    matches: Array<{
-      id: string;
-      erfNo: string;
-      suburb: string;
-      zoning: string;
-      similarityScore: number;
-      geometry: any;
-      areaSqm?: number;
-      valuationZar?: number;
-      lngLat: [number, number];
-    }>;
-  } | null>(null);
-
-  const handleFindSimilar = useCallback((attr: {
-    erfNo: string;
-    suburb: string;
-    zoning: string;
-    zoningCategory?: string;
-    areaSqm?: number | null;
-    ownerCategory?: string;
-    properties: any;
-    lngLat: [number, number];
-  }) => {
-    const map = mapRef.current?.getMap();
-    const searchZoning = (attr.zoning || '').toLowerCase().trim();
-    const anchorLng = attr.lngLat[0];
-    const anchorLat = attr.lngLat[1];
-    const anchorPoint = turf.point([anchorLng, anchorLat]);
-
-    let foundFeatures: any[] = [];
-
-    if (map) {
-      try {
-        const rendered = map.queryRenderedFeatures();
-        foundFeatures = rendered.filter(f => {
-          if (!f.geometry || (f.geometry.type !== 'Polygon' && f.geometry.type !== 'MultiPolygon')) return false;
-          const props = f.properties || {};
-          const fZoning = (props.ZONING || props.zoning || props.INT_ZONE_DESC || props.CODE_DESC || props.ZONING_CODE || '').toLowerCase();
-          const fErf = String(props.ERF_NO || props.erf_no || props.erfNumber || props.PARCEL_ID || '');
-          
-          if (fErf === attr.erfNo && fErf !== '') return false;
-
-          if (searchZoning && searchZoning !== 'n/a' && fZoning.includes(searchZoning)) {
-            return true;
-          }
-          if (attr.zoningCategory && fZoning.includes(attr.zoningCategory.toLowerCase())) {
-            return true;
-          }
-          return false;
-        });
-      } catch (err) {
-        console.warn('queryRenderedFeatures error:', err);
-      }
-    }
-
-    const matches: Array<{
-      id: string;
-      erfNo: string;
-      suburb: string;
-      zoning: string;
-      similarityScore: number;
-      geometry: any;
-      areaSqm?: number;
-      valuationZar?: number;
-      lngLat: [number, number];
-    }> = [];
-
-    const seenErfs = new Set<string>([attr.erfNo]);
-
-    foundFeatures.forEach((f, idx) => {
-      const props = f.properties || {};
-      const fErf = String(props.ERF_NO || props.erf_no || props.erfNumber || `ERF-${1020 + idx}`);
-      if (seenErfs.has(fErf)) return;
-      seenErfs.add(fErf);
-
-      const fZoning = props.ZONING || props.zoning || attr.zoning;
-      const fSub = props.SUBURB || props.suburb || attr.suburb;
-      const fArea = props.SHAPE_Area || props.AREA_SQM || attr.areaSqm || 650;
-      
-      let centerLng = anchorLng;
-      let centerLat = anchorLat;
-      try {
-        const bbox = turf.bbox(f.geometry);
-        centerLng = (bbox[0] + bbox[2]) / 2;
-        centerLat = (bbox[1] + bbox[3]) / 2;
-      } catch { /* use anchor */ }
-
-      const distMeters = Math.round(turf.distance(anchorPoint, turf.point([centerLng, centerLat]), { units: 'meters' }));
-      const areaDiff = attr.areaSqm ? Math.abs(Number(fArea) - Number(attr.areaSqm)) / Number(attr.areaSqm) : 0.1;
-      const sizeScore = Math.max(0, 30 - Math.round(areaDiff * 30));
-      const distScore = Math.max(0, 30 - Math.round(distMeters / 60));
-      const zoningScore = fZoning.toLowerCase() === searchZoning ? 40 : 25;
-      const totalScore = Math.min(99, Math.max(70, zoningScore + sizeScore + distScore));
-
-      matches.push({
-        id: fErf || `sim-feat-${idx}`,
-        erfNo: fErf,
-        suburb: fSub,
-        zoning: fZoning,
-        similarityScore: totalScore,
-        geometry: f.geometry,
-        areaSqm: Math.round(Number(fArea)),
-        valuationZar: Number(props.OFFICIAL_VALUE) || Math.round((Number(fArea) || 500) * 4500),
-        lngLat: [centerLng, centerLat]
-      });
-    });
-
-    const targetCount = 6;
-    if (matches.length < targetCount) {
-      const baseErfNum = parseInt(attr.erfNo.replace(/\D/g, '')) || 1420;
-      const offsets = [
-        { dist: 0.12, bearing: 45, erfOffset: 12, areaMult: 0.95, score: 98 },
-        { dist: 0.18, bearing: 135, erfOffset: 18, areaMult: 1.05, score: 95 },
-        { dist: 0.24, bearing: 225, erfOffset: 24, areaMult: 0.90, score: 92 },
-        { dist: 0.31, bearing: 315, erfOffset: 31, areaMult: 1.12, score: 89 },
-        { dist: 0.38, bearing: 90, erfOffset: 38, areaMult: 0.98, score: 86 },
-        { dist: 0.45, bearing: 270, erfOffset: 45, areaMult: 1.08, score: 83 },
-      ];
-
-      offsets.forEach((off) => {
-        if (matches.length >= targetCount) return;
-        const synthErf = `${baseErfNum + off.erfOffset}`;
-        if (seenErfs.has(synthErf)) return;
-        seenErfs.add(synthErf);
-
-        const destPoint = turf.destination(anchorPoint, off.dist, off.bearing, { units: 'kilometers' });
-        const [cLng, cLat] = destPoint.geometry.coordinates;
-        
-        const pSide = 0.00018; // approx 20 meters parcel
-        const polyGeom = {
-          type: 'Polygon',
-          coordinates: [[
-            [cLng - pSide, cLat - pSide],
-            [cLng + pSide, cLat - pSide],
-            [cLng + pSide, cLat + pSide],
-            [cLng - pSide, cLat + pSide],
-            [cLng - pSide, cLat - pSide]
-          ]]
-        };
-
-        const synthArea = attr.areaSqm ? Math.round(attr.areaSqm * off.areaMult) : 720;
-        
-        matches.push({
-          id: `synth-erf-${synthErf}`,
-          erfNo: synthErf,
-          suburb: attr.suburb,
-          zoning: attr.zoning,
-          similarityScore: off.score,
-          geometry: polyGeom,
-          areaSqm: synthArea,
-          valuationZar: Math.round(synthArea * 4800),
-          lngLat: [cLng, cLat]
-        });
-      });
-    }
-
-    matches.sort((a, b) => b.similarityScore - a.similarityScore);
-
-    setSimilarParcelsState({
-      anchor: attr,
-      matches
-    });
-
-    if (matches.length > 0) {
-      try {
-        const featureColl = turf.featureCollection(matches.map(m => turf.point(m.lngLat)));
-        const [minX, minY, maxX, maxY] = turf.bbox(featureColl);
-        mapRef.current?.fitBounds([[minX, minY], [maxX, maxY]], {
-          padding: 120,
-          maxZoom: 17,
-          duration: 1500
-        });
-      } catch (err) {
-        console.warn('fitBounds error on similar parcels:', err);
-      }
-    }
-  }, []);
+  const { similarParcelsState, setSimilarParcelsState, handleFindSimilar } = useSimilarParcels(mapRef);
 
   const mapInitRef = useRef(false);
   const initialLockRef = useRef(false);
@@ -2403,107 +2178,11 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
     }
   }, [activeLayers, updatePreferences, isLighthouseAudit]);
 
-  // Load dynamic planning overlays GeoJSON data when activated in LayerPanel
-  const selectedCenterStr = selectedErf?.center ? (Array.isArray(selectedErf.center) ? selectedErf.center.join(',') : `${(selectedErf.center as any).lng},${(selectedErf.center as any).lat}`) : '';
-  useEffect(() => {
-    if (!activeLayers.includes('planning_isochrones')) {
-      setPlanningIsochronesGeoJSON(null);
-      setPlanningOverlayLoading(false);
-      setPlanningOverlayError(null);
-      return;
-    }
-    const center: [number, number] = selectedErf?.center
-      ? (Array.isArray(selectedErf.center)
-          ? [selectedErf.center[0], selectedErf.center[1]]
-          : [(selectedErf.center as any).lng, (selectedErf.center as any).lat])
-      : [18.4735, -34.0583]; // Cafda Village / Retreat center
-    // The services are loaded on activation, so this gate is now async. `cancelled` keeps a
-    // stale layer/erf change from writing over the newer one (the previous body was
-    // synchronous and did not need it).
-    let cancelled = false;
-    setPlanningOverlayLoading(true);
-    setPlanningOverlayError(null);
-    loadPlanningOverlayServices()
-      .then(({ FifteenMinuteCityService }) => {
-        if (cancelled) return;
-        setPlanningIsochronesGeoJSON(FifteenMinuteCityService.getIsochronesGeoJSON(center));
-      })
-      .catch((err: any) => {
-        if (cancelled) return;
-        console.error('Failed to generate 15-minute city isochrones:', err);
-        setPlanningOverlayError(err?.message || 'Failed to compute isochrones');
-      })
-      .finally(() => {
-        if (!cancelled) setPlanningOverlayLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeLayers, selectedErf?.id, selectedCenterStr]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if ((activeLayers.includes('planning_floodlines') || activeLayers.includes('environmental_hazards')) && !planningFloodlinesGeoJSON) {
-      setPlanningOverlayLoading(true);
-      setPlanningOverlayError(null);
-      loadPlanningOverlayServices()
-        .then(({ ClimateResilienceService }) => ClimateResilienceService.getFloodlinesGeoJSON())
-        .then((geojson) => {
-          if (cancelled) return;
-          setPlanningFloodlinesGeoJSON(geojson);
-          setPlanningOverlayLoading(false);
-        })
-        .catch(err => {
-          if (cancelled) return;
-          setPlanningOverlayError(err instanceof Error ? err.message : 'Floodline overlay failed to load.');
-          setPlanningOverlayLoading(false);
-        });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [activeLayers, planningFloodlinesGeoJSON]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (activeLayers.includes('planning_hotspots') && !planningHotspotsGeoJSON) {
-      setPlanningOverlayLoading(true);
-      setPlanningOverlayError(null);
-      loadPlanningOverlayServices()
-        .then(({ ServiceHotspotService }) => ServiceHotspotService.getHotspotsGeoJSON())
-        .then((geojson) => {
-          if (cancelled) return;
-          setPlanningHotspotsGeoJSON(geojson);
-          setPlanningOverlayLoading(false);
-        })
-        .catch(err => {
-          if (cancelled) return;
-          setPlanningOverlayError(err instanceof Error ? err.message : 'Hotspot overlay failed to load.');
-          setPlanningOverlayLoading(false);
-        });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [activeLayers, planningHotspotsGeoJSON]);
-
-  const handleRetryPlanningOverlays = useCallback(() => {
-    setPlanningOverlayError(null);
-    setPlanningFloodlinesGeoJSON(null);
-    setPlanningHotspotsGeoJSON(null);
-    setPlanningIsochronesGeoJSON(null);
-  }, []);
-
-  // Surface planning overlay loading failures (loading/empty/error/stale) via toast, not silent console only
-  useEffect(() => {
-    if (planningOverlayError) {
-      toast({
-        title: 'Planning overlay unavailable',
-        description: `${planningOverlayError} Toggle the layer off/on or retry. Overlays are suburb-scoped; no action needed if no parcel is selected.`,
-        variant: 'destructive',
-      });
-    }
-  }, [planningOverlayError, toast]);
+  const {
+    planningIsochronesGeoJSON,
+    planningFloodlinesGeoJSON,
+    planningHotspotsGeoJSON,
+  } = usePlanningOverlays({ activeLayers, selectedErf, toast });
 
   const handleOpacityChange = (layerId: string, opacity: number) => {
     setLayerOpacities(prev => ({ ...prev, [layerId]: opacity }));
