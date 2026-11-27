@@ -199,7 +199,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-unused-imports": "^4.4.1",
     "globals": "^17.14.0",
-    "jsdom": "^25.0.1",
+    "jsdom": "^31.0.1",
     "lighthouse": "^13.6.0",
     "mermaid": "^12.3.0",
     "typescript-eslint": "^8.73.0"
