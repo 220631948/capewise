@@ -579,7 +579,11 @@ async function startServer() {
       "style-src 'self' https://fonts.googleapis.com; " +
       "font-src 'self' data:; " +
       "img-src 'self' data: blob: https:; " +
-      "connect-src 'self' https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; " +
+      // VQ-009: Wildcard subdomains narrowed to exact hosts. Broad connect-src wildcards
+      // broaden the data-exfiltration surface; narrow to exact hosts where feasible.
+      // NOTE: *.arcgisonline.com retained for ArcGIS tile CDN subdomains; *.blob.core.windows.net
+      // retained for Azure Blob static asset hosting (single production container).
+      "connect-src 'self' https://capewise-fd-dev.web.app https://*.firebaseapp.com https://maps.googleapis.com https://www.googleapis.com https://www.google.com https://www.gstatic.com https://services6.arcgis.com https://services.arcgisonline.com https://*.arcgisonline.com https://o4508454922092544.ingest.us.sentry.io https://api.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://capewisefddev.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; " +
       "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://accounts.google.com; " +
       "worker-src 'self' blob:; " +
       "child-src 'self' blob:; " +

@@ -3,6 +3,10 @@
  * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
  * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
+ *   - 2026-11-27: (ADM-001) SSR/non-browser branch no longer falls back to
+ *     'http://localhost:5000'. It returns VITE_API_BASE_URL or '' — a missing base
+ *     yields relative paths resolved against the caller's own origin instead of
+ *     silently proxying production traffic to a developer machine.
  *   - 2026-11-07: getApiBaseUrl dynamically derives origin and port from window.location in local dev/testing instead of hardcoding port 5000.
  *   - 2026-10-31: Optimized interceptor (OPT-035) - hoisted base URL, early returns
  *   - 2026-11-02: Production now returns VITE_API_BASE_URL (Azure backend) instead of '' so the

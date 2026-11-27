@@ -41,6 +41,10 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-11-27: (ADM-001) proxiedFetch no longer falls back to
+ *     'http://localhost:3000'. Without a configured base it throws a descriptive
+ *     error instead of silently proxying municipal lookups to a developer machine;
+ *     with a base, relative paths still resolve to `${origin}${url}`.
  *   - 2026-10-27: added `CADASTRE_PARCELS_STORE_PROVENANCE = 'DEMO_FIXTURE_CADASTRE'` beside
  *     the store, so the fixture declares its own synthetic status at the point of use. Route
  *     mounts pass it through; consumers resolve from the store but must badge evidence as a
