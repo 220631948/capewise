@@ -78,10 +78,10 @@ function getCachedApiConfig() {
 
 // Lazy ID-token resolver for authenticated /api/* calls to the Azure backend.
 // Dynamic import avoids any module-load ordering issues with firebase.ts.
-async function resolveApiIdToken(): Promise<string | null> {
+async function resolveApiIdToken(forceRefresh = false): Promise<string | null> {
   try {
     const { auth } = await import('@/lib/firebase');
-    return (await auth.currentUser?.getIdToken()) ?? null;
+    return (await auth.currentUser?.getIdToken(forceRefresh)) ?? null;
   } catch {
     return null;
   }
