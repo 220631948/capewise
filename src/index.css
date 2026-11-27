@@ -157,6 +157,19 @@
   --color-accent-rose-500: oklch(64.5% 0.246 16.439);
   --color-accent-rose-600: oklch(58.6% 0.253 17.585);
 
+  /* Map indigo utility classes to Cape Town ocean primary blues for seamless theme-wide compliance */
+  --color-indigo-50: #f0f7ff;
+  --color-indigo-100: #e0f2fe;
+  --color-indigo-200: #bae6fd;
+  --color-indigo-300: #7dd3fc;
+  --color-indigo-400: #38bdf8;
+  --color-indigo-500: #0e98d9;
+  --color-indigo-600: #006699;
+  --color-indigo-700: #0369a1;
+  --color-indigo-800: #075985;
+  --color-indigo-900: #0c4a6e;
+  --color-indigo-950: #082f49;
+
   /* Use CSS variables for surface colors so we can flip them in dark mode */
   --color-surface-50: var(--surface-50);
   --color-surface-100: var(--surface-100);
