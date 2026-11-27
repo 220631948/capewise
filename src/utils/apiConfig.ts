@@ -147,7 +147,7 @@ export async function fetchWithAuthRetry(
   // else (5xx, offline, malformed body) is a real failure and must not be masked
   // by a token refresh that cannot help it.
   if (response.status === 401 || response.status === 403) {
-    const freshToken = await resolveApiIdToken();
+    const freshToken = await resolveApiIdToken(true);
     if (freshToken && freshToken !== firstToken) {
       // Re-issue the request with the refreshed credential. Body streams cannot
       // be reused, so re-send from the original init each time.
