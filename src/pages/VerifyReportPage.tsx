@@ -26,6 +26,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -205,6 +206,9 @@ export const VerifyReportPage: React.FC = () => {
         
         {/* Header */}
         <div className="text-center space-y-3">
+          <div className="w-full flex justify-end mb-4">
+            <ThemeToggle variant="button" className="ml-auto" />
+          </div>
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-950/60 border border-emerald-800/80 text-emerald-400 text-xs font-semibold tracking-wide uppercase">
             <ShieldCheck className="w-4 h-4" />
             Official Trust Verification Portal

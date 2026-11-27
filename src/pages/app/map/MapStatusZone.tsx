@@ -323,7 +323,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           title={isTimeSeriesActive ? 'Hide timeline' : 'Spatial timeline'}
           className="pointer-events-auto mt-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 text-surface-700 dark:text-surface-300 shadow-xl backdrop-blur-md transition-colors hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
         >
-          <span className="text-xs font-mono tabular-nums font-bold" aria-hidden="true">Yr</span>
+          <span className="text-xs font-mono tabular-nums font-bold" aria-hidden="true" title="Historical Aerial Imagery Year">Yr</span>
         </button>
       </div>
 

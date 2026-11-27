@@ -44,6 +44,7 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
+import { useProfile } from '@/contexts/useProfile';
 import { 
   BarChart, 
   Bar, 
@@ -74,7 +75,8 @@ import {
   Play,
   Terminal,
   Code2,
-  Database
+  Database,
+  Lock
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
@@ -418,6 +420,7 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
 
 export const AnalyticsPage: React.FC = () => {
   const { toast } = useToast();
+  const { profile } = useProfile();
   const [selectedRegion, setSelectedRegion] = useState<string>('Atlantic Seaboard');
   const [aiReport, setAiReport] = useState<string>('');
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
@@ -1645,9 +1648,14 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     id="run-bq-query-btn"
                     loading={isBqRunning}
                     onClick={() => handleRunBqQuery()}
+                    disabled={profile?.role === 'STANDARD_USER'}
                     className="bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold py-2.5 px-6 rounded-lg shadow-md duration-200 active:scale-95 flex items-center gap-1.5 font-sans"
+                    title={profile?.role === 'STANDARD_USER' ? 'Requires Tenant Admin or Data Engineer role' : 'Run BigQuery spatial SQL job'}
                   >
                     {!isBqRunning && <Play className="w-3.5 h-3.5 fill-white" />} Run Query Job
+                    {profile?.role === 'STANDARD_USER' && (
+                      <Lock className="w-3 h-3 ml-1.5 opacity-80" aria-hidden />
+                    )}
                   </Button>
                 </div>
               </div>

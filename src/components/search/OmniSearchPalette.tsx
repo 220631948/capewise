@@ -966,7 +966,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           className="flex items-center flex-1 min-w-0 text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 mr-2.5" />
-          <span className="text-xs text-surface-700 select-none truncate flex-1 font-medium">
+          <span className="text-xs text-surface-700 select-none truncate pr-28 flex-1 font-medium">
             Search address, erf, AI spatial query, layers...
           </span>
         </button>
