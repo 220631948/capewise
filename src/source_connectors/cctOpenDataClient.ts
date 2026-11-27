@@ -547,6 +547,14 @@ export async function queryCCTZoningByCoords(lng: number, lat: number) {
 }
 
 export async function queryCCTParcelById(objectId: string, options: { signal?: AbortSignal } = {}) {
+  // CCT-OBJECTID-001: OBJECTID must be a bounded positive integer. The value is
+  // interpolated into an ArcGIS REST where-clause (OBJECTID=${objectId}), so a
+  // non-integer identifier is a WHERE-injection surface.
+  const objectIdNum = Number(objectId);
+  if (!Number.isFinite(objectIdNum) || !Number.isInteger(objectIdNum) || objectIdNum < 1 || objectIdNum > 999999999) {
+    return { type: "FeatureCollection", features: [] };
+  }
+
   const cacheKey = `parcel_id_${objectId}`;
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;

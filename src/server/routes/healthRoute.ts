@@ -46,6 +46,7 @@
 import type { Express, RequestHandler } from 'express';
 import { sql } from 'drizzle-orm';
 import type { App } from 'firebase-admin/app';
+import { safeErrorMessage } from '../http/sendSafeError.ts';
 
 export interface HealthRouteDependencies {
   getAdminApp: () => App | undefined;
@@ -84,7 +85,7 @@ export function createReadyHandler(deps: HealthRouteDependencies): RequestHandle
         dependencies.firestore = { status: 'unhealthy', latencyMs: Date.now() - firestoreStart, error: 'Admin SDK not initialized' };
       }
     } catch (err: any) {
-      dependencies.firestore = { status: 'unhealthy', latencyMs: Date.now() - firestoreStart, error: err.message };
+      dependencies.firestore = { status: 'unhealthy', latencyMs: Date.now() - firestoreStart, error: safeErrorMessage(err, { message: 'probe failed' }) };
     }
 
     // Probe PostgreSQL (Drizzle)
@@ -98,7 +99,7 @@ export function createReadyHandler(deps: HealthRouteDependencies): RequestHandle
         dependencies.postgres = { status: 'unhealthy', latencyMs: Date.now() - pgStart, error: 'Drizzle not initialized' };
       }
     } catch (err: any) {
-      dependencies.postgres = { status: 'unhealthy', latencyMs: Date.now() - pgStart, error: err.message };
+      dependencies.postgres = { status: 'unhealthy', latencyMs: Date.now() - pgStart, error: safeErrorMessage(err, { message: 'probe failed' }) };
     }
 
     // Probe Azure Blob
@@ -112,7 +113,7 @@ export function createReadyHandler(deps: HealthRouteDependencies): RequestHandle
         dependencies.blob = { status: 'unhealthy', latencyMs: Date.now() - blobStart, error: 'Blob client not initialized' };
       }
     } catch (err: any) {
-      dependencies.blob = { status: 'unhealthy', latencyMs: Date.now() - blobStart, error: err.message };
+      dependencies.blob = { status: 'unhealthy', latencyMs: Date.now() - blobStart, error: safeErrorMessage(err, { message: 'probe failed' }) };
     }
 
     const allHealthy = Object.values(dependencies).every(d => d.status === 'healthy');

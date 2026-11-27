@@ -70,6 +70,7 @@ import {
   CAPE_TOWN_RECORDED_PLACES,
 } from '../../services/neighborhood/fixtures.ts';
 import type { PlaceRecord, NeighborhoodErrorResponse } from '../../types/neighborhood.ts';
+import { sendSafeError, safeErrorMessage } from '../http/sendSafeError.ts';
 
 export interface PlacesRouteDependencies {
   getDb: () => import('firebase-admin/firestore').Firestore | null;
@@ -164,7 +165,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       res.json(results);
     } catch (err: any) {
       console.error("NEARBY_SEARCH_ERROR", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -482,7 +483,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
     } catch (err: any) {
       console.error('[PLACES-NEW] Unhandled error:', err);
       const errPayload: NeighborhoodErrorResponse = {
-        error: err.message || "Internal server error during nearby search.",
+        error: safeErrorMessage(err, { message: "Internal server error during nearby search." }),
         code: 'provider_error',
         statusCode: 500,
         traceId,
@@ -619,7 +620,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
     } catch (err: any) {
       console.error('[PLACES-DETAILS] Error:', err);
       const errPayload: NeighborhoodErrorResponse = {
-        error: err.message || "Failed to fetch place details.",
+        error: safeErrorMessage(err, { message: "Failed to fetch place details." }),
         code: 'provider_error',
         statusCode: 500,
         traceId,

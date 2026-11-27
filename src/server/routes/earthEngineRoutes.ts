@@ -57,6 +57,7 @@
  */
 
 import type { RequestHandler } from 'express';
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 /** GET /api/earth-engine/status — credential presence, never credential value. */
 export function createEarthEngineStatusHandler(): RequestHandler {
@@ -159,7 +160,7 @@ export function createEarthEngineTileHandler(): RequestHandler {
       res.send(Buffer.from(arrayBuffer));
     } catch (err: any) {
       console.error('Earth Engine tile proxy error:', err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   };
 }
