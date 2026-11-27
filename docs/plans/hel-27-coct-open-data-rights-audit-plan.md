@@ -13,8 +13,8 @@ CHANGE NOTES:
 > **Plan Status:** `PLAN_DRAFT` — this document authorizes research, retrieval and registry writes only. It authorizes **no product code, no deployment, no CI change.**
 > **Unblocks:** `HEL-28` (WS-03 Suburb Intelligence 360), whose acceptance requires ≥2 rights-verified datasets.
 > **Prerequisite for:** nothing. Self-gating by design — the audit is performed against live sources, so no other workstream must finish first.
-> **Backlog entries consumed:** `DATA-013`..`DATA-018` ([`docs/planning/08-DATA-AND-LICENSING-BACKLOG.md`](../08-DATA-AND-LICENSING-BACKLOG.md))
-> **Existing control:** [`docs/planning/08-licence-registry.json`](../08-licence-registry.json) + [`scripts/quality/licence-gate.mjs`](../../scripts/quality/licence-gate.mjs)
+> **Backlog entries consumed:** `DATA-013`..`DATA-018` ([`docs/planning/08-DATA-AND-LICENSING-BACKLOG.md`](../planning/08-DATA-AND-LICENSING-BACKLOG.md))
+> **Existing control:** [`docs/planning/08-licence-registry.json`](../planning/08-licence-registry.json) + [`scripts/quality/licence-gate.mjs`](../../scripts/quality/licence-gate.mjs)
 
 ---
 
