@@ -47,6 +47,15 @@
  *     slide-over sheets on mobile/tablet. Dispatches capewise:map:resize events.
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (RESP-001/RESP-002): The <1024px branch rendered the discovery and
+ *     layer panels as full-height side slide-overs whose fixed-inset backdrop covered
+ *     the entire map viewport, so opening a panel left nothing on screen. Both are now
+ *     bottom sheets sharing the detail drawer's existing three-snap pattern (peek/mid/full),
+ *     which keeps the map visible above the peek height and interactive. Handles gained
+ *     role="slider" with aria-valuetext and ArrowUp/ArrowDown cycling, plus touch-none so a
+ *     drag on the handle is not stolen by MapLibre's pan handler. Snap choices are persisted
+ *     per panel in localStorage and drive the desktop counterpart's restored width on the
+ *     next >=1024px visit. Desktop percentage constraints are deliberately untouched here.
  *   - 2026-11-08: Added md:ml-12 left offset to tablet slide-over discovery sheet to prevent occluding the secondary vertical navigation rail (UI-003).
  *   - 2026-09-13: Initial implementation of react-resizable-panels layout system
  *     per specification with autoSaveId="map-workspace-layout", hybrid storage
@@ -98,6 +107,7 @@ import {
 } from 'react-resizable-panels';
 import { cn } from '@/lib/utils';
 import { ChevronRight, Layers, X } from 'lucide-react';
+import { useTheme } from '@/contexts/ThemeContext';
 
 /**
  * Client-safe layout effect that runs synchronously before browser paint on client,
@@ -265,6 +275,48 @@ export const workspaceLayoutStorage: LayoutStorage = {
 };
 
 /**
+ * Ordered multi-snap heights for the mobile/tablet bottom sheets (RESP-002).
+ * Peek keeps the map interactive; mid and full cover progressively more of it.
+ */
+const SNAP_HEIGHTS = { peek: 'h-[22vh]', mid: 'h-[54vh]', full: 'h-[92vh]' } as const;
+
+type SheetSnap = keyof typeof SNAP_HEIGHTS;
+
+const SNAP_ORDER: SheetSnap[] = ['peek', 'mid', 'full'];
+
+/** Click-to-cycle order shared by all three sheet handles: peek -> mid -> full -> peek. */
+const nextSnap = (snap: SheetSnap): SheetSnap =>
+  snap === 'peek' ? 'mid' : snap === 'mid' ? 'full' : 'peek';
+
+/** localStorage key holding the per-panel snap choice carried across sessions. */
+const MOBILE_SNAP_STORAGE_KEY = 'capewise.workspace.mobile-snaps.v1';
+
+type StoredSnaps = Partial<Record<'left' | 'layer' | 'detail', SheetSnap>>;
+
+const isSheetSnap = (value: unknown): value is SheetSnap =>
+  value === 'peek' || value === 'mid' || value === 'full';
+
+/** Reads persisted snap choices, tolerating unparsable or partially-valid payloads. */
+const readStoredSnaps = (): StoredSnaps => {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(MOBILE_SNAP_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const source = parsed as Record<string, unknown>;
+    const next: StoredSnaps = {};
+    for (const key of ['left', 'layer', 'detail'] as const) {
+      if (isSheetSnap(source[key])) next[key] = source[key];
+    }
+    return next;
+  } catch {
+    // Private mode, disabled storage, or malformed JSON: fall back to defaults.
+    return {};
+  }
+};
+
+/**
  * Custom accessible resize handle component styled with Tailwind CSS tokens.
  * Features an enlarged hit-area (w-2.5) with centered visual divider and pill affordance.
  * When disabled, cleanly zeroes out width and interaction without disrupting panel registry.
@@ -405,12 +457,42 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 }) => {
   // Client-only mount guard to eliminate SSR hydration mismatches (Option B)
   const [isMounted, setIsMounted] = useState(false);
+  const { isMapFullscreen } = useTheme();
 
   // Responsive breakpoint tracking (desktop: >=1024px; mobile/tablet: <1024px)
   const [isDesktop, setIsDesktop] = useState(true);
 
-  // Mobile multi-snap point state for RightDetailDrawer (DEC-UX-03)
-  const [mobileSnap, setMobileSnap] = useState<'peek' | 'mid' | 'full'>('mid');
+  // Mobile multi-snap point state for the three slide-over bottom sheets (DEC-UX-03, RESP-002).
+  // Seeded from localStorage so a user's chosen sheet height survives a reload.
+  const [sheetSnaps, setSheetSnaps] = useState<Record<'left' | 'layer' | 'detail', SheetSnap>>(
+    () => {
+      const stored = readStoredSnaps();
+      return {
+        left: stored.left ?? 'mid',
+        layer: stored.layer ?? 'mid',
+        detail: stored.detail ?? 'mid',
+      };
+    },
+  );
+  const leftSnap = sheetSnaps.left;
+  const layerSnap = sheetSnaps.layer;
+  const mobileSnap = sheetSnaps.detail;
+
+  /** Updates one panel's snap and persists the whole map; failures are non-fatal. */
+  const setSheetSnap = useCallback((panel: 'left' | 'layer' | 'detail', snap: SheetSnap) => {
+    setSheetSnaps((prev) => {
+      const next = { ...prev, [panel]: snap };
+      try {
+        window.localStorage.setItem(MOBILE_SNAP_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Storage quota or sandboxed iframe restriction: keep the in-memory choice.
+      }
+      return next;
+    });
+  }, []);
+  const setLeftSnap = useCallback((snap: SheetSnap) => setSheetSnap('left', snap), [setSheetSnap]);
+  const setLayerSnap = useCallback((snap: SheetSnap) => setSheetSnap('layer', snap), [setSheetSnap]);
+  const setMobileSnap = useCallback((snap: SheetSnap) => setSheetSnap('detail', snap), [setSheetSnap]);
 
   // Active dragging state across any resize handle (used to shield map canvas)
   const [isDraggingHandle, setIsDraggingHandle] = useState(false);
@@ -520,6 +602,43 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       triggerMapResize();
     }
   }, [isDraggingHandle]);
+
+  // RESP-001/002 cross-breakpoint alignment: a sheet left at 'full' on mobile/tablet
+  // grows its desktop counterpart, and 'peek' collapses it. The persisted snap is the
+  // shared intent across breakpoints; the parent's controlled open/closed props still
+  // decide whether the panel exists at all.
+  useIsomorphicLayoutEffect(() => {
+    if (!isMounted || !isDesktop) return;
+
+    if (effectiveLeftOpen) {
+      const handle = activeLeftPanelRef.current;
+      const desired = leftSnap === 'full' ? '28%' : leftSnap === 'mid' ? '22%' : null;
+      if (handle && desired && !handle.isCollapsed() && handle.getSize().asPercentage < 20) {
+        expandPanel(handle, desired);
+        triggerMapResize();
+      }
+    }
+
+    if (isDetailOpen) {
+      const handle = activeDetailDrawerRef.current;
+      const desired = mobileSnap === 'full' ? '30%' : mobileSnap === 'mid' ? '22%' : null;
+      if (handle && desired && !handle.isCollapsed() && handle.getSize().asPercentage < 20) {
+        expandPanel(handle, desired);
+        triggerMapResize();
+      }
+    }
+  }, [
+    isMounted,
+    isDesktop,
+    effectiveLeftOpen,
+    isDetailOpen,
+    leftSnap,
+    mobileSnap,
+    activeLeftPanelRef,
+    activeDetailDrawerRef,
+    expandPanel,
+    triggerMapResize,
+  ]);
 
   // Synchronize controlled `isDetailOpen` prop with imperative panel handle synchronously before paint
   useIsomorphicLayoutEffect(() => {
@@ -640,16 +759,51 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           {mapViewportContent}
         </div>
 
-        {/* Left Discovery Rail Slide-over Sheet */}
+        {/* Left Discovery Rail Bottom Sheet (RESP-001: side sheet occluded the map) */}
         {leftPanelContent && effectiveLeftOpen && (
-          <div className="fixed inset-0 z-[var(--z-dock,40)] flex">
+          <div className="fixed inset-0 z-[var(--z-drawer,50)] pointer-events-none flex flex-col justify-end">
+            {/* Backdrop active above peek so the map stays interactive at peek height */}
+            {leftSnap !== 'peek' && (
+              <div
+                className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
+                onClick={effectiveToggleLeft}
+                aria-hidden="true"
+              />
+            )}
             <div
-              className="fixed inset-0 bg-surface-900/60 backdrop-blur-xs transition-opacity"
-              onClick={effectiveToggleLeft}
-              aria-hidden="true"
-            />
-            <div data-panel-id="left-discovery" className="relative flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-900 shadow-2xl z-[var(--z-drawer,50)] border-r border-surface-200 dark:border-surface-800 animate-in slide-in-from-left duration-200 md:ml-12">
-              <div className="flex items-center justify-between p-3 border-b border-surface-200 dark:border-surface-800 shrink-0">
+              data-panel-id="left-discovery"
+              data-snap={leftSnap}
+              className={cn(
+                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
+                SNAP_HEIGHTS[leftSnap]
+              )}
+            >
+              {/* Drag Handle & Multi-Snap Cycle Affordance (RESP-002: drag-to-expand) */}
+              <div
+                role="slider"
+                aria-label="Resize discovery sheet (peek / mid / full)"
+                aria-valuemin={0}
+                aria-valuemax={2}
+                aria-valuenow={SNAP_ORDER.indexOf(leftSnap)}
+                aria-valuetext={leftSnap}
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    const delta = event.key === 'ArrowUp' ? 1 : -1;
+                    const next = Math.min(2, Math.max(0, SNAP_ORDER.indexOf(leftSnap) + delta));
+                    setLeftSnap(SNAP_ORDER[next]);
+                  }
+                }}
+                onClick={() => {
+                  setLeftSnap(nextSnap(leftSnap));
+                }}
+                className="w-full flex items-center justify-center pt-2.5 pb-1 cursor-grab active:cursor-grabbing shrink-0 touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                title="Tap or use arrow keys to resize sheet (peek / mid / full)"
+              >
+                <div className="w-12 h-1.5 rounded-full bg-surface-300 dark:bg-surface-600 hover:bg-surface-400 transition-colors" />
+              </div>
+              <div className="flex items-center justify-between px-3 pb-2 border-b border-surface-200 dark:border-surface-800 shrink-0">
                 <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
                   Discovery & Intelligence
                 </span>
@@ -669,17 +823,50 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
           </div>
         )}
 
-        {/* Layer Panel Slide-over Sheet (Fallback when leftPanelContent not used) */}
+        {/* Layer Panel Bottom Sheet (fallback when leftPanelContent not supplied) */}
         {!leftPanelContent && isLayerOpen && (
-          <div className="fixed inset-0 z-[var(--z-dock,40)] flex">
+          <div className="fixed inset-0 z-[var(--z-drawer,50)] pointer-events-none flex flex-col justify-end">
+            {layerSnap !== 'peek' && (
+              <div
+                className="fixed inset-0 bg-surface-900/40 backdrop-blur-xs transition-opacity pointer-events-auto"
+                onClick={onToggleLayer}
+                aria-hidden="true"
+              />
+            )}
             <div
-              className="fixed inset-0 bg-surface-900/60 backdrop-blur-xs transition-opacity"
-              onClick={onToggleLayer}
-              aria-hidden="true"
-            />
-            <div data-panel-id="left-discovery" className="relative ml-auto flex flex-col h-full w-full max-w-sm bg-surface-50 dark:bg-surface-100 shadow-2xl z-[var(--z-drawer,50)] border-l border-surface-200 dark:border-surface-300 animate-in slide-in-from-right duration-200">
-              <div className="flex items-center justify-between p-3 border-b border-surface-200 dark:border-surface-800 shrink-0">
-                <span className="text-xs font-bold text-surface-900 uppercase tracking-wider">
+              data-panel-id="layer-panel"
+              data-snap={layerSnap}
+              className={cn(
+                "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
+                SNAP_HEIGHTS[layerSnap]
+              )}
+            >
+              <div
+                role="slider"
+                aria-label="Resize layers sheet (peek / mid / full)"
+                aria-valuemin={0}
+                aria-valuemax={2}
+                aria-valuenow={SNAP_ORDER.indexOf(layerSnap)}
+                aria-valuetext={layerSnap}
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    const delta = event.key === 'ArrowUp' ? 1 : -1;
+                    const next = Math.min(2, Math.max(0, SNAP_ORDER.indexOf(layerSnap) + delta));
+                    setLayerSnap(SNAP_ORDER[next]);
+                  }
+                }}
+                onClick={() => {
+                  setLayerSnap(nextSnap(layerSnap));
+                }}
+                className="w-full flex items-center justify-center pt-2.5 pb-1 cursor-grab active:cursor-grabbing shrink-0 touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                title="Tap or use arrow keys to resize sheet (peek / mid / full)"
+              >
+                <div className="w-12 h-1.5 rounded-full bg-surface-300 dark:bg-surface-600 hover:bg-surface-400 transition-colors" />
+              </div>
+              <div className="flex items-center justify-between px-3 pb-2 border-b border-surface-200 dark:border-surface-800 shrink-0">
+                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display">
                   Property Intelligence
                 </span>
                 <button
@@ -714,18 +901,31 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               data-snap={mobileSnap}
               className={cn(
                 "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
-                mobileSnap === 'peek' && "h-[22vh]",
-                mobileSnap === 'mid' && "h-[54vh]",
-                mobileSnap === 'full' && "h-[92vh]"
+                SNAP_HEIGHTS[mobileSnap]
               )}
             >
               {/* Drag Handle & Multi-Snap Cycle Affordance */}
               <div
-                className="w-full flex items-center justify-center pt-2.5 pb-1 cursor-grab active:cursor-grabbing shrink-0"
-                onClick={() => {
-                  setMobileSnap(prev => prev === 'peek' ? 'mid' : prev === 'mid' ? 'full' : 'peek');
+                role="slider"
+                aria-label="Resize detail sheet (peek / mid / full)"
+                aria-valuemin={0}
+                aria-valuemax={2}
+                aria-valuenow={SNAP_ORDER.indexOf(mobileSnap)}
+                aria-valuetext={mobileSnap}
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    const delta = event.key === 'ArrowUp' ? 1 : -1;
+                    const next = Math.min(2, Math.max(0, SNAP_ORDER.indexOf(mobileSnap) + delta));
+                    setSheetSnap('detail', SNAP_ORDER[next]);
+                  }
                 }}
-                title="Tap to resize drawer sheet (peek / mid / full)"
+                onClick={() => {
+                  setSheetSnap('detail', nextSnap(mobileSnap));
+                }}
+                className="w-full flex items-center justify-center pt-2.5 pb-1 cursor-grab active:cursor-grabbing shrink-0 touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                title="Tap, drag, or use arrow keys to resize sheet (peek / mid / full)"
               >
                 <div className="w-12 h-1.5 rounded-full bg-surface-300 dark:bg-surface-600 hover:bg-surface-400 transition-colors" />
               </div>
@@ -733,6 +933,27 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 {detailDrawerContent}
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Mobile reopen affordance: both sheets collapsed leaves the map alone with no way back.
+            A single docked button per sheet restores the previous breakpoint's arrangement. */}
+        {!effectiveLeftOpen && !isDetailOpen && !isMapFullscreen && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[var(--z-dock,40)] flex items-center gap-2">
+            {leftPanelContent && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLeftSnap(leftSnap === 'peek' ? 'mid' : leftSnap);
+                  effectiveToggleLeft?.();
+                }}
+                className="pointer-events-auto flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-lg text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                aria-label="Open discovery panel"
+              >
+                <ChevronRight className="w-4 h-4" />
+                Discovery
+              </button>
+            )}
           </div>
         )}
       </div>

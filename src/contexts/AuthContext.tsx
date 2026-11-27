@@ -70,6 +70,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { isAdminEmail } from '@/lib/adminEmails';
 import { clearAllMapLocalState } from '@/hooks/useMapSessionPersistence';
+import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
 
 interface AuthContextType {
   user: User | null;
@@ -397,6 +398,26 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     // Decision A (2026-09-28): Server-side restore only. Clear all local map
     // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
     clearAllMapLocalState();
+    // SEC-001 (2026-11-11 QA): drop every remaining CapeWise-namespaced key
+    // (claims, prefs, activity, workspace snaps) from both storages. Theme
+    // lives under `vite-ui-theme` and intentionally survives.
+    // Acquire each storage inside its own exception boundary so a
+    // SecurityError on one storage getter cannot short-circuit logout()
+    // before Firebase sign-out runs.
+    if (typeof window !== 'undefined') {
+      const storages: Storage[] = [];
+      try {
+        storages.push(window.localStorage);
+      } catch {
+        // Storage restricted (private/sandboxed mode): skip this storage.
+      }
+      try {
+        storages.push(window.sessionStorage);
+      } catch {
+        // Storage restricted (private/sandboxed mode): skip this storage.
+      }
+      purgeCapewiseStorage(storages);
+    }
     await signOutUser();
     setUser(null);
     setClaims(null);

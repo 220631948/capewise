@@ -11,6 +11,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { PropertyOverviewCard } from '../PropertyOverviewCard';
 import type { ErfRecord } from '@/hooks/useErfSearch';
 
@@ -95,5 +96,25 @@ describe('PropertyOverviewCard Unit Tests', () => {
       assert.strictEqual(serialized.includes('flood-clear'), false);
       assert.strictEqual(serialized.includes('climate-safe'), false);
     }
+  });
+
+  test('6. WGS84 label renders human-readable [lat, lng] order (MAP-002)', () => {
+    const mockErf: ErfRecord = {
+      id: 'C01600070000102900000',
+      erfNumber: '1029',
+      suburb: 'Milnerton',
+      allotmentArea: 'Milnerton',
+      zoning: 'SR1',
+      center: { lng: 18.4241, lat: -33.9249 },
+      areaSqm: 500,
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(PropertyOverviewCard, { feature: mockErf })
+    );
+    // Display order must be [latitude, longitude] for human reading;
+    // GeoJSON/flyTo interchange stays [lng, lat] elsewhere in the codebase.
+    assert.ok(html.includes('[-33.92490, 18.42410]'), `expected [lat, lng] label, got: ${html.match(/\[-?\d+\.\d+, -?\d+\.\d+\]/)?.[0] ?? 'none'}`);
+    assert.ok(!html.includes('[18.42410, -33.92490]'), 'must not render [lng, lat] on the human-readable card');
   });
 });
