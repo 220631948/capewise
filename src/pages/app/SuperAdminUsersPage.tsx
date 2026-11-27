@@ -30,12 +30,13 @@
  *
  * DATA FLOW:
  *   Input:
- *     Firestore user_profiles; auth id token for admin API calls
+ *     Firestore user_profiles; no local ID-token handling (apiConfig supplies it)
  *   Output:
  *     User directory UI; role sync POSTs; impersonation sessions
  *
  * CHANGE NOTES:
- *   - Admin endpoints require Authorization Bearer token from auth.currentUser
+ *   - Admin endpoints get their Bearer token via fetchWithAuthRetry, which force-refreshes
+ *     once on 401/403 (ADM-002); do not reintroduce auth.currentUser.getIdToken() here
  *   - fetchUsersAndDiagnostics is gated on isAuthReady to prevent permission-denied
  *     errors caused by calling Firestore/admin APIs before auth.currentUser resolves
  *   - 2026-09-04 UI/UX: users table gains sr-only caption, scope=col, tabular-nums;
@@ -55,7 +56,8 @@ import { useNavigate } from 'react-router';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { useProfile } from '@/contexts/useProfile';
 import { useAuth } from '@/contexts/AuthContext';
-import { db, auth } from '@/lib/firebase';
+import { db } from '@/lib/firebase';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { collection, getDocs } from 'firebase/firestore';
 import { Search, Play, Building, Mail, RefreshCw, AlertTriangle, ShieldCheck, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { RBACDiagnosticView } from '@/components/admin/RBACDiagnosticView';
@@ -97,16 +99,10 @@ export const SuperAdminUsersPage: React.FC = () => {
       setUsers(uniqueItems);
 
       // 2. Fetch diagnostic mismatch report
-      const currentUser = auth.currentUser;
-      if (currentUser) {
-        const idToken = await currentUser.getIdToken();
-        const res = await fetch('/api/admin/user-mismatch-report', {
-          headers: { 'Authorization': `Bearer ${idToken}` }
-        });
-        if (res.ok) {
-          const reportData = await res.json();
-          setMismatchReport(reportData);
-        }
+      const res = await fetchWithAuthRetry('/api/admin/user-mismatch-report');
+      if (res.ok) {
+        const reportData = await res.json();
+        setMismatchReport(reportData);
       }
     } catch (err: any) {
       console.warn("Failed to fetch user directory or diagnostics:", err);
@@ -119,16 +115,9 @@ export const SuperAdminUsersPage: React.FC = () => {
     setSyncingUid(targetUid);
     setSyncMessage(null);
     try {
-      const currentUser = auth.currentUser;
-      if (!currentUser) throw new Error("Authentication required");
-      const idToken = await currentUser.getIdToken();
-
-      const res = await fetch('/api/admin/sync-user-roles', {
+      const res = await fetchWithAuthRetry('/api/admin/sync-user-roles', {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${idToken}`,
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetUid })
       });
 
@@ -152,16 +141,9 @@ export const SuperAdminUsersPage: React.FC = () => {
     setSyncingAll(true);
     setSyncMessage(null);
     try {
-      const currentUser = auth.currentUser;
-      if (!currentUser) throw new Error("Authentication required");
-      const idToken = await currentUser.getIdToken();
-
-      const res = await fetch('/api/admin/sync-user-roles', {
+      const res = await fetchWithAuthRetry('/api/admin/sync-user-roles', {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${idToken}`,
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({})
       });
 

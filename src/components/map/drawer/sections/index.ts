@@ -12,3 +12,4 @@ export { PlanningSection, type PlanningSectionProps } from './PlanningSection';
 export { ValuationSection, type ValuationSectionProps } from './ValuationSection';
 export { EnvironmentSection, type EnvironmentSectionProps } from './EnvironmentSection';
 export { DealsSection, type DealsSectionProps } from './DealsSection';
+export { ZoningSection, type ZoningSectionProps } from './ZoningSection';

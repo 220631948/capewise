@@ -3,6 +3,11 @@
  * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
  * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
+ *   - 2026-11-27: (ADM-002) fetchWithAuthRetry added. A cached ID token that predates a
+ *     server-minted custom claim (e.g. super_admin) carries no role, so the identity
+ *     resolver returns role=null -> HTTP 403. Firebase only re-reads claims on a forced
+ *     refresh, so this helper force-refreshes exactly once and retries once, and only when
+ *     the first response is 401/403. Never call getIdToken() directly for /api/admin/*.
  *   - 2026-11-27: (ADM-001) SSR/non-browser branch no longer falls back to
  *     'http://localhost:5000'. It returns VITE_API_BASE_URL or '' — a missing base
  *     yields relative paths resolved against the caller's own origin instead of

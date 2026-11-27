@@ -61,7 +61,8 @@ export type CanonicalDrawerTab =
   | 'planning'
   | 'valuation'
   | 'environment'
-  | 'deals';
+  | 'deals'
+  | 'zoning';
 
 /** Legacy 14 flat tab identifiers maintained for backward compatibility */
 export type LegacyDrawerTab =
@@ -98,8 +99,9 @@ export function normalizeDrawerTab(tab?: string | null): CanonicalDrawerTab {
       return 'overview';
     case 'planning':
     case 'massing3d':
-    case 'zoning':
       return 'planning';
+    case 'zoning':
+      return 'zoning';
     case 'valuation':
     case 'market':
     case 'comparables':

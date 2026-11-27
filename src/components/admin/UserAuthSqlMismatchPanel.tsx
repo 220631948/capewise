@@ -27,12 +27,12 @@
  * DEPENDENCIES:
  *   - react
  *   - lucide-react
- *   - `auth` from '@/lib/firebase'
+ *   - `fetchWithAuthRetry` from '@/utils/apiConfig'
  *   - `useProfile`, `ConfirmDialog` from '@/components/ui/...'
  *
  * DATA FLOW:
  *   Input:
- *     Super-admin flag; auth token for the admin requests.
+ *     Super-admin flag; no local ID-token handling (apiConfig supplies it).
  *   Output:
  *     GET /api/admin/user-mismatch-report; POST
  *     /api/admin/fix-user-mismatch; ConfirmDialog flow; rendered report.
@@ -63,7 +63,7 @@ import {
   Users, 
   Lock
 } from 'lucide-react';
-import { auth } from '@/lib/firebase';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { useProfile } from '@/contexts/useProfile';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
@@ -118,15 +118,7 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const currentUser = auth.currentUser;
-      if (!currentUser) throw new Error("Authentication required");
-      const idToken = await currentUser.getIdToken();
-
-      const res = await fetch('/api/admin/user-mismatch-report', {
-        headers: {
-          'Authorization': `Bearer ${idToken}`
-        }
-      });
+      const res = await fetchWithAuthRetry('/api/admin/user-mismatch-report');
 
       const data = await res.json();
       if (!res.ok) {
@@ -153,16 +145,9 @@ export const UserAuthSqlMismatchPanel: React.FC = () => {
         setError(null);
         setFixResults(null);
         try {
-          const currentUser = auth.currentUser;
-          if (!currentUser) throw new Error("Authentication required");
-          const idToken = await currentUser.getIdToken();
-
-          const res = await fetch('/api/admin/fix-user-mismatch', {
+          const res = await fetchWithAuthRetry('/api/admin/fix-user-mismatch', {
             method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${idToken}`,
-              'Content-Type': 'application/json'
-            }
+            headers: { 'Content-Type': 'application/json' }
           });
 
           const data = await res.json();

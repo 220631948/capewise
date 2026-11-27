@@ -116,6 +116,7 @@ import {
   ValuationSection,
   EnvironmentSection,
   DealsSection,
+  ZoningSection,
 } from './drawer/sections';
 
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
@@ -951,6 +952,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               {normalizedActiveTab === 'planning' && <PlanningSection tabContext={tabContext} />}
               {normalizedActiveTab === 'valuation' && <ValuationSection tabContext={tabContext} />}
               {normalizedActiveTab === 'environment' && <EnvironmentSection tabContext={tabContext} />}
+              {normalizedActiveTab === 'zoning' && <ZoningSection tabContext={tabContext} />}
               {normalizedActiveTab === 'deals' && <DealsSection tabContext={tabContext} />}
             </>
           )}

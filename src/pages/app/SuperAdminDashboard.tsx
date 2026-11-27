@@ -72,6 +72,7 @@ export const SuperAdminDashboard: React.FC = () => {
   });
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [logs, setLogs] = useState<any[]>([]);
+  const [logsError, setLogsError] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const fetchLogs = async () => {
@@ -87,12 +88,10 @@ export const SuperAdminDashboard: React.FC = () => {
       setLogs(items);
     } catch (e) {
       console.warn("Failed to fetch diagnostics logs:", e);
-      // Fallback logs
-      setLogs([
-        { id: '1', url: '/api/proxy?egis-layers', method: 'GET', status: 200, latency: 142, timestamp: new Date().toISOString() },
-        { id: '2', url: '/api/impersonate', method: 'POST', status: 200, latency: 85, timestamp: new Date(Date.now() - 60000).toISOString() },
-        { id: '3', url: '/api/proxy?cct-parcels', method: 'GET', status: 503, latency: 5002, error: 'Timeout from source server', timestamp: new Date(Date.now() - 300000).toISOString() }
-      ]);
+      // No fabricated rows. An unreadable diagnostics collection must surface as an
+      // unavailable state, not as plausible-looking traffic the operator did not request.
+      setLogsError(true);
+      setLogs([]);
     } finally {
       setLoading(false);
     }
@@ -210,6 +209,12 @@ export const SuperAdminDashboard: React.FC = () => {
                     <tr>
                       <td colSpan={4} className="py-4 text-center text-surface-400" role="status">
                         Querying diagnostics data…
+                      </td>
+                    </tr>
+                  ) : logsError ? (
+                    <tr>
+                      <td colSpan={4} className="py-4 text-center text-state-error" role="status">
+                        Diagnostics log unavailable. No request data was recorded.
                       </td>
                     </tr>
                   ) : logs.length === 0 ? (
