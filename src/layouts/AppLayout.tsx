@@ -112,7 +112,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { useTheme } from '@/contexts/ThemeContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
 import { signOutUser } from '@/lib/firebase';
-import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
+import { useToast } from '@/components/ui/useToast';import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 
@@ -138,6 +138,7 @@ export const AppLayout = () => {
   const { isMapFullscreen } = useTheme();
   const { services, checkAllServices } = useConnectionHealth();
   const { profile, error: profileError } = useProfile();
+  const { toast } = useToast();
 
   const handleSignOut = async () => {
     try {
@@ -335,7 +336,14 @@ export const AppLayout = () => {
             {/* Current CRS projections details */}
             <button
               type="button"
-              onClick={checkAllServices}
+              onClick={() => {
+                    checkAllServices();
+                    toast({
+                      title: !isOnline ? "Offline Mode" : isAnyOffline ? "Cached Sync Mode" : "Live sync",
+                      description: !isOnline ? "Working offline — geospatial providers unreachable." : isAnyOffline ? "Some geospatial services degraded / cached." : "All geospatial services online.",
+                      variant: !isOnline ? "destructive" : isAnyOffline ? "default" : "default"
+                    });
+                  }}
               className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-meta font-mono text-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Click to re-ping gateways"
             >
@@ -356,7 +364,14 @@ export const AppLayout = () => {
                   ? "bg-amber-50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/50 hover:bg-amber-100"
                   : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
             )}
-              onClick={checkAllServices}
+              onClick={() => {
+                    checkAllServices();
+                    toast({
+                      title: !isOnline ? "Offline Mode" : isAnyOffline ? "Cached Sync Mode" : "Live sync",
+                      description: !isOnline ? "Working offline — geospatial providers unreachable." : isAnyOffline ? "Some geospatial services degraded / cached." : "All geospatial services online.",
+                      variant: !isOnline ? "destructive" : isAnyOffline ? "default" : "default"
+                    });
+                  }}
               title="Connection status with geospatial providers"
               aria-label={!isOnline ? "Working offline" : isAnyOffline ? "Geospatial services degraded / cached" : "Live sync"}
             >
@@ -469,4 +484,14 @@ export const AppLayout = () => {
 
     </div>
   );
-};
+};  const { profile, error: profileError } = useProfile();
+  const { toast } = useToast();
+
+  const handleSignOut = async () => {
+    try {
+      await signOutUser();
+    } catch {
+      // signOutUser already clears claim cache + map local state on its own
+      // error path; surface nothing fatal to the user.
+    }
+  };

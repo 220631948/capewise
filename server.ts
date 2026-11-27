@@ -574,11 +574,15 @@ async function startServer() {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
+    // Vite dev injects inline <script>/<style> (HMR client, CSS-in-JS), which a
+    // production-grade CSP blocks — the SPA then never mounts. Relax script-src
+    // and style-src to 'unsafe-inline' in development only; production stays strict.
+    const isDevCsp = process.env.NODE_ENV !== 'production';
     res.setHeader(
       'Content-Security-Policy',
       "default-src 'self'; " +
-      "script-src 'self' https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://maps.googleapis.com; " +
-      "style-src 'self' https://fonts.googleapis.com; " +
+      `script-src 'self' ${isDevCsp ? "'unsafe-inline' " : ''}https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://maps.googleapis.com; ` +
+      `style-src 'self' ${isDevCsp ? "'unsafe-inline' " : ''}https://fonts.googleapis.com; ` +
       "font-src 'self' data:; " +
       "img-src 'self' data: blob: https:; " +
       // VQ-009: Wildcard subdomains narrowed to exact hosts. Broad connect-src wildcards
