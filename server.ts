@@ -69,9 +69,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
- *   - 2026-11-13 CORS: production allowlist is productionOrigins + explicit CORS_ORIGINS
- *     only; devOrigins (localhost/[IP-REDACTED] ports) are admitted only when
- *     NODE_ENV !== 'production', because the cors() block uses credentials: true.
+ *   - 2026-11-27 CORS: production allowlist is productionOrigins + explicit CORS_ORIGINS
+ *     only; devOrigins (local dev ports) are admitted only when NODE_ENV !== 'production',
+ *     because the cors() block uses credentials: true. Never readmit a loopback origin
+ *     into the production allowlist.
  *   - 2026-11-13 HEALTH/READY: Added GET /api/health/ready endpoint probing Firestore,
  *     PostgreSQL (Drizzle), and Azure Blob via registerHealthRoute(app, deps) which
  *     registers both liveness (/api/health) and readiness (/api/health/ready).
