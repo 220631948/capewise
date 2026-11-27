@@ -52,7 +52,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@google-cloud/bigquery": "^9.6.1",
-    "@google/genai": "^2.32.0",
+    "@google/genai": "^3.6.1",
     "@mapbox/mapbox-gl-draw": "^1.5.2",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@radix-ui/react-alert-dialog": "^1.2.1",
