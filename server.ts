@@ -375,8 +375,6 @@ import { PermitwiseJobService } from './src/services/permitwise/PermitwiseJobSer
 import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/permitwise/dossierSealMapping.ts';
 import {
   PaymentGatewayService,
-  MockPaymentProvider,
-  PayFastPaymentProvider,
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
@@ -3054,22 +3052,12 @@ async function startServer() {
   // COMMERCIAL BILLING & SUBSCRIPTION ENTITLEMENT ROUTES (PBI-039 + PBI-004 + PBI-005)
   // -------------------------------------------------------------------------
 
-  function getPaymentGatewayService(db: any): PaymentGatewayService {
-    const isPayFastConfigured = !!(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY);
-    const isMock = process.env.MOCK_PAYFAST === 'true' || !isPayFastConfigured;
-
-    const provider = isMock
-      ? new MockPaymentProvider()
-      : new PayFastPaymentProvider({
-          merchantId: process.env.PAYFAST_MERCHANT_ID || '10000100',
-          merchantKey: process.env.PAYFAST_MERCHANT_KEY || '46f0cd694581a',
-          passphrase: process.env.PAYFAST_PASSPHRASE,
-          isSandbox: process.env.PAYFAST_SANDBOX !== 'false',
-        });
-
-    const secretKey = process.env.PAYMENT_HMAC_SECRET || 'capewise_commercial_hmac_default_secret';
-    return new PaymentGatewayService({ provider, db, secretKey });
-  }
+  // Payment routes share getPaymentGateway() (line ~837), which fails closed on
+  // either missing provider configuration or a missing PAYMENT_HMAC_SECRET. The
+  // duplicate factory that used to live here defaulted to MockPaymentProvider
+  // whenever PayFast keys were absent and signed entitlement tokens with a
+  // hardcoded public secret; both are fail-open defaults, so it was removed
+  // (scripts/pbi039.payment_safety.http.test.ts).
 
   // 1. Checkout session initialization (Provider-agnostic / PayFast / Mock)
   app.post("/api/billing/create-checkout-session", requireAuth({ structuredErrors: true }), async (req: any, res) => {
@@ -3091,7 +3079,10 @@ async function startServer() {
     const buyerEmail = req.auth?.identity?.email || req.auth?.email || req.body?.buyerEmail || 'buyer@capewise.co.za';
 
     try {
-      const paymentService = getPaymentGatewayService(db);
+      const paymentService = getPaymentGateway();
+      if (!paymentService) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
       const session = await paymentService.createCheckoutSession({
         profile: profile as DossierProfile,
         erfNumber: String(erfNumber),
@@ -3120,6 +3111,23 @@ async function startServer() {
 
   // 2. Incoming PSP Webhook (PayFast ITN / Mock webhook)
   app.post("/api/billing/webhook", async (req, res) => {
+    // A webhook arrives from a real PSP and is authenticated only by its provider
+    // signature. MockPaymentProvider.verifyWebhook accepts any payload, so an
+    // unauthenticated POST would mint a valid entitlement token
+    // (scripts/pbi039.payment_safety.http.test.ts). Fail closed unless a real PSP
+    // is configured, matching /api/commercial/webhook/payment. The mock demo path
+    // stays on the authenticated /api/billing/mock-complete route.
+    const hasRealPsp = !!(
+      (process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY) ||
+      process.env.STRIPE_SECRET_KEY
+    );
+    if (!hasRealPsp) {
+      return res.status(503).json({
+        error: "Payment provider not configured. Webhook processing unavailable.",
+        code: "PSP_NOT_CONFIGURED",
+      });
+    }
+
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
@@ -3131,7 +3139,10 @@ async function startServer() {
     }
 
     try {
-      const paymentService = getPaymentGatewayService(db);
+      const paymentService = getPaymentGateway();
+      if (!paymentService) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
       const isValid = await (paymentService as any).provider?.verifyWebhook?.(req.headers, payload) ?? false;
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
@@ -3187,7 +3198,10 @@ async function startServer() {
     }
 
     try {
-      const paymentService = getPaymentGatewayService(db);
+      const paymentService = getPaymentGateway();
+      if (!paymentService) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
 
       // Check token if passed in header or query
       const token = (req.headers['x-capewise-entitlement-token'] as string) || (req.query.token as string);
@@ -3242,7 +3256,10 @@ async function startServer() {
     const buyerEmail = req.auth?.identity?.email || req.auth?.email || 'dev-tester@capewise.co.za';
 
     try {
-      const paymentService = getPaymentGatewayService(db);
+      const paymentService = getPaymentGateway();
+      if (!paymentService) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
       const result = await paymentService.processWebhookPayment({
         pspReference,
         sessionId,
@@ -5926,7 +5943,11 @@ async function startServer() {
     const token = (req.headers['x-capewise-entitlement-token'] as string) || (req.body?.entitlementToken as string);
     if (token) {
       try {
-        const paymentService = getPaymentGatewayService(db);
+        // No configured gateway (or no HMAC secret) means the token cannot be
+        // verified, so the quota bypass is not granted and the request falls
+        // through to the subscription quota check.
+        const paymentService = getPaymentGateway();
+        if (!paymentService) return next();
         const verifyRes = paymentService.verifyEntitlementToken(token);
         if (verifyRes.valid) {
           (req as any).entitlementToken = token;
