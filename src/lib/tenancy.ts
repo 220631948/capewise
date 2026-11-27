@@ -192,7 +192,12 @@ export const getTenantUsers = async (tenantId?: string | null): Promise<any[]> =
     ? query(usersRef, where('tenantId', '==', tenantId))
     : query(usersRef);
   const snap = await getDocs(q);
-  return snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+  // Exclude orphaned/blank user docs (no email and no display name) so they do
+  // not render as empty team-directory rows or inflate the tenant user count
+  // (ADM-011: reconcile 4 DEMO vs 3 listed, clean blank user rows).
+  return snap.docs
+    .map(d => ({ uid: d.id, ...d.data() }) as Record<string, unknown>)
+    .filter(u => Boolean(u.email || u.fullName || u.displayName));
 };
 
 export const updateTenant = async (tenantId: string, data: Partial<Tenant>) => {
