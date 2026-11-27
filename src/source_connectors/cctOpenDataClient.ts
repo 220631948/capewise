@@ -457,7 +457,15 @@ import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
 export { CCT_OPEN_DATA_CONFIG };
 
 async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any> {
-  const origin = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');
+  // No loopback fallback. In the browser getApiBaseUrl() always returns a base
+  // (production Azure backend or the serving origin). Server-side, a missing base is a
+  // deployment misconfiguration, so it fails loudly instead of silently proxying to a
+  // developer's machine.
+  const configuredBase = getApiBaseUrl();
+  const origin = configuredBase || (typeof window !== 'undefined' ? window.location.origin : '');
+  if (!origin) {
+    throw new Error('[CCT Connector] API base URL is not configured. Set VITE_API_BASE_URL (client) or API_BASE_URL (server) before running server-side CoCT lookups.');
+  }
   let targetUrl: string;
   if (url.startsWith('/')) {
     targetUrl = `${origin}${url}`;

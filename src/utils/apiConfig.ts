@@ -27,8 +27,11 @@ export function getApiBaseUrl(): string {
       return `${protocol}//${hostname}`;
     }
   }
-  // Default for SSR or other environments
-  return process.env.VITE_API_BASE_URL || 'http://localhost:5000';
+  // SSR or other non-browser environments: an explicit VITE_API_BASE_URL is the only
+  // valid base. An empty string makes resolveApiUrl return relative paths, which the
+  // caller resolves against its own origin - a loopback default would silently proxy
+  // production traffic to a developer machine.
+  return process.env.VITE_API_BASE_URL || '';
 }
 
 export function resolveApiUrl(path: string): string {
