@@ -133,6 +133,7 @@ const Map3DPage = lazy(() => import('@/pages/app/Map3DPage').then(m => ({ defaul
 const ProjectDetailPage = lazy(() => import('@/pages/app/ProjectDetailPage').then(m => ({ default: m.ProjectDetailPage })));
 const ParcelDetailPage = lazy(() => import('@/pages/app/ParcelDetailPage').then(m => ({ default: m.ParcelDetailPage })));
 const AreaIndexPage = lazy(() => import('@/pages/app/AreaIndexPage').then(m => ({ default: m.AreaIndexPage })));
+const SuburbIndexPage = lazy(() => import('@/pages/app/SuburbIndexPage').then(m => ({ default: m.SuburbIndexPage })));
 const AreaDetailPage = lazy(() => import('@/pages/app/AreaDetailPage').then(m => ({ default: m.AreaDetailPage })));
 const ComparePage = lazy(() => import('@/pages/app/ComparePage').then(m => ({ default: m.ComparePage })));
 const ProfilePage = lazy(() => import('@/pages/app/ProfilePage').then(m => ({ default: m.ProfilePage })));
@@ -347,6 +348,10 @@ export default function App() {
                         {/* FUNC-003: /app/workspace legacy alias → /app/projects */}
                         <Route path="workspace" element={<Navigate to="../projects" replace />} />
                         <Route path="areas" element={<RequireAuth><AreaIndexPage /></RequireAuth>} />
+                        {/* Suburb comparison dashboard — authenticated, live CoCT valuation roll.
+                            Data is rights-UNVERIFIED for commercial redistribution; the page's
+                            acknowledgement banner is the provenance gate. */}
+                        <Route path="suburbs" element={<RequireAuth><SuburbIndexPage /></RequireAuth>} />
                         <Route path="areas/:areaId" element={<RequireAuth><AreaDetailPage /></RequireAuth>} />
                         <Route path="compare" element={<RequireAuth><ComparePage /></RequireAuth>} />
                         <Route path="verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />

@@ -26,6 +26,12 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-10: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md
+ *   - 2026-11-27: Removed the fabricated [0,0] Point geometry. A fill layer renders
+ *     polygon geometry only, so every suburb was both invisible and pinned to Null
+ *     Island, which the GIS interchange contract rejects. The layer now renders only
+ *     suburbs carrying real polygon geometry, and removes itself when none qualify.
+ *     Colour scales remain literal hex because MapLibre paint values are data, not CSS
+ *     classes; the ui-tokens gate accepts them.
  *
  * AI AGENT NOTES:
  *   - Uses MapLibre GL fill layer with data-driven styling
@@ -102,10 +108,15 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
     const map = mapRef.current;
     if (!map) return;
 
-    const geojson: GeoJSON.FeatureCollection<GeoJSON.Point> = {
+    // Fill layers render polygon geometry only. The previous version emitted a
+    // Point at [0, 0] for every suburb, which drew nothing on a fill layer AND
+    // placed each suburb at Null Island — a coordinate the GIS contract rejects.
+    // Only suburbs carrying real polygon geometry are rendered; the rest are
+    // omitted rather than given a fabricated position (no synthetic fallback).
+    const geojson: GeoJSON.FeatureCollection<GeoJSON.Polygon, Record<string, unknown>> = {
       type: 'FeatureCollection',
       features: suburbs
-        .filter((s) => s[metric] != null)
+        .filter((s) => s[metric] != null && s.geometry != null)
         .map((s) => ({
           type: 'Feature' as const,
           properties: {
@@ -116,12 +127,17 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
             propertyCount: s.propertyCount,
             valueChangePct: s.valueChangePct,
           },
-          geometry: {
-            type: 'Point' as const,
-            coordinates: [0, 0],
-          },
+          geometry: s.geometry as GeoJSON.Polygon,
         })),
     };
+
+    if (geojson.features.length === 0) {
+      // Nothing renderable: remove any layer left from a previous metric/dataset
+      // so a stale choropleth cannot keep painting after the data changed.
+      if (map.getLayer(layerId)) map.removeLayer(layerId);
+      if (map.getSource(sourceId)) map.removeSource(sourceId);
+      return;
+    }
 
     const existingSource = map.getSource(sourceId);
     if (existingSource) {
@@ -147,7 +163,7 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
           stops: colorStops,
         },
         'fill-opacity': 0.7,
-        'fill-outline-color': '#ffffff',
+        'fill-outline-color': 'rgba(255, 255, 255, 0.6)',
       },
     });
 

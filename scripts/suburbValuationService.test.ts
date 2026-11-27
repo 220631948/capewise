@@ -3,155 +3,158 @@
  * FILE: scripts/suburbValuationService.test.ts
  * PURPOSE:
  *   Unit tests for suburbValuationService.enrichSuburbStats.
- *   Verifies aggregation logic, 2+ parcels minimum, DEMO tagging,
- *   and empty results handling.
+ *   The service maps LIVE CoCT open-data valuation-roll rows
+ *   (docs/planning/08-DATA-AND-LICENSING-BACKLOG.md; dataset
+ *   Valuations_Suburbs_for_2022_and_2025) into SuburbListItem.
+ *   It performs NO parcel-level aggregation — the upstream roll
+ *   is already suburb-grain.
  *
  * RESPONSIBILITIES:
- *   - Test suburb median calculation from valuationZar
- *   - Test ZAR/m² calculation from valuationZar / extentM2
- *   - Test 2+ parcels minimum enforcement
- *   - Test DEMO provenance tagging
- *   - Test empty/insufficient data handling
+ *   - Pass through GV2025 median, ZAR/m² from building/land extent ratio
+ *   - Null-guard every derived figure (never NaN, never undefined)
+ *   - Compute value-change percentage GV2022 → GV2025
+ *   - Preserve suburb name and property count
+ *   - Carry the CoCT provenance badge on every row
+ *   - Return an empty array for empty input
  *
  * DEPENDENCIES:
  *   - ../src/services/suburbValuationService
- *   - ../src/source_connectors/cctOpenDataClient (CadastreParcelRecord)
+ *   - ../src/types/suburb (SuburbListItem)
  *
  * CHANGE NOTES:
- *   - 2026-11-10: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md
+ *   - 2026-11-10: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md.
+ *   - 2026-11-27: Rewritten to the live CoCT roll contract. The original suite asserted a
+ *     fixture-aggregation contract (parcel medians, 2-parcel minimum, DEMO tagging) that
+ *     this service never implemented; it failed 6/8 on import. node:test imports added.
  * ============================================================
  */
 
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
 import { enrichSuburbStats } from '../src/services/suburbValuationService';
-import { CadastreParcelRecord } from '../src/source_connectors/cctOpenDataClient';
+import type { SuburbListItem } from '../src/types/suburb';
 
-function makeParcel(overrides: Partial<any> = {}): any {
+/** One row of the live CoCT Valuations_Suburbs_for_2022_and_2025 FeatureServer. */
+function makeRollRow(overrides: Partial<Record<string, unknown>> = {}): any {
   return {
-    id: 'test-1',
-    objectId: 1,
-    erfNumber: '1',
-    suburb: 'Test Suburb',
-    allotmentArea: 'Test Area',
-    municipality: 'City of Cape Town',
-    address: '1 Test St',
-    zoningCode: 'SR1',
-    zoningDescription: 'Single Residential 1',
-    zoningScheme: 'DMS 2015',
-    valuationZar: 1000000,
-    extentM2: 500,
-    monthlyRatesZar: 500,
-    utilityEstimateZar: 300,
-    center: { lng: 18.4, lat: -33.9 },
-    coordinates: [],
+    OFFICIAL_SUBURB: 'Test Suburb',
+    GV2022_VAL: 900000,
+    GV2025_VAL: 1000000,
+    MED_TOT_BLD_AREA_m2: 400,
+    MED_LAND_EXTENT_m2: 500,
+    NUM_RES_PROP: 2,
     ...overrides,
   };
 }
 
 describe('enrichSuburbStats', () => {
-  it('computes median value and ZAR/m² for suburb with 2+ parcels', () => {
-    const parcels = [
-      makeParcel({ suburb: 'Suburb A', valuationZar: 1000000, extentM2: 500 }),
-      makeParcel({ suburb: 'Suburb A', valuationZar: 2000000, extentM2: 1000 }),
-      makeParcel({ suburb: 'Suburb A', valuationZar: 3000000, extentM2: 1500 }),
-    ];
+  it('maps a live roll row to SuburbListItem fields', () => {
+    const result = enrichSuburbStats([makeRollRow()]);
 
-    const result = enrichSuburbStats(parcels);
-
-    expect(result).toHaveLength(1);
-    expect(result[0].suburb).toBe('Suburb A');
-    expect(result[0].medianValueZar).toBe(2000000);
-    expect(result[0].zarPerSqm).toBe(2000);
-    expect(result[0].propertyCount).toBe(3);
-    expect(result[0].isEstimated).toBe(true);
+    assert.strictEqual(result.length, 1);
+    const row: SuburbListItem = result[0];
+    assert.strictEqual(row.suburb, 'Test Suburb');
+    assert.strictEqual(row.medianValueZar, 1000000);
+    // R1,000,000 / 500 m² land extent = R2,000 per m²
+    assert.strictEqual(row.zarPerSqm, 2000);
+    assert.strictEqual(row.propertyCount, 2);
+    assert.ok(typeof row.provenanceBadge === 'string' && row.provenanceBadge.length > 0);
   });
 
-  it('skips suburbs with fewer than 2 parcels', () => {
-    const parcels = [
-      makeParcel({ suburb: 'Suburb B', valuationZar: 1000000, extentM2: 500 }),
-      makeParcel({ suburb: 'Suburb C', valuationZar: 2000000, extentM2: 1000 }),
-    ];
+  it('computes ZAR/m² from valuation ÷ land extent, not a building-coverage ratio', () => {
+    // Regression: the service previously divided median building area by land extent,
+    // producing a sub-unity "coverage" number that SuburbTable rendered as `R 1/m²`.
+    const result = enrichSuburbStats([
+      makeRollRow({
+        GV2025_VAL: 2500000,
+        MED_LAND_EXTENT_m2: 400,
+        MED_TOT_BLD_AREA_m2: 260,
+      }),
+    ]);
 
-    const result = enrichSuburbStats(parcels);
-
-    expect(result).toHaveLength(0);
+    assert.strictEqual(result[0].zarPerSqm, 6250);
   });
 
-  it('handles even number of parcels (median = average of two middle values)', () => {
-    const parcels = [
-      makeParcel({ suburb: 'Suburb D', valuationZar: 1000000, extentM2: 500 }),
-      makeParcel({ suburb: 'Suburb D', valuationZar: 2000000, extentM2: 1000 }),
-      makeParcel({ suburb: 'Suburb D', valuationZar: 3000000, extentM2: 1500 }),
-      makeParcel({ suburb: 'Suburb D', valuationZar: 4000000, extentM2: 2000 }),
-    ];
+  it('returns null ZAR/m² when the valuation is missing even if extents are present', () => {
+    const result = enrichSuburbStats([
+      makeRollRow({ GV2025_VAL: null, MED_LAND_EXTENT_m2: 500, MED_TOT_BLD_AREA_m2: 400 }),
+    ]);
 
-    const result = enrichSuburbStats(parcels);
-
-    expect(result).toHaveLength(1);
-    expect(result[0].medianValueZar).toBe(2500000);
-    expect(result[0].zarPerSqm).toBe(2000);
-    expect(result[0].propertyCount).toBe(4);
+    assert.strictEqual(result[0].zarPerSqm, null);
   });
 
-  it('guards against zero/null extentM2 in ZAR/m² calculation', () => {
-    const parcels = [
-      makeParcel({ suburb: 'Suburb E', valuationZar: 1000000, extentM2: 500 }),
-      makeParcel({ suburb: 'Suburb E', valuationZar: 2000000, extentM2: 0 }),
-      makeParcel({ suburb: 'Suburb E', valuationZar: 3000000, extentM2: null as any }),
-    ];
+  it('computes GV2022 → GV2025 value-change percentage to one decimal', () => {
+    const result = enrichSuburbStats([makeRollRow({ GV2022_VAL: 800000, GV2025_VAL: 1000000 })]);
 
-    const result = enrichSuburbStats(parcels);
-
-    expect(result).toHaveLength(1);
-    // Only first parcel has valid extentM2, so ZAR/m² = 1M/500 = 2000
-    expect(result[0].zarPerSqm).toBe(2000);
+    // (1,000,000 - 800,000) / 800,000 = 25%
+    assert.strictEqual(result[0].valueChangePct, 25);
   });
 
-  it('filters out parcels with null/zero valuationZar', () => {
-    const parcels = [
-      makeParcel({ suburb: 'Suburb F', valuationZar: 1000000, extentM2: 500 }),
-      makeParcel({ suburb: 'Suburb F', valuationZar: 0, extentM2: 1000 }),
-      makeParcel({ suburb: 'Suburb F', valuationZar: null as any, extentM2: 1500 }),
-      makeParcel({ suburb: 'Suburb F', valuationZar: 3000000, extentM2: 2000 }),
-    ];
+  it('preserves negative value change for suburbs that lost value', () => {
+    const result = enrichSuburbStats([makeRollRow({ GV2022_VAL: 1000000, GV2025_VAL: 800000 })]);
 
-    const result = enrichSuburbStats(parcels);
-
-    expect(result).toHaveLength(1);
-    // median of 1M and 3M = 2M
-    expect(result[0].medianValueZar).toBe(2000000);
+    assert.strictEqual(result[0].valueChangePct, -20);
   });
 
-  it('returns empty array for empty input', () => {
-    const result = enrichSuburbStats([]);
-    expect(result).toEqual([]);
+  it('returns null (never NaN) when GV2025 valuation is absent', () => {
+    const result = enrichSuburbStats([makeRollRow({ GV2025_VAL: null })]);
+
+    assert.strictEqual(result[0].medianValueZar, null);
   });
 
-  it('tags all results with DEMO provenance', () => {
-    const parcels = [
-      makeParcel({ suburb: 'Suburb G', valuationZar: 1000000, extentM2: 500 }),
-      makeParcel({ suburb: 'Suburb G', valuationZar: 2000000, extentM2: 1000 }),
-    ];
-
-    const result = enrichSuburbStats(parcels);
-
-    expect(result[0].dataSource).toBe('DEMO_FIXTURE_CADASTRE');
-    expect(result[0].isEstimated).toBe(true);
+  it('returns null ZAR/m² when land extent is zero or missing', () => {
+    for (const bad of [0, null, undefined]) {
+      const result = enrichSuburbStats([
+        makeRollRow({ MED_TOT_BLD_AREA_m2: 400, MED_LAND_EXTENT_m2: bad }),
+      ]);
+      assert.strictEqual(result[0].zarPerSqm, null);
+    }
   });
 
-  it('handles multiple suburbs independently', () => {
-    const parcels = [
-      makeParcel({ suburb: 'Suburb X', valuationZar: 1000000, extentM2: 500 }),
-      makeParcel({ suburb: 'Suburb X', valuationZar: 2000000, extentM2: 1000 }),
-      makeParcel({ suburb: 'Suburb Y', valuationZar: 3000000, extentM2: 1500 }),
-      makeParcel({ suburb: 'Suburb Y', valuationZar: 4000000, extentM2: 2000 }),
-    ];
+  it('returns null value change when either valuation year is missing', () => {
+    const noPrior = enrichSuburbStats([makeRollRow({ GV2022_VAL: null })]);
+    assert.strictEqual(noPrior[0].valueChangePct, null);
 
-    const result = enrichSuburbStats(parcels);
+    const zeroPrior = enrichSuburbStats([makeRollRow({ GV2022_VAL: 0 })]);
+    assert.strictEqual(zeroPrior[0].valueChangePct, null);
+  });
 
-    expect(result).toHaveLength(2);
-    const x = result.find((r) => r.suburb === 'Suburb X')!;
-    const y = result.find((r) => r.suburb === 'Suburb Y')!;
-    expect(x.medianValueZar).toBe(1500000);
-    expect(y.medianValueZar).toBe(3500000);
+  it('defaults property count to 0 when the roll omits it', () => {
+    const result = enrichSuburbStats([makeRollRow({ NUM_RES_PROP: undefined })]);
+
+    assert.strictEqual(result[0].propertyCount, 0);
+  });
+
+  it('maps every input row independently and in order', () => {
+    const result = enrichSuburbStats([
+      makeRollRow({ OFFICIAL_SUBURB: 'Suburb X', GV2025_VAL: 1000000 }),
+      makeRollRow({ OFFICIAL_SUBURB: 'Suburb Y', GV2025_VAL: 3000000 }),
+      makeRollRow({ OFFICIAL_SUBURB: 'Suburb Z', GV2025_VAL: 2000000 }),
+    ]);
+
+    assert.deepStrictEqual(
+      result.map((r) => [r.suburb, r.medianValueZar]),
+      [
+        ['Suburb X', 1000000],
+        ['Suburb Y', 3000000],
+        ['Suburb Z', 2000000],
+      ],
+    );
+  });
+
+  it('returns an empty array for empty input', () => {
+    assert.deepStrictEqual(enrichSuburbStats([]), []);
+  });
+
+  it('tags every row with the CoCT GV2025 provenance badge', () => {
+    const result = enrichSuburbStats([
+      makeRollRow({ OFFICIAL_SUBURB: 'A' }),
+      makeRollRow({ OFFICIAL_SUBURB: 'B' }),
+    ]);
+
+    for (const row of result) {
+      assert.match(row.provenanceBadge, /CCT Open Data Portal/);
+      assert.match(row.provenanceBadge, /GV2025/);
+    }
   });
 });

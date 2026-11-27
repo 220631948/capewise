@@ -415,6 +415,7 @@ import { renderMapShell } from './src/entry-server.tsx';
 import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
+import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
@@ -1890,6 +1891,8 @@ async function startServer() {
   });
 
   registerPlacesRoutes(app, { getDb, adminApp, mapsLimiter });
+  // Suburb comparison dashboard — public, live CoCT valuation roll (rights UNVERIFIED).
+  registerSuburbRoutes(app);
 
   // Geocoding proxy — authenticated, rate-limited, server-side keys only.
   const geocodeLimiter = rateLimit({
