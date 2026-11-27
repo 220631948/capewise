@@ -479,7 +479,7 @@ export const FeatureVerificationPage: React.FC = () => {
                     <p><span className="text-surface-600">Tenant Hash:</span> <strong className="text-primary-700">{profile?.tenantId || 'tenant-cct-enterprise'}</strong></p>
                   </div>
                   <div>
-                    <p className="text-surface-600 uppercase tracking-widest text-[9px] font-bold mb-1">BOUNDARY POLICES</p>
+                    <p className="text-surface-600 uppercase tracking-widest text-[9px] font-bold mb-1">BOUNDARY POLICIES</p>
                     <p><span className="text-surface-600">Isolation Standard:</span> <strong>RFC 7946 Tenant Isolation</strong></p>
                     <p><span className="text-surface-600">Local Residency:</span> <strong className="text-surface-900">Cape Town Cloud District</strong></p>
                   </div>

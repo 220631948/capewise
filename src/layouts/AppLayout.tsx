@@ -288,7 +288,7 @@ export const AppLayout = () => {
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
         <header className={cn(
-          "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between px-4 sm:px-6 z-20 transition-all flex-wrap",
+          "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between px-4 sm:px-6 z-20 transition-all flex-wrap overflow-hidden",
           showFullscreenElements
             ? "hidden"
             : "flex h-14 sm:h-16"
@@ -302,7 +302,7 @@ export const AppLayout = () => {
             <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
               <MapPin className="h-5 w-5" />
             </div>
-            <span className="font-display font-bold text-surface-900 tracking-tight text-sm">CapeWise GIS</span>
+            <span className="font-display font-bold text-surface-900 tracking-tight text-sm shrink-0">CapeWise GIS</span>
           </Link>
 
           {/* Smart Analytical Search Box Container with Omni-Search Palette */}
