@@ -14,6 +14,7 @@
  */
 
 import type { Response } from 'express';
+import * as Sentry from '@sentry/react';
 
 /** Redact 5xx detail in production; 4xx messages are client-facing and pass through. */
 export function safeErrorMessage(err: unknown, status = 500): string {
@@ -42,8 +43,6 @@ export function sendSafeError(
   console.error('[SAFE_ERROR]', { status, detail });
   try {
     // Sentry capture if available; never let telemetry break the response.
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const Sentry = require('@sentry/react');
     if (Sentry.captureException) {
       Sentry.captureException(err);
     }
