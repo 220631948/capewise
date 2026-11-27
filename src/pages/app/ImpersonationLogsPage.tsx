@@ -92,7 +92,7 @@ export const ImpersonationLogsPage: React.FC = () => {
     <div id="impersonation-logs-container" className="p-6 max-w-7xl mx-auto space-y-6 font-sans">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-white font-display">
+          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
             Platform Session Impersonation Logs
           </h1>
           <p className="text-surface-500 text-xs mt-1">
@@ -120,7 +120,7 @@ export const ImpersonationLogsPage: React.FC = () => {
           value={search}
           onChange={e => setSearch(e.target.value)}
           aria-label="Filter audit logs by ID, admin/target UID, or emails"
-          className="bg-transparent border-0 text-surface-900 dark:text-white outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
+          className="bg-transparent border-0 text-surface-900 dark:text-surface-300 outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
         />
       </div>
 

@@ -204,7 +204,7 @@ export const SuperAdminUsersPage: React.FC = () => {
     <div id="superadmin-users-page-container" className="p-6 max-w-7xl mx-auto space-y-6 font-sans">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-white font-display">
+          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
             CapeWise User Identity & Access (Global View)
           </h1>
           <p className="text-surface-500 text-xs mt-1">
@@ -259,7 +259,7 @@ export const SuperAdminUsersPage: React.FC = () => {
           value={search}
           onChange={e => setSearch(e.target.value)}
           aria-label="Filter platform users by name, email, tenant, or role"
-          className="bg-transparent border-0 text-surface-900 dark:text-white outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
+          className="bg-transparent border-0 text-surface-900 dark:text-surface-300 outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
         />
       </div>
 
@@ -364,7 +364,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                             {user.fullName?.charAt(0) || user.email?.charAt(0) || 'U'}
                           </div>
                           <div className="flex flex-col min-w-0">
-                            <span className="font-semibold text-surface-900 dark:text-white truncate text-xs flex items-center gap-1.5">
+                            <span className="font-semibold text-surface-900 dark:text-surface-300 truncate text-xs flex items-center gap-1.5">
                               {user.fullName}
                               {hasInconsistency && (
                                 <span title="Role or identity mismatch detected across stores">

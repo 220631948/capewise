@@ -224,7 +224,7 @@ export const TenantsPage: React.FC = () => {
     <div id="tenants-directory-container" className="p-6 max-w-7xl mx-auto space-y-6 font-sans">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-white font-display">
+          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
             CapeWise — Multi-Tenant GIS Directory
           </h1>
           <p className="text-surface-500 text-xs mt-1">
@@ -264,7 +264,7 @@ export const TenantsPage: React.FC = () => {
           value={search}
           onChange={e => setSearch(e.target.value)}
           aria-label="Filter tenants by name, ID or primary email"
-          className="bg-transparent border-0 text-surface-900 dark:text-white outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
+          className="bg-transparent border-0 text-surface-900 dark:text-surface-300 outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
         />
       </div>
 
@@ -299,7 +299,7 @@ export const TenantsPage: React.FC = () => {
               ) : (
                 filteredTenants.map((tenant) => (
                   <tr key={tenant.id} className="hover:bg-surface-50 dark:hover:bg-surface-900/20 transition-colors">
-                    <td className="py-4 px-4 font-semibold text-surface-900 dark:text-white flex items-center gap-2.5">
+                    <td className="py-4 px-4 font-semibold text-surface-900 dark:text-surface-300 flex items-center gap-2.5">
                       <div className="w-8 h-8 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
                         <Building2 className="w-4 h-4" />
                       </div>

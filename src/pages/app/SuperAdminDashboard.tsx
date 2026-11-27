@@ -105,7 +105,7 @@ export const SuperAdminDashboard: React.FC = () => {
     <div id="superadmin-dashboard-container" className="p-6 max-w-7xl mx-auto space-y-6 font-sans">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-white font-display">
+          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
             CapeWise Urban Property Intelligence — SuperAdmin Dashboard
           </h1>
           <p className="text-surface-500 text-xs mt-1">
@@ -156,7 +156,7 @@ export const SuperAdminDashboard: React.FC = () => {
                 {item.label}
                 <span className="rounded border border-amber-300 bg-amber-50 px-1 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
               </h2>
-              <p className="text-2xl font-bold text-surface-900 dark:text-white tracking-tight">
+              <p className="text-2xl font-bold text-surface-900 dark:text-surface-300 tracking-tight">
                 {item.value}
               </p>
               <p className="text-[10px] text-surface-400 dark:text-surface-500 block truncate">
@@ -186,7 +186,7 @@ export const SuperAdminDashboard: React.FC = () => {
             <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
               <div className="flex items-center gap-2">
                 <Radio className="w-4.5 h-4.5 text-emerald-500 animate-pulse" />
-                <h2 className="font-semibold text-sm text-surface-900 dark:text-white">Centralized API Request Interceptor (Diagnostics Log)</h2>
+                <h2 className="font-semibold text-sm text-surface-900 dark:text-surface-300">Centralized API Request Interceptor (Diagnostics Log)</h2>
               </div>
               <span className="text-[10px] font-mono bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 px-2 py-0.5 rounded text-surface-500 uppercase tracking-widest font-bold">
                 firestore-active
@@ -266,7 +266,7 @@ export const SuperAdminDashboard: React.FC = () => {
           <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-md space-y-4">
             <div className="flex items-center gap-2 pb-3 border-b border-surface-200 dark:border-surface-900">
               <ShieldAlert className="w-5 h-5 text-amber-500" />
-              <h2 className="font-semibold text-sm text-surface-900 dark:text-white">System Security Gatekeeper</h2>
+              <h2 className="font-semibold text-sm text-surface-900 dark:text-surface-300">System Security Gatekeeper</h2>
             </div>
 
             <div className="text-xs space-y-3.5">
