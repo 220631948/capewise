@@ -86,6 +86,7 @@ interface AuthContextType {
   isSuperAdmin: () => boolean;
   hasPermission: (permission: string) => boolean;
   role: string | null;
+  refreshCustomClaims: () => Promise<void>;
   logPermissionDeniedError: (error: any, contextInfo: string) => void;
 }
 
@@ -117,6 +118,19 @@ export const isAuthReady = new Promise<void>((resolve) => {
 });
 export const authReadyPromise = isAuthReady;
 export const isAuthReadyPromise = isAuthReady;
+
+/**
+ * Forced refresh of the caller's Firebase ID token + custom claims, used by
+ * SPA route guards before evaluating privileged roles. On navigation into a
+ * super_admin-protected route the token may be stale (claims granted mid-session
+ * are not reflected until the token is refreshed). This re-resolves claims from
+ * the live token so `hasAllowedRouteRole` / `isSuperAdmin` evaluate against
+ * current claims rather than a possibly-stale cache.
+ *
+ * Fail-closed: on error the existing claims state is left untouched so a guard
+ * denies rather than elevates.
+ */
+export let refreshCustomClaims: () => Promise<void>;
 
 export let authInitialized = false;
 export const isAuthInitializedPromise = isAuthReady;
@@ -328,6 +342,32 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       }
     });
     
+    refreshCustomClaims = useCallback(async () => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) return;
+      try {
+        // Force a fresh ID token so custom claims (role / tenantId / superadmin)
+        // are re-issued by Firebase Auth and reflect any mid-session grant.
+        const tokenResult = await currentUser.getIdTokenResult(true);
+        const tokenClaims: Record<string, any> | null = tokenResult.claims || {};
+        
+        if (tokenClaims && (tokenClaims.role || tokenClaims.tenantId)) {
+          (currentUser as any).tenantId = tokenClaims.tenantId || null;
+          (currentUser as any).role = tokenClaims.role || null;
+          (currentUser as any).superadmin = tokenClaims.superadmin || false;
+          localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
+          localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
+        }
+        
+        if (!isMountedRef.current) return;
+        setClaims(tokenClaims);
+        setUser(currentUser);
+      } catch (e) {
+        // Leave existing claims untouched on failure; guards stay fail-closed.
+        console.error('[AuthContext] Critical failure refreshing custom claims:', e);
+      }
+    }, [auth]);
+    
     unsubscribeRef.current = unsubscribe;
     return () => unsubscribe();
   }, [auth, db, resolveAuthReady, useAppStore]);
@@ -495,8 +535,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     isSuperAdmin,
     hasPermission,
     role,
+    refreshCustomClaims,
     logPermissionDeniedError,
-  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
+  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, refreshCustomClaims, logPermissionDeniedError]);
 
   return (
     <AuthContext.Provider value={value}>
