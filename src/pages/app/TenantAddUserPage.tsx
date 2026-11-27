@@ -44,6 +44,7 @@ import { ArrowLeft, Mail, Info } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useProfile } from '@/contexts/useProfile';
+import { canManageTeamMembers } from '@/lib/roles';
 import { addMemberToTenant, getTenantRoles, TenantRole } from '@/lib/tenancy';
 
 export const TenantAddUserPage: React.FC = () => {
@@ -70,7 +71,7 @@ export const TenantAddUserPage: React.FC = () => {
     e.preventDefault();
     if (!inviteEmail) return;
     
-    if (profile?.role !== 'owner' && profile?.role !== 'admin') {
+    if (!canManageTeamMembers(profile?.role)) {
       setError('You do not have permission to invite users.');
       return;
     }

@@ -69,6 +69,7 @@ import { useAppStore } from '@/store/appStore';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { isAdminEmail } from '@/lib/adminEmails';
+import { normalizeRole } from '@/lib/roles';
 import { clearAllMapLocalState } from '@/hooks/useMapSessionPersistence';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
 
@@ -88,11 +89,13 @@ interface AuthContextType {
   logPermissionDeniedError: (error: any, contextInfo: string) => void;
 }
 
+// Keyed on the canonical three-tier taxonomy (src/lib/roles.ts). Legacy aliases
+// are resolved by normalizeRole before the lookup, so 'standard_user' no longer
+// falls through to an empty permission set (ADM-006).
 const ROLE_PERMISSIONS: Record<string, string[]> = {
-  viewer: ['maps:read:tenant', 'audit:read:tenant'],
-  editor: ['maps:read:tenant', 'maps:write:tenant', 'audit:read:tenant'],
-  tenantadmin: ['maps:read:tenant', 'maps:write:tenant', 'users:read:tenant', 'users:write:tenant', 'audit:read:tenant', 'audit:write:tenant'],
-  superadmin: ['*:*:*'],
+  standard_user: ['maps:read:tenant', 'maps:write:tenant', 'audit:read:tenant'],
+  tenant_admin: ['maps:read:tenant', 'maps:write:tenant', 'users:read:tenant', 'users:write:tenant', 'audit:read:tenant', 'audit:write:tenant'],
+  super_admin: ['*:*:*'],
 };
 
 /**
@@ -427,7 +430,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   const role = useMemo(() => {
     if (claims?.role) return claims.role;
     if (!user) return null;
-    return ((user as any).role as string) || 'viewer';
+    return ((user as any).role as string) || 'standard_user';
   }, [user, claims]);
 
   const isSuperAdmin = useCallback(() => {
@@ -463,8 +466,8 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   }, [user, claims]);
 
   const hasPermission = useCallback((permission: string) => {
-    const userRole = (((claims?.role || (user as any)?.role || 'viewer') as string) || 'viewer').toLowerCase().replace('_', '');
-    if (userRole === 'superadmin') return true;
+    const userRole = normalizeRole(claims?.role || (user as any)?.role);
+    if (userRole === 'super_admin') return true;
 
     const allowed = ROLE_PERMISSIONS[userRole] || [];
     if (allowed.includes(permission) || allowed.includes('*:*:*')) return true;

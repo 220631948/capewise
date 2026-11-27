@@ -70,6 +70,7 @@ import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { TenantInviteManager } from '@/components/admin/TenantInviteManager';
+import { normalizeRole, roleBadgeTone, canManageTeamMembers, canManageRoles } from '@/lib/roles';
 
 export const TenantUsersPage: React.FC = () => {
   const navigate = useNavigate();
@@ -86,7 +87,7 @@ export const TenantUsersPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('all');
 
-  const canManage = isSuperAdmin || isTenantAdmin || profile?.role === 'owner' || profile?.role === 'admin';
+  const canManage = canManageTeamMembers(profile?.role);
 
   const handleImpersonateClick = async (targetUid: string) => {
     if (!profile) return;
@@ -110,7 +111,7 @@ export const TenantUsersPage: React.FC = () => {
   };
 
   const handleRemoveUserConfirm = async () => {
-    if (!profile?.tenantId || !userToRemove || (profile?.role !== 'owner' && profile?.role !== 'admin')) return;
+    if (!profile?.tenantId || !userToRemove || !canManageTeamMembers(profile?.role)) return;
 
     try {
       await removeMemberFromTenant(profile.tenantId, userToRemove.uid);
@@ -134,7 +135,7 @@ export const TenantUsersPage: React.FC = () => {
 
   useEffect(() => {
     async function loadData() {
-      if (profile?.role === 'superadmin') {
+      if (profile?.role === 'super_admin' || profile?.role === 'superadmin') {
          const u = await getTenantUsers(null);
          setTenant({ name: "SuperAdmin Global View" });
          setUsers(u);
@@ -228,10 +229,9 @@ export const TenantUsersPage: React.FC = () => {
             <div className="flex flex-col gap-1">
               {[
                 { id: 'all', label: 'All Teammates', count: users.length },
-                { id: 'owner', label: 'Owners', count: users.filter(u => u.role === 'owner').length },
-                { id: 'admin', label: 'Admins', count: users.filter(u => u.role === 'admin' || u.role === 'tenant_admin').length },
-                { id: 'analyst', label: 'Analysts', count: users.filter(u => u.role === 'analyst').length },
-                { id: 'viewer', label: 'Viewers', count: users.filter(u => u.role === 'viewer').length },
+                { id: 'super_admin', label: 'Super Admins', count: users.filter(u => normalizeRole(u.role) === 'super_admin').length },
+                { id: 'tenant_admin', label: 'Tenant Admins', count: users.filter(u => normalizeRole(u.role) === 'tenant_admin').length },
+                { id: 'standard_user', label: 'Standard Users', count: users.filter(u => normalizeRole(u.role) === 'standard_user').length },
               ].map(item => (
                 <button
                   key={item.id}
@@ -291,7 +291,7 @@ export const TenantUsersPage: React.FC = () => {
                   Interactive Records ({filteredUsers.length} listed)
                 </h2>
               </div>
-              {(profile?.role === 'owner' || profile?.role === 'admin') && (
+              {(canManageRoles(profile?.role)) && (
                 <button 
                   onClick={() => navigate('/app/roles')}
                   className="text-xs font-bold tracking-tight text-primary-600 hover:text-primary-700 cursor-pointer flex items-center gap-1 bg-transparent border-0 outline-0"
@@ -339,9 +339,8 @@ export const TenantUsersPage: React.FC = () => {
                             <Shield className="w-3 h-3 text-surface-400 shrink-0" />
                             <span className={cn(
                               "text-[9px] font-extrabold uppercase tracking-widest px-2 py-0.5 rounded border-sm",
-                              u.role === 'owner' ? "bg-rose-50 text-rose-600 border-rose-100" :
-                              u.role === 'admin' || u.role === 'tenant_admin' ? "bg-primary-50 text-primary-600 border-primary-100" :
-                              u.role === 'analyst' ? "bg-cyan-50 text-cyan-600 border-cyan-100" :
+                              roleBadgeTone(u.role) === 'danger' ? "bg-rose-50 text-rose-600 border-rose-100" :
+                              roleBadgeTone(u.role) === 'primary' ? "bg-primary-50 text-primary-600 border-primary-100" :
                               "bg-emerald-50 text-emerald-600 border-emerald-100"
                             )}>
                               {u.role || 'viewer'}

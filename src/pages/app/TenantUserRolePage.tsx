@@ -46,6 +46,7 @@ import { useParams, useNavigate } from 'react-router';
 import { Shield, ArrowLeft, User, Check, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useProfile } from '@/contexts/useProfile';
+import { canManageTeamMembers, normalizeRole } from '@/lib/roles';
 import { getTenantUsers, getTenantRoles, updateMemberRole, TenantRole } from '@/lib/tenancy';
 import { PermissionToggle } from '@/components/ui/PermissionToggle';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -94,12 +95,12 @@ export const TenantUserRolePage: React.FC = () => {
   const handleSave = async (force: boolean = false) => {
     if (!profile?.tenantId || !uid) return;
     
-    if (profile?.role !== 'owner' && profile?.role !== 'admin') {
+    if (!canManageTeamMembers(profile?.role)) {
       setError('You do not have permission to modify roles.');
       return;
     }
-    
-    if (!force && user?.uid === profile.uid && selectedRole !== 'owner' && profile.role === 'owner') {
+
+    if (!force && user?.uid === profile.uid && normalizeRole(profile.role) === 'tenant_admin' && normalizeRole(selectedRole) !== 'tenant_admin') {
        setShowSelfDemotionConfirm(true);
        return;
     }

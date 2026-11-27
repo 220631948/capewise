@@ -44,6 +44,7 @@ import { useNavigate } from 'react-router';
 import { ShieldCheck, Info, Plus, Trash2, Edit2, Shield, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useProfile } from '@/contexts/useProfile';
+import { canManageTeamMembers } from '@/lib/roles';
 import { getTenantRoles, deleteTenantRole, TenantRole, getTenantUsers } from '@/lib/tenancy';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
@@ -51,7 +52,7 @@ import { useToast } from '@/components/ui/useToast';
 export const TenantRolesPage: React.FC = () => {
   const navigate = useNavigate();
   const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
-  const canManage = isSuperAdmin || isTenantAdmin || profile?.role === 'owner' || profile?.role === 'admin';
+  const canManage = canManageTeamMembers(profile?.role);
   const [roles, setRoles] = useState<TenantRole[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
