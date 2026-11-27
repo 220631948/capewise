@@ -62,6 +62,10 @@
  */
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { CuratedTab } from './openData/CuratedTab';
+import { LiveSearchTab } from './openData/LiveSearchTab';
+import { EarthEngineTab } from './openData/EarthEngineTab';
+import { CustomFeedTab } from './openData/CustomFeedTab';
 import { motion } from 'motion/react';
 import {
   X,
@@ -75,10 +79,6 @@ import {
   Globe,
   Loader2,
   RefreshCw,
-  AlertTriangle,
-  CheckCircle2,
-  ExternalLink,
-  ShieldCheck,
   Satellite,
   FileCode
 } from 'lucide-react';
@@ -557,151 +557,25 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                 inspectingDataset ? 'lg:col-span-7' : 'lg:col-span-12'
               )}>
                 {activeTab === 'curated' && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {filteredCurated.length === 0 ? (
-                      <div className="col-span-full py-12 text-center text-surface-400 font-mono text-xs">
-                        No datasets match your search criteria. Try a different search term or category.
-                      </div>
-                    ) : (
-                      filteredCurated.map(item => (
-                        <article
-                          key={item.id}
-                          onClick={() => handleInspect(item)}
-                          className={cn(
-                            'group p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between relative',
-                            inspectingDataset?.id === item.id
-                              ? 'bg-surface-800/90 border-primary-500 shadow-md ring-1 ring-primary-500/30'
-                              : 'bg-surface-50/60 dark:bg-surface-100/60 border-surface-800 hover:border-surface-700 hover:bg-surface-800/40'
-                          )}
-                        >
-                          <div>
-                            <div className="flex items-start justify-between gap-2 mb-2">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: item.color }}
-                                  aria-hidden="true"
-                                />
-                                <h3 className="font-bold text-sm text-white font-display group-hover:text-primary-400 transition-colors">
-                                  {item.title}
-                                </h3>
-                              </div>
-                              <span className="shrink-0 text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
-                                {item.geometryType.toUpperCase()}
-                              </span>
-                            </div>
-
-                            <p className="text-xs text-surface-400 line-clamp-2 mb-3">
-                              {item.description}
-                            </p>
-
-                            <div className="flex flex-wrap gap-1.5 mb-3">
-                              {item.tags.slice(0, 3).map(tag => (
-                                <span
-                                  key={tag}
-                                  className="text-[10px] font-mono text-surface-400 bg-surface-900 px-1.5 py-0.5 rounded border border-surface-800"
-                                >
-                                  #{tag}
-                                </span>
-                              ))}
-                              <span className="text-[10px] font-mono text-surface-500 self-center">
-                                • {item.recordCountEstimate}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Card Action Toolbar */}
-                          <div
-                            className="pt-3 border-t border-surface-800/60 flex items-center justify-between gap-2"
-                            onClick={e => e.stopPropagation()}
-                          >
-                            <span className="text-[10px] text-surface-500 truncate max-w-[150px]">
-                              {item.attribution.split('—')[0]}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleAddToMap(item)}
-                                disabled={activeActionId === item.id}
-                                className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-lg flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                                title="Add as interactive layer to MapLibre"
-                              >
-                                {activeActionId === item.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Layers className="w-3.5 h-3.5" />
-                                )}
-                                <span>Map</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenSpreadsheet(item)}
-                                disabled={activeActionId === item.id}
-                                className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-surface-800 hover:bg-surface-700 text-surface-200 rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-surface-700"
-                                title="Open in Cadastre Spreadsheet Workbench"
-                              >
-                                <TableIcon className="w-3.5 h-3.5 text-emerald-400" />
-                                <span>Table</span>
-                              </button>
-                            </div>
-                          </div>
-                        </article>
-                      ))
-                    )}
-                  </div>
+          <CuratedTab
+            filteredCurated={filteredCurated}
+            handleInspect={handleInspect}
+            handleAddToMap={handleAddToMap}
+            handleOpenSpreadsheet={handleOpenSpreadsheet}
+            activeActionId={activeActionId}
+            inspectingDataset={inspectingDataset}
+          />
                 )}
 
                 {activeTab === 'live-search' && (
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between text-xs text-surface-400">
-                      <span>Found {liveSearchResults.length} live FeatureServices from City of Cape Town ArcGIS Online Organization.</span>
-                      {isSearchingLive && <span className="flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Querying remote REST...</span>}
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {liveSearchResults.map(item => (
-                        <article
-                          key={item.id}
-                          onClick={() => handleInspect(item)}
-                          className={cn(
-                            'p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between',
-                            inspectingDataset?.id === item.id
-                              ? 'bg-surface-800/90 border-primary-500 shadow-md'
-                              : 'bg-surface-50/60 dark:bg-surface-100/60 border-surface-800 hover:border-surface-700'
-                          )}
-                        >
-                          <div>
-                            <div className="flex items-start justify-between gap-2 mb-2">
-                              <h3 className="font-bold text-sm text-white font-display">
-                                {item.title}
-                              </h3>
-                              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
-                                {item.geometryType.toUpperCase()}
-                              </span>
-                            </div>
-                            <p className="text-xs text-surface-400 line-clamp-2 mb-3">
-                              {item.description}
-                            </p>
-                          </div>
-
-                          <div
-                            className="pt-3 border-t border-surface-800/60 flex items-center justify-end gap-2"
-                            onClick={e => e.stopPropagation()}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => handleAddToMap(item)}
-                              disabled={activeActionId === item.id}
-                              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-lg flex items-center gap-1 cursor-pointer"
-                            >
-                              <Layers className="w-3.5 h-3.5" />
-                              <span>Add to Map</span>
-                            </button>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  </div>
+          <LiveSearchTab
+            liveSearchResults={liveSearchResults}
+            isSearchingLive={isSearchingLive}
+            handleInspect={handleInspect}
+            handleAddToMap={handleAddToMap}
+            activeActionId={activeActionId}
+            inspectingDataset={inspectingDataset}
+          />
                 )}
               </div>
 
@@ -850,276 +724,29 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
           {/* TAB 3: Google Earth Engine Satellite Studio */}
           {activeTab === 'earth-engine' && (
-            <div className="col-span-12 p-6 overflow-y-auto max-h-[65vh] space-y-6">
-              {/* Status Header Card */}
-              <div className={cn(
-                'p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4',
-                eeHealth?.status === 'ready'
-                  ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-300'
-                  : 'bg-amber-950/30 border-amber-500/40 text-amber-200'
-              )}>
-                <div className="flex items-start gap-3">
-                  <div className={cn(
-                    'w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border',
-                    eeHealth?.status === 'ready'
-                      ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
-                      : 'bg-amber-500/20 border-amber-500/40 text-amber-400'
-                  )}>
-                    {eeHealth?.status === 'ready' ? (
-                      <CheckCircle2 className="w-5 h-5" />
-                    ) : (
-                      <AlertTriangle className="w-5 h-5" />
-                    )}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-bold text-sm text-white font-display">
-                        Google Earth Engine Server-Side Boundary
-                      </h3>
-                      <span className={cn(
-                        'text-[10px] font-mono px-2 py-0.5 rounded border uppercase font-bold',
-                        eeHealth?.status === 'ready'
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                          : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                      )}>
-                        {eeHealth?.status === 'ready' ? 'Configured & Active' : 'Service Account Unconfigured'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-surface-300 mt-1 max-w-2xl leading-relaxed">
-                      {eeHealth?.message || 'Inspecting server-side Google Earth Engine configuration...'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <a
-                    href="https://developers.google.com/earth-engine/guides/service_account"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="min-h-[36px] px-3 py-1.5 text-xs font-semibold bg-surface-800 hover:bg-surface-700 text-surface-200 rounded-lg flex items-center gap-1.5 border border-surface-700 transition-colors"
-                  >
-                    <span>GEE Setup Guide</span>
-                    <ExternalLink className="w-3.5 h-3.5 text-surface-400" />
-                  </a>
-                  <button
-                    type="button"
-                    onClick={loadEarthEngineData}
-                    disabled={isLoadingEe}
-                    className="min-h-[36px] px-3 py-1.5 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-                  >
-                    <RefreshCw className={cn('w-3.5 h-3.5', isLoadingEe && 'animate-spin')} />
-                    <span>Refresh</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Satellite Dataset Catalog Grid */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-white font-display flex items-center gap-2">
-                      <Satellite className="w-4 h-4 text-primary-400" />
-                      Multispectral & Environmental Satellite Catalog
-                    </h3>
-                    <p className="text-xs text-surface-400">
-                      Standardized planetary datasets ready for Cape Peninsula vegetation and elevation analytics.
-                    </p>
-                  </div>
-                  <span className="text-xs font-mono text-surface-400">
-                    {eeLayers.length} Catalog Feeds
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {eeLayers.map(layer => (
-                    <div
-                      key={layer.id}
-                      className="p-5 rounded-xl border border-surface-800 bg-surface-50/60 dark:bg-surface-100/60 flex flex-col justify-between"
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-2 mb-2">
-                          <h4 className="font-bold text-sm text-white font-display">
-                            {layer.title}
-                          </h4>
-                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-300 border border-surface-700">
-                            {layer.featureCountEstimate}
-                          </span>
-                        </div>
-                        <p className="text-xs text-surface-300 mb-4 leading-relaxed">
-                          {layer.description}
-                        </p>
-
-                        <div className="grid grid-cols-2 gap-2 text-[11px] mb-4 bg-surface-900/60 p-2.5 rounded-lg border border-surface-800">
-                          <div>
-                            <span className="text-surface-500 block font-mono text-[10px]">Source & Attribution</span>
-                            <span className="text-surface-200 font-medium truncate block">{layer.metadata.attribution}</span>
-                          </div>
-                          <div>
-                            <span className="text-surface-500 block font-mono text-[10px]">Revisit / Cadence</span>
-                            <span className="text-surface-200 font-medium block">{layer.metadata.updateFrequency}</span>
-                          </div>
-                          <div>
-                            <span className="text-surface-500 block font-mono text-[10px]">License</span>
-                            <span className="text-surface-200 font-medium truncate block">{layer.metadata.license}</span>
-                          </div>
-                          <div>
-                            <span className="text-surface-500 block font-mono text-[10px]">Projection</span>
-                            <span className="text-emerald-400 font-mono font-medium block">EPSG:4326 / EPSG:3857</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-mono text-surface-400">
-                          {layer.isConfigured ? 'Tile stream ready' : 'Requires .env key'}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={!layer.isConfigured}
-                          onClick={() => {
-                            toast({
-                              variant: layer.isConfigured ? 'success' : 'destructive',
-                              title: layer.isConfigured ? 'Layer Injected' : 'Credentials Missing',
-                              description: layer.isConfigured
-                                ? `Added ${layer.title} to MapLibre raster pipeline.`
-                                : 'Set GOOGLE_EARTH_ENGINE_API in backend .env to stream this layer.'
-                            });
-                          }}
-                          className={cn(
-                            'min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors',
-                            layer.isConfigured
-                              ? 'bg-primary-600 hover:bg-primary-500 text-white cursor-pointer'
-                              : 'bg-surface-800 text-surface-500 border border-surface-700 cursor-not-allowed'
-                          )}
-                        >
-                          <Layers className="w-3.5 h-3.5" />
-                          <span>{layer.isConfigured ? 'Inject Raster' : 'Key Required'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+          <EarthEngineTab
+            eeHealth={eeHealth}
+            eeLayers={eeLayers}
+            isLoadingEe={isLoadingEe}
+            loadEarthEngineData={loadEarthEngineData}
+          />
           )}
 
           {/* TAB 4: Custom GeoJSON & OGC Ingester */}
           {activeTab === 'custom-feed' && (
-            <div className="col-span-12 p-6 overflow-y-auto max-h-[65vh] space-y-6">
-              <div className="p-4 rounded-xl border border-surface-800 bg-surface-50/60 dark:bg-surface-100/60 max-w-3xl space-y-4">
-                <div>
-                  <h3 className="text-sm font-bold text-white font-display flex items-center gap-2">
-                    <FileCode className="w-4 h-4 text-primary-400" />
-                    Remote Spatial Feed Ingestion Engine
-                  </h3>
-                  <p className="text-xs text-surface-400 mt-1">
-                    Provide any public GeoJSON or OGC Feature endpoint. All features are verified for standard EPSG:4326 bounds and checked against Null-Island [0,0] coordinate drift.
-                  </p>
-                </div>
-
-                <div className="space-y-3">
-                  <div>
-                    <label htmlFor="custom-feed-url-input" className="text-xs font-medium text-surface-300 block mb-1">
-                      GeoJSON Endpoint URL *
-                    </label>
-                    <input
-                      id="custom-feed-url-input"
-                      type="url"
-                      value={customFeedUrl}
-                      onChange={e => setCustomFeedUrl(e.target.value)}
-                      placeholder="https://raw.githubusercontent.com/.../wards.geojson"
-                      className="w-full px-3.5 py-2 text-xs font-mono bg-surface-900 border border-surface-700 rounded-lg text-white placeholder:text-surface-500 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[40px]"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="custom-feed-title-input" className="text-xs font-medium text-surface-300 block mb-1">
-                      Custom Layer Title (Optional)
-                    </label>
-                    <input
-                      id="custom-feed-title-input"
-                      type="text"
-                      value={customFeedTitle}
-                      onChange={e => setCustomFeedTitle(e.target.value)}
-                      placeholder="e.g. Cape Town Sub-Council Planning Boundaries"
-                      className="w-full px-3.5 py-2 text-xs bg-surface-900 border border-surface-700 rounded-lg text-white placeholder:text-surface-500 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[40px]"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={handleValidateCustomFeed}
-                      disabled={isValidatingCustomFeed || !customFeedUrl.trim()}
-                      className="min-h-[40px] px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-md disabled:opacity-50 transition-colors"
-                    >
-                      {isValidatingCustomFeed ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-                      Validate & Parse Feed
-                    </button>
-                  </div>
-                </div>
-
-                {/* Validation Results Drawer */}
-                {validatedCustomLayer && validatedCustomPayload && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 5 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="p-4 rounded-xl border border-emerald-500/40 bg-emerald-950/20 space-y-3 pt-4"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2 text-emerald-400">
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <h4 className="font-bold text-xs font-display text-white">
-                          Feed Validated: {validatedCustomPayload.recordCount} Features Ingested
-                        </h4>
-                      </div>
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-900 text-surface-300 border border-surface-700">
-                        EPSG:4326 WGS84
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2 text-[11px] bg-surface-900/60 p-2.5 rounded-lg border border-surface-800 font-mono">
-                      <div>
-                        <span className="text-surface-500 block text-[10px]">Feature Count</span>
-                        <span className="text-surface-200 font-bold">{validatedCustomPayload.recordCount}</span>
-                      </div>
-                      <div>
-                        <span className="text-surface-500 block text-[10px]">Provenance</span>
-                        <span className="text-primary-400 font-bold">LIVE EXTERNAL</span>
-                      </div>
-                      <div>
-                        <span className="text-surface-500 block text-[10px]">Null-Island Rejection</span>
-                        <span className="text-emerald-400 font-bold">PASSED (0 errors)</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={handleAddCustomLayerToMap}
-                        className="min-h-[38px] px-3.5 py-1.5 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <Layers className="w-3.5 h-3.5" />
-                        Add to Map Canvas
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onOpenInSpreadsheet && validatedCustomPayload) {
-                            onOpenInSpreadsheet(validatedCustomLayer, validatedCustomPayload);
-                            onClose();
-                          }
-                        }}
-                        className="min-h-[38px] px-3.5 py-1.5 bg-surface-800 hover:bg-surface-700 text-surface-200 font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer border border-surface-700"
-                      >
-                        <TableIcon className="w-3.5 h-3.5 text-emerald-400" />
-                        Open in Spreadsheet
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-              </div>
-            </div>
+          <CustomFeedTab
+            customFeedUrl={customFeedUrl}
+            setCustomFeedUrl={setCustomFeedUrl}
+            customFeedTitle={customFeedTitle}
+            setCustomFeedTitle={setCustomFeedTitle}
+            isValidatingCustomFeed={isValidatingCustomFeed}
+            handleValidateCustomFeed={handleValidateCustomFeed}
+            validatedCustomLayer={validatedCustomLayer}
+            validatedCustomPayload={validatedCustomPayload}
+            handleAddCustomLayerToMap={handleAddCustomLayerToMap}
+            onOpenInSpreadsheet={onOpenInSpreadsheet}
+            onClose={onClose}
+          />
           )}
         </div>
       </motion.div>
