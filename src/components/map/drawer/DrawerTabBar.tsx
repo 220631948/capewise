@@ -3,11 +3,11 @@
  * FILE: src/components/map/drawer/DrawerTabBar.tsx
  * PURPOSE:
  *   Horizontal scrollable tab bar for the RightDetailDrawer.
- *   Renders the 5 canonical category tabs: Overview, Planning & Rights,
- *   Valuation & Rates, Environment, and Deals & Notes.
+ *   Renders the 6 canonical category tabs: Overview, Planning & Rights,
+ *   Zoning Screen, Valuation & Rates, Environment, and Deals & Notes.
  *
  * RESPONSIBILITIES:
- *   - Render 5 canonical category tabs with ARIA tablist/tab roles
+ *   - Render 6 canonical category tabs with ARIA tablist/tab roles
  *   - Ensure full WCAG AA contrast compliance and min 44px touch targets
  *   - Render dynamic badges for notes, assembled parcels, or custom counts
  *   - Support smooth horizontal scrolling with overflow containment
@@ -19,7 +19,7 @@
  *   below the sticky ParcelStatutoryBadgeBar. Controlled by parent.
  *
  * KEY ELEMENTS:
- *   - CANONICAL_DRAWER_TABS (default 5 tabs definition)
+ *   - CANONICAL_DRAWER_TABS (default 6 tabs definition)
  *   - DrawerTabBar (exported React.FC)
  *   - DrawerTabBarProps interface
  *
@@ -56,6 +56,7 @@ import { normalizeDrawerTab } from './types';
 export const CANONICAL_DRAWER_TABS: DrawerTab[] = [
   { id: 'overview', label: 'Overview', short: 'Overview' },
   { id: 'planning', label: 'Planning & Rights', short: 'Planning' },
+  { id: 'zoning', label: 'Zoning Screen', short: 'Zoning' },
   { id: 'valuation', label: 'Valuation & Rates', short: 'Valuation' },
   { id: 'environment', label: 'Environment', short: 'Enviro' },
   { id: 'deals', label: 'Deals & Notes', short: 'Deals' },
@@ -64,6 +65,7 @@ export const CANONICAL_DRAWER_TABS: DrawerTab[] = [
 const TAB_ICONS: Record<string, React.ElementType> = {
   overview: Info,
   planning: Scale,
+  zoning: Layers,
   valuation: Coins,
   environment: Trees,
   deals: FileStack,

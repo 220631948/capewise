@@ -3,9 +3,10 @@
  * FILE: src/components/map/drawer/__tests__/RightDetailDrawer.unit.test.ts
  * PURPOSE:
  *   Comprehensive unit test suite for the overhauled CapeWise Map Workspace
- *   RightDetailDrawer tab architecture, adaptive selection modes, 14-to-5
- *   tab normalization, statutory precision disclosures (MPRA & Section 13quat),
- *   and PBI-016 environmental hazard integration.
+ *   RightDetailDrawer tab architecture, adaptive selection modes, 14-to-6
+ *   tab normalization (Zoning Screen added 2026-11-27), statutory precision
+ *   disclosures (MPRA & Section 13quat), and PBI-016 environmental hazard
+ *   integration.
  * ============================================================
  */
 
@@ -35,10 +36,11 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
     assert.strictEqual(normalizeDrawerTab(''), 'overview');
   });
 
-  test('2. normalizeDrawerTab: 5 canonical tabs return themselves', () => {
+  test('2. normalizeDrawerTab: 6 canonical tabs return themselves', () => {
     const canonicals: CanonicalDrawerTab[] = [
       'overview',
       'planning',
+      'zoning',
       'valuation',
       'environment',
       'deals',
@@ -48,7 +50,7 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
     }
   });
 
-  test('3. normalizeDrawerTab: legacy 14 flat tabs map accurately to 5 canonical categories', () => {
+  test('3. normalizeDrawerTab: legacy 14 flat tabs map accurately to 6 canonical categories', () => {
     const mappings: Record<LegacyDrawerTab, CanonicalDrawerTab> = {
       // Overview cluster
       amenities: 'overview',
@@ -58,7 +60,9 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
 
       // Planning & Rights cluster
       massing3d: 'planning',
-      zoning: 'planning',
+
+      // Zoning Screen cluster
+      zoning: 'zoning',
 
       // Valuation cluster
       market: 'valuation',
@@ -89,11 +93,12 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
     assert.strictEqual(normalizeDrawerTab('xyz_123' as any), 'overview');
   });
 
-  test('5. CANONICAL_DRAWER_TABS: contains exactly 5 tabs with min 44px target contracts', () => {
-    assert.strictEqual(CANONICAL_DRAWER_TABS.length, 5);
+  test('5. CANONICAL_DRAWER_TABS: contains exactly 6 tabs with min 44px target contracts', () => {
+    assert.strictEqual(CANONICAL_DRAWER_TABS.length, 6);
     const expectedIds: CanonicalDrawerTab[] = [
       'overview',
       'planning',
+      'zoning',
       'valuation',
       'environment',
       'deals',
@@ -102,6 +107,31 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
       CANONICAL_DRAWER_TABS.map((t) => t.id),
       expectedIds
     );
+  });
+
+  test('5b. CANONICAL_DRAWER_TABS: every tab carries a label and a short label', () => {
+    for (const t of CANONICAL_DRAWER_TABS) {
+      assert.ok(typeof t.label === 'string' && t.label.length > 0, `tab ${t.id} missing label`);
+      assert.ok(typeof t.short === 'string' && t.short.length > 0, `tab ${t.id} missing short label`);
+    }
+  });
+
+  test('5c. normalizeDrawerTab: legacy zoning routes to the zoning canonical tab', () => {
+    assert.strictEqual(normalizeDrawerTab('zoning'), 'zoning');
+  });
+
+  test('5d. normalizeDrawerTab: all 6 canonical tabs return themselves', () => {
+    const canonicals: CanonicalDrawerTab[] = [
+      'overview',
+      'planning',
+      'zoning',
+      'valuation',
+      'environment',
+      'deals',
+    ];
+    for (const tab of canonicals) {
+      assert.strictEqual(normalizeDrawerTab(tab), tab);
+    }
   });
 
   // -------------------------------------------------------------

@@ -36,6 +36,7 @@ export type { FloodWaterTableRiskCardProps } from './FloodWaterTableRiskCard';
 export {
   OverviewSection,
   PlanningSection,
+  ZoningSection,
   ValuationSection,
   EnvironmentSection,
   DealsSection,
