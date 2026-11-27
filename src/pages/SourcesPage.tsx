@@ -55,6 +55,7 @@ import { useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { WebGLBackground } from "@/components/ui/WebGLBackground";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { OpenDataPortalExplorerModal } from "@/components/map/OpenDataPortalExplorerModal";
 
 const EmptyState = () => (
@@ -157,6 +158,9 @@ export const SourcesPage = () => {
           transition={{ duration: 0.5 }}
           className="max-w-7xl mx-auto space-y-8 relative z-10"
         >
+          <div className="flex justify-end mb-4">
+            <ThemeToggle variant="button" className="ml-auto" />
+          </div>
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-bold tracking-widest uppercase font-mono shadow-[0_0_15px_-3px_rgba(244,63,94,0.3)]">
             <Layers className="h-4 w-4 animate-pulse text-rose-400" />
             Authoritative Provenance Engine

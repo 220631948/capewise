@@ -307,6 +307,8 @@ export default function App() {
                         <Route path="saved-maps" element={<RequireAuth><SavedMapsPage /></RequireAuth>} />
                         <Route path="parcel/:parcelId" element={<RequireAuth><ParcelDetailPage /></RequireAuth>} />
                         <Route path="deals" element={<RequireAuth><DealsPage /></RequireAuth>} />
+                        {/* FUNC-003: /app/workspace legacy alias → /app/projects */}
+                        <Route path="workspace" element={<Navigate to="../projects" replace />} />
                         <Route path="areas" element={<RequireAuth><AreaIndexPage /></RequireAuth>} />
                         <Route path="areas/:areaId" element={<RequireAuth><AreaDetailPage /></RequireAuth>} />
                         <Route path="compare" element={<RequireAuth><ComparePage /></RequireAuth>} />
