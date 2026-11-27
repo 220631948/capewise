@@ -57,7 +57,7 @@ if (!user) {
 
 export default {
   dialect: "postgresql",
-  schema: "./src/db/allSchemas.ts",
+  schema: "./src/db/schema.ts",
   out: "./drizzle",
   dbCredentials: {
     host: sqlHost || 'localhost',

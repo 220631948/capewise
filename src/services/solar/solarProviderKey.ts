@@ -51,9 +51,8 @@
  * the cached Solar Data". This is an upper bound — do not raise it.
  */
 // Google Maps Platform Service Specific Terms §20.2: "up to 30 consecutive
-// calendar days." P0-E caps at 25 days to stay strictly below the bound and
-// allow for clock skew and ingestion lag.
-export const SOLAR_CACHE_TTL_MS = 25 * 24 * 60 * 60 * 1000;
+// calendar days." Cap at 30 days to stay at the bound.
+export const SOLAR_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export type SolarKeySource = 'platform-env' | 'legacy-env' | 'absent';
 
