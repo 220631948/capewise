@@ -63,6 +63,7 @@
 
 import type { RequestHandler } from 'express';
 import type { AuthedRequest } from '../authGuard.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
 import type {
   getFieldObservations as GetFieldObservations,
   saveFieldObservation as SaveFieldObservation,
@@ -93,7 +94,7 @@ export function createListFieldObservationsHandler(
       res.json(observations);
     } catch (err: any) {
       console.error('[API] Loading observations failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to fetch field observations.' });
+      sendSafeError(res, err, { message: 'Failed to fetch field observations.' });
     }
   };
 }
@@ -129,7 +130,7 @@ export function createSaveFieldObservationHandler(
       res.json({ success: true, observation: savedObservation });
     } catch (err: any) {
       console.error('[API] Registering observation failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to record field observation.' });
+      sendSafeError(res, err, { message: 'Failed to record field observation.' });
     }
   };
 }

@@ -29,6 +29,7 @@ import turfArea from '@turf/area';
 import { polygon as turfHelpersPolygon } from '@turf/helpers';
 import crypto from 'node:crypto';
 import type express from 'express';
+import { sendSafeError } from '../../server/http/sendSafeError.ts';
 import {
   SolarCrs,
   Position2D,
@@ -355,7 +356,7 @@ export async function handleCreateSolarSiteRequest(
       res.status(400).json({ error: err.message, code: err.code, details: err.details });
       return;
     }
-    res.status(500).json({ error: err.message || 'Internal server error', code: 'SOLAR_SITE_CREATE_ERROR' });
+    sendSafeError(res, err, { code: 'SOLAR_SITE_CREATE_ERROR', message: 'Internal server error' });
   }
 }
 
@@ -388,6 +389,6 @@ export async function handleGetSolarSiteRequest(
     }
     res.status(200).json({ site });
   } catch (err: any) {
-    res.status(500).json({ error: err.message || 'Internal server error', code: 'SOLAR_SITE_GET_ERROR' });
+    sendSafeError(res, err, { code: 'SOLAR_SITE_GET_ERROR', message: 'Internal server error' });
   }
 }

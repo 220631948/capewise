@@ -61,6 +61,7 @@
 
 import type { RequestHandler } from 'express';
 import type { AuthedRequest } from '../authGuard.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
 import type {
   getPropertyLeads as GetPropertyLeads,
   savePropertyLead as SavePropertyLead,
@@ -91,7 +92,7 @@ export function createListPropertyLeadsHandler(
       res.json(leads);
     } catch (err: any) {
       console.error('[API] Loading leads failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to fetch property leads.' });
+      sendSafeError(res, err, { message: 'Failed to fetch property leads.' });
     }
   };
 }
@@ -126,7 +127,7 @@ export function createSavePropertyLeadHandler(
       res.json({ success: true, lead: savedLead });
     } catch (err: any) {
       console.error('[API] Registering lead failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to record lead.' });
+      sendSafeError(res, err, { message: 'Failed to record lead.' });
     }
   };
 }

@@ -59,6 +59,7 @@
  */
 
 import type { RequestHandler } from 'express';
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 export interface AuthDiagnosticsRouteDependencies {
   getDb: () => any;
@@ -95,7 +96,7 @@ export function createAuthDiagnosticsHandler(
 
       res.json({ diagnostics });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   };
 }
@@ -114,7 +115,7 @@ export function createAuthStatusHandler(
         // VQ-004: never expose a boolean user-existence oracle; return generic status only.
         return res.json({ status: 'ok' });
       } catch (err: any) {
-        return res.status(500).json({ error: err.message });
+        return sendSafeError(res, err);
       }
   };
 }

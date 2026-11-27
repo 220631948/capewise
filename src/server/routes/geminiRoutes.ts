@@ -58,6 +58,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
 import { resolveSolarProviderKey, buildSolarInsightsUrl } from '../../services/solar/solarProviderKey.ts';
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 export interface GeminiRouteDependencies {
   adminApp: any;
@@ -467,7 +468,12 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
             }
           }
         } catch {
-          // Non-blocking quota lookup failure
+          // VQ-004: fail closed — never spend a billed Gemini call when the
+          // tenant quota cannot be verified.
+          return res.status(503).json({
+            error: "Tenant quota service unavailable. Cannot verify remaining AI quota.",
+            quotaUnavailable: true,
+          });
         }
 
         // Build prompt with structured output schema
@@ -537,7 +543,14 @@ Return JSON only.`;
             openMeteoCalls: 0,
             updatedAt: new Date().toISOString(),
           }, { merge: true });
-        } catch { /* quota tracking failure non-blocking */ }
+        } catch {
+          // VQ-004: fail closed — withhold the response if consumption cannot
+          // be recorded, otherwise the tenant quota is unbounded.
+          return res.status(503).json({
+            error: "Tenant quota could not be recorded. AI response withheld.",
+            quotaUnavailable: true,
+          });
+        }
 
         // Cache write
         try {
@@ -691,7 +704,7 @@ Your answers MUST adhere to the following rules:
       res.json({ analysis: text, timestamp: new Date().toISOString() });
     } catch (err: any) {
       console.error('Spatial Analyze error:', err);
-      res.status(500).json({ error: err.message || "Failed to synthesize geospatial text analysis" });
+      sendSafeError(res, err, { message: "Failed to synthesize geospatial text analysis" });
     }
   };
 }

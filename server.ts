@@ -456,6 +456,7 @@ import {
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
+import { sendSafeError } from './src/server/http/sendSafeError.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -1479,7 +1480,7 @@ async function startServer() {
         });
       } catch (err: any) {
         console.error("[DEV_LOGIN_ERR]", err);
-        return res.status(500).json({ error: err.message });
+        return sendSafeError(res, err);
       }
     };
 
@@ -1530,7 +1531,7 @@ async function startServer() {
       res.json({ success: true, message: `Successfully processed ${featureCount} features.` });
     } catch (err: any) {
       console.error("GEOJSON_PROCESS_ERROR", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -1571,7 +1572,7 @@ async function startServer() {
 
       res.json({ success: true, message: "Tile recomputation triggered successfully." });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -2165,7 +2166,7 @@ async function startServer() {
       }
     } catch (err: any) {
       console.error('StreetView Availability Error', err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -2241,7 +2242,7 @@ async function startServer() {
 
       res.json({ success: true, message: "Admin bootstrapped successfully", resetLink });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -2294,9 +2295,9 @@ async function startServer() {
       return res.json({ logs });
     } catch (err: any) {
       if (err instanceof AuditAuthorizationError) {
-        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return sendSafeError(res, err, { status: err.statusCode ?? 500, code: err.code ?? 'INTERNAL_ERROR' });
       }
-      return res.status(500).json({ error: err.message || 'Internal audit log query failure' });
+      return sendSafeError(res, err, { message: 'Internal audit log query failure' });
     }
   });
 
@@ -2380,7 +2381,7 @@ async function startServer() {
       return res.json({ success: true, id: entry.id });
     } catch (err: any) {
       console.error('[AUDIT_LOG_ROUTE] Failed to persist audit entry:', err);
-      return res.status(500).json({ error: err.message || 'Failed to record audit log' });
+      return sendSafeError(res, err, { message: 'Failed to record audit log' });
     }
   });
 
@@ -2440,9 +2441,9 @@ async function startServer() {
       });
     } catch (err: any) {
       if (err instanceof TenantInviteError) {
-        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return sendSafeError(res, err, { status: err.statusCode ?? 500, code: err.code ?? 'INTERNAL_ERROR' });
       }
-      return res.status(500).json({ error: err.message || 'Internal failure creating invite' });
+      return sendSafeError(res, err, { message: 'Internal failure creating invite' });
     }
   });
 
@@ -2460,9 +2461,9 @@ async function startServer() {
       return res.json({ invites });
     } catch (err: any) {
       if (err instanceof TenantInviteError) {
-        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return sendSafeError(res, err, { status: err.statusCode ?? 500, code: err.code ?? 'INTERNAL_ERROR' });
       }
-      return res.status(500).json({ error: err.message || 'Internal failure listing invites' });
+      return sendSafeError(res, err, { message: 'Internal failure listing invites' });
     }
   });
 
@@ -2503,9 +2504,9 @@ async function startServer() {
       return res.json({ success: true, invite });
     } catch (err: any) {
       if (err instanceof TenantInviteError) {
-        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return sendSafeError(res, err, { status: err.statusCode ?? 500, code: err.code ?? 'INTERNAL_ERROR' });
       }
-      return res.status(500).json({ error: err.message || 'Internal failure revoking invite' });
+      return sendSafeError(res, err, { message: 'Internal failure revoking invite' });
     }
   });
 
@@ -2902,7 +2903,7 @@ async function startServer() {
       res.json({ success: true, uid: user.uid, message: "User created and initialized successfully" });
     } catch (err: any) {
       console.error('Create User Error', err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -2965,7 +2966,7 @@ async function startServer() {
       res.json({ success: true, inviteLink, message: "User invited successfully" });
     } catch (err: any) {
       console.error('Invite Error', err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -2998,7 +2999,7 @@ async function startServer() {
       res.json({ success: true, resetLink, message: "Refresh tokens revoked and reset link generated" });
     } catch (err: any) {
       console.error('Password Reset Error', err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -3045,7 +3046,7 @@ async function startServer() {
       }
       res.json(enrichmentData);
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -3113,7 +3114,7 @@ async function startServer() {
       });
     } catch (err: any) {
       console.error('[Billing] Failed to create checkout session:', err);
-      return res.status(500).json({ error: err.message || "Failed to create checkout session" });
+      return sendSafeError(res, err, { message: "Failed to create checkout session" });
     }
   });
 
@@ -3165,7 +3166,7 @@ async function startServer() {
       });
     } catch (err: any) {
       console.error('[Billing] Webhook error:', err);
-      return res.status(500).json({ error: err.message || "Failed to process webhook" });
+      return sendSafeError(res, err, { message: "Failed to process webhook" });
     }
   });
 
@@ -3213,7 +3214,7 @@ async function startServer() {
       return res.json(result);
     } catch (err: any) {
       console.error('[Billing] Failed to query entitlement status:', err);
-      return res.status(500).json({ error: err.message || "Failed to query entitlement status" });
+      return sendSafeError(res, err, { message: "Failed to query entitlement status" });
     }
   });
 
@@ -3261,7 +3262,7 @@ async function startServer() {
         orderId: result.orderId,
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message || "Mock payment completion failed" });
+      return sendSafeError(res, err, { message: "Mock payment completion failed" });
     }
   });
 
@@ -3283,7 +3284,7 @@ async function startServer() {
       const subscription = await subStore.getSubscription(tenantId);
       res.json({ subscription });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -3348,9 +3349,7 @@ async function startServer() {
       return res.json(dossier);
     } catch (err: any) {
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
-      return res.status(500).json({
-        error: err.message || "Failed to assemble spatial property dossier"
-      });
+      return sendSafeError(res, err, { message: "Failed to assemble spatial property dossier" });
     }
   });
 
@@ -3593,7 +3592,7 @@ async function startServer() {
        }
      } catch(err: any) {
         console.error("Solar API Error", err);
-        res.status(500).json({ error: err.message });
+        sendSafeError(res, err);
      }
   });
 
@@ -3729,7 +3728,7 @@ async function startServer() {
         res.status(response.status).json(data);
       } catch (err: any) {
          console.error("Places Nearby Error", err);
-         res.status(500).json({ error: err.message });
+         sendSafeError(res, err);
       }
   });
 
@@ -3775,7 +3774,7 @@ async function startServer() {
         res.status(response.status).json(data);
       } catch (err: any) {
          console.error("Autocomplete API Error", err);
-         res.status(500).json({ error: err.message });
+         sendSafeError(res, err);
       }
   });
 
@@ -3848,7 +3847,7 @@ async function startServer() {
         res.status(response.status).json(data);
       } catch (err: any) {
          console.error("Places API Error", err);
-         res.status(500).json({ error: err.message });
+         sendSafeError(res, err);
       }
   });
 
@@ -3898,7 +3897,7 @@ async function startServer() {
         res.json(data);
       } catch (err: any) {
          console.error("Place Detail Error", err);
-         res.status(500).json({ error: err.message });
+         sendSafeError(res, err);
       }
   });
 
@@ -3923,7 +3922,7 @@ async function startServer() {
         res.send(Buffer.from(buffer));
       } catch (err: any) {
          console.error("Place Photo API Error", err);
-         res.status(500).json({ error: err.message });
+         sendSafeError(res, err);
       }
   });
 
@@ -3951,7 +3950,7 @@ async function startServer() {
         res.json(data);
       } catch (err: any) {
         console.error("Routes API Error", err);
-        res.status(500).json({ error: err.message });
+        sendSafeError(res, err);
       }
   });
 
@@ -3978,7 +3977,7 @@ async function startServer() {
       }
       res.status(404).json({ error: "Not enriched yet" });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -4889,7 +4888,7 @@ async function startServer() {
       res.send(Buffer.from(arrayBuffer));
     } catch (err: any) {
       console.error('Earth Engine tile proxy error:', err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -5007,7 +5006,7 @@ async function startServer() {
       });
     } catch (err: any) {
       console.error("Pipeline Error:", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -5540,8 +5539,7 @@ async function startServer() {
         provenance: spatialProvenance(),
       });
     } catch (err: any) {
-      const status = err.status || 500;
-      res.status(status).json({ error: err.message || 'Buffer failed', code: err.code || 'BUFFER_ERROR' });
+      sendSafeError(res, err, { status: err.status ?? 500, code: err.code ?? 'BUFFER_ERROR', message: 'Buffer failed' });
     }
   });
 
@@ -5578,8 +5576,7 @@ async function startServer() {
         provenance: spatialProvenance(),
       });
     } catch (err: any) {
-      const status = err.status || 500;
-      res.status(status).json({ error: err.message || 'Intersect failed', code: err.code || 'INTERSECT_ERROR' });
+      sendSafeError(res, err, { status: err.status ?? 500, code: err.code ?? 'INTERSECT_ERROR', message: 'Intersect failed' });
     }
   });
 
@@ -5603,8 +5600,7 @@ async function startServer() {
         provenance: spatialProvenance(),
       });
     } catch (err: any) {
-      const status = err.status || 500;
-      res.status(status).json({ error: err.message || 'Distance failed', code: err.code || 'DISTANCE_ERROR' });
+      sendSafeError(res, err, { status: err.status ?? 500, code: err.code ?? 'DISTANCE_ERROR', message: 'Distance failed' });
     }
   });
 
@@ -5647,8 +5643,7 @@ async function startServer() {
         provenance: spatialProvenance(),
       });
     } catch (err: any) {
-      const status = err.status || 500;
-      res.status(status).json({ error: err.message || 'Buffer job enqueue failed', code: err.code || 'JOB_ENQUEUE_ERROR' });
+      sendSafeError(res, err, { status: err.status ?? 500, code: err.code ?? 'JOB_ENQUEUE_ERROR', message: 'Buffer job enqueue failed' });
     }
   });
 
@@ -5679,8 +5674,7 @@ async function startServer() {
         provenance: spatialProvenance(),
       });
     } catch (err: any) {
-      const status = err.status || 500;
-      res.status(status).json({ error: err.message || 'Intersect job enqueue failed', code: err.code || 'JOB_ENQUEUE_ERROR' });
+      sendSafeError(res, err, { status: err.status ?? 500, code: err.code ?? 'JOB_ENQUEUE_ERROR', message: 'Intersect job enqueue failed' });
     }
   });
 
@@ -6272,7 +6266,7 @@ async function startServer() {
       const meta = await service.getMetadata();
       res.json(meta);
     } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Failed to read PMTiles metadata', code: 'PMTILES_METADATA_ERROR' });
+      sendSafeError(res, err, { code: 'PMTILES_METADATA_ERROR', message: 'Failed to read PMTiles metadata' });
     }
   });
 
@@ -6422,7 +6416,7 @@ async function startServer() {
       const summary = sectionalTitleService.getSchemeByParentErf(parcelId, isSuperAdmin ? undefined : userTenant);
       res.json(summary);
     } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Internal server error', code: 'SCHEME_LOOKUP_FAILED' });
+      sendSafeError(res, err, { code: 'SCHEME_LOOKUP_FAILED', message: 'Internal server error' });
     }
   });
 
@@ -6439,6 +6433,13 @@ async function startServer() {
       const identifier = String(req.params.identifier || '').trim();
       if (!identifier) {
         return res.status(400).json({ error: 'Parcel identifier is required', code: 'MISSING_PARCEL_ID' });
+      }
+
+      // CCT-OBJECTID-001: reject non-integer identifiers before they reach the
+      // ArcGIS where-clause interpolation in queryCCTParcelById.
+      const objectIdNum = Number(identifier);
+      if (!Number.isFinite(objectIdNum) || !Number.isInteger(objectIdNum) || objectIdNum < 1 || objectIdNum > 999999999) {
+        return res.status(400).json({ error: 'Parcel identifier must be a positive integer', code: 'INVALID_OBJECTID' });
       }
 
       const record = await getLiveErfRecordById(identifier, { allowFallback: false });
@@ -6475,7 +6476,7 @@ async function startServer() {
         },
       });
     } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Internal server error', code: 'PARCEL_DETAIL_FAILED' });
+      sendSafeError(res, err, { code: 'PARCEL_DETAIL_FAILED', message: 'Internal server error' });
     }
   });
 
@@ -6517,7 +6518,7 @@ async function startServer() {
         coordinates: [numLng, numLat],
       });
     } catch (err: any) {
-      res.status(500).json({ error: err.message, code: 'COORDINATE_LOOKUP_FAILED' });
+      sendSafeError(res, err, { code: 'COORDINATE_LOOKUP_FAILED' });
     }
   });
 
@@ -6534,7 +6535,7 @@ async function startServer() {
       }
       res.json({ scheme });
     } catch (err: any) {
-      res.status(500).json({ error: err.message, code: 'SCHEME_FETCH_FAILED' });
+      sendSafeError(res, err, { code: 'SCHEME_FETCH_FAILED' });
     }
   });
 
@@ -6601,7 +6602,7 @@ async function startServer() {
 
       res.json(detail);
     } catch (err: any) {
-      res.status(500).json({ error: err.message, code: 'UNITS_FETCH_FAILED' });
+      sendSafeError(res, err, { code: 'UNITS_FETCH_FAILED' });
     }
   });
 
@@ -7159,7 +7160,7 @@ async function startServer() {
       res.json({ success: true, message: "Onboarded successfully", tenantId: sanitizedTenantId, customToken });
     } catch (err: any) {
       console.error("[API] Onboard error:", err);
-      res.status(500).json({ error: err.message || "Failed to onboard user" });
+      sendSafeError(res, err, { message: "Failed to onboard user" });
     }
   });
 
@@ -7311,10 +7312,10 @@ async function startServer() {
 
     } catch (err: any) {
       if (err instanceof TenantInviteError) {
-        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return sendSafeError(res, err, { status: err.statusCode ?? 500, code: err.code ?? 'INTERNAL_ERROR' });
       }
       console.error("[API Invite Join Error]", err);
-      res.status(500).json({ error: err.message || "Failed to process invitation" });
+      sendSafeError(res, err, { message: "Failed to process invitation" });
     }
   });
 
@@ -7432,7 +7433,7 @@ async function startServer() {
       });
     } catch (err: any) {
       console.error("ADD_MEMBER_ERROR", err.stack);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -7517,7 +7518,7 @@ async function startServer() {
       res.json({ success: true, crudPermissions: currentPerms });
     } catch (err: any) {
       console.error('[API] Update user permissions failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to update user permissions' });
+      sendSafeError(res, err, { message: 'Failed to update user permissions' });
     }
   });
 
@@ -7541,7 +7542,7 @@ async function startServer() {
       res.json({ customToken: returnToken });
     } catch (err: any) {
       console.error("STOP_IMPERSONATION_ERROR", err.stack);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   };
 
@@ -7566,7 +7567,7 @@ async function startServer() {
       res.json({ users });
     } catch (err: any) {
       console.error("[LIST_USERS_ERROR]", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -7775,7 +7776,7 @@ async function startServer() {
 
     } catch (err: any) {
       console.error("[USER_MISMATCH_REPORT_ERROR]", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -7883,7 +7884,7 @@ async function startServer() {
       });
     } catch (err: any) {
       console.error("[FIX_USER_MISMATCH_ERROR]", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -7984,7 +7985,7 @@ async function startServer() {
       });
     } catch (err: any) {
       console.error("[SYNC_USER_ROLES_ERROR]", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -8039,7 +8040,7 @@ async function startServer() {
       return res.json({ exists: true, uid: targetUser.uid });
     } catch (err: any) {
       console.error("[CHECK_USER_EXISTS_ERROR]", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -8115,7 +8116,7 @@ async function startServer() {
        res.json({ customToken });
      } catch (err: any) {
        console.error("[IMPERSONATION_ERROR]", err);
-       res.status(500).json({ error: err.message });
+       sendSafeError(res, err);
      }
   };
 
