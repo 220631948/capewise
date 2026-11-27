@@ -958,21 +958,27 @@ async function startServer() {
     'https://capewise-fd-dev.web.app',
     'https://capewise-fd-dev.firebaseapp.com',
   ];
-  const devOrigins = [
-    'http://localhost:5173',
-    'http://localhost:5000',
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-    'http://localhost:3001',
-    'http://127.0.0.1:3001',
-    `http://localhost:${PORT}`,
-    `http://127.0.0.1:${PORT}`,
-    'http://localhost:3005',
-    'http://127.0.0.1:3005',
-    'http://localhost:3100',
-    'http://127.0.0.1:3100',
-    'http://127.0.0.1:5173',
-  ];
+  // Dev-only origins: excluded from the production bundle so loopback origins
+  // are never admitted to the credentialed CORS allowlist in production
+  // (ADM-001 / CORS allowlist design decision).
+  let devOrigins = [];
+  if (process.env.NODE_ENV !== 'production') {
+    devOrigins = [
+        'http://localhost:5173',
+        'http://localhost:5000',
+        'http://localhost:3000',
+        'http://127.0.0.1:3000',
+        'http://localhost:3001',
+        'http://127.0.0.1:3001',
+        `http://localhost:${PORT}`,
+        `http://127.0.0.1:${PORT}`,
+        'http://localhost:3005',
+        'http://127.0.0.1:3005',
+        'http://localhost:3100',
+        'http://127.0.0.1:3100',
+        'http://127.0.0.1:5173',
+      ];
+  }
   const extraOrigins = (process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
   // Dev origins are admitted only outside production. In production the allowlist is the
   // exact Hosting origins plus explicit CORS_ORIGINS - never loopback - because
