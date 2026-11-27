@@ -36,6 +36,7 @@ const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..');
 const readText = (rel: string) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 
 const SERVER = readText('server.ts');
+const GEMINI_ROUTES = readText('src/server/routes/geminiRoutes.ts');
 const ENVSOLAR = readText('src/agent-core/tools/envSolar.ts');
 const PANEL = readText('src/components/env/SolarPotentialPanel.tsx');
 const ENVIRONMENTAL = readText('src/types/environmental.ts');
@@ -103,8 +104,8 @@ describe('PBI-045 AC-045-04: the legacy name is read only inside the resolver', 
 });
 
 describe('PBI-045 AC-045-05: both solar call sites share one resolver', () => {
-  it('resolveSolarProviderKey is called at least twice in server.ts', () => {
-    const hits = SERVER.split('resolveSolarProviderKey(').length - 1;
+  it('resolveSolarProviderKey is called at least twice across server.ts and geminiRoutes.ts', () => {
+    const hits = (SERVER + GEMINI_ROUTES).split('resolveSolarProviderKey(').length - 1;
     assert.ok(hits >= 2, `expected >= 2 resolver call sites, found ${hits}`);
   });
 });
@@ -115,7 +116,7 @@ describe('PBI-045 AC-045-06: both solar call sites request the same quality', ()
   });
 
   it('both call sites build the URL through the shared builder', () => {
-    const hits = SERVER.split('buildSolarInsightsUrl(').length - 1;
+    const hits = (SERVER + GEMINI_ROUTES).split('buildSolarInsightsUrl(').length - 1;
     assert.ok(hits >= 2, `expected >= 2 buildSolarInsightsUrl call sites, found ${hits}`);
   });
 
