@@ -159,9 +159,9 @@ export const TenantUsersPage: React.FC = () => {
       (user.email || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       (user.uid || '').toLowerCase().includes(searchQuery.toLowerCase());
     
-    const matchesRole = 
-      selectedRoleFilter === 'all' || 
-      (user.role || '').toLowerCase() === selectedRoleFilter.toLowerCase();
+    const matchesRole =
+      selectedRoleFilter === 'all' ||
+      normalizeRole(user.role) === selectedRoleFilter;
 
     return matchesSearch && matchesRole;
   });
@@ -343,7 +343,7 @@ export const TenantUsersPage: React.FC = () => {
                               roleBadgeTone(u.role) === 'primary' ? "bg-primary-50 text-primary-600 border-primary-100" :
                               "bg-emerald-50 text-emerald-600 border-emerald-100"
                             )}>
-                              {u.role || 'viewer'}
+                              {u.role || 'standard_user'}
                             </span>
                           </div>
                         </td>

@@ -142,7 +142,7 @@ export const TenantRoleEditPage: React.FC = () => {
     if (!profile?.tenantId) return;
     
     if (!canManageRoles(profile?.role)) {
-      setError('Only the organization owner can modify roles.');
+      setError('Only a super admin can modify roles.');
       return;
     }
 

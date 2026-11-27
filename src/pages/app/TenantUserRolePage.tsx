@@ -76,7 +76,7 @@ export const TenantUserRolePage: React.FC = () => {
           const targetUser = uLists.find(u => u.uid === uid);
           if (targetUser) {
             setUser(targetUser);
-            setSelectedRole(targetUser.role || 'viewer');
+            setSelectedRole(targetUser.role || 'standard_user');
             setSelectedCrud(targetUser.crudPermissions || []);
           } else {
             setError('User not found in this organization.');
@@ -337,7 +337,7 @@ export const TenantUserRolePage: React.FC = () => {
         onOpenChange={setShowSelfDemotionConfirm}
         onConfirm={handleSelfDemotionConfirm}
         title="Confirm Self-Demotion"
-        description="You are changing your own role away from Owner. You may lose access to these settings. Continue?"
+        description="You are changing your own role away from administrator. You may lose access to these settings. Continue?"
         confirmText="Continue"
         variant="destructive"
       />

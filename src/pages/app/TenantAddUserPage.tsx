@@ -52,7 +52,7 @@ export const TenantAddUserPage: React.FC = () => {
   const { profile } = useProfile();
   
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState('viewer');
+  const [inviteRole, setInviteRole] = useState('standard_user');
   const [roles, setRoles] = useState<TenantRole[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
