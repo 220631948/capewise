@@ -6810,40 +6810,37 @@ async function startServer() {
         return res.status(400).json({ error: 'erfNumber is required', code: 'MISSING_ERF_NUMBER' });
       }
 
-      const matches = CADASTRE_PARCELS_STORE.filter(
-        (p) => String(p.erfNumber).toUpperCase() === erfNumber
-      );
+      // CCT-OBJECTID-001: bounded positive integer validation
+      const objectIdNum = Number(erfNumber);
+      if (!Number.isFinite(objectIdNum) || !Number.isInteger(objectIdNum) || objectIdNum < 1 || objectIdNum > 999999999) {
+        return res.status(400).json({ error: 'Invalid erf number', code: 'INVALID_ERF_NUMBER' });
+      }
 
-      if (matches.length === 0) {
+      // VQ-007: Use live cadastre lookup instead of demo fixtures
+      const parcelRecord = await getLiveErfRecordById(String(objectIdNum), { allowFallback: false });
+      if (!parcelRecord) {
         return res.status(404).json({ error: 'ERF_NOT_FOUND', code: 'ERF_NOT_FOUND' });
       }
 
-      // Disambiguation: if multiple suburbs match, require suburb selection
-      const uniqueSuburbs = [...new Set(matches.map((p) => p.suburb.toUpperCase()))];
-      if (uniqueSuburbs.length > 1 && !suburb) {
+      // Disambiguation: if multiple suburbs match (shouldn't with live data), require suburb selection
+      if (suburb && parcelRecord.suburb.toUpperCase() !== suburb.toUpperCase()) {
         return res.status(409).json({
-          error: 'Multiple suburbs match this erf number. Please specify suburb.',
-          code: 'ERF_AMBIGUOUS',
-          suburbs: uniqueSuburbs,
+          error: 'Suburb does not match erf record',
+          code: 'ERF_SUBURB_MISMATCH',
+          expectedSuburb: parcelRecord.suburb,
+          providedSuburb: suburb,
         });
       }
 
-      const parcel = suburb
-        ? matches.find((p) => p.suburb.toUpperCase() === suburb)
-        : matches[0];
-
-      if (!parcel) {
-        return res.status(404).json({ error: 'ERF_NOT_FOUND_IN_SUBURB', code: 'ERF_NOT_FOUND_IN_SUBURB' });
-      }
-
       res.json({
-        sg26Code: String(parcel.objectId || parcel.id || ''),
-        erfNumber: parcel.erfNumber,
-        suburb: parcel.suburb,
-        municipality: parcel.municipality,
-        extentM2: parcel.extentM2,
-        zoning: parcel.zoningCode,
-        address: parcel.address,
+        sg26Code: parcelRecord.objectId || '',
+        erfNumber: parcelRecord.erfNumber,
+        suburb: parcelRecord.suburb,
+        municipality: parcelRecord.municipality,
+        extentM2: parcelRecord.extentM2,
+        zoning: parcelRecord.zoning,
+        address: parcelRecord.address,
+        provenance: parcelRecord.provenance,
       });
     } catch (err: any) {
       planningError(res, err);
