@@ -179,6 +179,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
           { to: '/app/planning', icon: Building2, label: 'Planning Observatory', public: false },
           { to: '/app/map3d', icon: Globe, label: '3D Explorer', public: true },
           { to: '/app/areas', icon: Layers, label: 'Areas & Precincts', public: false },
+          { to: '/app/appeals', icon: CheckSquare, label: 'Valuation Appeals', public: false },
         ]
       },
       {
