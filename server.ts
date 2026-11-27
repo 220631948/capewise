@@ -966,7 +966,12 @@ async function startServer() {
     'http://127.0.0.1:5173',
   ];
   const extraOrigins = (process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-  const allowedCorsOrigins = [...productionOrigins, ...devOrigins, ...extraOrigins];
+  // Dev origins are admitted only outside production. In production the allowlist is the
+  // exact Hosting origins plus explicit CORS_ORIGINS - never loopback - because
+  // `credentials: true` below grants credentialed CORS to whatever the allowlist admits.
+  const allowedCorsOrigins = process.env.NODE_ENV === 'production'
+    ? [...productionOrigins, ...extraOrigins]
+    : [...productionOrigins, ...devOrigins, ...extraOrigins];
 
   app.use('/api', cors({
     origin: (origin, callback) => {
