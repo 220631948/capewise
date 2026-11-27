@@ -938,9 +938,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
         {/* Mobile reopen affordance: both sheets collapsed leaves the map alone with no way back.
             A single docked button per sheet restores the previous breakpoint's arrangement. */}
-        {!effectiveLeftOpen && !isDetailOpen && !isMapFullscreen && (
+        {!isDetailOpen && !isMapFullscreen && (
           <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[var(--z-dock,40)] flex items-center gap-2">
-            {leftPanelContent && (
+            {leftPanelContent && !effectiveLeftOpen && (
               <button
                 type="button"
                 onClick={() => {
@@ -952,6 +952,17 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               >
                 <ChevronRight className="w-4 h-4" />
                 Discovery
+              </button>
+            )}
+            {!leftPanelContent && !isLayerOpen && onToggleLayer && (
+              <button
+                type="button"
+                onClick={onToggleLayer}
+                className="pointer-events-auto flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-lg text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                aria-label="Open layer panel"
+              >
+                <ChevronRight className="w-4 h-4" />
+                Layer
               </button>
             )}
           </div>
