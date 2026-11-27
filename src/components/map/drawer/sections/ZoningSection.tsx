@@ -50,6 +50,23 @@ function getZoningColor(zoningCode: string | undefined): string {
 /**
  * Format a zoning code for display, adding spacing between letters and numbers.
  */
+/**
+ * Narrow an index-signature `unknown` value to a string.
+ * ErfRecord carries `[key: string]: unknown`, so open-data fields are `unknown`
+ * at compile time even when the runtime value is a plain string.
+ */
+function asString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+/** Narrow an index-signature `unknown` value to a finite number. */
+function asNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * Format a zoning code for display, adding spacing between letters and numbers.
+ */
 function formatZoningCode(code: string | undefined): string {
   if (!code) return '—';
   return code
@@ -98,16 +115,17 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
     | string
     | undefined;
   const zoningCategory =
-    ((feature.zoningCategory || feature.properties?.zoningCategory || feature.properties?.category) as
-      | string) ?? undefined;
+    asString(feature.zoningCategory) ||
+    asString(feature.properties?.zoningCategory) ||
+    asString(feature.properties?.category) ||
+    undefined;
   const zoningScheme =
-    (feature.zoningScheme ||
-      feature.properties?.zoningScheme ||
-      feature.properties?.['zoningScheme']) as string | undefined;
+    asString(feature.zoningScheme) ||
+    asString(feature.properties?.zoningScheme) ||
+    asString(feature.properties?.['zoningScheme']) ||
+    'DMS 2015';
   const marketValuation =
-    (feature.lastValuation ?? feature.properties?.currentValuationZar) as
-      | number
-    | undefined;
+    feature.lastValuation ?? asNumber(feature.properties?.currentValuationZar) ?? undefined;
   const extentM2 = feature.areaSqm ?? feature.properties?.areaSqm ?? undefined;
   const permittedUses: string[] | undefined = Array.isArray(feature.properties?.permittedUses)
     ? feature.properties.permittedUses.filter((u): u is string => typeof u === 'string')
@@ -138,7 +156,7 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
             Max Floor Factor
           </div>
           <div className="text-sm font-semibold text-gray-800 dark:text-gray-200">
-            {(feature.properties?.floorFactor as number | undefined) ?? '—'}
+            {asNumber(feature.floorFactor) ?? asNumber(feature.properties?.floorFactor) ?? '—'}
           </div>
         </div>
         <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-3">
@@ -146,7 +164,9 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
             Max Coverage
           </div>
           <div className="text-sm font-semibold text-gray-800 dark:text-gray-200">
-            {(feature.coverage as number | undefined) !== undefined ? `${(feature.coverage as number)}%` : (feature.properties?.groundCoverage as number | undefined) ?? '—'}
+            {asNumber(feature.coverage) !== undefined
+              ? `${asNumber(feature.coverage)}%`
+              : (asNumber(feature.properties?.groundCoverage) ?? '—')}
           </div>
         </div>
         <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-3">
@@ -154,7 +174,7 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
             Max Height (m)
           </div>
           <div className="text-sm font-semibold text-gray-800 dark:text-gray-200">
-            {(feature.properties?.maxHeight as number | undefined) ?? '—'}
+            {asNumber(feature.maxHeight) ?? asNumber(feature.properties?.maxHeight) ?? '—'}
           </div>
         </div>
         <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-3">
@@ -162,7 +182,7 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
             Market Value (ZAR)
           </div>
           <div className="text-sm font-semibold text-gray-800 dark:text-gray-200">
-            {marketValuation != null ? `R ${Number(marketValuation).toLocaleString()}` : '—'}
+            {marketValuation !== undefined ? `R ${Number(marketValuation).toLocaleString()}` : '—'}
           </div>
         </div>
         <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-3">

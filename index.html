@@ -115,6 +115,7 @@
         Input: static markup. Output: browser-parsed document for React.
 
       CHANGE NOTES:
+        - 2026-11-27 (CAPE-001): the inline script now HIDES #seo-identity (hidden attribute) instead of removing it. The 2026-11-12 removal only ran at page load, so client-side navigation from / to /app/* left the band in the DOM above the app shell. Hiding keeps the element restorable so returning to / shows the hero again; src/App.tsx's SeoHeroRouteGate keeps the attribute in sync on every pathname change, and #seo-identity[hidden]{display:none!important} pins the suppression.
         - 2026-11-12: Added inline script removing #seo-identity hero band unless window.location.pathname === '/', preventing 2nd H1/stray band on /app/* routes.
         - 2026-10-11: <title> was shortened to match the og:title / twitter:title
           already on this page. The dropped suffix implied municipal authority the
@@ -151,6 +152,14 @@
         } catch (e) {}
       })();
     </script>
+
+    <style>
+      /* CAPE-001: the static SEO hero must be suppressible off the homepage.
+         No display utility is set on #seo-identity, so the UA [hidden] rule
+         already applies; this pins it so a future display class cannot
+         resurrect the band on /app/* routes. */
+      #seo-identity[hidden] { display: none !important; }
+    </style>
   </head>
   <body class="bg-surface-50 text-surface-900 selection:bg-primary-500/30">
     <div id="debug-initial-load" style="position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0b1120; color: #f8fafc; font-family: ui-sans-serif, system-ui, sans-serif; z-index: 99999;">
@@ -188,9 +197,13 @@
       // Scope the static SEO shell hero to the homepage only.
       // index.html is served for every SPA route, so #seo-identity would
       // otherwise render a stray band and second H1 on /app/* routes.
-      if (window.location.pathname !== '/') {
-        const el = document.getElementById('seo-identity');
-        if (el) el.remove();
+      // The element is HIDDEN rather than removed: client-side navigation
+      // back to / must restore it, and the landing hero copy lives in this
+      // static band, not in React. The gate in src/App.tsx keeps the
+      // attribute in sync on every pathname change.
+      var seoIdentityEl = document.getElementById('seo-identity');
+      if (seoIdentityEl && window.location.pathname !== '/') {
+        seoIdentityEl.setAttribute('hidden', '');
       }
     </script>
 

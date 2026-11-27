@@ -37,7 +37,10 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
- *   - 2026-11-12: Connectivity badge copy "Direct Geo-Sync Live"→"Live sync" (aria-label and visible text).
+*   - 2026-11-27 (CAPE-001): sidebar collapse state is now seeded from and
+*     persisted to localStorage ('capewise_sidebar_collapsed') so a hard refresh
+*     preserves the collapsed/expanded choice.
+*   - 2026-11-12: Connectivity badge copy "Direct Geo-Sync Live"→"Live sync" (aria-label and visible text).
  *   - 2026-11-08: Split connectivity health pill: amber cached sync for degraded/offline remote probes, reserving red offline state strictly for browser !navigator.onLine (UX-001).
  *   - 2026-10-28 (B6 contrast): elevated user avatar initial to text-emerald-800 dark:text-emerald-300
  *     and pipe separator to text-surface-600 with aria-hidden="true" to pass WCAG 2.2 AA (4.5:1).
@@ -82,7 +85,7 @@
  *   - All header icon buttons min 44px + focus-visible:ring-2 focus-ring; contrast AA via surface-600/700
  * ============================================================
  */
-import React, { useState, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
 import { 
@@ -123,7 +126,12 @@ export const AppLayout = () => {
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between
   // renders (React #310). App-map QA 2026-10-04.
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // CAPE-001: seeded from localStorage so a hard refresh preserves the
+  // collapsed/expanded choice instead of resetting to expanded.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    () => typeof window !== 'undefined' &&
+      localStorage.getItem('capewise_sidebar_collapsed') === 'true'
+  );
   const { isImpersonating, stopImpersonation } = useImpersonation();
   const isOnline = useNetworkStatus();
   const { unreadCount } = useNotifications();
@@ -172,6 +180,17 @@ export const AppLayout = () => {
   }
 
   // (sidebarCollapsed state is declared with the other hooks above.)
+
+  // CAPE-001: persist the collapse state on every change so a hard refresh
+  // keeps the user's choice. Storage failure degrades to session-only.
+  useEffect(() => {
+    try {
+      localStorage.setItem('capewise_sidebar_collapsed', String(sidebarCollapsed));
+    } catch {
+      // Storage unavailable (private mode / SSR); collapse stays session-only.
+    }
+  }, [sidebarCollapsed]);
+
   const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
   const showFullscreenElements = isMapFullscreen && isMapRoute;
 
