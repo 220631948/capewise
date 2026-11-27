@@ -2349,7 +2349,11 @@ async function startServer() {
       !requestedTenant || requestedTenant === 'system' || requestedTenant === 'none';
     let tenantId: string | undefined;
     if (identity.isSuperAdmin) {
-      tenantId = wantsPlatformScope ? undefined : requestedTenant;
+      // Super Admin actions are platform-scoped exclusively. A Super Admin
+      // tenant_switch (or any cross-tenant action) must be recorded in global
+      // root audit logs only, so foreign tenant IDs and Super Admin emails
+      // never appear in another tenant's scoped audit trail (ADM-005).
+      tenantId = undefined;
     } else {
       if (!identity.tenantId) {
         return res
