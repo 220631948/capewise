@@ -294,7 +294,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
       </div>
 
       {/* Collapsible Accordion Components */}
-      <div className="flex-1 overflow-y-auto divide-y divide-surface-200/70 dark:divide-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md text-sm [&_*]:text-sm">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden divide-y divide-surface-200/70 dark:divide-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md text-sm [&_*]:text-sm">
         {/* Accordion 1: Layers Content */}
         <div className="border-b border-surface-200/60 dark:border-surface-800/60">
           <button

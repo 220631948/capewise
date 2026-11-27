@@ -136,7 +136,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
       </div>
 
       {/* Main Tab Content Area */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 flex flex-col gap-4 scroll-p-6">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-4 flex flex-col gap-4 scroll-p-6">
         {children}
       </div>
     </div>
