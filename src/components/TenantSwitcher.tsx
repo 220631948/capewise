@@ -76,6 +76,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
 import { auditService } from '@/services/AuditService';
 import { useAppStore } from '@/store/appStore';
+import { useToast } from '@/components/ui/useToast';
 
 // Static/default municipal tenants in Cape Town
 const SYSTEM_TENANTS = [
@@ -98,6 +99,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   const [isSwitching, setIsSwitching] = useState<string | null>(null);
   const [fetchedTenants, setFetchedTenants] = useState<Array<{ id: string; name: string; desc?: string }>>([]);
   const listboxRef = useRef<HTMLDivElement>(null);
+  const { toast } = useToast();
 
   /** Escape closes the listbox; arrow keys move focus between tenant options. */
   const handleListboxKeyDown = (event: React.KeyboardEvent) => {
@@ -223,8 +225,18 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       useAppStore.setState({ isMapFullscreen: false });
 
       console.log(`[TenantSwitcher] Context re-route successfully completed for tenant: ${tenantName}`);
+      toast({
+        title: 'Tenant switched',
+        description: `Active workspace is now ${tenantName}.`,
+      });
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Tenant switch failed.';
       console.error('[TenantSwitcher] Switching sequence encountered an error:', err);
+      toast({
+        title: 'Tenant switch failed',
+        description: msg,
+        variant: 'destructive',
+      });
     } finally {
       setIsSwitching(null);
     }
