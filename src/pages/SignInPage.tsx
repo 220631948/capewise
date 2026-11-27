@@ -302,7 +302,7 @@ export const SignInPage = () => {
                 {isLoading ? 'Signing in...' : 'Sign in'}
               </Button>
               <div className="text-center">
-                  <button type="button" onClick={openPasswordRecovery} className="text-xs text-surface-200 hover:text-primary-300 font-bold uppercase tracking-widest transition-colors min-h-[44px] inline-flex items-center">Forgot password?</button>
+                  <button type="button" onClick={openPasswordRecovery} className="text-xs text-surface-200 hover:text-primary-300 font-bold uppercase tracking-widest transition-colors min-h-[44px] inline-flex items-center">Forgot Security Key?</button>
               </div>
             </form>
 

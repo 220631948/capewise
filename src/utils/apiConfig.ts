@@ -110,6 +110,54 @@ async function getCachedIdToken(): Promise<string | null> {
   return token;
 }
 
+/**
+ * ADM-002: Fetch an authenticated /api/* resource, recovering once from a stale
+ * cached ID token.
+ *
+ * Root cause this closes: a custom claim (e.g. super_admin) minted server-side
+ * after the browser cached its ID token leaves that token without the claim.
+ * Firebase only re-reads claims when the token is force-refreshed, so every
+ * `auth.currentUser.getIdToken()` replay returns the pre-claim token and the
+ * server's identity resolver sees no role -> HTTP 403. A hard page reload masks
+ * it because the app remount re-runs the claims-hydration loop.
+ *
+ * The retry is silent and one-shot on purpose: it makes the propagation window
+ * invisible to a legitimately-privileged user without adding UI states, and it
+ * costs an extra token round-trip only on the failure path. A genuine
+ * authorization failure still surfaces, because the retry also fails.
+ *
+ * `forceRefresh` exists so callers that already hold a token (query params,
+ * non-Header transports) can force one explicitly.
+ */
+export async function fetchWithAuthRetry(
+  input: string,
+  init?: RequestInit & { forceRefresh?: boolean },
+): Promise<Response> {
+  const { forceRefresh, ...requestInit } = init ?? {};
+  const buildHeaders = (token: string | null): Headers => {
+    const headers = new Headers(requestInit.headers);
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    return headers;
+  };
+
+  const firstToken = forceRefresh ? null : await getCachedIdToken();
+  let response = await fetch(input, { ...requestInit, headers: buildHeaders(firstToken) });
+
+  // A 401/403 is the only signal we treat as a stale-claim candidate. Anything
+  // else (5xx, offline, malformed body) is a real failure and must not be masked
+  // by a token refresh that cannot help it.
+  if (response.status === 401 || response.status === 403) {
+    const freshToken = await resolveApiIdToken();
+    if (freshToken && freshToken !== firstToken) {
+      // Re-issue the request with the refreshed credential. Body streams cannot
+      // be reused, so re-send from the original init each time.
+      response = await fetch(input, { ...requestInit, headers: buildHeaders(freshToken) });
+    }
+  }
+
+  return response;
+}
+
 // Install fetch/XHR interceptor to rewrite /api/* calls to backend in dev
 let interceptorInstalled = false;
 export function installApiFetchInterceptor() {
