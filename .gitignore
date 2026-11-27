@@ -241,3 +241,7 @@ plans
 playwright-report
 
 
+
+# Antigravity 6-wave remediation handoff contract artifacts: machine-checkable
+# JSON gates at .antigravity/waves/. Local working state, never a repo contract.
+.antigravity/
