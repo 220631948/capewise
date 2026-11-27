@@ -295,7 +295,7 @@ import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
-import { scrubLlmPayload, scrubObject } from './src/server/middleware/llmPayloadScrubber.ts';
+import { scrubLlmPayload } from './src/server/middleware/llmPayloadScrubber.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports, used server-side for spatial buffer/intersection/distance APIs.
@@ -350,9 +350,8 @@ import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, getLiveErfRe
 import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
-import { computeCanonicalPayloadDigest, deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
+import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import { SubscriptionStore } from "./src/services/billing/SubscriptionStore.ts";
-import { TenantBrandingStore } from "./src/services/branding/TenantBrandingStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
 import { handleConsentPrerequisiteRequest } from './src/services/permitwise/ConsentPrerequisiteService.ts';
 import {
@@ -409,7 +408,6 @@ import {
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { createCapewiseMcpServer } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
-import { resolveWardDemographics } from './src/data/wardDemographics.ts';
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import { CAPE_TOWN_RECORDED_PLACES } from './src/services/neighborhood/fixtures.ts';
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
