@@ -25,11 +25,13 @@
  *   - Footer + header Export buttons open ExportChoiceDialog (full/filtered/selected)
  *
  * ARCHITECTURE ROLE:
- *   Floating modal mounted in MapPage; consumes activeParcels or
- *   CADASTRE_PARCELS_STORE fallback, spatialSelection.selectedIds for
- *   highlight, AddDealDialog for CRM handoff, and cadastreExportService via
- *   ExportChoiceDialog. Keeps business logic in memoized selectors, presentation
- *   in JSX; filtering debounced to avoid render thrash on large sets.
+ *   Bottom-docked, full-width table drawer mounted inside the MapPage map
+ *   viewport (absolute bottom-0, so it spans the map area and never covers the
+ *   page header/toolbar). Consumes activeParcels or CADASTRE_PARCELS_STORE
+ *   fallback, spatialSelection.selectedIds for highlight, AddDealDialog for CRM
+ *   handoff, and cadastreExportService via ExportChoiceDialog. Keeps business
+ *   logic in memoized selectors, presentation in JSX; filtering debounced to
+ *   avoid render thrash on large sets.
  *
  * KEY ELEMENTS:
  *   - CadastreParcelRecord interface
@@ -75,6 +77,11 @@
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized modal and table styling to dark technical tokens (neutral-900/950) to prevent dark-mode white inversion.
+ *   - 2026-11-28 (CAPE-007): Presentation changed from centred full-screen modal to a
+ *     full-width bottom drawer docked inside the map viewport (absolute, z-controls,
+ *     fixed height + internal scroll, Escape still closes). Name kept for import
+ *     compatibility; single row click now opens the Right Detail Drawer via
+ *     onSelectParcel (checkbox cell and action buttons still stopPropagation).
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [lng, lat] preserved in exports and coordinates column; use LngLatTuple reference
@@ -676,8 +683,16 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-modal flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-md animate-in fade-in duration-200" role="dialog" aria-modal="true" aria-labelledby="cadastre-spreadsheet-title">
-      <div className={cn('bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-3xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300', isFullScreen ? 'w-full h-full rounded-none m-0' : 'w-full max-w-7xl max-h-[90vh]')}>
+    <section
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby="cadastre-spreadsheet-title"
+      className={cn(
+        'absolute inset-x-0 bottom-0 z-[var(--z-controls,20)] flex flex-col overflow-hidden rounded-t-2xl border-t border-surface-200 dark:border-surface-300 shadow-[0_-12px_40px_rgba(0,0,0,0.28)] transition-[height] duration-300',
+        isFullScreen ? 'h-[calc(100%-4rem)]' : 'h-[52vh] max-h-[560px]'
+      )}
+    >
+      <div className="flex flex-1 min-h-0 flex-col bg-surface-50 dark:bg-surface-100">
         <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-b border-surface-200 dark:border-surface-300 bg-surface-50/90 dark:bg-surface-100/90 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="p-2.5 rounded-xl bg-primary-500/10 border border-primary-500/30 text-primary-400 shrink-0"><FileSpreadsheet className="h-5 w-5" aria-hidden /></div>
@@ -930,7 +945,6 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
             Showing {sortedData.length} of {rawData.length} · Selected {selectedFull.length} ({selectedFiltered.length} in filtered view) · Filtered total R {totalValuation.toLocaleString()} · {(totalExtent/10000).toFixed(2)} Ha · EPSG:4326 · {debouncedSearch ? `search “${debouncedSearch}” ` : ''}{showSelectedOnly ? '· selected only ' : ''}· Col order: {columnOrder.join('→')}
           </div>
         </div>
-      </div>
 
       <AddDealDialog
         isOpen={isDealModalOpen}
@@ -953,6 +967,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
         tenantId={tenantId}
         isBusy={isExportBusy}
       />
-    </div>
+      </div>
+    </section>
   );
 };
