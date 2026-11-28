@@ -1862,7 +1862,16 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
                  }
                }
             } catch (err) {
-               console.error("Buffer error:", err);
+               const msg = err instanceof Error ? err.message : String(err);
+               if (msg === 'Must be logged in.') {
+                 toast({
+                   title: 'Create an account to save your work',
+                   description: 'Sign up to keep your buffers, drawings, and annotations.',
+                   variant: 'default',
+                 });
+               } else {
+                 console.error("Buffer error:", err);
+               }
             }
         }
     };
@@ -3057,15 +3066,31 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
     }
     checkProximityToCriticalUtilities(feature);
     calculateLiveMeasurement(feature);
-    const newDrawingId = await createDrawing({
-      title: "New Drawing",
-      geometryType: feature.geometry.type,
-      geometry: feature.geometry,
-      style: DEFAULT_STYLE,
-      privacy: "private",
-      sourceRefs: [],
-      projectId: activeProject?.id || null,
-    });
+    let newDrawingId: string | null = null;
+    try {
+      newDrawingId = await createDrawing({
+        title: "New Drawing",
+        geometryType: feature.geometry.type,
+        geometry: feature.geometry,
+        style: DEFAULT_STYLE,
+        privacy: "private",
+        sourceRefs: [],
+        projectId: activeProject?.id || null,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === 'Must be logged in.') {
+        toast({
+          title: 'Create an account to save your work',
+          description: 'Sign up to keep your drawings and annotations.',
+          variant: 'default',
+        });
+      } else {
+        console.error("Create drawing error:", err);
+      }
+      drawRef.current?.delete(feature.id);
+      return;
+    }
     // Sync the Draw ID with our DB ID
     drawRef.current?.delete(feature.id);
     drawRef.current?.add({
@@ -3222,13 +3247,30 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
           ? drawRef.current?.get(selectedDrawingId)?.geometry 
           : selectedErf?.geometry;
 
-        await createAnnotation({
-          ...data,
-          targetType,
-          targetId,
-          geometry: geometry || null,
-          projectId: activeProject?.id || null
-        });
+        let annotationId: string | null = null;
+        try {
+          annotationId = await createAnnotation({
+            ...data,
+            targetType,
+            targetId,
+            geometry: geometry || null,
+            projectId: activeProject?.id || null
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (msg === 'Must be logged in.') {
+            toast({
+              title: 'Create an account to save your work',
+              description: 'Sign up to keep your annotations.',
+              variant: 'default',
+            });
+          } else {
+            console.error("Create annotation error:", err);
+          }
+          setShowAnnotationEditor(false);
+          setEditingNote(null);
+          return;
+        }
       }
       setShowAnnotationEditor(false);
       setEditingNote(null);
@@ -3239,15 +3281,30 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   const handleCreateAnnotationAt = async (lng: number, lat: number) => {
     const title = `Erf Annotation Node (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
     const geom = { type: "Point", coordinates: [lng, lat] };
-    const newDrawingId = await createDrawing({
-      title,
-      geometryType: "Point",
-      geometry: geom as any,
-      style: DEFAULT_STYLE,
-      privacy: "private",
-      sourceRefs: [],
-      projectId: activeProject?.id || null,
-    });
+    let newDrawingId: string | null = null;
+    try {
+      newDrawingId = await createDrawing({
+        title,
+        geometryType: "Point",
+        geometry: geom as any,
+        style: DEFAULT_STYLE,
+        privacy: "private",
+        sourceRefs: [],
+        projectId: activeProject?.id || null,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === 'Must be logged in.') {
+        toast({
+          title: 'Create an account to save your work',
+          description: 'Sign up to keep your annotations.',
+          variant: 'default',
+        });
+      } else {
+        console.error("Create annotation error:", err);
+      }
+      return;
+    }
     
     drawRef.current?.add({
       id: newDrawingId,
@@ -3685,15 +3742,31 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
 
   const handleAddParcelAnnotation = async (data: any) => {
     if (selectedErf) {
-      await createAnnotation({
-        ...data,
-        targetType: "map",
-        targetId: selectedErf.id,
-        projectId: data.projectId || undefined
-      });
-      setShowAnnotationEditor(false);
-      setEditingNote(null);
-      toast({ title: "Annotation Added", description: "Private annotation added to parcel.", variant: "success" });
+      try {
+        await createAnnotation({
+          ...data,
+          targetType: "map",
+          targetId: selectedErf.id,
+          projectId: data.projectId || undefined
+        });
+        setShowAnnotationEditor(false);
+        setEditingNote(null);
+        toast({ title: "Annotation Added", description: "Private annotation added to parcel.", variant: "success" });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'Must be logged in.') {
+          toast({
+            title: 'Create an account to save your work',
+            description: 'Sign up to keep your annotations.',
+            variant: 'default',
+          });
+        } else {
+          console.error("Add parcel annotation error:", err);
+          toast({ title: "Annotation Failed", description: "Failed to add annotation.", variant: "destructive" });
+        }
+        setShowAnnotationEditor(false);
+        setEditingNote(null);
+      }
     }
   };
 
