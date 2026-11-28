@@ -11,7 +11,6 @@
  *   - Build GeoJSON FeatureCollection of high-discrepancy municipal valuation clusters
  *   - Mount MapLibre Source (suburb-valuation-anomaly-source) and choropleth fill/line/symbol layers
  *   - Color-code severity: Amber (30-50% jump) and Crimson (>50% jump)
- *   - Dispatch 'capewise:open-valuation-appeal' on cluster click for 1-click appeal generation
  *
  * ARCHITECTURE ROLE:
  *   Map overlay component mounted inside MapPage.tsx within the react-map-gl <Map>.
@@ -28,12 +27,21 @@
  *
  * DATA FLOW:
  *   Input:
- *     visible prop (boolean), optional onSelectCluster callback
+ *     visible prop (boolean)
  *   Output:
- *     Vector choropleth on MapLibre canvas; 'capewise:open-valuation-appeal' CustomEvent
+ *     Vector choropleth on MapLibre canvas. No click handler: the
+ *     'capewise:open-valuation-appeal' event is dispatched by
+ *     ContextualSpatialActionBar, not here. onSelectCluster is accepted for
+ *     API compatibility and currently unused.
  *
  * CHANGE NOTES:
  *   - 2026-09-06: Initial Track B implementation per /grill-me specification.
+ *   - 2026-11-28 (truth pass): SUBURB_ANOMALY_CLUSTERS is labelled synthetic. The
+ *     figures are illustrative — no CoCT roll produced them — and MapPage mounts
+ *     this layer with showSuburbScan defaulting to true, so unlabelled values
+ *     read as municipal GV2025 findings. Each on-map label now carries a [DEMO]
+ *     prefix and "(illustrative)", and every feature carries
+ *     provenance: 'synthetic-demo'.
  *   - All coordinates conform strictly to standard EPSG:4326 [longitude, latitude].
  *   - Minimum text size conforms to 11px accessibility threshold.
  *
@@ -222,6 +230,10 @@ export const SuburbScanLayer: React.FC<SuburbScanLayerProps> = ({
           address: cluster.address,
           zoning: cluster.zoning,
           extentM2: cluster.extentM2,
+          // Every figure in this dataset is illustrative, not a municipal
+          // valuation. It is carried into the feature properties so any
+          // consumer (popups, the appeal drawer, exports) can tell.
+          provenance: 'synthetic-demo',
           lng: cluster.coordinates[0],
           lat: cluster.coordinates[1]
         }
@@ -271,7 +283,10 @@ export const SuburbScanLayer: React.FC<SuburbScanLayerProps> = ({
         id="suburb-anomaly-symbol"
         type="symbol"
         layout={{
-          'text-field': ['concat', ['get', 'name'], '\n▲ +', ['to-string', ['get', 'percentageChange']], '% GV Anomaly'],
+          // DEMO prefix: SUBURB_ANOMALY_CLUSTERS holds illustrative valuations,
+          // and this layer is on by default, so every label self-identifies as
+          // synthetic rather than reading as a CoCT GV2025 finding.
+          'text-field': ['concat', '[DEMO] ', ['get', 'name'], '\n▲ +', ['to-string', ['get', 'percentageChange']], '% (illustrative)'],
           'text-size': 11,
           'text-font': ['Noto Sans Bold'],
           'text-anchor': 'center',

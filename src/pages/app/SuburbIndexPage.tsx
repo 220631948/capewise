@@ -3,15 +3,14 @@
  * FILE: src/pages/app/SuburbIndexPage.tsx
  * PURPOSE:
  *   Route-level page for /app/suburbs. Displays the suburb comparison
- *   dashboard with acknowledgement banner, sortable table, search,
- *   and choropleth map layer.
+ *   dashboard with a terms-of-use gate, sortable/searchable table, and
+ *   server-side pagination over the live CoCT valuation roll.
  *
  * RESPONSIBILITIES:
- *   - Owns data fetching from GET /api/suburbs
- *   - Manages acknowledgement banner state (localStorage)
- *   - Handles sort, search, and loading/error states
- *   - Renders SuburbTable and SuburbAcknowledgementBanner
- *   - Renders SuburbChoroplethLayer for map colouring
+ *   - Owns data fetching from GET /api/suburbs (search, sort, page, pageSize)
+ *   - Manages terms acknowledgement state (localStorage)
+ *   - Handles sort, search, pagination, loading/error states
+ *   - Renders SuburbTable and SuburbTermsOfUseBanner
  *
  * ARCHITECTURE ROLE:
  *   Public route-level page under /app/suburbs. Follows existing
@@ -23,24 +22,31 @@
  *   - Acknowledgement banner with localStorage persistence
  *
  * DEPENDENCIES:
- *   - react, react-router (useNavigate)
- *   - @/components/suburb (SuburbTable, SuburbAcknowledgementBanner, SuburbChoroplethLayer, SuburbTermsOfUseBanner)
+ *   - react
+ *   - @/components/suburb (SuburbTable, SuburbTermsOfUseBanner)
+ *   - @/components/ui/Button (Button)
  *   - @/types/suburb (SuburbListItem)
- *   - @/components/ui (DataStatusBanner, ErrorState)
- *   - lucide-react icons
  *
  * DATA FLOW:
- *   Input: GET /api/suburbs response
- *   Output: Rendered suburb dashboard UI
+ *   Input: GET /api/suburbs?search&sort&dir&page&pageSize response
+ *   Output: Rendered suburb dashboard UI + pagination controls
  *
  * CHANGE NOTES:
  *   - 2026-11-10: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md
  *   - 2026-11-11: Added SuburbAcknowledgementBanner and SuburbTermsOfUseBanner for data-provenance gating
+ *   - 2026-11-27: Route and /api/suburbs registered — before that the page was
+ *     unreachable (the service, table and types had existed since 2026-11-10).
+ *   - 2026-11-28: Removed the "Colour the map by" selector. It drove mapMetric
+ *     state the page never read, because the page renders no map — a visible
+ *     control that did nothing. SuburbChoroplethLayer has no polygon geometry to
+ *     draw (SuburbListItem.geometry is never populated), so there is no map to
+ *     colour. Added server-side pagination using the total/totalPages the API
+ *     already returns; without it only the first 20 of 659 suburbs were reachable.
  *
  * AI AGENT NOTES:
- *   - Public page (no auth required); acknowledgement banner is data-provenance, not auth.
+ *   - Authenticated route: registered behind RequireAuth in src/App.tsx. The
+ *     terms-of-use banner is a data-provenance gate, not auth.
  *   - Server-side pagination/search/sort via GET /api/suburbs query params.
- *   - All 10 core UI states handled.
  *   - Design tokens from src/index.css only.
  * ============================================================
  */
@@ -52,6 +58,7 @@ import {
   SuburbTable,
   SuburbTermsOfUseBanner,
 } from '@/components/suburb';
+import { Button } from '@/components/ui/Button';
 
 export const SuburbIndexPage: React.FC = () => {
   const navigate = useNavigate();
@@ -65,7 +72,8 @@ export const SuburbIndexPage: React.FC = () => {
   const [pageSize, setPageSize] = useState(20);
   const [isAcknowledged, setIsAcknowledged] = useState(false);
   const [isTermsAcknowledged, setIsTermsAcknowledged] = useState(false);
-  const [mapMetric, setMapMetric] = useState<'medianValueZar' | 'zarPerSqm' | 'propertyCount' | 'valueChangePct'>('medianValueZar');
+  const [total, setTotal] = useState<number | null>(null);
+  const [totalPages, setTotalPages] = useState(1);
 
   const ACK_KEY = 'suburb-dashboard-acknowledged';
   const TERMS_KEY = 'suburb-terms-acknowledged';
@@ -123,6 +131,10 @@ export const SuburbIndexPage: React.FC = () => {
       }
       const data = await response.json();
       setSuburbs(data.suburbs);
+      // The API paginates; without total/totalPages the table can only ever
+      // show page 1 and the caller cannot tell whether more rows exist.
+      setTotalPages(typeof data.totalPages === 'number' ? data.totalPages : 1);
+      if (typeof data.total === 'number') setTotal(data.total);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unknown error';
       setError(message);
@@ -149,13 +161,6 @@ export const SuburbIndexPage: React.FC = () => {
     setSearchQuery(query);
     setCurrentPage(1);
   };
-
-  const mapMetrics: Array<{ key: 'medianValueZar' | 'zarPerSqm' | 'propertyCount' | 'valueChangePct'; label: string }> = [
-    { key: 'medianValueZar', label: 'Median Value (ZAR)' },
-    { key: 'zarPerSqm', label: 'ZAR/m²' },
-    { key: 'propertyCount', label: 'Properties on Record' },
-    { key: 'valueChangePct', label: 'Value Change (%)' },
-  ];
 
   return (
     <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50">
@@ -195,26 +200,6 @@ export const SuburbIndexPage: React.FC = () => {
           {isAcknowledged && (
             <>
               <div id="data-status-banner" />
-              <div className="bg-surface-50 dark:bg-surface-900 rounded-xl border border-surface-200 dark:border-surface-800 p-4 shadow-xs">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-semibold text-surface-900 dark:text-surface-100">
-                      Colour the map by:
-                    </h3>
-                    <select
-                      className="min-h-[44px] bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-lg px-3 py-1.5 text-sm text-surface-900 dark:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 cursor-pointer"
-                      value={mapMetric}
-                      onChange={(e) => setMapMetric(e.target.value as typeof mapMetric)}
-                    >
-                      {mapMetrics.map((m) => (
-                        <option key={m.key} value={m.key}>
-                          {m.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
               <SuburbTable
                 suburbs={suburbs}
                 isLoading={isLoading}
@@ -225,6 +210,38 @@ export const SuburbIndexPage: React.FC = () => {
                 searchQuery={searchQuery}
                 onSearchChange={handleSearchChange}
               />
+              {/* Server-side pagination. The table shows one page of the roll;
+                  without these controls only the first 20 suburbs were reachable. */}
+              {!isLoading && !error && (
+                <nav aria-label="Suburb pagination" className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-xs text-surface-500">
+                    Page {currentPage} of {totalPages}
+                    {total != null ? ` · ${total.toLocaleString()} suburbs on record` : ''}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="min-h-[44px] text-xs"
+                      disabled={currentPage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="min-h-[44px] text-xs"
+                      disabled={currentPage >= totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </nav>
+              )}
             </>
           )}
         </div>
