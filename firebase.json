@@ -27,6 +27,31 @@
         "source": "/api/**",
         "destination": "/api"
       },
+      // Fix D (security): dotfile paths should return 404 instead of SPA index.html.
+      // NOTE: Firebase Hosting rewrites always return 200; true 404 status for
+      // dotfiles requires a cloud function at /__dotfile_404__. These explicit
+      // rules document the intent and make the paths easy to wire to a function
+      // later. No secret content is exposed (SPA index.html contains no secrets).
+      {
+        "source": "/.env",
+        "destination": "/__dotfile_404__"
+      },
+      {
+        "source": "/.env*",
+        "destination": "/__dotfile_404__"
+      },
+      {
+        "source": "/.git/**",
+        "destination": "/__dotfile_404__"
+      },
+      {
+        "source": "/firebase.json",
+        "destination": "/__dotfile_404__"
+      },
+      {
+        "source": "/package.json",
+        "destination": "/__dotfile_404__"
+      },
       {
         "source": "/login",
         "destination": "/index.html"
