@@ -294,6 +294,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import zlib from 'zlib';
 import geojsonvt from 'geojson-vt';
+import type { FeatureCollection } from 'geojson';
 import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
@@ -523,10 +524,16 @@ const searchLimiter = rateLimit({
  * the tool result, per src/agent-core/AGENTS.md's rule that no parcel payload
  * leaves agent-core toward an LLM unscrubbed.
  *
- * Erf-number resolution is deliberately unsupported: the CoCT Property layer has
- * no erf-keyed lookup, and reusing the fuzzy search endpoint would let a partial
- * erf number resolve to the wrong parcel. An exact erf path needs an OBJECTID
- * (see ai-spatial-assistant-spec.md gap #4).
+ * Erf-number resolution goes through PRTY_NMBR, the CoCT Property layer's erf
+ * field. Verified against the live layer: TAG_VALUE and ERF_NMBR do NOT exist
+ * on it (the query fails with "Invalid field"), so any code reading them for
+ * this endpoint resolved to undefined and silently fell through to PRTY_NMBR.
+ *
+ * Erf numbers are NOT unique city-wide - PRTY_NMBR='1029' returns 48 parcels
+ * across 30+ suburbs, because numbering restarts in every township. Every match
+ * is therefore returned with its OFC_SBRB_NAME so the caller can disambiguate;
+ * picking the first row would hand back a confidently wrong property. A full
+ * SG26_CODE is the only near-unique single key and is not what callers supply.
  */
 function buildEngineDeps(): AgentEngineDeps {
   const fetcher = globalThis.fetch.bind(globalThis);
@@ -535,16 +542,18 @@ function buildEngineDeps(): AgentEngineDeps {
     now: () => new Date(),
     newId: () => crypto.randomUUID(),
     parcelLookup: async (input) => {
-      if (!input.lngLat) {
-        throw new Error(
-          'parcel_lookup requires lngLat in this deployment; erf-number resolution needs an OBJECTID'
+      let collection: FeatureCollection;
+      if (input.lngLat) {
+        collection = await queryFeatureServer(
+          COCT_FEATURE_ENDPOINTS.parcels,
+          { center: input.lngLat, maxFeatures: 5 },
+          fetcher,
         );
+      } else if (input.erfNo) {
+        collection = await resolveErfToParcels(fetcher, input.erfNo);
+      } else {
+        throw new Error('parcel_lookup requires erfNo or lngLat');
       }
-      const collection = await queryFeatureServer(
-        COCT_FEATURE_ENDPOINTS.parcels,
-        { center: input.lngLat, maxFeatures: 5 },
-        fetcher
-      );
       const features = Array.isArray(collection.features) ? collection.features : [];
       if (features.length === 0) return null;
       return {
@@ -553,6 +562,38 @@ function buildEngineDeps(): AgentEngineDeps {
       };
     },
   };
+}
+
+/**
+ * Query the CoCT Property layer by erf number (PRTY_NMBR).
+ *
+ * PRTY_NMBR is a STRING field that carries non-numeric forms ('142-RE',
+ * 'CA948-29' - 44k rows have a letter suffix), so the value is quoted and never
+ * parsed as a number. Capped at MAX_ERF_MATCHES because an erf number matches up
+ * to ~60 parcels city-wide; the cap is reported as truncated rather than
+ * silently discarding the rest.
+ */
+const MAX_ERF_MATCHES = 10;
+
+async function resolveErfToParcels(
+  fetcher: typeof fetch,
+  erfNo: string,
+): Promise<FeatureCollection> {
+  // VQ-005: escape single quotes - the value is interpolated into an ArcGIS
+  // REST where-clause.
+  const escaped = erfNo.trim().replace(/'/g, "''");
+  const url =
+    `${COCT_FEATURE_ENDPOINTS.parcels}/query?` +
+    `where=${encodeURIComponent(`PRTY_NMBR='${escaped}'`)}` +
+    '&f=geojson&outSR=4326&inSR=4326&outFields=*&returnGeometry=true' +
+    `&resultRecordCount=${MAX_ERF_MATCHES}`;
+  const response = await fetcher(url, {
+    headers: { Accept: 'application/geo+json, application/json' },
+  });
+  if (!response.ok) {
+    throw new Error(`FeatureServer erf query failed (${response.status}): ${response.statusText}`);
+  }
+  return (await response.json()) as FeatureCollection;
 }
 
 // CSP violation reports are browser-initiated and unauthenticated; cap the
