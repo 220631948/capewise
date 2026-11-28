@@ -64,6 +64,11 @@
  *   - 2026-09-13: Panel layout refactor: search bar made sticky with backdrop-blur; scroll container upgraded to overscroll-contain; container hardened for react-resizable-panels id="layer-panel".
  *   - 2026-10-03: WCAG 2.2 AA color contrast hardening: geometry badges and legend overflows updated to text-surface-600 dark:text-surface-300; section helpers updated to text-surface-600 dark:text-surface-400.
  *   - 2026-10-26: Normalized sticky header border and background tokens to surface-200/dark:surface-100 to eliminate dark-mode white inversion.
+ *   - 2026-11-28 (CAPE-012): the "Spatial Project Pulse" row and the historical-year
+ *     chip used bg-primary-50 / border-primary-100 with no dark variant. Those tokens
+ *     are fixed hex (#f0f7ff / #e0f2fe) and do NOT invert, so both rendered as a
+ *     near-white chip inside the dark panel. They now carry dark:primary-950 /
+ *     dark:primary-800 / dark:primary-900/40 surfaces and dark:primary-300 text.
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -880,10 +885,10 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                    <SortableContext items={Array.from(new Set(activeLayers))} strategy={verticalListSortingStrategy}>
                      <div className="space-y-1">
-                        <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 border border-primary-100 rounded-lg">
+                        <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg">
                            <div className="flex items-center gap-2">
                               <div className="w-2 h-2 rounded-full bg-primary-500 animate-ping" />
-                              <span className="text-[10px] font-bold text-primary-700 uppercase tracking-tight">Spatial Project Pulse</span>
+                              <span className="text-[10px] font-bold text-primary-700 dark:text-primary-300 uppercase tracking-tight">Spatial Project Pulse</span>
                            </div>
                            <button
                              onClick={() => setShowProjectPulse(!showProjectPulse)}
@@ -1094,7 +1099,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                         />
                         <div className="flex justify-between mt-1 text-[10px] text-surface-500 font-medium font-mono">
                           <span>1984</span>
-                          <span className="text-primary-600 font-bold bg-primary-50 px-1.5 py-0.5 rounded">{historicalYear}</span>
+                          <span className="text-primary-600 dark:text-primary-300 font-bold bg-primary-50 dark:bg-primary-900/40 px-1.5 py-0.5 rounded">{historicalYear}</span>
                           <span>2023</span>
                         </div>
                       </div>
