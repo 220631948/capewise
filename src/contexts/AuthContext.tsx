@@ -342,7 +342,10 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       }
     });
     
-    refreshCustomClaims = useCallback(async () => {
+    // Not a hook: this assignment runs inside the onIdTokenChanged listener
+    // callback, so useCallback here would throw "Invalid hook call" and crash
+    // AuthProvider on every token change.
+    refreshCustomClaims = async () => {
       const currentUser = auth.currentUser;
       if (!currentUser) return;
       try {
@@ -366,7 +369,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
         // Leave existing claims untouched on failure; guards stay fail-closed.
         console.error('[AuthContext] Critical failure refreshing custom claims:', e);
       }
-    }, [auth]);
+    };
     
     unsubscribeRef.current = unsubscribe;
     return () => unsubscribe();
