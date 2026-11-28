@@ -484,14 +484,4 @@ export const AppLayout = () => {
 
     </div>
   );
-};  const { profile, error: profileError } = useProfile();
-  const { toast } = useToast();
-
-  const handleSignOut = async () => {
-    try {
-      await signOutUser();
-    } catch {
-      // signOutUser already clears claim cache + map local state on its own
-      // error path; surface nothing fatal to the user.
-    }
-  };
+};
