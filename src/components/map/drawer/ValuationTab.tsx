@@ -53,6 +53,9 @@
  *     Each select is now labelled once via `<label htmlFor>` + `id` — the duplicate
  *     `aria-label` that competed with the visible label was removed, so screen readers
  *     announce a single programmatic name (WCAG 3.3.2 / 4.1.2).
+ *   - 2026-11-27 (CAPE-004): Added `whitespace-nowrap` + `min-w-0` to the statutory
+ *     rates & fixed utility tariff value spans so the `/ mo` suffix no longer wraps
+ *     onto its own line and large ZAR figures do not clip inside the narrow drawer.
  *
  * AI AGENT NOTES:
  *   - Respect coctFY2025() rules from AGENTS.md §5: never hardcode rate factors!
@@ -159,9 +162,9 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
         {(postSapoaRates || coctRatesResult) && (
           <div className="pt-2 border-t border-primary-500/15 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div>
+            <div className="min-w-0">
               <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">FY2026/27 Post-SAPOA Monthly Rates:</span>
-              <span className="tabular-nums font-mono font-bold text-primary-700 dark:text-primary-300 text-sm">
+              <span className="tabular-nums font-mono font-bold text-primary-700 dark:text-primary-300 text-sm whitespace-nowrap">
                 R {Math.round(postSapoaRates ? postSapoaRates.monthlyRatesZar : coctRatesResult.monthlyPropertyRatesZar).toLocaleString()} / mo
               </span>
               <span className="text-[10px] text-surface-500 block">
@@ -170,9 +173,9 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
                   : 'Legacy FY2025 Roll tariff'}
               </span>
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">Fixed Utility Tariffs:</span>
-              <span className="tabular-nums font-mono font-bold text-surface-800 dark:text-surface-200 text-sm">
+              <span className="tabular-nums font-mono font-bold text-surface-800 dark:text-surface-200 text-sm whitespace-nowrap">
                 {postSapoaRates?.totalFixedUtilitiesInclVatZar != null
                   ? `R ${postSapoaRates.totalFixedUtilitiesInclVatZar.toLocaleString()} / mo`
                   : 'Pending Annexure 6 PDF'}
