@@ -1522,6 +1522,11 @@ async function startServer() {
     });
 
     const devLoginHandler = async (req: express.Request, res: express.Response) => {
+      // Defense-in-depth: dev-login/seed routes must never be reachable in
+      // production, regardless of ALLOW_DEV_LOGIN/ALLOW_DEV_SEED env vars.
+      if (process.env.NODE_ENV === 'production') {
+        return res.status(404).json({ error: 'Not found' });
+      }
       console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
       const { email, password } = req.body || {};
 
@@ -2886,6 +2891,11 @@ async function startServer() {
     });
 
     app.post('/api/auth/seed-if-empty', devSeedLimiter, async (req, res) => {
+      // Defense-in-depth: dev-login/seed routes must never be reachable in
+      // production, regardless of ALLOW_DEV_LOGIN/ALLOW_DEV_SEED env vars.
+      if (process.env.NODE_ENV === 'production') {
+        return res.status(404).json({ error: 'Not found' });
+      }
       const db = getDb();
       if (!adminApp || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
