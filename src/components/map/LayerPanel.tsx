@@ -255,6 +255,10 @@ interface LayerPanelProps {
   onOpacityChange?: (layerId: string, opacity: number) => void;
   showProjectPulse?: boolean;
   setShowProjectPulse?: (v: boolean) => void;
+  showSuburbChoropleth?: boolean;
+  setShowSuburbChoropleth?: (v: boolean) => void;
+  suburbChoroplethLoading?: boolean;
+  suburbChoroplethError?: string | null;
   showInlineHeader?: boolean;
 }
 
@@ -275,6 +279,10 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   setShowHillshade = (v: boolean) => {},
   showProjectPulse = true,
   setShowProjectPulse = (v: boolean) => {},
+  showSuburbChoropleth = false,
+  setShowSuburbChoropleth = (_v: boolean) => {},
+  suburbChoroplethLoading = false,
+  suburbChoroplethError = null,
   historicalYear = null,
   setHistoricalYear = (v: number | null) => {},
   layerOpacities = {},
@@ -896,6 +904,32 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                              className={cn("w-8 h-4 rounded-full flex items-center px-0.5 transition-colors", showProjectPulse ? "bg-primary-500" : "bg-surface-300")}
                            >
                              <div className={cn("w-3 h-3 rounded-full bg-surface-50 shadow-sm transition-transform", showProjectPulse ? "translate-x-4" : "translate-x-0")} />
+                           </button>
+                        </div>
+                        <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg">
+                           <div className="flex flex-col gap-0.5 min-w-0">
+                              <span className="text-[10px] font-bold text-primary-700 dark:text-primary-300 uppercase tracking-tight">
+                                Suburb Valuation Choropleth
+                              </span>
+                              <span className={cn(
+                                "text-[9px] leading-tight",
+                                suburbChoroplethError
+                                  ? "text-state-error"
+                                  : "text-primary-600/80 dark:text-primary-400/80"
+                              )}>
+                                {suburbChoroplethLoading
+                                  ? 'Loading boundaries...'
+                                  : suburbChoroplethError
+                                    ? `Unavailable: ${suburbChoroplethError}`
+                                    : 'GV2025 municipal roll - indicative'}
+                              </span>
+                           </div>
+                           <button
+                             onClick={() => setShowSuburbChoropleth(!showSuburbChoropleth)}
+                             aria-label="Toggle Suburb Valuation Choropleth"
+                             className={cn("w-8 h-4 rounded-full flex items-center px-0.5 transition-colors shrink-0", showSuburbChoropleth ? "bg-primary-500" : "bg-surface-300")}
+                           >
+                             <div className={cn("w-3 h-3 rounded-full bg-surface-50 shadow-sm transition-transform", showSuburbChoropleth ? "translate-x-4" : "translate-x-0")} />
                            </button>
                         </div>
                        {Array.from(new Set(activeLayers)).map((id) => {

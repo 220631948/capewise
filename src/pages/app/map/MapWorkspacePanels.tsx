@@ -103,6 +103,10 @@ export interface MapWorkspacePanelsProps {
   setShowHillshade: (show: boolean) => void;
   showProjectPulse: boolean;
   setShowProjectPulse: (show: boolean) => void;
+  showSuburbChoropleth?: boolean;
+  setShowSuburbChoropleth?: (show: boolean) => void;
+  suburbChoroplethLoading?: boolean;
+  suburbChoroplethError?: string | null;
   historicalYear: number | null;
   setHistoricalYear: (year: number | null) => void;
   layerOpacities: Record<string, number>;
@@ -164,6 +168,10 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
   setShowHillshade,
   showProjectPulse,
   setShowProjectPulse,
+  showSuburbChoropleth,
+  setShowSuburbChoropleth,
+  suburbChoroplethLoading,
+  suburbChoroplethError,
   historicalYear,
   setHistoricalYear,
   layerOpacities,
@@ -332,6 +340,10 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                   setShowHillshade={setShowHillshade}
                   showProjectPulse={showProjectPulse}
                   setShowProjectPulse={setShowProjectPulse}
+                  showSuburbChoropleth={showSuburbChoropleth}
+                  setShowSuburbChoropleth={setShowSuburbChoropleth}
+                  suburbChoroplethLoading={suburbChoroplethLoading}
+                  suburbChoroplethError={suburbChoroplethError}
                   historicalYear={historicalYear}
                   setHistoricalYear={setHistoricalYear}
                   layerOpacities={layerOpacities}

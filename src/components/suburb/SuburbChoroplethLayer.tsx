@@ -21,7 +21,7 @@
  * DEPENDENCIES:
  *   - react
  *   - maplibre-gl (maplibre-gl)
- *   - @/types/suburb (SuburbListItem)
+ *   - GET /api/suburbs/choropleth (SuburbChoroplethFeature)
  *   - @/lib/utils (cn)
  *
  * CHANGE NOTES:
@@ -45,12 +45,12 @@
 import React, { useEffect, useMemo } from 'react';
 import type * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { SuburbListItem } from '@/types/suburb';
 
 export interface SuburbChoroplethLayerProps {
-  suburbs: SuburbListItem[];
+  /** Polygons from GET /api/suburbs/choropleth. */
+  features: SuburbChoroplethFeature[];
   metric: 'medianValueZar' | 'zarPerSqm' | 'propertyCount' | 'valueChangePct';
-  onSuburbHover?: (suburb: SuburbListItem | null) => void;
+  onSuburbHover?: (suburb: SuburbChoroplethFeature['properties'] | null) => void;
   mapRef: React.RefObject<any | null>;
 }
 
@@ -77,8 +77,23 @@ const METRIC_CONFIG: Record<string, { label: string; unit: string; colorScale: s
   },
 };
 
+/**
+ * One polygon from GET /api/suburbs/choropleth. Geometry is the live CoCT
+ * boundary; `value` is the metric for that suburb, or null when the suburb
+ * has no valuation row (kept, not dropped, so the boundary still draws).
+ */
+export interface SuburbChoroplethFeature {
+  properties: {
+    suburb: string;
+    value: number | null;
+    metric: string;
+    provenanceBadge?: string | null;
+  };
+  geometry: GeoJSON.Polygon | GeoJSON.MultiPolygon;
+}
+
 export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
-  suburbs,
+  features,
   metric,
   onSuburbHover,
   mapRef,
@@ -87,11 +102,26 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
   const sourceId = `suburb-choropleth-source-${metric}`;
   const config = METRIC_CONFIG[metric];
 
+  const geojson = useMemo<GeoJSON.FeatureCollection>(() => ({
+    type: 'FeatureCollection',
+    features: features
+      .filter((f) => f.geometry != null)
+      .map((f) => ({
+        type: 'Feature' as const,
+        properties: {
+          suburb: f.properties.suburb,
+          metric: f.properties.metric,
+          value: f.properties.value,
+        },
+        geometry: f.geometry,
+      })),
+  }), [features]);
+
   const domain = useMemo(() => {
-    const values = suburbs.map((s) => s[metric]).filter((v): v is number => v != null);
+    const values = features.map((f) => f.properties.value).filter((v): v is number => v != null);
     if (values.length === 0) return [0, 1];
     return [Math.min(...values), Math.max(...values)];
-  }, [suburbs, metric]);
+  }, [features]);
 
   const colorStops = useMemo(() => {
     const colors = config.colorScale;
@@ -107,29 +137,6 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-
-    // Fill layers render polygon geometry only. The previous version emitted a
-    // Point at [0, 0] for every suburb, which drew nothing on a fill layer AND
-    // placed each suburb at Null Island — a coordinate the GIS contract rejects.
-    // Only suburbs carrying real polygon geometry are rendered; the rest are
-    // omitted rather than given a fabricated position (no synthetic fallback).
-    const geojson: GeoJSON.FeatureCollection<GeoJSON.Polygon, Record<string, unknown>> = {
-      type: 'FeatureCollection',
-      features: suburbs
-        .filter((s) => s[metric] != null && s.geometry != null)
-        .map((s) => ({
-          type: 'Feature' as const,
-          properties: {
-            suburb: s.suburb,
-            value: s[metric],
-            medianValueZar: s.medianValueZar,
-            zarPerSqm: s.zarPerSqm,
-            propertyCount: s.propertyCount,
-            valueChangePct: s.valueChangePct,
-          },
-          geometry: s.geometry as GeoJSON.Polygon,
-        })),
-    };
 
     if (geojson.features.length === 0) {
       // Nothing renderable: remove any layer left from a previous metric/dataset
@@ -168,12 +175,12 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
     });
 
     const handleMouseMove = (e: maplibregl.MapMouseEvent) => {
-      const features = map.queryRenderedFeatures(e.point, { layers: [layerId] });
-      if (features.length > 0) {
+      const rendered = map.queryRenderedFeatures(e.point, { layers: [layerId] });
+      if (rendered.length > 0) {
         map.getCanvas().style.cursor = 'pointer';
-        const suburbName = features[0].properties.suburb as string;
-        const fullSuburb = suburbs.find((s) => s.suburb === suburbName) || null;
-        onSuburbHover?.(fullSuburb);
+        const suburbName = rendered[0].properties?.suburb as string | undefined;
+        const hit = features.find((f) => f.properties.suburb === suburbName) || null;
+        onSuburbHover?.(hit ? hit.properties : null);
       } else {
         map.getCanvas().style.cursor = '';
         onSuburbHover?.(null);
@@ -196,7 +203,7 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
         map.removeSource(sourceId);
       }
     };
-  }, [suburbs, metric, mapRef, onSuburbHover]);
+  }, [geojson, features, metric, mapRef, onSuburbHover]);
 
   return null;
 };

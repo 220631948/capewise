@@ -300,17 +300,47 @@ import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { recordMapActivity } from "@/components/map/RecentActivityPanel";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
 
-const WorkspacePanelLayout = lazy(() => import("@/components/layout/WorkspacePanelLayout").then(m => ({ default: m.WorkspacePanelLayout })));
-const DockedHUDToolbar = lazy(() =>
-  import("@/components/map/DockedHUDToolbar").then((m) => ({ default: m.DockedHUDToolbar }))
-);
-const LayerPanel = lazy(() =>
-  import("@/components/map/LayerPanel").then((m) => ({ default: m.LayerPanel }))
-);
-const ViewportStatusBar = lazy(() =>
-  import("@/components/map/ViewportStatusBar").then((m) => ({ default: m.ViewportStatusBar }))
-);
-import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
+import {
+   WorkspacePanelLayout,
+   ViewportStatusBar,
+   MapCanvasControls,
+   MapCanvasStatusOverlay,
+   AgentScratchpadLayers,
+   NeighborhoodMapLayers,
+   RightDetailDrawer,
+   AddBookmarkDialog,
+   SaveMapDialog,
+   OsintDrawer,
+   OsintVerificationModal,
+   PropertyComparisonModal,
+   ExportDataModal,
+   RatesCalculatorModal,
+   CadastreDataTableModal,
+   OpenDataPortalExplorerModal,
+   SpatialSuitabilityStudioDrawer,
+   ValuationAppealStudioDrawer,
+   FilterPanel,
+   RecentActivityPanel,
+   CollaborationPanel,
+   RadiusResultsPanel,
+   FeaturePopup,
+   DrawControl,
+   ProjectPulseLayer,
+   SuburbScanLayer,
+   SuburbChoroplethLayer,
+   SelectionHighlightLayers,
+   ParametricBufferLayers,
+   TimeSeriesSliderHUD,
+   SourceManager,
+   ParcelHoverTooltip,
+   SpatialDiagnosticsOverlay,
+   MapRightRail,
+   ActiveVectorLayer,
+   UnifiedMapContainer,
+   LeftDiscoveryRail,
+ } from "./map/mapLazyChrome";
+ export { deferredMapChrome } from "./map/mapLazyChrome";
+const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
 import { createMapRefBridge } from "@/components/map/mapRefBridge";
 type MapViewportBundle = {
@@ -1217,7 +1247,11 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
       }
     }
     if (tabParam) {
-      const validTabs = ['overview', 'planning', 'valuation', 'env', 'deals', 'massing3d', 'documents'];
+      // Canonical ids + legacy aliases that normalizeDrawerTab still accepts.
+      const validTabs = [
+        'overview', 'planning', 'zoning', 'valuation', 'environment', 'deals',
+        'env', 'massing3d', 'documents',
+      ];
       if (validTabs.includes(tabParam.toLowerCase())) {
         setRightDrawerTab(tabParam.toLowerCase() as RightDetailDrawerTab);
       }
@@ -1892,6 +1926,17 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   const [showPriceHeatmap, setShowPriceHeatmap] = useState(false);
   const [showProjectPulse, setShowProjectPulse] = useState(true);
   const [showSuburbScan, setShowSuburbScan] = useState(true);
+  // Suburb valuation choropleth. Off by default: it needs a 374 KB generated
+  // artifact (`npm run data:suburbs`) and a valuation-roll fetch, so turning it
+  // on by default would cost both on every map load for a layer most sessions
+  // never look at.
+  const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
+  const [suburbChoroplethMetric, setSuburbChoroplethMetric] = useState<
+    'medianValueZar' | 'zarPerSqm' | 'propertyCount' | 'valueChangePct'
+  >('medianValueZar');
+  const [suburbChoroplethFeatures, setSuburbChoroplethFeatures] = useState<any[]>([]);
+  const [suburbChoroplethError, setSuburbChoroplethError] = useState<string | null>(null);
+  const [suburbChoroplethLoading, setSuburbChoroplethLoading] = useState(false);
   const [showMarketChat, setShowMarketChat] = useState(false);
   const [webglAvailable, setWebglAvailable] = useState(() =>
     typeof window !== 'undefined' ? isWebGL2Available() : false
@@ -1899,6 +1944,41 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   const isLighthouseAudit = useMemo(() => detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined), []);
 
   const { activeLayers: eeActiveLayers } = useEnvironmentalContext();
+
+  // Suburb choropleth: fetch only while the layer is visible, and re-fetch when
+  // the metric changes. A 503 means the generated artifact is absent, which is
+  // reported rather than silently drawing nothing.
+  useEffect(() => {
+    if (!showSuburbChoropleth) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    setSuburbChoroplethLoading(true);
+    fetch(`/api/suburbs/choropleth?metric=${suburbChoroplethMetric}`, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `HTTP ${res.status}`);
+        }
+        return res.json();
+      })
+      .then((data: any) => {
+        if (cancelled) return;
+        setSuburbChoroplethFeatures(Array.isArray(data?.features) ? data.features : []);
+        setSuburbChoroplethError(null);
+      })
+      .catch((err: unknown) => {
+        if (cancelled || (err instanceof Error && err.name === 'AbortError')) return;
+        setSuburbChoroplethError(err instanceof Error ? err.message : 'Failed to load suburb choropleth');
+        setSuburbChoroplethFeatures([]);
+      })
+      .finally(() => {
+        if (!cancelled) setSuburbChoroplethLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [showSuburbChoropleth, suburbChoroplethMetric]);
 
   const [activeLayers, setActiveLayersRaw] = useState<string[]>(
     () => {
@@ -2907,6 +2987,8 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
       if (liveFeature) {
         setSelectedErf(liveFeature);
         setDrawerOpen(true);
+        // Parcel selection supersedes the Cmd+K command palette (INV-05).
+        window.dispatchEvent(new CustomEvent('omni:close'));
       }
     } catch (e) {
       console.error('Error handling map click:', e);
@@ -3826,6 +3908,10 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
                 setShowHillshade={setShowHillshade}
                 showProjectPulse={showProjectPulse}
                 setShowProjectPulse={setShowProjectPulse}
+                showSuburbChoropleth={showSuburbChoropleth}
+                setShowSuburbChoropleth={setShowSuburbChoropleth}
+                suburbChoroplethLoading={suburbChoroplethLoading}
+                suburbChoroplethError={suburbChoroplethError}
                 historicalYear={historicalYear}
                 setHistoricalYear={setHistoricalYear}
                 layerOpacities={layerOpacities}
@@ -4401,12 +4487,12 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
         {showSuburbChoropleth && (
           <Suspense fallback={null}>
             <SuburbChoroplethLayer
-              suburbs={suburbs}
-              metric={suburbMapMetric}
-              mapRef={mapRef}
+               features={suburbChoroplethFeatures}
+               metric={suburbChoroplethMetric}              mapRef={mapRef}
             />
           </Suspense>
         )}
+<<<<<<< HEAD
 
         {/* Official CoCT suburb boundaries — default-on, independently toggleable.
             Queryable-only (no source contract): geometry arrives at runtime through
@@ -4420,6 +4506,10 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
             />
           </Suspense>
         )}        {/* Dynamic Property Price & Valuation Heatmap Layer */}
+=======
+        
+        {/* Dynamic Property Price & Valuation Heatmap Layer */}
+>>>>>>> 44dc80c3 (feat(map): mount the suburb valuation choropleth on the map canvas)
         {(showPriceHeatmap || activeHeatmapMode !== 'none') && (
           <Source
             id="price-valuation-heatmap-source"
