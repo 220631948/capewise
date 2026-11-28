@@ -69,6 +69,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-11-28 DEV CSP: Vite 8 html.cspNonce now carries a per-process nonce into
+ *     its React-refresh preamble and dev-injected CSS; production CSP stays byte-identical.
  *   - 2026-11-27 CORS: production allowlist is productionOrigins + explicit CORS_ORIGINS
  *     only; devOrigins (local dev ports) are admitted only when NODE_ENV !== 'production',
  *     because the cors() block uses credentials: true. Never readmit a loopback origin
@@ -275,6 +277,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
 import dotenv from 'dotenv';
 dotenv.config();
 import { initServerSentry, setupServerErrorHandler } from './src/server/sentry';
+import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy.ts';
 
 // Initialize server-side Sentry error tracking and performance monitoring
 initServerSentry();
@@ -612,6 +615,16 @@ if (typeof setInterval !== 'undefined') {
 
 async function startServer() {
   const app = express();
+  const isProduction = process.env.NODE_ENV === 'production';
+  let cspNonce: string | undefined;
+  let contentSecurityPolicy: string;
+  if (isProduction) {
+    contentSecurityPolicy = contentSecurityPolicyForMode('production');
+  } else {
+    // Vite 8 propagates this nonce to its React-refresh preamble and dev CSS tags.
+    cspNonce = crypto.randomBytes(16).toString('base64');
+    contentSecurityPolicy = contentSecurityPolicyForMode('development', cspNonce);
+  }
   const solarSiteService = new SolarSiteService();
   const httpServer = http.createServer(app);
   app.set('trust proxy', 1);
@@ -623,33 +636,7 @@ async function startServer() {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
-    // Vite dev injects inline <script>/<style> (HMR client, CSS-in-JS), which a
-    // production-grade CSP blocks — the SPA then never mounts. Relax script-src
-    // and style-src to 'unsafe-inline' in development only; production stays strict.
-    const isDevCsp = process.env.NODE_ENV !== 'production';
-    res.setHeader(
-      'Content-Security-Policy',
-      "default-src 'self'; " +
-      `script-src 'self' ${isDevCsp ? "'unsafe-inline' " : ''}https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://maps.googleapis.com; ` +
-      `style-src 'self' ${isDevCsp ? "'unsafe-inline' " : ''}https://fonts.googleapis.com; ` +
-      "font-src 'self' data:; " +
-      "img-src 'self' data: blob: https:; " +
-      // CSP-CONTRACT: connect-src is byte-identical to the hosted policy in firebase.json
-      // (scripts/qa/verify-csp-contract.test.mjs pins both to the same directive set). The
-      // deployable Firebase Hosting header is the one browsers actually enforce for the SPA;
-      // keeping this server header narrower produced a contract drift — and the SPA really
-      // does request other ArcGIS Online subdomains (CoCT ODP featureservers), assorted
-      // Google API hosts, and Sentry ingest shards that the narrow list dropped.
-      // Wildcards are still bounded to a single apex each (no scheme-relative or bare-asterisk entries).
-      "connect-src 'self' https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; " +
-      "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://accounts.google.com; " +
-      "worker-src 'self' blob:; " +
-      "child-src 'self' blob:; " +
-      "object-src 'none'; " +
-      "frame-ancestors 'none'; " +
-      "base-uri 'self'; " +
-      "report-uri https://capewise-fd-dev-api.azurewebsites.net/api/csp-report;"
-    );
+    res.setHeader('Content-Security-Policy', contentSecurityPolicy);
     next();
   });
   // HTTP compression FIRST among response middleware (before static + API
@@ -6253,34 +6240,6 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
-  // PermitWise Multi-Parcel Consolidation Yield Uplift (PBI-031 / FEAT-PERM-003)
-  // Computes statutory consolidation lift, DMS Item 21/22 caps, and DC advisory
-  // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/assembly/consolidation-yield', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleConsolidationYieldRequest(req, res, {});
-  });
-
-  // ---------------------------------------------------------------------------
-  // PermitWise Scheme Amendment Detection & Reassessment Trigger (PBI-035 / FEAT-PERM-004)
-  // Evaluates regulatory scheme currency and triggers discounted superseding reassessments
-  // ---------------------------------------------------------------------------
-  app.get('/api/permitwise/parcels/:sg26/scheme-currency', planningLimiter, async (req, res) => {
-    const db = getDb();
-    const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleSchemeCurrencyRequest(req as any, res, { sealStore });
-  });
-
-  app.get('/api/permitwise/schemes/versions', planningLimiter, (req, res) => {
-    handleListSchemeVersionsRequest(req, res, {});
-  });
-
-  app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    const db = getDb();
-    const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleDossierReassessmentRequest(req as any, res, { sealStore });
-  });
-
-  // ---------------------------------------------------------------------------
   // PermitWise Development Opportunity & Bulk Headroom Scoring Engine (PBI-028 / FEAT-PERM-003)
   // Computes statutory envelopes, PT1/PT2 parking relief, and ADR-0025 MCDA scores
   // ---------------------------------------------------------------------------
@@ -6379,86 +6338,6 @@ async function startServer() {
     } catch (err: any) {
       planningError(res, err);
     }
-  });
-
-  // ---------------------------------------------------------------------------
-  // FEAT-SUB-001 / PBI-XXX: Suburb Comparison Dashboard API
-  // Public endpoint for suburb comparison statistics (authoritative CoCT data)
-  // ---------------------------------------------------------------------------
-  app.get('/api/suburbs', planningLimiter, async (req, res) => {
-    try {
-      const { search, sort, dir, page, pageSize } = req.query;
-
-      let suburbs: any[] = [];
-
-      // Try to fetch from CoCT Open Data Portal
-      try {
-        const response = await fetch('https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Valuations_Suburbs_for_2022_and_2025/FeatureServer/0/query?where=1%3D1&outFields=*&f=json');
-        if (response.ok) {
-          const data = await response.json();
-          suburbs = data.features?.map((f: any) => f.attributes) ?? [];
-        }
-      } catch {
-        // Fallback to demo data if API unavailable
-        suburbs = [];
-      }
-
-      // Server-side search
-      if (search && typeof search === 'string') {
-        const query = search.toLowerCase();
-        suburbs = suburbs.filter((s: any) => s.OFFICIAL_SUBURB?.toLowerCase().includes(query));
-      }
-
-      // Server-side sort
-      if (sort && typeof sort === 'string') {
-        const direction = dir === 'asc' ? 1 : -1;
-        suburbs.sort((a: any, b: any) => {
-          const aVal = a[sort as keyof typeof a] ?? 0;
-          const bVal = b[sort as keyof typeof b] ?? 0;
-          if (aVal < bVal) return -1 * direction;
-          if (aVal > bVal) return 1 * direction;
-          return 0;
-        });
-      }
-
-      // Server-side pagination
-      const pageNum = Math.max(1, parseInt(page as string) || 1);
-      const size = Math.min(100, Math.max(1, parseInt(pageSize as string) || 20));
-      const start = (pageNum - 1) * size;
-      const paginated = suburbs.slice(start, start + size);
-
-      res.json({
-        suburbs: paginated.map((s: any) => ({
-          suburb: s.OFFICIAL_SUBURB ?? '',
-          medianValueZar: s.GV2025_VAL ?? null,
-          zarPerSqm: (s.MED_TOT_BLD_AREA_m2 != null && s.MED_LAND_EXTENT_m2 != null && s.MED_LAND_EXTENT_m2 > 0)
-            ? Math.round(s.MED_TOT_BLD_AREA_m2 / s.MED_LAND_EXTENT_m2)
-            : null,
-          propertyCount: s.NUM_RES_PROP ?? 0,
-          valueChangePct: (s.GV2022_VAL != null && s.GV2022_VAL > 0 && s.GV2025_VAL != null)
-            ? Math.round(((s.GV2025_VAL - s.GV2022_VAL) / s.GV2022_VAL) * 100 * 10) / 10
-            : null,
-          provenanceBadge: 'CCT Open Data Portal — municipal valuation roll GV2025',
-        })),
-        total: suburbs.length,
-        page: pageNum,
-        pageSize: size,
-        totalPages: Math.ceil(suburbs.length / size),
-      });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Failed to load suburbs', code: 'SUBURBS_LOAD_ERROR' });
-    }
-  });
-
-  // ---------------------------------------------------------------------------
-  // FEAT-SOL-001 / PBI-046: Solar Site Shell, Roof Capture & Per-Site CRS
-  // ---------------------------------------------------------------------------
-  app.post('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), (req: any, res: any) => {
-    handleCreateSolarSiteRequest(req, res, solarSiteService);
-  });
-
-  app.get('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true }), (req: any, res: any) => {
-    handleGetSolarSiteRequest(req, res, solarSiteService);
   });
 
   // ---------------------------------------------------------------------------
@@ -8325,10 +8204,11 @@ async function startServer() {
   app.post('/api/auth/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
 
   // Vite middleware for development
-  if (process.env.NODE_ENV !== "production") {
+  if (!isProduction) {
     console.log("[INIT] Running in DEVELOPMENT mode with Vite middleware.");
     const { createServer } = await import('vite');
     const vite = await createServer({
+      html: { cspNonce },
       server: {
         middlewareMode: true,
         hmr: { server: httpServer }

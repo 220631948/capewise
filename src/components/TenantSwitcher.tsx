@@ -15,6 +15,10 @@
  *     swap custom claims, clear transient caches, update the profile,
  *     then sign in with the freshly minted custom token.
  *   - Emits an icon-only variant when `isCollapsed` is true.
+ *   - ADM-003: verifies the minted tenant claim actually took effect after
+ *     re-auth and, when it did not, rolls the profile write back and shows a
+ *     persistent failure card with a Retry action instead of reverting
+ *     silently.
  *
  * ARCHITECTURE ROLE:
  *   Mounted in the app-shell sidebar. It is the pivotal tenancy control:
@@ -25,6 +29,11 @@
  *   - `TenantSwitcher` — React.FC<TenantSwitcherProps> (named + default
  *     export); prop `isCollapsed?: boolean`.
  *   - `SYSTEM_TENANTS` — static CoCT default tenant list.
+ *   - `TenantSwitchFailure` — record of a switch that did not take effect
+ *     (tenantId, tenantName, message, rolledBack); drives the failure card.
+ *   - `switchError` state — non-null while a failed switch is unresolved.
+ *   - `serverSettledTenantId` — the tenant id echoed by `/api/onboard`, which
+ *     lowercases and strips non-[a-z0-9_-] characters.
  *
  * DEPENDENCIES:
  *   - react, lucide-react, motion/react, `cn` from '@/lib/utils'
@@ -52,6 +61,22 @@
  *   - 2026-09-12 (Palette): Enhanced keyboard navigation & ARIA attributes on toggle buttons (semantic button in collapsed view, focus-visible states, aria-label, aria-expanded).
  *   - Ordering matters: claims first, then profile, then re-auth. Do not
  *     reorder or impersonation/tenancy can desync.
+ *   - 2026-11-27 (ADM-003): a failed switch no longer reverts silently.
+ *     `signInWithCustomToken` returns a NEW User object with the SAME uid, so
+ *     the `useProfile` listener (keyed on user?.uid) does not resubscribe and
+ *     AuthContext's claims refresh is asynchronous — claims.tenantId and
+ *     profile.tenantId can disagree with no UI symptom. The handler now
+ *     force-reads `auth.currentUser.getIdTokenResult(true)` after re-auth and
+ *     compares the claim to the tenant id the server echoed, throwing when they
+ *     differ. The catch block rolls the `user_profiles/{uid}` write back to the
+ *     pre-switch tenant (best-effort; a failed rollback never masks the
+ *     original error) and sets `switchError`, which renders a persistent
+ *     `role="status"` card (expanded) or an AlertTriangle chip (collapsed)
+ *     that is itself the Retry button.
+ *   - The tenant id compared is ALWAYS the server-echoed one, never the raw
+ *     caller input: `/api/onboard` normalizes it, so the two can legitimately
+ *     differ and a comparison against the raw string would either false-fail
+ *     or accept a partition the server never bound.
  *   - `activeTenantId` falls back to `SYSTEM_TENANTS[0].id`.
  *   - 2026-09-04 Noise reduction: Guarded tenant list fetch against permission-denied
  *     warnings to prevent console pollution.
@@ -60,6 +85,17 @@
  * AI AGENT NOTES:
  *   - Only super admins may enumerate the platform `tenants` registry;
  *     users must not self-escalate roles (AGENTS.md §3).
+ *   - The rollback write is valid only because reaching `profileCommitted`
+ *     requires the server to have accepted the switch, which for a differing
+ *     target tenant means super_admin: `firestore.rules` pins `tenantId` on
+ *     `user_profiles/{uid}` updates for everyone else. Do not remove the
+ *     `try/catch` around it — the rules can still reject (emulator drift,
+ *     concurrent claim revocation) and the explicit failure card is what the
+ *     operator relies on either way.
+ *   - The failure card uses `state-error` for the headline and
+ *     `text-surface-700 dark:text-surface-300` for the body copy; the tint is
+ *     `bg-state-error/10 border-state-error/40` (matches ZoningSection's
+ *     state-info precedent). Do not swap in raw accent colors.
  *   - Keep the audit-log write on every switch — it is a hard invariant.
  * ============================================================
  */
@@ -71,7 +107,7 @@ import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { auth, db } from '@/lib/firebase';
 import { signInWithCustomToken } from 'firebase/auth';
 import { collection, getDocs } from 'firebase/firestore';
-import { Building2, ChevronDown, Check, Loader2, Shield, UserCheck } from 'lucide-react';
+import { AlertTriangle, Building2, ChevronDown, Check, Loader2, RefreshCw, Shield, UserCheck } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
 import { auditService } from '@/services/AuditService';
@@ -90,6 +126,24 @@ interface TenantSwitcherProps {
   isCollapsed?: boolean;
 }
 
+/**
+ * ADM-003: a failed workspace switch that leaves the UI and the server-side
+ * authorization in disagreement. The tenant switch is a multi-step sequence
+ * (server claim mint -> profile write -> custom-token re-auth), so any step can
+ * fail after the previous ones already committed. Reverting silently is the
+ * defect: the operator cannot tell which partition they are actually in. This
+ * record makes the failure explicit and carries enough state to retry it.
+ */
+interface TenantSwitchFailure {
+  /** The tenant that was requested and could not be applied. */
+  tenantId: string;
+  tenantName: string;
+  /** Operator-facing reason, already sanitised of internal marker text. */
+  message: string;
+  /** True when the profile write was rolled back, so the UI matches the claims. */
+  rolledBack: boolean;
+}
+
 export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = false }) => {
   const { user } = useAuth();
   const { profile, updateProfile, isSuperAdmin } = useProfile();
@@ -98,6 +152,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   const [isOpen, setIsOpen] = useState(false);
   const [isSwitching, setIsSwitching] = useState<string | null>(null);
   const [fetchedTenants, setFetchedTenants] = useState<Array<{ id: string; name: string; desc?: string }>>([]);
+  const [switchError, setSwitchError] = useState<TenantSwitchFailure | null>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
 
@@ -165,9 +220,17 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
 
   const handleSwitchTenant = async (tenantId: string, tenantName: string) => {
     if (!user || tenantId === activeTenantId || isSwitching) return;
-    
+
     setIsSwitching(tenantId);
     setIsOpen(false);
+    setSwitchError(null);
+    // ADM-003: captured BEFORE any write so a late failure can be rolled back to
+    // a known-good partition instead of leaving the UI half-migrated.
+    const previousTenantId = activeTenantId;
+    // True once the server has minted the new claim and the profile write has
+    // landed; only then does a failure leave two sources of truth disagreeing.
+    let profileCommitted = false;
+    let serverSettledTenantId: string | null = null;
     console.log(`[TenantSwitcher] Swapping tenant context to ${tenantName} (ID: ${tenantId})`);
 
     try {
@@ -203,6 +266,15 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         throw new Error(data.error || 'Failed to assign custom claims key swap.');
       }
 
+      // ADM-003: trust the server's normalised tenant id, never the raw input.
+      // /api/onboard lowercases and strips non-[a-z0-9_-] characters, so the
+      // caller's string and the minted claim can legitimately differ, and a
+      // comparison against the raw input would either false-fail or silently
+      // accept a partition the server never bound.
+      serverSettledTenantId = typeof data.tenantId === 'string' && data.tenantId
+        ? data.tenantId
+        : tenantId;
+
       // 3. Clear transient local caches or stores
       if (typeof window !== 'undefined') {
         localStorage.removeItem('gis_layers_cache_key');
@@ -210,15 +282,33 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
 
       // 4. Update the DB Profile properties for tenant scoping
       await updateProfile({
-        tenantId,
+        tenantId: serverSettledTenantId,
         tenantName,
       });
+      profileCommitted = true;
 
       // 5. Apply the custom token claims to authenticate again if available
       if (data.customToken) {
         await signInWithCustomToken(auth, data.customToken);
       } else {
         await user.getIdToken(true);
+      }
+
+      // ADM-003: verify the claim actually took effect instead of assuming it did.
+      // signInWithCustomToken returns a NEW User object with the SAME uid, so the
+      // profile listener in useProfile (keyed on user?.uid) does not resubscribe
+      // and AuthContext's claims refresh is asynchronous. Without this read-back
+      // a failed propagation leaves claims.tenantId at the OLD partition while the
+      // sidebar renders the NEW one: server authorization and UI disagree, silently.
+      const settledToken = await auth.currentUser?.getIdTokenResult(true);
+      const settledClaimTenant = typeof settledToken?.claims?.tenantId === 'string'
+        ? settledToken.claims.tenantId
+        : null;
+      if (settledClaimTenant !== serverSettledTenantId) {
+        throw new Error(
+          'Workspace did not take effect: the active tenant claim is still unchanged. ' +
+          'The switch was reversed to keep the interface and server permissions in agreement.'
+        );
       }
 
       // Update global Zustand store with active tenants
@@ -232,6 +322,29 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Tenant switch failed.';
       console.error('[TenantSwitcher] Switching sequence encountered an error:', err);
+
+      // ADM-003: if the profile write already landed, the sidebar now shows the
+      // requested tenant while the ID-token claims still carry the previous one.
+      // Roll the write back so both sources of truth agree on the OLD partition.
+      // Best-effort: a failed rollback must not mask the original error, and the
+      // explicit failure card below is what tells the operator what happened.
+      let rolledBack = false;
+      if (profileCommitted && serverSettledTenantId && previousTenantId !== serverSettledTenantId) {
+        try {
+          await updateProfile({
+            tenantId: previousTenantId,
+            tenantName: activeTenant.name,
+          });
+          rolledBack = true;
+          console.warn(
+            `[TenantSwitcher] Rolled tenant profile back to ${previousTenantId} after a failed switch to ${serverSettledTenantId}.`
+          );
+        } catch (rollbackErr) {
+          console.error('[TenantSwitcher] Tenant profile rollback failed; state may diverge.', rollbackErr);
+        }
+      }
+
+      setSwitchError({ tenantId, tenantName, message: msg, rolledBack });
       toast({
         title: 'Tenant switch failed',
         description: msg,
@@ -244,7 +357,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
 
   if (isCollapsed) {
     return (
-      <div className="flex items-center justify-center p-1">
+      <div className="flex flex-col items-center justify-center gap-1.5 p-1">
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
@@ -257,12 +370,63 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         >
           {isSwitching ? <Loader2 className="w-4 h-4 animate-spin text-emerald-400" /> : <Building2 className="w-5 h-5 text-teal-400" />}
         </button>
+        {/* ADM-003: collapsed rail has room for no prose, so the failure is a
+            labelled chip that doubles as the retry. Expanding the rail shows the
+            full reason. */}
+        {switchError && (
+          <button
+            type="button"
+            role="status"
+            onClick={() => handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
+            disabled={isSwitching !== null}
+            aria-label={`Workspace switch to ${switchError.tenantName} failed: ${switchError.message} Retry the switch.`}
+            title={`Switch to ${switchError.tenantName} failed: ${switchError.message} Click to retry.`}
+            className="w-6 h-6 rounded-md bg-state-error/10 border border-state-error/40 text-state-error flex items-center justify-center cursor-pointer hover:bg-state-error/20 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        )}
       </div>
     );
   }
 
   return (
     <div className="relative w-full px-1" onKeyDown={handleListboxKeyDown}>
+      {/* ADM-003: a workspace switch that did not take effect must stay visible.
+          A toast is transient and dismissible; this card states which partition is
+          authoritative now and offers the retry, so the operator is never left
+          reading a tenant label that the server does not agree with. */}
+      {switchError && (
+        <div
+          role="status"
+          className="mb-2 flex flex-col gap-1.5 rounded-xl border border-state-error/40 bg-state-error/10 px-3 py-2.5"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertTriangle className="w-3.5 h-3.5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="text-[11px] leading-snug min-w-0 text-surface-700 dark:text-surface-300">
+              <span className="block font-bold uppercase tracking-wider text-[10px] text-state-error">
+                Workspace switch did not take effect
+              </span>
+              {switchError.tenantName}: {switchError.message}{' '}
+              {switchError.rolledBack
+                ? 'The active workspace was reversed, so this sidebar and your server permissions still agree.'
+                : 'The active workspace may not match the label; reopen this switcher before relying on it.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleSwitchTenant(switchError.tenantId, switchError.tenantName)}
+            disabled={isSwitching !== null}
+            className="self-start inline-flex items-center gap-1.5 rounded-md border border-state-error/40 bg-surface-100 dark:bg-surface-200 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-state-error hover:bg-state-error/10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {isSwitching === switchError.tenantId
+              ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+              : <RefreshCw className="w-3 h-3" aria-hidden="true" />}
+            Retry switch
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-col gap-1 mb-1 px-1">
         <span className="text-[10px] uppercase font-bold tracking-widest text-surface-600 block font-mono">
           Municipal Boundary

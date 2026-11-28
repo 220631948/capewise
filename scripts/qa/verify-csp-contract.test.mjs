@@ -30,6 +30,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import {
+  PRODUCTION_CONTENT_SECURITY_POLICY,
+  contentSecurityPolicyForMode,
+} from '../../src/server/contentSecurityPolicy.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -42,10 +46,7 @@ function hostedPolicy() {
 }
 
 function serverPolicy() {
-  const source = readFileSync(resolve(ROOT, 'server.ts'), 'utf8');
-  const block = source.match(/'Content-Security-Policy',([\s\S]*?)\n\s*\);/)?.[1];
-  if (!block) return undefined;
-  return [...block.matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('');
+  return PRODUCTION_CONTENT_SECURITY_POLICY;
 }
 
 function directives(policy) {
@@ -61,12 +62,51 @@ function directives(policy) {
   );
 }
 
-test('firebase.json and server.ts define the same CSP', () => {
+test('firebase.json and the production CSP constant define the same CSP', () => {
   const hosted = hostedPolicy();
   const server = serverPolicy();
   assert.ok(hosted, 'firebase.json is missing the SPA Content-Security-Policy header');
   assert.ok(server, 'server.ts is missing the Content-Security-Policy header');
   assert.deepEqual(directives(hosted), directives(server));
+});
+
+test('development CSP uses a nonce without weakening the production policy', () => {
+  const nonce = 'test-csp-nonce';
+  const development = contentSecurityPolicyForMode('development', nonce);
+  const developmentDirectives = directives(development);
+  const productionDirectives = directives(PRODUCTION_CONTENT_SECURITY_POLICY);
+
+  // Nonce covers Vite's React-refresh preamble and dev-injected <style>.
+  assert.ok(developmentDirectives.get('script-src')?.includes(`'nonce-${nonce}'`));
+  assert.ok(developmentDirectives.get('style-src')?.includes(`'nonce-${nonce}'`));
+
+  // R1: style attributes (loader shell) are not covered by nonces — dev only.
+  assert.ok(developmentDirectives.get('style-src-attr')?.includes("'unsafe-inline'"));
+
+  // No unsafe-inline/unsafe-eval in script-src or style-src.
+  assert.ok(!developmentDirectives.get('script-src')?.includes("'unsafe-inline'"));
+  assert.ok(!developmentDirectives.get('style-src')?.includes("'unsafe-inline'"));
+  assert.ok(!development.includes('unsafe-eval'));
+
+  // Dev violations must not POST to the production report endpoint.
+  assert.ok(!developmentDirectives.has('report-uri'));
+
+  // R2: emulator origins reachable on loopback in development only.
+  const devConnect = new Set(developmentDirectives.get('connect-src') ?? []);
+  assert.ok(devConnect.has('http://127.0.0.1:18080'));
+  assert.ok(devConnect.has('http://127.0.0.1:9099'));
+
+  // Production directive set is preserved (every prod directive+value present in dev).
+  // report-uri is intentionally omitted in dev so dev violations don't POST to prod.
+  for (const [name, values] of productionDirectives) {
+    if (name === 'report-uri') continue;
+    const devValues = developmentDirectives.get(name) ?? [];
+    for (const value of values) {
+      assert.ok(devValues.includes(value), `dev missing production value ${value} in ${name}`);
+    }
+  }
+
+  assert.throws(() => contentSecurityPolicyForMode('development'), /nonce/i);
 });
 
 test('CSP allows every origin the SPA contacts at runtime', () => {

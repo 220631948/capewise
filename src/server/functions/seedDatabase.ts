@@ -111,9 +111,13 @@ export function resolveSeedPasswords() {
 export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
   const authHeader = req.headers.authorization;
   const secretQuery = req.query.secret;
-  const expectedSecret = process.env.ADMIN_BOOTSTRAP_SECRET || "capewise-system-seed";
+  const adminBootstrapSecret = process.env.ADMIN_BOOTSTRAP_SECRET;
+  if (!adminBootstrapSecret) {
+    res.status(401).send("Seeder not configured: ADMIN_BOOTSTRAP_SECRET is required.");
+    return;
+  }
 
-  if (secretQuery !== expectedSecret && authHeader !== `Bearer ${expectedSecret}`) {
+  if (secretQuery !== adminBootstrapSecret && authHeader !== `Bearer ${adminBootstrapSecret}`) {
     res.status(401).send("Unauthorized seeder trigger.");
     return;
   }
@@ -132,13 +136,27 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
       updatedAt: FieldValue.serverTimestamp()
     }, { merge: true });
 
+    const requiredEnv = [
+      "DEV_TEST_SUPERADMIN_UID",
+      "DEV_TEST_SUPERADMIN_EMAIL",
+      "DEV_TEST_TENANT_ADMIN_UID",
+      "DEV_TEST_TENANT_ADMIN_EMAIL",
+      "DEV_TEST_USER_UID",
+      "DEV_TEST_USER_EMAIL",
+    ];
+    const missing = requiredEnv.filter((k) => !process.env[k]);
+    if (missing.length > 0) {
+      res.status(400).send(`Seeder not configured: missing env ${missing.join(", ")}`);
+      return;
+    }
+
     // Cryptographically secure password resolution (ENV with secure random fallback)
     const { superAdminPassword, tenantAdminPassword, standardUserPassword } = resolveSeedPasswords();
 
     const usersToSeed = [
       {
-        uid: process.env.DEV_TEST_SUPERADMIN_UID || "o2U7PpFq2ofuPvVXNtxF9foxZdw1",
-        email: process.env.DEV_TEST_SUPERADMIN_EMAIL || "dev-superadmin@example.local",
+        uid: process.env.DEV_TEST_SUPERADMIN_UID!,
+        email: process.env.DEV_TEST_SUPERADMIN_EMAIL!,
         password: superAdminPassword,
         role: "super_admin",
         isSuperAdmin: true,
@@ -146,8 +164,8 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
         displayName: "CapeWise Super Administrator"
       },
       {
-        uid: process.env.DEV_TEST_TENANT_ADMIN_UID || "eKcr8xABVOR2STqPaptsMP3nAUZ2",
-        email: process.env.DEV_TEST_TENANT_ADMIN_EMAIL || "dev-tenant-admin@example.local",
+        uid: process.env.DEV_TEST_TENANT_ADMIN_UID!,
+        email: process.env.DEV_TEST_TENANT_ADMIN_EMAIL!,
         password: tenantAdminPassword,
         role: "tenant_admin",
         isSuperAdmin: false,
@@ -155,8 +173,8 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
         displayName: "Company A Admin"
       },
       {
-        uid: process.env.DEV_TEST_USER_UID || "JknQAR4KwQat2hHELdVoMrUs6rk2",
-        email: process.env.DEV_TEST_USER_EMAIL || "dev-user@example.local",
+        uid: process.env.DEV_TEST_USER_UID!,
+        email: process.env.DEV_TEST_USER_EMAIL!,
         password: standardUserPassword,
         role: "standard_user",
         isSuperAdmin: false,

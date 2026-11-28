@@ -147,25 +147,41 @@ export function hashIpAddress(rawIp?: string | null, salt: string = getAuditSalt
 
 const SENSITIVE_KEY_REGEX = /(?:password|token|authorization|secret|apiKey|idToken|bearer|cookie|credential)/i;
 
+/**
+ * Mask an email-shaped string to `first***@domain`.
+ *
+ * A value that merely contains `@` but cannot be split into exactly one local
+ * part and one domain (an empty side, or more than one `@`) is masked wholesale
+ * rather than passed through: this branch exists to hide PII, and a malformed
+ * address is still PII. A value with no `@` is returned verbatim so ordinary
+ * strings are untouched.
+ */
+function maskEmailValue(value: string): string {
+  if (!value.includes('@')) {
+    return value;
+  }
+  const parts = value.split('@');
+  if (parts.length === 2 && parts[0] && parts[1]) {
+    return `${parts[0][0]}***@${parts[1]}`;
+  }
+  return '[REDACTED]';
+}
+
 export function redactAuditMetadata(input: unknown): any {
+  if (Array.isArray(input)) {
+    // Primitive items must pass through the same masking. Recursing a bare
+    // string returned it unchanged, so an email inside an array leaked.
+    return input.map(item => (typeof item === 'string' ? maskEmailValue(item) : redactAuditMetadata(item)));
+  }
   if (!input || typeof input !== 'object') {
     return input;
-  }
-  if (Array.isArray(input)) {
-    return input.map(item => redactAuditMetadata(item));
   }
   const clean: Record<string, any> = {};
   for (const [key, value] of Object.entries(input as Record<string, any>)) {
     if (SENSITIVE_KEY_REGEX.test(key)) {
       clean[key] = '[REDACTED]';
-    } else if (typeof value === 'string' && value.includes('@')) {
-      const parts = value.split('@');
-      if (parts.length === 2 && parts[0] && parts[1]) {
-        const name = parts[0];
-        clean[key] = `${name[0]}***@${parts[1]}`;
-      } else {
-        clean[key] = value;
-      }
+    } else if (typeof value === 'string') {
+      clean[key] = maskEmailValue(value);
     } else if (typeof value === 'object' && value !== null) {
       clean[key] = redactAuditMetadata(value);
     } else {

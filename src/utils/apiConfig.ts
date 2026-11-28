@@ -7,7 +7,11 @@
  *     server-minted custom claim (e.g. super_admin) carries no role, so the identity
  *     resolver returns role=null -> HTTP 403. Firebase only re-reads claims on a forced
  *     refresh, so this helper force-refreshes exactly once and retries once, and only when
- *     the first response is 401/403. Never call getIdToken() directly for /api/admin/*.
+ *     the first response is 401/403. A successful forced refresh is also written back into
+ *     the shared idTokenCache, otherwise the stale token keeps replaying for the rest of
+ *     its 5-minute TTL and each subsequent admin call repeats the 403/retry round trip.
+ *     Never call getIdToken() directly for /api/admin/*. Characterised by
+ *     scripts/fetchWithAuthRetry.test.ts (needs --experimental-test-module-mocks).
  *   - 2026-11-27: (ADM-001) SSR/non-browser branch no longer falls back to
  *     'http://localhost:5000'. It returns VITE_API_BASE_URL or '' — a missing base
  *     yields relative paths resolved against the caller's own origin instead of
@@ -104,6 +108,11 @@ let idTokenCache: string | null = null;
 let idTokenCacheTs = 0;
 const ID_TOKEN_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
+function setCachedIdToken(token: string): void {
+  idTokenCache = token;
+  idTokenCacheTs = Date.now();
+}
+
 async function getCachedIdToken(): Promise<string | null> {
   const now = Date.now();
   if (idTokenCache && now - idTokenCacheTs < ID_TOKEN_CACHE_TTL_MS) {
@@ -154,6 +163,11 @@ export async function fetchWithAuthRetry(
   if (response.status === 401 || response.status === 403) {
     const freshToken = await resolveApiIdToken(true);
     if (freshToken && freshToken !== firstToken) {
+      // The forced token is now the credential we hold; write it back into the
+      // shared cache. Without this the next ordinary getCachedIdToken() replays
+      // the stale token inside its 5-minute TTL, so every subsequent admin call
+      // pays its own 403-and-retry round trip.
+      setCachedIdToken(freshToken);
       // Re-issue the request with the refreshed credential. Body streams cannot
       // be reused, so re-send from the original init each time.
       response = await fetch(input, { ...requestInit, headers: buildHeaders(freshToken) });
