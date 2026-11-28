@@ -64,12 +64,12 @@ import centroid from '@turf/centroid';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import pointToLineDistance from '@turf/point-to-line-distance';
 import distance from '@turf/distance';
+import { buildDrawingAnnotationMarkers } from '@/pages/app/map/drawingAnnotationMarkers';
+import { deferredMapChrome } from '@/pages/app/MapPage';
 import {
-  buildDrawingAnnotationMarkers,
-  deferredMapChrome,
   loadPlanningOverlayServices,
   peekPlanningOverlayServices,
-} from '@/pages/app/MapPage';
+} from '@/pages/app/map/planningOverlayLoader';
 
 const asFeature = (geometry: unknown) => ({ type: 'Feature', properties: {}, geometry }) as any;
 const asPoint = (coordinates: [number, number]) => ({ type: 'Point', coordinates }) as any;

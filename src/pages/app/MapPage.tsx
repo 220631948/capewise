@@ -340,8 +340,7 @@ import {
    LeftDiscoveryRail,
  } from "./map/mapLazyChrome";
  export { deferredMapChrome } from "./map/mapLazyChrome";
-const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
-const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
+import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { createMapRefBridge } from "@/components/map/mapRefBridge";
 type MapViewportBundle = {
   Viewport: React.ComponentType<any>;
@@ -351,8 +350,6 @@ type MapViewportBundle = {
 };
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
-const MapCanvasControls = lazy(() => import("@/components/map/MapCanvas").then(m => ({ default: m.MapCanvasControls })));
-const MapCanvasStatusOverlay = lazy(() => import("@/components/map/MapCanvas").then(m => ({ default: m.MapCanvasStatusOverlay })));
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
@@ -381,11 +378,8 @@ import { useBookmarks } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityPanel";
-import { SuburbChoroplethLayer } from "@/components/suburb/SuburbChoroplethLayer";
 import { SuburbListItem } from "@/types/suburb";
 
-const AgentScratchpadLayers = lazy(() => import("@/components/map/AgentScratchpadLayers").then(m => ({ default: m.AgentScratchpadLayers })));
-const NeighborhoodMapLayers = lazy(() => import("@/components/neighborhood/NeighborhoodMapLayers").then(m => ({ default: m.NeighborhoodMapLayers })));
 import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
 import {
   createZoningEnvelopeFeature,
@@ -395,45 +389,13 @@ import {
 import type { RightRailTab } from '@/components/map/rail/MapRightRail';
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
-const RightDetailDrawer = lazy(() => import("@/components/map/RightDetailDrawer").then(m => ({ default: m.RightDetailDrawer })));
-const AddBookmarkDialog = lazy(() => import("@/components/map/AddBookmarkDialog").then(m => ({ default: m.AddBookmarkDialog })));
-const SaveMapDialog = lazy(() => import("@/components/map/SaveMapDialog").then(m => ({ default: m.SaveMapDialog })));
-const GisAgentPanel = lazy(() => import("@/components/ai/GisAgentPanel").then(m => ({ default: m.GisAgentPanel })));
-const OsintDrawer = lazy(() => import("@/components/map/OsintDrawer").then(m => ({ default: m.OsintDrawer })));
-const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerificationModal").then(m => ({ default: m.OsintVerificationModal })));
-const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
-const ExportDataModal = lazy(() => import("@/components/map/ExportDataModal").then(m => ({ default: m.ExportDataModal })));
-const RatesCalculatorModal = lazy(() => import("@/components/rates/RatesCalculatorModal").then(m => ({ default: m.RatesCalculatorModal })));
-const CadastreDataTableModal = lazy(() => import("@/components/map/CadastreDataTableModal").then(m => ({ default: m.CadastreDataTableModal })));
-const OpenDataPortalExplorerModal = lazy(() => import("@/components/map/OpenDataPortalExplorerModal").then(m => ({ default: m.OpenDataPortalExplorerModal })));
-const SpatialSuitabilityStudioDrawer = lazy(() => import("@/components/map/SpatialSuitabilityStudioDrawer").then(m => ({ default: m.SpatialSuitabilityStudioDrawer })));
-const ValuationAppealStudioDrawer = lazy(() => import("@/components/valuation/ValuationAppealStudioDrawer").then(m => ({ default: m.ValuationAppealStudioDrawer })));
-const DrawingStyleEditor = lazy(() => import("@/components/map/DrawingStyleEditor").then(m => ({ default: m.DrawingStyleEditor })));
-const AnnotationEditor = lazy(() => import("@/components/annotations/AnnotationEditor").then(m => ({ default: m.AnnotationEditor })));
-const FilterPanel = lazy(() => import("@/components/map/FilterPanel").then(m => ({ default: m.FilterPanel })));
-const RecentActivityPanel = lazy(() => import("@/components/map/RecentActivityPanel").then(m => ({ default: m.RecentActivityPanel })));
-const CollaborationPanel = lazy(() => import("@/components/map/CollaborationPanel").then(m => ({ default: m.CollaborationPanel })));
-const RadiusResultsPanel = lazy(() => import("@/components/map/RadiusResultsPanel").then(m => ({ default: m.RadiusResultsPanel })));
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
-const FeaturePopup = lazy(() => import("@/components/map/FeaturePopup").then(m => ({ default: m.FeaturePopup })));
-const DrawControl = lazy(() => import("@/components/map/DrawControl").then(m => ({ default: m.DrawControl })));
-const ProjectPulseLayer = lazy(() => import("@/components/map/ProjectPulseLayer").then(m => ({ default: m.ProjectPulseLayer })));
-const SuburbScanLayer = lazy(() => import("@/components/map/SuburbScanLayer").then(m => ({ default: m.SuburbScanLayer })));
 const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
-const SelectionHighlightLayers = lazy(() => import("@/components/map/selection/SelectionHighlightLayers").then(m => ({ default: m.SelectionHighlightLayers })));
-const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
-const ParametricBufferLayers = lazy(() => import("@/components/map/buffer/ParametricBufferLayers").then(m => ({ default: m.ParametricBufferLayers })));
-const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
-const TimeSeriesSliderHUD = lazy(() => import("@/components/map/TimeSeriesSliderHUD").then(m => ({ default: m.TimeSeriesSliderHUD })));
 // Interaction-gated workstation surfaces. Each renders only behind a default-false flag, so
 // keeping them static put ~63 KB of source into the eagerly-parsed MapPage chunk. Every render
 // site below is wrapped in its own <Suspense fallback={null}> — without a local boundary these
 // would suspend to the root boundary in App.tsx and blank the whole map while loading.
-const DrawToolbar = lazy(() => import("@/components/map/DrawToolbar").then(m => ({ default: m.DrawToolbar })));
-const SourceManager = lazy(() => import("@/components/map/SourceManager").then(m => ({ default: m.SourceManager })));
-const AnnotationCard = lazy(() => import("@/components/annotations/AnnotationCard").then(m => ({ default: m.AnnotationCard })));
-const CoreMapViewer = lazy(() => import("@/components/map/CoreMapViewer").then(m => ({ default: m.CoreMapViewer })));
 
 // PERF-005 WP-2: map chrome that is not required to paint the map itself. These four are
 // still rendered on the first pass, so React starts fetching each chunk at mount — the win
@@ -441,10 +403,6 @@ const CoreMapViewer = lazy(() => import("@/components/map/CoreMapViewer").then(m
 // their interactivity is delayed. Every render site below keeps its own local <Suspense>
 // boundary (same rule as the interaction-gated block above), otherwise they would suspend to
 // the root boundary in App.tsx and blank the whole map while loading.
-const MapLegend = lazy(() => import("@/components/map/MapLegend").then(m => ({ default: m.MapLegend })));
-const ParcelHoverTooltip = lazy(() => import("@/components/map/ParcelHoverTooltip").then(m => ({ default: m.ParcelHoverTooltip })));
-const SpatialDiagnosticsOverlay = lazy(() => import("@/components/map/SpatialDiagnosticsOverlay").then(m => ({ default: m.SpatialDiagnosticsOverlay })));
-const MapRightRail = lazy(() => import("@/components/map/rail/MapRightRail").then(m => ({ default: m.MapRightRail })));
 
 /**
  * The deferred-chrome registry: the four map overlays that are no longer eagerly parsed
@@ -452,13 +410,6 @@ const MapRightRail = lazy(() => import("@/components/map/rail/MapRightRail").the
  * src/pages/app/__tests__/MapPageEagerImports.test.tsx — consumers should render the
  * components above, not reach through this object.
  */
-export const deferredMapChrome = {
-  MapLegend,
-  ParcelHoverTooltip,
-  SpatialDiagnosticsOverlay,
-  MapRightRail,
-};
-
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
 
@@ -496,7 +447,6 @@ const turf = {
 };
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
-const ActiveVectorLayer = lazy(() => import("@/components/map/ActiveVectorLayer").then(m => ({ default: m.ActiveVectorLayer })));
 import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
 import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat } from "@/types/domain";
@@ -508,14 +458,11 @@ import { buildSaveViewViewport, extractSaveViewExtras, isLegacyCameraOnlySave, l
 import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
 import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
 
-const UnifiedMapContainer = lazy(() => import("@/components/map/UnifiedMapContainer").then(m => ({ default: m.UnifiedMapContainer })));
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 import type { HeatmapMode } from "@/types/spatial";
 import type { LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
-const LeftDiscoveryRail = lazy(() =>
-  import("@/components/map/rail/LeftDiscoveryRail").then((m) => ({ default: m.LeftDiscoveryRail }))
-);
+
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDeals } from "@/hooks/useDeals";
@@ -1930,7 +1877,6 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   // artifact (`npm run data:suburbs`) and a valuation-roll fetch, so turning it
   // on by default would cost both on every map load for a layer most sessions
   // never look at.
-  const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   const [suburbChoroplethMetric, setSuburbChoroplethMetric] = useState<
     'medianValueZar' | 'zarPerSqm' | 'propertyCount' | 'valueChangePct'
   >('medianValueZar');
@@ -4488,12 +4434,11 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
           <Suspense fallback={null}>
             <SuburbChoroplethLayer
                features={suburbChoroplethFeatures}
-               metric={suburbChoroplethMetric}              mapRef={mapRef}
+               metric={suburbChoroplethMetric}
+              mapRef={mapRef}
             />
           </Suspense>
         )}
-<<<<<<< HEAD
-
         {/* Official CoCT suburb boundaries — default-on, independently toggleable.
             Queryable-only (no source contract): geometry arrives at runtime through
             /api/proxy from the municipal suburbs FeatureServer. */}
@@ -4505,12 +4450,8 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
               themeKey={mapTheme}
             />
           </Suspense>
-        )}        {/* Dynamic Property Price & Valuation Heatmap Layer */}
-=======
-        
-        {/* Dynamic Property Price & Valuation Heatmap Layer */}
->>>>>>> 44dc80c3 (feat(map): mount the suburb valuation choropleth on the map canvas)
-        {(showPriceHeatmap || activeHeatmapMode !== 'none') && (
+        )}
+        {/* Dynamic Property Price & Valuation Heatmap Layer */}        {(showPriceHeatmap || activeHeatmapMode !== 'none') && (
           <Source
             id="price-valuation-heatmap-source"
             type="geojson"
