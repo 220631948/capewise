@@ -58,7 +58,6 @@ import { CreateUserModal } from '@/components/admin/CreateUserModal';
 import { TenantUsageChart } from '@/components/admin/TenantUsageChart';
 import { UserAuthSqlMismatchPanel } from '@/components/admin/UserAuthSqlMismatchPanel';
 import { useProfile } from '@/contexts/useProfile';
-import { isAdminEmail } from '@/lib/adminEmails';
 import { useToast } from '@/components/ui/useToast';
 
 export const SuperAdminDashboard: React.FC = () => {
