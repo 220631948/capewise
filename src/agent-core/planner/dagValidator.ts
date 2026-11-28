@@ -44,18 +44,19 @@
  */
 
 import type { AgentPlan, AgentPlanStep } from '../types';
+import { REGISTERED_TOOL_NAMES } from '../tools/registry';
 
-export const ALLOWED_TOOL_NAMES = new Set<string>([
-  'spatial_buffer',
-  'cct_parcels',
-  'cct_zoning',
-  'cct_valuations',
-  'spatial_intersection',
-  'osm_query',
-  'osm_geocoder',
-  'stac_sentinel_ndvi',
-  'evidence_compile',
-]);
+/**
+ * Tools the DAG planner may emit. Derived from the registry's single source of
+ * truth rather than duplicated here — a local copy drifted until 8 registered
+ * tools (parcel_lookup, cct_comparables, flood_risk, neighborhood_profile,
+ * tax_udz_simulator, gemini_area_summary, env_airquality, env_solar) were
+ * rejected as un-plannable, so natural-language questions needing them failed
+ * validation while other planners could still call them.
+ *
+ * Kept as this name for backwards compatibility with existing importers.
+ */
+export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = REGISTERED_TOOL_NAMES;
 
 export interface DagValidationResult {
   valid: boolean;

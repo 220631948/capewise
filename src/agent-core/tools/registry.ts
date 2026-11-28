@@ -84,6 +84,43 @@ export type {
   AgentEngineDeps,
 } from '../types';
 
+/**
+ * Every tool name the registry can build.
+ *
+ * SINGLE SOURCE OF TRUTH for "which tools exist" — the DAG planner's allowlist
+ * imports this rather than keeping its own list. A duplicated list is what let
+ * 8 registered tools drift out of planner reach (parcel_lookup, cct_comparables,
+ * flood_risk, neighborhood_profile and others were rejected as "not allowed" for
+ * any LLM-built plan, while the deterministic and hybrid planners could still
+ * call them).
+ *
+ * Names only: this needs no AgentEngineDeps, so validation stays cheap and
+ * importable from any runtime. createDefaultRegistry asserts at construction
+ * that every tool it builds appears here, so a tool added to the registry
+ * without updating this set fails loudly at engine creation rather than
+ * silently never being plannable.
+ */
+export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
+  'spatial_buffer',
+  'spatial_intersection',
+  // createCctFeatureTools(deps) builds three tools sharing one factory
+  'cct_parcels',
+  'cct_zoning',
+  'cct_valuations',
+  'parcel_lookup',
+  'osm_query',
+  'osm_geocoder',
+  'stac_sentinel_ndvi',
+  'env_solar',
+  'env_airquality',
+  'gemini_area_summary',
+  'neighborhood_profile',
+  'tax_udz_simulator',
+  'evidence_compile',
+  'cct_comparables',
+  'flood_risk',
+]);
+
 function widen<TSchema>(
   tool: CapeWiseTool<TSchema>
 ): CapeWiseTool {
@@ -93,7 +130,7 @@ function widen<TSchema>(
 export function createDefaultRegistry(
   deps: AgentEngineDeps
 ): CapeWiseTool[] {
-  return [
+  const registry: CapeWiseTool[] = [
     widen(spatialBufferTool),
     widen(spatialIntersectionTool),
     ...createCctFeatureTools(deps.fetch),
@@ -110,6 +147,29 @@ export function createDefaultRegistry(
     widen(createCctComparablesTool(deps.fetch)),
     widen(floodRiskTool),
   ];
+
+  // Drift guard both directions. A tool built here but missing from
+  // REGISTERED_TOOL_NAMES would be unreachable to the DAG planner; a name in the
+  // set that no tool builds would make the planner accept plans that then throw
+  // "tool not registered". Fail at engine construction, not mid-run.
+  for (const tool of registry) {
+    if (!REGISTERED_TOOL_NAMES.has(tool.name)) {
+      throw new Error(
+        `agent registry drift: tool "${tool.name}" is registered but missing from REGISTERED_TOOL_NAMES; ` +
+          'the DAG planner will never be able to plan it. Add it to src/agent-core/tools/registry.ts.'
+      );
+    }
+  }
+  for (const name of REGISTERED_TOOL_NAMES) {
+    if (!registry.some((tool) => tool.name === name)) {
+      throw new Error(
+        `agent registry drift: REGISTERED_TOOL_NAMES lists "${name}" but no registered tool has that name. ` +
+          'Remove it from src/agent-core/tools/registry.ts or register the tool.'
+      );
+    }
+  }
+
+  return registry;
 }
 
 export function findTool(

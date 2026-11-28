@@ -295,7 +295,8 @@ import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
-import { scrubLlmPayload } from './src/server/middleware/llmPayloadScrubber.ts';
+import { scrubLlmPayload, scrubObject } from './src/server/middleware/llmPayloadScrubber.ts';
+import { COCT_FEATURE_ENDPOINTS, queryFeatureServer } from './src/agent-core/tools/arcGisQuery.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports, used server-side for spatial buffer/intersection/distance APIs.
@@ -347,7 +348,7 @@ import { UrbanObservatoryService } from './src/services/planning/UrbanObservator
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
-import { createEngine, type AgentStreamEvent } from './src/agent-core/index.ts';
+import { createEngine, type AgentStreamEvent, type AgentEngineDeps } from './src/agent-core/index.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -503,6 +504,53 @@ const searchLimiter = rateLimit({
   message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
+
+/**
+ * Agent engine wiring shared by /api/agent/run and /api/agent/stream.
+ *
+ * parcelLookup is injected because AgentEngineDeps makes it optional and neither
+ * route used to supply it: the registry builds a parcel_lookup tool that throws
+ * "not wired" the moment any plan selects it. It resolves a point against the CoCT
+ * Property layer through the same queryFeatureServer primitive the other agent
+ * tools use (plain fetch, outSR=4326, Null-Island guarded) rather than the
+ * browser-only /api/proxy path in cctOpenDataClient, which needs an API base URL
+ * that does not exist in a Node context.
+ *
+ * PII: the returned properties are passed through scrubObject before they reach
+ * the tool result, per src/agent-core/AGENTS.md's rule that no parcel payload
+ * leaves agent-core toward an LLM unscrubbed.
+ *
+ * Erf-number resolution is deliberately unsupported: the CoCT Property layer has
+ * no erf-keyed lookup, and reusing the fuzzy search endpoint would let a partial
+ * erf number resolve to the wrong parcel. An exact erf path needs an OBJECTID
+ * (see ai-spatial-assistant-spec.md gap #4).
+ */
+function buildEngineDeps(): AgentEngineDeps {
+  const fetcher = globalThis.fetch.bind(globalThis);
+  return {
+    fetch: fetcher,
+    now: () => new Date(),
+    newId: () => crypto.randomUUID(),
+    parcelLookup: async (input) => {
+      if (!input.lngLat) {
+        throw new Error(
+          'parcel_lookup requires lngLat in this deployment; erf-number resolution needs an OBJECTID'
+        );
+      }
+      const collection = await queryFeatureServer(
+        COCT_FEATURE_ENDPOINTS.parcels,
+        { center: input.lngLat, maxFeatures: 5 },
+        fetcher
+      );
+      const features = Array.isArray(collection.features) ? collection.features : [];
+      if (features.length === 0) return null;
+      return {
+        type: 'FeatureCollection',
+        features: features.map((feature) => scrubObject(feature)),
+      };
+    },
+  };
+}
 
 // CSP violation reports are browser-initiated and unauthenticated; cap the
 // volume so a noisy page cannot flood the log or the event loop.
@@ -4460,7 +4508,11 @@ async function startServer() {
     })();
   });
 
-  app.post('/api/agent/run', geminiLimiter, requireAuth(), async (req, res) => {
+  // scrubLlmPayload before the handler: the agent path reaches an LLM (llmPlanner
+  // builds a gemini-3-flash-preview DAG, and the gemini_area_summary tool fans out
+  // to /api/gemini), and tool results carry parcel fields. The middleware only
+  // mutates the outbound request body and never logs.
+  app.post('/api/agent/run', geminiLimiter, requireAuth(), scrubLlmPayload, async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
 
     try {
@@ -4486,11 +4538,7 @@ async function startServer() {
       const verifiedUserId = decodedToken.uid;
       const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
 
-      const engine = createEngine({
-        fetch: globalThis.fetch.bind(globalThis),
-        now: () => new Date(),
-        newId: () => crypto.randomUUID(),
-      });
+      const engine = createEngine(buildEngineDeps());
 
       const run = await engine.run(
         {
@@ -4546,7 +4594,7 @@ async function startServer() {
     }
   };
 
-  app.post('/api/agent/stream', geminiLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/agent/stream', geminiLimiter, requireAuth(), scrubLlmPayload, async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const verifiedUserId = decodedToken?.uid || 'anonymous';
     const verifiedTenantId = identity?.tenantId || (decodedToken as any)?.tenantId || 'default';
@@ -4653,11 +4701,7 @@ async function startServer() {
 
       let eventSeq = 0;
 
-      const engine = createEngine({
-        fetch: globalThis.fetch.bind(globalThis),
-        now: () => new Date(),
-        newId: () => crypto.randomUUID(),
-      });
+      const engine = createEngine(buildEngineDeps());
 
       const onStreamEvent = (event: AgentStreamEvent) => {
         eventSeq += 1;
