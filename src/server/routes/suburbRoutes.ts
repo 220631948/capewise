@@ -48,8 +48,57 @@
 
 import type { Express, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
+import { readFileSync, statSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { getSuburbList } from '../../services/suburbRegistryService.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
+
+/** public/data/suburb-choropleth.geojson, written by `npm run data:suburbs`. */
+const CHOROPLETH_PATH = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../public/data/suburb-choropleth.geojson',
+);
+
+const CHOROPLETH_METRICS = ['medianValueZar', 'zarPerSqm', 'propertyCount', 'valueChangePct'] as const;
+type ChoroplethMetric = (typeof CHOROPLETH_METRICS)[number];
+
+function isChoroplethMetric(value: string): value is ChoroplethMetric {
+  return (CHOROPLETH_METRICS as readonly string[]).includes(value);
+}
+
+/**
+ * CoCT spells suburb names inconsistently between the boundary layer and the
+ * valuation roll (case, " / " separators, trailing extensions). Join on a
+ * normalised name, never on raw equality, and report the unmatched count
+ * instead of silently dropping polygons.
+ */
+function normalizeSuburbName(name: string): string {
+  return name
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .replace(/\b(EXT|EXTENSION|INDUSTRIA|VILLAGE)\b/g, '')
+    .trim();
+}
+
+interface CachedChoropleth {
+  mtimeMs: number;
+  artifact: { features: Array<{ properties: Record<string, unknown>; geometry: unknown }> };
+}
+
+let choroplethCache: CachedChoropleth | null = null;
+
+function loadChoroplethArtifact(): CachedChoropleth {
+  const stat = statSync(CHOROPLETH_PATH);
+  if (choroplethCache && choroplethCache.mtimeMs === stat.mtimeMs) {
+    return choroplethCache;
+  }
+  const parsed = JSON.parse(readFileSync(CHOROPLETH_PATH, 'utf8')) as {
+    features?: Array<{ properties: Record<string, unknown>; geometry: unknown }>;
+  };
+  choroplethCache = { mtimeMs: stat.mtimeMs, artifact: { features: parsed.features ?? [] } };
+  return choroplethCache;
+}
 
 const suburbLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
@@ -141,6 +190,80 @@ export function registerSuburbRoutes(app: Express): void {
       page,
       pageSize,
       totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      source: SOURCE_LABEL,
+      lastUpdated: new Date().toISOString(),
+    });
+  });
+
+  app.get('/api/suburbs/choropleth', suburbLimiter, async (req: Request, res: Response) => {
+    const metricParam = typeof req.query.metric === 'string' ? req.query.metric : 'medianValueZar';
+    if (!isChoroplethMetric(metricParam)) {
+      res.status(400).json({
+        error: 'invalid_metric',
+        detail: `metric must be one of: ${CHOROPLETH_METRICS.join(', ')}`,
+      });
+      return;
+    }
+
+    let artifact: CachedChoropleth;
+    try {
+      artifact = loadChoroplethArtifact();
+    } catch {
+      // The polygon artifact is generated (`npm run data:suburbs`) and is not
+      // part of the source tree, so a fresh checkout has none. Report it rather
+      // than falling back to point geometry.
+      res.status(503).json({ error: 'CHOROPLETH_UNAVAILABLE', detail: 'Suburb polygon artifact not built' });
+      return;
+    }
+
+    let rows: SuburbListItem[];
+    try {
+      rows = await getSuburbList();
+    } catch {
+      res.status(502).json({ error: 'UPSTREAM_UNAVAILABLE', detail: 'Valuation roll unavailable' });
+      return;
+    }
+
+    const byNormalizedName = new Map<string, SuburbListItem>();
+    for (const row of rows) byNormalizedName.set(normalizeSuburbName(row.suburb), row);
+
+    let matched = 0;
+    let unmatched = 0;
+    const features = artifact.artifact.features.flatMap((feature) => {
+      const rawName = typeof feature.properties?.suburb === 'string' ? feature.properties.suburb : '';
+      const row = byNormalizedName.get(normalizeSuburbName(rawName));
+      if (!row) {
+        unmatched += 1;
+        // Keep unvalued polygons, null-valued, so the boundary still draws.
+        return [{
+          type: 'Feature' as const,
+          properties: { suburb: rawName, metric: metricParam, value: null, provenanceBadge: row?.provenanceBadge ?? null },
+          geometry: feature.geometry,
+        }];
+      }
+      matched += 1;
+      return [{
+        type: 'Feature' as const,
+        properties: {
+          suburb: row.suburb,
+          metric: metricParam,
+          value: row[metricParam],
+          medianValueZar: row.medianValueZar,
+          zarPerSqm: row.zarPerSqm,
+          propertyCount: row.propertyCount,
+          valueChangePct: row.valueChangePct,
+          provenanceBadge: row.provenanceBadge,
+        },
+        geometry: feature.geometry,
+      }];
+    });
+
+    res.json({
+      type: 'FeatureCollection',
+      features,
+      metric: metricParam,
+      matched,
+      unmatched,
       source: SOURCE_LABEL,
       lastUpdated: new Date().toISOString(),
     });
