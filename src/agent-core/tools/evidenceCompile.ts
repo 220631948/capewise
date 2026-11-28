@@ -88,10 +88,17 @@ export const evidenceCompileTool: CapeWiseTool<EvidenceCompileInput> = {
       items: merged,
       notes: input.notes,
     };
+    // Only claim a count when something was actually compiled. The planner
+    // reaches this tool with an empty items array (it cannot know what earlier
+    // steps will collect), so an unconditional "Compiled 0 evidence items" line
+    // contradicted the Sources line that answerFromSteps derives from the real
+    // collected evidence.
     return {
       content: [
         { type: 'json', data: output },
-        { type: 'text', text: `Compiled ${merged.length} evidence items` },
+        ...(merged.length > 0
+          ? [{ type: 'text' as const, text: `Compiled ${merged.length} evidence items` }]
+          : []),
       ],
       evidence: merged,
     };
