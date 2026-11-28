@@ -221,6 +221,13 @@ export async function savePropertyNote(
       isPinned: item.isPinned || false,
       createdAt: now,
       updatedAt: now,
+      // firestore.rules gates create on
+      //   isRequestTenantMatch() || isRequestOwnerMatch()
+      // = resource.tenantId == auth.tenantId, or resource.ownerUid == auth.uid.
+      // Writing neither field made every non-super-admin create fail the rule;
+      // the catch below only logged it, so the API still returned success and
+      // the note was silently absent from Firestore.
+      ...(tenantId ? { tenantId, ownerUid: item.userUid } : { ownerUid: item.userUid }),
       userUid: item.userUid,
       userEmail: item.userEmail
     });
@@ -388,6 +395,9 @@ export async function saveFieldObservation(
       lat: item.lat || '',
       lng: item.lng || '',
       createdAt: now,
+      // Same contract as savePropertyNote above: the create rule matches on
+      // resource.tenantId == auth token tenantId, or resource.ownerUid == uid.
+      ...(tenantId ? { tenantId, ownerUid: item.userUid } : { ownerUid: item.userUid }),
       userUid: item.userUid,
       userEmail: item.userEmail
     });
