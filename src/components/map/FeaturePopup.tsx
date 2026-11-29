@@ -53,7 +53,7 @@
  */
 import React, { useState, useMemo, lazy, Suspense } from 'react';
 import { Popup } from "react-map-gl/maplibre";
-import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Sparkles, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves } from 'lucide-react';
+import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves } from 'lucide-react';
 import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
@@ -324,7 +324,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                       className="min-h-[44px] px-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-xl text-xs font-semibold tracking-wider transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       title="Find & highlight other parcels with similar zoning or land use"
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                      <Search className="w-3.5 h-3.5" />
                       Find Similar
                     </button>
                   )}
@@ -622,9 +622,9 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     lngLat: popupInfo.lngLat,
                   });
                 }}
-                className="w-full min-h-[44px] bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-amber-500/15 hover:from-amber-500/25 hover:to-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/40 font-bold text-xs py-2 px-3 rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/40 font-semibold text-xs py-2 px-3 rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
-                <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 group-hover:rotate-12 transition-transform" />
+                <Search className="w-3.5 h-3.5" />
                 Find Similar Parcels ({zoningDetails?.code || zoningRaw || 'Zoning'})
               </button>
             )}

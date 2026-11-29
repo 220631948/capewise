@@ -24,7 +24,7 @@
  *   - MapSearchZoneProps interface
  *
  * DEPENDENCIES:
- *   - react, lucide-react (Search, X, PenTool, Ruler, Sparkles)
+ * *   - react, lucide-react (Search, X, PenTool, Ruler, Layers, Filter)
  *   - @/components/ai/SpatialCommandBar
  *   - @/store/overlayRegistryStore (useOverlayRegistry)
  *
@@ -43,7 +43,7 @@
  */
 
 import React from "react";
-import { Search, X, PenTool, Ruler, Layers, Sparkles } from "lucide-react";
+import { Search, X, PenTool, Ruler, Layers, Filter } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SpatialCommandBar } from "@/components/ai/SpatialCommandBar";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
@@ -120,7 +120,10 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
               aria-label={showSpatialBuilder ? "AI Query — Close spatial builder" : "AI Query — Toggle AI Spatial Filter"}
               title="AI Spatial Filter & Natural Query Builder"
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+              {/* A plain filter glyph, not a sparkle: the button opens the spatial filter
+                  builder, and a magic-wand icon promises something the tool does
+                  not do. Same set, text-role colour. */}
+              <Filter className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">AI Query</span>
             </button>
           </div>
