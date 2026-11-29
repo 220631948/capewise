@@ -47,6 +47,7 @@
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized telemetry and floating overlays to dark technical tokens (neutral-900) to prevent dark-mode white inversion.
+ *   - 2026-11-29: no longer mounts a second SpatialDiagnosticsOverlay — the pill used to stack two copies in the same bottom-left slot. Forwards onLocateUser to the control stack. Whole-zone bail on the mobile sheet is unchanged.
  *
  * AI AGENT NOTES:
  *   - Never mount floating controls using fixed window offsets.
@@ -64,7 +65,6 @@ import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
 import { LayerAttributionBar } from "@/components/map/LayerAttributionBar";
 import { GeographicScopeBar } from "@/components/map/GeographicScopeBar";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
-import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOverlay";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { useMapWorkspace } from "./MapWorkspaceContext";
 import type { UnifiedBaseStyle, HeatmapMode } from "@/types/spatial";
@@ -106,6 +106,8 @@ export interface MapStatusZoneProps {
   showGeoprocessing?: boolean;
   /** True while the full-width bottom Table View drawer is open. */
   isTableDrawerOpen?: boolean;
+  /** Zoom to the browser's reported location. */
+  onLocateUser?: () => void;
 }
 
 export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
@@ -138,6 +140,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   isPanelExpanded,
   showGeoprocessing = false,
   isTableDrawerOpen = false,
+  onLocateUser,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const workspace = (() => {
@@ -304,6 +307,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             onResetNorth={onResetNorth}
             onZoomIn={() => mapRef.current?.zoomIn()}
             onZoomOut={() => mapRef.current?.zoomOut()}
+            onLocate={onLocateUser}
             currentBaseMap={currentBaseMap}
             onSelectBaseMap={onSelectBaseMap}
             activeHeatmap={activeHeatmap}
@@ -341,7 +345,9 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       </div>
 
       {/* Spatial Diagnostics Overlay */}
-      <SpatialDiagnosticsOverlay className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+0.375rem)] left-2 sm:left-4 pointer-events-auto max-w-[calc(100vw-1rem)]" />
+      {/* Spatial diagnostics mount once, in MapPage, so they survive this zone's
+          mobile-sheet bail. They used to mount here as well, which stacked two
+          copies of the same pill in the same bottom-left slot. */}
     </div>
   );
 };

@@ -69,6 +69,7 @@
  *     are fixed hex (#f0f7ff / #e0f2fe) and do NOT invert, so both rendered as a
  *     near-white chip inside the dark panel. They now carry dark:primary-950 /
  *     dark:primary-800 / dark:primary-900/40 surfaces and dark:primary-300 text.
+ *   - 2026-11-29 (symbology loop): configs moved out of local state into the shared store so the map renderer receives them, and the panel now gets real fields plus numeric sample values published by the layer renderer instead of a hardcoded empty list.
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -116,6 +117,7 @@ import { useProfile } from "@/contexts/useProfile";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTenantData } from "@/hooks/useTenantData";
 import { useLayerSymbology } from "@/hooks/useLayerSymbology";
+import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
 import {
   DndContext,
   closestCenter,
@@ -341,13 +343,18 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   const [showUrlImportModal, setShowUrlImportModal] = useState(false);
   const [customGeoJsonUrl, setCustomGeoJsonUrl] = useState('');
 
-  // Symbology panel state
-  const [layerSymbologyConfigs, setLayerSymbologyConfigs] = useState<Record<string, LayerSymbologyConfig>>({});
+  // Symbology panel state. Configs live in the shared store so the map renderer
+  // receives them; this component is only the editor. fields/sampleValues are
+  // published by ActiveVectorLayer from the data it actually loaded.
+  const layerSymbologyConfigs = useLayerSymbologyStore((state) => state.configs);
+  const setStoredConfig = useLayerSymbologyStore((state) => state.setConfig);
+  const publishedFields = useLayerSymbologyStore((state) => state.fields);
+  const publishedSampleValues = useLayerSymbologyStore((state) => state.sampleValues);
   const [symbologyLayerId, setSymbologyLayerId] = useState<string | null>(null);
   const [isSymbologyOpen, setIsSymbologyOpen] = useState(false);
 
   const handleSymbologyChange = useCallback(async (layerId: string, config: LayerSymbologyConfig) => {
-    setLayerSymbologyConfigs(prev => ({ ...prev, [layerId]: config }));
+    setStoredConfig(layerId, config);
     if (user) {
       try {
         await saveSymbology(layerId, config);
@@ -355,7 +362,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         // Save failed locally but config is still in local state; offline sync will handle it
       }
     }
-  }, [user, saveSymbology]);
+  }, [user, saveSymbology, setStoredConfig]);
 
   const openSymbology = useCallback(async (layerId: string) => {
     setSymbologyLayerId(layerId);
@@ -364,13 +371,13 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       try {
         const saved = await loadSymbology(layerId);
         if (saved) {
-          setLayerSymbologyConfigs(prev => ({ ...prev, [layerId]: saved }));
+          setStoredConfig(layerId, saved);
         }
       } catch {
         // Load failed; panel opens with empty config
       }
     }
-  }, [user, loadSymbology]);
+  }, [user, loadSymbology, setStoredConfig]);
 
   const closeSymbology = useCallback(() => {
     setIsSymbologyOpen(false);
@@ -911,7 +918,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             </DialogHeader>
             <SymbologyPanel
               layerId={symbologyLayerId}
-              fields={[]}
+              fields={publishedFields[symbologyLayerId] ?? []}
+              sampleValues={publishedSampleValues[symbologyLayerId] ?? []}
               config={layerSymbologyConfigs[symbologyLayerId]}
               onConfigChange={(config) => handleSymbologyChange(symbologyLayerId, config)}
             />

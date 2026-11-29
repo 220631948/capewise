@@ -88,6 +88,7 @@
  *     control failed Label in Name in both modes, at both viewports, because neither
  *     glyph is hidden below the sm breakpoint.
  *   - 2026-10-26: Replaced dark:bg-surface-950, dark:shadow-surface-950, and hover:text-surface-900 with standard tokens to prevent dark-mode white inversion.
+ *   - 2026-11-29: added an optional locate-me control (onLocate). Omitted by default, so surfaces that do not pass it are unchanged.
  *
  * AI AGENT NOTES:
  *   - Use surface-*, primary-*, state-* tokens; never raw hex
@@ -116,6 +117,7 @@ import {
   ShieldAlert,
   AlertTriangle,
   Sparkles,
+  LocateFixed,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -164,6 +166,8 @@ export interface UnifiedMapControlStackProps {
   onToggleTraffic?: () => void;
   /** Jump to predefined Cape Town coordinates */
   onJumpToLocation?: (center: { lat: number; lng: number }, zoom?: number) => void;
+  /** Zoom to the browser's reported location; omit to hide the control */
+  onLocate?: () => void;
   /** Active layer IDs for presets */
   activeLayers: string[];
   /** Set active layers */
@@ -220,6 +224,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   isTrafficActive = false,
   onToggleTraffic,
   onJumpToLocation,
+  onLocate,
   activeLayers,
   setActiveLayers,
   currentViewport,
@@ -559,6 +564,22 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         </button>
 
         <div className="h-px w-6 bg-surface-200/70 dark:bg-surface-700/60 my-0.5" aria-hidden="true" />
+
+        {/* Locate me */}
+        {onLocate && (
+          <button
+            type="button"
+            onClick={onLocate}
+            aria-label="Zoom to my location"
+            title="Zoom to my location"
+            className={cn(
+              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:text-surface-300 dark:hover:text-surface-100 cursor-pointer transition-colors',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
+            )}
+          >
+            <LocateFixed className="w-4 h-4" />
+          </button>
+        )}
 
         {/* Zoom In */}
         <button

@@ -82,6 +82,7 @@
  *   - 2026-10-28 (B3): dropped the dark:text-surface-200 overrides on the legend title/toggles —
  *     surface-200 renders dark (#282826) in dark mode, so the "dark" ink was 1.15:1 on the panel.
  *     Base text-surface-800 already flips to light ink.
+ *   - 2026-11-29 (symbology loop): mounts SymbologyLegend, whose swatches are derived from the same config the renderer consumes, so user-configured classes appear in the key and cannot disagree with the paint.
  *
  * AI AGENT NOTES:
  *   - To change a zoning color, edit ThematicStyles.ZONING_PALETTE only;
@@ -91,11 +92,12 @@
  *   - Keep shade tokens to 50/100/200/300/400/500/600/700/800/900/950 only.
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Layers, ChevronDown, ChevronUp, Map, Eye, Zap, ShieldAlert, FileText, Car, Building2, Landmark, FlaskConical, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getZoningLegendItems, getLandUseLegendItems } from './ThematicStyles';
 import { getLayer, resolveCanonicalId } from '@/registry/mapLayerRegistry';
+import { SymbologyLegend } from './SymbologyLegend';
 
 interface LegendSwatch {
   label: string;
@@ -360,6 +362,15 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
   // Filter items in 'active' tab
   const activeLegendItems = legendItems.filter(isLayerActive);
   const displayItems = legendTab === 'active' ? activeLegendItems : legendItems;
+  // Registry label per active layer id, so the symbology legend names layers the
+  // same way the rest of the panel does.
+  const layerLabels = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const id of activeLayers) {
+      out[id] = getLayer(id)?.name || getLayer(resolveCanonicalId(id))?.name || id;
+    }
+    return out;
+  }, [activeLayers]);
   // No-legend note: active canvas layers with no legend group at all.
   const unmatchedActiveLayers = activeLayers.filter(
     (l) => !legendItems.some((item) => {
@@ -449,6 +460,9 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
 
           {/* Legend Entries */}
           <div className="p-4 overflow-y-auto space-y-4 custom-scrollbar max-h-[320px] bg-surface-50/85 dark:bg-surface-900/85">
+            {/* User-configured symbology: derived from the config the renderer
+                consumes, so these swatches cannot disagree with the paint. */}
+            <SymbologyLegend activeLayers={activeLayers} layerLabels={layerLabels} />
             {displayItems.length === 0 ? (
               <div className="text-center py-6">
                 <p className="text-[10px] text-surface-400 leading-normal">

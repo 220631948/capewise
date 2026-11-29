@@ -153,6 +153,7 @@
  *     massing envelope buildable footprint extrusion with statutory setback offsets.
  *   - 2026-09-21 (Task 2): Relocated similarParcelsState HUD and context toast from
  *     top-center to bottom-center to free map canvas center from occlusion.
+ *   - 2026-11-29 (symbology loop + furniture): passes each active layer's symbologyConfig into ActiveVectorLayer, which is what finally lets a configured renderer reach the paint. Added a visible map title badge (the sr-only h1 was the only title), a working locate-me control that populates the previously-dead userLocation source, and a single SpatialDiagnosticsOverlay mount with responsive positioning.
 
  *   - Has an eslint-disable @typescript-eslint/no-explicit-any directive at the top
  *   - Uses useToast() for non-blocking feedback (toast over window.alert)
@@ -367,6 +368,7 @@ import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useLayerPreferences } from "@/contexts/useLayerPreferences";
+import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { useCompareState } from "@/contexts/CompareContext";
@@ -415,7 +417,7 @@ const AddressPointLayer = lazy(() => import("@/components/map/AddressPointLayer"
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
 
-import { X, AlertTriangle, Sparkles, ShieldAlert, Compass, Copy, FileText, Disc3, Bookmark } from "lucide-react";
+import { X, AlertTriangle, Sparkles, ShieldAlert, Compass, Copy, FileText, Disc3, Bookmark, Map as MapIcon } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
 import bbox from '@turf/bbox';
@@ -586,6 +588,9 @@ export const MapPage = () => {
   const { profile, isSuperAdmin, browseMode } = useProfile();
   const { isImpersonating } = useImpersonation();
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
+  // Symbology configs selected in the LayerPanel editor, shared through Zustand so
+  // the renderer receives them. Absent key = registry default rendering.
+  const layerSymbologyConfigs = useLayerSymbologyStore((state) => state.configs);
   const { compareItems, addToCompare } = useCompareState();
   const {
     activeScenario,
@@ -2844,6 +2849,32 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
     }));
   }, []);
 
+  // Zoom to the browser's reported location. Feeds the userLocation source that
+  // was already rendered but never populated, so the locate control now has a
+  // visible result. Denied/unavailable geolocation is a silent no-op, not an
+  // error: the map simply stays where it is.
+  const handleLocateUser = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lng = pos.coords.longitude;
+        const lat = pos.coords.latitude;
+        try {
+          assertValidLngLat([lng, lat], 'user location');
+        } catch {
+          return;
+        }
+        setUserLocation([lng, lat]);
+        setViewState(prev => ({ ...prev, longitude: lng, latitude: lat, zoom: Math.max(prev.zoom, 16) }));
+        mapRef.current?.flyTo({ center: [lng, lat], zoom: 16, duration: 1200 });
+      },
+      () => {
+        // Permission denied or position unavailable: leave the map untouched.
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  }, []);
+
   const mouseMoveRafRef = useRef<number | null>(null);
   const mousePosRef = useRef<{x: number, y: number} | null>(null);
   const hoveredFeatureRef = useRef<any>(null);
@@ -4005,6 +4036,20 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
             {/* Dynamic Right Offset Helper for Drawer Layering */}
             {(() => null)()}
             <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
+              {/* Map title badge. The only visible title on the canvas: the sr-only
+                h1 at the page root names the surface for assistive tech, but a
+                printed or shared screenshot had nothing identifying the map.
+                Sits top-left, clear of the top-centre search strip.
+                Non-interactive, so it needs no touch target. */}
+              <div
+                className="absolute top-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-2 sm:left-4 z-[var(--z-tool-strip,30)] pointer-events-none flex items-center gap-2 rounded-lg border border-surface-200/70 bg-surface-50/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md max-w-[calc(100vw-9rem)]"
+              >
+                <MapIcon className="h-3.5 w-3.5 shrink-0 text-primary-500" aria-hidden="true" />
+                <span className="truncate text-[11px] font-semibold tracking-tight text-surface-900">
+                  CapeWise — City of Cape Town Spatial Intelligence
+                </span>
+              </div>
+
               {/* Top Dynamic Morphing Search Zone (idle command bar + tool parameter morphing) */}
               <MapSearchZone
                 showSpatialBuilder={showSpatialBuilder}
@@ -5109,6 +5154,7 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
                       layerId={layer.id}
                       opacity={layerOpacities[layer.id] ?? 1}
                       themeConfig={themeConfig}
+                      symbologyConfig={layerSymbologyConfigs[layer.id]}
                     />
                   </Suspense>
                 ) : null
@@ -5658,6 +5704,7 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
               isPanelExpanded={isPanelExpanded}
               showGeoprocessing={showGeoprocessing}
               isTableDrawerOpen={isSpreadsheetOpen}
+              onLocateUser={handleLocateUser}
             />
 
 
@@ -5844,7 +5891,7 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
                     />
                   }
                 >
-                  <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-[var(--z-status,10)]" />
+                  <SpatialDiagnosticsOverlay className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+0.375rem)] left-2 sm:left-4 z-[var(--z-status,10)] pointer-events-auto max-w-[calc(100vw-1rem)]" />
                 </Suspense>
                 <Suspense fallback={null}>
                   <RecentActivityPanel 

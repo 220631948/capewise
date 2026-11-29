@@ -76,6 +76,7 @@
  *   - 2026-11-05 (PBI-051 review): the PMTiles Source now carries the descriptor
  *     attribution into MapLibre and the zoom swap follows the descriptor maxzoom
  *     instead of a duplicated literal.
+ *   - 2026-11-29 (symbology loop): graduated-symbol radius and colour stops now use the real class boundaries. Pushing a constant 0 as every radius break made size never vary, and pushing the loop index made colour key to class ordinal rather than value. Graduated colours uses the first scheme colour as the step base output (the fallback there shifted every colour up one class and lied to the legend), accepts breaks from classificationService as well as manualBreaks, and treats a hand-entered manual list as explicit separators rather than class upper bounds. The layer's discovered attribute schema and numeric sample values are published to the symbology store so the editor can offer real fields.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -93,6 +94,7 @@ import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY
 import { getSchemeColours } from '@/services/colourSchemeService';
 import { resolveApiUrl } from '../../utils/apiConfig';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLayerSymbologyStore, type LayerFieldInfo } from '@/store/layerSymbologyStore';
 import type { LayerSymbologyConfig } from './SymbologyPanel';
 
 const THEMATIC_LAYER_IDS = new Set(['zoning_dms', 'zoning_overlay', 'land_use_overlay', 'zonation_overlay', 'sdf']);
@@ -119,7 +121,7 @@ export const TILE_CAPABLE_LAYERS = new Set([
 // ------------------------------------------------------------
 
 /** Build a MapLibre match expression for unique_values renderer on the value field. */
-function buildUniqueValuesFillExpression(config: LayerSymbologyConfig['uniqueValueConfig'], fallbackColor: string): any {
+export function buildUniqueValuesFillExpression(config: LayerSymbologyConfig['uniqueValueConfig'], fallbackColor: string): any {
   const categories = config?.categories ?? [];
   const expr: any = ['match', ['get', config.field]];
   for (const cat of categories) {
@@ -129,30 +131,86 @@ function buildUniqueValuesFillExpression(config: LayerSymbologyConfig['uniqueVal
   return expr;
 }
 
-/** Build a MapLibre step expression for graduated_colours renderer on the value field. */
-function buildGraduatedColoursFillExpression(config: LayerSymbologyConfig['graduatedColoursConfig'], schemeColours: string[], fallbackColor: string): any {
-  const breaks = config?.manualBreaks ?? [];
-  const expr: any = ['step', ['get', config.field], fallbackColor];
-  for (let i = 0; i < breaks.length; i++) {
-    expr.push(breaks[i], schemeColours[i] ?? schemeColours[schemeColours.length - 1] ?? fallbackColor);
+/**
+ * Class boundaries for a MapLibre step expression.
+ *
+ * Two sources, two shapes:
+ *   - `breaks` comes from classificationService, which returns one upper
+ *     bound per class (length = classCount). The final entry is the maximum
+ *     and is not a boundary between classes, so it is dropped.
+ *   - `manualBreaks` is typed by a human as the explicit separators, so
+ *     every entry is a boundary and none is dropped. Using the wrong shape
+ *     here silently leaves the top class unpainted.
+ */
+function stepStops(breaks: number[] | undefined, manualBreaks: number[] | undefined): number[] {
+  if (breaks?.length) return breaks.slice(0, -1);
+  if (manualBreaks?.length) return manualBreaks;
+  return [];
+}
+
+/** Colours for one class, cycling through the scheme rather than exceeding it. */
+function colourAt(schemeColours: string[], classIndex: number, fallback: string): string {
+  return schemeColours[classIndex] ?? schemeColours[schemeColours.length - 1] ?? fallback;
+}
+
+/**
+ * Build a MapLibre step expression for graduated_colours renderer on the value field.
+ *
+ * The base output must be schemeColours[0], not the fallback: step's base
+ * output covers every value below the first boundary, which is class 1.
+ * Painting the fallback there made the legend's first swatch a lie and
+ * shifted every colour up one class.
+ */
+export function buildGraduatedColoursFillExpression(config: LayerSymbologyConfig['graduatedColoursConfig'], schemeColours: string[], fallbackColor: string): any {
+  const stops = stepStops(config?.breaks, config?.manualBreaks);
+  if (stops.length === 0 || schemeColours.length === 0) {
+    return fallbackColor;
+  }
+  const expr: any = ['step', ['get', config.field], schemeColours[0]];
+  // Walk classes 2..n; class 1 is the base output above.
+  for (let i = 1; i <= stops.length; i++) {
+    expr.push(stops[i - 1], colourAt(schemeColours, i, fallbackColor));
   }
   return expr;
 }
 
-/** Build a MapLibre step expression for graduated_symbols renderer (circle radius by value). */
-function buildGraduatedSymbolsCirclePaint(config: LayerSymbologyConfig['graduatedSymbolsConfig'], schemeColours: string[]): any {
-  const breaks: number[] = [];
+/**
+ * Build a MapLibre step expression for graduated_symbols renderer:
+ * circle radius grows by value class, colour follows the same classes.
+ *
+ * Radius steps must be the real class boundaries, and colour stops must be
+ * those boundaries too. Pushing a constant 0 made radius never vary, and
+ * pushing the loop index made colour key to class ordinal rather than to
+ * value — both were unreachable against real attributes.
+ */
+export function buildGraduatedSymbolsCirclePaint(config: LayerSymbologyConfig['graduatedSymbolsConfig'], schemeColours: string[]): any {
   const baseSize = config?.baseSize ?? 4;
   const maxSize = config?.maxSize ?? 24;
-  const colour = schemeColours[0] ?? '#0e98d9';
+  const stops = stepStops(config?.breaks, undefined);
+  const classCount = stops.length + 1;
+  const baseColour = colourAt(schemeColours, 0, '#0e98d9');
 
-  const radiusExpr: any = ['step', ['get', config.field], baseSize];
-  const step = (maxSize - baseSize) / Math.max(1, 1);
-  radiusExpr.push(config.field === config.field ? 0 : 0, Math.min(baseSize + step, maxSize));
+  // Without boundaries there is nothing to graduate by: fall back to a flat
+  // symbol rather than emitting a step that silently never changes.
+  if (stops.length === 0) {
+    return {
+      'circle-color': baseColour,
+      'circle-radius': baseSize,
+      'circle-stroke-width': 1,
+      'circle-stroke-color': '#ffffff',
+      'circle-opacity': 0.85,
+    };
+  }
 
-  const colourExpr: any = ['step', ['get', config.field], colour];
-  for (let i = 0; i < schemeColours.length; i++) {
-    colourExpr.push(i, schemeColours[i]);
+  // Even size ramp across the classes, capped at maxSize.
+  const sizeStep = classCount > 1 ? (maxSize - baseSize) / (classCount - 1) : 0;
+  const radiusForClass = (classIndex: number) => Math.min(baseSize + sizeStep * classIndex, maxSize);
+
+  const radiusExpr: any = ['step', ['get', config.field], radiusForClass(0)];
+  const colourExpr: any = ['step', ['get', config.field], baseColour];
+  for (let i = 1; i <= stops.length; i++) {
+    radiusExpr.push(stops[i - 1], radiusForClass(i));
+    colourExpr.push(stops[i - 1], colourAt(schemeColours, i, '#0e98d9'));
   }
 
   return {
@@ -165,7 +223,7 @@ function buildGraduatedSymbolsCirclePaint(config: LayerSymbologyConfig['graduate
 }
 
 /** Build a MapLibre interpolate expression for proportional_symbols renderer. */
-function buildProportionalSymbolsCirclePaint(config: LayerSymbologyConfig['proportionalSymbolsConfig']): any {
+export function buildProportionalSymbolsCirclePaint(config: LayerSymbologyConfig['proportionalSymbolsConfig']): any {
   const minSize = config?.minSize ?? 4;
   const maxSize = config?.maxSize ?? 32;
   const minValue = config?.minValue ?? 0;
@@ -187,8 +245,52 @@ function buildProportionalSymbolsCirclePaint(config: LayerSymbologyConfig['propo
   };
 }
 
-/** Build a label symbol layer from labelConfig. */
-function buildSymbologyLabelLayer(layerId: string, config: LayerSymbologyConfig['labelConfig'], sourceId: string): LayerProps | null {
+/**
+ * Derive an attribute schema and numeric sample values from loaded features.
+ *
+ * Field types are inferred from the first non-null value seen per key, which
+ * is enough for the editor's field picker and classification preview. Values
+ * are capped at MAX_SAMPLE_VALUES because calculateBreaks is O(n log n) and
+ * the preview only needs a representative sample, not the whole collection.
+ */
+const MAX_SAMPLE_VALUES = 500;
+
+function describeAttributes(features: Array<{ properties?: Record<string, unknown> | null }>): {
+  fields: LayerFieldInfo[];
+  values: number[];
+} {
+  const types = new Map<string, string>();
+  const numericValues: number[] = [];
+  const scanned = Math.min(features.length, 50);
+  for (let i = 0; i < scanned; i++) {
+    const props = features[i]?.properties;
+    if (!props) continue;
+    for (const [key, value] of Object.entries(props)) {
+      if (value === null || value === undefined) continue;
+      if (!types.has(key)) types.set(key, inferFieldType(value));
+      if (numericValues.length < MAX_SAMPLE_VALUES && typeof value === 'number' && Number.isFinite(value)) {
+        numericValues.push(value);
+      }
+    }
+  }
+  const fields: LayerFieldInfo[] = [];
+  for (const [name, type] of types) fields.push({ name, type });
+  return { fields, values: numericValues };
+}
+
+function inferFieldType(value: unknown): string {
+  if (typeof value === 'number') return Number.isInteger(value) ? 'integer' : 'double';
+  if (typeof value === 'boolean') return 'boolean';
+  if (typeof value === 'string') {
+    // ArcGIS date columns arrive as epoch milliseconds; surface them as dates
+    // rather than huge integers that would wreck a size ramp.
+    if (/^\d{13}$/.test(value.trim()) && Number(value) > 946684800000) return 'date';
+    return 'string';
+  }
+  return 'string';
+}
+
+export function buildSymbologyLabelLayer(layerId: string, config: LayerSymbologyConfig['labelConfig'], sourceId: string): LayerProps | null {
   if (!config?.enabled) return null;
   return {
     id: `layer-${layerId}-symbology-label`,
@@ -225,6 +327,7 @@ export const ActiveVectorLayer: React.FC<{
   onRetry?: () => void;
 }> = ({ layerId, opacity = 1, useVectorTiles, themeConfig, symbologyConfig, onRetry }) => {
   const config = useMemo(() => getVectorLayerById(layerId), [layerId]);
+  const publishFields = useLayerSymbologyStore((state) => state.publishFields);
 
   const { user, isAuthReady } = useAuth();
   const isGuestSession = !isAuthReady || !user;
@@ -321,6 +424,24 @@ export const ActiveVectorLayer: React.FC<{
     const timer = setTimeout(run, 200);
     return () => clearTimeout(timer);
   }, [data, validate, effectiveUseVectorTiles, layerId]);
+
+  // Publish this layer's discovered attribute schema and numeric sample values so the
+  // SymbologyPanel can offer real fields and classificationService can compute real
+  // classes. Also idle-budgeted: it is an O(features) pass whose only consumer is the
+  // editor dialog, never the paint path.
+  useEffect(() => {
+    if (effectiveUseVectorTiles || !data?.features?.length) return;
+    const run = () => {
+      const { fields, values } = describeAttributes(data.features);
+      publishFields(layerId, fields, values);
+    };
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(run, { timeout: 2000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = setTimeout(run, 200);
+    return () => clearTimeout(timer);
+  }, [data, effectiveUseVectorTiles, layerId, publishFields]);
 
   const validFeatures = useMemo(() => {
     if (!data?.features) return [];

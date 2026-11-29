@@ -45,6 +45,7 @@
  *   - Extends ThematicStyles palette system
  *   - Integrates with ActiveVectorLayer rendering
  * ============================================================
+ *   - 2026-11-29 (symbology loop): classification is now persisted into the config as `breaks` for both graduated renderers, so Jenks/quantile/equal-interval/geometric/standard-deviation reach the map. The preview alone was a dead end because the renderer needs the boundaries to build a step expression.
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -107,6 +108,14 @@ export interface LayerSymbologyConfig {
     outlineWidth: number;
     outlineColour: string;
     unitLabel: string;
+    /**
+     * Class upper bounds from classificationService.calculateBreaks
+     * (length = classCount). Written when the editor classifies, so the
+     * renderer is pure and Jenks/quantile/equal-interval/geometric/
+     * standard-deviation all reach the map. manualBreaks is the legacy
+     * hand-entered path and is used only when breaks is absent.
+     */
+    breaks?: number[];
     manualBreaks?: number[];
   };
   // Graduated Symbols
@@ -119,6 +128,8 @@ export interface LayerSymbologyConfig {
     symbol: 'circle' | 'square' | 'triangle';
     colourScheme: string;
     reverseColours: boolean;
+    /** Class upper bounds from calculateBreaks; drives radius and colour stops. */
+    breaks?: number[];
   };
   // Proportional Symbols
   proportionalSymbolsConfig?: {
@@ -246,7 +257,13 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
     }
   }, [updateConfig, sampleValues]);
 
-  // Run classification preview
+  // Run classification and persist the resulting class boundaries into the config.
+  //
+  // The preview alone was a dead end: the renderer needs the boundaries to build a
+  // step expression, so calculating them without writing them back meant Jenks,
+  // quantile, equal-interval, geometric and standard-deviation could never reach
+  // the map. Writing them here keeps the renderer pure and makes the legend and
+  // the paint agree by construction.
   const runClassificationPreview = useCallback((field: string) => {
     if (sampleValues.length === 0) return;
     const config = localConfig.graduatedColoursConfig;
@@ -256,7 +273,28 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
       breaks: config.manualBreaks,
     });
     setClassificationPreview(result);
-  }, [sampleValues, localConfig.graduatedColoursConfig]);
+    // Persist boundaries for the renderer, without clobbering a manual override.
+    const manual = config.manualBreaks;
+    if (manual && manual.length > 0) return;
+    if (config.breaks && config.breaks.length === result.breaks.length &&
+        config.breaks.every((b, i) => b === result.breaks[i])) {
+      return;
+    }
+    updateConfig({ graduatedColoursConfig: { ...config, breaks: result.breaks, field } });
+  }, [sampleValues, localConfig.graduatedColoursConfig, updateConfig]);
+
+  // Graduated symbols classify on their own field; same persistence rule applies.
+  const runGraduatedSymbolsPreview = useCallback((field: string) => {
+    if (sampleValues.length === 0) return;
+    const config = localConfig.graduatedSymbolsConfig;
+    if (!config) return;
+    const result = calculateBreaks(sampleValues, config.method, config.classCount);
+    if (config.breaks && config.breaks.length === result.breaks.length &&
+        config.breaks.every((b, i) => b === result.breaks[i])) {
+      return;
+    }
+    updateConfig({ graduatedSymbolsConfig: { ...config, breaks: result.breaks, field } });
+  }, [sampleValues, localConfig.graduatedSymbolsConfig, updateConfig]);
 
   // Handle classification changes
   const handleClassificationChange = useCallback((updates: Partial<LayerSymbologyConfig['graduatedColoursConfig']>) => {
@@ -480,14 +518,14 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
 
         <Section title="Classification" description="Classification method for symbol sizes">
           <FieldRow label="Method">
-            <Select value={localConfig.graduatedSymbolsConfig?.method || 'natural_breaks'} onValueChange={v => updateConfig({ graduatedSymbolsConfig: { ...localConfig.graduatedSymbolsConfig, method: v as ClassificationMethod } })}>
+            <Select value={localConfig.graduatedSymbolsConfig?.method || 'natural_breaks'} onValueChange={v => { updateConfig({ graduatedSymbolsConfig: { ...localConfig.graduatedSymbolsConfig, method: v as ClassificationMethod } }); runGraduatedSymbolsPreview(localConfig.valueField); }}>
               {Object.entries(CLASSIFICATION_METHOD_LABELS).map(([key, label]) => (
                 <SelectItem key={key} value={key}>{label}</SelectItem>
               ))}
             </Select>
           </FieldRow>
           <FieldRow label="Classes">
-            <Slider value={[localConfig.graduatedSymbolsConfig?.classCount || 5]} min={2} max={8} step={1} onValueChange={v => updateConfig({ graduatedSymbolsConfig: { ...localConfig.graduatedSymbolsConfig, classCount: v[0] } })} className="w-64" />
+            <Slider value={[localConfig.graduatedSymbolsConfig?.classCount || 5]} min={2} max={8} step={1} onValueChange={v => { updateConfig({ graduatedSymbolsConfig: { ...localConfig.graduatedSymbolsConfig, classCount: v[0] } }); runGraduatedSymbolsPreview(localConfig.valueField); }} className="w-64" />
             <span className="text-sm font-mono w-8 text-right">{localConfig.graduatedSymbolsConfig?.classCount || 5}</span>
           </FieldRow>
         </Section>
