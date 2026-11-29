@@ -163,7 +163,7 @@ export const EmbeddedAiIntelligenceView: React.FC<EmbeddedAiIntelligenceViewProp
         {
           id: `error-${Date.now()}`,
           role: 'assistant',
-          content: `⚠️ Unable to complete AI analysis: ${errorMsg}. Please verify connection or retry.`,
+          content: `Unable to complete AI analysis: ${errorMsg}. Please verify connection or retry.`,
         },
       ]);
     } finally {

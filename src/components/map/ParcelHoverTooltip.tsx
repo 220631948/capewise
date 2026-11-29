@@ -117,7 +117,7 @@ export const ParcelHoverTooltip: React.FC<ParcelHoverTooltipProps> = ({ feature,
             <Waves className="w-3 h-3 text-cyan-400 shrink-0" />
             Catchment Basin
           </span>
-          <span className="font-mono text-[9px] text-cyan-200">🌊 Shallow Water Table</span>
+          <span className="font-mono text-[9px] text-cyan-200">Shallow Water Table</span>
         </div>
       )}
 

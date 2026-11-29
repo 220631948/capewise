@@ -49,7 +49,8 @@ import {
   Activity,
   Trees,
   Utensils,
-  Building
+  Building,
+  Star
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { PlaceChip } from './PlaceChip';
@@ -184,7 +185,8 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
                         <h5 className="text-xs font-bold text-surface-900 truncate tracking-tight">{place.displayName?.text || place.name}</h5>
                         {place.rating && (
                           <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-600 border border-amber-100 text-[10px] font-bold">
-                             {place.rating}★
+                             <Star className="h-3 w-3" aria-hidden="true" />
+                             {place.rating}
                           </div>
                         )}
                       </div>

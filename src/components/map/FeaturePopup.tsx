@@ -53,7 +53,7 @@
  */
 import React, { useState, useMemo, lazy, Suspense } from 'react';
 import { Popup } from "react-map-gl/maplibre";
-import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves } from 'lucide-react';
+import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck } from 'lucide-react';
 import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
@@ -342,7 +342,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                       <Waves className="w-3 h-3 text-cyan-400" /> Stormwater Catchment
                     </span>
                     <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
-                      🌊 Shallow Water Table
+                      Shallow Water Table
                     </span>
                   </div>
                   <p className="text-[10px] text-cyan-200/90 leading-tight">
@@ -574,7 +574,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                     {key.replace(/_/g, ' ')}
                   </span>
                   <span className="block text-xs font-semibold tabular-nums font-mono text-surface-900 dark:text-surface-100 truncate" title={String(value)}>
-                    {key === 'isVerified' ? '✅ Verified' : String(value)}
+                    {key === 'isVerified' ? <span className="flex items-center gap-1"><BadgeCheck className="h-3 w-3" aria-hidden="true" />Verified</span> : String(value)}
                   </span>
                 </div>
             ))}

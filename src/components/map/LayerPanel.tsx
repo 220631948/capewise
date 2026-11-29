@@ -98,7 +98,8 @@ import {
   Download,
   Building2,
   Sparkles,
-  Palette
+  Palette,
+  AlertTriangle
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
@@ -205,7 +206,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
             <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
           )}
           {layerStatus[id]?.error && (
-            <span className="text-[10px] text-rose-500 shrink-0" title={layerStatus[id]?.error || "Error"}>⚠️</span>
+            <span className="text-[10px] text-rose-500 shrink-0" title={layerStatus[id]?.error || "Error"}><AlertTriangle className="h-3 w-3" aria-hidden="true" /></span>
           )}
         </div>
       </div>
@@ -785,7 +786,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                       <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
                     )}
                     {isActive && layerStatus[layer.id]?.error && (
-                      <span className="text-[10px] text-rose-500 shrink-0" title={layerStatus[layer.id]?.error || "Error"}>⚠️</span>
+                      <span className="text-[10px] text-rose-500 shrink-0" title={layerStatus[layer.id]?.error || "Error"}><AlertTriangle className="h-3 w-3" aria-hidden="true" /></span>
                     )}
                   </div>
                   {caps && (
