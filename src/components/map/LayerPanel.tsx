@@ -81,6 +81,12 @@
  *   - 2026-11-29 (symbology loop): configs moved out of local state into the shared store so the map renderer receives them, and the panel now gets real fields plus numeric sample values published by the layer renderer instead of a hardcoded empty list.
  *
  * AI AGENT NOTES:
+ *   - The "Spatial Project Pulse" dot (animate-ping, next to the showProjectPulse
+ *     toggle) is a LIVE indicator, not decoration: it mirrors the ProjectPulseLayer's
+ *     continuous animation on the map. Do not remove it as unslop — the same rule
+ *     keeps the Google Live Traffic ring in MapStatusZone. A ping is only removable
+ *     when nothing on the canvas is actually moving.
+
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
  * ============================================================
  */

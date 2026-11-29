@@ -98,19 +98,19 @@ export interface LayerAttributionBarProps {
 const PROVENANCE_LABELS: Record<ProvenanceType, { label: string; badgeClass: string }> = {
   live_external_layer: {
     label: 'LIVE UPSTREAM',
-    badgeClass: 'bg-primary-500/10 text-primary-400 border-primary-500/30'
+    badgeClass: 'bg-primary-500/10 text-primary-700 dark:text-primary-400 border-primary-500/30'
   },
   cached_layer: {
     label: 'CACHED (TIER 1)',
-    badgeClass: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+    badgeClass: 'bg-state-success/10 text-state-success border-state-success/30'
   },
   persisted_import: {
     label: 'IMPORTED FEED',
-    badgeClass: 'bg-state-info/10 text-state-info border-state-info/30'
+    badgeClass: 'bg-state-info/10 text-primary-700 dark:text-primary-400 border-state-info/30'
   },
   derived_layer: {
     label: 'AI / SPATIAL DERIVED',
-    badgeClass: 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+    badgeClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30'
   }
 };
 
