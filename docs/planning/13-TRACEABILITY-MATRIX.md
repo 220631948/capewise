@@ -63,6 +63,7 @@ CHANGE NOTES:
 | **Departure Risk & Precedent** | `SRC-031` (Risk Engine) | `TRD-ARCH-003` (Statutory) | `FLOW-018` (Planning) | `FEAT-PERM-002` | `PBI-027`, `PBI-029`, `PBI-036`, `PBI-037` | `ENAB-021`, `ENAB-023`, `ENAB-024` | `DATA-006`, `DATA-007`, `DATA-012` | `WAVE-3` |
 | **Development Opportunity Matrix** | `SRC-031` (Assembly) | `TRD-ARCH-003` (Spatial) | `FLOW-006` (Draw/Measure)| `FEAT-PERM-003` | `PBI-028`, `PBI-030`, `PBI-031`; prerequisites `PBI-026`/`027`, acceptance gates `PBI-036`/`037` | `ENAB-020`, `ENAB-023`, `ENAB-024` | `DATA-001` | `WAVE-3` |
 | **Archival Feasibility Dossier** | `SRC-031` (Feasibility PDF) | `TRD-SEC-007` (Trust/Seal) | `FLOW-010` (Export PDF) | `FEAT-PERM-004` | `PBI-032`, `PBI-033`, `PBI-035` | `ENAB-022`, `ENAB-006` | `DATA-001`, `002`, `003` | `WAVE-4` |
+| **Verified Street Address Points** | `DATA-019` (CCT ODP verified) | `TRD-ARCH-003` (Spatial) | `FLOW-005` (Search) | `FEAT-PERM-001`, `CAP-026`, `CAP-027` | `PBI-015` (planned, address lookup) | `queryCctStreetAddressNumbers` implemented 2026-11-29 (`docs/plans/2026-11-28-cct-odp-street-address-points-tier3.md`, IMPLEMENTED) | `DATA-019` (Street Address Numbers, ODP_SPLIT_6/layer 1 — verified live 2026-11-28) | Connector API only — no UI/search consumer; UI integration remains a separate unscheduled task |
 
 The `FEAT-PERM-003` / `PBI-028` trace remains **PARTIAL/BLOCKED**: scenario inputs and
 synthetic records are not authoritative, and use-specific parking output lacks verified PT-area

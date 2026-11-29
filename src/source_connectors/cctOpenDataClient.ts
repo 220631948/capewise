@@ -558,6 +558,103 @@ export async function queryCCTZoningByCoords(lng: number, lat: number) {
   }
 }
 
+// ============================================================
+// TIER 3 EXTENSION: CCT STREET ADDRESS NUMBERS (ODP_SPLIT_6 / layer 1)
+// ============================================================
+
+// Verified live per RES-ODP-001 (2026-11-28): Street Address Numbers layer,
+// esriGeometryPoint, 12 address fields, HTTP 200 OK on ODP_SPLIT_6.
+// Queried via /api/proxy (same allowlist route as parcels/zoning, see server.ts).
+export const STREET_ADDRESS_NUMBERS_ENDPOINT =
+  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/1';
+
+// Western Cape bounds (EPSG:4326 [lng, lat]) — rejects coordinates clearly
+// outside the City of Cape Town jurisdiction before they reach the upstream.
+const WESTERN_CAPE_BOUNDS = {
+  minLng: 16.0,
+  maxLng: 19.5,
+  minLat: -35.0,
+  maxLat: -33.0,
+};
+
+function isWithinWesternCapeBounds(lng: number, lat: number): boolean {
+  return (
+    lng >= WESTERN_CAPE_BOUNDS.minLng &&
+    lng <= WESTERN_CAPE_BOUNDS.maxLng &&
+    lat >= WESTERN_CAPE_BOUNDS.minLat &&
+    lat <= WESTERN_CAPE_BOUNDS.maxLat
+  );
+}
+
+export interface CctAddressRecord {
+  objectId: number;
+  adrNo: number | null;
+  adrNoPrf: string | null;
+  adrNoSfx: string | null;
+  strName: string | null;
+  fullAdr: string | null;
+  ofcSbrbName: string | null;
+  luAdrStsKey: number | null;
+  luAdrTypeKey: number | null;
+  center: { lng: number; lat: number };
+  source: 'cct-odp-street-address-numbers';
+  retrievedAt: string;
+  provenance: 'cct-odp-street-address-numbers';
+}
+
+export async function queryCctStreetAddressNumbers(
+  lng: number,
+  lat: number,
+  radiusM?: number,
+): Promise<CctAddressRecord[]> {
+  // Null Island and invalid WGS84 are rejected up front (ADR-002/ADR-0024).
+  if (!isValidWgs84(lng, lat)) {
+    return [];
+  }
+  // Coordinates outside Western Cape bounds never reach the upstream service.
+  if (!isWithinWesternCapeBounds(lng, lat)) {
+    return [];
+  }
+
+  const retrievedAt = new Date().toISOString();
+  const geometry = encodeURIComponent(
+    JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
+  );
+  let url = `${STREET_ADDRESS_NUMBERS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
+  if (radiusM != null && Number.isFinite(radiusM) && radiusM > 0) {
+    url += `&distance=${Number(radiusM)}&units=esriSRUnit_Meter`;
+  }
+
+  try {
+    const data = await proxiedFetch(url);
+    const features = data?.features ?? [];
+    return features.map((f: any) => {
+      const g = f?.geometry;
+      const coords = Array.isArray(g?.coordinates) ? g.coordinates : [lng, lat];
+      const props = f?.properties ?? {};
+      return {
+        objectId: Number(props.OBJECTID ?? props.objectid ?? 0),
+        adrNo: props.ADR_NO != null ? Number(props.ADR_NO) : null,
+        adrNoPrf: props.ADR_NO_PRF ?? null,
+        adrNoSfx: props.ADR_NO_SFX ?? null,
+        strName: props.STR_NAME ?? null,
+        fullAdr: props.FULL_ADR ?? null,
+        ofcSbrbName: props.OFC_SBRB_NAME ?? null,
+        luAdrStsKey: props.LU_ADR_STS_KEY != null ? Number(props.LU_ADR_STS_KEY) : null,
+        luAdrTypeKey: props.LU_ADR_TYPE_KEY != null ? Number(props.LU_ADR_TYPE_KEY) : null,
+        center: { lng: Number(coords[0] ?? lng), lat: Number(coords[1] ?? lat) },
+        source: 'cct-odp-street-address-numbers',
+        retrievedAt,
+        provenance: 'cct-odp-street-address-numbers',
+      };
+    });
+  } catch {
+    // Graceful fallback: service unavailable → empty array, never present
+    // demo fixture as live address data (AC-3).
+    return [];
+  }
+}
+
 export async function queryCCTParcelById(objectId: string, options: { signal?: AbortSignal } = {}) {
   // CCT-OBJECTID-001: OBJECTID must be a bounded positive integer. The value is
   // interpolated into an ArcGIS REST where-clause (OBJECTID=${objectId}), so a
