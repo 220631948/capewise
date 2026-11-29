@@ -84,14 +84,16 @@
  * ============================================================
  */
 import React, { useState, useMemo, useEffect } from 'react';
-import { Source, Layer, useMap } from 'react-map-gl/maplibre';
+import { Source, Layer, useMap, type LayerProps } from 'react-map-gl/maplibre';
 import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
 import { useCadastralPmtilesSource } from '../../hooks/useCadastralPmtilesSource';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
+import { getSchemeColours } from '@/services/colourSchemeService';
 import { resolveApiUrl } from '../../utils/apiConfig';
 import { useAuth } from '../../contexts/AuthContext';
+import type { LayerSymbologyConfig } from './SymbologyPanel';
 
 const THEMATIC_LAYER_IDS = new Set(['zoning_dms', 'zoning_overlay', 'land_use_overlay', 'zonation_overlay', 'sdf']);
 const LAND_USE_TIER_IDS = new Set(['single_residential', 'general_business', 'mixed_land_use', 'private_business_property', 'public_open_space', 'municipal_utility_reserves', 'heritage_protection', 'infrastructure_overlay']);
@@ -112,6 +114,103 @@ export const TILE_CAPABLE_LAYERS = new Set([
   'udz',
 ]);
 
+// ------------------------------------------------------------
+// Symbology expression builders (MapLibre Style Spec)
+// ------------------------------------------------------------
+
+/** Build a MapLibre match expression for unique_values renderer on the value field. */
+function buildUniqueValuesFillExpression(config: LayerSymbologyConfig['uniqueValueConfig'], fallbackColor: string): any {
+  const categories = config?.categories ?? [];
+  const expr: any = ['match', ['get', config.field]];
+  for (const cat of categories) {
+    expr.push(cat.value, cat.colour || fallbackColor);
+  }
+  expr.push(fallbackColor);
+  return expr;
+}
+
+/** Build a MapLibre step expression for graduated_colours renderer on the value field. */
+function buildGraduatedColoursFillExpression(config: LayerSymbologyConfig['graduatedColoursConfig'], schemeColours: string[], fallbackColor: string): any {
+  const breaks = config?.manualBreaks ?? [];
+  const expr: any = ['step', ['get', config.field], fallbackColor];
+  for (let i = 0; i < breaks.length; i++) {
+    expr.push(breaks[i], schemeColours[i] ?? schemeColours[schemeColours.length - 1] ?? fallbackColor);
+  }
+  return expr;
+}
+
+/** Build a MapLibre step expression for graduated_symbols renderer (circle radius by value). */
+function buildGraduatedSymbolsCirclePaint(config: LayerSymbologyConfig['graduatedSymbolsConfig'], schemeColours: string[]): any {
+  const breaks: number[] = [];
+  const baseSize = config?.baseSize ?? 4;
+  const maxSize = config?.maxSize ?? 24;
+  const colour = schemeColours[0] ?? '#0e98d9';
+
+  const radiusExpr: any = ['step', ['get', config.field], baseSize];
+  const step = (maxSize - baseSize) / Math.max(1, 1);
+  radiusExpr.push(config.field === config.field ? 0 : 0, Math.min(baseSize + step, maxSize));
+
+  const colourExpr: any = ['step', ['get', config.field], colour];
+  for (let i = 0; i < schemeColours.length; i++) {
+    colourExpr.push(i, schemeColours[i]);
+  }
+
+  return {
+    'circle-color': colourExpr,
+    'circle-radius': radiusExpr,
+    'circle-stroke-width': 1,
+    'circle-stroke-color': '#ffffff',
+    'circle-opacity': 0.85,
+  };
+}
+
+/** Build a MapLibre interpolate expression for proportional_symbols renderer. */
+function buildProportionalSymbolsCirclePaint(config: LayerSymbologyConfig['proportionalSymbolsConfig']): any {
+  const minSize = config?.minSize ?? 4;
+  const maxSize = config?.maxSize ?? 32;
+  const minValue = config?.minValue ?? 0;
+  const maxValue = config?.maxValue ?? 1000;
+  const colour = config?.colour ?? '#0e98d9';
+
+  return {
+    'circle-color': colour,
+    'circle-radius': [
+      'interpolate',
+      ['linear'],
+      ['get', config.field],
+      minValue, minSize,
+      maxValue, maxSize,
+    ],
+    'circle-stroke-width': 1,
+    'circle-stroke-color': '#ffffff',
+    'circle-opacity': 0.85,
+  };
+}
+
+/** Build a label symbol layer from labelConfig. */
+function buildSymbologyLabelLayer(layerId: string, config: LayerSymbologyConfig['labelConfig'], sourceId: string): LayerProps | null {
+  if (!config?.enabled) return null;
+  return {
+    id: `layer-${layerId}-symbology-label`,
+    type: 'symbol',
+    source: sourceId,
+    minzoom: config.minZoom,
+    maxzoom: config.maxZoom,
+    layout: {
+      'text-field': ['get', config.field],
+      'text-font': [config.fontFamily || 'Noto Sans Regular'],
+      'text-size': config.fontSize,
+      'text-anchor': config.placement === 'point' ? 'center' : config.placement === 'line' ? 'center' : 'center',
+      'text-allow-overlap': config.allowOverlap,
+    } as any,
+    paint: {
+      'text-color': config.textColor,
+      'text-halo-color': config.haloColor,
+      'text-halo-width': config.haloWidth,
+    } as any,
+  };
+}
+
 export const ActiveVectorLayer: React.FC<{
   layerId: string;
   opacity?: number;
@@ -122,8 +221,9 @@ export const ActiveVectorLayer: React.FC<{
     cadastreOpacity: number;
     highContrast: boolean;
   };
+  symbologyConfig?: LayerSymbologyConfig;
   onRetry?: () => void;
-}> = ({ layerId, opacity = 1, useVectorTiles, themeConfig, onRetry }) => {
+}> = ({ layerId, opacity = 1, useVectorTiles, themeConfig, symbologyConfig, onRetry }) => {
   const config = useMemo(() => getVectorLayerById(layerId), [layerId]);
 
   const { user, isAuthReady } = useAuth();
@@ -286,6 +386,49 @@ export const ActiveVectorLayer: React.FC<{
     }
     return buildZoningOutlineExpression(!!themeConfig?.highContrast);
   }, [layerId, themeConfig?.highContrast]);
+
+  // Symbology-driven paint overrides (when a symbology config is active for this layer)
+  const symbologyFillPaint = useMemo(() => {
+    if (!symbologyConfig) return null;
+    const fallback = config.color || '#3b82f6';
+    switch (symbologyConfig.rendererType) {
+      case 'unique_values':
+        return { 'fill-color': buildUniqueValuesFillExpression(symbologyConfig.uniqueValueConfig, fallback) };
+      case 'graduated_colours': {
+        const gc = symbologyConfig.graduatedColoursConfig;
+        const colours = gc ? getSchemeColours(gc.colourScheme, gc.classCount) : [fallback];
+        return { 'fill-color': buildGraduatedColoursFillExpression(gc, colours, fallback) };
+      }
+      case 'single_symbol':
+        return { 'fill-color': symbologyConfig.uniqueValueConfig?.colourScheme || fallback };
+      default:
+        return null;
+    }
+  }, [symbologyConfig, config.color]);
+
+  const symbologyCirclePaint = useMemo(() => {
+    if (!symbologyConfig) return null;
+    switch (symbologyConfig.rendererType) {
+      case 'graduated_symbols': {
+        const gs = symbologyConfig.graduatedSymbolsConfig;
+        const colours = gs ? getSchemeColours(gs.colourScheme, gs.classCount) : ['#0e98d9'];
+        return buildGraduatedSymbolsCirclePaint(gs, colours);
+      }
+      case 'proportional_symbols':
+        return buildProportionalSymbolsCirclePaint(symbologyConfig.proportionalSymbolsConfig);
+      case 'single_symbol':
+        return {
+          'circle-color': symbologyConfig.uniqueValueConfig?.colourScheme || '#0e98d9',
+          'circle-radius': 6,
+          'circle-stroke-width': 1,
+          'circle-stroke-color': '#ffffff',
+          'circle-opacity': 0.85,
+        };
+      default:
+        return null;
+    }
+  }, [symbologyConfig]);
+
   const processedData = useMemo(() => ({
     ...data,
     features: validFeatures
@@ -367,7 +510,7 @@ export const ActiveVectorLayer: React.FC<{
             type="fill"
             source-layer="properties"
             paint={{
-              'fill-color': isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent'),
+              'fill-color': symbologyFillPaint?.['fill-color'] ?? (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent')),
               'fill-opacity': effectiveFillOpacity,
               'fill-opacity-transition': { duration: 300 },
               'fill-outline-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
@@ -413,9 +556,9 @@ export const ActiveVectorLayer: React.FC<{
           type="fill"
           source-layer={sourceLayer}
           paint={{
-            'fill-color': isThematic
+            'fill-color': symbologyFillPaint?.['fill-color'] ?? (isThematic
               ? (thematicFill as any)
-              : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent')),
+              : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent'))),
             'fill-opacity': effectiveFillOpacity,
             'fill-opacity-transition': { duration: 300 },
             'fill-outline-color': isThematic ? thematicOutline : (isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color)),
@@ -452,9 +595,9 @@ export const ActiveVectorLayer: React.FC<{
             minzoom={config.minzoom}
             maxzoom={config.maxzoom}
             paint={{
-              'fill-color': isThematic
+              'fill-color': symbologyFillPaint?.['fill-color'] ?? (isThematic
                 ? (thematicFill as any)
-                : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent')),
+                : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent'))),
               'fill-opacity': effectiveFillOpacity,
               'fill-opacity-transition': { duration: 300 },
               'fill-outline-color': isThematic
@@ -476,6 +619,7 @@ export const ActiveVectorLayer: React.FC<{
                 } as any}
              />
           )}
+          {symbologyConfig?.labelConfig && buildSymbologyLabelLayer(layerId, symbologyConfig.labelConfig, `src-${layerId}`)}
         </Source>
       ) : (
         <Source 
@@ -504,29 +648,31 @@ export const ActiveVectorLayer: React.FC<{
             source={`src-${layerId}`}
             filter={['has', 'point_count']}
             paint={{
-              'circle-color': [
-                'step',
-                ['get', 'point_count'],
-                config.color || '#3b82f6',
-                100, 
-                '#4F46E5', 
-                750,
-                '#312E81'
-              ],
-              'circle-radius': [
-                'step',
-                ['get', 'point_count'],
-                20,
-                100,
-                30,
-                750,
-                40
-              ],
-              'circle-stroke-width': themeConfig?.highContrast ? 4 : 3,
-              'circle-stroke-color': themeConfig?.highContrast ? '#ffffff' : '#ffffff',
-              'circle-opacity': 0.9,
-              'circle-stroke-opacity': 1,
-              'circle-opacity-transition': { duration: 300 }
+              ...(symbologyCirclePaint ?? {
+                'circle-color': [
+                  'step',
+                  ['get', 'point_count'],
+                  config.color || '#3b82f6',
+                  100, 
+                  '#4F46E5', 
+                  750,
+                  '#312E81'
+                ],
+                'circle-radius': [
+                  'step',
+                  ['get', 'point_count'],
+                  20,
+                  100,
+                  30,
+                  750,
+                  40
+                ],
+                'circle-stroke-width': themeConfig?.highContrast ? 4 : 3,
+                'circle-stroke-color': themeConfig?.highContrast ? '#ffffff' : '#ffffff',
+                'circle-opacity': 0.9,
+                'circle-stroke-opacity': 1,
+                'circle-opacity-transition': { duration: 300 }
+              })
             } as any}
           />
           <Layer
@@ -549,11 +695,13 @@ export const ActiveVectorLayer: React.FC<{
             source={`src-${layerId}`}
             filter={['!', ['has', 'point_count']]}
             paint={{
-              'circle-color': themeConfig?.cadastreColor || '#6366f1',
-              'circle-radius': 8,
-              'circle-stroke-width': 2,
-              'circle-stroke-color': '#fff',
-              'circle-opacity': 1
+              ...(symbologyCirclePaint ?? {
+                'circle-color': themeConfig?.cadastreColor || '#6366f1',
+                'circle-radius': 8,
+                'circle-stroke-width': 2,
+                'circle-stroke-color': '#fff',
+                'circle-opacity': 1
+              })
             } as any}
           />
           <Layer 
@@ -563,28 +711,31 @@ export const ActiveVectorLayer: React.FC<{
             maxzoom={config.maxzoom}
             filter={['all', ['!', ['has', 'point_count']], ['!=', ['get', 'isOverrideLine'], true]]}
             paint={{
-              'circle-color': [
-                'case',
-                ['==', ['get', 'isGhostPoint'], true], '#9ca3af',
-                ['==', ['get', 'isVerified'], true], '#10b981',
-                config.color || '#3b82f6'
-              ],
-              'circle-radius': [
-                'case',
-                ['==', ['get', 'isGhostPoint'], true], 3,
-                ['==', ['get', 'isVerified'], true], 6,
-                5
-              ],
-              'circle-stroke-width': 1,
-              'circle-stroke-color': '#ffffff',
-              'circle-opacity': [
-                'case',
-                ['==', ['get', 'isGhostPoint'], true], opacity * 0.5,
-                opacity
-              ],
-              'circle-opacity-transition': { duration: 300 }
+              ...(symbologyCirclePaint ?? {
+                'circle-color': [
+                  'case',
+                  ['==', ['get', 'isGhostPoint'], true], '#9ca3af',
+                  ['==', ['get', 'isVerified'], true], '#10b981',
+                  config.color || '#3b82f6'
+                ],
+                'circle-radius': [
+                  'case',
+                  ['==', ['get', 'isGhostPoint'], true], 3,
+                  ['==', ['get', 'isVerified'], true], 6,
+                  5
+                ],
+                'circle-stroke-width': 1,
+                'circle-stroke-color': '#ffffff',
+                'circle-opacity': [
+                  'case',
+                  ['==', ['get', 'isGhostPoint'], true], opacity * 0.5,
+                  opacity
+                ],
+                'circle-opacity-transition': { duration: 300 }
+              })
             } as any} 
           />
+          {symbologyConfig?.labelConfig && buildSymbologyLabelLayer(layerId, symbologyConfig.labelConfig, `src-${layerId}`)}
         </Source>
       )}
     </>

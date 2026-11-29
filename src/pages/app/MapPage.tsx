@@ -367,6 +367,7 @@ import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useLayerPreferences } from "@/contexts/useLayerPreferences";
+import { useScenarioEngine } from "@/hooks/useScenarioEngine";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { useCompareState } from "@/contexts/CompareContext";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
@@ -392,6 +393,7 @@ import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
+const AddressPointLayer = lazy(() => import("@/components/map/AddressPointLayer"));
 // Interaction-gated workstation surfaces. Each renders only behind a default-false flag, so
 // keeping them static put ~63 KB of source into the eagerly-parsed MapPage chunk. Every render
 // site below is wrapped in its own <Suspense fallback={null}> — without a local boundary these
@@ -585,6 +587,21 @@ export const MapPage = () => {
   const { isImpersonating } = useImpersonation();
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
   const { compareItems, addToCompare } = useCompareState();
+  const {
+    activeScenario,
+    scenarioModeEnabled,
+    scenarios,
+    loading: scenarioLoading,
+    error: scenarioError,
+    setActiveScenario,
+    toggleScenarioMode,
+    createScenario,
+    updateScenario,
+    deleteScenario,
+    addParcelModification,
+    removeParcelModification,
+    clearModifications,
+  } = useScenarioEngine();
 
   // Global Escape Key Hierarchy (INV-07/08)
   useWorkspaceEscape(true);
@@ -4521,6 +4538,18 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
               visible={activeLayers.includes('suburb_boundaries')}
               bbox={viewportBBox}
               themeKey={mapTheme}
+            />
+          </Suspense>
+        )}
+        {/* Street address numbers (ODP_SPLIT_6/layer 1) — clustered point layer.
+            Server-side spatial query around viewport center + client-side clustering
+            (60px radius, breakout at zoom 14). */}
+        {activeLayers.includes('address_points') && (
+          <Suspense fallback={null}>
+            <AddressPointLayer
+              visible={activeLayers.includes('address_points')}
+              center={[viewState.longitude, viewState.latitude]}
+              radiusM={2000}
             />
           </Suspense>
         )}

@@ -655,6 +655,127 @@ export async function queryCctStreetAddressNumbers(
   }
 }
 
+// ============================================================
+// TIER 3 EXTENSION: CCT SUBURB WARDS (ODP_SPLIT_5 / layer 6)
+// ============================================================
+
+// Verified live per RES-ODP-002: Suburb/ward boundaries layer,
+// esriGeometryPolygon, 118 wards, queried via /api/proxy.
+// Used for geographic scope selection and attribute filtering.
+export const SUBURB_WARDS_ENDPOINT = CCT_OPEN_DATA_CONFIG.suburbWardsEndpoint;
+
+export interface CctSuburbWardRecord {
+  objectId: number;
+  wardName: string | null;
+  wardCode: string | null;
+  subCouncil: string | null;
+  center: { lng: number; lat: number };
+  source: 'cct-odp-suburb-wards';
+  retrievedAt: string;
+  provenance: 'cct-odp-suburb-wards';
+}
+
+export async function queryCctSuburbWards(
+  lng: number,
+  lat: number,
+  radiusM?: number,
+): Promise<CctSuburbWardRecord[]> {
+  // Null Island and invalid WGS84 are rejected up front.
+  if (!isValidWgs84(lng, lat)) {
+    return [];
+  }
+  // Coordinates outside Western Cape bounds never reach the upstream service.
+  if (!isWithinWesternCapeBounds(lng, lat)) {
+    return [];
+  }
+
+  const retrievedAt = new Date().toISOString();
+  const geometry = encodeURIComponent(
+    JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
+  );
+  let url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
+  if (radiusM != null && Number.isFinite(radiusM) && radiusM > 0) {
+    url += `&distance=${Number(radiusM)}&units=esriSRUnit_Meter`;
+  }
+
+  try {
+    const data = await proxiedFetch(url);
+    const features = data?.features ?? [];
+    return features.map((f: any) => {
+      const g = f?.geometry;
+      const coords = Array.isArray(g?.coordinates) ? g.coordinates : [lng, lat];
+      const props = f?.properties ?? {};
+      // CoCT ward fields vary by export; coalesce common aliases.
+      const wardName =
+        props.WARD_NAME ?? props.Ward_Name ?? props.NAME ?? props.WARD ?? null;
+      const wardCode =
+        props.WARD_CODE ?? props.Ward_Code ?? props.WARD_NO ?? props.WardNo ?? null;
+      const subCouncil =
+        props.SUB_COUNCIL ?? props.Sub_Council ?? props.SUBCOUNCIL ?? null;
+      return {
+        objectId: Number(props.OBJECTID ?? props.objectid ?? 0),
+        wardName,
+        wardCode,
+        subCouncil,
+        center: { lng: Number(coords[0] ?? lng), lat: Number(coords[1] ?? lat) },
+        source: 'cct-odp-suburb-wards',
+        retrievedAt,
+        provenance: 'cct-odp-suburb-wards',
+      };
+    });
+  } catch {
+    // Graceful fallback: service unavailable → empty array, never present
+    // demo fixture as live ward data.
+    return [];
+  }
+}
+
+export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
+  // Fetch all 118 Cape Town wards without a spatial filter — the ward
+  // layer is small enough (n=118) to load in a single request.
+  const retrievedAt = new Date().toISOString();
+  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=*&returnGeometry=true`;
+
+  try {
+    const data = await proxiedFetch(url);
+    const features = data?.features ?? [];
+    return features.map((f: any) => {
+      const g = f?.geometry;
+      const coords = Array.isArray(g?.coordinates) ? g.coordinates : [18.4241, -33.9249];
+      const props = f?.properties ?? {};
+      const wardName =
+        props.WARD_NAME ?? props.Ward_Name ?? props.NAME ?? props.WARD ?? null;
+      const wardCode =
+        props.WARD_CODE ?? props.Ward_Code ?? props.WARD_NO ?? props.WardNo ?? null;
+      const subCouncil =
+        props.SUB_COUNCIL ?? props.Sub_Council ?? props.SUBCOUNCIL ?? null;
+      return {
+        objectId: Number(props.OBJECTID ?? props.objectid ?? 0),
+        wardName,
+        wardCode,
+        subCouncil,
+        center: { lng: Number(coords[0] ?? 18.4241), lat: Number(coords[1] ?? -33.9249) },
+        source: 'cct-odp-suburb-wards',
+        retrievedAt,
+        provenance: 'cct-odp-suburb-wards',
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** Fetch all 118 Cape Town wards as a GeoJSON FeatureCollection (with polygon geometry) for map rendering. */
+export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureCollection'; features: any[] }> {
+  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=*&returnGeometry=true`;
+  try {
+    const data = await proxiedFetch(url);
+    return data ?? { type: 'FeatureCollection', features: [] };
+  } catch {
+    return { type: 'FeatureCollection', features: [] };
+  }
+}
+
 export async function queryCCTParcelById(objectId: string, options: { signal?: AbortSignal } = {}) {
   // CCT-OBJECTID-001: OBJECTID must be a bounded positive integer. The value is
   // interpolated into an ArcGIS REST where-clause (OBJECTID=${objectId}), so a

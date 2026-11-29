@@ -74,7 +74,7 @@
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
  * ============================================================
  */
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Search,
   X,
@@ -96,12 +96,14 @@ import {
   GripVertical,
   Download,
   Building2,
-  Sparkles
+  Sparkles,
+  Palette
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import { AddLayerDialog } from "./AddLayerDialog";
 import { useToast } from "@/components/ui/useToast";
+import { SymbologyPanel, type LayerSymbologyConfig } from "./SymbologyPanel";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { MunicipalitySelector } from "./MunicipalitySelector";
@@ -111,7 +113,9 @@ import type { UnifiedBaseStyle } from "@/types/spatial";
 import type { RegistryLayerCategory } from "@/registry/mapLayerRegistry";
 // LayerPanel baseMap prop now uses UnifiedBaseStyle (canonical per AGENTS.md §9)
 import { useProfile } from "@/contexts/useProfile";
+import { useAuth } from "@/contexts/AuthContext";
 import { useTenantData } from "@/hooks/useTenantData";
+import { useLayerSymbology } from "@/hooks/useLayerSymbology";
 import {
   DndContext,
   closestCenter,
@@ -131,7 +135,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useVerifiedLocations } from "@/hooks/useVerifiedLocations";
 
-const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, onSelect, layerStatus, layerOpacities, onOpacityChange, onExport }: any) => {
+const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, onSelect, layerStatus, layerOpacities, onOpacityChange, onExport, symbologyConfig, onSymbologyClick }: any) => {
   const {
     attributes,
     listeners,
@@ -228,6 +232,22 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
           <Download className="h-3.5 w-3.5" />
         </button>
       )}
+      <button
+        onClick={(e) => {
+          e.stopPropagation();
+          onSymbologyClick?.(id);
+        }}
+        title={`Configure symbology for ${name}`}
+        aria-label={`Configure symbology for ${name}`}
+        className={cn(
+          "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+          symbologyConfig
+            ? "bg-primary-500/10 border border-primary-500/30 text-primary-500"
+            : "bg-transparent text-surface-500 hover:text-surface-700 hover:bg-surface-100"
+        )}
+      >
+        <Palette className="h-4 w-4" />
+      </button>
     </div>
   );
 };
@@ -314,8 +334,48 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   const { toast } = useToast();
   const { importGeoJSON, isImporting } = useTenantData();
   const { verifiedLocations } = useVerifiedLocations();
+  const { user } = useAuth();
+  const { loadSymbology, saveSymbology, loading: symbologyLoading, error: symbologyError } = user
+    ? useLayerSymbology(user.uid)
+    : { loadSymbology: async () => null, saveSymbology: async () => {}, loading: false, error: null };
   const [showUrlImportModal, setShowUrlImportModal] = useState(false);
   const [customGeoJsonUrl, setCustomGeoJsonUrl] = useState('');
+
+  // Symbology panel state
+  const [layerSymbologyConfigs, setLayerSymbologyConfigs] = useState<Record<string, LayerSymbologyConfig>>({});
+  const [symbologyLayerId, setSymbologyLayerId] = useState<string | null>(null);
+  const [isSymbologyOpen, setIsSymbologyOpen] = useState(false);
+
+  const handleSymbologyChange = useCallback(async (layerId: string, config: LayerSymbologyConfig) => {
+    setLayerSymbologyConfigs(prev => ({ ...prev, [layerId]: config }));
+    if (user) {
+      try {
+        await saveSymbology(layerId, config);
+      } catch {
+        // Save failed locally but config is still in local state; offline sync will handle it
+      }
+    }
+  }, [user, saveSymbology]);
+
+  const openSymbology = useCallback(async (layerId: string) => {
+    setSymbologyLayerId(layerId);
+    setIsSymbologyOpen(true);
+    if (user) {
+      try {
+        const saved = await loadSymbology(layerId);
+        if (saved) {
+          setLayerSymbologyConfigs(prev => ({ ...prev, [layerId]: saved }));
+        }
+      } catch {
+        // Load failed; panel opens with empty config
+      }
+    }
+  }, [user, loadSymbology]);
+
+  const closeSymbology = useCallback(() => {
+    setIsSymbologyOpen(false);
+    setSymbologyLayerId(null);
+  }, []);
 
   // Handle adding custom layers from URLs
   const handleAddCustomSource = (source: any) => {
@@ -843,6 +903,22 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         />
       )}
 
+      {isSymbologyOpen && symbologyLayerId && (
+        <Dialog open={isSymbologyOpen} onOpenChange={closeSymbology}>
+          <DialogContent className="max-w-2xl p-0">
+            <DialogHeader>
+              <DialogTitle>Symbology — {getLayer(symbologyLayerId)?.name || symbologyLayerId}</DialogTitle>
+            </DialogHeader>
+            <SymbologyPanel
+              layerId={symbologyLayerId}
+              fields={[]}
+              config={layerSymbologyConfigs[symbologyLayerId]}
+              onConfigChange={(config) => handleSymbologyChange(symbologyLayerId, config)}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
+
 
       <div className="sticky top-0 z-20 px-4 py-2 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center gap-2 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md">
         <div className="relative flex-1 group">
@@ -948,6 +1024,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                              layerOpacities={layerOpacities}
                              onOpacityChange={onOpacityChange}
                              onExport={handleExportLayer}
+                              symbologyConfig={layerSymbologyConfigs[id]}
+                              onSymbologyClick={openSymbology}
                            />
                          );
                        })}

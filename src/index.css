@@ -132,6 +132,37 @@
   --color-fynbos-gold: #ca8a04;
 
   /*
+   * Zoning categorical ramp (LPD / OI-2, 2026-11-29). The sanctioned set has no
+   * categorical scale, so ZoningSection and the legacy .zoning-* dot helpers
+   * were forced onto gray/purple/orange/red Tailwind defaults and raw hex.
+   * This is the ramp: residential blue, commercial amber, industrial violet,
+   * mixed-use purple, agricultural/open-space green.
+   *
+   * WCAG AA verified 2026-11-29 as TEXT on light canvas #F8FAFC / card #F1F5F9:
+   *   residential  #0369a1 5.67 / 5.42     mixed-use  #7e22ce 6.37 / 6.37
+   *   commercial   #b45309 4.80 / 4.58     open-space #15803d 4.79 / 4.58
+   *   industrial   #6d28d9 6.79 / 6.49
+   * Every value also clears 4.5:1 as a fill carrying white glyphs. .dark
+   * re-pins lighter tints, all verified above 7:1 on the darkest dark surface.
+   *
+   * AI AGENT NOTES:
+   * - The five hues share near-identical luminance (pairwise separation 1.00
+   *   light / 1.04 dark), so the category signal is HUE ONLY and is invisible to
+   *   a deuteranopic or protanopic reader. Every zoning badge MUST therefore
+   *   also render its category text label. Never convey zoning category by
+   *   colour alone.
+   * - state-* may not be re-keyed onto this ramp: state-* means health/severity,
+   *   zoning-* means land-use classification. Different axes.
+   * - The five legacy .zoning-* raw-hex helpers at the end of this file are
+   *   superseded by this ramp; consume the tokens instead of those classes.
+   */
+  --color-zoning-residential: #0369a1;
+  --color-zoning-commercial: #b45309;
+  --color-zoning-industrial: #6d28d9;
+  --color-zoning-mixed-use: #7e22ce;
+  --color-zoning-open-space: #15803d;
+
+  /*
    * Landing category accents (LPD-010, 2026-10-13). The landing page codes
    * badge/metric/card categories by colour (cyan = live data, emerald = tier,
    * amber = advisory/valuation, rose = caution). state-* means status, so those
@@ -280,12 +311,44 @@
   --surface-800: #1E293B;
   --surface-900: #0F172A;
 
-  /* Semantic status colors (light mode) */
-  --state-success: #16a34a;
-  --state-warning: #d97706;
-  --state-error: #dc2626;
-  --state-info: #0e98d9;
-  --focus-ring: #0e98d9;
+  /*
+   * WCAG AA text contrast (Wave 3, 2026-11-29). The @theme primary-500 (#0e98d9)
+   * is the brand accent for fills and map chrome, but text-primary-500 reached
+   * only 3.22:1 on a light canvas and 2.87:1 on surface-raised, so it failed AA
+   * 4.5:1 as body/link text at 1064 call sites. In light mode primary-500 is
+   * darkened here to #006699 (5.92:1 on card, 6.25:1 on canvas); .dark restores
+   * the vivid value, where it clears AA (5.54:1 canvas, 4.54:1 card).
+   * Fills flip with the theme. primary-600 is re-pinned one step darker
+   * (#004e73, 1.44:1 away from #006699) because @theme's #006699 and this
+   * override would otherwise resolve to the SAME value and every
+   * hover:primary-500 on a primary-600 fill would be invisible. .dark keeps
+   * @theme's #006699 as its 600, so the dark 500/600 pair is 2.76:1 apart.
+   */
+  --color-primary-500: #006699;
+  --color-primary-600: #004e73;
+
+  /* Semantic status colors (light mode)
+     WCAG AA verified 2026-11-29 as TEXT on canvas #F8FAFC / card #F1F5F9 / raised
+     #FFFFFF (the three text-background surfaces; ratio must be >= 4.5):
+       success #15803d 4.79 / 4.58 / 5.02
+       warning #9b5e07 5.02 / 4.79 / 5.25
+       error   #b91c1c 6.18 / 5.91 / 6.47
+       info    #0369a1 5.67 / 5.42 / 5.93
+     The previous 600-level values (16a34a/d97706/dc2626/0e98d9) all failed 4.5:1
+     on canvas and card, which broke text-state-* at small type. warning was
+     re-darkened from #a16207, which measured 4.49 on card - a 0.01 miss that
+     fails the whole rule, so it goes to #9b5e07. focus-ring is AAA
+     (5.97/5.70/6.25) since keyboard focus indicators must be unmistakable.
+
+     RESIDUAL (logged, not fixed): on the deeper inset shade surface-200 #E2E8F0
+     success is 4.07 and warning is 4.26. Those inset shades are tracked as a
+     separate open item because darkening further erodes the categorical ramp's
+     hue distinctness. */
+  --state-success: #15803d;
+  --state-warning: #9b5e07;
+  --state-error: #b91c1c;
+  --state-info: #0369a1;
+  --focus-ring: #006699;
 
   /* Elevation shadows (light mode) */
   --elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 1px rgb(0 0 0 / 0.06);
@@ -351,11 +414,48 @@
   --surface-800: #F1F5F9;
   --surface-900: #F8FAFC;
 
-  /* Semantic status colors (dark mode) */
-  --state-success: #4ade80;
-  --state-warning: #fbbf24;
-  --state-error: #f87171;
-  --state-info: #38bdf8;
+  /*
+   * Dark-mode re-pin of the zoning categorical ramp (OI-2, 2026-11-29). The
+   * @theme light tints clear 4.79-6.79:1 on light surfaces but only 2.06-3.56:1
+   * on the inverted dark surfaces, so .dark restores lighter tints of the same
+   * five hues. As TEXT on canvas #0F172A / card #1E293B / raised #334155
+   * (the three dark text-background surfaces; ratio must be >= 4.5):
+   *   residential  #38bdf8 8.33 / 6.83 / 4.83
+   *   commercial   #fbbf24 10.69 / 8.76 / 6.20
+   *   industrial   #c4b5fd 9.67 / 7.92 / 5.61
+   *   mixed-use    #d8b4fe 10.10 / 8.28 / 5.86
+   *   open-space   #4ade80 10.25 / 8.40 / 5.94
+   * industrial moved off #a78bfa (3.80 on raised) and mixed-use moved off
+   * #c4b5fd to keep both above 4.5:1 while preserving the light-mode ordering
+   * (mixed-use marginally lighter than industrial) and the light hue families
+   * (industrial violet-300, mixed-use purple-300).
+   */
+  --color-zoning-residential: #38bdf8;
+  --color-zoning-commercial: #fbbf24;
+  --color-zoning-industrial: #c4b5fd;
+  --color-zoning-mixed-use: #d8b4fe;
+  --color-zoning-open-space: #4ade80;
+
+  /*
+   * Dark-mode re-pin of primary-500 (Wave 3, 2026-11-29). This override was
+   * MISSING from the first landing of the light/dark split, so dark mode was
+   * silently inheriting the LIGHT value #006699 from :root - and that value is
+   * identical to @theme's primary-600, so the two steps collapsed. #56b7e4 is
+   * the lightest tint of the brand hue that clears 4.5:1 on all three dark
+   * text-background surfaces (7.90 / 6.47 / 4.58) and sits 2.76:1 away from
+   * primary-600 #006699. @theme's #0e98d9 is kept as the 500 step for the
+   * non-text/fill case, where 3:1 applies and it clears even on #334155 (3.21).
+   */
+  --color-primary-500: #56b7e4;
+
+  /* Semantic status colors (dark mode). #86efac/#fde68a/#fca5a5/#7dd3fc keep
+     text-state-* above 4.5:1 on every dark surface including the deepest
+     raised #334155 (7.37/8.31/5.46/6.21); the previous values dropped to 3.74
+     (error) there. focus-ring matches success at 4.5:1 minimum on raised. */
+  --state-success: #86efac;
+  --state-warning: #fde68a;
+  --state-error: #fca5a5;
+  --state-info: #7dd3fc;
   --focus-ring: #38bdf8;
 
   /* Elevation shadows (dark mode) — stronger to stay visible on dark surfaces */
@@ -479,11 +579,18 @@ body {
   --color-surface-800: #1E293B;
   --color-surface-900: #0F172A;
   --color-surface-950: #020617;
-  --color-state-success: #16a34a;
-  --color-state-warning: #d97706;
-  --color-state-error: #dc2626;
-  --color-state-info: #0e98d9;
-  --color-focus-ring: #0e98d9;
+  /* Editorial subtree state re-pin (Wave 3, 2026-11-29). This block must
+     re-declare --color-state-* because it also matches under html.dark, where
+     the .dark block has already flipped them to the dark values. The former
+     values (16a34a/d97706/dc2626/0e98d9) are the pre-Wave-3 light set that
+     failed 4.5:1 on the editorial card #F1F5F9; they are replaced with the
+     same verified light values :root now carries, so there is one set of light
+     literals to keep in sync. */
+  --color-state-success: #15803d;
+  --color-state-warning: #9b5e07;
+  --color-state-error: #b91c1c;
+  --color-state-info: #0369a1;
+  --color-focus-ring: #006699;
 }
 
 /* Landing film-grain overlay (2026-09-05 perf): same-origin inline SVG noise.
@@ -593,12 +700,20 @@ body {
   -webkit-backdrop-filter: blur(16px) saturate(180%);
 }
 
-/* Zoning colour legend dot helpers (used in parcel/layer displays) */
-.zoning-residential { background-color: #3b82f6; }
-.zoning-business    { background-color: #f59e0b; }
-.zoning-industrial  { background-color: #ef4444; }
-.zoning-mixed-use   { background-color: #8b5cf6; }
-.zoning-open-space  { background-color: #22c55e; }
+/* Zoning colour legend dot helpers (used in parcel/layer displays).
+   RE-POINTED 2026-11-29 (Wave 3 / OI-2): these carried raw hex
+   (3b82f6/f59e0b/ef4444/8b5cf6/22c55e) that failed 4.5:1 as a fill carrying a
+   white glyph (2.15-4.23) and are cited as violations in
+   docs/specifications/evidence/09-design-system.md. They now consume the
+   @theme zoning ramp, so they flip with the theme and stay contract-legal.
+   An exhaustive repo-wide grep found no live consumers - only the audit doc -
+   so these are kept as a compatibility alias for the ramp, not deleted.
+   NOTE: zoning-business was always the commercial category. */
+.zoning-residential { background-color: var(--color-zoning-residential); }
+.zoning-business    { background-color: var(--color-zoning-commercial); }
+.zoning-industrial  { background-color: var(--color-zoning-industrial); }
+.zoning-mixed-use   { background-color: var(--color-zoning-mixed-use); }
+.zoning-open-space  { background-color: var(--color-zoning-open-space); }
 
 /* Reduced motion is a global contract, not a per-class opt-in.
    The block this replaced listed three landing classes (.spatial-scan-line, .layer-shimmer,
@@ -682,4 +797,18 @@ body {
 .dark [data-radix-select-close-trigger] {
   color: #0F172A !important;
   background-color: #E2E8F0 !important;
+}
+
+/* ============================================================
+   SEC-CSP 2026-11-29
+   The `#seo-identity[hidden]` rule used to live in an inline <style> block in
+   index.html. The production Content-Security-Policy has no nonce and no
+   'unsafe-inline', so that block was blocked on every deployed route. It moved
+   here so the suppression of the static SEO hero off the homepage keeps working.
+   Do not move it back into index.html. See src/App.tsx's SeoHeroRouteGate, which
+   keeps the attribute in sync on every pathname change, and public/boot-shell.css
+   for the same migration on the boot shell.
+   ============================================================ */
+#seo-identity[hidden] {
+  display: none !important;
 }

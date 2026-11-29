@@ -5,7 +5,36 @@ PURPOSE:
   polygons from a live catalog fetch, one canonical scope owner, URL-query
   persistence, and renderer-derived thematics that reuse the existing Phase 3
   Cartography services.
-LAST-VERIFIED: 2026-11-13
+LAST-VERIFIED: 2026-11-29
+CHANGE NOTES:
+  - 2026-11-13: EGM review (Stages 5-8) resolved; evidence artifacts live at the
+    repository root (`consolidated_review_report.md`, `goldfish_review_report.md`),
+    not beside this file. Post-review docs audit pass: removed a fabricated
+    `SourceManager.registerRuntimeLayer` API and a non-existent
+    `metadata.runtimeMounted` flag (actual registry metadata is
+    `isRenderable: false, isQueryable: true`); replaced the JSX sketch with the
+    real mount contract (`visible`/`bbox`/`themeKey`/`onStatusChange`); named the
+    existing `onStatusChange` partial-failure mechanism instead of the
+    non-existent `SuburbBoundaryErrorState`; corrected `omni:select-property`,
+    `MapLegend.tsx` line range and `handleToggleLayer` citation; gave
+    hover/click selection an owning file; marked the §9 paint-site counts as
+    unverified.
+    Recorded already-shipped components as existing work; scoped the proposal
+    to the URL-persistence delta; added Alternatives Considered; named the
+    single scope owner; rewrote Risks with security/scalability/composability;
+    corrected the false "classification absent" claim; fixed the header and the
+    index-page path.
+  - 2026-11-12: Created from three read-only audits.
+  - 2026-11-29: ⚠️ §2's defect premise is now STALE. Re-verified against branch
+    `feat/gis-workbench-suburb-address-layers` and added §2.1: the toggle works today
+    (the mounted component is `SuburbBoundaryLayer` at `MapPage.tsx:4520`, not the
+    registry `sourceId` path §2 traced). §1's "toggle does nothing" must not be quoted
+    as current behaviour. Surfaced three surviving defects: a write-only zombie
+    `activeLayers` array in `MapWorkspaceContext.tsx:207` holding two phantom layer ids
+    (`cadastre`, `zoning` are not registry ids), ward data routed into a suburb-named
+    scope contract (`WARD_NAME` → `addSuburbToScope`), and zero interaction tests. The
+    unresolved `cct-suburb-boundaries` sourceId gap is unchanged and separate. Full
+    evidence: `docs/research/2026-11-29-gis-workbench-capability-verification.md`.
 CHANGE NOTES:
   - 2026-11-13: EGM review (Stages 5-8) resolved; evidence artifacts live at the
     repository root (`consolidated_review_report.md`, `goldfish_review_report.md`),
@@ -93,6 +122,55 @@ Not assumptions — each line is file:line evidence.
   (`src/services/openDataCatalogService.ts`), building an ArcGIS geometry envelope with
   `spatialRel=esriSpatialRelIntersects` and `inSR=4326`, reached through `/api/proxy` — the
   allowlisted proxy route that forwards those requests to the ArcGIS FeatureServer.
+
+### 2.1 Re-verification on 2026-11-29 — §2's defect premise is now STALE
+
+Re-read against branch `feat/gis-workbench-suburb-address-layers`. The full evidence
+register is `docs/research/2026-11-29-gis-workbench-capability-verification.md`.
+
+Structural claim — **confirmed**: two independent `activeLayers` arrays exist
+(`MapPage.tsx:1939` and `MapWorkspaceContext.tsx:207`).
+
+Consequence claim — **no longer reproducible**. The toggle works end to end today:
+
+- `<MapWorkspaceProvider>` at `MapPage.tsx:3876` is instantiated with no props, so the
+  context array is never bridged — but no component reads it either. `MapStatusZone`
+  (`:80,113,143-150`), `MapToolsZone` (`:154-163`), `UnifiedMapControlStack`
+  (`:168,223`) and `MapWorkspacePanels` all receive `activeLayers` as a **prop** and call
+  `useMapWorkspace()` only for `rightOffset` / `showSpatialBuilder`.
+- The mounted layer is `<SuburbBoundaryLayer visible={activeLayers.includes('suburb_boundaries')} ...>`
+  at `MapPage.tsx:4520`, reading MapPage's own array — **not** the registry `sourceId`
+  path §2 traces through `SourceManager`.
+
+Two of §2's citations are superseded by the current mount path, and one is a
+mis-transcription: `coct-suburb-boundaries` appears nowhere in the tree; the registry
+declares `cct-suburb-boundaries` (`mapLayerRegistry.ts:297`), which still has **no**
+resolving source contract. That gap is real and remains open, but it is a separate
+concern from the toggle.
+
+Three defects survive re-verification and are in scope for this design:
+
+1. **A write-only zombie array.** `MapWorkspaceContext.tsx:207` defaults to
+   `["cadastre","zoning","suburb_boundaries"]`. Neither `cadastre` nor `zoning` is a
+   registry id — the real ids are `erf_boundaries` (`mapLayerRegistry.ts:207`) and
+   `zoning_dms` (`:352`). The array is read by nothing and disagrees with MapPage's real
+   default. Do not build on it.
+2. **Ward data under a suburb contract.** `SuburbBoundaryLayer` renders the CoCT **Wards**
+   FeatureServer (`ODP_SPLIT_5/FeatureServer/6`, "118 wards" per
+   `mapLayerRegistry.ts:289-298`) and routes `props.WARD_NAME` into
+   `addSuburbToScope()` (`geographicScopeStore.ts:49`) while publishing a `suburbName`
+   field in `capewise:suburb-selected`. This is the real threat to the Rondebosch
+   acceptance example.
+3. **Zero interaction tests.** All 8 tests in
+   `src/components/map/__tests__/SuburbBoundaryLayer.test.ts` cover geometry validation
+   and one cold-start default string match. There is no hover, no click, and no
+   scope-propagation coverage.
+
+**Therefore §1's premise "CapeWise shows a suburb layer toggle that does nothing" is
+false for the toggle itself and must not be quoted as current behaviour.** The accurate
+current statement is: *the toggle works; the value it feeds into geographic scope is a
+ward name presented as a suburb, the scope store has no consumer contract for that
+distinction, and no test exercises the interaction.*
 
 ## 3. Goals and non-goals
 

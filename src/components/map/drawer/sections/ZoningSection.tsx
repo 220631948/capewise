@@ -27,7 +27,9 @@
  *   - @/types/confidence (DataConfidenceTier)
  *   - @/lib/utils (cn)
  *
- * DESIGN TOKENS: surface-*, primary-*, state-* only — never raw accent colors.
+ * DESIGN TOKENS: surface-*, primary-*, zoning-* only — never raw accent colors.
+ * The zoning-* ramp is the categorical land-use axis; state-* is the health
+ * axis and must never be re-keyed onto land use.
  * ============================================================
  */
 import React from 'react';
@@ -40,17 +42,34 @@ import type { DrawerTabComponentProps } from '@/components/map/drawer/types';
 const SCHEME_DEFAULT = 'DMS 2015';
 
 /**
- * Determine the semantic state token for a zoning code's DMS base zone.
- * Used only for the code chip — never for user text.
+ * Determine the CATEGORICAL zoning token for a zoning code's DMS base zone.
+ *
+ * Land use is a categorical axis (residential / commercial / industrial /
+ * mixed-use / open-space), NOT a semantic one. The previous implementation
+ * keyed these categories onto `state-*` health tokens — contract-legal (only
+ * sanctioned tokens) but semantically wrong-axis: it implied that industrial
+ * zoning was a "warning" and commercial zoning a "success". The `zoning-*`
+ * ramp in src/index.css exists for exactly this axis.
+ *
+ * Used only for the code chip. The card also renders the full human-readable
+ * zoning string (`zoningRaw`), so the category is never conveyed by hue alone.
  */
-function zoningStateToken(zoningCode: string | undefined): string {
-  if (!zoningCode) return 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300 border-surface-200 dark:border-surface-700';
+function zoningCategoryToken(zoningCode: string | undefined): string {
+  const neutral = 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300 border-surface-200 dark:border-surface-700';
+  if (!zoningCode) return neutral;
   const code = zoningCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (code.startsWith('SR') || code.startsWith('GR')) return 'bg-primary-500/10 text-primary-700 dark:text-primary-300 border-primary-500/20';
-  if (code.startsWith('GB') || code.startsWith('MU') || code.startsWith('LB')) return 'bg-state-info/10 text-state-info border-state-info/20';
-  if (code.startsWith('CO') || code.startsWith('OS')) return 'bg-state-success/10 text-state-success border-state-success/20';
-  if (code.startsWith('GI') || code.startsWith('ME') || code.startsWith('MI')) return 'bg-state-warning/10 text-state-warning border-state-warning/20';
-  return 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300 border-surface-200 dark:border-surface-700';
+  // Residential and general residential.
+  if (code.startsWith('SR') || code.startsWith('GR')) return 'bg-zoning-residential/10 text-zoning-residential border-zoning-residential/20';
+  // General business, mixed use, local business.
+  if (code.startsWith('GB') || code.startsWith('MU') || code.startsWith('LB')) return 'bg-zoning-mixed-use/10 text-zoning-mixed-use border-zoning-mixed-use/20';
+  // Community / commercial.
+  if (code.startsWith('CO')) return 'bg-zoning-commercial/10 text-zoning-commercial border-zoning-commercial/20';
+  // Open space, conservation — a distinct land use from commercial, which the
+  // former shared state-success fallback had collapsed together.
+  if (code.startsWith('OS')) return 'bg-zoning-open-space/10 text-zoning-open-space border-zoning-open-space/20';
+  // General industry, mining, industrial.
+  if (code.startsWith('GI') || code.startsWith('ME') || code.startsWith('MI')) return 'bg-zoning-industrial/10 text-zoning-industrial border-zoning-industrial/20';
+  return neutral;
 }
 
 /** Narrow an index-signature `unknown` value to a string. */
@@ -132,7 +151,7 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
           </div>
           <span className={cn(
             'text-xs font-mono font-bold px-2.5 py-0.5 rounded-full border shrink-0',
-            zoningStateToken(baseCode)
+            zoningCategoryToken(baseCode)
           )}>
             {baseCode ?? envelopeCode ?? '—'}
           </span>
