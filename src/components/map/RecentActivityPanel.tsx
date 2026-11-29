@@ -180,7 +180,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
         title="View Recent Map Interaction History"
       >
         <Clock className="w-3.5 h-3.5 shrink-0 text-primary-400" />
-        <span className="text-[10px] tracking-wide whitespace-nowrap">History ({activities.length})</span>
+        <span className="text-[11px] whitespace-nowrap">History ({activities.length})</span>
       </button>
     );
   }

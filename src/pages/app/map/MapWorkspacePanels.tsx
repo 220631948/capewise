@@ -261,7 +261,7 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
       {/* Universal Search & Cadastre Data Workbench */}
       <div className="p-3.5 border-b border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md shrink-0 z-[var(--z-tool-strip,30)] relative space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 dark:text-surface-400 font-mono">
+          <span className="text-[11px] font-medium tracking-normal text-surface-500 dark:text-surface-400 font-mono">
             Universal GIS Lookup
           </span>
           <div className="flex items-center gap-1.5">

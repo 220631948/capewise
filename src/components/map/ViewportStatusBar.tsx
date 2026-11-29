@@ -108,7 +108,7 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
       
       <div className="flex items-center gap-4 text-surface-600">
         <span className="hidden sm:inline-block border-l border-surface-200 pl-4">EPSG:4326 (WGS84)</span>
-        <span className="hidden md:inline-block border-l border-surface-200 pl-4 font-sans text-[10px] uppercase font-bold text-surface-700">Cape Town Urban Property Intelligence</span>
+        <span className="hidden md:inline-block border-l border-surface-200 pl-4 font-sans text-[11px] font-medium text-surface-700">Cape Town Urban Property Intelligence</span>
       </div>
     </div>
   );
