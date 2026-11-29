@@ -233,7 +233,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
       {/* Title Bar */}
       <div className="flex items-center justify-between px-3 py-1 bg-surface-50/80 dark:bg-surface-900/80 border-b border-surface-200/70 dark:border-surface-700/60 shrink-0 select-none min-h-[44px]">
         <div className="flex items-center gap-1.5">
-          <Compass className="h-3.5 w-3.5 text-primary-500 animate-pulse" />
+          <Compass className="h-3.5 w-3.5 text-primary-500" />
           <span className="text-[11px] font-medium tracking-normal text-surface-500 font-mono">Overview Map</span>
         </div>
         <div className="flex items-center gap-1">

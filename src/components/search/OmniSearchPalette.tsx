@@ -962,12 +962,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          aria-label="Search address, erf, AI spatial query, layers..."
+          aria-label="Search address, erf, AI spatial query, layers"
           className="flex items-center flex-1 min-w-0 text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 mr-2.5" />
           <span className="text-xs text-surface-700 select-none truncate pr-28 flex-1 font-medium">
-            Search address, erf, AI spatial query, layers...
+            Search address, erf, AI spatial query, layers
           </span>
         </button>
         <div className="flex items-center gap-1.5 shrink-0 ml-2 pointer-events-none">
@@ -1028,7 +1028,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     ? "Ask AI: 'Show GB1 commercial plots in Claremont under R8M'..."
                     : filterMode === 'layers'
                     ? "Filter map layers & stylers by name..."
-                    : "Search addresses, Erf plots, Places, AI queries, or layers..."
+                    : "Search addresses, Erf plots, Places, AI queries, or layers"
                 }
                 className="flex-1 bg-transparent border-none outline-none text-sm sm:text-base text-surface-900 placeholder-surface-400 focus:ring-0 font-medium"
               />

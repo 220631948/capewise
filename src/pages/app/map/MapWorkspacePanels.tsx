@@ -290,12 +290,12 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
         <button
           type="button"
           onClick={() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }))}
-          aria-label="Search addresses, erven, layers... Command K"
+          aria-label="Search addresses, erven, layers. Command K"
           className="w-full flex items-center gap-3 px-3 min-h-[44px] py-2.5 bg-surface-100/80 dark:bg-surface-800/80 border border-surface-200/70 dark:border-surface-700/60 rounded-xl text-surface-600 dark:text-surface-400 hover:border-primary-400 transition-all text-xs group shadow-2xs hover:shadow-xs cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <span className="flex items-center gap-3 flex-1 min-w-0 text-left">
             <Search className="w-4 h-4 text-surface-400 group-hover:text-primary-500 transition-colors shrink-0" aria-hidden="true" />
-            <span className="flex-1 text-left text-surface-600 dark:text-surface-300 font-medium truncate">Search addresses, erven, layers...</span>
+            <span className="flex-1 text-left text-surface-600 dark:text-surface-300 font-medium truncate">Search addresses, erven, layers</span>
           </span>
           <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded border border-surface-200/80 dark:border-surface-700/80 bg-surface-200/50 dark:bg-surface-800/50 text-[10px] font-mono font-medium text-surface-600 dark:text-surface-400 shadow-2xs pointer-events-none shrink-0 tabular-nums">⌘K</kbd>
         </button>

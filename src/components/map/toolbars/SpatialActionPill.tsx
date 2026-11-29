@@ -388,7 +388,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             <span
               role="status"
               aria-live="polite"
-              className="inline-flex items-center rounded-full bg-primary-600 px-2 py-0.5 text-xs font-mono tabular-nums font-bold text-surface-50 shadow-xs"
+              className="text-xs font-mono tabular-nums font-semibold text-primary-600 dark:text-primary-400"
             >
               {selectedCount}
             </span>

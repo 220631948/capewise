@@ -97,7 +97,6 @@ import {
   GripVertical,
   Download,
   Building2,
-  Sparkles,
   Palette,
   AlertTriangle
 } from "lucide-react";
@@ -962,7 +961,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             id="layer-panel-search"
             name="layer-panel-search"
             type="text"
-            placeholder="Search layers..."
+            placeholder="Search layers"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-8 pr-8 py-2 min-h-[44px] bg-surface-50 dark:bg-surface-800 border border-surface-200/70 dark:border-surface-700/60 rounded-xl text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-all font-medium placeholder:text-surface-400 text-surface-900 dark:text-surface-100"
@@ -1259,7 +1258,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         {/* Featured: CapeWise Planning Intelligence Suite Overlays */}
         {renderLayerGroup(
           "Planning Intelligence Overlays",
-          <Sparkles className="h-3.5 w-3.5 text-primary-500 animate-pulse" />,
+          <Layers className="h-3.5 w-3.5 text-primary-500" />,
           "15-minute accessibility isochrones, statutory catchment floodlines, and municipal C3 maintenance hotspots.",
           [
             { id: "planning_isochrones", name: "15-Minute City Isochrones", color: "text-layer-environment" },
@@ -1366,7 +1365,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               </div>
 
               {isImporting && (
-                <div className="flex items-center gap-2 text-[10px] text-primary-600 dark:text-primary-400 animate-pulse font-medium">
+                <div className="flex items-center gap-2 text-[11px] text-primary-600 dark:text-primary-400 font-medium">
                   <Loader2 className="w-3 h-3 animate-spin" /> Processing geometry...
                 </div>
               )}

@@ -326,7 +326,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                       aria-pressed={isSelected}
                       aria-label={`Basemap ${styleOpt.label} — ${styleOpt.desc}`}
                       className={cn(
-                        'flex min-h-[44px] flex-col justify-center p-2 rounded-xl text-xs font-medium border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                        'flex min-h-[44px] flex-col justify-center p-2 rounded-lg text-xs font-medium border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                         isSelected
                           ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300 font-semibold'
                           : 'border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-300'

@@ -384,7 +384,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
         )}
         title="Telemetry & GIS Performance Logs"
       >
-        <Gauge className="w-4 h-4 shrink-0 animate-pulse text-rose-500" />
+        <Gauge className="w-4 h-4 shrink-0 text-rose-500" />
         <span className="tabular-nums font-mono text-xs font-semibold tracking-wide whitespace-nowrap">
           {fps} FPS | Avg: {averageLatency > 0 ? `${averageLatency}ms` : '0ms'} | {user ? 'AUTH' : 'ANON'}
         </span>
@@ -400,7 +400,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       {/* Header */}
       <div className="flex items-center justify-between pb-2 shrink-0 border-b border-surface-200/70 dark:border-surface-700/60">
         <div className="flex items-center gap-1.5">
-          <span className={`w-2 h-2 rounded-full ${getStatusBlfColor()} animate-pulse`} />
+          <span className={`w-2 h-2 rounded-full ${getStatusBlfColor()}`} />
           <h4 className="font-bold tracking-tight text-surface-900 dark:text-surface-100 flex items-center gap-1 text-xs">
             <Gauge className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
             GIS & Security HUD

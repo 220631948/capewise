@@ -97,9 +97,9 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
             >
               <Search className="w-4 h-4 text-primary-500 group-hover:scale-110 transition-transform" aria-hidden="true" />
               <span className="font-medium hidden sm:inline truncate pr-28">
-                Search Erf, Address, or Natural Query...
+                Search Erf, address, or natural query
               </span>
-              <span className="font-medium sm:hidden">Search GIS...</span>
+              <span className="font-medium sm:hidden">Search GIS</span>
               <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-surface-200/70 dark:border-surface-700/60 bg-surface-100 dark:bg-surface-800 text-[10px] font-mono tabular-nums text-surface-500">
                 ⌘K
               </kbd>
