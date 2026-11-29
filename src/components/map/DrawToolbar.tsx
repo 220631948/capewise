@@ -176,8 +176,8 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
           active={activeMode === 'select'} 
           onClick={() => onModeChange('select')} 
           className={cn(
-            hasSelectedFeature && activeMode !== 'select' && "ring-2 ring-emerald-500 ring-offset-1 shadow-[0_0_12px_rgba(16,185,129,0.4)] animate-pulse border-emerald-200",
-            hasSelectedFeature && activeMode === 'select' && "ring-2 ring-emerald-400 ring-offset-2"
+            hasSelectedFeature && activeMode !== 'select' && "ring-2 ring-state-success/60 ring-offset-1",
+            hasSelectedFeature && activeMode === 'select' && "ring-2 ring-state-success/60 ring-offset-2"
           )}
         />
         
@@ -189,7 +189,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onClick={onToggleBuffer}
             className={cn(
               showBuffer 
-                ? "bg-violet-600 text-surface-100 shadow-[0_0_12px_rgba(124,58,237,0.3)]"                 : "text-violet-600 hover:bg-violet-50 border border-transparent hover:border-violet-200"
+                ? "bg-primary-600 text-surface-50 shadow-sm"                 : "text-primary-600 hover:bg-primary-500/10 border border-transparent hover:border-primary-500/30"
             )}
           />
         )}
@@ -236,7 +236,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onClick={onToggleGeoprocessing}
             className={cn(
               showGeoprocessing 
-                ? "bg-primary-600 text-surface-100 shadow-[0_0_12px_rgba(14,152,217,0.4)]" 
+                ? "bg-primary-600 text-surface-50 shadow-sm" 
                 : "text-primary-600 hover:bg-primary-50 border border-transparent hover:border-primary-200"
             )}
           />

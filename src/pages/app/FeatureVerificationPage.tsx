@@ -969,7 +969,7 @@ export const FeatureVerificationPage: React.FC = () => {
                <span className="flex items-center gap-2 text-[10px] text-cyan-400 font-extrabold tracking-widest uppercase">
                  <Terminal className="w-4 h-4 text-cyan-400 animate-pulse" /> COMPLIANCE ASSURE LOGS
                </span>
-               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+               <span className="w-2 h-2 rounded-full bg-state-success" />
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-2 font-mono text-[10px] text-surface-300 leading-relaxed pr-1 max-h-64 min-h-64">

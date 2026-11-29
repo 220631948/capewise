@@ -6054,7 +6054,7 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
           <AnimatePresence>
             {isMapLoading && (
               <div className="h-0.5 bg-state-warning/30 overflow-hidden animate-pulse">
-                <div className="h-full w-1/3 bg-state-warning shadow-[0_0_8px_rgba(225,29,72,0.5)] animate-pulse" />
+                <div className="h-full w-1/3 bg-state-warning" />
               </div>
             )}
           </AnimatePresence>
