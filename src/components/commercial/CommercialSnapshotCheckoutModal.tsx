@@ -40,6 +40,13 @@
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2026-11-28 (C10): Previously sent `buyerEmail: ''` on
+ *     POST /api/commercial/checkout/snapshot. server.ts rejects a falsy
+ *     buyerEmail with 400 MISSING_CHECKOUT_FIELDS, so every checkout POST
+ *     failed before the payment session was ever created. Now collects a
+ *     real buyer email (prefilled from the signed-in account when present,
+ *     editable for guests) and validates it before enabling the CTA. The
+ *     server-side guard is deliberate and was NOT relaxed.
  *   - 2026-11-11 (D9): Added required acknowledgement checkbox (zone polygons indicative,
  *     not tax advice); the checkout CTA stays disabled until it is ticked.
  *   - 2026-11-11 (Priority 1A / PBI-NEXT-1): Replaced duplicated inline tier buttons with shared
@@ -85,6 +92,8 @@ export interface CommercialSnapshotCheckoutModalProps {
   onClose: () => void;
   erfNumber: string;
   suburb: string;
+  /** Signed-in account email, when one exists. Optional: guests supply their own. */
+  user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
   onComplete?: (result: {
     sealId: string;
@@ -113,12 +122,14 @@ interface CheckoutError {
 export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckoutModalProps> = ({
   isOpen,
   onClose,
+  user,
   erfNumber,
   suburb,
   initialProfile = 'TIER_1_FACTUAL',
   onComplete,
 }) => {
   const [state, setState] = useState<CheckoutState>('idle');
+  const [buyerEmail, setBuyerEmail] = useState<string>('');
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
   const [selectedSuburb, setSelectedSuburb] = useState<string>(suburb);
   const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
@@ -143,11 +154,24 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setSelectedSuburb(suburb);
   }, [initialProfile, suburb, isOpen]);
 
+  // Prefill the buyer email from the signed-in account when the modal opens.
+  // Guests see an empty field and must supply one; it is required server-side.
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!buyerEmail && user?.email) setBuyerEmail(user.email);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- prefill once on open; buyerEmail intentionally excluded so an edit is not clobbered
+  }, [isOpen, user?.email]);
+
+  // Buyer email is required by the server (server.ts MISSING_CHECKOUT_FIELDS guard).
+  // Prefill from the signed-in account when one exists; guests type their own.
+  // A valid email is also required by the PSP session, so validate before enabling the CTA.
+  const buyerEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail.trim());
   const clearError = useCallback(() => setError(null), []);
 
   const handleClose = useCallback(() => {
     setState('idle');
     setSelectedProfile(initialProfile);
+    setBuyerEmail('');
     setIsLoading(false);
     setSession(null);
     setEntitlement(null);
@@ -170,7 +194,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             profile: selectedProfile,
             erfNumber,
             suburb: targetSuburb,
-            buyerEmail: '', // Collected at payment provider; not required upfront
+            buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + '/commercial/cancel',
           }),
@@ -201,7 +225,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [selectedProfile, erfNumber, selectedSuburb]
+    [selectedProfile, erfNumber, selectedSuburb, buyerEmail]
   );
 
   // Step 1: Lookup erf to disambiguate before checkout
@@ -231,6 +255,18 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         }
 
         const data = await response.json();
+        // Fail closed before creating a session: the server rejects a falsy
+        // buyerEmail with 400, so never spend a request on an invalid address.
+        if (!buyerEmailValid) {
+          setState('idle');
+          setIsLoading(false);
+          setError({
+            message: 'Enter a valid email address so we can send your receipt and download link.',
+            code: 'INVALID_BUYER_EMAIL',
+            retryable: true,
+          });
+          return;
+        }
         // Lookup succeeded — proceed to checkout session
         await handleCreateSession(data, targetSuburb);
       } catch (err: any) {
@@ -459,12 +495,44 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 </label>
               </div>
 
+              {/* Buyer email — required server-side (server.ts MISSING_CHECKOUT_FIELDS).
+                  Without a real address every checkout POST 400'd before a
+                  payment session was ever created. */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="checkout-buyer-email"
+                  className="text-xs font-medium text-surface-700 dark:text-surface-300"
+                >
+                  Email for your receipt and download link
+                </label>
+                <input
+                  type="email"
+                  id="checkout-buyer-email"
+                  value={buyerEmail}
+                  onChange={(e) => setBuyerEmail(e.target.value)}
+                  autoComplete="email"
+                  inputMode="email"
+                  required
+                  aria-required="true"
+                  aria-invalid={buyerEmail.length > 0 && !buyerEmailValid ? true : undefined}
+                  aria-describedby="checkout-buyer-email-help"
+                  placeholder="you@example.com"
+                  className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-50 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                />
+                <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-surface-700 dark:text-surface-300">
+                  The payment provider sends your receipt here, and your download link is valid for 24 hours.
+                  {buyerEmail.length > 0 && !buyerEmailValid && (
+                    <span className="block font-medium text-state-error">Enter a valid email address.</span>
+                  )}
+                </p>
+              </div>
+
               {/* Checkout button */}
               <Button
                 onClick={() => {
                   void handleLookup();
                 }}
-                disabled={isLoading || !acknowledged}
+                disabled={isLoading || !acknowledged || !buyerEmailValid}
                 className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 disabled:opacity-50"
               >
                 {isLoading ? (

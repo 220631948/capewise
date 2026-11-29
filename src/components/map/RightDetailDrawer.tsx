@@ -69,6 +69,7 @@ import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { useProjects } from '@/hooks/useProjects';
 import { useCompareState } from '@/contexts/CompareContext';
+import { auth } from '@/lib/firebase';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { isCapeFlatsLowLyingCatchment, evaluateFloodAndWaterTableRisk } from '@/services/riskService';
@@ -1028,6 +1029,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         <CommercialSnapshotCheckoutModal
           isOpen={isCommercialModalOpen}
           onClose={() => setIsCommercialModalOpen(false)}
+          user={auth.currentUser}
           erfNumber={String(feature.erfNumber || feature.id || '')}
           suburb={String((feature as any).suburb || feature.allotmentArea || 'Cape Town')}
           initialProfile={commercialInitialProfile}
