@@ -34,6 +34,15 @@
  *     Layer ordering/visibility updates applied to the map.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8/9): layer rows no longer nudge on hover
+ *     (hover:translate-x-0.5 removed) and the visibility icon no longer scales
+ *     (hover:scale-110 removed) - icons must stay in one column; both now
+ *     transition-colors (M6). Verified M2 and M3 are already clean: no Sparkles
+ *     glyph remains and the import row carries only the Loader2 spinner. The last 9px
+ *     sub-chrome label is raised to 11px (L18) and every remaining transition-all site
+ *     is converted to transition-colors (buttons),
+ *     transition-opacity (opacity sliders) or removed entirely where the element
+ *     changes nothing (L17).
  *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (glassmorphic sticky search header, tabular-nums formatting, removed dark:bg-surface-100 inversion, cleaned prohibited text-white and border-black tokens).
  *   - 2026-10-28: Standardized group helper text to text-surface-700 to ensure automatic dark mode contrast flip (>=4.5:1).
  *   - Reordering updates z-order; capabilities gate per-layer tooling.
@@ -221,7 +230,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         value={layerOpacities[id] ?? 1}
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => { e.stopPropagation(); onOpacityChange(id, parseFloat(e.target.value)); }}
-        className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
+        className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 ease-in-out"
         title="Adjust opacity"
         aria-label={`Adjust opacity for ${name}`}
       />
@@ -755,7 +764,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               <div
                 key={layer.id}
                 className={cn(
-                  "flex items-center gap-3 p-1.5 rounded-md transition-all duration-300 ease-in-out border border-transparent cursor-pointer hover:translate-x-0.5",
+                  "flex items-center gap-3 p-1.5 rounded-md transition-colors border border-transparent cursor-pointer",
                   isActive
                     ? "bg-surface-50 text-surface-900 border-surface-200/50"
                     : "hover:bg-surface-50 text-surface-700",
@@ -768,7 +777,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                   title={isActive ? "Hide layer" : "Show layer"}
                   aria-label={isActive ? "Hide layer" : "Show layer"}
                   className={cn(
-                    "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-all duration-300 ease-in-out transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isActive
                       ? layer.color
                       : "text-surface-300 hover:text-surface-500",
@@ -856,7 +865,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                           pending.forEach((opacity, layerId) => opacityCallbackRef.current(layerId, opacity));
                         });
                       }}
-                      className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
+                      className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 ease-in-out"
                       title="Adjust opacity"
                       aria-label={`Adjust opacity for ${layer.id}`}
                     />
@@ -896,7 +905,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   return (
     <div
       className={cn(
-        "w-full bg-surface-50 flex flex-col h-full z-10 transition-all",
+        "w-full bg-surface-50 flex flex-col h-full z-10",
         className,
       )}
     >
@@ -964,7 +973,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             placeholder="Search layers"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-8 py-2 min-h-[44px] bg-surface-50 dark:bg-surface-800 border border-surface-200/70 dark:border-surface-700/60 rounded-xl text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-all font-medium placeholder:text-surface-400 text-surface-900 dark:text-surface-100"
+            className="w-full pl-8 pr-8 py-2 min-h-[44px] bg-surface-50 dark:bg-surface-800 border border-surface-200/70 dark:border-surface-700/60 rounded-xl text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-colors font-medium placeholder:text-surface-400 text-surface-900 dark:text-surface-100"
             aria-label="Search layers"
           />
           {searchTerm && (
@@ -1021,7 +1030,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                                 Suburb Valuation Choropleth
                               </span>
                               <span className={cn(
-                                "text-[9px] leading-tight",
+                                "text-[11px] leading-tight",
                                 suburbChoroplethError
                                   ? "text-state-error"
                                   : "text-primary-600/80 dark:text-primary-400/80"
@@ -1205,7 +1214,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                              key={t.id}
                              onClick={() => setMapTheme(t.id)}
                              className={cn(
-                                "flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-all border",
+                                "flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-colors border",
                                 mapTheme === t.id ? "bg-surface-800 text-surface-100 border-surface-800 shadow-sm" : "bg-surface-50 text-surface-600 border-surface-200 hover:bg-surface-100"
                              )}
                           >

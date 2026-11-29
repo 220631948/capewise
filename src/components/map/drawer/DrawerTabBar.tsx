@@ -44,6 +44,11 @@
  *     no tab truncates at 390px, and each tab carries the full label as aria-label.
  *     The MOBILE_VISIBLE_TABS overflow dropdown and the undefined
  *     `scrollbar-none` class were removed — all five tabs render at every viewport.
+ *   - 2026-11-29 (unslop pass 8): L8 — the deals count badge (rounded-full pill with
+ *     fill and border) is now a plain tabular-nums figure inside the tab label
+ *     ("Deals 3"); the 6 canonical tab ids, labels and shorts are untouched, so the
+ *     RightDetailDrawer unit test contract still holds. L17 — the tab button's
+ *     `transition-all` is narrowed to `transition-colors` (only colours change).
  * ============================================================
  */
 
@@ -115,7 +120,7 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
           tabIndex={isSelected ? 0 : -1}
           onClick={() => onTabChange(tab.id)}
           className={cn(
-            "flex-1 min-w-0 px-1 py-1.5 min-h-[44px] shrink-0 text-xs font-semibold rounded-lg transition-all whitespace-nowrap inline-flex flex-col items-center justify-center gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none",
+            "flex-1 min-w-0 px-1 py-1.5 min-h-[44px] shrink-0 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap inline-flex flex-col items-center justify-center gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer select-none",
             isSelected
               ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-semibold border border-primary-500/20 shadow-2xs"
               : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100/80 dark:hover:bg-surface-800/80 border border-transparent"
@@ -125,10 +130,7 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
           <span className="flex items-center gap-1 min-w-0 max-w-full">
             <span className="truncate text-[10px] leading-none" title={tab.label}>{tab.short ?? tab.label}</span>
             {badgeValue !== undefined && (
-              <span
-                className="inline-flex items-center justify-center bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 tabular-nums font-mono text-[10px] font-bold rounded-full h-3.5 min-w-3.5 px-1 border border-primary-200 dark:border-primary-800"
-                aria-label={`${badgeValue} items`}
-              >
+              <span className="tabular-nums font-mono text-[10px] font-semibold text-primary-600 dark:text-primary-400">
                 {badgeValue}
               </span>
             )}

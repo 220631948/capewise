@@ -28,7 +28,7 @@
  *
  * DEPENDENCIES:
  *   - react (useState, useEffect, useMemo)
- *   - lucide-react (Building2, Layers, Sparkles, TrendingUp, Download, Trash2, CheckCircle2, AlertTriangle, ShieldCheck, FileText, ChevronRight)
+ *   - lucide-react (Building2, Layers, TrendingUp, Download, Trash2, CheckCircle2, AlertTriangle, ShieldCheck, FileText, ChevronRight)
  *   - @/services/siteAssemblyService (mergeParcelGeometries, calculateScenarioBulk, computeScenarioComparison, generateStatutoryFeasibility)
  *   - @/types/siteAssembly (AssembledParcel, BulkScenario, StatutoryFeasibilityReport)
  *   - @/utils/zoningLookup (ZONING_DATABASE)
@@ -43,6 +43,12 @@
  *   - Strictly adheres to Tailwind 4 primary-* and surface-* token contracts
  *   - Includes numeric chart/gauge dimensions to avoid layout warnings
  *   - Migrated alert() dossier notification to useToast (Workstream A, 2026-09-04)
+ *   - 2026-11-29 (unslop pass 8): M15 removed every decorative Sparkles glyph —
+ *     the AI Planning Audit tab now leads with ShieldCheck and both run/generate
+ *     actions with FileText (RefreshCw keeps the in-flight spin); M16-class no-op
+ *     primary-600-to-primary-600 gradient on the Run AI button flattened to a solid
+ *     primary-600 step; L17 narrowed all transition-all to transition-colors;
+ *     off-system amber/emerald chips migrated to state-warning / state-success.
  *
  * AI AGENT NOTES:
  *   - Preserves EPSG:4326 geometry data when exporting GeoJSON
@@ -51,9 +57,8 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
-  Building2, 
-  Layers, 
-  Sparkles, 
+  Building2,
+  Layers,
   TrendingUp, 
   Download, 
   Trash2, 
@@ -214,7 +219,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
       <div className="p-4 border-b border-surface-200 bg-surface-100/70">
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-primary-500 flex items-center justify-center text-white shadow-sm">
+            <div className="w-7 h-7 rounded-lg bg-primary-500 flex items-center justify-center text-surface-50 shadow-sm">
               <Building2 className="w-4 h-4" />
             </div>
             <div>
@@ -237,7 +242,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
         <div className="flex items-center gap-1 p-1 bg-surface-200/60 rounded-lg">
           <button
             onClick={() => setActiveTab('bulk')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-all ${
+            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors ${
               activeTab === 'bulk'
                 ? 'bg-surface-50 text-primary-600 dark:text-primary-400 shadow-sm'
                 : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
@@ -248,18 +253,18 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('ai')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-all ${
+            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors ${
               activeTab === 'ai'
                 ? 'bg-surface-50 text-primary-600 dark:text-primary-400 shadow-sm'
                 : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+            <ShieldCheck className="w-3.5 h-3.5" />
             <span>AI Planning Audit</span>
           </button>
           <button
             onClick={() => setActiveTab('parcels')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-all ${
+            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors ${
               activeTab === 'parcels'
                 ? 'bg-surface-50 text-primary-600 dark:text-primary-400 shadow-sm'
                 : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
@@ -433,9 +438,9 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     onToggle3dEnvelope(!is3dEnvelopeActive, proposedScenario);
                   }
                 }}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold border transition-all ${
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold border transition-colors ${
                   is3dEnvelopeActive
-                    ? 'bg-primary-500 text-white border-primary-600 shadow-sm'
+                    ? 'bg-primary-500 text-surface-50 border-primary-600 shadow-sm'
                     : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
                 }`}
               >
@@ -446,12 +451,12 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               <button
                 onClick={handleRunAiEvaluation}
                 disabled={isAiLoading}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-gradient-to-r from-primary-600 to-primary-600 hover:from-primary-500 hover:to-primary-500 text-white shadow-sm transition-all disabled:opacity-50"
+                className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-surface-50 shadow-sm transition-colors disabled:opacity-50"
               >
                 {isAiLoading ? (
                   <RefreshCw className="w-4 h-4 animate-spin" />
                 ) : (
-                  <Sparkles className="w-4 h-4 text-amber-300" />
+                  <FileText className="w-4 h-4" />
                 )}
                 <span>Run AI Feasibility</span>
               </button>
@@ -464,7 +469,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           <div className="space-y-4">
             {!aiReport ? (
               <div className="p-6 text-center bg-surface-100/60 rounded-xl border border-surface-200">
-                <Sparkles className="w-8 h-8 text-amber-500 mx-auto mb-2" />
+                <FileText className="w-8 h-8 text-surface-400 mx-auto mb-2" />
                 <h4 className="text-xs font-bold text-surface-900 mb-1">
                   AI Planning Review Not Generated
                 </h4>
@@ -474,9 +479,9 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 <button
                   onClick={handleRunAiEvaluation}
                   disabled={isAiLoading}
-                  className="inline-flex items-center gap-1.5 py-2 px-4 rounded-lg text-xs font-bold bg-primary-500 text-white hover:bg-primary-600 transition-colors disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 py-2 px-4 rounded-lg text-xs font-bold bg-primary-500 text-surface-50 hover:bg-primary-600 transition-colors disabled:opacity-50"
                 >
-                  {isAiLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-300" />}
+                  {isAiLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
                   <span>Generate Feasibility Audit</span>
                 </button>
               </div>
@@ -492,7 +497,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs font-bold">Feasibility Index</span>
                         {aiReport.isOfflineFallback && (
-                          <span className="text-[10px] px-1.5 py-0.2 bg-amber-100 dark:bg-amber-950 text-amber-600 rounded">
+                          <span className="text-[10px] px-1.5 py-0.2 bg-state-warning/15 dark:bg-state-warning/20 text-state-warning rounded">
                             CoCT Heuristic Model
                           </span>
                         )}
@@ -559,8 +564,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                           hurdle.severity === 'HIGH'
                             ? 'bg-red-100 dark:bg-red-950 text-red-600'
                             : hurdle.severity === 'MEDIUM'
-                            ? 'bg-amber-100 dark:bg-amber-950 text-amber-600'
-                            : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-600'
+                            ? 'bg-state-warning/15 dark:bg-state-warning/20 text-state-warning'
+                            : 'bg-state-success/15 dark:bg-state-success/20 text-state-success'
                         }`}>
                           {hurdle.severity}
                         </span>
@@ -633,7 +638,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               variant: 'default',
             });
           }}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-white transition-colors shadow-sm"
+          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors shadow-sm"
         >
           <FileText className="w-3.5 h-3.5" />
           <span>PDF Dossier</span>

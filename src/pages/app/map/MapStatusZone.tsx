@@ -40,6 +40,10 @@
  *   Output: Camera resets, style toggles, layer attribution removals
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8): bearing caption moved to sentence case with normal
+ *     tracking at 11px (L10). Top-left, mini-map and control-stack wrappers
+ *     transition left / right rather than transition-all (L17). The Google Live
+ *     Traffic ring is deliberately untouched - it reports a genuinely live feed.
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets), dynamic rightOffset integration via useMapWorkspace for drawer collision avoidance, and font-mono tabular-nums telemetry readouts.
  *   - 2026-11-07: Added safe-area-inset and max-viewport bounds on mobile controls to prevent notch and edge overflows.
  *   - 2026-11-07: Converted MapLegend and UnifiedMapControlStack to React.lazy() with Suspense to resolve [INEFFECTIVE_DYNAMIC_IMPORT] warnings and isolate bundle chunks.
@@ -166,7 +170,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           reset-north lives in UnifiedMapControlStack — this is read-only telemetry) */}
       <div
         className={cn(
-          "absolute top-4 flex flex-col gap-2.5 pointer-events-auto max-w-xs transition-all duration-300",
+          "absolute top-4 flex flex-col gap-2.5 pointer-events-auto max-w-xs transition-[left] duration-300",
           !isPanelExpanded || isMapFullscreen ? "left-16" : "left-4",
         )}
       >
@@ -184,7 +188,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             <span className="font-mono tabular-nums text-xs font-bold tracking-tight text-surface-900 dark:text-surface-100">
               {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
             </span>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+            <span className="text-[11px] tracking-normal text-surface-500">
               {(() => {
                 const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
                 if (deg >= 337.5 || deg < 22.5) return 'North';
@@ -278,7 +282,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       {!isTableDrawerOpen && (
         <div
           style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
-          className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+8rem)] right-2 sm:right-4 pointer-events-auto hidden lg:block transition-all duration-300"
+          className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+8rem)] right-2 sm:right-4 pointer-events-auto hidden lg:block transition-[right] duration-300"
         >
           {isMapReady && (
             <Suspense fallback={null}>
@@ -297,7 +301,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       {/* Unified Map Control Stack (Bottom-Right: camera/nav/layers only — Slice 1) */}
       <div
         style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
-        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] right-2 sm:right-4 pointer-events-auto transition-all duration-300"
+        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] right-2 sm:right-4 pointer-events-auto transition-[right] duration-300"
       >
         <Suspense fallback={null}>
           <UnifiedMapControlStack

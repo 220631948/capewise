@@ -32,7 +32,7 @@
  *
  * DEPENDENCIES:
  *   - React (useState, useMemo)
- *   - lucide-react icons (Layers, Building2, Ruler, ShieldAlert, Info, Maximize2, Compass, CheckCircle2, AlertTriangle, Sparkles)
+ *   - lucide-react icons (Layers, Building2, Ruler, ShieldAlert, Info, Maximize2, Compass, CheckCircle2, AlertTriangle)
  *   - @/services/ZoningEnvelopeMassingService (calculateStatutoryBulk, getDmsZoningParams, calculateBuildableFootprint, DMS_STATUTORY_DISCLAIMER)
  *   - @/types/spatial (ErfRecord)
  *   - @/lib/utils (cn)
@@ -51,6 +51,11 @@
  *   - 2026-09-10: Created for 3D Massing & Statutory Zoning Envelope visualizer
  *   - 2026-09-22: Added statutory setback offsets and buildable footprint coverage analysis.
  *     Enforced strict design token compliance (surface-* tokens, zero raw white/black).
+ *   - 2026-11-29 (unslop pass 8): M15 replaced the decorative Sparkles glyph on the
+ *     buildable-footprint header with Ruler; removed the decorative animate-spin-slow
+ *     from the header Compass (a static heading icon is never live); off-system
+ *     emerald/amber/rose classes migrated to state-success / state-warning /
+ *     state-error so the advisory boxes flip with the theme.
  *
  * AI AGENT NOTES:
  *   - Coordinates must remain strictly WGS84 EPSG:4326 [lng, lat]
@@ -68,8 +73,7 @@ import {
   Maximize2,
   Compass,
   CheckCircle2,
-  AlertTriangle,
-  Sparkles
+  AlertTriangle
 } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import {
@@ -155,7 +159,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
   return (
     <div className={cn('space-y-4 text-surface-800', className)}>
       {/* Header & Scheme Identity */}
-      <div className="p-4 bg-gradient-to-br from-primary-50 to-primary-100/50 dark:from-primary-950/40 dark:to-surface-900 border border-primary-200/80 dark:border-primary-800/50 rounded-xl">
+      <div className="p-4 bg-primary-50 dark:bg-primary-950/30 border border-primary-200/80 dark:border-primary-800/50 rounded-xl">
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-600 text-surface-50 tracking-wide uppercase">
@@ -179,7 +183,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         {/* 3D Massing Status & Camera Perspective Indicator */}
         <div className="mt-3 pt-3 border-t border-primary-200/60 dark:border-primary-800/40 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 text-primary-700 dark:text-primary-300 font-medium">
-            <Compass className="h-4 w-4 animate-spin-slow text-primary-600 dark:text-primary-400" />
+            <Compass className="h-4 w-4 text-primary-600 dark:text-primary-400" />
             <span>3D Perspective (45° Pitch Tilt)</span>
           </div>
           <div className="flex items-center gap-2">
@@ -189,7 +193,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
               className={cn(
                 'px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer min-h-[32px]',
                 effectiveApplySetbacks
-                  ? 'bg-emerald-600 text-surface-50 border-emerald-600 shadow-xs'
+                  ? 'bg-state-success text-surface-50 border-state-success shadow-xs'
                   : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
               )}
             >
@@ -260,7 +264,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
               m
             </span>
           </div>
-          <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1">
+          <p className="text-[11px] font-medium text-state-success dark:text-state-success mt-1 flex items-center gap-1">
             <CheckCircle2 className="h-3 w-3" />
             <span>~{bulkEnvelope.estimatedStoreys} Storeys Estimated</span>
           </p>
@@ -318,8 +322,8 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
 
       {/* Statutory Capping Alert (e.g. SR1 1500m² cap) */}
       {bulkEnvelope.isFloorSpaceCapped && (
-        <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-200">
-          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+        <div className="p-3 bg-state-warning/10 border border-state-warning/30 rounded-xl flex items-start gap-2.5 text-xs text-state-warning dark:text-state-warning">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-state-warning dark:text-state-warning mt-0.5" />
           <div>
             <span className="font-bold">Statutory DMS Ceiling Enforced:</span> Gross Floor Area is capped at{' '}
             <strong>{bulkEnvelope.maxFloorSpaceCapM2} m²</strong> under {bulkEnvelope.zoningCode} scheme regulations
@@ -355,7 +359,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
           {/* Common Boundary Setback */}
           <div className="flex items-center justify-between p-2 rounded-lg bg-surface-100/70 border border-surface-200/60">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span className="w-2 h-2 rounded-full bg-state-success" />
               <span className="font-medium text-surface-800">Common Boundary (Side)</span>
             </div>
             <span className="font-mono font-bold text-surface-900 px-2 py-0.5 rounded bg-surface-50 border border-surface-200 dark:border-surface-600">
@@ -380,7 +384,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
           <div className="mt-3 pt-3 border-t border-surface-200 space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-primary-500" />
+                <Ruler className="h-3.5 w-3.5 text-primary-500" />
                 <span className="text-[11px] font-bold text-surface-900">
                   Buildable Footprint Analysis
                 </span>
@@ -392,7 +396,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
 
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="p-2 rounded-lg bg-surface-100/80 border border-surface-200/60">
-                <span className="block text-[9px] uppercase tracking-wider text-surface-500 dark:text-surface-400">
+                <span className="block text-[11px] uppercase tracking-wider text-surface-500 dark:text-surface-400">
                   Buildable
                 </span>
                 <span className="text-xs font-bold font-mono text-surface-900">
@@ -400,7 +404,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
                 </span>
               </div>
               <div className="p-2 rounded-lg bg-surface-100/80 border border-surface-200/60">
-                <span className="block text-[9px] uppercase tracking-wider text-surface-500 dark:text-surface-400">
+                <span className="block text-[11px] uppercase tracking-wider text-surface-500 dark:text-surface-400">
                   Max Coverage
                 </span>
                 <span className="text-xs font-bold font-mono text-surface-900">
@@ -408,7 +412,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
                 </span>
               </div>
               <div className="p-2 rounded-lg bg-surface-100/80 border border-surface-200/60">
-                <span className="block text-[9px] uppercase tracking-wider text-surface-500 dark:text-surface-400">
+                <span className="block text-[11px] uppercase tracking-wider text-surface-500 dark:text-surface-400">
                   Sterilized
                 </span>
                 <span className="text-xs font-bold font-mono text-surface-900">
@@ -418,8 +422,8 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             </div>
 
             {buildableFootprint.isConstrained && (
-              <div className="p-2.5 bg-rose-500/10 border border-rose-500/30 rounded-xl flex items-start gap-2 text-xs text-rose-800 dark:text-rose-200">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
+              <div className="p-2.5 bg-state-error/10 border border-state-error/30 rounded-xl flex items-start gap-2 text-xs text-state-error dark:text-state-error">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-state-error dark:text-state-error mt-0.5" />
                 <div>
                   <span className="font-bold">Severe Setback Constraint:</span> Statutory boundary clearances sterilize{' '}
                   <strong>{buildableFootprint.sterilizedPct}%</strong> of this erf (leaving only{' '}
@@ -445,14 +449,14 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         </h4>
         <div className="space-y-1.5 text-xs">
           <div>
-            <span className="font-semibold text-emerald-700 dark:text-emerald-400 text-[11px] uppercase tracking-wide">
+            <span className="font-semibold text-state-success dark:text-state-success text-[11px] uppercase tracking-wide">
               Primary Rights:
             </span>
             <div className="flex flex-wrap gap-1.5 mt-1">
               {baseZoneParams.primaryUses.map((use, idx) => (
                 <span
                   key={idx}
-                  className="px-2 py-0.5 rounded text-[11px] bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50"
+                  className="px-2 py-0.5 rounded text-[11px] bg-state-success/10 dark:bg-state-success/10 text-state-success dark:text-state-success border border-state-success/30 dark:border-state-success/30"
                 >
                   {use}
                 </span>
@@ -460,14 +464,14 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             </div>
           </div>
           <div className="pt-2">
-            <span className="font-semibold text-amber-700 dark:text-amber-400 text-[11px] uppercase tracking-wide">
+            <span className="font-semibold text-state-warning dark:text-state-warning text-[11px] uppercase tracking-wide">
               Consent Uses:
             </span>
             <div className="flex flex-wrap gap-1.5 mt-1">
               {baseZoneParams.consentUses.map((use, idx) => (
                 <span
                   key={idx}
-                  className="px-2 py-0.5 rounded text-[11px] bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/50"
+                  className="px-2 py-0.5 rounded text-[11px] bg-state-warning/10 dark:bg-state-warning/20/40 text-state-warning dark:text-state-warning border border-state-warning/30 dark:border-state-warning/30"
                 >
                   {use}
                 </span>

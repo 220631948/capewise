@@ -31,6 +31,9 @@
  *     Banner UI + retry action.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 7): dropped the trailing period on the not-enabled
+ *     heading; the skeleton's animate-pulse is a legitimate loading affordance and
+ *     stays (C4).
  *   - Banner hides when the service is fully healthy.
  *
  * AI AGENT NOTES:
@@ -61,7 +64,7 @@ export const EarthEngineStatusBanner: React.FC<{ className?: string }> = ({ clas
       <div className={`p-4 bg-surface-50 border border-surface-200 rounded-lg flex items-start gap-3 ${className}`}>
         <Lock className="h-5 w-5 text-surface-400 shrink-0 mt-0.5" />
         <div>
-          <h4 className="text-sm font-semibold text-surface-900 mb-1">Environmental Intelligence not enabled.</h4>
+          <h4 className="text-sm font-semibold text-surface-900 mb-1">Environmental Intelligence not enabled</h4>
           <p className="text-xs text-surface-600">
             Sign in with an Earth Engine-enabled Google account to activate environmental layers.
           </p>

@@ -27,6 +27,9 @@
  *   into WorkspacePanelLayout.
  *
  * CHANGE NOTES:
+ *   - 2026-11-29 (unslop pass 8): C3 — the commercial checkout success toast title
+ *     is now "Dossier ready" ("Unlocked" was hype); M15 replaced the decorative
+ *     Sparkles glyph on the Consult CapeWise AI dropdown item with Bot.
  *   - 2026-11-11 (Priority 1A): Added commercialInitialProfile state + onOpenCommercialCheckout
  *     handoff to PropertyTab/DossierTierComparisonTable, reset default CTA to TIER_1_FACTUAL,
  *     and added public redacted Sea Point SAMPLE PDF link in secondary dropdown menu.
@@ -51,7 +54,7 @@ import {
   FileStack,
   ExternalLink,
   Download,
-  Sparkles,
+  Bot,
   MoreVertical,
   Layers,
   MapPin,
@@ -785,7 +788,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   </DropdownMenuItem>
                   <DropdownMenuSeparator className="bg-surface-200/80 dark:bg-surface-800" />
                   <DropdownMenuItem onClick={handleConsultAi} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <Sparkles className="h-4 w-4 text-primary-600 dark:text-primary-400" />                    <span>Consult CapeWise AI</span>
+                    <Bot className="h-4 w-4 text-primary-600 dark:text-primary-400" />                    <span>Consult CapeWise AI</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -1036,7 +1039,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
           onComplete={(result) => {
             setIsCommercialModalOpen(false);
             toast({
-              title: "Dossier Unlocked",
+              title: "Dossier ready",
               description: `Verification Seal #${result.sealId.slice(0, 8)} issued. Vector PDF download ready.`,
               variant: "default",
             });

@@ -51,6 +51,11 @@
  *     legend swatch UI that mirrors ActiveVectorLayer match expressions.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8): DEMO / ACTIVE badges are now quiet muted-mono
+ *     suffixes on the group name ("Solar Irradiance Potential (demo)") instead of
+ *     filled rounded-full pills (L12). Title, tab and group-header labels moved to
+ *     sentence case, normal tracking and 11px (L11). Panel transitions
+ *     [width,max-height]; tabs transition colors (L17).
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets on tabs and header controls), micro-labels, and eliminated raw black/white swatch borders.
  *   - 2026-10-28: Removed dark:bg-surface-950 override (which turned legend white in dark mode)
  *     and standardized text to text-surface-900 / text-surface-700, fixing 1.91:1 contrast failure.
@@ -385,7 +390,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
     <div
       data-overlay-id="map-legend"
       className={cn(
-        "bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 rounded-xl shadow-xl transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[min(285px,calc(100vw-2rem))]",
+        "bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 rounded-xl shadow-xl transition-[width,max-height] duration-300 pointer-events-auto flex flex-col overflow-hidden max-w-[min(285px,calc(100vw-2rem))]",
         isOpen ? "w-[270px] max-h-[420px]" : "w-[130px] max-h-[44px]",
         className
       )}
@@ -397,7 +402,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
           aria-label="Expand map legend panel"
           className="px-4 py-3 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center justify-between w-full hover:bg-surface-100/50 dark:hover:bg-surface-800/50 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
         >
-          <h2 className="text-[10px] uppercase font-bold tracking-wider text-surface-700 dark:text-surface-200 font-mono flex items-center gap-1.5 m-0 p-0">
+          <h2 className="text-[11px] font-bold tracking-normal text-surface-700 dark:text-surface-200 font-mono flex items-center gap-1.5 m-0 p-0">
             <Layers className="h-3.5 w-3.5 text-primary-500" />
             Map Legend
           </h2>
@@ -405,7 +410,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
         </button>
       ) : (
         <div className="px-3 py-1.5 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center justify-between w-full min-h-[44px]">
-          <h2 className="text-[10px] uppercase font-bold tracking-wider text-surface-700 dark:text-surface-200 font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
+          <h2 className="text-[11px] font-bold tracking-normal text-surface-700 dark:text-surface-200 font-mono flex items-center gap-1.5 m-0 p-0 pl-1">
             <Layers className="h-3.5 w-3.5 text-primary-500" />
             Map Legend
           </h2>
@@ -437,7 +442,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <button
               onClick={() => setLegendTab('active')}
               className={cn(
-                "flex-1 text-[10px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all cursor-pointer font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
+                "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
                 legendTab === 'active'
                   ? "bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 font-bold shadow-xs"
                   : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
@@ -448,7 +453,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <button
               onClick={() => setLegendTab('reference')}
               className={cn(
-                "flex-1 text-[10px] font-bold uppercase tracking-wider py-1.5 rounded-lg transition-all cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
+                "flex-1 text-[11px] font-bold tracking-normal py-1.5 rounded-lg transition-colors cursor-pointer font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]",
                 legendTab === 'reference'
                   ? "bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 shadow-xs"
                   : "text-surface-500 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100"
@@ -482,23 +487,21 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                     "space-y-2 transition-opacity",
                     legendTab === 'reference' && !isItemActive && "opacity-60"
                   )}>
-                    <h3 className="text-[10px] font-bold text-surface-700 dark:text-surface-200 flex items-center justify-between uppercase tracking-wide">
-                      <span className="flex items-center gap-1.5">
-                        <Icon className="h-3 w-3 text-surface-500" />
-                        {item.name}
+                    <h3 className="text-[11px] font-bold tracking-normal text-surface-700 dark:text-surface-200 flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Icon className="h-3 w-3 text-surface-500 shrink-0" />
+                        <span className="truncate">{item.name}</span>
                       </span>
-                      <span className="flex items-center gap-1">
-                        {item.demo && (
-                          <span className="text-[10px] bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1 py-0.2 rounded-full font-bold">
-                            DEMO
-                          </span>
-                        )}
-                        {legendTab === 'reference' && isItemActive && (
-                          <span className="text-[10px] bg-primary-500/10 text-primary-600 dark:text-primary-400 px-1 py-0.2 rounded-full font-bold">
-                            ACTIVE
-                          </span>
-                        )}
-                      </span>
+                      {item.demo && (
+                        <span className="font-mono text-[11px] text-surface-400 shrink-0">
+                          (demo)
+                        </span>
+                      )}
+                      {legendTab === 'reference' && isItemActive && (
+                        <span className="font-mono text-[11px] text-surface-400 shrink-0">
+                          (active)
+                        </span>
+                      )}
                     </h3>
                     <div className="space-y-1.5 pl-4 bg-surface-100/50 dark:bg-surface-800/40 p-1.5 rounded-lg border border-surface-200/60 dark:border-surface-700/50">
                       {item.colors.length === 0 && (

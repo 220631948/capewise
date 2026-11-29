@@ -45,6 +45,10 @@
  *     classes in favor of state-success/state-warning/primary tokens; applied text-[10px]
  *     font-bold uppercase tracking-wider micro-labels; formatted metric numbers and dimensions
  *     with tabular-nums font-mono text-xs font-semibold; enforced min-44px touch targets on disclosures.
+ *   - 2026-11-29 (unslop pass 8): L7 — the cadastral geometry metrics are no longer
+ *     equal halves: Area leads at two-thirds width with Zoning DMS compact beside it
+ *     (Elevation keeps its full-width row); L18 raised the two remaining 9px
+ *     sub-chrome chips (POPIA Compliant, provenance verification status) to 11px.
  *
  * AI AGENT NOTES:
  *   - Design tokens: surface-*, primary-*, and state-* scales only
@@ -168,7 +172,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
             <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider flex items-center gap-1.5">
               <Building2 className="h-3 w-3" /> Ownership Details
             </span>
-            <span className="text-[9px] uppercase font-bold text-state-success bg-state-success/10 px-1.5 py-0.5 border border-state-success/20 rounded">
+            <span className="text-[11px] uppercase font-bold text-state-success bg-state-success/10 px-1.5 py-0.5 border border-state-success/20 rounded">
               POPIA Compliant
             </span>
           </div>
@@ -206,8 +210,8 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       </div>
 
       {/* Cadastral Geometry Metrics */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-3 rounded-xl border border-surface-200/80 dark:border-surface-800">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div className="sm:col-span-2 bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-3 rounded-xl border border-surface-200/80 dark:border-surface-800">
           <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider flex items-center gap-1.5 mb-1">
             <Map className="h-3 w-3" /> Area
           </span>
@@ -306,7 +310,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
           <div className="flex justify-between border-b border-surface-100 dark:border-surface-800 pb-1.5 items-center">
             <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Verification Status</span>
             <span className={cn(
-              "font-bold uppercase text-[9px] px-1.5 py-0.5 rounded",
+              "font-bold uppercase text-[11px] px-1.5 py-0.5 rounded",
               feature.provenance?.verificationStatus === 'verified-source-record'
                 ? "bg-state-success/15 text-state-success border border-state-success/30"
                 : "bg-state-warning/15 text-state-warning border border-state-warning/30"

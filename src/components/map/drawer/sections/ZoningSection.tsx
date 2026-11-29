@@ -30,6 +30,11 @@
  * DESIGN TOKENS: surface-*, primary-*, zoning-* only — never raw accent colors.
  * The zoning-* ramp is the categorical land-use axis; state-* is the health
  * axis and must never be re-keyed onto land use.
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-29 (unslop pass 8): L7 — the development-parameters grid leads with a
+ *     full-width Floor Factor tile above five compact tiles, and the extent /
+ *     market-value strip is now 3/5 + 2/5 instead of two equal halves.
  * ============================================================
  */
 import React from 'react';
@@ -185,8 +190,8 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
       </div>
 
       {/* ── Development parameters grid ── */}
-      <div className="grid grid-cols-2 gap-2">
-        <div className="bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <div className="col-span-2 sm:col-span-3 bg-surface-100/70 dark:bg-surface-800/60 p-3 rounded-lg border border-surface-200/60 dark:border-surface-700/60 text-center">
           <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Floor Factor</div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {zoningEnvelope.floorFactor.toFixed(1)}
@@ -240,14 +245,14 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
       </div>
 
       {/* ── Extent & valuation strip ── */}
-      <div className="grid grid-cols-2 gap-2">
-        <div className="bg-surface-50/60 dark:bg-surface-900/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/40 text-center">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <div className="sm:col-span-3 bg-surface-50/60 dark:bg-surface-900/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/40 text-center">
           <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Extent</div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {extentM2 != null ? `${Number(extentM2).toLocaleString()} m²` : '—'}
           </div>
         </div>
-        <div className="bg-surface-50/60 dark:bg-surface-900/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/40 text-center">
+        <div className="sm:col-span-2 bg-surface-50/60 dark:bg-surface-900/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/40 text-center">
           <div className="text-[10px] uppercase font-bold text-surface-500 tracking-wider mb-0.5">Market Value</div>
           <div className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">
             {marketValuation != null ? `R ${Number(marketValuation).toLocaleString()}` : '—'}

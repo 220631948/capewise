@@ -32,6 +32,9 @@
  *     Updated style persisted to the drawing document.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 7): title and image placeholders shortened with
+ *     ellipses dropped (C7). Close button transitions the property it changes
+ *     rather than transition-all (L17).
  *   - Only affects drawings owned by the active project/workspace.
  *   - 2026-09-04: Added aria-label="Create new project" and aria-hidden to the
  *     Plus icon-only button to fix Lighthouse button-name accessibility audit.
@@ -157,7 +160,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
           <Palette className="h-4 w-4 text-primary-500" />
           Drawing Properties
         </CardTitle>
-        <button onClick={onClose} aria-label="Close drawing style editor" className="p-1.5 hover:bg-surface-200 rounded-lg text-surface-400 hover:text-surface-900 transition-all">
+        <button onClick={onClose} aria-label="Close drawing style editor" className="p-1.5 hover:bg-surface-200 rounded-lg text-surface-400 hover:text-surface-900 transition-colors">
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </CardHeader>
@@ -168,7 +171,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
             value={title} 
             onChange={(e) => onTitleChange(e.target.value)}
             className="h-10 text-sm bg-surface-50 border-surface-100 rounded-lg"
-            placeholder="Drawing name..."
+            placeholder="Drawing name"
           />
         </div>
 
@@ -219,7 +222,7 @@ export const DrawingStyleEditor: React.FC<DrawingStyleEditorProps> = ({
               value={imageUrl || ''} 
               onChange={(e) => onImageUrlChange(e.target.value || null)}
               className="h-10 text-[10px] bg-surface-50 border-surface-100 rounded-lg flex-1"
-              placeholder="URL or Upload..."
+              placeholder="URL or upload"
             />
             <input
               type="file"

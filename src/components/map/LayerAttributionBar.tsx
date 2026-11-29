@@ -40,6 +40,10 @@
  *     Visual attribution tags and layer management events
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8): the header status dot is no longer an animate-ping
+ *     ring - the bar reports loaded layers, not live telemetry, so the ping stayed
+ *     on permanently (M12). Outer and chip transitions name the property they
+ *     change (L17). Provenance badge raised from 9px to 11px (L18).
  *   - 2026-10-28: Replaced bg-surface-900/60 with bg-surface-100/60 and updated text tokens
  *     to text-surface-900 / text-surface-600, fixing 3.07:1 contrast failure on EPSG:4326 badge.
  *   - Built to satisfy CapeWise Layer Lifecycle & Provenance Audit requirements
@@ -129,7 +133,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
   return (
     <div
       className={cn(
-        'absolute bottom-8 left-14 z-[var(--z-controls,20)] transition-all duration-200 pointer-events-auto',
+        'absolute bottom-8 left-14 z-[var(--z-controls,20)] pointer-events-auto',
         className
       )}
       role="region"
@@ -139,10 +143,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
         {/* Compact Header Bar */}
         <div className="flex items-center justify-between px-3 py-1.5 gap-2 border-b border-surface-800">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="flex h-2 w-2 relative">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-            </span>
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
             <span className="font-semibold text-surface-100 flex items-center gap-1.5 truncate">
               <Layers className="w-3.5 h-3.5 text-primary-400" />
               <span>{activeLayers.length} Active Spatial {activeLayers.length === 1 ? 'Layer' : 'Layers'}</span>
@@ -182,7 +183,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
               <div
                 key={layer.id}
                 className={cn(
-                  'flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] whitespace-nowrap transition-all cursor-pointer',
+                  'flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] whitespace-nowrap transition-colors cursor-pointer',
                   isSelected
                     ? 'bg-surface-800 border-primary-500/60 text-surface-100'
                     : 'bg-surface-800/60 border-surface-700/60 text-surface-300 hover:border-surface-600'
@@ -199,7 +200,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                 <span className="font-medium truncate max-w-[130px]">{layer.title}</span>
                 <span
                   className={cn(
-                    'text-[9px] font-mono px-1 rounded border',
+                    'text-[11px] font-mono px-1 rounded border',
                     provConfig.badgeClass
                   )}
                 >

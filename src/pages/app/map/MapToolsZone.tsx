@@ -23,7 +23,7 @@
  *   - MapToolsZoneProps interface
  *
  * DEPENDENCIES:
- *   - react (Suspense), lucide-react (Ruler, Sparkles, X)
+ *   - react (Suspense), lucide-react (Ruler, Layers, X)
  *   - @/components/map/toolbars/SpatialActionPill
  *   - @/components/map/buffer/ParametricBufferPanel
  *   - @/components/map/intersection/IntersectionResultsPanel
@@ -37,6 +37,11 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8/9): the intersecting-parcel count is now quiet mono
+ *     text with a centre-dot separator instead of a filled rounded-full pill (L4).
+ *     Sparkles animate-pulse on the Similar-Parcels HUD tile replaced with a static
+ *     Layers glyph in the amber text role (M1). Remaining transition-all sites
+ *     name the property each element actually changes (L17).
  *   - 2026-11-13 (Phase 4): lazy-mounts SelectionWorkbench for select-by-attribute /
  *     select-by-location and FeatureAttributeTable for the generic attribute table;
  *     new optional getSelectionFeatures prop supplies the vector snapshot; circle
@@ -60,7 +65,7 @@
 
 import React, { Suspense, lazy, type RefObject } from "react";
 import type { MapRef } from "react-map-gl/maplibre";
-import { Ruler, Sparkles, X } from "lucide-react";
+import { Ruler, Layers, X } from "lucide-react";
 import bbox from "@turf/bbox";
 import { cn } from "@/lib/utils";
 import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
@@ -173,7 +178,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       {/* Top-Center Spatial Action Pill */}
       <div
         className={cn(
-          "absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto w-[calc(100%-0.75rem)] sm:w-auto max-w-[calc(100vw-0.75rem)] px-1 sm:px-0 transition-all duration-300",
+          "absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto w-[calc(100%-0.75rem)] sm:w-auto max-w-[calc(100vw-0.75rem)] px-1 sm:px-0 transition-[top] duration-300",
           isSpatialBuilderOpen
             ? "top-[calc(env(safe-area-inset-top,0px)+17.5rem)]"
             : "top-[calc(env(safe-area-inset-top,0px)+4.75rem)] sm:top-[calc(env(safe-area-inset-top,0px)+5rem)]"
@@ -266,7 +271,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       {/* Parametric Buffer Panel & Intersection Results (Right Dock offset) */}
       <div
         style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
-        className="absolute top-[calc(env(safe-area-inset-top,0px)+7rem)] flex max-h-[calc(100vh-10rem)] sm:max-h-[calc(100vh-8rem)] flex-col gap-4 sm:gap-6 overflow-y-auto pointer-events-auto transition-all duration-300 w-[calc(100vw-1rem)] sm:w-auto right-2 sm:right-4 max-w-[calc(100vw-1rem)] sm:max-w-[min(45vw,26rem)]"
+        className="absolute top-[calc(env(safe-area-inset-top,0px)+7rem)] flex max-h-[calc(100vh-10rem)] sm:max-h-[calc(100vh-8rem)] flex-col gap-4 sm:gap-6 overflow-y-auto pointer-events-auto transition-[right] duration-300 w-[calc(100vw-1rem)] sm:w-auto right-2 sm:right-4 max-w-[calc(100vw-1rem)] sm:max-w-[min(45vw,26rem)]"
       >
         {showBuffer && (
           <div className="flex items-center gap-2">
@@ -288,8 +293,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               {isBufferPanelOpen ? "Hide Buffer" : "Buffer Tools"}
             </button>
             {parametricBuffer.bufferFeature && (
-              <span className="rounded-full bg-primary-600 px-2.5 py-1 font-mono tabular-nums text-[11px] font-bold text-surface-50 shadow-sm">
-                {parametricBuffer.intersectingFlat.length} intersecting
+              <span className="font-mono tabular-nums text-[11px] text-surface-600 dark:text-surface-300">
+                · {parametricBuffer.intersectingFlat.length} intersecting
               </span>
             )}
           </div>
@@ -405,7 +410,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       {(isMeasuringMode || liveMeasurement) && (
         <div
           style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : "16px" }}
-          className="absolute top-16 pointer-events-auto transition-all duration-300"
+          className="absolute top-16 pointer-events-auto transition-[right] duration-300"
         >
           <Suspense fallback={null}>
             <SiteMeasurementHUD
@@ -426,7 +431,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           <div className="flex items-center justify-between gap-4 border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
             <div className="flex items-center gap-2">
               <div className="p-1.5 bg-amber-500/20 text-amber-500 dark:text-amber-400 rounded-xl border border-amber-500/40">
-                <Sparkles className="w-4 h-4 animate-pulse" />
+                <Layers className="w-4 h-4" />
               </div>
               <div>
                 <h4 className="font-bold text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
@@ -462,7 +467,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                     duration: 1200,
                   });
                 }}
-                className="shrink-0 bg-surface-100/90 dark:bg-surface-800/90 hover:bg-surface-200/80 dark:hover:bg-surface-700/80 border border-amber-500/30 hover:border-amber-400 p-2 rounded-xl text-left transition-all min-w-[140px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="shrink-0 bg-surface-100/90 dark:bg-surface-800/90 hover:bg-surface-200/80 dark:hover:bg-surface-700/80 border border-amber-500/30 hover:border-amber-400 p-2 rounded-xl text-left transition-colors min-w-[140px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono tabular-nums font-bold text-xs text-surface-900 dark:text-surface-100">

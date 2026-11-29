@@ -35,6 +35,8 @@
  *     Rendered telemetry bar with expandable layer legend popover.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8): mini-legend title moved to sentence case, normal
+ *     tracking and 11px, matching the rest of the label family (L11).
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets), strict z-[var(--z-status,10)], and font-mono tabular-nums coordinates (5 decimals).
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
  *     Blueprint (Decision 1, Phase 3).
@@ -97,8 +99,8 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
             transition={{ duration: 0.15 }}
             className="rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 p-3 shadow-xl backdrop-blur-md max-w-xs"
           >
-            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-2 font-display">
-              Active Layer Symbology
+            <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-2 font-display">
+              Active layer symbology
             </span>
             <div className="space-y-1.5 text-xs">
               <div className="flex items-center gap-2">

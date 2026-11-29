@@ -30,6 +30,16 @@
  *     Zoom/fullscreen/preset commands to the map.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8/9): exceeded-limit message de-shouted and re-punctuated
+ *     with an em dash, trailing period dropped (C6). Quota progress fill
+ *     transitions [width] (M10) and Sparkles on the API-requests readout is now Gauge -
+ *     sparkles promise AI on a non-AI metric (M14). Neither quota dot pulses on
+ *     threshold state alone: useQuotaMonitor exposes no in-flight probe, so the
+ *     persistent pulse read as live work that was not happening; the expanded-panel
+ *     ping ring span was removed entirely (L1). All sub-11px quota chrome raised to
+ *     11px (L18) and every remaining transition-all site converted to
+ *     transition-colors (L17). This component still has zero importers; the edits
+ *     land for the next consumer.
  *   - Quota warnings are informational, not blocking.
  *   - Supports className and style props for responsive dynamic docking without collision.
  *   - Default isMinimized set to true to preserve unobstructed map canvas.
@@ -48,7 +58,7 @@ import React from 'react';
 import { MapRef } from 'react-map-gl/maplibre';
 import { useQuotaMonitor } from '@/hooks/useQuotaMonitor';
 import { MapPresetSelector } from './MapPresetSelector';
-import { ZoomIn, ZoomOut, Maximize2, Minimize2, ShieldAlert, Sparkles, AlertTriangle, Target, Car, Compass } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Minimize2, ShieldAlert, Gauge, AlertTriangle, Target, Car, Compass } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import type { UnifiedBaseStyle } from '@/types/spatial';
@@ -142,7 +152,7 @@ export const MapController: React.FC<MapControllerProps> = ({
       <div 
         style={style}
         className={cn(
-          "absolute bottom-6 right-20 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-2xl p-2 flex items-center gap-2 backdrop-blur-md font-sans pointer-events-auto transition-all duration-300",
+          "absolute bottom-6 right-20 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-2xl p-2 flex items-center gap-2 backdrop-blur-md font-sans pointer-events-auto transition-colors duration-300",
           className
         )}
         aria-label="Map Controller Minimized"
@@ -158,7 +168,7 @@ export const MapController: React.FC<MapControllerProps> = ({
             aria-label="Controls - Expand Map Controller Engine"
             aria-describedby="tooltip-ctrl-expand"
           >
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
             <span className="font-mono text-[10px] uppercase text-primary-400">Controls</span>
           </button>
           <span id="tooltip-ctrl-expand" role="tooltip" className="sr-only">Expand Map Controller</span>
@@ -197,7 +207,7 @@ export const MapController: React.FC<MapControllerProps> = ({
     <div 
       style={style}
       className={cn(
-        "absolute bottom-16 right-4 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-[0_10px_35px_-5px_rgba(0,0,0,0.85)] p-4 flex flex-col gap-3.5 backdrop-blur-md max-w-sm font-sans pointer-events-auto transition-all duration-300",
+        "absolute bottom-16 right-4 z-[var(--z-controls,20)] bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-2xl shadow-[0_10px_35px_-5px_rgba(0,0,0,0.85)] p-4 flex flex-col gap-3.5 backdrop-blur-md max-w-sm font-sans pointer-events-auto transition-colors duration-300",
         className
       )}
       aria-label="Map Controls Overlay"
@@ -210,16 +220,10 @@ export const MapController: React.FC<MapControllerProps> = ({
           </span>
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1">
-              <span className="relative flex h-2 w-2">
-                <span className={cn(
-                  "animate-ping absolute inline-flex h-full w-full rounded-full opacity-75",
-                  isExceeded ? "bg-rose-400" : isNearingLimit ? "bg-amber-400" : "bg-emerald-400"
-                )}></span>
-                <span className={cn(
-                  "relative inline-flex rounded-full h-2 w-2",
-                  isExceeded ? "bg-rose-500" : isNearingLimit ? "bg-amber-500" : "bg-emerald-500"
-                )}></span>
-              </span>
+              <span className={cn(
+                "relative inline-flex rounded-full h-2 w-2",
+                isExceeded ? "bg-rose-500" : isNearingLimit ? "bg-amber-500" : "bg-emerald-500"
+              )}></span>
               <span className="text-[10px] text-surface-400 font-medium font-mono">
                 Live GIS Session
               </span>
@@ -239,14 +243,14 @@ export const MapController: React.FC<MapControllerProps> = ({
         <div className="flex flex-col gap-1.5 bg-surface-900/40 border border-surface-900 rounded-xl p-2.5">
           <div className="flex items-center justify-between text-[10px] text-surface-400 font-mono">
             <span className="flex items-center gap-1 font-semibold text-surface-300">
-              <Sparkles className="w-3.5 h-3.5 text-primary-400" /> API Requests Limit
+              <Gauge className="w-3.5 h-3.5 text-primary-400" /> API requests limit
             </span>
             <span>{apiCallsCount} / {quotaLimit}</span>
           </div>
           <div className="w-full bg-surface-50 dark:bg-surface-100 rounded-full h-2 overflow-hidden border border-surface-200 dark:border-surface-300">
             <div 
               className={cn(
-                "h-full rounded-full transition-all duration-300",
+                "h-full rounded-full transition-[width] duration-300",
                 isExceeded ? "bg-rose-500" : isNearingLimit ? "bg-amber-500" : "bg-primary-500"
               )}
               style={{ width: `${Math.min((apiCallsCount / quotaLimit) * 100, 100)}%` }}
@@ -255,17 +259,17 @@ export const MapController: React.FC<MapControllerProps> = ({
           
           {/* warning notices */}
           {isExceeded ? (
-            <div className="flex items-center gap-1.5 text-[9px] text-rose-400 font-medium mt-1">
+            <div className="flex items-center gap-1.5 text-[11px] text-rose-400 font-medium mt-1">
               <ShieldAlert className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-              <span>Daily limits reached! Routing to local fallback cache.</span>
+              <span>Daily limits reached — routing to local fallback cache</span>
             </div>
           ) : isNearingLimit ? (
-            <div className="flex items-center gap-1.5 text-[9px] text-amber-500 font-medium mt-1">
+            <div className="flex items-center gap-1.5 text-[11px] text-amber-500 font-medium mt-1">
               <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               <span>Warning: Approaching 80% limit thresholds.</span>
             </div>
           ) : (
-            <span className="text-[9px] text-surface-500 font-mono">Standard enterprise allocation active</span>
+            <span className="text-[11px] text-surface-500 font-mono">Standard enterprise allocation active</span>
           )}
         </div>
       </div>
@@ -291,7 +295,7 @@ export const MapController: React.FC<MapControllerProps> = ({
 
       {/* 3. Base Map Selection Grids */}
       <div className="flex flex-col gap-2 pt-1">
-        <span className="text-[9px] uppercase font-bold tracking-widest text-surface-500 font-mono">
+        <span className="text-[11px] tracking-normal font-bold text-surface-500 font-mono">
           Basemap Projection Layer
         </span>
         <div className="grid grid-cols-4 gap-1.5 bg-surface-900 p-1 rounded-xl border border-surface-900">
@@ -309,7 +313,7 @@ export const MapController: React.FC<MapControllerProps> = ({
                 aria-pressed={isSel}
                 title={`Switch basemap projection to ${type.label}`}
                 className={cn(
-                  "py-1.5 px-0.5 rounded-lg text-[10px] font-bold text-center border transition-all cursor-pointer font-mono",
+                  "py-1.5 px-0.5 rounded-lg text-[10px] font-bold text-center border transition-colors cursor-pointer font-mono",
                   isSel
                     ? "bg-primary-500/20 border-primary-500/40 text-primary-300"
                     : "bg-transparent border-transparent text-surface-400 hover:text-white"
@@ -338,7 +342,7 @@ export const MapController: React.FC<MapControllerProps> = ({
             }}
             aria-label="Toggle Traffic Layer"
             className={cn(
-              "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer transition-all min-h-[44px] sm:min-h-[36px]",
+              "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer transition-colors min-h-[44px] sm:min-h-[36px]",
               activeLayers.includes('google-traffic')
                 ? "bg-state-success/20 border-state-success/40 text-state-success hover:bg-state-success/30"
                 : "bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900"
@@ -398,7 +402,7 @@ export const MapController: React.FC<MapControllerProps> = ({
               onClick={() => onSetBearingPitch(0, 0)}
               aria-label="Reset Orientation to North"
               className={cn(
-                "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 transition-all cursor-pointer min-h-[44px] sm:min-h-[36px]",
+                "flex items-center gap-1.5 border-surface-800 font-medium shrink-0 transition-colors cursor-pointer min-h-[44px] sm:min-h-[36px]",
                 (Math.abs(bearing) > 0.5 || pitch > 0.5)
                   ? "bg-rose-500/10 border-rose-500/40 text-rose-400 hover:bg-rose-500/20"
                   : "bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900"

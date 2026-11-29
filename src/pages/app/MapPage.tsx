@@ -417,7 +417,7 @@ const AddressPointLayer = lazy(() => import("@/components/map/AddressPointLayer"
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
 
-import { X, AlertTriangle, Sparkles, ShieldAlert, Compass, Copy, FileText, Disc3, Bookmark, Map as MapIcon } from "lucide-react";
+import { X, AlertTriangle, ShieldAlert, Compass, Copy, FileText, Disc3, Bookmark, Map as MapIcon } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
 import bbox from '@turf/bbox';
@@ -4505,14 +4505,11 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
                 e.stopPropagation();
                 mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
               }}
-              className="bg-surface-50/95 dark:bg-surface-100/95 text-state-warning dark:text-state-warning border border-state-warning/50 hover:border-state-warning text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xl hover:scale-110 transition-all flex items-center gap-1 font-mono group cursor-pointer"
-              title={`ERF ${m.erfNo} - ${m.similarityScore}% Match (${m.zoning})`}
+              className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 dark:text-surface-100 border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
+              title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
             >
-              <Sparkles className="w-3 h-3 text-state-warning animate-pulse" />
               <span>ERF {m.erfNo}</span>
-              <span className="bg-state-warning/10 text-state-warning border border-state-warning/30 px-1 rounded text-[11px]">
-                {m.similarityScore}%
-              </span>
+              <span className="text-state-warning tabular-nums">{m.similarityScore}%</span>
             </button>
           </Marker>
         ))}
@@ -6438,7 +6435,7 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
             exit={{ opacity: 0, y: -20, scale: 0.95 }}
             className="absolute bottom-24 left-1/2 -translate-x-1/2 z-toast bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-900 font-semibold backdrop-blur-md"
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-state-success animate-ping" />
+            <span className="h-1.5 w-1.5 rounded-full bg-state-success" />
             <span>{toastMsg}</span>
           </motion.div>
         )}

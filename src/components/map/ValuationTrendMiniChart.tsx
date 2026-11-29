@@ -7,7 +7,7 @@
  *   never loaded on the critical /app/map startup path.
  *
  * RESPONSIBILITIES:
- *   - Render AreaChart with smooth gradient fill and custom tooltip
+ *   - Render AreaChart with a flat low-opacity fill, one accent stroke, and a custom tooltip
  *   - Display AVM 10-year valuation progression
  *
  * ARCHITECTURE ROLE:
@@ -30,6 +30,12 @@
  * CHANGE NOTES:
  *   - 2026-09-07 perf: Extracted from FeaturePopup.tsx to decouple recharts/d3
  *     from initial map bundle and parcel click interactions.
+ *   - 2026-11-29 (unslop pass 8): L9 removed the emerald linearGradient area fill
+ *     and its raw #10b981 stops — the area is now a flat fill at 12% opacity with a
+ *     single 1.5px state-success stroke; L18 raised the axis tick (9px) and the
+ *     tooltip (9px) to 11px; tooltip text and the tick fill moved from raw hex /
+ *     text-white / emerald-400 onto var(--color-surface-500), text-surface-50 and
+ *     state-success so the chart flips with the theme.
  *
  * AI AGENT NOTES:
  *   - Maintain isAnimationActive={false} to avoid layout thrashing
@@ -62,17 +68,11 @@ export const ValuationTrendMiniChart: React.FC<ValuationTrendMiniChartProps> = (
   return (
     <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={50} initialDimension={{ width: 280, height: 80 }}>
       <AreaChart data={trendData} margin={{ top: 2, right: 3, left: 3, bottom: 2 }}>
-        <defs>
-          <linearGradient id="popupTrendGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
-            <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
-          </linearGradient>
-        </defs>
         <XAxis
           dataKey="year"
           axisLine={false}
           tickLine={false}
-          tick={{ fontSize: 9, fill: '#64748b', fontWeight: 500 }}
+          tick={{ fontSize: 11, fill: 'var(--color-surface-500)', fontWeight: 500 }}
         />
         <YAxis hide={true} domain={[domainMin, domainMax]} />
         <ChartTooltip
@@ -80,9 +80,9 @@ export const ValuationTrendMiniChart: React.FC<ValuationTrendMiniChartProps> = (
             if (active && payload && payload.length) {
               const p = payload[0].payload;
               return (
-                <div className="bg-surface-900 border border-surface-700 p-1 px-1.5 shadow-md rounded text-[9px] font-mono leading-none text-white">
+                <div className="bg-surface-900 border border-surface-700 p-1 px-1.5 shadow-md rounded text-[11px] font-mono leading-none text-surface-50">
                   <p className="font-bold text-surface-300 mb-0.5">{p.year}</p>
-                  <p className="text-emerald-400 font-bold">{formatCurrency(p.value)}</p>
+                  <p className="text-state-success font-bold">{formatCurrency(p.value)}</p>
                 </div>
               );
             }
@@ -92,10 +92,10 @@ export const ValuationTrendMiniChart: React.FC<ValuationTrendMiniChartProps> = (
         <Area
           type="monotone"
           dataKey="value"
-          stroke="#10b981"
+          stroke="var(--color-state-success)"
           strokeWidth={1.5}
-          fillOpacity={1}
-          fill="url(#popupTrendGrad)"
+          fillOpacity={0.12}
+          fill="var(--color-state-success)"
           isAnimationActive={false}
         />
       </AreaChart>

@@ -36,6 +36,10 @@
  *     VerifiedEvidenceItem dispatched via callback; toasts for status feedback
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 9): the four in-flight calculation indicators
+ *     (buffer-250, buffer-500, valuation, deal) no longer animate-pulse on a
+ *     CheckCircle2 for 1.5s; each is now a Loader2 spinner, which states
+ *     "running" instead of "done, blinking" and stops at the same instant (M13).
  *   - Upgraded contrast to bg-primary-600 for WCAG 2.2 AA (5.85:1)
  *   - Added Deal Creation and parametric buffer shortcuts
  *   - Integrated useDeals to persist deals directly to CRM pipeline with canonical 'lead' stage
@@ -52,7 +56,7 @@ import {
   Compass, 
   Layers, 
   Calculator, 
-  CheckCircle2, 
+  Loader2, 
   MapPin, 
   X,
   Briefcase,
@@ -239,7 +243,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-surface-50 border-surface-700 cursor-pointer"
         >
           {activeCalculation === 'buffer-250' ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-state-success animate-pulse" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-state-success" />
           ) : (
             <Compass className="w-3.5 h-3.5 text-primary-400" />
           )}
@@ -254,7 +258,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-surface-50 border-surface-700 cursor-pointer"
         >
           {activeCalculation === 'buffer-500' ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-state-success animate-pulse" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-state-success" />
           ) : (
             <Layers className="w-3.5 h-3.5 text-state-info" />
           )}
@@ -268,7 +272,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           className="text-xs gap-1.5 h-8 bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold cursor-pointer border-0 shadow-md shadow-primary-600/20"
         >
           {activeCalculation === 'valuation' ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-surface-50 animate-pulse" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-surface-50" />
           ) : (
             <Calculator className="w-3.5 h-3.5" />
           )}
@@ -322,7 +326,7 @@ export const ContextualSpatialActionBar: React.FC<ContextualSpatialActionBarProp
           className="text-xs gap-1.5 h-8 bg-surface-800 hover:bg-state-success/20 text-state-success border-state-success/30 cursor-pointer font-semibold"
         >
           {activeCalculation === 'deal' ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-state-success animate-pulse" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-state-success" />
           ) : (
             <Briefcase className="w-3.5 h-3.5" />
           )}

@@ -31,6 +31,8 @@
  *     Map/street-view navigation events.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 7): dropped the trailing period on the operating-hours
+ *     note (C5). The panel still has zero importers.
  *   - Place data originates from the Google Places proxy endpoints.
  *
  * AI AGENT NOTES:
@@ -201,7 +203,7 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
                             <span className={place.businessStatus === 'OPERATIONAL' ? 'text-emerald-600 font-medium' : 'text-red-500'}>
                                 {place.businessStatus === 'OPERATIONAL' ? 'Open' : 'Closed'}
                             </span>
-                            <p className="text-xs text-surface-400 mt-0.5">Check listing for specific operating hours.</p>
+                            <p className="text-xs text-surface-400 mt-0.5">Check listing for specific operating hours</p>
                         </div>
                     </div>
                 </div>

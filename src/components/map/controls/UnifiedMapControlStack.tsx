@@ -69,6 +69,15 @@
  *     Zoom commands, style selection, overlay toggles, camera pitch mutations.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8/9): quota status dot no longer pulses on threshold
+ *     state alone - useQuotaMonitor exposes no in-flight probe, so a persistent
+ *     pulse read as live work that was not happening (L1). Flyout section labels
+ *     moved to sentence case, normal tracking and 11px (L11). Container, basemap
+ *     tile and overlay-row transitions now name the property they change instead
+ *     of transition-all (L16). Quota flyout animates opacity only, never height
+ *     (M9), and the quota progress fill transitions [width] (M10). Sparkles on the
+ *     "API requests" readout replaced with Gauge - sparkles promise AI on a
+ *     non-AI metric (M14). Sub-11px quota chrome raised to 11px (L18).
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets), dynamic rightOffset integration via prop/useMapWorkspace for drawer collision avoidance, strict z-[var(--z-controls,20)], replaced dark:text-white with dark:text-surface-100, and font-mono tabular-nums telemetry readouts.
  *   - 2026-10-28: Removed breaking dark:bg-surface-900 override on quota monitor pill,
  *     standardizing to bg-surface-100 text-surface-700 to eliminate 1.3:1 contrast failure.
@@ -116,8 +125,8 @@ import {
   X,
   ShieldAlert,
   AlertTriangle,
-  Sparkles,
   LocateFixed,
+  Gauge,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -281,7 +290,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
       }}
       data-overlay-id="map-controls"
       className={cn(
-        'absolute bottom-16 right-4 z-[var(--z-controls,20)] flex flex-col items-end gap-2 pointer-events-auto transition-all duration-300',
+        'absolute bottom-16 right-4 z-[var(--z-controls,20)] flex flex-col items-end gap-2 pointer-events-auto transition-[right] duration-300',
         className
       )}
     >
@@ -297,7 +306,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             className="absolute top-0 right-full mr-3 w-72 max-h-[min(520px,calc(100vh-14rem))] overflow-y-auto rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 p-3 shadow-xl backdrop-blur-md"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-surface-200/70 dark:border-surface-700/60">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100 font-display">
+              <span className="text-[11px] font-bold tracking-normal text-surface-900 dark:text-surface-100 font-display">
                 Basemap & Overlays
               </span>
               <button
@@ -312,7 +321,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
             {/* Basemap Selection Grid */}
             <div className="mb-3">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
+              <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1.5">
                 Basemap Style
               </span>
               <div className="grid grid-cols-2 gap-1.5">
@@ -326,7 +335,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                       aria-pressed={isSelected}
                       aria-label={`Basemap ${styleOpt.label} — ${styleOpt.desc}`}
                       className={cn(
-                        'flex min-h-[44px] flex-col justify-center p-2 rounded-lg text-xs font-medium border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                        'flex min-h-[44px] flex-col justify-center p-2 rounded-lg text-xs font-medium border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                         isSelected
                           ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300 font-semibold'
                           : 'border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-300'
@@ -336,7 +345,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                         <span className="truncate flex-1">{styleOpt.label}</span>
                         {isSelected && <Check className="w-3.5 h-3.5 text-primary-500 shrink-0 ml-1" />}
                       </div>
-                      <span className="text-[10px] text-surface-400 font-light mt-0.5 line-clamp-1">{styleOpt.desc}</span>
+                      <span className="text-[11px] text-surface-400 font-light mt-0.5 line-clamp-1">{styleOpt.desc}</span>
                     </button>
                   );
                 })}
@@ -345,7 +354,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
             {/* Overlays Section */}
             <div className="mb-3 pt-2 border-t border-surface-200/70 dark:border-surface-700/60">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
+              <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1.5">
                 Dynamic Overlays
               </span>
               <div className="space-y-1">
@@ -356,7 +365,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                     aria-pressed={isTrafficActive}
                     aria-label={isTrafficActive ? 'Disable Google Traffic overlay' : 'Enable Google Traffic overlay'}
                     className={cn(
-                      'flex w-full min-h-[44px] items-center justify-between px-3 py-2 rounded-xl text-xs font-medium border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                      'flex w-full min-h-[44px] items-center justify-between px-3 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       isTrafficActive
                         ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300'
                         : 'border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-300'
@@ -372,7 +381,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
                 {onToggleHeatmap && (
                   <div className="pt-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-1">Heatmap Density Mode</span>
+                    <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1">Heatmap Density Mode</span>
                     <div className="grid grid-cols-2 gap-1">
                       {(['none', 'valuation', 'price_sqm', 'zoning_density'] as HeatmapMode[]).map((mode) => (
                         <button
@@ -399,7 +408,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
             {/* Map Presets Section */}
             <div className="mb-3 pt-2 border-t border-surface-200/70 dark:border-surface-700/60">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
+              <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1.5">
                 Map Presets
               </span>
               <MapPresetSelector
@@ -421,7 +430,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             {/* Quick Location Jumps */}
             {onJumpToLocation && (
               <div className="pt-2 border-t border-surface-200/70 dark:border-surface-700/60">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
+                <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1.5">
                   Cape Town Nodes
                 </span>
                 <div className="grid grid-cols-2 gap-1">
@@ -453,7 +462,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           onClick={() => setQuotaExpanded(!quotaExpanded)}
           aria-expanded={quotaExpanded}
           className={cn(
-            'flex min-h-[44px] items-center gap-1.5 px-3 py-2 rounded-full text-[10px] font-mono tabular-nums border backdrop-blur-md cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+            'flex min-h-[44px] items-center gap-1.5 px-3 py-2 rounded-full text-[11px] font-mono tabular-nums border backdrop-blur-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             isExceeded
               ? 'border-state-error/40 bg-state-error/10 text-state-error font-semibold'
               : isNearingLimit
@@ -465,7 +474,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         >
           <span className={cn(
             'w-1.5 h-1.5 rounded-full',
-            isExceeded ? 'bg-state-error animate-pulse' : isNearingLimit ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'
+            isExceeded ? 'bg-state-error' : isNearingLimit ? 'bg-amber-500' : 'bg-emerald-500'
           )} />
           <span>{apiCallsCount}/{quotaLimit}</span>
         </button>
@@ -473,34 +482,34 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         <AnimatePresence>
           {quotaExpanded && (
             <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
               data-overlay-id="quota-monitor-flyout"
               className="absolute bottom-0 right-full mr-3 w-48 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 p-2.5 backdrop-blur-md shadow-xl overflow-hidden"
             >
-              <div className="flex items-center justify-between text-[10px] text-surface-500 font-mono tabular-nums mb-1.5">
+              <div className="flex items-center justify-between text-[11px] text-surface-500 font-mono tabular-nums mb-1.5">
                 <span className="flex items-center gap-1 font-semibold text-surface-700 dark:text-surface-300">
-                  <Sparkles className="w-3 h-3 text-primary-400" /> API Requests
+                  <Gauge className="w-3 h-3 text-primary-400" /> API requests
                 </span>
                 <span>{apiCallsCount} / {quotaLimit}</span>
               </div>
               <div className="w-full bg-surface-200/70 dark:bg-surface-700/60 rounded-full h-1.5 overflow-hidden">
                 <div
                   className={cn(
-                    'h-full rounded-full transition-all duration-300',
+                    'h-full rounded-full transition-[width] duration-300',
                     isExceeded ? 'bg-state-error' : isNearingLimit ? 'bg-amber-500' : 'bg-primary-500'
                   )}
                   style={{ width: `${Math.min((apiCallsCount / quotaLimit) * 100, 100)}%` }}
                 />
               </div>
               {isExceeded ? (
-                <div className="flex items-center gap-1 text-[9px] text-state-error font-medium mt-1">
+                <div className="flex items-center gap-1 text-[11px] text-state-error font-medium mt-1">
                   <ShieldAlert className="w-3 h-3 shrink-0" />
                   <span>Daily limit reached — fallback cache active</span>
                 </div>
               ) : isNearingLimit ? (
-                <div className="flex items-center gap-1 text-[9px] text-amber-500 font-medium mt-1">
+                <div className="flex items-center gap-1 text-[11px] text-amber-500 font-medium mt-1">
                   <AlertTriangle className="w-3 h-3 shrink-0" />
                   <span>Approaching 80% threshold</span>
                 </div>

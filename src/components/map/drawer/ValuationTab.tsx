@@ -23,7 +23,7 @@
  *   - ValuationExplainPanel & CMA studio
  *
  * DEPENDENCIES:
- *   - react, lucide-react (Info, Sparkles, Filter)
+ *   - react, lucide-react (Info, Filter, Calculator)
  *   - @/components/ui/Button
  *   - @/components/valuation/ValuationExplainPanel
  *   - @/components/valuation/EstimatedValuePanel
@@ -56,6 +56,10 @@
  *   - 2026-11-27 (CAPE-004): Added `whitespace-nowrap` + `min-w-0` to the statutory
  *     rates & fixed utility tariff value spans so the `/ mo` suffix no longer wraps
  *     onto its own line and large ZAR figures do not clip inside the narrow drawer.
+ *   - 2026-11-29 (unslop pass 8): M15 replaced the decorative Sparkles glyph on the
+ *     UDZ Tax Studio header with Calculator; L7 — the CMA filter row is no longer
+ *     three equal selects: Radius leads at half width with Zoning Match and Window
+ *     compact beside it; L18 raised the FY roll badge from 9px to 11px.
  *
  * AI AGENT NOTES:
  *   - Respect coctFY2025() rules from AGENTS.md §5: never hardcode rate factors!
@@ -65,7 +69,7 @@
 
 import React from 'react';
 import { Link } from 'react-router';
-import { Info, Sparkles, Filter, Calculator } from 'lucide-react';
+import { Info, Filter, Calculator } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ValuationExplainPanel } from '@/components/valuation/ValuationExplainPanel';
 import { EstimatedValuePanel } from '@/components/valuation/EstimatedValuePanel';
@@ -140,7 +144,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
           <p className="text-xs font-bold uppercase tracking-wider text-primary-700 dark:text-primary-300 flex items-center gap-1.5">
             <Info className="h-4 w-4 shrink-0" aria-hidden /> Valuation & Statutory Rates
           </p>
-          <span className="rounded-full border border-state-success/30 bg-state-success/10 px-2.5 py-0.5 text-[9px] font-bold uppercase text-state-success">
+          <span className="rounded-full border border-state-success/30 bg-state-success/10 px-2.5 py-0.5 text-[11px] font-bold uppercase text-state-success">
             {postSapoaRates ? 'FY2026/27 Post-SAPOA' : 'GV2025 Roll'}
           </span>
         </div>
@@ -293,8 +297,8 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
           <span className="text-[10px] tabular-nums font-mono text-surface-500 font-semibold">Radius: {compRadiusKm} km</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-          <div className="min-w-0">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1">
+          <div className="sm:col-span-2 min-w-0">
             <label htmlFor="cma-radius-km" className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Radius (km)</label>
             <select
               id="cma-radius-km"
@@ -342,7 +346,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
       {udzEligibility && (
         <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-3 shadow-xs">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+            <Calculator className="h-4 w-4 text-primary-600 dark:text-primary-400" />
             <h4 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">
               SARS Section 13quat UDZ Tax Studio
             </h4>
