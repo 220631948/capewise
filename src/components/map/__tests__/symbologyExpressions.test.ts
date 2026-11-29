@@ -119,3 +119,27 @@ test('renderers that cannot describe themselves produce no legend entry', () => 
     []
   );
 });
+// --- Rights gate -----------------------------------------------------------
+// A restricted publisher's polygons may be shown as published, but a
+// user-configured renderer re-classifies them, which the terms do not permit.
+
+import { layerDataRights } from '../../../registry/mapLayerRegistry';
+
+test('a layer with no rights decision is unverified, never approved', () => {
+  assert.strictEqual(layerDataRights('erf_boundaries'), 'unverified');
+});
+
+test('zoning is recorded as rights-restricted', () => {
+  assert.strictEqual(layerDataRights('zoning_dms'), 'restricted');
+});
+
+test('an unknown layer id defaults to unverified', () => {
+  assert.strictEqual(layerDataRights('no-such-layer'), 'unverified');
+});
+
+test('aliases resolve to the canonical layer rights', () => {
+  // resolveCanonicalId maps aliases onto the canonical id, so a rights check
+  // through an alias must not silently return unverified.
+  assert.strictEqual(layerDataRights('cadastre'), 'unverified');
+  assert.strictEqual(layerDataRights('zoning'), 'restricted');
+});

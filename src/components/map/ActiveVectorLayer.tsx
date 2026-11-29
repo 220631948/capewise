@@ -91,6 +91,7 @@ import { useCadastralPmtilesSource } from '../../hooks/useCadastralPmtilesSource
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
+import { layerDataRights } from '@/registry/mapLayerRegistry';
 import { getSchemeColours } from '@/services/colourSchemeService';
 import { resolveApiUrl } from '../../utils/apiConfig';
 import { useAuth } from '../../contexts/AuthContext';
@@ -329,6 +330,25 @@ export const ActiveVectorLayer: React.FC<{
   const config = useMemo(() => getVectorLayerById(layerId), [layerId]);
   const publishFields = useLayerSymbologyStore((state) => state.publishFields);
 
+  // Rights gate: a user-configured renderer re-classifies the publisher's data,
+  // which restricted terms do not permit. The layer still renders its published
+  // palette; only the re-styling is withheld, and the reason is logged once per
+  // layer so the map team can chase written permission rather than wonder why a
+  // config silently had no effect.
+  const symbologyAllowed = useMemo(() => {
+    const rights = layerDataRights(layerId);
+    if (rights === 'approved') return true;
+    if (symbologyConfig) {
+      console.warn(
+        `[ActiveVectorLayer] layer "${layerId}" is ${rights === 'restricted' ? 'rights-restricted' : 'of unverified rights'}; ` +
+        'a configured renderer would re-classify the publisher\'s data, so the published palette is used instead. ' +
+        'Record rights in mapLayerRegistry to enable configurable symbology.'
+      );
+    }
+    return false;
+  }, [layerId, symbologyConfig]);
+  const effectiveSymbology = symbologyAllowed ? symbologyConfig : undefined;
+
   const { user, isAuthReady } = useAuth();
   const isGuestSession = !isAuthReady || !user;
   const isCadastreLayer = layerId === 'erf_boundaries' || layerId.includes('cadastre');
@@ -509,37 +529,37 @@ export const ActiveVectorLayer: React.FC<{
   }, [layerId, themeConfig?.highContrast]);
 
   // Symbology-driven paint overrides (when a symbology config is active for this layer)
-  const symbologyFillPaint = useMemo(() => {
-    if (!symbologyConfig) return null;
+  const effectiveSymbologyFillPaint = useMemo(() => {
+    if (!effectiveSymbology) return null;
     const fallback = config.color || '#3b82f6';
-    switch (symbologyConfig.rendererType) {
+    switch (effectiveSymbology.rendererType) {
       case 'unique_values':
-        return { 'fill-color': buildUniqueValuesFillExpression(symbologyConfig.uniqueValueConfig, fallback) };
+        return { 'fill-color': buildUniqueValuesFillExpression(effectiveSymbology.uniqueValueConfig, fallback) };
       case 'graduated_colours': {
-        const gc = symbologyConfig.graduatedColoursConfig;
+        const gc = effectiveSymbology.graduatedColoursConfig;
         const colours = gc ? getSchemeColours(gc.colourScheme, gc.classCount) : [fallback];
         return { 'fill-color': buildGraduatedColoursFillExpression(gc, colours, fallback) };
       }
       case 'single_symbol':
-        return { 'fill-color': symbologyConfig.uniqueValueConfig?.colourScheme || fallback };
+        return { 'fill-color': effectiveSymbology.uniqueValueConfig?.colourScheme || fallback };
       default:
         return null;
     }
-  }, [symbologyConfig, config.color]);
+  }, [effectiveSymbology, config.color]);
 
-  const symbologyCirclePaint = useMemo(() => {
-    if (!symbologyConfig) return null;
-    switch (symbologyConfig.rendererType) {
+  const effectiveSymbologyCirclePaint = useMemo(() => {
+    if (!effectiveSymbology) return null;
+    switch (effectiveSymbology.rendererType) {
       case 'graduated_symbols': {
-        const gs = symbologyConfig.graduatedSymbolsConfig;
+        const gs = effectiveSymbology.graduatedSymbolsConfig;
         const colours = gs ? getSchemeColours(gs.colourScheme, gs.classCount) : ['#0e98d9'];
         return buildGraduatedSymbolsCirclePaint(gs, colours);
       }
       case 'proportional_symbols':
-        return buildProportionalSymbolsCirclePaint(symbologyConfig.proportionalSymbolsConfig);
+        return buildProportionalSymbolsCirclePaint(effectiveSymbology.proportionalSymbolsConfig);
       case 'single_symbol':
         return {
-          'circle-color': symbologyConfig.uniqueValueConfig?.colourScheme || '#0e98d9',
+          'circle-color': effectiveSymbology.uniqueValueConfig?.colourScheme || '#0e98d9',
           'circle-radius': 6,
           'circle-stroke-width': 1,
           'circle-stroke-color': '#ffffff',
@@ -548,7 +568,7 @@ export const ActiveVectorLayer: React.FC<{
       default:
         return null;
     }
-  }, [symbologyConfig]);
+  }, [effectiveSymbology]);
 
   const processedData = useMemo(() => ({
     ...data,
@@ -631,7 +651,7 @@ export const ActiveVectorLayer: React.FC<{
             type="fill"
             source-layer="properties"
             paint={{
-              'fill-color': symbologyFillPaint?.['fill-color'] ?? (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent')),
+              'fill-color': effectiveSymbologyFillPaint?.['fill-color'] ?? (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent')),
               'fill-opacity': effectiveFillOpacity,
               'fill-opacity-transition': { duration: 300 },
               'fill-outline-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
@@ -677,7 +697,7 @@ export const ActiveVectorLayer: React.FC<{
           type="fill"
           source-layer={sourceLayer}
           paint={{
-            'fill-color': symbologyFillPaint?.['fill-color'] ?? (isThematic
+            'fill-color': effectiveSymbologyFillPaint?.['fill-color'] ?? (isThematic
               ? (thematicFill as any)
               : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent'))),
             'fill-opacity': effectiveFillOpacity,
@@ -716,7 +736,7 @@ export const ActiveVectorLayer: React.FC<{
             minzoom={config.minzoom}
             maxzoom={config.maxzoom}
             paint={{
-              'fill-color': symbologyFillPaint?.['fill-color'] ?? (isThematic
+              'fill-color': effectiveSymbologyFillPaint?.['fill-color'] ?? (isThematic
                 ? (thematicFill as any)
                 : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent'))),
               'fill-opacity': effectiveFillOpacity,
@@ -740,7 +760,7 @@ export const ActiveVectorLayer: React.FC<{
                 } as any}
              />
           )}
-          {symbologyConfig?.labelConfig && buildSymbologyLabelLayer(layerId, symbologyConfig.labelConfig, `src-${layerId}`)}
+          {effectiveSymbology?.labelConfig && buildSymbologyLabelLayer(layerId, effectiveSymbology.labelConfig, `src-${layerId}`)}
         </Source>
       ) : (
         <Source 
@@ -769,7 +789,7 @@ export const ActiveVectorLayer: React.FC<{
             source={`src-${layerId}`}
             filter={['has', 'point_count']}
             paint={{
-              ...(symbologyCirclePaint ?? {
+              ...(effectiveSymbologyCirclePaint ?? {
                 'circle-color': [
                   'step',
                   ['get', 'point_count'],
@@ -816,7 +836,7 @@ export const ActiveVectorLayer: React.FC<{
             source={`src-${layerId}`}
             filter={['!', ['has', 'point_count']]}
             paint={{
-              ...(symbologyCirclePaint ?? {
+              ...(effectiveSymbologyCirclePaint ?? {
                 'circle-color': themeConfig?.cadastreColor || '#6366f1',
                 'circle-radius': 8,
                 'circle-stroke-width': 2,
@@ -832,7 +852,7 @@ export const ActiveVectorLayer: React.FC<{
             maxzoom={config.maxzoom}
             filter={['all', ['!', ['has', 'point_count']], ['!=', ['get', 'isOverrideLine'], true]]}
             paint={{
-              ...(symbologyCirclePaint ?? {
+              ...(effectiveSymbologyCirclePaint ?? {
                 'circle-color': [
                   'case',
                   ['==', ['get', 'isGhostPoint'], true], '#9ca3af',
@@ -856,7 +876,7 @@ export const ActiveVectorLayer: React.FC<{
               })
             } as any} 
           />
-          {symbologyConfig?.labelConfig && buildSymbologyLabelLayer(layerId, symbologyConfig.labelConfig, `src-${layerId}`)}
+          {effectiveSymbology?.labelConfig && buildSymbologyLabelLayer(layerId, effectiveSymbology.labelConfig, `src-${layerId}`)}
         </Source>
       )}
     </>

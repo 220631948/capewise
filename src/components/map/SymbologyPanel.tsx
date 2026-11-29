@@ -48,8 +48,10 @@
  *   - 2026-11-29 (symbology loop): classification is now persisted into the config as `breaks` for both graduated renderers, so Jenks/quantile/equal-interval/geometric/standard-deviation reach the map. The preview alone was a dead end because the renderer needs the boundaries to build a step expression.
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { cn } from '@/lib/utils';
+import { ShieldAlert } from 'lucide-react';
+import { layerDataRights } from '@/registry/mapLayerRegistry';
 
 
 import { Input } from '@/components/ui/Input';
@@ -650,8 +652,62 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
     </>
   );
 
+  // Rights state for this layer, surfaced before any renderer control. A
+  // restricted publisher's polygons may be shown as published, but a configured
+  // renderer re-classifies them, which the terms do not permit — so the user
+  // needs to know the panel is read-only for this layer rather than editing
+  // silently into a no-op.
+  const layerRights = useMemo(() => layerDataRights(layerId), [layerId]);
+  const rightsBlocked = layerRights !== 'approved';
+  const rightsNotice = useMemo(() => {
+    if (layerRights === 'restricted') {
+      return {
+        tone: 'error' as const,
+        title: 'Re-classifying this layer is not permitted',
+        body: 'The publisher reserves reproduction and transmission of this data. It still renders as published, but a configured renderer would create a derivative classification, so symbology is read-only until written permission is recorded.',
+      };
+    }
+    return {
+      tone: 'warning' as const,
+      title: 'This layer\'s data rights are unverified',
+      body: 'No rights decision is recorded for this layer yet, so configurable symbology is withheld until its terms are checked. The layer renders as published in the meantime.',
+    };
+  }, [layerRights]);
+
   return (
     <div className="p-3">
+      {rightsBlocked && (
+        <div
+          role="note"
+          className={cn(
+            'mb-3 flex gap-2.5 rounded-lg border p-3',
+            rightsNotice.tone === 'error'
+              ? 'border-state-error/30 bg-state-error/10'
+              : 'border-state-warning/30 bg-state-warning/10'
+          )}
+        >
+          <ShieldAlert
+            className={cn(
+              'h-4 w-4 shrink-0 mt-0.5',
+              rightsNotice.tone === 'error' ? 'text-state-error' : 'text-state-warning'
+            )}
+            aria-hidden="true"
+          />
+          <div className="min-w-0 space-y-1">
+            <p
+              className={cn(
+                'text-[11px] font-semibold',
+                rightsNotice.tone === 'error' ? 'text-state-error' : 'text-state-warning'
+              )}
+            >
+              {rightsNotice.title}
+            </p>
+            <p className="text-[11px] leading-relaxed text-surface-700 dark:text-surface-300">
+              {rightsNotice.body}
+            </p>
+          </div>
+        </div>
+      )}
       <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as RendererType)}>
         <TabsList>
           {TAB_ORDER.map((tab) => (

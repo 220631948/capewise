@@ -125,6 +125,12 @@ export type RegistrySourceType = 'geojson' | 'vector' | 'raster' | 'tiles';
 
 export type RegistryGeometryType = LayerCapabilities['geometryType'];
 
+/**
+ * Whether a layer's data may be re-styled or redistributed.
+ * See CanonicalLayerDefinition.rights.
+ */
+export type LayerDataRights = 'approved' | 'restricted' | 'unverified';
+
 export interface RegistryLayerStyle {
   color: string;
   fillOpacity?: number;
@@ -163,6 +169,23 @@ export interface CanonicalLayerDefinition {
   url?: string;
   tileUrl?: string;
   attribution?: string;
+  /**
+   * Redistribution rights for this layer's data, distinct from attribution.
+   * Attribution says who to credit; this says whether we may re-style,
+   * re-classify or redistribute the underlying features at all.
+   *
+   *   approved    - the publisher's terms permit our use, including derivative
+   *                 rendering such as user-configured symbology
+   *   restricted  - reproduction or transmission requires the publisher's
+   *                 written permission, so user-configurable symbology that
+   *                 re-classifies the data is not permitted
+   *   unverified  - terms not yet checked; treated as restricted until audited
+   *
+   * Absent is treated as `unverified`, so a new layer cannot silently inherit
+   * a right it was never granted.
+   */
+  rights?: LayerDataRights;
+  license?: string;
   legend?: RegistryLegend | string;
   description?: string;
   sourceId?: string;
@@ -365,6 +388,13 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     style: { color: '#3b82f6', fillOpacity: 0.45, lineWidth: 1, outlineColor: '#ffffff', icon: 'layers' },
     url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
     attribution: 'City of Cape Town (DMS)',
+    // The City's Zoning Viewer disclaimer states its data map is all rights
+    // reserved and requires written permission for reproduction or
+    // transmission. Zoning polygons are rendered as published (the fixed
+    // palette below), but user-configured symbology that re-classifies them is
+    // gated off until written permission is on file.
+    rights: 'restricted',
+    license: 'City of Cape Town Zoning Viewer disclaimer — all rights reserved, written permission required',
     legend: {
       type: 'color',
       items: [
@@ -1601,6 +1631,18 @@ const mapLayerRegistry = {
   getBasemapStyle,
   getDefaultBaseStyle,
   assertValidBaseStyle,
+  layerDataRights,
 };
+
+/**
+ * Redistribution rights for a layer id, defaulting to `unverified` so a layer
+ * absent from the registry — or one added without a rights decision — cannot
+ * silently inherit a permission it was never granted.
+ */
+export function layerDataRights(layerId: string): LayerDataRights {
+  const canonical = resolveCanonicalId(layerId);
+  const layer = MAP_LAYER_REGISTRY.find((l) => l.id === canonical);
+  return layer?.rights ?? 'unverified';
+}
 
 export default mapLayerRegistry;

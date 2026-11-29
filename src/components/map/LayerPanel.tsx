@@ -118,6 +118,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useTenantData } from "@/hooks/useTenantData";
 import { useLayerSymbology } from "@/hooks/useLayerSymbology";
 import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
+import { layerDataRights } from "@/registry/mapLayerRegistry";
 import {
   DndContext,
   closestCenter,
@@ -138,6 +139,10 @@ import { CSS } from '@dnd-kit/utilities';
 import { useVerifiedLocations } from "@/hooks/useVerifiedLocations";
 
 const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, onSelect, layerStatus, layerOpacities, onOpacityChange, onExport, symbologyConfig, onSymbologyClick }: any) => {
+  // Rights badge driver: a dot on the palette button marks this layer as not
+  // cleared for configurable symbology, so the state is visible before the
+  // panel is opened rather than only inside it.
+  const layerRights = layerDataRights(id);
   const {
     attributes,
     listeners,
@@ -239,8 +244,8 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
           e.stopPropagation();
           onSymbologyClick?.(id);
         }}
-        title={`Configure symbology for ${name}`}
-        aria-label={`Configure symbology for ${name}`}
+        title={`Configure symbology for ${name}${layerRights === 'approved' ? '' : ' (data rights not cleared)'}`}
+        aria-label={`Configure symbology for ${name}${layerRights === 'approved' ? '' : '. Data rights not cleared, symbology is read-only'}`}
         className={cn(
           "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
           symbologyConfig
@@ -249,6 +254,12 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         )}
       >
         <Palette className="h-4 w-4" />
+        {layerRights !== 'approved' && (
+          <span
+            aria-hidden="true"
+            className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-state-warning"
+          />
+        )}
       </button>
     </div>
   );
