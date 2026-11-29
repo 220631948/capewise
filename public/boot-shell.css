@@ -1,0 +1,104 @@
+/**
+ * ============================================================
+ * FILE: public/boot-shell.css
+ * PURPOSE:
+ *   Style the pre-React boot shell (#debug-initial-load) and its spinner from an
+ *   external stylesheet instead of inline `style=` attributes. Extracted from
+ *   index.html on 2026-11-29 because the production Content-Security-Policy has
+ *   no 'unsafe-inline' for style-src-attr and no nonce, so every inline style
+ *   attribute and the inline <style> block were blocked on deployed routes.
+ *
+ * RESPONSIBILITIES:
+ *   - Render the boot shell as a fixed full-viewport overlay before React mounts
+ *   - Provide the `spin` keyframes the loader SVG depends on
+ *   - Stay self-contained: no Tailwind, no @theme, no CSS variables from src/index.css
+ *
+ * ARCHITECTURE ROLE:
+ *   Linked from index.html ahead of the bundle. It is the only styling available
+ *   before first paint, which is exactly why it cannot depend on the app's own
+ *   stylesheet. React removes the whole element when it mounts
+ *   (src/main.tsx:167), so none of these rules outlive the boot shell.
+ *
+ * KEY ELEMENTS:
+ *   - #debug-initial-load: the fixed overlay container
+ *   - #debug-initial-load svg: the spinner geometry
+ *   - #loader-title / #loader-status: the two status lines
+ *   - @keyframes spin: shared by any .animate-spin descendant
+ *
+ * DEPENDENCIES:
+ *   - None. System font stack only, deliberately: no webfont may gate this file.
+ *
+ * DATA FLOW:
+ *   Input: the static #debug-initial-load markup in index.html
+ *   Output: computed styles; no side effects
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-29: created from the inline styles and inline <style> block that
+ *     used to sit inside index.html:165-175. Only selectors changed; every
+ *     declaration is carried over verbatim so the rendered shell is identical.
+ *   - `#seo-identity[hidden] { display: none !important }` moved out of index.html
+ *     on the same date into src/index.css, because a nonce cannot cover a
+ *     <style> element that has to exist before the stylesheet loads.
+ *   - background/color here are raw hex on purpose: this file loads before
+ *     src/index.css defines the surface tokens, so a token name would resolve to
+ *     nothing and leave the shell unstyled. `#0b1120` and `#f8fafc` are the same
+ *     values the inline block used.
+ *
+ * AI AGENT NOTES:
+ *   - Do not replace these raw hex values with design tokens. The token contract in
+ *     src/index.css is not loaded yet at this point; see CHANGE NOTES above.
+ *   - Keep every selector prefixed with '#debug-initial-load' so nothing here can
+ *     leak into the app after the shell is removed.
+ *   - Do not @import this file from src/index.css: it is linked directly by
+ *     index.html and must stay first in the cascade.
+ * ============================================================
+ */
+#debug-initial-load {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #0b1120;
+  color: #f8fafc;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  z-index: 99999;
+}
+
+#debug-initial-load svg {
+  animation: spin 1s linear infinite;
+  height: 40px;
+  width: 40px;
+  color: #0e98d9;
+  margin-bottom: 20px;
+}
+
+#debug-initial-load circle {
+  opacity: 0.25;
+}
+
+#debug-initial-load path {
+  opacity: 0.75;
+}
+
+#loader-title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  margin-bottom: 8px;
+}
+
+#loader-status {
+  font-size: 0.875rem;
+  color: #94a3b8;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}

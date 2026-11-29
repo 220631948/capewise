@@ -11,6 +11,10 @@
  *   - Assert both files define a CSP for the SPA
  *   - Assert the directive sets are identical
  *   - Assert the origins the browser genuinely contacts are allowed
+ *   - Assert index.html carries no inline script / inline <style> / style
+ *     attribute, because the production policy has no nonce and no
+ *     'unsafe-inline' — an inline anything in that document is dead code on
+ *     every deployed route
  *
  * ARCHITECTURE ROLE:
  *   Wired into `test:quality` (CI validate job).
@@ -23,11 +27,18 @@
  * CHANGE NOTES:
  *   - 2026-11-09: Created after a live deploy shipped a CSP missing the API,
  *     ArcGIS and Sentry origins, producing 1113 console violations.
+ *   - 2026-11-29 (SEC-CSP): added the index.html shape assertions. The
+ *     production policy shipped all along has no nonce and no 'unsafe-inline',
+ *     so the inline theme script, the inline <style> block and the boot shell's
+ *     style attributes were blocked on every deployed route — a silent theme
+ *     flash plus a normal-flow overlay that shifted #root. index.html now
+ *     links public/boot-shell.css and public/theme-init.js instead, and this
+ *     test fails if any of the three inline forms come back.
  * ============================================================
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import {
@@ -133,4 +144,58 @@ test('CSP keeps the hardening directives from the vulnerability report', () => {
   assert.equal(policy.get('object-src')?.[0], "'none'");
   assert.ok(policy.get('worker-src')?.includes('blob:'), 'worker-src must allow blob: for MapLibre workers');
   assert.equal(policy.get('frame-ancestors')?.[0], "'none'");
+});
+
+// SEC-CSP 2026-11-29. The production policy has no nonce and no
+// 'unsafe-inline', so inline JS/CSS in index.html is blocked everywhere and
+// silently does nothing. The boot shell and the pre-paint theme seed therefore
+// live in public/ and are referenced from <head>.
+test('index.html carries no inline script, inline style or style attribute', () => {
+  const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+
+  // Comments are stripped first: this header's own prose mentions the banned
+  // forms by name, and Vite ships comments to the browser verbatim.
+  const markup = html.replace(/<!--[\s\S]*?-->/g, '');
+
+  // <script> elements without src=. JSON-LD blocks are data, never prepared
+  // for execution, so they are exempt — they must keep working for SEO.
+  const inlineScripts = [...markup.matchAll(/<script\b([^>]*)>/gi)]
+    .map((m) => m[1])
+    .filter((attrs) => !/\bsrc\s*=/.test(attrs))
+    .filter((attrs) => !/application\/ld\+json/.test(attrs));
+  assert.deepEqual(
+    inlineScripts,
+    [],
+    'index.html must not contain an inline executable <script>: the production CSP has no nonce, so it never runs. Move it to public/ and reference it with src.'
+  );
+
+  const inlineStyleElements = markup.match(/<style\b/gi) ?? [];
+  assert.deepEqual(
+    inlineStyleElements,
+    [],
+    'index.html must not contain an inline <style> element: the production CSP has no nonce, so it never applies.'
+  );
+
+  const styleAttributes = markup.match(/\bstyle\s*=/gi) ?? [];
+  assert.deepEqual(
+    styleAttributes,
+    [],
+    'index.html must not contain style="..." attributes: script-src/style-src nonces never cover attributes, and style-src-attr is only relaxed in development.'
+  );
+});
+
+test('index.html loads the boot shell and theme seed from external files', () => {
+  const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+  const markup = html.replace(/<!--[\s\S]*?-->/g, '');
+
+  assert.match(markup, /<link[^>]+href="\/boot-shell\.css"/, 'public/boot-shell.css must be linked from <head>');
+  // Must stay a classic script: type="module" defers it until after the Vite
+  // entry bundle, which reintroduces the light flash it exists to remove.
+  assert.match(markup, /<script[^>]+src="\/theme-init\.js"[^>]*>/, 'public/theme-init.js must be referenced from <head>');
+  const themeScript = markup.match(/<script[^>]+src="\/theme-init\.js"[^>]*>/)?.[0] ?? '';
+  assert.ok(!/type\s*=\s*["']module["']/.test(themeScript), 'theme-init.js must stay a classic script');
+
+  for (const asset of ['boot-shell.css', 'theme-init.js']) {
+    assert.ok(existsSync(resolve(ROOT, 'public', asset)), `public/${asset} is missing`);
+  }
 });
