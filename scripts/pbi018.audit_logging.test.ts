@@ -107,6 +107,9 @@ test('AuditLogService - redactAuditMetadata strips sensitive secrets and masks e
 
   // ADM-005: a value that merely contains '@' cannot escape the mask as PII
   assert.strictEqual(redacted.malformedEmail, '[REDACTED]');
+  // ADM-005: an empty local part and a doubled '@' are the same class, masked wholesale
+  assert.strictEqual(redacted.malformedNoLocal, '[REDACTED]');
+  assert.strictEqual(redacted.malformedDoubleAt, '[REDACTED]');
 });
 
 test('AuditLogService - logEvent routes tenant-scoped and platform events correctly', async () => {

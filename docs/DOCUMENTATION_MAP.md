@@ -1,10 +1,13 @@
 <!--
 FILE: docs/DOCUMENTATION_MAP.md
 PURPOSE: Route humans and AI agents to the single authoritative document for each CapeWise concern. It arbitrates ownership boundaries where more than one document claims the same subject, and records the reading order.
-LAST-VERIFIED: 2026-11-03 (§4.6 added; §3 and §6 unchanged)
+LAST-VERIFIED: 2026-11-28 (§3 gained the shared-agent-tooling row; §4 and §6 unchanged)
 CHANGE NOTES:  - Created for the documentation-integration task. Rewritten same day: an earlier draft restated
                  directory taxonomy and ADR ranges owned elsewhere, and used absolute file:// links that break on
                  any other checkout. Both defects are why §1 and §5 are written as pointers.
+               - 2026-11-28: §3 gained one row routing "shared AI-agent tooling" to `docs/agent-tooling/INVENTORY.md`
+                 so the new tooling set (inventory, capability matrix, install/update/uninstall lifecycle, security
+                 findings, Unslop UI audit) is discoverable from the map. No existing row was rewritten.
                - 2026-11-03: §4.6 records the three-way `ARCHITECTURE.md` name collision exposed by an
                  unreviewed consolidation run that opened `docs/ARCHITECTURE.md`, `docs/DESIGN.md`,
                  `docs/RULES.md`, `docs/TASKS.md`, `docs/MEMORY.md`, `docs/INDEX.md`, `docs/PRD.md` and
@@ -52,6 +55,7 @@ document with no owner silently creates a second authority, which is the defect 
 | Concern | Authoritative entry point | Does **not** own (go elsewhere) |
 |---|---|---|
 | Agent behaviour, git gates, completion standard | [`../AGENTS.md`](../AGENTS.md) | Feature content, product scope |
+| Shared AI-agent tooling — installed skills, MCP coverage per harness, install/update/uninstall lifecycle, credential hygiene, UI craft audit | [`agent-tooling/INVENTORY.md`](agent-tooling/INVENTORY.md) (entry point) | Agent *policy* (stays in `../AGENTS.md`); session memory (`.ai-memory/`); product requirements |
 | Agent learning system (recall deck, spaced review) | [`engineering/AGENT_LEARNING_SYSTEM.md`](engineering/AGENT_LEARNING_SYSTEM.md) | Session memory (`.ai-memory/`), product requirements |
 | Directory-scoped instruction discovery | [`../AGENTS.md`](../AGENTS.md) §20 (registry §20.3), [`AGENTS.md`](AGENTS.md) for `docs/` scope | Root precedence overrides; nested files may never weaken §2 layers 2–3 |
 | Subsystem engineering conventions (agent-core, backend, server, components, mcp, functions) | the nested `AGENTS.md` in that directory, registered in [`../AGENTS.md`](../AGENTS.md) §20.3 | Universal policy (root handbook), deep contracts (`engineering/domains/`) |

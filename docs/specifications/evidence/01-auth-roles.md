@@ -1,9 +1,10 @@
 <!--
 FILE: docs/specifications/evidence/01-auth-roles.md
 PURPOSE: Forensic evidence pack from the 2026-10-07 repository audit that underpins the docs/specifications/ suite.
-LAST-VERIFIED: 2026-11-14 (impersonation audit-write path re-verified against the working tree; all other findings retain their 2026-10-07 evidence and were not re-run.)
+LAST-VERIFIED: 2026-11-28 (claims-loop signup skip re-verified against the working tree; all other findings retain their 2026-10-07 evidence and were not re-run.)
 CHANGE NOTES: Redacted at import: codes=4, emails=1
   - 2026-11-14: corrected the impersonation audit-write entry — no direct client Firestore write; `logAction` POSTs to `/api/admin/audit-log`, failures throw client-side and return HTTP 500 server-side, and the legacy platform collection is read-only historical. Also corrected the `firestore.rules` match-block rows for the audit collections (client writes are denied on the legacy platform and `/audit_logs` paths; platform writes target `/platform/auditLogs/entries`).
+  - 2026-11-28: corrected the claims-loop bullets below — the "doc does not exist" early exit is no longer the new-user path; `signUpWithEmail` records the signup uid in `justSignedUpUidRef` and the Firestore fallback short-circuits on it (`AuthContext.tsx:236,296-306,433`). The flag is cleared after consumption so later token changes still run the full 30x200ms poll. No authorization or polling-budget change.
 -->
 
 # Evidence Pack 01 — Authentication, Authorization, Tenancy, Roles
@@ -331,7 +332,8 @@ Audit trail (three parallel, mutually inconsistent records):
   token, later attempts force-refresh (`226-228`); success condition is `claims.role || claims.tenantId` (232).
 - Firestore fallback inside the loop: reads `user_profiles/{uid}`; if found with `tenantId`, synthesizes
   claims locally `{tenantId, role: profileData.role || 'viewer', superadmin: profileData.role==='super_admin'}`
-  (247-269); if the doc does **not** exist it breaks out immediately for new users (270-275).
+  (247-269); the "doc does not exist" early exit is no longer the new-user path — since 2026-11-28 the loop
+  short-circuits for a self-signup on `justSignedUpUidRef` instead (296-306).
 - Cache writes: `localStorage['capewise_last_token_refresh']`, `localStorage['capewise_cached_claims']`
   (238-239, 266-267) — read back by `src/lib/safeFirestore.ts:142,189,205`.
 - Lazy init: protected route (`window.location.pathname.startsWith('/app')`) initializes immediately; public
