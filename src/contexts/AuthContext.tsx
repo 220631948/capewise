@@ -28,6 +28,7 @@
  *   - resolveAuthReady / isAuthReady / authReadyPromise / isAuthReadyPromise
  *   - authInitialized, isAuthInitialized, isAuthInitializedPromise
  *   - Lazy auth initialization using requestIdleCallback for public routes
+ *   - justSignedUpUidRef: one-shot flag so a brand-new self-signup skips the claims wait
  *
  * DEPENDENCIES:
  *   - firebase/auth (onIdTokenChanged, createUserWithEmailAndPassword, ...)
@@ -42,6 +43,11 @@
  *     AuthContext value; Zustand appStore auth sync; localStorage caches
  *
  * CHANGE NOTES:
+ *   - 2026-11-28 (C3): signUpWithEmail records the new uid in justSignedUpUidRef; the
+ *     Firestore profile fallback short-circuits on that uid and clears the flag, so a
+ *     self-signup no longer burns the full 6s claims budget. All other users still
+ *     run the complete 30x200ms loop. Guarded by
+ *     scripts/auth-signup-claims-skip.static.test.ts.
  *   - Claims polling waits up to ~6s before fallback.
  *   - Do not remove super-admin email allowlist without review.
  *   - 2026-10-18 (S2-001): isSuperAdmin() email fallback applies ONLY when VITE_USE_FIREBASE_EMULATOR='true'; live sessions resolve from custom claims / cached claims only.
@@ -60,6 +66,8 @@
  *   - Firebase auth initialization is deferred on public routes to improve LCP
  *   - Uses same pattern as TerrainHeroMap.tsx: requestIdleCallback with setTimeout fallback
  *   - Protected routes (/app/*) bypass deferral for immediate auth availability
+ *   - Claims polling is bounded (30 attempts); the signup skip must not weaken it for
+ *     users who legitimately await minted claims
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
@@ -227,6 +235,11 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     };
   }, []);
 
+  // Uid of an account created by signUpWithEmail in this session. A fresh signup has
+  // no tenant and no custom claim yet, so the claims-polling loop must not spend its
+  // full budget waiting for something that cannot arrive.
+  const justSignedUpUidRef = React.useRef<string | null>(null);
+
   const initializeAuthListener = useCallback(() => {
     if (unsubscribeRef.current) return;
     const unsubscribe = onIdTokenChanged(auth, async (currentUser) => {
@@ -284,6 +297,18 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
                 
                 localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
                 localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
+                break;
+              }
+
+              if (justSignedUpUidRef.current === currentUser.uid) {
+                // An account created by signUpWithEmail in this session: provisioning has
+                // already written this profile with tenantId null, so neither the token
+                // nor this document can ever supply a tenant. Burn the flag and stop
+                // polling -- the full 30x200ms budget would only delay the post-signup
+                // navigation. Clearing the flag means a later token change (an invite
+                // claim mint) resumes the normal full loop and still waits for its claims.
+                justSignedUpUidRef.current = null;
+                console.log('[AuthContext] Signup without workspace detected, skipping claims wait loop.');
                 break;
               }
             } else {
@@ -410,6 +435,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   const signUpWithEmail = useCallback(async (email: string, pass: string) => {
     const result = await createUserWithEmailAndPassword(auth, email, pass);
     if (result.user) {
+      justSignedUpUidRef.current = result.user.uid;
       try {
         await ensureUserDocuments(result.user);
       } catch (err) {
