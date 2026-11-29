@@ -4,15 +4,17 @@
  * PURPOSE:
  *   Honest "Access" block for the CapeWise landing page. Communicates the
  *   three ways a visitor can actually use the product today — explore the
- *   public map as a guest, self-serve a tenant workspace, or sign in to an
- *   organisation-managed account — without claiming a checkout that does
- *   not exist.
+ *   public map as a guest, request a single paid dossier, self-serve a tenant
+ *   workspace, or sign in to an organisation-managed account — without
+ *   claiming a self-serve checkout that does not exist.
  *
  * RESPONSIBILITIES:
  *   - Render three access cards as SpatialCard-style panels with tag accents
  *   - Route each card to a route that a logged-out visitor can reach
  *   - State plainly that team pricing and self-serve enterprise setup are
  *     not published yet
+ *   - Route the paid-dossier path to a request form, not a checkout that
+ *     currently terminates in a payment-gateway 503 in every environment
  *   - Show spatial provenance and qualified trust badges
  *
  * ARCHITECTURE ROLE:
@@ -33,6 +35,13 @@
  *   Output: Rendered access cards with direct onboarding routes
  *
  * CHANGE NOTES:
+ *   - 2026-11-28 (growth/reliability loop C8): the single real entry price is
+ *     stated again — R199 per statutory feasibility dossier — but it is now
+ *     framed as request-based, not a self-serve purchase. The guest card CTA
+ *     moves from `/app/map` to the new public `/pilot` request form because the
+ *     checkout route terminates in PSP_NOT_CONFIGURED in every environment and
+ *     every issued download still 404s. "/app/map" stayed reachable as the
+ *     secondary card action.
  *   - 2026-10-14: Updated `ctaNote` under each card to `text-surface-300` to ensure
  *     >= 4.5:1 WCAG AA contrast ratio against dark card backgrounds and primary glow
  *     (passes axe automated accessibility scans).
@@ -53,9 +62,14 @@
  *   - 2026-09-10: Redesigned with spatial intelligence design language.
  *
  * AI AGENT NOTES:
- *   - Access paths only. Do not reintroduce price, discount, trial or
- *     enterprise-provisioning claims until a checkout is verified live
- *     (AGENTS.md §6/§14; FEAT-COMM-001).
+ *   - The R199 entry price is a REAL published figure, but it is request-based
+ *     only: the CTA must keep pointing at /pilot, never at a self-serve
+ *     checkout. Price wording may stay; a checkout-implying CTA may not. If
+ *     PSP checkout becomes verified live end to end AND a purchase can
+ *     actually download an artefact, only then change ctaLink — and delete
+ *     the ctaNote caveat at the same time so the two cannot drift apart.
+ *   - Do not reintroduce discount, trial or enterprise-provisioning claims:
+ *     none of those exist (FEAT-COMM-001; AGENTS.md §6/§14).
  *   - surface-* and primary-* token families only (AGENTS.md §7).
  *   - Keep every CTA pointing at a route reachable while logged out, or a
  *     clearly-labelled sign-in.
@@ -90,16 +104,17 @@ const ACCESS_TIERS: AccessTier[] = [
     name: "Explore & Instant Reports",
     tag: "Guest · Pay-per-dossier",
     description:
-      "Open the Cape Town map in your browser and purchase feasibility dossiers on demand.",
+      "Open the Cape Town map in your browser and request a statutory feasibility dossier for a single parcel.",
     features: [
       "Cadastral and zoning layers for the City of Cape Town with FY2025 rates scorecard",
-      "Pay-Per-Export Feasibility Dossiers — rate figures are advisory; confirm current tariffs with the City",
+      "Statutory feasibility dossier from R199 per parcel — issued on request while online payment is being onboarded",
       "SHA-256 content fingerprint on report data",
       "No account or subscription required to request single-parcel reports",
     ],
-    ctaText: "Open the live map",
-    ctaLink: "/app/map",
-    ctaNote: "Report generation is advisory; confirm figures with the City.",
+    ctaText: "Request a dossier",
+    ctaLink: "/pilot",
+    ctaNote:
+      "Report generation is advisory; confirm figures with the City. Online checkout is not yet live — each dossier request is confirmed by email first.",
     featured: true,
   },
   {
@@ -156,7 +171,7 @@ export const PricingSection: React.FC = () => {
               <span className="text-primary-400">fit your firm.</span>
             </>
           }
-          subtitle="Explore Cape Town freely as a guest, purchase single-parcel statutory feasibility dossiers on demand (from R199), or provision a dedicated tenant workspace with team collaboration and tamper-evident exports."
+          subtitle="Explore Cape Town freely as a guest, request a single-parcel statutory feasibility dossier (from R199), or provision a dedicated tenant workspace with team collaboration and tamper-evident exports."
         >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />

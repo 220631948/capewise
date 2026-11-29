@@ -170,4 +170,49 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
       assert.ok(!/§\s*\d+/.test(content), `${label} must spell out Section numbers instead of using §N (T3 safety)`);
     }
   });
+
+  it('TC-T6: landing pricing CTA resolves to a real guest-reachable request form, never a checkout that 503s', () => {
+    // C8: the guest tier advertised R199 while its CTA pointed at /app/map, and
+    // the only purchase route terminates in PSP_NOT_CONFIGURED in every env.
+    // The honest path is a request form. Pin the three halves that must stay in
+    // agreement: the route, the component, and the CTA that points at it.
+    const appSrc = readRepoFile('src/App.tsx');
+    assert.ok(
+      /<Route path="\/pilot" element=\{<PilotInterestPage \/>\}/.test(appSrc),
+      'App.tsx must mount the guest-reachable /pilot route inside the public layout'
+    );
+    assert.ok(
+      existsSync(join(REPO_ROOT, 'src/pages/PilotInterestPage.tsx')),
+      'src/pages/PilotInterestPage.tsx must exist for the /pilot route to resolve'
+    );
+
+    const pilotSrc = readRepoFile('src/pages/PilotInterestPage.tsx');
+    assert.ok(pilotSrc.includes('/api/leads/interest'), 'PilotInterestPage must post to /api/leads/interest');
+    assert.ok(!pilotSrc.includes('alert('), 'PilotInterestPage must not use blocking native alert()');
+    assert.ok(pilotSrc.includes('role="alert"'), 'PilotInterestPage must expose errors via role=alert, not silently');
+    assert.ok(pilotSrc.includes('role="status"'), 'PilotInterestPage must expose success via role=status');
+    assert.ok(/min-h-\[44px\]/.test(pilotSrc), 'PilotInterestPage controls must keep >=44px touch targets');
+    assert.ok(
+      !/\btext-white\b|\btext-black\b|text-slate-|text-zinc-/.test(pilotSrc),
+      'PilotInterestPage must use surface-* tokens, not white/black/slate-*/zinc-*'
+    );
+
+    // Pricing must keep pointing at /pilot and never reintroduce a checkout route.
+    const pricingSrc = readRepoFile('src/components/landing/PricingSection.tsx');
+    assert.ok(/ctaLink:\s*"\/pilot"/.test(pricingSrc), 'PricingSection guest CTA must point at /pilot');
+    assert.ok(
+      !/ctaLink:\s*"\/(commercial|checkout|pricing)/.test(pricingSrc),
+      'PricingSection must not point a CTA at a checkout route while the PSP is unconfigured'
+    );
+
+    // The endpoint itself must stay guest-reachable and rate-limited.
+    const serverSrc = readRepoFile('server.ts');
+    assert.ok(serverSrc.includes('/api/leads/interest'), 'server.ts must expose POST /api/leads/interest');
+    const handler = serverSrc.split("app.post('/api/leads/interest'")[1] ?? '';
+    assert.ok(handler.includes('planningLimiter'), '/api/leads/interest must stay rate-limited against lead spam');
+    assert.ok(
+      !handler.split("app.")[0].includes('requireAuth'),
+      '/api/leads/interest must remain guest-reachable: a logged-out visitor is the target'
+    );
+  });
 });

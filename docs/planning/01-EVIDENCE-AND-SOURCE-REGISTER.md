@@ -1,9 +1,10 @@
 <!--
 FILE: docs/planning/01-EVIDENCE-AND-SOURCE-REGISTER.md
 PURPOSE: Authoritative inventory of all technical, statutory, commercial, and forensic evidence sources supporting CapeWise planning.
-LAST-VERIFIED: 2026-10-31 (`CONFLICT-025` registered as UNRESOLVED; no existing row rewritten)
+LAST-VERIFIED: 2026-11-29 (`SRC-024` endpoint catalog appended one route; no existing row rewritten)
 AUTHORITY: High (Forensic Audit & Evidence Verification)
 CHANGE NOTES:
+  - 2026-11-29: appended `POST /api/leads/interest` (public, `planningLimiter`) to `evidence/endpoints.tsv` so `SRC-024` stays an exhaustive catalog (100 -> 101 records) after the lead-capture route landed. No existing row or record was rewritten; the 2026-10-07 audit snapshot remains intact.
   - 2026-10-31 (PRAR-X queue-integrity reconciliation): added `CONFLICT-025` — three same-dated 2026-10-31 records disagree on whether the exhausted `/app/map` optimization-attempt budget was renewed (`DECISION-RECORDS.md` QDR-079:917 says not renewed and no implementation authorized; `15-NEXT-WORK-QUEUE.md`:79-82 and `docs/performance/06-PERFORMANCE-FINDINGS.md`:266 both say reset by explicit owner authorization). Deliberately left **unarbitrated**: an agent picking a side would manufacture approval. Interim disposition annotates the §1.A `PERF-005` row as dispatch-suspended without promoting or demoting it. No SRC row, no earlier CONFLICT row, and no historical measurement was edited.
   - 2026-10-27 (FEAT-SOL-001): added `SRC-064` for the externally supplied `CapeWise_Solar_OSINT` v0.1 seed pack. Recorded as Tier 5 seed input with its provenance limits explicit; its third-party licence claims are not inherited and each dataset requires its own `DATA-*` review. No statutory or regulatory contract is promoted.
   - 2026-10-26 (PBI-038 Task 0 sourcing): added `SRC-062` (the `SRC-058` artifact re-read for Schedule 3 — the DMS 2015 itself; unofficial departmental consolidation, 19 amendment-2026 annotations, none on a use-list item, `R1`/`R2` naming, guest-house definition) and `SRC-063` (live CoCT Zoning layer emits `R1`/`R2`, no `SR*`; Property `ZONING` is a description list, not a code). Neither row certifies statutory correctness; `SRC-001` stays bibliographic and the standalone 2026 amending instrument remains unfetched.
@@ -90,7 +91,7 @@ Sources are classified into four authoritative tiers:
 | `SRC-021` | `evidence/10-docs-history.md` | Governance & Drift | 2026-10-07 | Documented divergence between historical governance claims and actual codebase implementation; established root source of truth. |
 | `SRC-022` | `evidence/CONTRACT.md` | Coordination Contract | 2026-10-07 | Establishes locked ID registries and canonical terminology across the engineering suite. |
 | `SRC-023` | `evidence/verified-core.md` | Verified Core Facts | 2026-10-07 | High-density distillation of probed repository realities used across all specifications. |
-| `SRC-024` | `evidence/endpoints.tsv` | Machine-Readable Endpoints | 2026-10-07 | Tab-separated catalog of all 100 Express API endpoints with HTTP method, route, guard status, and source line numbers. |
+| `SRC-024` | `evidence/endpoints.tsv` | Machine-Readable Endpoints | 2026-10-07 | Tab-separated catalog of all 100 Express API endpoints with HTTP method, route, guard status, and source line numbers. One route added since the audit is appended: `POST /api/leads/interest` (public, `planningLimiter`, 2026-11-29) — 101 records total. |
 
 ---
 

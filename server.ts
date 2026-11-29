@@ -7049,6 +7049,58 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
+  // 4f. Pilot interest — guest-reachable lead capture for the pricing CTA.
+  // Deliberately NOT requireAuth(): the pricing block is public and its
+  // whole job is to catch a qualified visitor before they have an account.
+  // Writes the minimum needed to reply (email + stated intent) and nothing
+  // else: no IP, no user agent, no tenant, no derived identifiers.
+  // ---------------------------------------------------------------------------
+  const LEAD_INTENTS = ['single_dossier', 'team_workspace', 'general'] as const;
+  app.post('/api/leads/interest', planningLimiter, async (req, res) => {
+    try {
+      const raw = req.body || {};
+      const email = sanitizeAgentText(raw.email || '', 254).trim().toLowerCase();
+      const intentRaw = sanitizeAgentText(raw.intent || '', 32).trim();
+      const intent = (LEAD_INTENTS as readonly string[]).includes(intentRaw)
+        ? intentRaw
+        : 'general';
+      const source = sanitizeAgentText(raw.source || '', 64).trim() || 'pricing';
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        return res.status(400).json({
+          success: false,
+          error: 'A valid email address is required so we can reply.',
+          code: 'INVALID_LEAD_EMAIL',
+        });
+      }
+
+      const lead = {
+        email,
+        intent,
+        source,
+        erfNumber: sanitizeAgentText(raw.erfNumber || '', 32).trim() || null,
+        suburb: sanitizeAgentText(raw.suburb || '', 120).trim() || null,
+        note: sanitizeAgentText(raw.note || '', 600).trim() || null,
+        createdAt: FieldValue.serverTimestamp(),
+      };
+
+      const db = getDb();
+      if (!db) {
+        const e: any = new Error('Lead capture is temporarily unavailable.');
+        e.status = 503; e.code = 'LEAD_STORE_UNAVAILABLE';
+        throw e;
+      }
+      const ref = await db.collection('pilot_interest').add(lead);
+      // PII discipline: log the write, never the address it belongs to.
+      console.log(`[LEADS] pilot interest recorded intent=${intent} source=${source} id=${ref.id}`);
+
+      res.json({ success: true, id: ref.id });
+    } catch (err: any) {
+      planningError(res, err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
   // Valuation Anomaly & MPRA Objection Appeal Engine Endpoints
   // ---------------------------------------------------------------------------
 

@@ -119,6 +119,9 @@ const PaiaPage = lazy(() =>
 const TermsPage = lazy(() =>
   import('@/pages/TermsPage').then(m => ({ default: m.TermsPage }))
 );
+const PilotInterestPage = lazy(() =>
+  import('@/pages/PilotInterestPage').then(m => ({ default: m.PilotInterestPage }))
+);
 
 const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
@@ -285,6 +288,10 @@ export default function App() {
                       <Route path="/paia" element={<PaiaPage />} />
                       <Route path="/terms" element={<TermsPage />} />
                       <Route path="/support" element={<SupportPage />} />
+                      {/* Guest-reachable lead capture: the landing pricing CTA
+                          points here instead of a checkout that has no working
+                          payment provider (PSP_NOT_CONFIGURED in every env). */}
+                      <Route path="/pilot" element={<PilotInterestPage />} />
                       {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
                           404 instead of silently redirecting to the landing page. */}
                       <Route path="*" element={<NotFoundPage />} />

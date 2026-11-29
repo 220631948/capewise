@@ -98,3 +98,4 @@ POST	/api/admin/sync-user-roles	guard	impersonateLimiter	7761
 POST	/api/auth/check-user-exists	guard	impersonateLimiter	7861
 POST	/api/impersonate	guard	impersonateLimiter	7992
 POST	/api/auth/impersonate	guard	impersonateLimiter	7993
+POST	/api/leads/interest	-	planningLimiter	7059
