@@ -163,6 +163,48 @@
   --color-zoning-open-space: #15803d;
 
   /*
+   * Layer-category categorical ramp (OI-2 companion, 2026-11-29). LayerPanel
+   * coded its seven registry categories by off-system Tailwind utilities:
+   * rose/emerald/purple/violet/amber/orange/cyan/teal/red, eleven classes for
+   * seven categories, including an emerald-500/emerald-600 pair and a
+   * blue-500/primary-500 pair that are near-duplicate hues. Several of those
+   * -500 shades also fail WCAG as text and a few fail 3:1 non-text contrast,
+   * so the colour signal was both off-system and partly invisible.
+   *
+   * This is a SIBLING of the zoning ramp, not a reuse of it: zoning-* means
+   * land-use classification, layer-* means which data category a layer
+   * belongs to. Different axes, per the zoning notes.
+   *
+   * Contrast verified 2026-11-29 by computation, not estimation:
+   *   light  - against canvas #F8FAFC and card #F1F5F9, minimum 4.56:1
+   *   dark   - against surface #0F172A and #1E293B, minimum 5.44:1
+   * Every value clears 4.5:1 as text in its own theme.
+   *
+   * Hue separation verified: the closest pair (environment vs zoning) is 25deg
+   * apart in light and 26deg in dark; all other pairs are 31deg or more. Hue
+   * is the ONLY signal, exactly as for zoning.
+   *
+   * AI AGENT NOTES:
+   * - The contract from the zoning ramp applies unchanged: every layer-category
+   *   signal MUST render alongside its permanent visible text label. Hue alone
+   *   is invisible to a deuteranopic or protanopic reader, and amber (risk) and
+   *   fuchsia (transport) are the pair most likely to be confused.
+   * - Do NOT re-key state-* onto this ramp, and do not consume the landing-only
+   *   --color-accent-* scale here: it is sanctioned for landing use and
+   *   explicitly forbidden in authenticated surfaces.
+   * - Landuse is deliberately a yellow-green (lime) and environment a teal, so
+   *   the two green-family categories stay separable. Do not "simplify" them
+   *   back to one green.
+   */
+  --color-layer-cadastre: #be123c;
+  --color-layer-zoning: #006699;
+  --color-layer-landuse: #4d7c0f;
+  --color-layer-infrastructure: #6d28d9;
+  --color-layer-environment: #0f766e;
+  --color-layer-risk: #b45309;
+  --color-layer-transport: #a21caf;
+
+  /*
    * Landing category accents (LPD-010, 2026-10-13). The landing page codes
    * badge/metric/card categories by colour (cyan = live data, emerald = tier,
    * amber = advisory/valuation, rose = caution). state-* means status, so those
@@ -435,6 +477,22 @@
   --color-zoning-industrial: #c4b5fd;
   --color-zoning-mixed-use: #d8b4fe;
   --color-zoning-open-space: #4ade80;
+
+  /*
+   * Dark-mode re-pin of the layer-category ramp (OI-2 companion, 2026-11-29).
+   * The light values are 600/700 shades chosen for AA on a light canvas; on
+   * the dark surfaces they fall to 2-3:1, so each category is re-pinned to a
+   * lighter tint exactly as the zoning ramp is. Verified 2026-11-29: minimum
+   * 5.44:1 across surface #0F172A and #1E293B, and hue separation preserved
+   * (closest pair 26deg).
+   */
+  --color-layer-cadastre: #fb7185;
+  --color-layer-zoning: #38bdf8;
+  --color-layer-landuse: #a3e635;
+  --color-layer-infrastructure: #c4b5fd;
+  --color-layer-environment: #2dd4bf;
+  --color-layer-risk: #fbbf24;
+  --color-layer-transport: #e879f9;
 
   /*
    * Dark-mode re-pin of primary-500 (Wave 3, 2026-11-29). This override was
