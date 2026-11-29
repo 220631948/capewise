@@ -1,0 +1,71 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 /home/mr/sapper-v2/lib/sapper-hook.py sessionstart"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 /home/mr/sapper-v2/lib/sapper-hook.py userpromptsubmit"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash scripts/hooks/destructive-guard.sh",
+            "statusMessage": "Checking for destructive command",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash scripts/hooks/file-header-guard.sh",
+            "statusMessage": "Checking FILE header",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "bash scripts/hooks/ui-token-guard.sh",
+            "statusMessage": "Running ui:tokens gate",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash scripts/hooks/completion-note-guard.sh",
+            "statusMessage": "Checking completion note",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
