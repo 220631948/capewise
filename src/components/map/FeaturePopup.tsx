@@ -180,7 +180,7 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
       return { 
         category: 'State / Government Domain', 
         description: 'Provincial / National Government Institution', 
-        badgeColor: 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/30' 
+        badgeColor: 'bg-state-info/10 text-state-info border-state-info/30' 
       };
     }
     if (rawLower.includes('company') || rawLower.includes('pty') || rawLower.includes('corporate') || rawLower.includes('trust') || zUpper.includes('GB') || zUpper.includes('MU') || zUpper.includes('GI') || zUpper.includes('BUSINESS')) {

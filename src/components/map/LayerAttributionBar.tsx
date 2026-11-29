@@ -102,7 +102,7 @@ const PROVENANCE_LABELS: Record<ProvenanceType, { label: string; badgeClass: str
   },
   persisted_import: {
     label: 'IMPORTED FEED',
-    badgeClass: 'bg-purple-500/10 text-purple-400 border-purple-500/30'
+    badgeClass: 'bg-state-info/10 text-state-info border-state-info/30'
   },
   derived_layer: {
     label: 'AI / SPATIAL DERIVED',

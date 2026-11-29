@@ -761,7 +761,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                       Transit: <span className="font-bold text-sky-600 dark:text-sky-400">{amenityMatrix.transitIndex}/100</span>
                     </div>
                     <div className="text-surface-600 dark:text-surface-300">
-                      Civic: <span className="font-bold text-purple-600 dark:text-purple-400">{amenityMatrix.socialIndex}/100</span>
+                      Civic: <span className="font-bold text-primary-600 dark:text-primary-400">{amenityMatrix.socialIndex}/100</span>
                     </div>
                   </div>
                 </div>

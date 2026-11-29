@@ -460,7 +460,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         className={cn(
           'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           showSpatialBuilder
-            ? 'bg-purple-600 text-white shadow-sm font-semibold'
+            ? 'bg-primary-600 text-surface-50 shadow-sm font-semibold'
             : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
         )}
       >
