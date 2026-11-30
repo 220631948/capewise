@@ -101,7 +101,7 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
           type="url"
           value={customFeedUrl}
           onChange={e => setCustomFeedUrl(e.target.value)}
-          placeholder="https://raw.githubusercontent.com/.../wards.geojson"
+          placeholder="Paste a GeoJSON URL"
           className="w-full px-3.5 py-2 text-xs font-mono bg-surface-900 border border-surface-700 rounded-lg text-white placeholder:text-surface-500 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[40px]"
         />
       </div>

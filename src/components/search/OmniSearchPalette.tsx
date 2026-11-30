@@ -96,7 +96,6 @@ import { useNavigate, useLocation } from 'react-router';
 import {
   Search,
   MapPin,
-  Sparkles,
   Layers,
   Clock,
   X,
@@ -1021,14 +1020,14 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 }}
                 placeholder={
                   filterMode === 'address'
-                    ? "Type street address, Erf number, or suburb..."
+                    ? "Type street address, Erf number, or suburb"
                     : filterMode === 'places'
-                    ? "Search Google Places (Cape Town biased)..."
+                    ? "Search Google Places (Cape Town biased)"
                     : filterMode === 'ai'
-                    ? "Ask AI: 'Show GB1 commercial plots in Claremont under R8M'..."
+                    ? "Ask AI: 'Show GB1 commercial plots in Claremont under R8M'"
                     : filterMode === 'layers'
-                    ? "Filter map layers & stylers by name..."
-                    : "Search addresses, Erf plots, Places, AI queries, or layers"
+                    ? "Filter map layers & stylers by name"
+                    : "Search addresses, erf plots, places, or layers"
                 }
                 className="flex-1 bg-transparent border-none outline-none text-sm sm:text-base text-surface-900 placeholder-surface-400 focus:ring-0 font-medium"
               />
@@ -1116,8 +1115,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
-                <Sparkles className="w-3 h-3 text-amber-400" />
-                <span>AI Spatial Query</span>
+                <span>AI spatial query</span>
               </button>
               <button
                 onClick={() => setFilterMode('layers')}
@@ -1140,7 +1138,6 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 <div className="space-y-3 p-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-primary-500" />
                       Natural Language Spatial Synthesis
                     </span>
                     {query && (

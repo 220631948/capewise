@@ -24,6 +24,17 @@ CHANGE NOTES:
     Remaining: pass 10 (copy C1–C7 + topbar placeholder/status pills) and
     pass 11 (layout/labels L1–L18 + LAYERS & CADASTRE header, 8/1000 zoom
     readout, Overview inset, mobile topbar overlap, drawer theme audit).
+  - 2026-11-30: PASS 10 LANDED (copy). Status labels sentence-cased
+    ('Systems normal', 'Gateway disrupted', 'Degraded performance',
+    'Syncing gateways'); toast/visible 'Offline Mode'→'Offline',
+    'Cached Sync Mode'→'Cached sync'; OmniSearchPalette placeholders lose
+    trailing ellipsis and 'AI queries' phrasing; 'AI Spatial Query' tab →
+    'AI spatial query' + Sparkles glyph removed; dossier-hash, AI-ask and
+    custom-feed placeholders de-ellipsised. Header search aria-label
+    'Search address, erf, AI spatial query, layers' LEFT UNTOUCHED — pinned
+    by e2e (verification.spec.ts:1183, map-workstation-composition.spec.ts:160).
+    Gates: ui:tokens PASS, eslint 0 errors on touched files, tsc clean outside
+    3 pre-existing dirty-tree files, targeted tests 6/6.
 -->
 
 # /app/map unslop audit — remaining findings

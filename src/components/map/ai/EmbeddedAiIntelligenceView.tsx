@@ -286,7 +286,7 @@ export const EmbeddedAiIntelligenceView: React.FC<EmbeddedAiIntelligenceViewProp
           type="text"
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
-          placeholder={feature ? `Ask about Erf ${feature.erfNumber}...` : 'Ask spatial question...'}
+          placeholder={feature ? `Ask about Erf ${feature.erfNumber}` : 'Ask a spatial question'}
           disabled={isLoading}
           className="flex-1 min-h-[44px] px-3.5 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-100/80 dark:bg-surface-900/80 text-xs text-surface-900 dark:text-white placeholder-surface-400 focus:outline-none focus:ring-2 focus:ring-focus-ring"
         />
