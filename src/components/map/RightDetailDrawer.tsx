@@ -113,7 +113,11 @@ import {
   type RightDetailDrawerTab,
   type CanonicalDrawerTab,
   type DrawerTabComponentProps,
+  type DrawerTab,
 } from '@/components/map/drawer';
+import {
+  SectionalUnitsTab,
+} from '@/components/map/drawer/SectionalUnitsTab';
 import {
   OverviewSection,
   PlanningSection,
@@ -231,6 +235,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [internalTab, setInternalTab] = useState<RightDetailDrawerTab>('overview');
   const activeTab = externalActiveTab !== undefined ? externalActiveTab : internalTab;
   const normalizedActiveTab = normalizeDrawerTab(activeTab);
+  const hasSectionalScheme = Boolean(
+    (feature as any)?.sectionalScheme || (feature as any)?.properties?.sectionalScheme,
+  );
 
   const setActiveTab = useCallback(
     (tab: RightDetailDrawerTab) => {
@@ -720,7 +727,17 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
             ? CANONICAL_DRAWER_TABS.filter(
                 (t) => t.id === 'overview' || t.id === 'valuation' || t.id === 'deals'
               )
-            : CANONICAL_DRAWER_TABS
+            : (() => {
+              const drawerTabs: DrawerTab[] = [...CANONICAL_DRAWER_TABS];
+              if (hasSectionalScheme) {
+                drawerTabs.push({
+                  id: 'scheme-units' as CanonicalDrawerTab,
+                  label: 'Scheme Units',
+                  short: 'Units',
+                });
+              }
+              return drawerTabs;
+            })()
       }
       activeTab={normalizedActiveTab}
       onTabChange={setActiveTab}
@@ -957,6 +974,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               {normalizedActiveTab === 'valuation' && <ValuationSection tabContext={tabContext} />}
               {normalizedActiveTab === 'environment' && <EnvironmentSection tabContext={tabContext} />}
               {normalizedActiveTab === 'zoning' && <ZoningSection tabContext={tabContext} />}
+              {String(activeTab) === 'scheme-units' && <SectionalUnitsTab {...tabContext} />}
               {normalizedActiveTab === 'deals' && <DealsSection tabContext={tabContext} />}
             </>
           )}

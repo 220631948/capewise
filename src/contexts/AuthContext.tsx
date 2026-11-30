@@ -148,7 +148,7 @@ export const isAuthInitializedPromise = isAuthReady;
  */
 export function isAuthInitialized() { return authInitialized; }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 /**
  * Legacy forged-session key from the removed Demo Auth flow.

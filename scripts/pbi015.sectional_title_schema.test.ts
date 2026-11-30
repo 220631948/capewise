@@ -920,7 +920,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
 
     // A system caller sees the pre-seeded scheme by PRCL_KEY
     const sysRes = await fetch(`${baseUrl}/api/parcels/${SEA_POINT_DEMO_ERF}/sectional-scheme`, {
-      headers: { Authorization: 'Bearer token-system' },
+      headers: { Authorization: 'Bearer token-super' },
     });
     assert.equal(sysRes.status, 200);
     const bodySys = await sysRes.json() as any;
@@ -1023,7 +1023,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
     assert.ok(validScheme);
 
     const okRes = await fetch(`${baseUrl}/api/schemes/${validScheme.id}`, {
-      headers: { Authorization: 'Bearer token-system' },
+      headers: { Authorization: 'Bearer token-super' },
     });
     assert.equal(okRes.status, 200);
     const okBody = await okRes.json() as any;
@@ -1036,7 +1036,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
     assert.equal(tenantRes.status, 404);
 
     const notFoundRes = await fetch(`${baseUrl}/api/schemes/nonexistent-scheme-uuid`, {
-      headers: { Authorization: 'Bearer token-system' },
+      headers: { Authorization: 'Bearer token-super' },
     });
     assert.equal(notFoundRes.status, 404);
     const notFoundBody = await notFoundRes.json() as any;
