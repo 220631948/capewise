@@ -496,6 +496,7 @@ import { useMapChromeState } from './map/useMapChromeState';
 import { useParcelSelection } from './map/useParcelSelection';
 import { useMapRuntime } from './map/useMapRuntime';
 import { useSuburbIntelligence } from './map/useSuburbIntelligence';
+import { useOpenDataRuntime } from './map/useOpenDataRuntime';
 
 export {
   peekPlanningOverlayServices,
@@ -694,7 +695,16 @@ export const MapPage = () => {
   const [showGeoprocessing, setShowGeoprocessing] = useState(false);
   const [geoprocessingBuffer, setGeoprocessingBuffer] = useState<any>(null);
   const [spreadsheetParcels, setSpreadsheetParcels] = useState<any[] | undefined>(undefined);
-  const [isOpenDataModalOpen, setIsOpenDataModalOpen] = useState(false);
+  // Slice 1 Stage 1: open-data + server-health runtime state extracted to
+  // src/pages/app/map/useOpenDataRuntime.ts (commit 5). Pollers, effects and
+  // consumers stay in this host component.
+  const {
+    isOpenDataModalOpen, setIsOpenDataModalOpen,
+    basemapMounted, setBasemapMounted,
+    oamHealth, setOamHealth,
+    oamErrorMsg, setOamErrorMsg,
+    customSources, setCustomSources,
+  } = useOpenDataRuntime();
   const [isRatesCalculatorOpen, setIsRatesCalculatorOpen] = useState(false);
   const [ratesCalculatorPrefill, setRatesCalculatorPrefill] = useState<{
     valuationZar?: number;
@@ -1412,10 +1422,7 @@ export const MapPage = () => {
   // workspace and vector layers are initialising. Same end state and same default basemap; only
   // mount timing changes. The timeout guarantees the basemap still appears if the main thread
   // never goes idle.
-  const [basemapMounted, setBasemapMounted] = useState(false);
-  const [oamHealth, setOamHealth] = useState<'healthy'|'degraded'|'offline'>('healthy');
-  const [oamErrorMsg, setOamErrorMsg] = useState<string | null>(null);
-  const [customSources, setCustomSources] = useState<any[]>([]);
+  
 
   // Zero double-padding: let physical react-resizable-panels Panel resizing center the map canvas
   useEffect(() => {

@@ -445,7 +445,31 @@ are the gate, no second registry, no imperative paint". No ADR is written before
 | # | Hook | State |
 |---|---|---|
 | 1 | `useMapChromeState` | **LANDED** — commit `11885b20` (concurrent session), tree clean in `src/pages/app/map/` |
-| 2–10 | remaining nine concerns (§3 table A–J minus I) | pending — each lands as its own commit with gates re-checked against live HEAD |
+| 2 | `useParcelSelection` | **LANDED** — commit `bdf8f65f` (+ unit test, 3/3) |
+| 3 | `useMapRuntime` | **LANDED** — commit `cdda2408` (+ unit test, 3/3; `MapViewportBundle` type moved with it) |
+| 4 | `useSuburbIntelligence` | **LANDED** — commit `d71234c9` (+ unit test, 3/3) |
+| 5 | `useOpenDataRuntime` | **LANDED** — this commit (+ unit test, 3/3) |
+| 6–10 | C (draw session), A (viewport + session), D (buffer), J (GIS agent shell), G (fold into owners) | pending — each lands as its own commit with gates re-checked against live HEAD |
+
+### 12.3 Findings discovered during Stage 1 (recorded, not silently absorbed)
+
+1. **Dual-state bug — `showBuffer` / `isBufferPanelOpen` / `showSpatialBuilder`.** VERIFIED
+   2026-11-30: `DockedHUDToolbar.tsx:115-159` mutates the Zustand store copies
+   (`setShowBuffer`, `setSpatialBuilderOpen`) while `MapPage.tsx` (currently lines ~1099, ~1573,
+   ~3630) keeps LOCAL copies of the same flags and passes them as props to the buffer panel and
+   the spatial builder. Two writers, one concept: the toolbar's toggle can mutate the store while
+   the map renders off the local. The store's own header claims these locals were deleted in
+   "Slice 2 — store inversion" — they were not. **Stage 1 posture: pure move only** (Stage 1's
+   acceptance bar is zero behavioural diff), so hooks D and J move the locals verbatim and this
+   bug gets a dedicated fix slice (reconcile locals → store, single writer, with a test proving
+   the toolbar → map path). Owner was asked 2026-11-30 and did not rule; the cheap-to-reverse
+   default (pure move + recorded finding) is in force until they do.
+2. **F scope correction.** The design doc estimated ~7 units for the open-data concern; the
+   offline flag lives in `ConnectionHealthContext` and the injected-layer list in
+   `useImportedGeoJsonLayers` — neither is MapPage state. The hook is the five units that exist.
+3. **Per-hook unit tests.** Hook 1 (concurrent session) landed without the §9.2 test; hooks 2–5
+   each carry one (jsdom + createRoot + act, mirrored from `RatesCalculatorPage.unit.test.ts`).
+   A retroactive hook-1 test is queued for the Stage 1 close-out commit.
 
 ---
 
