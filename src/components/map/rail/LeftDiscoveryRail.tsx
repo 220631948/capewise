@@ -403,7 +403,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
         <div className="flex-1 h-full flex flex-col min-w-0 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border-r border-surface-200/70 dark:border-surface-700/60 shadow-xl overflow-hidden">
           {/* Header */}
           <div className="px-3.5 py-2 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center justify-between bg-surface-50/90 dark:bg-surface-900/90 shrink-0 h-13">
-            <h2 className="text-xs font-semibold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display truncate">
+            <h2 className="text-xs font-semibold text-surface-900 dark:text-surface-100 font-display truncate">
               {getToolTitle()}
             </h2>
             <button

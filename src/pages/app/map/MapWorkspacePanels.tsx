@@ -410,8 +410,8 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
             </button>
             {accordionOpen.crime && (
               <div className="p-3 bg-surface-50/50 dark:bg-surface-900/50 border-t border-surface-200/60 dark:border-surface-800/60 flex flex-col gap-2">
-                <span className="text-[10px] uppercase font-mono tracking-wider text-surface-500 font-bold px-1">
-                  Select Stat Profile:
+                <span className="text-[11px] font-semibold text-surface-500 px-1">
+                  Select stat profile:
                 </span>
                 <div className="grid grid-cols-1 gap-1.5">
                   <button
@@ -624,8 +624,8 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
           </button>
           {accordionOpen.drawing && (
             <div className="p-3 bg-surface-50/50 dark:bg-surface-900/50 border-t border-surface-200/60 dark:border-surface-800/60 flex flex-col gap-3">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-surface-500 font-bold px-1">
-                Quick Canvas Tools:
+              <span className="text-[11px] font-semibold text-surface-500 px-1">
+                Quick canvas tools:
               </span>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -711,8 +711,8 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
               {/* Inline list of existing annotations for this drawing */}
               {selectedDrawingId && drawingAnnotations.length > 0 && (
                 <div className="w-full max-h-[40vh] overflow-y-auto space-y-2 pb-2 scrollbar-hide border-t border-surface-200/60 dark:border-surface-800/60 pt-2.5">
-                  <h4 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 px-1 py-0.5 font-mono">
-                    Linked Notes ({drawingAnnotations.length})
+                  <h4 className="text-[11px] font-semibold text-surface-500 px-1 py-0.5">
+                    Linked notes ({drawingAnnotations.length})
                   </h4>
                   <Suspense fallback={null}>
                     {drawingAnnotations.map(anno => (

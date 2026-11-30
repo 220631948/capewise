@@ -279,7 +279,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                       CoCT Deeds & GIS
                     </span>
                   </div>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Filter property transactions & historical urban growth layers by year</p>
+                  <p className="text-[11px] font-semibold text-surface-500">Filter property transactions & historical urban growth layers by year</p>
                 </div>
               </div>
 
@@ -329,7 +329,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 >
                   {/* Mode Selector */}
                   <div className="flex flex-col gap-1.5 flex-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Target Layer:</span>
+                    <span className="text-[11px] font-semibold text-surface-500">Target layer:</span>
                     <div className="grid grid-cols-3 gap-1 bg-surface-50 dark:bg-surface-900 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
                       {(['all', 'transactions', 'urban_layers'] as TimeSeriesTargetMode[]).map((m) => (
                         <button
@@ -348,7 +348,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
 
                   {/* Filter Strategy */}
                   <div className="flex flex-col gap-1.5 flex-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Filter Window:</span>
+                    <span className="text-[11px] font-semibold text-surface-500">Filter window:</span>
                     <div className="grid grid-cols-3 gap-1 bg-surface-50 dark:bg-surface-900 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
                       {(['exact', 'cumulative', 'range'] as TimeSeriesFilterStrategy[]).map((s) => (
                         <button
@@ -388,14 +388,14 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 {/* Benchmark Mini Badge */}
                 <div className="hidden sm:flex items-center gap-3 text-right">
                   <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500 font-mono">CoCT Avg Sales Index</div>
+                    <div className="text-[11px] font-semibold text-surface-500 font-mono">CoCT Avg Sales Index</div>
                     <div className="tabular-nums font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                       R {(benchmark.avgPriceZar / 1000000).toFixed(2)}M
                     </div>
                   </div>
                   <div className="h-6 w-px bg-surface-200 dark:bg-surface-700" />
                   <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500 font-mono">Registered Deeds</div>
+                    <div className="text-[11px] font-semibold text-surface-500 font-mono">Registered Deeds</div>
                     <div className="tabular-nums font-mono text-xs font-semibold text-surface-700 dark:text-surface-200">
                       {benchmark.volume} / yr
                     </div>

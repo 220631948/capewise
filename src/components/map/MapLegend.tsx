@@ -470,7 +470,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <SymbologyLegend activeLayers={activeLayers} layerLabels={layerLabels} />
             {displayItems.length === 0 ? (
               <div className="text-center py-6">
-                <p className="text-[10px] text-surface-400 leading-normal">
+                <p className="text-[11px] text-surface-400 leading-normal">
                   No spatial layers currently active on map canvas.
                 </p>
                 <p className="text-[11px] text-primary-500 font-semibold mt-1">
@@ -505,7 +505,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                     </h3>
                     <div className="space-y-1.5 pl-4 bg-surface-100/50 dark:bg-surface-800/40 p-1.5 rounded-lg border border-surface-200/60 dark:border-surface-700/50">
                       {item.colors.length === 0 && (
-                        <p className="text-[10px] text-surface-500 dark:text-surface-400">
+                        <p className="text-[11px] text-surface-500 dark:text-surface-400">
                           No legend symbology published for this layer.
                         </p>
                       )}
@@ -515,7 +515,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                         const isHexBg = typeof bg === 'string' && bg.startsWith('#');
                         const outlineOnly = (c as LegendSwatch).outline === true && isHex;
                         return (
-                          <div key={i} className="flex items-center gap-2 text-[10px] text-surface-600 dark:text-surface-400">
+                          <div key={i} className="flex items-center gap-2 text-[11px] text-surface-600 dark:text-surface-400">
                             <div
                               className={cn(
                                 "w-3 h-3 shrink-0 border border-surface-900/10 dark:border-surface-100/15 rounded-sm",

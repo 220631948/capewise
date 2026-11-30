@@ -35,6 +35,27 @@ CHANGE NOTES:
     by e2e (verification.spec.ts:1183, map-workstation-composition.spec.ts:160).
     Gates: ui:tokens PASS, eslint 0 errors on touched files, tsc clean outside
     3 pre-existing dirty-tree files, targeted tests 6/6.
+  - 2026-11-30: PASS 11 LANDED (layout, labels, mobile header). Uppercase
+    tracked 10px labels → sentence-case 11px semibold across MapWorkspacePanels
+    (Select stat profile / Quick canvas tools / Linked notes), MapStatusZone
+    (bearing pill), TimeSeriesSliderHUD, SpatialDiagnosticsOverlay (Render
+    speed, Sync latency), DealsTab section headers, MapLegend body text,
+    DrawerTabBar tab labels; compass labels North-East/North-West/... → NE/NW/
+    SE/SW; LeftDiscoveryRail panel header no longer all-caps ('Layers &
+    Cadastre'); account-menu role strip sentence-case ('standard user').
+    Layout: mobile header crush fixed — connectivity health badge now
+    hidden sm:inline-flex (it was a rounded-full pill overlapping the squashed
+    search input at 390px), brand text icon-only below sm, drawer tab short
+    'Valuation' → 'Value' (no truncation). GeographicScopeBar: removed the
+    no-op disabled 'Already citywide' button (duplicated its own label).
+    Verified: ui:tokens PASS, eslint 0 errors, tsc clean outside 3 pre-existing
+    files, targeted tests 4/4, browser screenshots (desktop + mobile) confirm.
+    Remaining after pass 11: periodic screenshot re-verification per pass; the
+    Overview inset renders blank in this sandbox (no GPU/WebGL for the second
+    MapLibre canvas) — environmental, not a code defect; PMTiles cadastre tile
+    endpoint 503s locally (archive not uploaded) — pre-existing, unrelated;
+    authenticated browser verification needs the seeded emulator + dotenv-loaded
+    seed (scripts/emulator-seed.mjs reads DEV_TEST_* env).
 -->
 
 # /app/map unslop audit — remaining findings

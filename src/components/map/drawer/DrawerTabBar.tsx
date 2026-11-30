@@ -62,7 +62,7 @@ export const CANONICAL_DRAWER_TABS: DrawerTab[] = [
   { id: 'overview', label: 'Overview', short: 'Overview' },
   { id: 'planning', label: 'Planning & Rights', short: 'Planning' },
   { id: 'zoning', label: 'Zoning Screen', short: 'Zoning' },
-  { id: 'valuation', label: 'Valuation & Rates', short: 'Valuation' },
+  { id: 'valuation', label: 'Valuation & Rates', short: 'Value' },
   { id: 'environment', label: 'Environment', short: 'Enviro' },
   { id: 'deals', label: 'Deals & Notes', short: 'Deals' },
 ];
@@ -128,9 +128,9 @@ export const DrawerTabBar: React.FC<DrawerTabBarProps> = ({
         >
           <IconComponent className={cn("h-4 w-4 shrink-0", isSelected ? "text-primary-600 dark:text-primary-400" : "text-surface-400 dark:text-surface-500")} />
           <span className="flex items-center gap-1 min-w-0 max-w-full">
-            <span className="truncate text-[10px] leading-none" title={tab.label}>{tab.short ?? tab.label}</span>
+            <span className="truncate text-[11px] leading-none" title={tab.label}>{tab.short ?? tab.label}</span>
             {badgeValue !== undefined && (
-              <span className="tabular-nums font-mono text-[10px] font-semibold text-primary-600 dark:text-primary-400">
+              <span className="tabular-nums font-mono text-[11px] font-semibold text-primary-600 dark:text-primary-400">
                 {badgeValue}
               </span>
             )}

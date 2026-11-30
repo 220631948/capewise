@@ -71,22 +71,13 @@ export const GeographicScopeBar: React.FC<GeographicScopeBarProps> = ({
       <div className="flex items-center gap-2 bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-700 rounded-xl px-3 py-1.5 text-xs font-medium text-surface-600 dark:text-surface-400">
         <MapPin className="h-3.5 w-3.5 text-surface-400 shrink-0" />
         <span>Citywide scope — no geographic filter</span>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => { /* no-op: already citywide */ }}
-          disabled
-          className="text-xs px-2 py-1"
-        >
-          Already citywide
-        </Button>
       </div>
     );
   }
 
   return (
     <div className="flex items-center gap-1 bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-700 rounded-xl px-2 py-1">
-      <span className="text-[10px] font-bold text-surface-500 dark:text-surface-400 uppercase tracking-wider shrink-0">
+      <span className="text-[11px] font-semibold text-surface-500 dark:text-surface-400 shrink-0">
         Scope: {scopeSize} suburb{scopeSize !== 1 ? 's' : ''}
       </span>
 

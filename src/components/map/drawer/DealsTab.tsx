@@ -236,7 +236,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-              <h3 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
+              <h3 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
                 Analyst Notebook
               </h3>
             </div>
@@ -297,12 +297,12 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-                <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
+                <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
                   CRM Acquisition Pipeline
                 </h4>
               </div>
-              <span className="text-[10px] font-mono uppercase bg-state-success/15 text-state-success px-2 py-0.5 rounded-full font-bold border border-state-success/30">
-                10-Stage Pipeline
+              <span className="text-[11px] font-mono bg-state-success/15 text-state-success px-2 py-0.5 rounded-full font-semibold border border-state-success/30">
+                10-stage pipeline
               </span>
             </div>
 
@@ -337,7 +337,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-                <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
+                <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
                   Site Assembly & Cadastral Union
                 </h4>
               </div>
@@ -396,7 +396,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Calculator className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-                <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
+                <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
                   SARS Section 13quat UDZ Tax Incentive
                 </h4>
               </div>

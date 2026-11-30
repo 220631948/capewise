@@ -291,7 +291,7 @@ export const AppLayout = () => {
         
         {/* Connection status strip bar */}
         {!isOnline && (
-          <div className="bg-state-error text-surface-50 px-4 py-1.5 text-meta font-mono uppercase tracking-[0.12em] flex items-center justify-center shrink-0 w-full z-40 animate-pulse border-b border-state-error">
+          <div className="bg-state-error text-surface-50 px-4 py-1.5 text-meta font-mono tracking-[0.06em] flex items-center justify-center shrink-0 w-full z-40 animate-pulse border-b border-state-error">
             <WifiOff className="w-3.5 h-3.5 mr-2" />
             Working Offline. Map layers and data tables are retrieved from local session cache.
           </div>
@@ -331,7 +331,7 @@ export const AppLayout = () => {
             <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
               <MapPin className="h-5 w-5" />
             </div>
-            <span className="font-display font-bold text-surface-900 tracking-tight text-sm shrink-0">CapeWise GIS</span>
+            <span className="font-display font-bold text-surface-900 tracking-tight text-sm shrink-0 hidden sm:inline">CapeWise GIS</span>
           </Link>
 
           {/* Smart Analytical Search Box Container with Omni-Search Palette */}
@@ -385,7 +385,7 @@ export const AppLayout = () => {
             <button
               type="button"
               className={cn(
-              "inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
+              "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
               !isOnline 
                 ? "bg-rose-50 text-rose-700 border-rose-200 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
                 : isAnyOffline
@@ -471,8 +471,8 @@ export const AppLayout = () => {
                     {user?.email || '—'}
                   </p>
                 </div>
-                <div className="px-4 py-2 text-[10px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider border-b border-surface-200/50 dark:border-surface-800/50">
-                  {profile?.role ? profile.role.charAt(0).toUpperCase() + profile.role.slice(1) : 'STANDARD_USER'} · {profile?.tenantId ? profile.tenantId : profile ? 'No workspace' : 'Loading…'}
+                <div className="px-4 py-2 text-[11px] font-mono text-surface-400 dark:text-surface-500 border-b border-surface-200/50 dark:border-surface-800/50">
+                  {profile?.role ? profile.role.replace(/_/g, ' ').toLowerCase() : 'standard user'} · {profile?.tenantId ? profile.tenantId : profile ? 'No workspace' : 'Loading…'}
                 </div>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">

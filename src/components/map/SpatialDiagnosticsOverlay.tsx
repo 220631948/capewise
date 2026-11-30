@@ -417,7 +417,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-surface-200/70 dark:border-surface-700/60 text-[10px] font-mono tracking-wider shrink-0 bg-surface-100/50 dark:bg-surface-800/50 rounded-xl p-0.5 my-2">
+      <div className="flex border-b border-surface-200/70 dark:border-surface-700/60 text-[11px] font-mono shrink-0 bg-surface-100/50 dark:bg-surface-800/50 rounded-xl p-0.5 my-2">
         <button
           onClick={() => setActiveTab('perf')}
           className={`flex-1 min-h-[44px] px-2 rounded-lg text-center transition-colors font-bold uppercase cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
@@ -450,21 +450,21 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           {/* Main Stats Row */}
           <div className="grid grid-cols-2 gap-2 py-3 shrink-0 border-b border-surface-200/70 dark:border-surface-700/60">
             <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-1">
-              <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500 font-mono block">Render Speed</span>
+              <span className="text-[11px] font-semibold text-surface-500 block">Render speed</span>
               <div className="flex items-baseline gap-1">
                 <span className={`tabular-nums font-mono text-xs font-semibold ${getFpsColor(fps)}`}>{fps}</span>
-                <span className="text-[10px] text-surface-500 uppercase font-mono">fps</span>
+                <span className="text-[11px] text-surface-500 font-mono">fps</span>
               </div>
               <span className="text-[10px] text-surface-500 block truncate">Viewport refresh timing</span>
             </div>
 
             <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-1">
-              <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500 font-mono block">Sync Latency</span>
+              <span className="text-[11px] font-semibold text-surface-500 block">Sync latency</span>
               <div className="flex items-baseline gap-1">
                 <span className={`tabular-nums font-mono text-xs font-semibold ${getLatencyColor(averageLatency)}`}>
                   {averageLatency > 0 ? `${averageLatency}` : '0'}
                 </span>
-                <span className="text-[10px] text-surface-500 uppercase font-mono">ms</span>
+                <span className="text-[11px] text-surface-500 font-mono">ms</span>
               </div>
               <span className="text-[10px] text-surface-500 block truncate">Mean spatial asset pull</span>
             </div>

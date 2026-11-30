@@ -192,18 +192,18 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
               {(() => {
                 const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
                 if (deg >= 337.5 || deg < 22.5) return 'North';
-                if (deg < 67.5) return 'North-East';
+                if (deg < 67.5) return 'NE';
                 if (deg < 112.5) return 'East';
-                if (deg < 157.5) return 'South-East';
+                if (deg < 157.5) return 'SE';
                 if (deg < 202.5) return 'South';
-                if (deg < 247.5) return 'South-West';
+                if (deg < 247.5) return 'SW';
                 if (deg < 292.5) return 'West';
-                return 'North-West';
+                return 'NW';
               })()}
             </span>
           </div>
           {(viewState.pitch || 0) > 0 && (
-            <span className="rounded border border-primary-500/40 bg-primary-500/20 px-1 py-0.5 font-mono tabular-nums text-[10px] font-bold text-primary-700 dark:text-primary-300">
+            <span className="rounded border border-primary-500/40 bg-primary-500/20 px-1 py-0.5 font-mono tabular-nums text-[11px] font-semibold text-primary-700 dark:text-primary-300">
               {Math.round(viewState.pitch || 0)}° 3D
             </span>
           )}
