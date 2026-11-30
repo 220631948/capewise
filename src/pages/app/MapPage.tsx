@@ -497,6 +497,7 @@ import { useParcelSelection } from './map/useParcelSelection';
 import { useMapRuntime } from './map/useMapRuntime';
 import { useSuburbIntelligence } from './map/useSuburbIntelligence';
 import { useOpenDataRuntime } from './map/useOpenDataRuntime';
+import { useDrawSession } from './map/useDrawSession';
 
 export {
   peekPlanningOverlayServices,
@@ -636,7 +637,25 @@ export const MapPage = () => {
     viewStateRef.current = viewState;
   }, [viewState]);
 
-  const [drawEpoch, setDrawEpoch] = useState(0);
+  // Slice 1 Stage 1: drawing + annotation session state extracted to
+  // src/pages/app/map/useDrawSession.ts (commit 6). Handlers, effects and
+  // consumers stay in this host component.
+  const {
+    drawMode, setDrawMode,
+    drawToolsActivated, setDrawToolsActivated,
+    selectedDrawingId, setSelectedDrawingId,
+    mousePos, setMousePos,
+    showStyleEditor, setShowStyleEditor,
+    showAnnotationEditor, setShowAnnotationEditor,
+    showExportDialog, setShowExportDialog,
+    showCollaborationPanel, setShowCollaborationPanel,
+    contextMenu, setContextMenu,
+    toastMsg, setToastMsg,
+    isMeasuringMode, setIsMeasuringMode,
+    intersectionError, setIntersectionError,
+    lassoFeedback, setLassoFeedback,
+    drawEpoch, setDrawEpoch,
+  } = useDrawSession();
   // Task-2 perf: handleDrawReady lives just above handleModeChange (needs
   // setActiveLayers, declared below) — see there.
 
@@ -1360,31 +1379,12 @@ export const MapPage = () => {
     return null;
   }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, selectedErf, assembledParcels, envelopeScenario]);
 
-  // Drawing state
-  const [drawMode, setDrawMode] = useState<DrawMode>("select");
-  // Task-2 perf: DrawControl (mapbox-gl-draw, ~187KB vendor-draw chunk) mounts
-  // only after first draw-tool activation — never before first map paint.
-  // Latched: MapboxDraw owns live feature state, so once mounted it stays
-  // mounted (avoids unmount/remount churn while toggling select/draw).
-  const [drawToolsActivated, setDrawToolsActivated] = useState(false);
-  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(
-    null,
-  );
-  const [mousePos, setMousePos] = useState<{x: number, y: number} | null>(null);
-  const [showStyleEditor, setShowStyleEditor] = useState(false);
-  const [showAnnotationEditor, setShowAnnotationEditor] = useState(false);
-  const [showExportDialog, setShowExportDialog] = useState(false);
-  const [showCollaborationPanel, setShowCollaborationPanel] = useState(false);
   const {
     liveMeasurement, setLiveMeasurement,
     calculateLiveMeasurement,
     editingDrawing, setEditingDrawing,
     editingNote, setEditingNote,
   } = useDrawingAuthoring();
-  
-  // Right-click context menu & notification states
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; lng: number; lat: number } | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (toastMsg) {
@@ -1585,15 +1585,12 @@ export const MapPage = () => {
   // Slice 1 toolbar hierarchy: hover inspect is always-on (no toggle surface);
   // hover state lives in useParcelSelection (Slice 1) and drives ParcelHoverTooltip.
   const isHoverInspectActive = true;
-  const [isMeasuringMode, setIsMeasuringMode] = useState(false);
 
   // === CapeWise Spatial Selection (ArcGIS Pro-inspired) ===
   const spatialSelection = useSpatialSelection();
   const parametricBuffer = useParametricBuffer(null);
   const [isBufferPicking, setIsBufferPicking] = useState(false);
   const [isBufferPanelOpen, setIsBufferPanelOpen] = useState(false);
-  const [intersectionError, setIntersectionError] = useState<string | null>(null);
-  const [lassoFeedback, setLassoFeedback] = useState<string | null>(null);
 
   // === Compare tray <-> map highlight wiring ===
   // Keeps compare-tray parcels highlighted on the map via the spatial
