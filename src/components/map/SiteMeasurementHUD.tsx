@@ -157,7 +157,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
   return (
     <div className={cn(
       // max-w cap: fixed 320px card must not overflow 320px viewports.
-      "bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 text-surface-900 dark:text-surface-100 rounded-2xl shadow-2xl p-4 w-[320px] sm:w-[350px] max-w-[calc(100vw-2rem)] transition-all animate-in fade-in slide-in-from-top-3 duration-250 pointer-events-auto",
+      "bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 text-surface-900 dark:text-surface-100 rounded-2xl shadow-2xl p-4 w-[320px] sm:w-[350px] max-w-[calc(100vw-2rem)] transition-[color,background-color,border-color,opacity,transform] animate-in fade-in slide-in-from-top-3 duration-250 pointer-events-auto",
       className
     )}>
       {/* HUD Header */}
@@ -194,7 +194,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           aria-pressed={activeMode === 'line'}
           onClick={() => onModeChange('line')}
           className={cn(
-            "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+            "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             activeMode === 'line'
               ? "bg-primary-600 text-surface-50 shadow-md font-bold"
               : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/60 dark:hover:bg-surface-700/60"
@@ -209,7 +209,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           aria-pressed={activeMode === 'polygon'}
           onClick={() => onModeChange('polygon')}
           className={cn(
-            "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+            "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             activeMode === 'polygon'
               ? "bg-primary-600 text-surface-50 shadow-md font-bold"
               : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/60 dark:hover:bg-surface-700/60"
@@ -224,7 +224,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           aria-pressed={activeMode === 'square'}
           onClick={() => onModeChange('square')}
           className={cn(
-            "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+            "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             activeMode === 'square'
               ? "bg-primary-600 text-surface-50 shadow-md font-bold"
               : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/60 dark:hover:bg-surface-700/60"

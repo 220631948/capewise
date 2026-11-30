@@ -68,7 +68,6 @@ import {
   MapPin,
   Search,
   ShieldAlert,
-  Sparkles,
   Video,
   Bot,
   Camera,
@@ -472,7 +471,6 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
             aria-expanded={accordionOpen.system}
           >
             <span className="flex items-center gap-2 min-w-0">
-              <Sparkles className="w-4 h-4 text-primary-500 shrink-0" />
               <span className="min-w-0 leading-tight">System & Intelligence</span>
             </span>
             <div className="flex items-center gap-2 shrink-0">
@@ -496,7 +494,6 @@ export const MapWorkspacePanels: React.FC<MapWorkspacePanelsProps> = ({
                       : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400"
                   )}
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-primary-500 shrink-0" />
                   <span className="truncate">AI Command</span>
                 </Button>
                 <Button

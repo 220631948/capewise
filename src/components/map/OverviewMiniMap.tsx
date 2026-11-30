@@ -209,7 +209,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   return (
     <div 
       className={cn(
-        "bg-surface-50/85 dark:bg-surface-900/85 border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl backdrop-blur-md select-none flex flex-col overflow-hidden transition-all duration-300 pointer-events-auto",
+        "bg-surface-50/85 dark:bg-surface-900/85 border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl backdrop-blur-md select-none flex flex-col overflow-hidden transition-[color,background-color,border-color,opacity,transform] duration-300 pointer-events-auto",
         "relative",
         className
       )}

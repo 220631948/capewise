@@ -175,7 +175,7 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
               const CatIcon = CATEGORIES.find(c => c.types.includes(mainType))?.icon || MapPin;
               
               return (
-                <Card key={place.id || idx} className="p-3 border-surface-200 dark:border-surface-800 hover:border-primary-300 dark:hover:border-primary-700 hover:shadow-md transition-all cursor-pointer group bg-surface-50/50 dark:bg-surface-900/50 backdrop-blur-sm">
+                <Card key={place.id || idx} className="p-3 border-surface-200 dark:border-surface-800 hover:border-primary-300 dark:hover:border-primary-700 hover:shadow-md transition-[color,background-color,border-color,opacity,transform] cursor-pointer group bg-surface-50/50 dark:bg-surface-900/50 backdrop-blur-sm">
                   <div className="flex items-start gap-3">
                     <div className="h-9 w-9 rounded-lg bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center shrink-0 group-hover:bg-primary-500/10 group-hover:border-primary-500/20 transition-colors">
                       <CatIcon className="w-4 h-4 text-surface-400 group-hover:text-primary-500" />

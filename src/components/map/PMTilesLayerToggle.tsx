@@ -153,7 +153,7 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
           onClick={handleToggle}
           disabled={!isConfigured}
           className={cn(
-            "flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-all active:scale-95 border cursor-pointer",
+            "flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-[color,background-color,border-color,opacity,transform] active:scale-95 border cursor-pointer",
             isEnabled
               ? "bg-primary-50/60 dark:bg-primary-900/20 border-primary-500/30 text-primary-700 dark:text-primary-300 font-semibold"
               : "border-transparent text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-200 hover:text-surface-900"
@@ -172,7 +172,7 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
             onClick={handleToggle}
             disabled={!isConfigured || !isEnabled}
             className={cn(
-              "w-8 h-8 rounded-lg flex items-center justify-center transition-all active:scale-95 border cursor-pointer",
+              "w-8 h-8 rounded-lg flex items-center justify-center transition-[color,background-color,border-color,opacity,transform] active:scale-95 border cursor-pointer",
               isEnabled
                 ? "bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300"
                 : "border-transparent text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-200"

@@ -3879,7 +3879,7 @@ export const MapPage = () => {
       <div id="superadmin-map-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto">
         <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
           <div className="mx-auto w-16 h-16 bg-state-warning/10 border border-state-warning/30 rounded-full flex items-center justify-center">
-            <ShieldAlert className="w-8 h-8 text-state-warning animate-pulse" />
+            <ShieldAlert className="w-8 h-8 text-state-warning" />
           </div>
           
           <div className="space-y-2">
@@ -3896,7 +3896,7 @@ export const MapPage = () => {
           </p>
 
           <div className="text-xs text-surface-500 bg-surface-50 dark:bg-surface-100 p-3.5 rounded-lg border border-surface-200 dark:border-surface-300 text-left font-mono leading-relaxed">
-            <span className="font-bold text-surface-900 block mb-1">💡 Administrative Guidelines:</span>
+            <span className="font-bold text-surface-900 block mb-1">Administrative Guidelines:</span>
             To access client-side map visualizers, custom drawing tools, or Cape Town statutory tariff matrices, go to the <b className="text-surface-900">User Directory</b> and trigger an <b className="text-cyan-400">Impersonation Session</b> for a tenant administration account.
           </div>
 
@@ -4117,7 +4117,7 @@ export const MapPage = () => {
                 <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-[var(--z-status,10)] text-surface-900">
                   <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
                     <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/30 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
-                      <AlertTriangle className="h-5 w-5 animate-pulse" />
+                      <AlertTriangle className="h-5 w-5" />
                     </div>
                     <h3 className="text-sm font-bold text-surface-900 mb-2">WebGL Graphics Acceleration Required</h3>
                     <p className="text-[11px] text-surface-500 mb-4 leading-relaxed">
@@ -5650,7 +5650,7 @@ export const MapPage = () => {
                   
                   {/* Coordinate Display Badge */}
                   <div className={cn(
-                    "absolute top-6 whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-all duration-300 ease-in-out origin-top",
+                    "absolute top-6 whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-[color,background-color,border-color,opacity,transform] duration-300 ease-in-out origin-top",
                     isMapMoving ? "opacity-20 scale-95 blur-[0.5px]" : "opacity-100 scale-100"
                   )}>
                     <div className="flex items-center gap-1">

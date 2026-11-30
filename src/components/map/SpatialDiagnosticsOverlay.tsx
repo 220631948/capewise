@@ -379,7 +379,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           }
         }}
         className={cn(
-          "w-auto max-w-max min-h-[44px] px-3.5 flex items-center gap-2 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-emerald-700 dark:hover:text-emerald-400 shadow-2xl cursor-pointer transition-all active:scale-95 duration-200 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+          "w-auto max-w-max min-h-[44px] px-3.5 flex items-center gap-2 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-emerald-700 dark:hover:text-emerald-400 shadow-2xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
           className ? className : "absolute top-4 right-4 z-[var(--z-dock,40)]"
         )}
         title="Telemetry & GIS Performance Logs"
@@ -660,7 +660,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
             <button
               onClick={checkServicesHealth}
               disabled={isCheckingServices}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 p-1 rounded-xl transition-all cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 p-1 rounded-xl transition-[color,background-color,border-color,opacity,transform] cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Refresh Services Health"
               aria-label="Refresh Services Health"
             >

@@ -63,7 +63,6 @@ import {
   Pencil,
   Boxes,
   Layers,
-  Sparkles,
   ChevronDown,
   X,
 } from 'lucide-react';
@@ -468,7 +467,6 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
             : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
         )}
       >
-        <Sparkles className="w-4 h-4" />
         <span className="hidden sm:inline">AI Query</span>
       </button>
 

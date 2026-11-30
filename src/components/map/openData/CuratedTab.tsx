@@ -71,7 +71,7 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
         key={item.id}
         onClick={() => handleInspect(item)}
         className={cn(
-          'group p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between relative',
+          'group p-4 rounded-xl border transition-[color,background-color,border-color,opacity,transform] cursor-pointer flex flex-col justify-between relative',
           inspectingDataset?.id === item.id
             ? 'bg-surface-800/90 border-primary-500 shadow-md ring-1 ring-primary-500/30'
             : 'bg-surface-50/60 dark:bg-surface-100/60 border-surface-800 hover:border-surface-700 hover:bg-surface-800/40'

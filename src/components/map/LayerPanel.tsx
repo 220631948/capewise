@@ -1019,7 +1019,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                      <div className="space-y-1">
                         <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg">
                            <div className="flex items-center gap-2">
-                              <div className="w-2 h-2 rounded-full bg-primary-500 animate-ping" />
+                              <div className="w-2 h-2 rounded-full bg-primary-500 " />
                               <span className="text-[10px] font-bold text-primary-700 dark:text-primary-300 uppercase tracking-tight">Spatial Project Pulse</span>
                            </div>
                            <button

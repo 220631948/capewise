@@ -8,6 +8,22 @@ LAST-VERIFIED: 2026-11-29
 CHANGE NOTES:
   - 2026-11-29: Initial audit. 54 findings; 12 highest-visibility applied in
     pass 7 (commit 72500238). 42 remain here.
+  - 2026-11-30: PASS 9 LANDED (motion, icons, gradients). transition-all →
+    named `transition-[color,background-color,border-color,opacity,transform]`
+    across 28 map files; non-live animate-ping removed everywhere except the
+    live-traffic indicator (MapStatusZone), non-live animate-pulse removed on
+    static icons (ShieldAlert/AlertTriangle/Compass/active-dot); 7 `<Sparkles>`
+    removed with import cleanup; BaseMapToggle active gradient → solid option
+    bg + shadow-sm; DrawToolbar active glow ring/scale-105 removed, tooltips
+    de-shouted to text-[11px] font-mono; MapPage 💡 label emoji removed.
+    Legit motion kept: skeletons, in-flight spinners, live-traffic ping.
+    Gates: ui:tokens PASS, eslint 0 errors, tsc clean in touched files,
+    targeted map tests 68 pass / 1 fail — the fail is PRE-EXISTING at HEAD
+    (SuburbBoundaryLayer.test.ts:136 reads MapPage.tsx for a cold-start array
+    that commit 11885b20 moved to MapCanvasZone/useMapSessionBinding).
+    Remaining: pass 10 (copy C1–C7 + topbar placeholder/status pills) and
+    pass 11 (layout/labels L1–L18 + LAYERS & CADASTRE header, 8/1000 zoom
+    readout, Overview inset, mobile topbar overlap, drawer theme audit).
 -->
 
 # /app/map unslop audit — remaining findings

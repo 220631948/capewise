@@ -14,6 +14,9 @@
  *   - Provide interactive parcel picker list with 1-click focus and remove
  *   - Offer bulk export (CSV/GeoJSON) and bulk CRM deal pipeline conversion
  *   - Provide 1-click selection clearance
+ *   - Send the selection into the comparison tray (CompareContext), bounded by
+ *     MAX_COMPARE_ITEMS, reporting exactly how many parcels were added and how
+ *     many were not
  *
  * ARCHITECTURE ROLE:
  *   Dual-state right-panel view mounted inside RightDetailDrawer / ContextIntelligencePanel
@@ -25,17 +28,20 @@
  *   - Aggregate KPI cards, Zoning distribution chips, Parcel list, Bulk actions
  *
  * DEPENDENCIES:
- *   - react, lucide-react (Layers, Download, Plus, Trash2, X)
+ *   - react, lucide-react (Layers, Download, Plus, Trash2, X, Scale)
  *   - @/lib/utils (cn)
  *   - @/hooks/useErfSearch (ErfRecord)
  *   - @/utils/formatters (formatZar, formatExtent)
+ *   - @/contexts/CompareContext (useCompareState)
+ *   - @/components/ui/useToast (useToast)
  *
  * DATA FLOW:
  *   Input:
  *     selectedParcels: ErfRecord[], onSelectParcel, onRemoveParcel, onClearAll,
- *     onBulkExport, onBulkAddDeal.
+ *     onBulkExport, onBulkAddDeal, onLaunchSiteAssembly.
  *   Output:
- *     Aggregate analytics display and portfolio action triggers.
+ *     Aggregate analytics display, portfolio action triggers, and
+ *     CompareItem additions pushed into CompareContext via useCompareState.
  *
  * CHANGE NOTES:
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
@@ -43,25 +49,37 @@
  *   - 2026-10-10: Refactored currency and extent formatting to use centralized
  *     `@/utils/formatters` (formatZar, formatExtent).
  *   - 2026-10-28: Remediated DEFECT-A11Y-002 (elevated muted metric subtitle contrast from surface-400 to surface-600/dark:surface-300 for WCAG AA >= 4.5:1 ratio) and DEFECT-A11Y-004 (added explicit aria-label to remove button).
+ *   - 2026-11-30: Compare CTA added (originally noted 2026-11-29). The tray cap
+ *     now comes from CompareContext's exported MAX_COMPARE_ITEMS rather than a
+ *     local literal, so the reported counts cannot drift from the guard that
+ *     actually drops additions. Context drops silently both at the cap and on
+ *     duplicates, so the handler pre-filters and pre-slices and reports the
+ *     exact added / not-added counts. No placeholder parcels are ever
+ *     synthesised to fill a comparison column.
  *
  * AI AGENT NOTES:
  *   - All ZAR formatting uses the centralized South African currency formatter (`formatZar`).
  *   - Do not mutate input records array; compute aggregates with useMemo
  *   - Use design system tokens only (primary-*, surface-*, state-*)
+ *   - Never tell the user more parcels were compared than actually were added —
+ *     the tray's silent cap means the toast must be computed, not asserted.
  * ============================================================
  */
 
-import React, { useMemo } from 'react';
-import { 
-  Download, 
-  Plus, 
-  Trash2, 
+import React, { useCallback, useMemo } from 'react';
+import {
+  Download,
+  Plus,
+  Trash2,
   Layers,
+  Scale,
   X
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ErfRecord } from '@/hooks/useErfSearch';
 import { formatZar, formatExtent } from '@/utils/formatters';
+import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
+import { useToast } from '@/components/ui/useToast';
 
 export interface MultiParcelPortfolioSummaryProps {
   /** Array of selected ErfRecords */
@@ -121,6 +139,71 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
     };
   }, [selectedParcels]);
 
+  const { addToCompare, compareItems } = useCompareState();
+  const { toast } = useToast();
+
+  /**
+   * Add the current selection to the comparison tray.
+   *
+   * CompareContext.addToCompare drops silently when the tray is full or when the
+   * item is already present, so the eligible set is pre-filtered and pre-sliced
+   * here. The reported counts are therefore the counts that will actually land,
+   * never the size of the selection.
+   */
+  const handleCompareSelection = useCallback(() => {
+    const slots = MAX_COMPARE_ITEMS - compareItems.length;
+
+    if (slots <= 0) {
+      toast({
+        title: 'Comparison tray is full',
+        description: `The tray already holds ${MAX_COMPARE_ITEMS} items. Remove one before adding more parcels.`,
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const alreadyInTray = selectedParcels.filter((parcel) =>
+      compareItems.some((item) => item.id === String(parcel.id))
+    ).length;
+    const eligible = selectedParcels.filter(
+      (parcel) => !compareItems.some((item) => item.id === String(parcel.id))
+    );
+    const toAdd = eligible.slice(0, slots);
+    const overCap = eligible.length - toAdd.length;
+
+    for (const parcel of toAdd) {
+      addToCompare({
+        id: String(parcel.id),
+        type: 'parcel',
+        title: parcel.erfNumber ? `ERF ${parcel.erfNumber}` : `Parcel ${parcel.id}`,
+        subtitle: parcel.suburb,
+        projectId: null,
+        data: parcel,
+      });
+    }
+
+    const notes: string[] = [];
+    if (overCap > 0) {
+      notes.push(
+        `The tray holds a maximum of ${MAX_COMPARE_ITEMS} items, so ${overCap} parcel${overCap === 1 ? '' : 's'} ${overCap === 1 ? 'was' : 'were'} not added.`
+      );
+    }
+    if (alreadyInTray > 0) {
+      notes.push(
+        `${alreadyInTray} parcel${alreadyInTray === 1 ? ' is' : 's are'} already in the tray.`
+      );
+    }
+
+    toast({
+      title:
+        toAdd.length === 1
+          ? '1 parcel added to comparison'
+          : `${toAdd.length} parcels added to comparison`,
+      description: notes.join(' ') || 'Added to the comparison tray.',
+      variant: 'default',
+    });
+  }, [addToCompare, compareItems, selectedParcels, toast]);
+
   return (
     <div className={cn('flex flex-col h-full w-full bg-surface-50 dark:bg-surface-900 overflow-hidden', className)}>
       {/* Header Banner */}
@@ -139,15 +222,27 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onClearAll}
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-surface-500 hover:text-state-error hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
-          title="Clear all selected parcels"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-          <span>Clear All</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleCompareSelection}
+            className="flex min-h-[44px] items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-primary-500/30 bg-primary-500/10 hover:bg-primary-500/20 text-primary-700 dark:text-primary-300 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            title="Add the selected parcels to the comparison tray"
+          >
+            <Scale className="w-3.5 h-3.5" />
+            <span>Compare</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onClearAll}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-surface-500 hover:text-state-error hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+            title="Clear all selected parcels"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Clear All</span>
+          </button>
+        </div>
       </div>
 
       {/* Scrollable Content */}
@@ -267,7 +362,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
                         e.stopPropagation();
                         onRemoveParcel(parcel.erfNumber);
                       }}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-surface-500 hover:text-state-error hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all focus:opacity-100"
+                      className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-surface-500 hover:text-state-error hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-[color,background-color,border-color,opacity,transform] focus:opacity-100"
                       title="Remove from selection"
                       aria-label={`Remove Erf ${parcel.erfNumber} from selection`}
                     >

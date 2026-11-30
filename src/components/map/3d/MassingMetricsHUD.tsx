@@ -35,7 +35,7 @@ export const MassingMetricsHUD: React.FC<MassingMetricsHUDProps> = ({
   return (
     <div
       data-testid="massing-metrics-hud"
-      className="absolute top-20 right-4 z-20 w-80 bg-surface-900/90 backdrop-blur-md border border-surface-700/60 rounded-xl p-4 text-surface-50 shadow-2xl transition-all"
+      className="absolute top-20 right-4 z-20 w-80 bg-surface-900/90 backdrop-blur-md border border-surface-700/60 rounded-xl p-4 text-surface-50 shadow-2xl transition-[color,background-color,border-color,opacity,transform]"
     >
       <div className="flex items-center justify-between pb-3 border-b border-surface-800">
         <div>

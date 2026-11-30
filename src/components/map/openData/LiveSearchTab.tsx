@@ -71,7 +71,7 @@ export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
         key={item.id}
         onClick={() => handleInspect(item)}
         className={cn(
-          'p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between',
+          'p-4 rounded-xl border transition-[color,background-color,border-color,opacity,transform] cursor-pointer flex flex-col justify-between',
           inspectingDataset?.id === item.id
             ? 'bg-surface-800/90 border-primary-500 shadow-md'
             : 'bg-surface-50/60 dark:bg-surface-100/60 border-surface-800 hover:border-surface-700'

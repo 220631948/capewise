@@ -42,7 +42,7 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { X, Filter, Maximize2, Loader2, Sparkles, Bell } from 'lucide-react';
+import { X, Filter, Maximize2, Loader2, Bell } from 'lucide-react';
 import { useMapFilters } from '@/hooks/useMapFilters';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
@@ -207,7 +207,6 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
         {/* AI Query */}
         <div className="bg-primary-500/10 border border-primary-500/20 p-3 rounded-xl space-y-2">
            <h3 className="text-xs font-semibold text-primary-700 dark:text-primary-300 flex items-center gap-1.5">
-             <Sparkles className="w-3.5 h-3.5 text-primary-500" /> Natural Language Filters
            </h3>
            <div className="flex gap-2">
              <input 
@@ -243,7 +242,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({ onClose, className, on
                 key={c}
                 type="button"
                 onClick={() => toggleArrayItem(filters.locations, c, 'locations')}
-                className={cn("px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-all border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                className={cn("px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                   filters.locations.includes(c)
                     ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30" 
                     : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:border-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"

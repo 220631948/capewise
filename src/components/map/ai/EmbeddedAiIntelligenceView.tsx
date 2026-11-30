@@ -26,7 +26,7 @@
  *   - Quick prompt chips, message stream, grounded parcel context badge
  *
  * DEPENDENCIES:
- *   - react, lucide-react (Bot, Send, Sparkles, RefreshCw, Trash2, ArrowRight, ShieldCheck, Check)
+ *   - react, lucide-react (Bot, Send, RefreshCw, Trash2, ArrowRight, ShieldCheck, Check)
  *   - @/lib/utils (cn)
  *   - @/hooks/useErfSearch (ErfRecord)
  *   - @/services/geminiService (geminiService)
@@ -52,7 +52,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { 
   Send, 
-  Sparkles, 
   Trash2, 
   Check, 
   Copy, 
@@ -192,7 +191,6 @@ export const EmbeddedAiIntelligenceView: React.FC<EmbeddedAiIntelligenceViewProp
       {/* Grounding Context Chip Bar */}
       <div className="px-4 py-2 border-b border-surface-200 dark:border-surface-800 bg-surface-100/60 dark:bg-surface-900/60 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-4 h-4 text-primary-500 shrink-0" />
           <span className="text-meta font-mono font-medium text-surface-700 dark:text-surface-300 truncate">
             {feature ? `Grounded in Erf ${feature.erfNumber}` : 'Grounded in Map Canvas'}
           </span>

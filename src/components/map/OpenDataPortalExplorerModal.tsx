@@ -74,7 +74,6 @@ import {
   Layers,
   Table as TableIcon,
   Download,
-  Sparkles,
   FileSpreadsheet,
   Globe,
   Loader2,
@@ -451,7 +450,6 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                     : 'text-surface-400 hover:text-white'
                 )}
               >
-                <Sparkles className="w-3.5 h-3.5" />
                 Live ArcGIS
               </button>
               <button
@@ -532,7 +530,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                     type="button"
                     onClick={() => setSelectedCategory(cat.id)}
                     className={cn(
-                      'min-h-[44px] shrink-0 px-3.5 py-1.5 text-[11px] font-medium rounded-lg whitespace-nowrap transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                      'min-h-[44px] shrink-0 px-3.5 py-1.5 text-[11px] font-medium rounded-lg whitespace-nowrap transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                       selectedCategory === cat.id
                         ? 'bg-surface-800 text-white border border-primary-500/40 shadow-sm font-semibold'
                         : 'text-surface-400 hover:text-surface-200 hover:bg-surface-800/40 border border-transparent'

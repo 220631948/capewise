@@ -182,7 +182,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           <img 
             src={src} 
             alt="Street View" 
-            className={cn("w-full h-full object-cover transition-transform duration-700 group-hover:scale-105", loading ? "opacity-0" : "opacity-100")}
+            className={cn("w-full h-full object-cover transition-transform duration-700 group-", loading ? "opacity-0" : "opacity-100")}
             onLoad={handleImageLoad}
             onError={handleImageError}
           />

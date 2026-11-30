@@ -74,7 +74,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Sparkles,
   X,
   FastForward,
   Rewind,
@@ -536,7 +535,6 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
             {/* Benchmark Insight Footer */}
             {benchmark.notes && (
               <div className="flex items-center gap-2 text-xs text-surface-600 dark:text-surface-400 bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 px-3 py-2.5 rounded-xl">
-                <Sparkles className="w-4 h-4 text-primary-500 dark:text-primary-400 shrink-0" />
                 <span
                   className="shrink-0 tabular-nums font-mono text-[10px] text-surface-700 dark:text-surface-300 bg-surface-200 dark:bg-surface-700/80 border border-surface-300/70 dark:border-surface-600/70 px-2 py-0.5 rounded font-semibold"
                   title="Model benchmark, not a statutory municipal tariff"
