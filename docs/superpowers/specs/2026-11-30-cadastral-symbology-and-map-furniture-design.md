@@ -303,7 +303,11 @@ Every created source file carries the `FILE:` header block (AGENTS.md §8).
   definitions (including the rights field), `useMapSessionBinding` owns the active-layer list,
   `useLayerPreferences` owns session display preferences, `useLayerSymbologyStore` owns paint
   configs, and `OVERLAY_REGISTRY` owns overlay/panel state only. No second registry or coordinator
-  exists; the hooks are owners of slices of that state, not parallel stores.
+  exists; the hooks are owners of slices of that state, not parallel stores. Session-persistence
+  boundary (closing P3-N14): `useMapSessionPersistence` remains the sole reader/writer of the
+  persisted session document and `capewise_map_session_state`; `useMapSessionBinding` owns only
+  its mount-time projection (one `useState(getSavedMapSessionState)` read, `src/pages/app/map/
+  useMapSessionBinding.ts:62`) and the URL `searchParams` — it never writes the persisted doc.
 
 ### 6.3 Interfaces that are new
 
