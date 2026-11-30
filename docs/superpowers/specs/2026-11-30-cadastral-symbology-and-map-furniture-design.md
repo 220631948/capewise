@@ -290,10 +290,20 @@ Every created source file carries the `FILE:` header block (AGENTS.md §8).
 - `layerDataRights(layerId) → 'approved' | 'restricted' | 'unverified'` — same naming, same
   fail-closed default for unknown ids.
 - `LayerDataRights` union — unchanged.
-- `useLayerSymbology` localStorage key and Firestore doc path — unchanged (a change would orphan
-  every saved style).
+- `useLayerSymbology` persistence — unchanged, and now named from source (`src/hooks/useLayerSymbology.ts:53-54,71,87,116,128`):
+  Firestore collection `layerSymbology`, document id `"{uid}_{layerId}"` (one doc per user per
+  layer — note the hook's header comment says `layerSymbology/{uid}/{layerId}`, but the code
+  writes a single flattened doc id via `doc(db, COLLECTION, `${uid}_${layerId}`)`); localStorage
+  key `"capewise_symbology_{uid}_{layerId}"` as the offline fast read; plus the IndexedDB sync
+  queue in `preferencesIndexedDB` for offline writes. A change to any of these identifiers would
+  orphan every saved style. (The in-memory `useLayerSymbologyStore` in
+  `src/store/layerSymbologyStore.ts` carries no persistence and is unaffected.)
 - `MapPage` remains the default export consumed by the router; no route changes.
-- `OVERLAY_REGISTRY` stays the single layer-state owner. No second registry, no second coordinator.
+- Layer-state ownership, restated for the post-Stage-1 truth: `MAP_LAYER_REGISTRY` owns layer
+  definitions (including the rights field), `useMapSessionBinding` owns the active-layer list,
+  `useLayerPreferences` owns session display preferences, `useLayerSymbologyStore` owns paint
+  configs, and `OVERLAY_REGISTRY` owns overlay/panel state only. No second registry or coordinator
+  exists; the hooks are owners of slices of that state, not parallel stores.
 
 ### 6.3 Interfaces that are new
 
@@ -314,8 +324,10 @@ Carried from the brief and made concrete against this codebase:
    (`maxRecordCount: 4000` on the registry row); attributes separate from geometry; detail fetched
    on demand.
 2. **Class breaks are computed once per data load per classification method**, not per redraw.
-   `ActiveVectorLayer.tsx` already rebuilds expressions from config; the Jenks/quantile
-   implementation must be memoised on `(attribute, method, breaks)`, not on render.
+   `ActiveVectorLayer.tsx` already rebuilds expressions from config; the break computation must be
+   memoised on `(attribute, method)` plus a source-data fingerprint (never on the breaks it
+   computes — that key would include its own output), so a redraw with unchanged data reuses the
+   cached classification.
 3. **No new MapLibre instance per panel open.** The inset map is SVG. The scale bar and north
    arrow are DOM overlays.
 4. **No imperative repaint.** `setPaintProperty` appears nowhere in `src/` today; this expansion
@@ -342,6 +354,13 @@ Carried from the brief and made concrete against this codebase:
   hardcoded anywhere in this design.
 - **Do not deploy, commit to trunk, or migrate** without approval. Stage commits are branch-local
   on `feat/*`.
+- **Blast radius of the rights flip, recorded:** approving `erf_boundaries` / `split_zoning` (a)
+  activates symbology configuration for those layers (styles saved while the layer was gated were
+  themselves gated by the same rights check, so nothing invalid is exposed), and (b) changes the
+  rights-notice copy on the two whitelisted layers only — the neutral notice text persists for
+  every other unverified layer and the error-toned notice persists for `zoning_dms`, so the
+  fail-closed default is untouched for all 62 remaining rows. Rollback is the registry-row revert
+  (a one-row-per-layer diff, tested by the fail-closed fixture in the same suite).
 
 ---
 
@@ -582,6 +601,26 @@ Stage-1 completion and Stage-2's landing. Dispositions:
 | P1-M (symbology-config ownership after Stage 1) | **Fixed by code** — configs live in `useLayerSymbologyStore` (not MapPage state); MapPage reads them at ~:593 and injects into `ActiveVectorLayer`; §6.3 prop rides that existing path. |
 | P1-M (served-attribute interface unnamed) | **Deferred** — belongs to the Wave-1 symbology-depth slice (attribute introspection per layer). |
 | P1-N (§N citations, line drift, composition boundary, setter-signature parity, legend-copy test) | **Queued** — §N citation cleanup and the legend-reflects-symbology test land in the Stage-3 test set; setter-signature parity was proven structurally (the hooks return the same setter identities; tests assert identity stability where the host effects depend on it). |
+
+### 13.1 Second review (P2, dispatched 13:47, verdict 3 Blocker / 23 Major / 11 Nit) — dispositions
+
+P2 read the document mid-flight again (header at 3/10, Stage 2 unlanded), so its three Blockers
+(approval-state contradiction, ledger disagreement, Stage-2 UI file unassigned) are **closed by
+events** — the header/status are unified (§13 P3), the ledger is final (§12.2), and Stage 2 landed
+the non-read-only surface its rights flip was written to deliver (the SymbologyPanel renderers
+already existed; the gate no longer withholds them for `erf_boundaries`).
+
+Durable findings, dispositioned for the record:
+
+| # | Finding | Disposition |
+|---|---|---|
+| M15 | Memoisation key includes its own output ("memoised on (attribute, method, breaks)") | **Fixed inline** — §7.2 now keys on (attribute, method) plus the source-data fingerprint, never on the breaks it computes. |
+| M22 | Blast radius of the rights flip unanalysed (saved per-user styles activate; notice copy changes for every unverified/restricted layer) | **Accepted — recorded** (§8): the flip is a data change gated by an owner-approved determination; the fail-closed default and the renderer's silent-fallback behaviour are unchanged; any styles saved while gated were sandboxed by the same gate. Rollback is the registry row revert (one-row diff), and the copy change is itself reviewed (token review) and test-pinned. |
+| M24/M25 | Layer-state ownership and persistence-store naming drift after extraction | **Accepted — recorded** (§6.2): post-Stage-1 truth is `MAP_LAYER_REGISTRY` (definitions) + `useMapSessionBinding` (the active-layer list) + `useLayerSymbologyStore` (paint configs) + `useLayerPreferences` (session preferences); the overlay registry owns overlay/panel state only and was deliberately untouched. §6.2's persistence invariant now names the identifiers from source: Firestore collection `layerSymbology` / doc id `{uid}_{layerId}`, localStorage `capewise_symbology_{uid}_{layerId}`, IndexedDB sync queue — no key was changed by this slice (the hook's header comment describes the path differently; that discrepancy is flagged in §6.2). |
+| M31 | Furniture slice has no scheduled e2e/visual coverage | **Accepted — queued** for the Wave-1 test-hardening slice alongside the persistence test (a Playwright furniture spec in `e2e-verification/`, using the browser-verified state as its baseline); the manual Stage-3 browser pass is archived in `.ai-memory/`. |
+| M8/M9/M10/M12/M13/M14/M19/M20/M23/M26 | Existence claims, licence fields, fixture, copy, back-reference, token scope, tests, acceptance, measurements | **Closed by events** — Stage 2 landed with file:line evidence (registry rows, `odp_parks:936`, gate test, notice test, token review); P3's resolution of the same ground supersedes. |
+| M5/M7/M16-M18/M21/M27 etc. | Cross-references, no-rebase wording, schema, gates, staffing, header rule | **Closed by events / fixed** — see §13.0 and §13.2; the DM enquiry now has owner, recipient and a reply-recording mechanism (`.scratch/dm-enquiry-zoning-rights-2026-11-30.md`). |
+| Nits (N27–N37) | §N citation, measurements, identifiers, hex enumeration, e2e, integration points, "in parallel", residual claims, header scope, merge gate, snapshot provenance | **Queued** — §N cleanup and the e2e spec land in the Wave-1 test-hardening slice; the integration points P2 flagged are now named with file:line in §5; the "snapshot provenance" nit is answered by the per-hook tests' named fixtures. |
 
 ### 13.2 Third review (P3, file-delivered to `.ai-memory/goldfish-review-2026-11-30-p3.md`)
 
