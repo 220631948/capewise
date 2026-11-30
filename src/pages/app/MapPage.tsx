@@ -383,7 +383,7 @@ import {
   get3DMassingCameraConfig,
   get2DOverviewCameraConfig,
 } from "@/services/ZoningEnvelopeMassingService";
-import type { RightRailTab } from '@/components/map/rail/MapRightRail';
+
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 
@@ -499,6 +499,7 @@ import { useSuburbIntelligence } from './map/useSuburbIntelligence';
 import { useOpenDataRuntime } from './map/useOpenDataRuntime';
 import { useDrawSession } from './map/useDrawSession';
 import { useBufferAnalysis } from './map/useBufferAnalysis';
+import { useGisAgentShell } from './map/useGisAgentShell';
 
 export {
   peekPlanningOverlayServices,
@@ -978,7 +979,18 @@ export const MapPage = () => {
     setIsSpreadsheetOpen(true);
   }, []);
 
-  const [pendingGisAgentQuery, setPendingGisAgentQuery] = useState<string | null>(null);
+  // Slice 1 Stage 1: GIS-agent + spatial-builder shell state extracted to
+  // src/pages/app/map/useGisAgentShell.ts (commit 8). Handlers, effects and
+  // consumers stay in this host component. NOTE: the showSpatialBuilder
+  // dual-state defect (store copy vs local copy) is preserved deliberately —
+  // see design doc §12.3 finding 1.
+  const {
+    pendingGisAgentQuery, setPendingGisAgentQuery,
+    showSpatialBuilder, setShowSpatialBuilder,
+    showGisAgent, setShowGisAgent,
+    rightRailTab, setRightRailTab,
+    gisAgentState, setGisAgentState,
+  } = useGisAgentShell();
 
   // Listen for open spreadsheet, open geoprocessing, open data hub, and open gis agent custom events
   useEffect(() => {
@@ -3632,10 +3644,7 @@ export const MapPage = () => {
     return { lat: center.lat, lng: center.lng };
   };
 
-  const [showSpatialBuilder, setShowSpatialBuilder] = useState(false);
-  const [showGisAgent, setShowGisAgent] = useState(false);
-  const [rightRailTab, setRightRailTab] = useState<RightRailTab>('agent');
-  const [gisAgentState, setGisAgentState] = useState<any>(null);
+  
 
   // Auto-collapse docked drawer/panels during active spatial drawing (Zero Viewport Occlusion)
   useEffect(() => {
