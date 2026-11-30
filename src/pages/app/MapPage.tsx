@@ -343,12 +343,6 @@ import {
  export { deferredMapChrome } from "./map/mapLazyChrome";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { createMapRefBridge } from "@/components/map/mapRefBridge";
-type MapViewportBundle = {
-  Viewport: React.ComponentType<any>;
-  Source: React.ComponentType<any>;
-  Layer: React.ComponentType<any>;
-  Marker: React.ComponentType<any>;
-};
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
@@ -464,7 +458,7 @@ import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
 
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
-import type { HeatmapMode } from "@/types/spatial";
+
 
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -500,6 +494,7 @@ import { useRadiusAnalysis } from './map/useRadiusAnalysis';
 import { useDrawingAuthoring } from './map/useDrawingAuthoring';
 import { useMapChromeState } from './map/useMapChromeState';
 import { useParcelSelection } from './map/useParcelSelection';
+import { useMapRuntime } from './map/useMapRuntime';
 
 export {
   peekPlanningOverlayServices,
@@ -656,11 +651,22 @@ export const MapPage = () => {
     () => (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle) || "hybrid"
   );
 
-  // Crosshair Overlay Toggle State
-  const [showCrosshair, setShowCrosshair] = useState(false);
-
-  // Map Moving State (for auto-hiding controls)
-  const [isMapMoving, setIsMapMoving] = useState(false);
+  // Slice 1 Stage 1: map runtime + lifecycle state extracted to
+  // src/pages/app/map/useMapRuntime.ts (commit 3). Loaders, effects and
+  // bundle consumers stay in this host component.
+  const {
+    showCrosshair, setShowCrosshair,
+    isMapMoving, setIsMapMoving,
+    mapsAuthError, setMapsAuthError,
+    canMountMap, setCanMountMap,
+    mapViewportBundle, setMapViewportBundle,
+    mapViewportLoadError, setMapViewportLoadError,
+    mapViewportRetryCount, setMapViewportRetryCount,
+    isMapLoading, setIsMapLoading,
+    isMapReady, setIsMapReady,
+    is3DMap, setIs3DMap,
+    activeHeatmapMode, setActiveHeatmapMode,
+  } = useMapRuntime();
   const mapMoveTimerRef = useRef<any>(null);
   const pendingOpacityRef = useRef<globalThis.Map<string, number>>(new globalThis.Map());
   const opacityRafRef = useRef<number | null>(null);
@@ -683,7 +689,6 @@ export const MapPage = () => {
     isToolsOpen, setIsToolsOpen,
     leftDiscoveryTool, setLeftDiscoveryTool,
   } = useMapChromeState();
-  const [mapsAuthError, setMapsAuthError] = useState(() => Boolean((window as any).googleMapsAuthFailed));
   const [isSpreadsheetOpen, setIsSpreadsheetOpen] = useState(false);
   const [showGeoprocessing, setShowGeoprocessing] = useState(false);
   const [geoprocessingBuffer, setGeoprocessingBuffer] = useState<any>(null);
@@ -712,11 +717,7 @@ export const MapPage = () => {
   const [suitabilityStudioCoords, setSuitabilityStudioCoords] = useState<[number, number] | null>(null);
 
   // Defer MapLibre WebGL canvas mount until first idle frame to protect FCP and initial layout paint
-  const [canMountMap, setCanMountMap] = useState(false);
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-  const [mapViewportBundle, setMapViewportBundle] = useState<MapViewportBundle | null>(null);
-  const [mapViewportLoadError, setMapViewportLoadError] = useState(false);
-  const [mapViewportRetryCount, setMapViewportRetryCount] = useState(0);
 
   const Viewport = mapViewportBundle?.Viewport;
   const Source = mapViewportBundle?.Source ?? UnavailableMapPrimitive;
@@ -1389,8 +1390,7 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   const { importedLayers } = useImportedGeoJsonLayers(profile?.tenantId);
 
 
-  const [isMapLoading, setIsMapLoading] = useState(false);
-  const [isMapReady, setIsMapReady] = useState(false);
+  
   // Aerial basemap raster mount is deferred one idle beat past style readiness. Immediately on
   // isMapReady the hybrid basemap issues ~48 zoom-15 JPEG tile requests over HTTP/1.1, which is
   // capped at 6 connections per origin, and those arrive while React is still hydrating the
@@ -1559,8 +1559,7 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
     typeof window !== 'undefined' &&
     window.localStorage?.getItem('capewise:legacy-radius') === '1';
 
-  const [is3DMap, setIs3DMap] = useState(false);
-  const [activeHeatmapMode, setActiveHeatmapMode] = useState<HeatmapMode>('none');
+  
   // Slice 1 toolbar hierarchy: hover inspect is always-on (no toggle surface);
   // hover state lives in useParcelSelection (Slice 1) and drives ParcelHoverTooltip.
   const isHoverInspectActive = true;
