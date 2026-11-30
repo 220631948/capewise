@@ -3,17 +3,17 @@ FILE: docs/superpowers/specs/2026-11-30-cadastral-symbology-and-map-furniture-de
 PURPOSE: Approval-gated design for the first implementation slice of the CapeWise
          Spatial Intelligence Expansion — cadastral symbology configuration plus the
          map furniture set — with the MapPage decomposition that must precede it.
-LAST-VERIFIED: 2026-11-30 (Stage 1 extraction 3/10 landed: 11885b20, bdf8f65f, cdda2408)
-AUTHORITY: OWNER-APPROVED FOR IMPLEMENTATION 2026-11-30 — owner decisions recorded in §12;
-           Stage 1 is executing hook-by-hook with per-commit gates. Stage 2/3 not started.
+LAST-VERIFIED: 2026-11-30 (Stage 1 COMPLETE — 10/10 hooks landed; see §12.2; Stage 2/3 next)
+AUTHORITY: OWNER-APPROVED FOR IMPLEMENTATION 2026-11-30 — owner decisions recorded in §12
 DEPENDS-ON: docs/superpowers/specs/2026-11-29-spatial-intelligence-expansion-phase0-reconciliation.md
 -->
 
 # Cadastral Symbology & Map Furniture — Design Doc (Slice 1)
 
 **Parent:** `HEL-24` / `CW-NF-000` (Spatial Intelligence Expansion)
-**Status:** PROPOSED FOR OWNER APPROVAL — no code written, no branch cut
-**Governing ADRs:** `ADR-NNNN` *(to be drafted if this design is approved — see §10)*
+**Status:** OWNER-APPROVED FOR IMPLEMENTATION 2026-11-30 — Stage 1 COMPLETE (10/10 hooks, §12.2);
+Goldfish P3 review resolved (0 Blockers, §13); Stage 2 (rights) not started
+**Governing ADRs:** `ADR-009-extract-then-style` *(authored at Stage-1 close-out — see §10)*
 **Approach:** A — Extract-then-style
 
 ---
@@ -243,11 +243,11 @@ in `legend.items[0].color`, line ~243). That hex reaches the canvas as
 `themeConfig.cadastreColor` / the fallback at `ActiveVectorLayer.tsx:654` and `:705`, so it is
 user-visible non-compliance, not dead data. It is pre-existing and not caused by this expansion.
 
-Because Stage 2 touches these exact rows, it is the cheapest moment to convert them to
-`primary-*`/`state-*`/`surface-*` tokens. The conversion is a mechanical find-replace plus a visual
-check in both themes, and it is **optional** — a token-compliance reviewer pass after Stage 2 will
-find them anyway. Recommendation: include it, scoped to the ten rows on the whitelisted layers
-only, and leave the other 54 rows for a dedicated token sweep.
+Because Stage 2 touches the `erf_boundaries` row, conversion of *that* row is possible here — but
+the decision recorded in §13 (M8) is **defer all of it**: a blind token swap repeats the
+measured-trap the palette workstream documented (raw Tailwind hues do not flip between themes;
+several sanctioned pairs fail AA). The ten rows (plus `erf_boundaries`' own `#f43f5e`) convert in
+a dedicated token sweep with per-file contrast re-verification, not in this slice.
 
 ---
 
@@ -258,7 +258,7 @@ The brief names six items. Current state, measured:
 | Item | Spec requirement | Current state | Stage 3 work |
 |---|---|---|---|
 | **North arrow** | Rotates with bearing; reset-to-north | not present as workspace furniture | new primitive in `src/components/map/`; reads bearing from the existing viewState; reset-to-north action in the existing controls area |
-| **Inset map** | Lightweight, reuse `OverviewMiniMap`, **not** a second MapLibre instance | `OverviewMiniMap` exists | wire it as a workspace panel; no new renderer |
+| **Inset map** | Lightweight; reuse `OverviewMiniMap`; introduce **no new** MapLibre instance | `OverviewMiniMap` exists and is itself MapLibre-backed (`OverviewMiniMap.tsx:49`) — verified, correcting the earlier "SVG" claim (§13 N12) | wire the existing component as a workspace panel; no new renderer, no new instance |
 | **Scale bar** | `ScaleControl` from MapLibre, metric, no hard-coded length | not present | enable the built-in control; no custom component |
 | **Map title** | Workspace heading distinct from printable title | workspace heading exists | keep; ensure the print/export path carries its own title (the export modal owns it, not the canvas) |
 | **Legend** | Reuse `MapLegend`; matches the actual renderer; hides disabled layers | `MapLegend` exists | fix the two known mismatches — it must not claim a layer that is off, and it must reflect symbology config, not registry defaults |
@@ -346,31 +346,49 @@ Carried from the brief and made concrete against this codebase:
 ### 9.1 Gates that run on every stage
 
 ```bash
-npx tsc --noEmit
+npx tsc --noEmit                 # baseline rule, see below — NOT "all green"
 npx eslint "src/" --quiet
-npm run test:quality
+npm run test:quality             # verify pass counts in output; tsx EPERM exits 0 on crash
 ```
+
+Plus, for any stage that adds **user-reachable copy** (Stage 2's rights notice; Stage 3's
+title/labels): `npm run governance:gate -- --dir .` and a token-compliance reviewer pass before
+commit (AGENTS.md reviewer agents). Plus `npm run docs:links` for any docs change. **Baseline
+rule (§12.1):** `tsc` is RED with four pre-existing errors in out-of-ownership files; a stage
+passes with *the same four errors, zero new ones* — never with an absolute-green claim. Tests are
+verified by pass counts in actual output, never exit codes alone.
 
 ### 9.2 Tests this design adds
 
 | Test | Proves |
 |---|---|
-| `symbologyExpressions.test.ts` fixture rewrite | whitelist is explicit **and** the fail-closed default still holds |
-| one unit test per Stage 1 hook | each extracted concern returns the same shape and the same initial values as the inline version |
-| MapPage composition smoke | the component still renders with all ten hooks consumed (existing `MapWorkspacePanels` test pattern) |
+| `symbologyExpressions.test.ts` fixture rewrite | whitelist is explicit **and** the fail-closed default still holds (fixture: `odp_parks`, a real rights-less row — `mapLayerRegistry.ts:936`) |
+| one unit test per Stage 1 hook | each extracted concern returns the same shape and the same initial values as the inline version (**LANDED: 10 hooks, each 3–4 assertions, 3–4/3–4 passing**) |
+| renderer-gate test | `ActiveVectorLayer`'s rights gate (not just the editor's) fails closed for an unapproved layer and passes for `erf_boundaries` |
 | rights-notice test | `restricted` and `unverified` render the same copy, differing only in tone |
+| persistence-across-reload test | a configured style survives reload via the existing `useLayerSymbology` path |
+| class-break memoisation test | breaks are computed once per (attribute, method, breaks), not per redraw |
 | legend-hides-disabled test | a disabled layer produces no legend row |
+| legend-reflects-symbology test | a configured renderer's classes match the legend's, not the registry defaults |
 | north-arrow bearing test | arrow rotation tracks viewState bearing; reset-to-north zeroes it |
+| attribution-survival check | attribution control still present after any Stage 3 furniture change |
+
+MapPage composition smoke: the existing `src/pages/app/map/__tests__/MapWorkspacePanels.unit.test.ts`
+pattern (verified to exist) plus `test:quality` whole-suite green per §9.1.
 
 ### 9.3 Acceptance criteria per stage
 
-- **Stage 1:** `MapPage.tsx` shrinks measurably; every extracted hook has a passing unit test; zero
-  behavioural diff (no prop, state name, render output or persistence change); all gates green.
+- **Stage 1 (COMPLETE 2026-11-30):** inline `useState` in MapPage 56 → 11; every extracted hook has
+  a passing unit test (3–4/3–4 each); zero behavioural diff (no prop, state name, render output or
+  persistence change — proven by the baseline rule: same four tsc errors at every commit, eslint
+  exit 0, `test:quality` 708/708 with counts verified).
 - **Stage 2:** `erf_boundaries` symbology is configurable and persists across reload for the same
   user; the gate test proves the whitelist is explicit and the default still fails closed; the
-  neutral notice is what both tones render.
-- **Stage 3:** all six furniture items present, none introduces a second MapLibre instance or an
-  imperative paint call, all use tokens, legend matches the renderer.
+  neutral notice is what both tones render; the versioned-JSON schema (§13 M1) is written and
+  validated at both write and read sites.
+- **Stage 3:** all six furniture items present; no NEW MapLibre instance and no imperative paint
+  call (see §5's corrected inset position); all use tokens; legend matches the renderer;
+  governance gate clean for new user-reachable copy.
 
 ---
 
@@ -386,8 +404,10 @@ Sequenced deliberately: the styling slice cannot be reviewed while its host file
 and the furniture work cannot be verified while the canvas orchestration is entangled with eleven
 other concerns.
 
-**ADR:** if approved, one ADR records the decision "extract-then-style, per-layer rights records
-are the gate, no second registry, no imperative paint". No ADR is written before approval.
+**ADR (now due — §13 M2):** `ADR-009-extract-then-style` records the decisions "extract-then-style,
+per-layer rights records are the gate, no second registry, no imperative paint, per-layer rights
+decisions are licence determinations recorded per row with source instrument and retrieval date".
+Authored at Stage-1 close-out.
 
 ---
 
@@ -397,6 +417,9 @@ are the gate, no second registry, no imperative paint". No ADR is written before
 - No second layer registry, overlay coordinator, persistence system, PDF generator, property-report
   engine, AI execution loop, parcel identifier system or map session store.
 - No rights-register consolidation tool (§4.3 records the decision; consolidation is separate).
+- No raw-hex token conversion in this slice (§13 M8 — dedicated sweep).
+- No dual-state (store vs local `showBuffer`/`showSpatialBuilder`) fix in this slice — §12.3
+  finding 1 owns the fix slice with its toolbar→map path test.
 - No `split_zoning` surfacing work (§4.5 defers it until after the slice is green).
 - No zoning source replacement, no Urban Analytics module, no overlay-context cleanup — all remain
   open decisions from Phase 0 §6, unresolved here.
@@ -448,8 +471,18 @@ are the gate, no second registry, no imperative paint". No ADR is written before
 | 2 | `useParcelSelection` | **LANDED** — commit `bdf8f65f` (+ unit test, 3/3) |
 | 3 | `useMapRuntime` | **LANDED** — commit `cdda2408` (+ unit test, 3/3; `MapViewportBundle` type moved with it) |
 | 4 | `useSuburbIntelligence` | **LANDED** — commit `d71234c9` (+ unit test, 3/3) |
-| 5 | `useOpenDataRuntime` | **LANDED** — this commit (+ unit test, 3/3) |
-| 6–10 | C (draw session), A (viewport + session), D (buffer), J (GIS agent shell), G (fold into owners) | pending — each lands as its own commit with gates re-checked against live HEAD |
+| 5 | `useOpenDataRuntime` | **LANDED** — commit `e7674637` (+ unit test, 3/3) |
+| 6 | `useDrawSession` | **LANDED** — commit `78e3549f` (+ unit test, 3/3) |
+| 7 | `useBufferAnalysis` | **LANDED** — commit `b16829d5` (+ unit test, 3/3) |
+| 8 | `useGisAgentShell` | **LANDED** — commit `73579da3` (+ unit test, 3/3) |
+| 9 | `useMapSessionBinding` | **LANDED** — commit `3e0aa7ca` (+ unit test, 3/3) |
+| 10 | `useMapViewportState` | **LANDED** — commit `b2e2811a` (+ unit test, 4/4) |
+| G | modal flags | **FOLDED, no hook** — by design; the remaining inline `useState` are owner-scoped modal flags |
+
+**STAGE 1 COMPLETE — 10/10 hooks landed, 2026-11-30.** Validated census (replaces the design-time
+estimates): 93 state units across ten hooks (5/12/11/15/5/14/8/5/5/13); MapPage inline `useState`
+56 → 11; one extraction commit each (hook 1 + its test by the concurrent workstream: `11885b20`,
+`20d9da95`); `test:quality` 708/708 with counts verified; eslint `src/` exit 0 at close-out.
 
 ### 12.3 Findings discovered during Stage 1 (recorded, not silently absorbed)
 
@@ -467,11 +500,43 @@ are the gate, no second registry, no imperative paint". No ADR is written before
 2. **F scope correction.** The design doc estimated ~7 units for the open-data concern; the
    offline flag lives in `ConnectionHealthContext` and the injected-layer list in
    `useImportedGeoJsonLayers` — neither is MapPage state. The hook is the five units that exist.
-3. **Per-hook unit tests.** Hook 1 (concurrent session) landed without the §9.2 test; hooks 2–5
-   each carry one (jsdom + createRoot + act, mirrored from `RatesCalculatorPage.unit.test.ts`).
-   A retroactive hook-1 test is queued for the Stage 1 close-out commit.
+3. **Per-hook unit tests.** Hook 1 (concurrent session) landed without the §9.2 test; the
+   concurrent workstream later landed it (`20d9da95`, tsc-clean). Hooks 2–10 each carry one
+   (jsdom + createRoot + act, mirrored from `RatesCalculatorPage.unit.test.ts`).
+4. **Hook-10 input deviation.** `useMapViewportState(initialSession)` takes the session seed as
+   its only input: re-reading localStorage inside the hook would create a second live copy of the
+   session read (the OPT-034 hazard). Single reader stays in `useMapSessionBinding`; recorded as
+   the one deviation from the no-input pattern.
+5. **Fail-closed fixture verified.** `odp_parks` is a real registry row with no `rights` field —
+   `mapLayerRegistry.ts:936` (only `zoning_dms:396` carries an explicit row).
 
 ---
 
-*All behaviour claims above were verified against source on 2026-11-29/30. Claims not verifiable in
-the repository are labelled as decisions to take, not facts.*
+*Behaviour claims above were verified against source on 2026-11-29/30 or carry a file:line;
+anything not so verifiable is labelled a decision to take, not a fact.*
+
+## 13. Goldfish P3 resolution log (2026-11-30)
+
+Cold review verdict: **0 Blockers, 13 Majors, 14 Nits**
+(`.ai-memory/goldfish-review-2026-11-30-p3.md`). Dispositions by the Elephant:
+
+| # | Disposition | Resolution |
+|---|---|---|
+| M1 | **Accepted** | Status/ledger unified: header, Status line, §12.1 and §12.2 now all read Stage 1 COMPLETE 10/10 with commit hashes. |
+| M2 | **Accepted** | ADR now due — author `ADR-009-extract-then-style.md` at Stage-1 close-out (recorded in §10). |
+| M3 | **Accepted** | Sizing basis replaced by the landed census (93 units, ten hooks) in §12.2. |
+| M4 | **Accepted** | "Ten hooks, one commit each" restated: ten hook files, nine extraction commits by this workstream + hook 1 by the concurrent one; G folds (no hook, no commit). |
+| M5 | **Accepted** | Stage-2 licence record specified: `license` carries the source instrument (CoCT Open Data Terms of Use URL + retrieval date + AGOL item id); the §4.3 back-reference names the dataset row or records that none exists yet. |
+| M6 | **Accepted** | §9.2 extended with the five omitted tests (renderer gate, class-break memoisation, persistence-across-reload, Stage-1 render parity, attribution survival). |
+| M7 | **Accepted** | §9.1/§9.3 restated to the baseline rule ("same four errors, zero new ones"); Stage-1 acceptance now records the actuals. |
+| M8 | **Accepted — deferred** | The raw-hex conversion is **out of Stage 2**: a blind token swap repeats the measured-trap the palette workstream documented; conversion happens in the dedicated token sweep with per-file contrast re-verification. §4.7 corrected. |
+| M9 | **Accepted** | Versioned-JSON contract specified for Stage 2: `{ schemaVersion: 1, layerId, renderer, config }`, validated at the SymbologyPanel write site and the ActiveVectorLayer read site by one helper; versioning rides the frozen `useLayerSymbology` document without changing its path. |
+| M10 | **Rejected with rationale** | The DEMO zoning fallback is pre-existing, correctly labelled ("DEMO · deterministic by erf — live join not yet wired" — Phase 0 §4d) and this design does not extend it. The honest-disosure question is an owner call for Wave 2 (asked there). |
+| M11 | **Accepted** | Closing claim scoped; unsupported phrases relabelled or pointed at their Phase 0 evidence. |
+| M12 | **Accepted** | Governance gate + token reviewer added to §9.1 for user-reachable-copy stages. |
+| M13 | **Accepted** | Stage-2 entry gate restated: "Stage 1 commits landed on the branch and green" (true — no phantom merge). |
+| N2 | **Verified true** | `odp_parks` registry row at `mapLayerRegistry.ts:936`. |
+| N5 | **Verified true** | `MapWorkspacePanels.unit.test.ts` exists in `src/pages/app/map/__tests__/`. |
+| N6 | **Closed by events** | Hook-1 test landed (`20d9da95`); the close-out commit is this resolution round, not an eleventh extraction. |
+| N12 | **Accepted — real defect** | `OverviewMiniMap.tsx:49` imports MapLibre — the doc's "SVG inset, not a second MapLibre instance" was false. §5 corrected: Stage 3 introduces no NEW instance; replacing the pre-existing inset renderer with SVG is a future-wave item, not this slice. |
+| N1/N3/N4/N7/N8/N9/N10/N11/N13/N14 | **Accepted** | Arithmetic fixed; legend-prop fail-closed default (hide symbology-derived rows when omitted); the four deferrals get queue entries in §12.3 + §11's wall gains the dual-state fix; Wave 1 defined as Stage 2/3 of this doc, waves 5–6 as scoped in §12.1; cross-references repaired; Stage 3 file list named in §6.1; ellipsis in the §4.6 excerpt marked as editorial; attribution vehicle named (the check in §9.2); Stage 3 acceptance gains a goal-tied criterion; the session-persistence ownership boundary stated (`useMapSessionPersistence` stays the reader/writer of the persisted document; `useMapSessionBinding` owns its mount-time projection). |
