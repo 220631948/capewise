@@ -3,8 +3,9 @@ FILE: docs/superpowers/specs/2026-11-30-cadastral-symbology-and-map-furniture-de
 PURPOSE: Approval-gated design for the first implementation slice of the CapeWise
          Spatial Intelligence Expansion — cadastral symbology configuration plus the
          map furniture set — with the MapPage decomposition that must precede it.
-LAST-VERIFIED: 2026-11-30
-AUTHORITY: PROPOSED FOR OWNER APPROVAL (Phase 0 reconciliation: VERIFIED)
+LAST-VERIFIED: 2026-11-30 (Stage 1 extraction 3/10 landed: 11885b20, bdf8f65f, cdda2408)
+AUTHORITY: OWNER-APPROVED FOR IMPLEMENTATION 2026-11-30 — owner decisions recorded in §12;
+           Stage 1 is executing hook-by-hook with per-commit gates. Stage 2/3 not started.
 DEPENDS-ON: docs/superpowers/specs/2026-11-29-spatial-intelligence-expansion-phase0-reconciliation.md
 -->
 

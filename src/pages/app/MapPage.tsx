@@ -375,7 +375,7 @@ import { useBookmarks } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityPanel";
-import { SuburbListItem } from "@/types/suburb";
+
 
 import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
 import {
@@ -464,7 +464,7 @@ import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDeals } from "@/hooks/useDeals";
 import { resolveApiUrl } from "@/utils/apiConfig";
-import { isWebGL2Available } from "@/utils/webgl";
+
 import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
 
 /**
@@ -495,6 +495,7 @@ import { useDrawingAuthoring } from './map/useDrawingAuthoring';
 import { useMapChromeState } from './map/useMapChromeState';
 import { useParcelSelection } from './map/useParcelSelection';
 import { useMapRuntime } from './map/useMapRuntime';
+import { useSuburbIntelligence } from './map/useSuburbIntelligence';
 
 export {
   peekPlanningOverlayServices,
@@ -724,12 +725,26 @@ export const MapPage = () => {
   const Layer = mapViewportBundle?.Layer ?? UnavailableMapPrimitive;
   const Marker = mapViewportBundle?.Marker ?? UnavailableMapPrimitive;
 
-// Suburb Comparison Dashboard state
-const [suburbs, setSuburbs] = useState<SuburbListItem[]>([]);
-const [isSuburbsLoading, setIsSuburbsLoading] = useState(false);
-const [suburbsError, setSuburbsError] = useState<string | null>(null);
-const [suburbMapMetric, setSuburbMapMetric] = useState<'medianValueZar' | 'zarPerSqm' | 'propertyCount' | 'valueChangePct'>('medianValueZar');
-const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
+// Slice 1 Stage 1: suburb-intelligence state extracted to
+  // src/pages/app/map/useSuburbIntelligence.ts (commit 4). Fetchers, effects
+  // and consumers stay in this host component.
+  const {
+    suburbs, setSuburbs,
+    isSuburbsLoading, setIsSuburbsLoading,
+    suburbsError, setSuburbsError,
+    suburbMapMetric, setSuburbMapMetric,
+    showSuburbChoropleth, setShowSuburbChoropleth,
+    showPriceHeatmap, setShowPriceHeatmap,
+    showProjectPulse, setShowProjectPulse,
+    showSuburbScan, setShowSuburbScan,
+    suburbChoroplethMetric, setSuburbChoroplethMetric,
+    suburbChoroplethFeatures, setSuburbChoroplethFeatures,
+    suburbChoroplethError, setSuburbChoroplethError,
+    suburbChoroplethLoading, setSuburbChoroplethLoading,
+    showMarketChat, setShowMarketChat,
+    webglAvailable, setWebglAvailable,
+    crimeCategory, setCrimeCategory,
+  } = useSuburbIntelligence();
 
   // Suburb Comparison Dashboard data fetching
   const fetchSuburbs = useCallback(async () => {
@@ -1898,23 +1913,6 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
     return () => window.removeEventListener('drawing:buffer', handleBufferEvent);
   }, [drawings, createDrawing]);
 
-  const [showPriceHeatmap, setShowPriceHeatmap] = useState(false);
-  const [showProjectPulse, setShowProjectPulse] = useState(true);
-  const [showSuburbScan, setShowSuburbScan] = useState(true);
-  // Suburb valuation choropleth. Off by default: it needs a 374 KB generated
-  // artifact (`npm run data:suburbs`) and a valuation-roll fetch, so turning it
-  // on by default would cost both on every map load for a layer most sessions
-  // never look at.
-  const [suburbChoroplethMetric, setSuburbChoroplethMetric] = useState<
-    'medianValueZar' | 'zarPerSqm' | 'propertyCount' | 'valueChangePct'
-  >('medianValueZar');
-  const [suburbChoroplethFeatures, setSuburbChoroplethFeatures] = useState<any[]>([]);
-  const [suburbChoroplethError, setSuburbChoroplethError] = useState<string | null>(null);
-  const [suburbChoroplethLoading, setSuburbChoroplethLoading] = useState(false);
-  const [showMarketChat, setShowMarketChat] = useState(false);
-  const [webglAvailable, setWebglAvailable] = useState(() =>
-    typeof window !== 'undefined' ? isWebGL2Available() : false
-  );
   const isLighthouseAudit = useMemo(() => detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined), []);
 
   const { activeLayers: eeActiveLayers } = useEnvironmentalContext();
@@ -2093,7 +2091,7 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   const [isTimeSeriesOpen, setIsTimeSeriesOpen] = useState(false);
   const [timeSeriesMode, setTimeSeriesMode] = useState<TimeSeriesTargetMode>('all');
   const [timeSeriesFilterStrategy, setTimeSeriesFilterStrategy] = useState<TimeSeriesFilterStrategy>('exact');
-  const [crimeCategory, setCrimeCategory] = useState<'burglary' | 'contact' | 'theft'>('burglary');
+  
 
   const [layerPanelOpen, setLayerPanelOpen] = useState(false);
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
