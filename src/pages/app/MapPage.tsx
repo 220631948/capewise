@@ -499,6 +499,7 @@ import { usePlanningOverlays } from './map/usePlanningOverlays';
 import { useRadiusAnalysis } from './map/useRadiusAnalysis';
 import { useDrawingAuthoring } from './map/useDrawingAuthoring';
 import { useMapChromeState } from './map/useMapChromeState';
+import { useParcelSelection } from './map/useParcelSelection';
 
 export {
   peekPlanningOverlayServices,
@@ -1058,7 +1059,23 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
     };
   }, []);
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  // Slice 1 Stage 1: parcel-selection + property-drawer state extracted to
+  // src/pages/app/map/useParcelSelection.ts (commit 2). Handlers, effects and
+  // URL sync stay in this host component.
+  const {
+    drawerOpen, setDrawerOpen,
+    selectedErf, setSelectedErf,
+    popupInfo, setPopupInfo,
+    hoveredFeature, setHoveredFeature,
+    assembledParcels, setAssembledParcels,
+    is3dEnvelopeActive, setIs3dEnvelopeActive,
+    is3dSetbacksActive, setIs3dSetbacksActive,
+    envelopeScenario, setEnvelopeScenario,
+    rightDrawerTab, setRightDrawerTab,
+    drawerMounted, setDrawerMounted,
+    isFetchingFeature, setIsFetchingFeature,
+    hoveredParcel, setHoveredParcel,
+  } = useParcelSelection();
   const setActiveMajorOverlay = useOverlayRegistry((s) => s.setActiveMajorOverlay);
   const setMobileSheetOpen = useOverlayRegistry((s) => s.setMobileSheetOpen);
 
@@ -1077,26 +1094,17 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
     }
   }, [drawerOpen, isPanelExpanded, setMobileSheetOpen]);
 
-  const [selectedErf, setSelectedErf] = useState<ErfRecord | null>(null);
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [saveMapDialogOpen, setSaveMapDialogOpen] = useState(false);
   const [showBuffer, setShowBuffer] = useState(false);
   const [bufferFeature, setBufferFeature] = useState<any>(null);
   const [bufferResults, setBufferResults] = useState<SpatialQueryResult[]>([]);
   const [isAnalyzingBuffer, setIsAnalyzingBuffer] = useState(false);
-  const [popupInfo, setPopupInfo] = useState<{lngLat: [number, number], feature: any, layerId: string} | null>(null);
-  const [hoveredFeature, setHoveredFeature] = useState<any>(null);
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
 
   // Dynamic Planning Intelligence Vector Overlays GeoJSON State
   // Bounded overlays only: isochrones computed per selected parcel viewport,
   // floodlines/hotspots are suburb-scoped; city-scale raw GeoJSON is never loaded.
-
-  // Site Assembly State & 3D Envelope Modeling
-  const [assembledParcels, setAssembledParcels] = useState<AssembledParcel[]>([]);
-  const [is3dEnvelopeActive, setIs3dEnvelopeActive] = useState<boolean>(false);
-  const [is3dSetbacksActive, setIs3dSetbacksActive] = useState<boolean>(false);
-  const [envelopeScenario, setEnvelopeScenario] = useState<BulkScenario | null>(null);
 
   useEffect(() => {
     const handleSetbacksToggle = (e: Event) => {
@@ -1142,8 +1150,6 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
     setIs3dEnvelopeActive(false);
     setEnvelopeScenario(null);
   }, []);
-
-  const [rightDrawerTab, setRightDrawerTab] = useState<RightDetailDrawerTab>('overview');
 
   // Synchronize URL search params (?erf, ?tab) with MapPage state
   useEffect(() => {
@@ -1369,7 +1375,6 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   // ~680KB) is React.lazy, but the desktop panel renders detailDrawerContent
   // unconditionally — so an ungated tree would fetch it on first paint anyway.
   // Mount only on first open; latched so close/reopen keeps drawer state.
-  const [drawerMounted, setDrawerMounted] = useState(false);
   useEffect(() => {
     if (drawerOpen || osintDrawerInfo) setDrawerMounted(true);
   }, [drawerOpen, osintDrawerInfo]);
@@ -1384,7 +1389,6 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   const { importedLayers } = useImportedGeoJsonLayers(profile?.tenantId);
 
 
-  const [isFetchingFeature, setIsFetchingFeature] = useState(false);
   const [isMapLoading, setIsMapLoading] = useState(false);
   const [isMapReady, setIsMapReady] = useState(false);
   // Aerial basemap raster mount is deferred one idle beat past style readiness. Immediately on
@@ -1558,9 +1562,8 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
   const [is3DMap, setIs3DMap] = useState(false);
   const [activeHeatmapMode, setActiveHeatmapMode] = useState<HeatmapMode>('none');
   // Slice 1 toolbar hierarchy: hover inspect is always-on (no toggle surface);
-  // hover state stays local to MapPage and drives ParcelHoverTooltip.
+  // hover state lives in useParcelSelection (Slice 1) and drives ParcelHoverTooltip.
   const isHoverInspectActive = true;
-  const [hoveredParcel, setHoveredParcel] = useState<{ lngLat: { x: number; y: number }; properties: any } | null>(null);
   const [isMeasuringMode, setIsMeasuringMode] = useState(false);
 
   // === CapeWise Spatial Selection (ArcGIS Pro-inspired) ===
