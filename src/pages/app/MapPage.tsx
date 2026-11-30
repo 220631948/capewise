@@ -446,7 +446,7 @@ const turf = {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
-import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, SpatialQueryResult, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
+import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat } from "@/types/domain";
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox } from "@/utils/spatialFilter";
@@ -498,6 +498,7 @@ import { useMapRuntime } from './map/useMapRuntime';
 import { useSuburbIntelligence } from './map/useSuburbIntelligence';
 import { useOpenDataRuntime } from './map/useOpenDataRuntime';
 import { useDrawSession } from './map/useDrawSession';
+import { useBufferAnalysis } from './map/useBufferAnalysis';
 
 export {
   peekPlanningOverlayServices,
@@ -1141,10 +1142,21 @@ export const MapPage = () => {
 
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [saveMapDialogOpen, setSaveMapDialogOpen] = useState(false);
-  const [showBuffer, setShowBuffer] = useState(false);
-  const [bufferFeature, setBufferFeature] = useState<any>(null);
-  const [bufferResults, setBufferResults] = useState<SpatialQueryResult[]>([]);
-  const [isAnalyzingBuffer, setIsAnalyzingBuffer] = useState(false);
+  // Slice 1 Stage 1: buffer + proximity analysis state extracted to
+  // src/pages/app/map/useBufferAnalysis.ts (commit 7). Handlers, effects and
+  // consumers stay in this host component. NOTE: the showBuffer /
+  // isBufferPanelOpen dual-state defect (store copy vs local copy) is
+  // preserved deliberately — see design doc §12.3 finding 1.
+  const {
+    showBuffer, setShowBuffer,
+    bufferFeature, setBufferFeature,
+    bufferResults, setBufferResults,
+    isAnalyzingBuffer, setIsAnalyzingBuffer,
+    proximityAlert, setProximityAlert,
+    isBufferPicking, setIsBufferPicking,
+    isBufferPanelOpen, setIsBufferPanelOpen,
+    isSavingBuffer, setIsSavingBuffer,
+  } = useBufferAnalysis();
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
 
   // Dynamic Planning Intelligence Vector Overlays GeoJSON State
@@ -1504,13 +1516,6 @@ export const MapPage = () => {
   // Synthetic planning overlays (zonation, landUse, heritage, d3ZoningIntensity)
   // are imported from ./map/mapOverlayRegistry to preserve modularity and bundle hygiene (Phase 3.3).
 
-  // Proximity Alert state for user drawing vs critical utility POIs
-  const [proximityAlert, setProximityAlert] = useState<{
-    poiName: string;
-    distance: number;
-    type: string;
-  } | null>(null);
-
   const checkProximityToCriticalUtilities = (feature: any) => {
     if (!feature || !feature.geometry) return;
 
@@ -1589,8 +1594,7 @@ export const MapPage = () => {
   // === CapeWise Spatial Selection (ArcGIS Pro-inspired) ===
   const spatialSelection = useSpatialSelection();
   const parametricBuffer = useParametricBuffer(null);
-  const [isBufferPicking, setIsBufferPicking] = useState(false);
-  const [isBufferPanelOpen, setIsBufferPanelOpen] = useState(false);
+  
 
   // === Compare tray <-> map highlight wiring ===
   // Keeps compare-tray parcels highlighted on the map via the spatial
@@ -2485,7 +2489,7 @@ export const MapPage = () => {
     }
   }, [selectedErf]);
 
-  const [isSavingBuffer, setIsSavingBuffer] = useState(false);
+  
 
   const handleSaveBufferToDrawings = useCallback(async () => {
     if (!bufferFeature || !selectedErf) return;
