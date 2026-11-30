@@ -493,6 +493,19 @@ the tested `symbologyAllowedForLayer`; the owner-confirmed neutral notice is one
 tones. Symbology suite 17/17; `test:quality` 708/708; eslint 0; tsc same-4; governance PASS;
 token-compliance reviewer pass recorded below.
 
+**STAGE 3 — furniture (VERIFIED 2026-11-30, browser-proven):** all six items confirmed live in the
+running workspace at `localhost:3000/app/map` (artifact: `.ai-memory/2026-11-30T155500+0200-hermes-
+stage3-furniture-verification/map-furniture.png`): scale bar renders a dynamic "500 m"; the
+control-stack compass exposes "Reset orientation to north"; the inset map renders with a viewport
+rectangle, suburb caption and its own minimize/maximize affordance; the attribution control carries
+live credits ("Esri, Maxar, Earthstar Geographics"); the title badge renders; the legend is
+active-layer filtered and **names** active layers. One real defect found and fixed in this stage:
+the legend's no-legend note printed raw internal layer IDs (`odp_parks`) instead of registry names —
+`layerLabels` existed for exactly that and was unused (test: `MapLegend.unit.test.ts`, 2/2).
+Environmental note (not an app defect): a backgrounded Chrome tab throttles the idle-gated basemap
+mount, so a blank canvas in a non-foreground tab is a harness artifact — the same session rendered
+the full basemap once foregrounded.
+
 **STAGE 1 COMPLETE — 10/10 hooks landed, 2026-11-30.** Validated census (replaces the design-time
 estimates): 93 state units across ten hooks (5/12/11/15/5/14/8/5/5/13); MapPage inline `useState`
 56 → 11; one extraction commit each (hook 1 + its test by the concurrent workstream: `11885b20`,

@@ -551,7 +551,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             {legendTab === 'active' && unmatchedActiveLayers.length > 0 && (
               <div className="rounded-lg border border-surface-200/60 dark:border-surface-700/50 bg-surface-100/50 dark:bg-surface-800/40 p-2">
                 <p className="text-[11px] leading-relaxed text-surface-500 dark:text-surface-400">
-                  Active on canvas · no legend symbology: {unmatchedActiveLayers.join(', ')}
+                  Active on canvas · no legend symbology: {unmatchedActiveLayers.map((l) => layerLabels[l] ?? l).join(', ')}
                 </p>
               </div>
             )}
