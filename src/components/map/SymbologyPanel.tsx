@@ -51,7 +51,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import { ShieldAlert } from 'lucide-react';
-import { layerDataRights } from '@/registry/mapLayerRegistry';
+import { layerDataRights, type LayerDataRights } from '@/registry/mapLayerRegistry';
 
 
 import { Input } from '@/components/ui/Input';
@@ -73,6 +73,32 @@ const Slider = ({ value, min, max, step, onValueChange, className }: any) => (
   />
 );
 
+
+/**
+ * The rights notice shown above every renderer control.
+ *
+ * Owner-confirmed intent (design doc, owner decision 2026-11-30): ONE neutral
+ * body, and the reproduction claim the `restricted` branch used to make —
+ * "the publisher reserves reproduction and transmission of this data" —
+ * removed, because the retrieved CoCT Open Data Terms of Use (verified in the
+ * Phase 0 reconciliation) does not support it. The token-compliance reviewer
+ * then caught that a single TITLE is false for a restricted layer — a decision
+ * IS on file for `zoning_dms` — so the title states the record factually while
+ * the body stays identical. Title split pending owner ratification.
+ */
+export function rightsNoticeFor(rights: LayerDataRights): {
+  tone: 'error' | 'warning';
+  title: string;
+  body: string;
+} {
+  return {
+    tone: rights === 'restricted' ? 'error' : 'warning',
+    title: rights === 'restricted'
+      ? 'Re-styling this layer is not permitted'
+      : 'No rights decision is recorded for this layer',
+    body: 'Configured symbology is withheld; the layer renders as published in the meantime.',
+  };
+}
 
 export interface SymbologyPanelProps {
   /** Active layer ID */
@@ -659,20 +685,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
   // silently into a no-op.
   const layerRights = useMemo(() => layerDataRights(layerId), [layerId]);
   const rightsBlocked = layerRights !== 'approved';
-  const rightsNotice = useMemo(() => {
-    if (layerRights === 'restricted') {
-      return {
-        tone: 'error' as const,
-        title: 'Re-classifying this layer is not permitted',
-        body: 'The publisher reserves reproduction and transmission of this data. It still renders as published, but a configured renderer would create a derivative classification, so symbology is read-only until written permission is recorded.',
-      };
-    }
-    return {
-      tone: 'warning' as const,
-      title: 'This layer\'s data rights are unverified',
-      body: 'No rights decision is recorded for this layer yet, so configurable symbology is withheld until its terms are checked. The layer renders as published in the meantime.',
-    };
-  }, [layerRights]);
+  const rightsNotice = useMemo(() => rightsNoticeFor(layerRights), [layerRights]);
 
   return (
     <div className="p-3">

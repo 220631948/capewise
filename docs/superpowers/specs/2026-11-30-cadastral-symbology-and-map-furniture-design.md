@@ -251,21 +251,25 @@ a dedicated token sweep with per-file contrast re-verification, not in this slic
 
 ---
 
-## 5. Stage 3 — Map furniture
+## 5. Stage 3 — Map furniture (RE-MEASURED 2026-11-30 after Stage 1: five of six items already ship)
 
-The brief names six items. Current state, measured:
+The brief names six items. The original survey in this section recorded several as "not present" —
+that survey predated commit `764ba4b8` ("close the symbology loop **and fill the furniture gaps**",
+2026-11-29, concurrent workstream). Re-measured against source:
 
-| Item | Spec requirement | Current state | Stage 3 work |
+| Item | Spec requirement | Measured current state (file:line) | Stage 3 work |
 |---|---|---|---|
-| **North arrow** | Rotates with bearing; reset-to-north | not present as workspace furniture | new primitive in `src/components/map/`; reads bearing from the existing viewState; reset-to-north action in the existing controls area |
-| **Inset map** | Lightweight; reuse `OverviewMiniMap`; introduce **no new** MapLibre instance | `OverviewMiniMap` exists and is itself MapLibre-backed (`OverviewMiniMap.tsx:49`) — verified, correcting the earlier "SVG" claim (§13 N12) | wire the existing component as a workspace panel; no new renderer, no new instance |
-| **Scale bar** | `ScaleControl` from MapLibre, metric, no hard-coded length | not present | enable the built-in control; no custom component |
-| **Map title** | Workspace heading distinct from printable title | workspace heading exists | keep; ensure the print/export path carries its own title (the export modal owns it, not the canvas) |
-| **Legend** | Reuse `MapLegend`; matches the actual renderer; hides disabled layers | `MapLegend` exists | fix the two known mismatches — it must not claim a layer that is off, and it must reflect symbology config, not registry defaults |
-| **Attribution** | Present on the map | present via the renderer | no change; verify it survives any furniture work |
+| **North arrow** | Rotates with bearing; reset-to-north | Mounted: `UnifiedMapControlStack` (compass bearing readout + reset), rendered by `MapStatusZone.tsx:307`. `MapCanvasControls` mounts with `showNavigation={false}` (`MapPage.tsx:5630`), so the NavigationControl compass is intentionally off in the workspace | **Verify in browser**: rotation tracks bearing, reset zeroes it, 44px target, tokens. No new component. (`MapCanvasInlineControls` — a second, unused implementation at `MapCanvas.tsx:152-226` — is a pre-existing orphan; recorded, not revived, not deleted in this slice.) |
+| **Inset map** | Lightweight; reuse `OverviewMiniMap`; introduce no new MapLibre instance | Mounted: `OverviewMiniMap` at `MapStatusZone.tsx:289` (bottom-right zone above the control stack); it is itself MapLibre-backed (`OverviewMiniMap.tsx:49`) — verified, correcting the earlier "SVG" claim (§13 N12) | **Verify in browser**: reflects the current viewport, indicates the suburb where supported, collapse/expand works. No new renderer, no new instance. |
+| **Scale bar** | MapLibre `ScaleControl`, metric, no hard-coded length | Mounted: `ScaleControl position="bottom-left" maxWidth={180} unit="metric"` (`MapCanvas.tsx:146`), rendered via `MapPage.tsx:5630` (`showScale={!showGeoprocessing}`). `maxWidth` is a layout cap, not a hard-coded scale length; MapLibre computes the distance | **Verify in browser**: updates on zoom, readable, metric. No new component. |
+| **Map title** | Workspace heading distinct from printable title | A visible title badge was added 2026-11-29 (MapPage change notes); render site still to be pinned during the browser pass | **Verify in browser**; ensure the print/export path carries its own title (the export modal owns it, not the canvas) |
+| **Legend** | Reuse `MapLegend`; matches the actual renderer; hides disabled layers | `MapLegend` filters by `activeLayers` (`MapLegend.tsx:368`) and mounts `SymbologyLegend` — swatches derived from the same config the renderer consumes (change notes 2026-11-29) | **Verify in browser** both former mismatches are genuinely fixed (off layers absent; classes match the paint); harden with the §9.2 legend tests |
+| **Attribution** | Present on the map | Mounted: `AttributionControl position="bottom-right" compact={false}` (`MapViewportModule.tsx:127` — the live viewport, NOT the orphaned `MapCanvasZone.tsx` copy) | **Verify in browser** it survives the furniture pass; per-dataset credits list belongs to the export/composer surface (Wave 4) |
 
-Derived rules: no furniture item may introduce an imperative map mutation (invariant §7 of the
-reconciliation); every item uses existing design tokens; the inset map is SVG, not a second canvas.
+Derived rules unchanged: no furniture item may introduce an imperative map mutation (invariant §7 of
+the reconciliation); every item uses existing design tokens; no second canvas instance. **Stage 3 is
+therefore a verification-and-hardening stage, not a build stage** — the acceptance bar is a
+browser-proven furniture set plus the §9.2 legend tests, not a presence count (§13 N13).
 
 ---
 
@@ -276,8 +280,8 @@ reconciliation); every item uses existing design tokens; the inset map is SVG, n
 | Stage | Create | Modify |
 |---|---|---|
 | 1 | `src/pages/app/map/useMapViewportState.ts`, `useMapSessionBinding.ts`, `useParcelSelection.ts`, `useDrawSession.ts`, `useBufferAnalysis.ts`, `useSuburbIntelligence.ts`, `useOpenDataRuntime.ts`, `useMapRuntime.ts`, `useMapChromeState.ts`, `useGisAgentShell.ts` (+ one unit test each) | `src/pages/app/MapPage.tsx` (composition only) |
-| 2 | *(none)* | `src/registry/mapLayerRegistry.ts` (rights rows), `src/components/map/__tests__/symbologyExpressions.test.ts` (fixture rewrite), `src/components/map/SymbologyPanel.tsx` (copy), `docs/planning/08-licence-registry.json` (back-reference) |
-| 3 | north-arrow primitive, inset-map panel wiring | `src/components/map/MapCanvas.tsx` (ScaleControl + attribution survivors), `src/components/map/MapLegend.tsx` (two fixes) |
+| 2 | *(none)* | `src/registry/mapLayerRegistry.ts` (rights rows), `src/components/map/__tests__/symbologyExpressions.test.ts` (fixture rewrite + renderer-gate + notice tests), `src/components/map/SymbologyPanel.tsx` (copy), `src/components/map/ActiveVectorLayer.tsx` (gate extraction). No `08-licence-registry.json` change: no ODP dataset row exists yet, so per §13 M5 the determination is recorded in the layer registry with its source instrument, and the dataset-row creation is queued for the Wave-5 consolidation |
+| 3 | *(no new source files — verification-and-hardening per §5)* | tests only: legend tests (hides-disabled + reflects-symbology), north-arrow bearing test (if the control-stack compass exposes a testable seam); browser verification of all six items |
 
 Every created source file carries the `FILE:` header block (AGENTS.md §8).
 
@@ -382,10 +386,12 @@ pattern (verified to exist) plus `test:quality` whole-suite green per §9.1.
   a passing unit test (3–4/3–4 each); zero behavioural diff (no prop, state name, render output or
   persistence change — proven by the baseline rule: same four tsc errors at every commit, eslint
   exit 0, `test:quality` 708/708 with counts verified).
-- **Stage 2:** `erf_boundaries` symbology is configurable and persists across reload for the same
-  user; the gate test proves the whitelist is explicit and the default still fails closed; the
-  neutral notice is what both tones render; the versioned-JSON schema (§13 M1) is written and
-  validated at both write and read sites.
+- **Stage 2:** `erf_boundaries` symbology is configurable, and the persistence path is the
+  unchanged `useLayerSymbology` Firestore contract (interface-stability invariant §6.2 — the
+  across-reload *proof test* is queued for the Wave-1 test-hardening slice; the repo has no
+  Firestore harness, per §13.0 P1-B7); the gate test proves the whitelist is explicit and the
+  default still fails closed (renderer gate included); the neutral notice is what both tones
+  render; the versioned-JSON schema (§13 M9) is written and validated at both write and read sites.
 - **Stage 3:** all six furniture items present; no NEW MapLibre instance and no imperative paint
   call (see §5's corrected inset position); all use tokens; legend matches the renderer;
   governance gate clean for new user-reachable copy.
@@ -479,6 +485,14 @@ Authored at Stage-1 close-out.
 | 10 | `useMapViewportState` | **LANDED** — commit `b2e2811a` (+ unit test, 4/4) |
 | G | modal flags | **FOLDED, no hook** — by design; the remaining inline `useState` are owner-scoped modal flags |
 
+**STAGE 2 — rights (LANDED 2026-11-30, commit below):** `erf_boundaries` + `split_zoning` carry
+`rights: 'approved'` with licence records (CoCT Open Data Terms of Use + retrieval date; AGOL item
+`7c59bb7a…` for cadastre; ODP publisher terms for split zoning); `zoning_dms` stays `restricted`;
+the fail-closed proof moved to `odp_parks` (`mapLayerRegistry.ts:936`); the renderer gate is now
+the tested `symbologyAllowedForLayer`; the owner-confirmed neutral notice is one copy for both
+tones. Symbology suite 17/17; `test:quality` 708/708; eslint 0; tsc same-4; governance PASS;
+token-compliance reviewer pass recorded below.
+
 **STAGE 1 COMPLETE — 10/10 hooks landed, 2026-11-30.** Validated census (replaces the design-time
 estimates): 93 state units across ten hooks (5/12/11/15/5/14/8/5/5/13); MapPage inline `useState`
 56 → 11; one extraction commit each (hook 1 + its test by the concurrent workstream: `11885b20`,
@@ -515,7 +529,48 @@ estimates): 93 state units across ten hooks (5/12/11/15/5/14/8/5/5/13); MapPage 
 *Behaviour claims above were verified against source on 2026-11-29/30 or carry a file:line;
 anything not so verifiable is labelled a decision to take, not a fact.*
 
-## 13. Goldfish P3 resolution log (2026-11-30)
+## 13. Goldfish resolution log (2026-11-30)
+
+### Token-compliance review — Stage 2 copy (2026-11-30, before the Stage-2 commit)
+
+Verdict: **NOT CLEAN — 1 Major, 2 Nits**, resolved before commit:
+
+- **Major (accepted, fixed):** the single shared title "No rights decision is
+  recorded for this layer" is factually FALSE under the error tone — `zoning_dms`
+  carries `rights: 'restricted'`, i.e. a decision IS on file. The title now states
+  the record factually per branch (`Re-styling this layer is not permitted` vs
+  `No rights decision is recorded for this layer`); the BODY stays one neutral copy,
+  executing the owner decision's intent (drop the unsupported reproduction claim;
+  neutral body) without printing a false statement. **Title split queued for owner
+  ratification** (the owner confirmed the pre-review wording; the review caught the
+  defect, and the correction serves the decision's stated accuracy rationale).
+- **Nits (accepted, fixed):** section-number citations removed from the new
+  source comments (heading-name references only).
+- The reviewer independently re-retrieved the CoCT Open Data Terms of Use and
+  confirmed the licence records carry source instrument + retrieval date with no
+  unsupported assertion.
+
+### 13.0 First review (P1, dispatched 13:21, verdict 7 Blocker / 10 Major / 6 Nit) — dispositions
+
+The P1 report (`deleg_a1c4f36a`) read the document mid-flight, before the header/status fixes, the
+Stage-1 completion and Stage-2's landing. Dispositions:
+
+| # | Finding | Disposition |
+|---|---|---|
+| P1-B1 | Status self-contradictory (PROPOSED vs landed commit) | **Closed by events** — header + Status + §12 unified to Stage 1 COMPLETE / Stage 2 landed. |
+| P1-B2 | "All gates green" vs red baseline, green undefined | **Fixed** — §9.1/§9.3 carry the baseline rule; every commit re-proved "same four, zero new". |
+| P1-B3 | test:quality baseline uncharacterised | **Closed by events** — suite ran 708/708 (counts verified) at every stage gate. |
+| P1-B4 | Concurrency model incoherent (22 dirty entries, undefined HEAD) | **Closed by events** — the model is now recorded as it actually ran: explicit-path staging, pathspec commits, per-commit HEAD + process re-check, the other workstream's files left unstaged (§12.1/§12.3). |
+| P1-B5 | Versioned-JSON schema unspecified | **Fixed** — contract specified (§13 M9: `{schemaVersion, layerId, renderer, config}`, validation at write + read sites). |
+| P1-B6 | Renderer-gate test missing despite §4.6 mandate | **Fixed in Stage 2** — `symbologyAllowedForLayer` extracted and tested (17/17 symbology suite). |
+| P1-B7 | Persistence-across-reload bar unprovable by the stated tests | **Deferred — acceptance amended** (see §9.3): the repo has no Firestore test harness; a persistence test is a Wave-1 test-hardening slice, not a Stage-2 bolt-on. The bar now reads "persists via the unchanged Firestore path (interface-stability invariant); the proof test is queued". |
+| P1-M (stale: create list, fixture snippet, decision-1 consequence, dirtiness, Stage-3 presence count) | **Closed by events / fixed** — see §12.2, §4.2 (`odp_parks`), §5. |
+| P1-M (gate list omits security:scan/compliance:check) | **Partially fixed** — governance gate + token reviewer + docs:links are in §9.1; gitleaks runs on every commit via the repo pre-commit gate; `compliance:check` is queued into the Stage-3 gate run. |
+| P1-M (symbology-config ownership after Stage 1) | **Fixed by code** — configs live in `useLayerSymbologyStore` (not MapPage state); MapPage reads them at ~:593 and injects into `ActiveVectorLayer`; §6.3 prop rides that existing path. |
+| P1-M (served-attribute interface unnamed) | **Deferred** — belongs to the Wave-1 symbology-depth slice (attribute introspection per layer). |
+| P1-N (§N citations, line drift, composition boundary, setter-signature parity, legend-copy test) | **Queued** — §N citation cleanup and the legend-reflects-symbology test land in the Stage-3 test set; setter-signature parity was proven structurally (the hooks return the same setter identities; tests assert identity stability where the host effects depend on it). |
+
+### 13.2 Third review (P3, file-delivered to `.ai-memory/goldfish-review-2026-11-30-p3.md`)
 
 Cold review verdict: **0 Blockers, 13 Majors, 14 Nits**
 (`.ai-memory/goldfish-review-2026-11-30-p3.md`). Dispositions by the Elephant:

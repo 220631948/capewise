@@ -248,6 +248,8 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     description: 'Canonical cadastre layer — CoCT EGIS Viewer parcels + WCGP cadastre vector tiles',
     sourceId: 'erf_boundaries',
     metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'properties' },
+    rights: 'approved',
+    license: 'City of Cape Town Open Data Terms of Use (capetown.gov.za/General/Terms-of-use-open-data), retrieved 2026-11-29 — data made available without any remuneration, as-is, no redistribution restriction in the retrieved text; ArcGIS Online item 7c59bb7a1b724d11a70d3db591233df1',
   },
   {
     id: 'wcg-provincial-cadastre',
@@ -868,6 +870,8 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     description: 'Zoning supplement (INT_ZONE_CODE/DESC + SL_ZNG_SPLT_KEY, 21k polygons, bbox-paged); does not replace zoning_dms',
     sourceId: 'odp_split_zoning',
     metadata: { epsg: '4326', maxRecordCount: 4000, paging: 'bbox' },
+    rights: 'approved',
+    license: 'City of Cape Town Open Data Portal publisher terms (service copyrightText: Corporate GIS, City of Cape Town); Open Data Terms of Use retrieved 2026-11-29 — same open-data policy family, no per-layer restriction found in the retrieved text',
   },
   {
     id: 'odp_libraries',

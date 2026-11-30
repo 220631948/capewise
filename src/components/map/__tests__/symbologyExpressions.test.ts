@@ -28,8 +28,10 @@ import {
   buildGraduatedColoursFillExpression,
   buildGraduatedSymbolsCirclePaint,
   buildProportionalSymbolsCirclePaint,
+  symbologyAllowedForLayer,
 } from '../ActiveVectorLayer';
 import { buildDescriptors } from '../SymbologyLegend';
+import { rightsNoticeFor } from '../SymbologyPanel';
 
 // classificationService returns one upper bound per class: the final entry is
 // the maximum, so it is not a boundary between classes.
@@ -125,8 +127,17 @@ test('renderers that cannot describe themselves produce no legend entry', () => 
 
 import { layerDataRights } from '../../../registry/mapLayerRegistry';
 
-test('a layer with no rights decision is unverified, never approved', () => {
-  assert.strictEqual(layerDataRights('erf_boundaries'), 'unverified');
+test('erf_boundaries carries a recorded, approved rights decision', () => {
+  assert.strictEqual(layerDataRights('erf_boundaries'), 'approved');
+});
+
+test('a layer with no rights record fails closed to unverified, never approved', () => {
+  // odp_parks is a real registry row with no rights field (mapLayerRegistry.ts:936).
+  assert.strictEqual(layerDataRights('odp_parks'), 'unverified');
+});
+
+test('split_zoning is whitelisted with its publisher-terms record', () => {
+  assert.strictEqual(layerDataRights('split_zoning'), 'approved');
 });
 
 test('zoning is recorded as rights-restricted', () => {
@@ -140,6 +151,34 @@ test('an unknown layer id defaults to unverified', () => {
 test('aliases resolve to the canonical layer rights', () => {
   // resolveCanonicalId maps aliases onto the canonical id, so a rights check
   // through an alias must not silently return unverified.
-  assert.strictEqual(layerDataRights('cadastre'), 'unverified');
+  assert.strictEqual(layerDataRights('cadastre'), 'approved');
   assert.strictEqual(layerDataRights('zoning'), 'restricted');
+});
+
+test('the renderer gate permits exactly the approved layers (design doc §4.6)', () => {
+  assert.strictEqual(symbologyAllowedForLayer('erf_boundaries'), true);
+  assert.strictEqual(symbologyAllowedForLayer('split_zoning'), true);
+  assert.strictEqual(symbologyAllowedForLayer('zoning_dms'), false);
+  assert.strictEqual(symbologyAllowedForLayer('odp_parks'), false);
+  assert.strictEqual(symbologyAllowedForLayer('no-such-layer'), false);
+});
+
+test('the rights notice is neutral, one body, and factually accurate per record (owner decision 2026-11-30 + token review)', () => {
+  const restricted = rightsNoticeFor('restricted');
+  const unverified = rightsNoticeFor('unverified');
+  assert.strictEqual(restricted.body, unverified.body, 'one neutral body for both records');
+  assert.strictEqual(restricted.tone, 'error');
+  assert.strictEqual(unverified.tone, 'warning');
+  // Titles are record-accurate: a restricted layer HAS a decision on file, so
+  // the unverified title must not be printed for it.
+  assert.strictEqual(restricted.title, 'Re-styling this layer is not permitted');
+  assert.strictEqual(unverified.title, 'No rights decision is recorded for this layer');
+  assert.ok(
+    !/reserves reproduction/.test(restricted.body + restricted.title),
+    'the unsupported reproduction claim must be gone from user-reachable copy'
+  );
+  assert.ok(
+    !/until its terms are checked/.test(restricted.body),
+    'restricted terms ARE checked — the copy must not imply otherwise'
+  );
 });

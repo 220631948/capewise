@@ -106,6 +106,20 @@ const LAND_USE_TIER_IDS = new Set(['single_residential', 'general_business', 'mi
  * These stream pre-indexed PBF tiles via WebWorkers instead of downloading
  * multi-megabyte GeoJSON collections on the main thread.
  */
+/**
+ * The single, testable rights gate for configurable symbology.
+ *
+ * A user-configured renderer re-classifies the publisher's data, which
+ * restricted or unverified terms do not permit — so only a layer with a
+ * recorded `rights: 'approved'` determination may be re-styled. The absent
+ * default (`unverified`) fails closed. Both the editor (SymbologyPanel) and
+ * this renderer gate call the same registry function; this helper makes the
+ * renderer's half directly testable (design doc §4.6 / §9.2).
+ */
+export function symbologyAllowedForLayer(layerId: string): boolean {
+  return layerDataRights(layerId) === 'approved';
+}
+
 export const TILE_CAPABLE_LAYERS = new Set([
   'erf_boundaries',
   'cadastre',
@@ -336,9 +350,9 @@ export const ActiveVectorLayer: React.FC<{
   // layer so the map team can chase written permission rather than wonder why a
   // config silently had no effect.
   const symbologyAllowed = useMemo(() => {
-    const rights = layerDataRights(layerId);
-    if (rights === 'approved') return true;
+    if (symbologyAllowedForLayer(layerId)) return true;
     if (symbologyConfig) {
+      const rights = layerDataRights(layerId);
       console.warn(
         `[ActiveVectorLayer] layer "${layerId}" is ${rights === 'restricted' ? 'rights-restricted' : 'of unverified rights'}; ` +
         'a configured renderer would re-classify the publisher\'s data, so the published palette is used instead. ' +
