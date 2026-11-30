@@ -28,7 +28,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-01: Initial creation for PBI-015 (FEAT-PROP-001)
- * ============================================================
+ *   - 2026-11-30: Tenant isolation (C-2): lookups require tenantId with exact
+ *     match — the reserved 'system' tenant is never returned to non-system
+ *     callers; upsertScheme rejects missing and 'system' tenantIds.
  */
 
 import type {
@@ -130,17 +132,17 @@ export class SectionalTitleStore {
   }
 
   public getSchemeById(id: string, tenantId?: string): SectionalSchemeRecord | null {
-    if (!id) return null;
+    if (!id || !tenantId) return null;
     const scheme = this.schemesById.get(id.trim()) || null;
     if (!scheme) return null;
-    if (tenantId && scheme.tenantId && scheme.tenantId !== tenantId && scheme.tenantId !== 'system') {
-      return null;
-    }
+    // Exact tenant match only. The reserved 'system' tenant is never returned
+    // to non-system callers — there is no 'system' bypass on lookups.
+    if (scheme.tenantId !== tenantId.trim()) return null;
     return scheme;
   }
 
   public getSchemeByParentErf(parentErfId: string, tenantId?: string): SectionalSchemeRecord | null {
-    if (!parentErfId) return null;
+    if (!parentErfId || !tenantId) return null;
     const cleanId = parentErfId.trim().toUpperCase();
     const id = this.schemesByParentErf.get(cleanId);
     if (!id) return null;
@@ -148,15 +150,51 @@ export class SectionalTitleStore {
   }
 
   public getSchemeByNumber(schemeNumber: string, tenantId?: string): SectionalSchemeRecord | null {
-    if (!schemeNumber) return null;
+    if (!schemeNumber || !tenantId) return null;
     const cleanNumber = schemeNumber.trim().toUpperCase();
     const id = this.schemesByNumber.get(cleanNumber);
     if (!id) return null;
     return this.getSchemeById(id, tenantId);
   }
 
+  /**
+   * Tenant-agnostic id resolution by scheme number. Ids only — never returns
+   * scheme rows. Used by the ingestion service to detect cross-tenant
+   * scheme-number collisions before adopting or creating a scheme.
+   */
+  public getSchemeIdByNumber(schemeNumber: string): string | null {
+    if (!schemeNumber) return null;
+    return this.schemesByNumber.get(schemeNumber.trim().toUpperCase()) || null;
+  }
+
+  /**
+   * Tenant-agnostic id resolution by parent erf. Ids only — never returns
+   * scheme rows. Used by the ingestion service to detect cross-tenant
+   * parent-erf collisions before adopting or creating a scheme.
+   */
+  public getSchemeIdByParentErf(parentErfId: string): string | null {
+    if (!parentErfId) return null;
+    return this.schemesByParentErf.get(parentErfId.trim().toUpperCase()) || null;
+  }
+
+  /**
+   * Returns the owning tenantId of a scheme without returning the row itself.
+   * Used by the ingestion service for cross-tenant collision checks. Never
+   * leaks scheme contents to callers without tenant-level access.
+   */
+  public getOwningTenantId(id: string): string | null {
+    const scheme = this.schemesById.get(id.trim());
+    return scheme ? (scheme.tenantId || null) : null;
+  }
+
   public upsertScheme(scheme: SectionalSchemeRecord, idempotencyKey?: string): void {
-    scheme.tenantId = scheme.tenantId || 'system';
+    if (!scheme.tenantId || scheme.tenantId === 'system') {
+      const err = new Error(
+        'upsertScheme requires a valid tenantId: the reserved "system" tenant cannot own sectional title schemes'
+      );
+      (err as any).code = 'TENANT_REQUIRED';
+      throw err;
+    }
     const cleanNumber = scheme.schemeNumber.trim().toUpperCase();
     const cleanErf = scheme.parentErfId.trim().toUpperCase();
     this.schemesById.set(scheme.id, scheme);
