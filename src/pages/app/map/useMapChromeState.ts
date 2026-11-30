@@ -23,7 +23,8 @@
  *   - useMapChromeState()
  *
  * DEPENDENCIES:
- *   - react (useState), LeftDiscoveryTool type from MapPage's tool union
+ *   - react (useState)
+ *   - LeftDiscoveryTool type from @/components/map/rail/LeftDiscoveryRail
  *
  * DATA FLOW:
  *   Input: none.
