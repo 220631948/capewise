@@ -9,6 +9,18 @@ CHANGE NOTES:
   - 2026-11-30: Initial design doc from the OPENCODE instruction-audit mission. All 16
     decisions below were settled by interview with the repository owner. Not yet approved;
     no implementation edits may proceed before approval.
+  - 2026-11-30 (approval + Wave 1): owner approved the package; native execution on the
+    current branch (worktree blocked by sandbox write-deny, D13 deviation recorded).
+    Wave 1 shipped as commit 7adde4ea (2 reviewer bodies + 2 symlinks) and a second
+    commit for A2b (2 mandated skills + 2 symlinks). Findings A1/A1b/A11 corrected and
+    A2 corrected + A2b/A2c added; D12 amended to 2-of-10/2-of-9; Wave 1 steps rewritten;
+    §4 target and §7 risk table updated. Verification tails in §7 and §8.
+  - 2026-11-30 (design-doc fidelity): A2's original "2 tracked symlinks dangle on every
+    clone" evidence was WRONG. `git ls-files` with a weather filter returns 0 symlinks;
+    the two weather symlinks are on-disk-only and never versioned. See §2.6. Four of
+    this doc's own "§10" cites (lines 20, 42, 88, 230) were themselves dangling —
+    the defect this doc exists to remove, caught in its own artifact and repointed
+    to §2.6.
 -->
 
 # Instruction Governance Design — 2026-11-30
@@ -30,7 +42,7 @@ deploy, no `git push`.
 ## 2. Evidence base
 
 Everything below is disk-verified. Claims that did not survive verification are listed in
-§10 so they are not re-introduced.
+§2.6 so they are not re-introduced.
 
 ### 2.1 Inventory (Phase 1)
 
@@ -43,9 +55,9 @@ Everything below is disk-verified. Claims that did not survive verification are 
 | `.claude/rules/*.md` | 13 | tracked, 27–31 lines each, compressed adapters |
 | `.github/instructions/*.instructions.md` | 7 | Copilot scoped adapters |
 | `.agents/skills` | 241 files | tracked |
-| `.agents/custom-agents` | 10 on disk, **0 tracked** | see §2.4 |
-| `.claude/skills` symlinks | 26 tracked / 28 on disk | 28 → `../../.agents/skills`, 2 escaping + broken |
-| `.claude/agents` symlinks | 3 | → `.agents/custom-agents` (untracked targets) |
+| `.agents/custom-agents` | 10 on disk, 2 tracked (post-Wave-1) | `gis-invariants-reviewer`, `token-compliance-reviewer` committed 7adde4ea; 8 remain machine-local |
+| `.claude/skills` symlinks | 26 tracked / 28 on disk | 26 tracked → `../../.agents/skills/<name>`, all resolve on `git archive`; 2 on-disk-only (`weather-fetcher`, `weather-svg-creator`) → absolute `/home/mr/.gemini/config/skills/…`, targets MISSING. **Untracked, so they never reach a clone** (A2 mechanism corrected) |
+| `.claude/agents` symlinks | 3 on disk, all tracked (post-Wave-1) | → `.agents/custom-agents`; the 2 reviewers now have tracked targets (A1 fixed), `docs-writer` remains tracked via its in-symlink path |
 
 ### 2.2 Citation drift (Phase 1)
 
@@ -74,7 +86,9 @@ named `###` rules. A single replacement string would mis-wire roughly a third of
 | **A1** | CRITICAL | Of the 3 agents the repo *mandates* (`docs-writer` via the completion protocol; both pre-merge reviewers), 2 are invisible to git: `gis-invariants-reviewer` and `token-compliance-reviewer`. A clone cannot reproduce either mandatory review | `git ls-files .agents/custom-agents` → 0; `git check-ignore -v` → `.gitignore:76 .agents/` for both; bodies on disk |
 | **A1b** | CRITICAL | **A1 as originally written was wrong and is corrected.** `docs-writer` is NOT unversioned — it is tracked at `docs/agent/agents/docs-writer.md`, byte-identical to the working copy. "All 10 untracked" over-counted. 3 of 10 bodies have a second, tracked home | `git ls-files docs/agent` → 9 entries incl. `docs/agent/agents/{docs-writer,commercial-dossier-qa,mcp-scout-integrator}.md`; `diff -u` → docs-writer identical, other two differ only by a 10-line slim header |
 | **A11** | HIGH | Two homes for the same 3 agent bodies. `docs/agent/agents/*.md` is tracked and its own `FILE:` headers declare it "canonical"; `.agents/custom-agents/*.md` is the machine-local copy the `.claude/agents` symlinks actually load. Tracking all 10 would create a permanent tracked duplicate of 3 | `docs/agent/agents/docs-writer.md:8` names itself canonical and documents the working copy; `git ls-files` on both paths |
-| **A2** | CRITICAL | 2 tracked symlinks point at absolute machine-local paths that do not exist, so they dangle on every clone | `.claude/skills/weather-fetcher` → `/home/mr/.gemini/config/skills/weather-fetcher` (MISSING); same for `weather-svg-creator` |
+| **A2** | CRITICAL | 2 on-disk symlinks point at absolute machine-local paths that do not exist. **Corrected 2026-11-30: they are NOT tracked** (verified: `git ls-files \| grep weather` → 0 symlinks), so they never reach a clone — the harm is local-machine only, not clone-wide | `.claude/skills/weather-fetcher` → `/home/mr/.gemini/config/skills/weather-fetcher` (MISSING, mtime Oct 12:18); same for `weather-svg-creator`. All 28 *tracked* symlinks verified resolving |
+| **A2b** | CRITICAL | The 2 skills AGENTS.md *mandates by name* ("Agent skills" table) have **0 tracked files**, so a clone satisfies neither mandatory skill invocation. Same defect class as A1, different surface | `git ls-files .agents/skills/quality-gates` → 0 (body on disk, 5047 B); `git ls-files .agents/skills/gis-invariants-check` → 0 (body on disk, 7142 B); `.claude/skills/<name>` → `../../.agents/skills/<name>`, both untracked. 9 of 35 on-disk skills are untracked; only these 2 are repo-mandated |
+| **A2c** | MEDIUM | `weather-agent` is registered in this session's agent list but its body is gone and it was never versioned, so it is unrecoverable from git | `.claude/agents/weather-agent.md` moved to Trash by the trash-cli `rm` interceptor during Wave 1; `.agents/custom-agents/weather-agent.md` MISSING; `git ls-files` → 0 |
 | **A3** | HIGH | 268 files with dead `§N` citations | §2.2 |
 | **A4** | HIGH | Root trio triplicates the same 143-line block (~1000 lines) | `CLAUDE.md:20–143` vs `GEMINI.md:11–98` |
 | **A5** | HIGH | 74-line unrelated "Dream: Memory Consolidation" prompt inside the Claude adapter | `CLAUDE.md:217–290` |
@@ -111,6 +125,23 @@ therefore *not* in scope:
   connect this session (`ai-memory`, `filesystem`, `gdal-geoprocessing`, `rea`,
   `jules-bridge`, `playwright`, `stitch`) are a **session capability gap, not a tracked
   false-availability defect**.
+- "Two tracked symlinks dangle on every `git clone`" — **WRONG, corrected 2026-11-30.**
+  `git ls-files` with a weather filter returns **0** symlinks. All 28 *tracked* symlinks
+  resolve against their own directory and none is absolute; the two weather skills
+  (`weather-fetcher`, `weather-svg-creator`) are **on-disk-only**, their symlink targets
+  point at absolute machine-local paths that do not exist, and — being untracked — they
+  **never reach a clone**. A2's harm is therefore *this machine only*. Acting on the
+  original claim would have `git rm --cached`d working tracked assets.
+- "`.agents/` is excluded wholesale, so only these 2 bodies are tracked" — **WRONG,
+  corrected 2026-11-30.** `.gitignore:76` excludes `.agents/`, but gitignore governs only
+  *untracked* paths: `.agents/skills` already holds 241 tracked files (force-added
+  earlier), and they stay tracked regardless. The tracked/untracked split is a
+  force-add history, not an ignore-rule consequence. 241 + 2 = 243 tracked bodies now.
+- This design doc's own "§10" cites (4 of them, formerly lines 20/42/88/230) were
+  themselves dangling — **no §10 heading ever existed in this file.** Repointed to §2.6
+  during Wave 1. The doc was committing the exact dead-citation defect it was written to
+  remove; that is recorded here rather than quietly repaired so the citation-drift gate
+  keeps the same test against itself.
 
 ## 3. Settled decisions
 
@@ -179,7 +210,15 @@ docs/engineering/AI-AGENT-GOVERNANCE.md
                                3 further bodies have a tracked canonical home at
                                docs/agent/agents/ and are NOT duplicated here;
                                5 generic stubs stay machine-local.
-.claude/skills/               untracked symlinks only (local convenience).
+.agents/skills/               241 tracked bodies + 2 SKILL.md bodies that AGENTS.md
+                               mandates by name (243 files tracked in total).
+                               "All .agents/ is untracked" is FALSE — .gitignore:76
+                               only governs untracked paths; 241 existing bodies stay
+                               tracked regardless. Weather skills stay ABSENT: no
+                               repo text mandates them, and A2's clone-wide harm was
+                               disproven (the two symlinks were never versioned).
+.claude/skills/               26 tracked symlinks (all → ../../.agents/skills/<name>)
+                               + the 2 mandated skill symlinks, all resolving on clone.
 .claude/agents/               2 tracked symlinks (targets tracked in step 1);
                                docs-writer.md untracked until A11 is settled.
 ```
@@ -202,18 +241,36 @@ Non-destructive, reversible, one concern each. No wave touches product code.
    effective: the negations land after `.claude/*` (:135) so the parent is not excluded.
    Left unstaged: `.gitignore` carries 30 insertions of unrelated in-progress work
    (`.worktrees/`, `.playwright-mcp/`) that is not this mission's to commit.
-3. Restore `weather-fetcher` and `weather-svg-creator` from
-   `~/.gemini/antigravity-shared/_archive/skills-store/_archived_skills/` into
-   `.agents/skills/`; I review each body before it is wired and flag dead API references.
-4. `git rm --cached` the two escaping symlinks.
+3. ~~Restore `weather-fetcher` and `weather-svg-creator`~~ — **cancelled by verification.
+   A2's mechanism was wrong**: the two symlinks are on-disk-only and untracked
+   (`git ls-files | grep weather` → 0 symlinks), so nothing reaches a clone and there is no
+   tracked-surface defect here. The archive bodies exist (2097 B + 1993 B) but nothing
+   mandates them and no `.claude/rules`/`AGENTS.md` text references them, so restoring is
+   unrequested scope (YAGNI). Their dangling absolute targets stay a *local machine* defect
+   only, recorded in §2.6 rather than fixed. If the owner wants them, that is a separate
+   request with its own review.
+4. ~~`git rm --cached` the two escaping symlinks~~ — **cancelled: there are none.** All 28
+   *tracked* symlinks were verified to resolve against their own directory, and none is
+   absolute. Acting on this would have `git rm --cached`d working tracked assets.
 5. `git add .claude/agents/gis-invariants-reviewer.md
    .claude/agents/token-compliance-reviewer.md` — a tracked symlink resolves on clone
    only if its target is tracked; steps 1 and 5 are one unit. `.claude/agents/docs-writer.md`
    stays untracked because its tracked target lives at `docs/agent/agents/docs-writer.md`
    (A11 open question).
-6. Verify: `git ls-files .agents/custom-agents | wc -l` → 2;
-   `git ls-files .claude/agents | wc -l` → 2; each tracked symlink's target is tracked;
-   `git add -A` was NOT used at any step.
+6. **A2b.** `git add -f .agents/skills/{quality-gates,gis-invariants-check}/SKILL.md`
+   (0 tracked each; the 2 skills `AGENTS.md` "Agent skills" mandates by name). Then
+   `git add .claude/skills/{quality-gates,gis-invariants-check}` as one unit with the
+   bodies — a tracked symlink resolves on clone only if its target is tracked. Both bodies
+   were read in full before staging (5047 B + 7142 B, SPDX `CapeWise` copyright, no
+   secret-shaped strings, no machine-home paths, no emails). Bodies carry YAML frontmatter,
+   not the slim `FILE:` header — that form is for `.md` docs and agent bodies, not skills.
+   Deliberately NOT staged: the other 7 untracked skills (`agent-rules`, `kali-pentest`,
+   `stitch`, `open-mcp-connector-builder`, `commercial-wedge-funnel-validator`,
+   `r200-dossier-truth-auditor`, `verify-gates`) — no repo rule mandates any of them.
+7. Verify: `git ls-files .agents/custom-agents | wc -l` → 2;
+   `git ls-files .claude/agents | wc -l` → 2; `git ls-files
+   .agents/skills/{quality-gates,gis-invariants-check} | wc -l` → 1 each; every tracked
+   symlink resolves under a clean `git archive HEAD`; `git add -A` was NOT used at any step.
 
 **Wave 2 — De-duplicate the trio (A4, A5, D1, D8)**
 1. Delete `CLAUDE.md:217–290` (Dream block).
