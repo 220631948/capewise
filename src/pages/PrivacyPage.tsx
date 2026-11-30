@@ -34,6 +34,10 @@
  *   Input: none (static copy). Output: rendered policy page.
  *
  * CHANGE NOTES:
+ *   - 2026-11-30: Replaced page-owned <main id="main-content"> with <div>;
+ *     PublicLayout owns the sole top-level <main> landmark, fixing
+ *     landmark-main-is-top-level / landmark-no-duplicate-main /
+ *     landmark-unique on /privacy at all viewports.
  *   - 2026-11-07: Elevated text-surface-500/400 to text-surface-300/200 to meet WCAG 2.2 AA contrast requirements on dark backgrounds.
  *   - 2026-11-04: Created to satisfy visitor job "read the privacy policy
  *     with confidence." Retention/deletion periods added per user decision.
@@ -71,7 +75,7 @@ export const PrivacyPage: React.FC = () => {
         <span className="text-surface-200">Privacy</span>
       </nav>
 
-      <main id="main-content" tabIndex={-1} className="max-w-3xl mx-auto space-y-8">
+      <div className="max-w-3xl mx-auto space-y-8">
         <header className="space-y-3">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-950/60 border border-emerald-800/80 text-emerald-400 text-xs font-semibold tracking-wide uppercase">
             <ShieldCheck className="w-4 h-4" />
@@ -308,7 +312,7 @@ export const PrivacyPage: React.FC = () => {
         <p className="text-xs text-surface-300 font-mono text-center">
           CapeWise Urban Property Intelligence &middot; Effective date: 4 November 2026
         </p>
-      </main>
+      </div>
     </div>
   );
 };
