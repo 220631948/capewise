@@ -5197,8 +5197,7 @@ export const MapPage = () => {
                     type="fill"
                     paint={{
                       "fill-color": themeConfig.highContrast ? "#fbbf24" : "#f59e0b", // amber-400 or amber-500
-                      "fill-opacity": 0.4,
-                      "fill-pattern": null
+                      "fill-opacity": 0.4
                     } as any}
                   />
                   <Layer
