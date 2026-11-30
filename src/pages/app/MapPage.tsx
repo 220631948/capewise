@@ -409,7 +409,7 @@ const AddressPointLayer = lazy(() => import("@/components/map/AddressPointLayer"
  * components above, not reach through this object.
  */
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
-import type { TimeSeriesTargetMode, TimeSeriesFilterStrategy } from "@/components/map/TimeSeriesSliderHUD";
+
 
 import { X, AlertTriangle, ShieldAlert, Compass, Copy, FileText, Disc3, Bookmark, Map as MapIcon } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -501,6 +501,7 @@ import { useDrawSession } from './map/useDrawSession';
 import { useBufferAnalysis } from './map/useBufferAnalysis';
 import { useGisAgentShell } from './map/useGisAgentShell';
 import { useMapSessionBinding } from './map/useMapSessionBinding';
+import { useMapViewportState, INITIAL_VIEW_STATE } from './map/useMapViewportState';
 
 export {
   peekPlanningOverlayServices,
@@ -543,14 +544,6 @@ export {
  * one mapping.
  */
 import { applyDrawModeToControl } from './map/mapDrawModeControl';
-
-const INITIAL_VIEW_STATE = {
-  longitude: 18.4241, // City of Cape Town center (City Bowl / Table Bay)
-  latitude: -33.9249,
-  zoom: 14,
-  pitch: 0,
-  bearing: 0,
-};
 
 const DEFAULT_STYLE: DrawingStyle = {
   strokeColor: "#e11d48", // rose-600
@@ -631,13 +624,24 @@ export const MapPage = () => {
     bearing: initialSession.bearing ?? 0,
   });
 
-  const [viewState, setViewState] = useState(() => ({
-    longitude: initialSession.center.lng ?? INITIAL_VIEW_STATE.longitude,
-    latitude: initialSession.center.lat ?? INITIAL_VIEW_STATE.latitude,
-    zoom: initialSession.zoom ?? INITIAL_VIEW_STATE.zoom,
-    pitch: initialSession.pitch ?? 0,
-    bearing: initialSession.bearing ?? 0,
-  }));
+  // Slice 1 Stage 1: viewport + map-preference state extracted to
+  // src/pages/app/map/useMapViewportState.ts (commit 10). Camera handlers,
+  // bbox effects and consumers stay in this host component.
+  const {
+    viewState, setViewState,
+    viewportBBox, setViewportBBox,
+    mapTheme, setMapTheme,
+    layerOpacities, setLayerOpacities,
+    showHillshade, setShowHillshade,
+    projectMaskGeoJson, setProjectMaskGeoJson,
+    historicalYear, setHistoricalYear,
+    isTimeSeriesOpen, setIsTimeSeriesOpen,
+    timeSeriesMode, setTimeSeriesMode,
+    timeSeriesFilterStrategy, setTimeSeriesFilterStrategy,
+    layerPanelOpen, setLayerPanelOpen,
+    selectedLayerId, setSelectedLayerId,
+    filterPanelOpen, setFilterPanelOpen,
+  } = useMapViewportState(initialSession);
 
   const viewStateRef = useRef(viewState);
   useEffect(() => {
@@ -1049,8 +1053,7 @@ export const MapPage = () => {
     controls: false
   });
 
-  // 2. Viewport Spatial BBOX Optimization State
-  const [viewportBBox, setViewportBBox] = useState<[number, number, number, number] | null>(null);
+  
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -2010,7 +2013,7 @@ export const MapPage = () => {
     activeLayers,
     baseMap
   });
-  const [mapTheme, setMapTheme] = useState<string>('analyst-neutral');
+  
 
   // Keyboard Shortcuts for Presets (Cmd/Ctrl + 1 to 5)
   useEffect(() => {
@@ -2096,17 +2099,10 @@ export const MapPage = () => {
     }
   }, [mapTheme]);
 
-  const [layerOpacities, setLayerOpacities] = useState<Record<string, number>>({});
-  const [showHillshade, setShowHillshade] = useState(false);
-  const [projectMaskGeoJson, setProjectMaskGeoJson] = useState<any>(null);
-  const [historicalYear, setHistoricalYear] = useState<number | null>(null);
-  const [isTimeSeriesOpen, setIsTimeSeriesOpen] = useState(false);
-  const [timeSeriesMode, setTimeSeriesMode] = useState<TimeSeriesTargetMode>('all');
-  const [timeSeriesFilterStrategy, setTimeSeriesFilterStrategy] = useState<TimeSeriesFilterStrategy>('exact');
+  
   
 
-  const [layerPanelOpen, setLayerPanelOpen] = useState(false);
-  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
+  
 
   const handleSelectLayer = useCallback((layerId: string | null) => {
     setSelectedLayerId(layerId);
@@ -2150,7 +2146,7 @@ export const MapPage = () => {
     return () => clearTimeout(t);
   }, [baseMap]);
   useStableDrawOrder(mapRef as any, [baseMap, activeLayers, layerOpacities, historicalYear, isMapReady], isBasemapSwitching);
-  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  
   const { similarParcelsState, setSimilarParcelsState, handleFindSimilar } = useSimilarParcels(mapRef);
 
   const mapInitRef = useRef(false);
