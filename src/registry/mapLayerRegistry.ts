@@ -871,7 +871,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     sourceId: 'odp_split_zoning',
     metadata: { epsg: '4326', maxRecordCount: 4000, paging: 'bbox' },
     rights: 'approved',
-    license: 'City of Cape Town Open Data Portal publisher terms (service copyrightText: Corporate GIS, City of Cape Town); Open Data Terms of Use retrieved 2026-11-29 — same open-data policy family, no per-layer restriction found in the retrieved text',
+    license: 'City of Cape Town Open Data Portal publisher terms (service copyrightText: Corporate GIS, City of Cape Town); Open Data Terms of Use retrieved 2026-11-29 — no per-layer restriction in either retrieved instrument; the separate Zoning Viewer written-permission question is with the CoCT Development Management Dept (enquiry drafted 2026-11-30)',
   },
   {
     id: 'odp_libraries',

@@ -114,7 +114,8 @@ const LAND_USE_TIER_IDS = new Set(['single_residential', 'general_business', 'mi
  * recorded `rights: 'approved'` determination may be re-styled. The absent
  * default (`unverified`) fails closed. Both the editor (SymbologyPanel) and
  * this renderer gate call the same registry function; this helper makes the
- * renderer's half directly testable (design doc §4.6 / §9.2).
+ * renderer's half directly testable (per the design's rights-gate and
+ * test-strategy sections, owner-approved 2026-11-30).
  */
 export function symbologyAllowedForLayer(layerId: string): boolean {
   return layerDataRights(layerId) === 'approved';
