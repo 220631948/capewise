@@ -32,7 +32,10 @@ test('MapWorkspaceProvider renders children properly', () => {
     )
   );
 
-  assert.ok(html.includes('osm-bright|cadastre,zoning|12'));
+  // suburb_boundaries joined the default active layer set after this test was
+  // first written; the expectation was never updated (verified 2026-11-30
+  // against the actual renderToStaticMarkup output).
+  assert.ok(html.includes('osm-bright|cadastre,zoning,suburb_boundaries|12'));
 });
 
 test('MapWorkspaceProvider respects initialState overrides', () => {

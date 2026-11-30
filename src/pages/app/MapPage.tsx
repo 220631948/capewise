@@ -465,7 +465,6 @@ import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 import type { HeatmapMode } from "@/types/spatial";
-import type { LeftDiscoveryTool } from "@/components/map/rail/LeftDiscoveryRail";
 
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -499,6 +498,7 @@ import { useSimilarParcels } from './map/useSimilarParcels';
 import { usePlanningOverlays } from './map/usePlanningOverlays';
 import { useRadiusAnalysis } from './map/useRadiusAnalysis';
 import { useDrawingAuthoring } from './map/useDrawingAuthoring';
+import { useMapChromeState } from './map/useMapChromeState';
 
 export {
   peekPlanningOverlayServices,
@@ -675,17 +675,13 @@ export const MapPage = () => {
       }
     };
   }, []);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  // Panel starts expanded on desktop (>=1024px, the WorkspacePanelLayout
-  // slide-over threshold) and collapsed on smaller viewports so the map
-  // and toolbar controls are usable on load (app-map QA Gate 1 P2).
-  const [isPanelExpanded, setIsPanelExpanded] = useState<boolean>(() =>
-    typeof window === 'undefined'
-      ? true
-      : window.matchMedia('(min-width: 1024px)').matches
-  );
-  const [panelWidth, setPanelWidth] = useState(320);
-  const [isToolsOpen, setIsToolsOpen] = useState(false);
+  const {
+    sidebarCollapsed, setSidebarCollapsed,
+    isPanelExpanded, setIsPanelExpanded,
+    panelWidth, setPanelWidth,
+    isToolsOpen, setIsToolsOpen,
+    leftDiscoveryTool, setLeftDiscoveryTool,
+  } = useMapChromeState();
   const [mapsAuthError, setMapsAuthError] = useState(() => Boolean((window as any).googleMapsAuthFailed));
   const [isSpreadsheetOpen, setIsSpreadsheetOpen] = useState(false);
   const [showGeoprocessing, setShowGeoprocessing] = useState(false);
@@ -1653,7 +1649,6 @@ const [showSuburbChoropleth, setShowSuburbChoropleth] = useState(false);
     return null;
   })();
 
-  const [leftDiscoveryTool, setLeftDiscoveryTool] = useState<LeftDiscoveryTool>('layers');
 
   const selectedParcelsList = useMemo(() => {
     return spatialSelection.selectedFeatures.map((f) => {
