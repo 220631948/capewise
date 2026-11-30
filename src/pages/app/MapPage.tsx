@@ -297,7 +297,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { recordMapActivity } from "@/components/map/RecentActivityPanel";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
 
@@ -457,7 +457,7 @@ import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSy
 import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
 
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
-import { useMapSessionPersistence, getSavedMapSessionState, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
+import { useMapSessionPersistence, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
 
 
 import { CAPE_TOWN_MUNICIPAL_AREAS } from "@/utils/capeTownMunicipalSearch";
@@ -500,6 +500,7 @@ import { useOpenDataRuntime } from './map/useOpenDataRuntime';
 import { useDrawSession } from './map/useDrawSession';
 import { useBufferAnalysis } from './map/useBufferAnalysis';
 import { useGisAgentShell } from './map/useGisAgentShell';
+import { useMapSessionBinding } from './map/useMapSessionBinding';
 
 export {
   peekPlanningOverlayServices,
@@ -582,7 +583,14 @@ export const MapPage = () => {
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  // Slice 1 Stage 1: URL-session binding state extracted to
+  // src/pages/app/map/useMapSessionBinding.ts (commit 9). URL-sync effects
+  // and the canonicalizing setter stay in this host component.
+  const {
+    searchParams, setSearchParams,
+    initialSession,
+    activeLayers, setActiveLayersRaw,
+  } = useMapSessionBinding();
   const { fetchErfDetails } = useErfSearch();
   const { projects } = useProjects();
   const { activeProject, exportProjectGeoJSON } = useWorkspace();
@@ -612,10 +620,7 @@ export const MapPage = () => {
   // Global Escape Key Hierarchy (INV-07/08)
   useWorkspaceEscape(true);
 
-  // OPT-034 / PERF-005: lazy initialiser, not useRef(expr). `useRef(getSaved…())`
-  // re-evaluates the argument on EVERY render (only the value is discarded), so each
-  // re-render paid a localStorage read + JSON.parse + legacy layer-key remap.
-  const [initialSession] = useState(getSavedMapSessionState);
+  
 
   // 1. View State & Base Configuration States
   const initialViewStateRef = useRef({
@@ -1972,20 +1977,7 @@ export const MapPage = () => {
     };
   }, [showSuburbChoropleth, suburbChoroplethMetric]);
 
-  const [activeLayers, setActiveLayersRaw] = useState<string[]>(
-    () => {
-      if (detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined)) {
-        return [];
-      }
-      const rawLayers = initialSession.activeLayers && initialSession.activeLayers.length > 0 
-        ? initialSession.activeLayers 
-        : ['erf_boundaries', 'zoning_dms', 'suburb_boundaries'];
-      // Lean Core Default: Initialize cold-start viewports with only primary Land Parcels + Zoning
-      // (~2-3MB payload, ~400 DOM nodes) to eliminate 45MB network storms and main-thread blocking.
-      const cappedLayers = rawLayers.length <= 5 ? rawLayers : ['erf_boundaries', 'zoning_dms'];
-      return Array.from(new Set(cappedLayers.map(migrateLegacyLayerId)));
-    }
-  );
+  
   const setActiveLayers = useCallback((updater: React.SetStateAction<string[]>) => {
     setActiveLayersRaw((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
