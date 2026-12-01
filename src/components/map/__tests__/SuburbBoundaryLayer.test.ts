@@ -4,24 +4,23 @@
  * PURPOSE:
  *   Pins the geometry-admission contract for the suburb boundary layer.
  *   A polygon that fails isRenderableSuburbGeometry must never reach the
- *   MapLibre source, and MapPage must list the layer as default-on.
+ *   MapLibre source.
  *
  * RESPONSIBILITIES:
  *   - Reject Null-Island ([0,0]) coordinates inside Polygon/MultiPolygon rings
  *   - Reject non-finite, out-of-extent, and non-polygon geometry
  *   - Accept a plausible Cape Town suburb ring
- *   - Assert MapPage ships 'suburb_boundaries' in its cold-start defaults
  *
  * ARCHITECTURE ROLE:
  *   Automated regression gate for the suburb layer fix. Guards the invariant
  *   that a bad municipal response degrades to an empty map rather than a
- *   synthetic polygon.
+ *   synthetic polygon. Cold-start layer behavior is covered by the
+ *   useMapSessionBinding behavioral suite.
  * ============================================================
  */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { isRenderableSuburbGeometry } from '../SuburbBoundaryLayer';
 
 test('1. rejects Null-Island [0,0] inside a Polygon ring', () => {
@@ -126,16 +125,4 @@ test('7. rejects malformed / null geometry', () => {
   assert.strictEqual(isRenderableSuburbGeometry('Polygon'), false);
   assert.strictEqual(isRenderableSuburbGeometry({ type: 'Polygon' }), false);
   assert.strictEqual(isRenderableSuburbGeometry({ type: 'MultiLineString', coordinates: [] }), false);
-});
-
-test('8. MapPage cold-start defaults include suburb_boundaries', () => {
-  const source = readFileSync(
-    new URL('../../../pages/app/MapPage.tsx', import.meta.url),
-    'utf8'
-  );
-  assert.match(
-    source,
-    /\['erf_boundaries',\s*'zoning_dms',\s*'suburb_boundaries'\]/,
-    "MapPage must default activeLayers to include 'suburb_boundaries'"
-  );
 });

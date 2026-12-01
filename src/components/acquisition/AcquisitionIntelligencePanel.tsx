@@ -65,7 +65,7 @@ import { SpatialComputationService } from "@/services/SpatialComputationService"
 import { CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
 
 /** Documented scoring weights. Sum to 100; shown next to each score component. */
-const DEFAULT_WEIGHTS = {
+export const DEFAULT_WEIGHTS = {
   zoning: 30,   // zoning similarity to target
   area: 25,     // extent similarity to target
   valuation: 25, // valuation consistency with target
