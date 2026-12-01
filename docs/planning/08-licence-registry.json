@@ -79,6 +79,71 @@
       "commercialUse": "blocked-pending-review",
       "attribution": "Required",
       "notes": "Retro-fitted into the licence gate; must never contribute to an open-data-only claim"
+    },
+    "DATA-019": {
+      "id": "DATA-019",
+      "provider": "City of Cape Town",
+      "dataset": "Land Parcels (ODP_SPLIT_4 / FeatureServer / 0)",
+      "commercialRights": "Published via ArcGIS Online item 7c59bb7a1b724d11a70d3db591233df1 with licenseInfo = City of Cape Town Open Data Terms of Use; the retrieved terms text grants availability without remuneration and carries no redistribution restriction. Re-classifying published data as a derivative (configurable symbology) is a separate question from viewing it and is recorded separately in the map layer registry rights field.",
+      "redistribution": "Viewing and rendering permitted under the open-data terms; redistribution of a derived extract is not asserted by this row.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required — City of Cape Town Open Data Portal",
+      "notes": "Added 2026-11-30 during the beyond-limits review. The gate previously covered zero City of Cape Town datasets while the shipping map layers drew on exactly these services. Source: https://www.arcgis.com/sharing/rest/content/items/7c59bb7a1b724d11a70d3db591233df1 (retrieved 2026-11-29); terms: https://www.capetown.gov.za/General/Terms-of-use-open-data"
+    },
+    "DATA-020": {
+      "id": "DATA-020",
+      "provider": "City of Cape Town",
+      "dataset": "Zoning (ODP_SPLIT_5 / FeatureServer / 0) and Split Zoning (ODP_SPLIT_4 / FeatureServer / 1)",
+      "commercialRights": "Published via ArcGIS Online item f9fa900cf08d4036a5a8f033a14ff8a0 with licenseInfo = City of Cape Town Open Data Terms of Use. The layer carries the City's Civic Centre copyright text, not an all-rights-reserved statement.",
+      "redistribution": "Viewing and rendering permitted under the open-data terms; redistribution of a derived extract is not asserted by this row.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required — City of Cape Town Open Data Portal",
+      "notes": "Added 2026-11-30 during the beyond-limits review. The separate CoCT Zoning Viewer disclaimer cited by the map layer registry governs that viewer application, not these published FeatureServers; the two are distinct instruments and the registry must cite the correct one."
+    },
+    "DATA-021": {
+      "id": "DATA-021",
+      "provider": "City of Cape Town",
+      "dataset": "Building Plan Approvals 2014 to 2026 (ArcGIS Online item a9a32e2ecc074b318ee0ad136fb7e2af)",
+      "commercialRights": "Published ArcGIS Online Feature Service, owner cctgis, access public, licenseInfo = City of Cape Town Open Data Terms of Use. The publisher's own description states the data is processed and published in accordance with POPIA with no personal or sensitive information disclosed.",
+      "redistribution": "Viewing and rendering permitted under the open-data terms; redistribution of a derived extract is not asserted by this row.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required — City of Cape Town Open Data Portal",
+      "notes": "Added 2026-11-30 during the beyond-limits review. Backs the development-precedent vertical. Verified live 2026-11-30: 247845 records, submission dates 2007-03-06 to 2026-06-23, key fields ERF_Number, Suburb, Case_ID, Submission_Date, Approval_Date, Area_of_New_Work, Number_of_Units, Building_Work_Value, Financial_Year. Source: https://www.arcgis.com/sharing/rest/content/items/a9a32e2ecc074b318ee0ad136fb7e2af"
+    },
+    "DATA-022": {
+      "id": "DATA-022",
+      "provider": "City of Cape Town",
+      "dataset": "Formal Protections HPOZ MPBL (ODP_SPLIT_3 / FeatureServer / 3)",
+      "commercialRights": "Published on the CoCT Open Data Portal under the City's open-data terms; carries gazette number and gazette date fields that make the heritage record traceable to its legal source.",
+      "redistribution": "Viewing and rendering permitted under the open-data terms; redistribution of a derived extract is not asserted by this row.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required — City of Cape Town Open Data Portal",
+      "notes": "Added 2026-11-30 during the beyond-limits review. Supersedes the static src/data/coctHeritageBoundaries.ts seed for heritage protection geometry, because the official layer carries the gazette reference and level of significance that the seed lacks. Verified live 2026-11-30: 42 polygons with GZT_NMBR, GZT_DATE, ML, GRD, STMT_SGNF fields."
+    },
+    "DATA-023": {
+      "id": "DATA-023",
+      "provider": "City of Cape Town",
+      "dataset": "Street Address Numbers (ODP_SPLIT_6 / FeatureServer / 1)",
+      "commercialRights": "Published on the CoCT Open Data Portal under the City's open-data terms. Carries official address and suburb attributes without personal data.",
+      "redistribution": "Viewing and rendering permitted under the open-data terms; redistribution of a derived extract is not asserted by this row.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required — City of Cape Town Open Data Portal",
+      "notes": "Added 2026-11-30 during the beyond-limits review. Verified live 2026-11-28 by docs/research/2026-11-28-cct-odp-dataset-verification.md: 12 address fields including FULL_ADR, STR_NAME, ADR_NO, OFC_SBRB_NAME."
     }
   },
   "gateRules": {

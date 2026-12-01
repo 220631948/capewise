@@ -40,6 +40,15 @@ Legend:
 - `PARTIAL`: Limited, static, manual, or paid add-on.
 - `NONE`: No capability or not supported.
 
+Evidence tier (applies to CapeWise `FULL` cells): a row is `VERIFIED` only when the
+capability is backed by shipping code plus a passing automated test cited in
+docs/research/ or the test suite as of 2026-11-30; otherwise it is `DOCUMENTED`
+(claimed, not yet proven). Rows marked `(VERIFIED 2026-11-30)` are backed by
+`scripts/pbi-beyond-limits.developmentPrecedent.test.ts` +
+`src/components/planning/__tests__/DevelopmentPrecedentCard.unit.test.ts`
+(20/20 passing) and a live query against the CoCT Building Plan Approvals
+FeatureServer (ArcGIS item a9a32e2ecc074b318ee0ad136fb7e2af).
+
 | Dimension / Capability | CapeWise | Lightstone | Property24 | Propple | Property AI | Proply | DeedsWeb | CCT CityMap |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **1. SPATIAL & CADASTRE** | | | | | | | | |
@@ -55,6 +64,7 @@ Legend:
 | Secondary Dwelling Rules (SR1) | **FULL** | NONE | NONE | NONE | NONE | NONE | NONE | NONE |
 | Heritage & Environmental Overlays| **FULL** | NONE | NONE | NONE | NONE | NONE | NONE | **FULL** |
 | Planning Application Tracking | **FULL** | NONE | NONE | NONE | NONE | NONE | NONE | PARTIAL |
+| Parcel Building-Plan Approval History (live official register join, per-parcel) | **FULL** `(VERIFIED 2026-11-30)` | NONE | NONE | NONE | NONE | NONE | NONE | NONE |
 | **3. VALUATION & FINANCIALS** | | | | | | | | |
 | Official GV2025 Valuation Roll | **FULL** | **FULL** | NONE | NONE | NONE | NONE | NONE | NONE |
 | Statutory Rates Calc (FY2025) | **FULL** | NONE | NONE | NONE | NONE | NONE | NONE | NONE |
