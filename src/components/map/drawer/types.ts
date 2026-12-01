@@ -264,6 +264,20 @@ export interface DrawerTabContext {
   }) => void;
   /** Opens commercial dossier checkout pre-selected to Tier 1 or Tier 2 */
   onOpenCommercialCheckout?: (initialProfile?: DossierProfile) => void;
+  /** Optional suburb-level headroom summary (EXP-01) */
+  suburbHeadroom?: {
+    suburb: string;
+    slug: string;
+    parcelCount: number;
+    classifiedCount: number;
+    excludedCount: number;
+    sufficientEvidence: boolean;
+    shareWithAdditionalDwelling: number | null;
+    medianMunicipalValueZar: number | null;
+    buildableUnitMedianZar?: number | null;
+    buildableUnitMedianAvailable?: boolean;
+    limitations?: string[];
+  } | null;
 }
 
 /**

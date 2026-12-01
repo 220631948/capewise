@@ -184,7 +184,7 @@ export const HeadroomTab: React.FC<HeadroomTabProps> = ({ className, suburbHeadr
             {tile.copyable && (
               <button
                 type="button"
-                onClick={() => handleCopy(tile.copyable)}
+                onClick={() => { if (tile.copyable) handleCopy(tile.copyable); }}
                 className="mt-2 min-h-[44px] min-w-[44px] p-1.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring hover:bg-surface-100/50 dark:hover:bg-surface-800/50 cursor-pointer"
                 aria-label={`Copy ${tile.label} with provenance`}
               >
