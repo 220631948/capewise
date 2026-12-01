@@ -71,6 +71,7 @@ import { ParcelPotentialService } from '@/services/planning/ParcelPotentialServi
 import { ParcelPotentialProfile } from '@/types/planning';
 import { Button } from '@/components/ui/Button';
 import { DevelopmentRightsCard } from './DevelopmentRightsCard';
+import { DevelopmentPrecedentSection } from './DevelopmentPrecedentSection';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
 import { DepartureDeltaSimulator } from './permitwise/DepartureDeltaSimulator';
 import { OpportunityScoreCard } from './permitwise/OpportunityScoreCard';
@@ -210,6 +211,9 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         constructionYear={constructionYear}
         onConstructionYearChange={handleConstructionYearChange}
       />
+
+      {/* Statutory Development Precedent — official building-plan approval history */}
+      <DevelopmentPrecedentSection feature={feature} />
 
       {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}
       <div
