@@ -1012,6 +1012,17 @@ async function startServer() {
     // Continue anyway to see if we can recover later
   }
 
+  // Dev-only: point the Firebase Admin SDK at the local Auth emulator so
+  // emulator-issued ID tokens (tenant_admin signing in locally against :9099)
+  // verify on /api/admin/* routes instead of returning 401 'invalid or expired
+  // token' from production Firebase. firebase-admin reads
+  // FIREBASE_AUTH_EMULATOR_HOST at request time; default it here so `npm run dev`
+  // works with the local emulator stack without shell configuration. No-op in
+  // production (NODE_ENV=production) and when the variable is set explicitly.
+  if (process.env.NODE_ENV !== 'production' && !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+    process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
+  }
+
   // Diagnostic check for Firestore
   setTimeout(async () => {
     try {
@@ -6547,7 +6558,7 @@ async function startServer() {
       const auth = (req as any).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-      const summary = sectionalTitleService.getSchemeByParentErf(parcelId, isSuperAdmin ? undefined : userTenant);
+      const summary = sectionalTitleService.getSchemeByParentErf(parcelId, isSuperAdmin ? 'system' : userTenant);
       res.json(summary);
     } catch (err: any) {
       sendSafeError(res, err, { code: 'SCHEME_LOOKUP_FAILED', message: 'Internal server error' });
@@ -6663,7 +6674,7 @@ async function startServer() {
       const auth = (req as any).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-      const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
+      const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? 'system' : userTenant);
       if (!scheme) {
         return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
       }
@@ -6680,7 +6691,7 @@ async function startServer() {
       const auth = (req as any).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-      const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
+      const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? 'system' : userTenant);
       if (!scheme) {
         return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
       }

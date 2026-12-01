@@ -361,3 +361,28 @@ test('TenantInviteManager.tsx - UI panel exists and renders accessible invite wo
   assert.ok(content.includes('/api/admin/invites'), 'Must call /api/admin/invites endpoint');
 });
 
+test('server.ts - GET /api/admin/invites admits tenant_admin for tenant-scoped invite list access', () => {
+  const serverPath = path.resolve(process.cwd(), 'server.ts');
+  const serverContent = fs.readFileSync(serverPath, 'utf8');
+
+  const getRouteBlock = serverContent.match(/app\.get\(['"]\/api\/admin\/invites['"][^;]*/);
+  assert.ok(getRouteBlock, 'GET /api/admin/invites must be registered in server.ts');
+  assert.ok(
+    /adminRequireRole\(\['tenant_admin', 'super_admin'\]\)/.test(getRouteBlock[0]),
+    'GET /api/admin/invites must allow tenant_admin (own tenant) and super_admin (all tenants)'
+  );
+});
+
+test('TenantInviteManager.tsx - attaches the Firebase ID token as a Bearer header on /api/admin/invites calls', () => {
+  const compPath = path.resolve(process.cwd(), 'src/components/admin/TenantInviteManager.tsx');
+  const content = fs.readFileSync(compPath, 'utf8');
+
+  assert.ok(/await auth\.currentUser\?\.getIdToken\(\)/.test(content),
+    'Must obtain the Firebase ID token before calling the admin invites API');
+  assert.ok(
+    /Authorization:\s*[`'"\]]?\s*Bearer\s*\$\{token\}/.test(content),
+    'Each /api/admin/invites call must forward Authorization: Bearer <idToken>'
+  );
+  assert.ok(content.includes("'/api/admin/invites'"), 'Must call /api/admin/invites endpoint');
+});
+
