@@ -1,5 +1,5 @@
 <!--
-FILE: docs/specifications/evidence/evidence/10-docs-history.md
+FILE: docs/specifications/evidence/10-docs-history.md
 PURPOSE: Forensic evidence pack from the 2026-10-07 repository audit that underpins the docs/specifications/ suite.
 LAST-VERIFIED: 2026-10-07 (imported verbatim from the /tmp/capewise-spec forensic scratch tree on 2026-10-07; secret values redacted at import, nothing else altered.)
 CHANGE NOTES: No secret patterns found; unchanged.

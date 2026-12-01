@@ -1,16 +1,19 @@
 <!--
 FILE: docs/specifications/evidence/01-auth-roles.md
 PURPOSE: Forensic evidence pack from the 2026-10-07 repository audit that underpins the docs/specifications/ suite.
-LAST-VERIFIED: 2026-11-28 (claims-loop signup skip re-verified against the working tree; all other findings retain their 2026-10-07 evidence and were not re-run.)
+LAST-VERIFIED: 2026-11-29 (I-2 non-role citation list re-verified against the working tree; all other findings retain their 2026-10-07/2026-11-28 evidence and were not re-run.)
 CHANGE NOTES: Redacted at import: codes=4, emails=1
   - 2026-11-14: corrected the impersonation audit-write entry — no direct client Firestore write; `logAction` POSTs to `/api/admin/audit-log`, failures throw client-side and return HTTP 500 server-side, and the legacy platform collection is read-only historical. Also corrected the `firestore.rules` match-block rows for the audit collections (client writes are denied on the legacy platform and `/audit_logs` paths; platform writes target `/platform/auditLogs/entries`).
   - 2026-11-28: corrected the claims-loop bullets below — the "doc does not exist" early exit is no longer the new-user path; `signUpWithEmail` records the signup uid in `justSignedUpUidRef` and the Firestore fallback short-circuits on it (`AuthContext.tsx:236,296-306,433`). The flag is cleared after consumption so later token changes still run the full 30x200ms poll. No authorization or polling-budget change.
+  - 2026-11-29: dropped `src/hooks/usePropertyWatchlist.ts:41` from the I-2 non-role literal-match citation list — that zero-consumer hook was deleted; the remaining two citations still support the same claim, and the `TenantRolesPage.tsx` site has drifted to line 110. The I-2 literal counts were **not** re-run, but they are unaffected by this deletion: the hook's only match under the documented grep pattern was its `'guest'` literal, and `guest` is not one of the counted role strings.
+  - 2026-11-30: FORENSIC NOTE rewritten to state that citations are repository-relative. It previously declared them relative to `/home/mr/Desktop/firebase-project` — an unrelated checkout that is not present on this machine — so the note was false for any reader of this repository even though the `src/...` citations it governs resolve correctly here. Wording only: no citation, line number, count or verdict was re-run or changed.
 -->
 
 # Evidence Pack 01 — Authentication, Authorization, Tenancy, Roles
 
-FORENSIC NOTE: paths are relative to `/home/mr/Desktop/firebase-project`. All line numbers were observed by
-direct read/grep in this session (2026-10-07). Tags: FACT = cited file:line or command run; INFERRED = chain
+FORENSIC NOTE: every citation below is **repository-relative** (`src/...`), so it resolves against this
+repository's working tree from any checkout location. All line numbers were observed by
+direct read/grep in the 2026-10-07 session. Tags: FACT = cited file:line or command run; INFERRED = chain
 stated; TBD = unresolved from repo alone.
 
 ---
@@ -92,7 +95,7 @@ Literal counts across `src/`, `server.ts`, `functions/src`, `scripts` (command r
 `grep -rhoE "'(super_admin|superadmin|tenant_admin|tenantadmin|standard_user|owner|admin|analyst|user|viewer|editor|member|billing|guest)'" … | sort | uniq -c`):
 `tenant_admin` 123, `super_admin` 113, `standard_user` 84, `admin` 46, `owner` 31, `user` 23, `superadmin` 20,
 `viewer` 16, `analyst` 11, `tenantadmin` 1, `editor` 1. `'billing'`/`'guest'` matches are not roles
-(`src/pages/app/TenantRolesPage.tsx:109`, `src/hooks/usePropertyWatchlist.ts:41`,
+(`src/pages/app/TenantRolesPage.tsx:110`,
 `src/services/openDataCatalogService.ts:192`).
 
 ### I-3. Auth-related HTTP surface in `server.ts` (FACT, complete list of auth/tenancy routes)

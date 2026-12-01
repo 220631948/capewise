@@ -40,6 +40,24 @@
  *     Routed UI tree wrapped in providers, Google Maps APIProvider
  *
  * CHANGE NOTES:
+ *   - 2026-11-29 (landmark contract): LoadingFallback no longer renders a
+ *     <main>. It is the fallback of the outer <Suspense> that wraps <Routes>,
+ *     so it mounts INSIDE the layout's landmark. PublicLayout has no inner
+ *     boundary of its own, so every public-route lazy swap nested a second
+ *     <main role="main"> inside PublicLayout's <main id="main-content"> —
+ *     two simultaneous main landmarks, the landmark-one-main audit failure.
+ *     AppLayout was unaffected because it suspends inside its own <main>
+ *     (src/layouts/AppLayout.tsx:475) with a plain <div> fallback. Ownership
+ *     of a landmark belongs to the layout, never to a Suspense fallback. The
+ *     fallback keeps its accessible loading state via role="status" +
+ *     aria-live="polite". Guarded by
+ *     scripts/qa/verify-main-landmark-contract.test.mjs.
+ *   - 2026-11-29 (Wave 3 sweep case 3): the app-level loading spinner moved from
+ *     border-emerald-500 to border-primary-500. The spinner is brand chrome, not a
+ *     success signal, so it must not map to state-success. primary-500 flips with
+ *     the theme (#006699 light / #56b7e4 dark), so the 3:1 non-text bar holds on
+ *     both the light and dark loading surface. Classification artifact:
+ *     .antigravity/waves/PALETTE-CLASSIFICATION-2026-11-29.md
  *   - 2026-11-27 (CAPE-001): mounted SeoHeroRouteGate inside BrowserRouter so the
  *     static #seo-identity hero band is suppressed on every non-home route,
  *     including client-side navigation (index.html's one-shot inline script
@@ -168,12 +186,16 @@ const RezoningWizard = lazy(() => import('@/pages/planning/RezoningWizard').then
 const WorkspacesPage = lazy(() => import('@/pages/admin/WorkspacesPage').then(m => ({ default: m.WorkspacesPage })));
 
 const LoadingFallback = () => (
-  <main role="main" className="flex items-center justify-center h-full w-full bg-surface-50">
+  <div
+    role="status"
+    aria-live="polite"
+    className="flex items-center justify-center h-full w-full bg-surface-50"
+  >
     <div className="flex flex-col items-center">
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mb-2"></div>
       <p className="text-xs text-surface-500">Loading module...</p>
     </div>
-  </main>
+  </div>
 );
 
 import { ThemeProvider } from '@/contexts/ThemeContext';
@@ -307,7 +329,7 @@ export default function App() {
                       <Route path="map3d" element={
                         <Suspense fallback={
                           <div className="flex h-screen w-full items-center justify-center bg-surface-900">
-                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
+                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" />
                           </div>
                         }>
                           <Map3DPage />

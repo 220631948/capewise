@@ -5,6 +5,11 @@ PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and 
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
 LAST-VERIFIED: 2026-10-27 (§Testing reality corrected: the `test:security` CI-gate claim was false and CI has had no runner allocated since 2026-10-07; real lanes are test:quality/test:authz/test:domain/test:unit/test:all)
 CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
+  - 2026-11-29: Tracked-file caveat corrected — the negation ladder does NOT re-include
+    `.claude/settings.json` (it is ignored at `.gitignore:146-149` and untracked); the
+    previous text listed `!.claude/settings.json` as a ladder member and called settings.json
+    tracked. Re-verified with `git ls-files .claude/` and `git check-ignore`; the `.claude/skills/`
+    and `.claude/launch.json` re-includes were missing from the old text.
 -->
 
 # Branching and Merge Gate
@@ -105,14 +110,23 @@ surfaces (`src/agent-core`, `server.ts`, `scripts/poc6-demo.ts`) are covered by
 
 ## Tracked-file caveat
 
-`.gitignore` ignores `.claude/` broadly, but the negation ladder at the bottom
-(`!.claude/rules/`, `.claude/rules/*`, `!.claude/rules/*.md`, `!.claude/settings.json`)
-makes the **13 rule mirrors and settings.json tracked** — they DO appear in `git status`
-(verified 2026-10-02: `git diff` lists `.claude/rules/*.md` edits). What stays
-machine-local and ignored is everything else under `.claude/` (settings.local.json,
-outputs, worktrees, the `.gitignore` inside it, and the two absolute-path symlinks).
-The skills tree is tracked; anything newer under a retired per-tool dir must never be
-committed (AGENTS.md §16).
+`.gitignore` ignores `.claude/` broadly: `.claude/*` (line 134) hides every direct child. The
+negation ladder that follows re-includes the portable project surface — `!.claude/rules/`,
+`.claude/rules/*`, `!.claude/rules/*.md` (the 13 rule mirrors), then `!.claude/skills/`,
+`!.claude/.gitignore`, `!.claude/launch.json`. **`.claude/settings.json` is deliberately NOT
+re-included and is not tracked** (`.gitignore:146-149` records why: the real config is the
+ignored `.claude/settings.local.json`). The ladder must stay after the blanket `*.md` ignore
+or the rule mirrors never become visible.
+
+Verified 2026-11-29 (`git ls-files .claude/` → 41 paths; `git check-ignore`):
+`.claude/rules/*.md` all tracked and NOT ignored, `.claude/skills/` tracked,
+`.claude/settings.json` IGNORED, `.claude/settings.local.json` IGNORED. An earlier version of
+this page claimed the ladder contained `!.claude/settings.json` and that settings.json was
+tracked — that was false and is corrected here.
+
+What stays machine-local and ignored is everything else under `.claude/` (settings.json,
+settings.local.json, outputs, worktrees, and the two absolute-path symlinks). The skills tree
+is tracked; anything newer under a retired per-tool dir must never be committed (AGENTS.md §16).
 
 ## Completion protocol (post-code-change obligations)
 

@@ -8,6 +8,13 @@
  *
  * DESIGN TOKENS:
  *   - Strictly uses surface-50..900 tokens and WCAG AA contrast.
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-29 Wave 3 token sweep (case 2): the card surface moved from
+ *     bg-white to bg-surface-50, and the expanded ladder panel from bg-white to
+ *     bg-surface-100 with divide-surface-200 so each level keeps a distinct step
+ *     against the card. Classification artifact:
+ *     .antigravity/waves/PALETTE-CLASSIFICATION-2026-11-29.md
  * ============================================================
  */
 
@@ -53,7 +60,7 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
 
   return (
     <div
-      className={`rounded-xl border border-surface-200 bg-white p-5 shadow-sm text-surface-900 transition-all ${className}`}
+      className={`rounded-xl border border-surface-200 bg-surface-50 p-5 shadow-sm text-surface-900 transition-all ${className}`}
       data-testid="consolidation-yield-card"
     >
       {/* Header & Status Badges */}
@@ -222,7 +229,7 @@ export const ConsolidationYieldCard: React.FC<ConsolidationYieldCardProps> = ({
           </button>
 
           {ladderExpanded && (
-            <div className="p-3 bg-white divide-y divide-surface-100">
+            <div className="p-3 bg-surface-100 divide-y divide-surface-200">
               {rezoningLadder.map((opt) => (
                 <div key={opt.zoneCode} className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
                   <div>

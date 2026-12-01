@@ -32,6 +32,8 @@
  *
  * CHANGE NOTES:
  *   - Replaced the previous leading comment block with this header
+ *   - 2026-11-29 ADM-011: Tenant gained OPTIONAL `tier` and `contactEmail`.
+ *     Both are absent-by-default and must never be synthesised by a caller.
  *
  * AI AGENT NOTES:
  *   - Permission names must stay in sync with backend role definitions
@@ -52,6 +54,13 @@ export interface Tenant {
   maxUsers: number;
   currentUsers: number;
   status: 'active' | 'suspended';
+  // Optional commercial metadata (ADM-011). Both fields are absent-by-default:
+  // they render only when a tenant document actually carries them, and no
+  // fallback, placeholder, or inferred value is ever synthesised for them.
+  // Adding them here does NOT seed them - existing tenant docs simply have
+  // neither until an admin sets one. Do not turn this into a required field.
+  tier?: 'pilot' | 'standard' | 'enterprise';
+  contactEmail?: string;
 }
 
 export enum PermissionFlags {

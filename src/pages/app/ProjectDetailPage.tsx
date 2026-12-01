@@ -287,11 +287,9 @@ export const ProjectDetailPage: React.FC = () => {
                               <BookmarkIcon className="h-5 w-5 text-surface-400" />
                               Bookmarks
                            </h2>
-                           <Link to="/app/map">
-                              <Button variant="outline" size="sm" className="text-xs">
-                                 Go to Map
-                              </Button>
-                           </Link>
+                           <Button asChild variant="outline" size="sm" className="text-xs">
+                             <Link to="/app/map">Go to Map</Link>
+                           </Button>
                         </div>
                         
                         {isLoadingBookmarks ? (

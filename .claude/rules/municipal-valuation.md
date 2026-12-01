@@ -12,10 +12,10 @@ paths:
 
 Upstream chain this file compresses, in precedence order:
 
-1. `AGENTS.md §5`
+1. `AGENTS.md` — "Municipal Valuation Tiers"
 2. `docs/engineering/domains/municipal-valuation.md`
 
-AGENTS.md §2: adapters may compress, never extend. Any line below that is not traceable to the chain above is a defect — promote the fact upstream, then delete it here. Do not fix drift by editing this file.
+AGENTS.md: adapters may compress, never extend. Any line below that is not traceable to the chain above is a defect — promote the fact upstream, then delete it here. Do not fix drift by editing this file.
 
 
 # CoCT Valuation (adapter)

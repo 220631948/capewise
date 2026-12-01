@@ -106,13 +106,13 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
                  {isComparing(bookmark.id) ? 'Comparing' : 'Compare'}
                </Button>
                {liveData ? (
-                  <Link to={`/app/parcel/${liveData.id}`}>
-                     <Button size="sm" className="h-6 text-[10px] px-2 bg-emerald-600 hover:bg-emerald-700 text-white">Open Parcel</Button>
-                  </Link>
+                  <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-emerald-600 hover:bg-emerald-700 text-white">
+                     <Link to={`/app/parcel/${liveData.id}`}>Open Parcel</Link>
+                  </Button>
                ) : (
-                  <Link to={`/app/map`} state={bookmark.mapState ? { focusErf: { center: bookmark.mapState } } : undefined}>
-                     <Button size="sm" className="h-6 text-[10px] px-2 bg-primary-600 hover:bg-primary-700 text-white">Open Map</Button>
-                  </Link>
+                  <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-primary-600 hover:bg-primary-700 text-white">
+                     <Link to={`/app/map`} state={bookmark.mapState ? { focusErf: { center: bookmark.mapState } } : undefined}>Open Map</Link>
+                  </Button>
                )}
             </div>
          </div>

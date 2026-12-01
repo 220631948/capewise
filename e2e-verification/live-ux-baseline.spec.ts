@@ -7,7 +7,12 @@
  *   - Console errors/warnings
  *   - Failed network requests
  *   - Horizontal overflow in px
- *   - Pairwise bounding-box intersections of interactive elements
+ *   - Pairwise fragment-box intersections of interactive elements (fragment
+ *     boxes, not union rects, so wrapping inline links do not ghost overlaps)
+ *   - Adornment exclusion: a control inside a form field's reserved padding
+ *     zone is not a collision
+ *   - Occlusion detection via elementFromPoint sampling, so a
+ *     pointer-events:auto overlay covering a link is reported
  *   - Accessibility violations (axe-core)
  *   - Screenshots at 7 viewports
  *
@@ -17,7 +22,7 @@
  * KEY ELEMENTS:
  *   - captureRoute() - single route capture
  *   - axe-core accessibility scan
- *   - Overlap detection via bounding boxes
+ *   - Overlap detection via fragment boxes + elementFromPoint occlusion sampling
  *   - Viewport matrix: 1920x1080, 1440x900, 1280x720, 1024x768, 768x1024, 390x844, 360x800
  *
  * DEPENDENCIES:
@@ -27,10 +32,14 @@
  *
  * DATA FLOW:
  *   Input: PLAYWRIGHT_BASE_URL (dev server, e.g. :3010)
- *   Output: /tmp/opencode/ux-baseline/baseline.jsonl + screenshots
+ *   Output: /tmp/opencode/ux-baseline/baseline-<runId>.jsonl (+ baseline-<runId>.meta.json) + screenshots
  *
  * AI AGENT NOTES:
  *   - Run with --project=chromium-desktop
+ *   - Output: one baseline-<runId>.jsonl per worker run, plus a meta sidecar
+ *     (runId, startedAt, finishedAt, recordCount). beforeAll never truncates,
+ *     so filtered `-g` subsets never wipe sibling captures from earlier runs
+ *     (defect t_b544552c). Do not reintroduce a shared baseline.jsonl truncation.
  *   - SwiftShotRenderer: DOM/geometry assertions only
  *   - Soft-fail design: per-route errors are recorded, not thrown
  *   - Authentication: signInViaUi via /sign-in form
@@ -44,6 +53,16 @@ import { signInViaUi, type SeededRole } from './helpers/auth';
 
 const OUT_DIR = '/tmp/opencode/ux-baseline';
 const SHOT_DIR = path.join(OUT_DIR, 'shots');
+
+// Each Playwright worker run writes its own immutable baseline-<runId>.jsonl.
+// beforeAll must never truncate a shared path: filtered -g subsets would wipe
+// captures produced by earlier runs (defect t_b544552c).
+const RUN_STARTED_AT = new Date().toISOString();
+const RUN_ID = `${RUN_STARTED_AT.replace(/[:\-.]/g, '').slice(0, 15)}-${process.pid}`;
+const OUT_FILE = path.join(OUT_DIR, `baseline-${RUN_ID}.jsonl`);
+const META_FILE = path.join(OUT_DIR, `baseline-${RUN_ID}.meta.json`);
+
+let recordCount = 0;
 
 const PUBLIC_ROUTES = ['/', '/sign-in', '/sign-up', '/register-tenant', '/sources', '/verify', '/privacy', '/support'];
 
@@ -128,49 +147,136 @@ async function captureRoute(
     await page.waitForTimeout(route.includes('/app/map') ? 6000 : 2500);
 
     const probe = await page.evaluate(() => {
-      const doc = document.documentElement;
+          const doc = document.documentElement;
+          const FORM_FIELDS = new Set(['INPUT', 'SELECT', 'TEXTAREA']);
+
+          /**
+           * True when the element paints nothing at all. Tailwind's `sr-only`
+           * (v4) uses clip-path: inset(50%); legacy uses clip: rect(0,0,0,0).
+           * Either means the element is intentionally invisible, so an
+           * "occlusion" over it is a phantom — a skip link that only reveals on
+           * focus is not a covered control (see A11yManager.tsx:67, 2026-11-30).
+           * Size alone is not a usable signal: `min-h-[44px]` gives the element a
+           * real box while clip-path still hides every pixel.
+           */
+          const isVisuallyHidden = (s: CSSStyleDeclaration): boolean => {
+            if ((s.clipPath || '').includes('inset(50%)')) return true;
+            return (s.clip || '').includes('rect(0px, 0px, 0px, 0px)');
+          };
       const candidates = Array.from(
         document.querySelectorAll('button, a[href], [role="button"], [role="tab"], input, select'),
       );
-      const rects = candidates
+
+      // Fragment boxes, not the union rect: an inline link that wraps across two
+      // lines yields a getBoundingClientRect() union tall enough to swallow a
+      // sibling link sitting on the lower line, producing a phantom overlap.
+      // Each client rect is one real line box (see /support, 2026-11-30).
+      const items = candidates
         .map((el) => {
-          const r = el.getBoundingClientRect();
           const s = window.getComputedStyle(el);
+          const union = el.getBoundingClientRect();
+          const boxes = Array.from(el.getClientRects()).filter(
+            (r) => r.width > 4 && r.height > 4,
+          );
           return {
-            r,
+            el,
+            union,
+            boxes: boxes.length > 0 ? boxes : [union],
             visible:
               s.visibility !== 'hidden' &&
               s.display !== 'none' &&
               s.pointerEvents !== 'none' &&
-              r.width > 4 && r.height > 4 &&
-              r.bottom > 0 && r.top < window.innerHeight &&
-              r.right > 0 && r.left < window.innerWidth,
+              !isVisuallyHidden(s) &&
+              union.width > 4 && union.height > 4 &&
+              union.bottom > 0 && union.top < window.innerHeight &&
+              union.right > 0 && union.left < window.innerWidth,
             label: ((el.textContent || '').trim().slice(0, 40) ||
               (el as HTMLElement).tagName + ':' + String((el as HTMLElement).className).slice(0, 50)),
           };
         })
         .filter((x) => x.visible);
 
+      /**
+       * True when `adorn` sits wholly inside `field`'s reserved horizontal
+       * padding zone. A password-reveal toggle inside an input's `pr-12` is an
+       * adornment the field deliberately reserved room for, not a collision
+       * (see /sign-in, 2026-11-30).
+       */
+      const isAdornment = (field: HTMLElement, adorn: HTMLElement): boolean => {
+        if (!FORM_FIELDS.has(field.tagName)) return false;
+        const fs = window.getComputedStyle(field);
+        const padL = parseFloat(fs.paddingLeft) || 0;
+        const padR = parseFloat(fs.paddingRight) || 0;
+        const f = field.getBoundingClientRect();
+        const a = adorn.getBoundingClientRect();
+        const inLeftZone = padL > 0 && a.left >= f.left - 0.5 && a.right <= f.left + padL + 0.5;
+        const inRightZone = padR > 0 && a.left >= f.right - padR - 0.5 && a.right <= f.right + 0.5;
+        return inLeftZone || inRightZone;
+      };
+
+      // A non-interactive layer carrying pointer-events:auto (the cinematic
+      // HUD bar) can fully cover a link while never entering the interactive
+      // set, so the pairwise pass cannot see it. Hit-test a 3x3 grid across
+      // each interactive element and report elements whose own rect is not the
+      // topmost hit (see / at 1440x900, 2026-11-30).
+      const occlusions: Array<{ a: string; b: string; frac: number }> = [];
+      for (const item of items) {
+        const r = item.union;
+        const top = Math.max(0, r.top);
+        const bottom = Math.min(window.innerHeight, r.bottom);
+        const left = Math.max(0, r.left);
+        const right = Math.min(window.innerWidth, r.right);
+        if (bottom - top < 8 || right - left < 8) continue; // off-fold or sliver
+        let hits = 0;
+        let probes = 0;
+        let occluderLabel = '';
+        for (let gy = 1; gy <= 3; gy += 1) {
+          for (let gx = 1; gx <= 3; gx += 1) {
+            const x = Math.round(left + ((right - left) * gx) / 4);
+            const y = Math.round(top + ((bottom - top) * gy) / 4);
+            const hit = document.elementFromPoint(x, y);
+            probes += 1;
+            if (!hit) continue;
+            if (hit === item.el || item.el.contains(hit) || hit.contains(item.el)) continue;
+            hits += 1;
+            occluderLabel = ((hit.textContent || '').trim().slice(0, 40) ||
+              hit.tagName + ':' + String(hit.className).slice(0, 50));
+          }
+        }
+        if (probes > 0 && hits * 2 >= probes) {
+          occlusions.push({
+            a: item.label,
+            b: occluderLabel || 'unknown layer',
+            frac: Math.round((hits / probes) * 100) / 100,
+          });
+        }
+      }
+
       const pairs: Array<{ a: string; b: string; frac: number }> = [];
-      for (let i = 0; i < rects.length; i++) {
-        for (let j = i + 1; j < rects.length; j++) {
-          const a = rects[i].r;
-          const b = rects[j].r;
-          const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-          const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-          if (ox <= 0 || oy <= 0) continue;
-          const inter = ox * oy;
-          const minArea = Math.min(a.width * a.height, b.width * b.height);
-          const frac = inter / minArea;
-          if (frac > 0.4 && pairs.length < 12) {
-            pairs.push({ a: rects[i].label, b: rects[j].label, frac: Math.round(frac * 100) / 100 });
+      for (let i = 0; i < items.length; i++) {
+        for (let j = i + 1; j < items.length; j++) {
+          if (isAdornment(items[i].el, items[j].el) || isAdornment(items[j].el, items[i].el)) continue;
+          let best = 0;
+          for (const a of items[i].boxes) {
+            for (const b of items[j].boxes) {
+              const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+              const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+              if (ox <= 0 || oy <= 0) continue;
+              const minArea = Math.min(a.width * a.height, b.width * b.height);
+              if (minArea <= 0) continue;
+              const frac = (ox * oy) / minArea;
+              if (frac > best) best = frac;
+            }
+          }
+          if (best > 0.4 && pairs.length < 12) {
+            pairs.push({ a: items[i].label, b: items[j].label, frac: Math.round(best * 100) / 100 });
           }
         }
       }
       return {
         horizontalOverflowPx: doc.scrollWidth - window.innerWidth,
-        interactiveCount: rects.length,
-        overlappingPairs: pairs,
+        interactiveCount: items.length,
+        overlappingPairs: pairs.concat(occlusions).slice(0, 12),
       };
     });
 
@@ -204,17 +310,42 @@ async function captureRoute(
 }
 
 function appendRecord(rec: Capture): void {
-  fs.appendFileSync(path.join(OUT_DIR, 'baseline.jsonl'), JSON.stringify(rec) + '\n');
+  fs.appendFileSync(OUT_FILE, JSON.stringify(rec) + '\n');
+  recordCount++;
 }
 
-test.describe('UX baseline capture', () => {
-  test.setTimeout(20 * 60 * 1000);
-  test.beforeAll(() => {
-    fs.mkdirSync(SHOT_DIR, { recursive: true });
-    fs.writeFileSync(path.join(OUT_DIR, 'baseline.jsonl'), '');
-  });
+  test.describe('UX baseline capture', () => {
+    test.setTimeout(20 * 60 * 1000);
+    test.beforeAll(() => {
+      fs.mkdirSync(OUT_DIR, { recursive: true });
+      fs.mkdirSync(SHOT_DIR, { recursive: true });
+      // Intentional: do not truncate any shared file. Every run appends to its own
+      // baseline-<RUN_ID>.jsonl, so a filtered `-g` subset never wipes sibling
+      // captures produced by earlier runs (defect t_b544552c).
+    });
 
-  test('public routes (unauthenticated)', async ({ page }) => {
+    test.afterAll(() => {
+      try {
+        fs.writeFileSync(
+          META_FILE,
+          JSON.stringify(
+            {
+              runId: RUN_ID,
+              outFile: OUT_FILE,
+              startedAt: RUN_STARTED_AT,
+              finishedAt: new Date().toISOString(),
+              recordCount,
+            },
+            null,
+            2,
+          ),
+        );
+      } catch {
+        // The meta sidecar must never fail a run.
+      }
+    });
+
+    test('public routes (unauthenticated)', async ({ page }) => {
     for (const route of PUBLIC_ROUTES) {
       for (const vp of VIEWPORTS) {
         appendRecord(await captureRoute(page, 'public', route, vp));

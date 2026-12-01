@@ -20,6 +20,15 @@
  */
 import { test, expect } from '@playwright/test';
 
+/**
+ * The main map canvas. The OverviewMiniMap inset (`#overview-mini-canvas`) also
+ * mounts its own MapLibre `<canvas class="maplibregl-canvas">`, so a bare
+ * `.maplibregl-canvas` resolves to two DOM elements and trips Playwright strict
+ * mode. Scope to the primary map container to keep the assertion on the canvas
+ * the guest interacts with.
+ */
+const MAIN_CANVAS = '.maplibregl-canvas:not(#overview-mini-canvas *)';
+
 const widths = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920, 2560];
 
 for (const theme of ['light', 'dark']) {
@@ -33,7 +42,7 @@ for (const theme of ['light', 'dark']) {
       await page.goto('/app/map');
       const map = page.getByRole('region', { name: 'Interactive Spatial Intelligence Map', exact: true });
       await expect(map).toBeVisible({ timeout: 45000 });
-      const canvas = page.locator('.maplibregl-canvas');
+      const canvas = page.locator(MAIN_CANVAS);
       await expect(canvas).toBeVisible({ timeout: 45000 });
       const geometry = await canvas.evaluate(element => ({
         width: element.getBoundingClientRect().width,
@@ -46,7 +55,7 @@ for (const theme of ['light', 'dark']) {
       expect(geometry.overflow).toBe(false);
       expect(geometry.theme).toBe(theme);
       if (width < 1024) {
-        const opener = page.getByRole('button', { name: 'Layers & discovery', exact: true });
+        const opener = page.getByRole('button', { name: 'Open discovery panel', exact: true });
         await opener.click();
         const dialog = page.getByRole('dialog', { name: 'Discovery & Intelligence' });
         await expect(dialog).toBeVisible();
@@ -74,21 +83,26 @@ test('guest map: menus, zoom and mouse pan survive discovery transitions', async
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/app/map');
   const map = page.getByRole('region', { name: 'Interactive Spatial Intelligence Map', exact: true });
-  await expect(page.locator('.maplibregl-canvas')).toBeVisible({ timeout: 45000 });
-  const selectTrigger = page.getByRole('button', { name: /Select and inspect parcels/ });
-  await selectTrigger.press('Enter');
-  await page.getByRole('menuitem', { name: 'Box Rectangle', exact: true }).click();
-  await expect(selectTrigger).toHaveAttribute('aria-label', /\(Box\)/);
-  await selectTrigger.press('Enter');
-  await page.getByRole('menuitem', { name: 'Single Parcel', exact: true }).click();
-  await expect(selectTrigger).toHaveAttribute('aria-label', /\(Select\)/);
+  await expect(page.locator(MAIN_CANVAS)).toBeVisible({ timeout: 45000 });
+  // The mobile toolbar is SpatialActionPill: the split "Select" trigger cycles
+  // single/multi, and the "More selection modes" chevron opens the mode list.
+  // Menu items pair a label with a description ("Box / Rectangle" + "Drag
+  // bounding box"), so the accessible name is the concatenation — match by
+  // substring rather than exact equality.
+  const moreModes = page.getByRole('button', { name: 'More selection modes', exact: true });
+  await moreModes.click();
+  await page.getByRole('button', { name: 'Box / Rectangle' }).click();
+  await expect(page.getByRole('button', { name: 'Box', exact: true })).toBeVisible();
+  await moreModes.click();
+  await page.getByRole('button', { name: 'Single Select' }).click();
+  await expect(page.getByRole('button', { name: 'Select', exact: true })).toBeVisible();
   const beforeZoom = (await map.innerText()).match(/\bz\s*(\d+\.\d+)/)?.[1];
   expect(beforeZoom).toBeDefined();
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await expect.poll(async () => (await map.innerText()).match(/\bz\s*(\d+\.\d+)/)?.[1]).not.toBe(beforeZoom);
   const center = page.getByRole('button', { name: /Copy center coordinates/ });
   const beforePan = await center.getAttribute('aria-label');
-  const bounds = await page.locator('.maplibregl-canvas').boundingBox();
+  const bounds = await page.locator(MAIN_CANVAS).boundingBox();
   expect(bounds).not.toBeNull();
   await page.mouse.move(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
   await page.mouse.down();

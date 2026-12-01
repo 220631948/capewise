@@ -766,7 +766,7 @@ export const MapPage = () => {
   const [suitabilityStudioCoords, setSuitabilityStudioCoords] = useState<[number, number] | null>(null);
 
   // Defer MapLibre WebGL canvas mount until first idle frame to protect FCP and initial layout paint
-  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+  // (all breakpoints, mobile included — canvas mounts without an explicit user tap).
 
   const Viewport = mapViewportBundle?.Viewport;
   const Source = mapViewportBundle?.Source ?? UnavailableMapPrimitive;
@@ -816,11 +816,12 @@ export const MapPage = () => {
     fetchSuburbs();
   }, [fetchSuburbs]);
 
-  // Desktop: auto-mount after first idle. Mobile: wait for user tap (maplibre WebGL
-  // is ~1.1 MB and dominates mobile LCP; deferring until interaction keeps mobile LCP low).
+  // Auto-mount the interactive map after first idle on all breakpoints
+  // (mobile included). The maplibre chunk is lazy-loaded and the mount is
+  // deferred until after paint/idle via requestIdleCallback, so mobile LCP
+  // stays bounded while the canvas is reachable without an explicit tap.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (isMobile) return; // mobile waits for explicit user tap via requestMapMount
     // PERF-005: Reduce timeout to mount earlier but still after paint
     if ('requestIdleCallback' in window) {
       const handle = (window as any).requestIdleCallback(() => {
@@ -835,12 +836,8 @@ export const MapPage = () => {
       const timer = setTimeout(() => setCanMountMap(true), 800);
       return () => clearTimeout(timer);
     }
-  }, [isMobile]);
-
-  // Explicit user request to mount the map (mobile tap-to-activate).
-  const requestMapMount = useCallback(() => {
-    setCanMountMap(true);
   }, []);
+
 
   useEffect(() => {
     if (!canMountMap || mapViewportBundle || mapViewportLoadError) return;
@@ -4239,23 +4236,10 @@ export const MapPage = () => {
                     }}
                   >
                   {!canMountMap ? (
-                    isMobile ? (
-                      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
-                        <p className="text-sm text-surface-700 dark:text-surface-800">Load the interactive map when you’re ready.</p>
-                        <button
-                          type="button"
-                          onClick={requestMapMount}
-                          className="min-h-[44px] rounded-xl border border-primary-500 bg-primary-500 px-6 py-3 text-sm font-medium text-white shadow-lg transition-colors hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                        >
-                          Load interactive map
-                        </button>
-                      </div>
-                    ) : (
-                      <div role="status" aria-live="polite" className="flex h-full w-full items-center justify-center bg-surface-100 dark:bg-surface-200">
-                        <span className="sr-only">Loading interactive map</span>
-                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                      </div>
-                    )
+                    <div role="status" aria-live="polite" className="flex h-full w-full items-center justify-center bg-surface-100 dark:bg-surface-200">
+                      <span className="sr-only">Loading interactive map</span>
+                      <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                    </div>
                   ) : mapViewportLoadError ? (
                     <div role="alert" className="absolute inset-0 z-[var(--z-status,10)] flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
                       <p className="text-sm text-surface-700 dark:text-surface-800">The interactive map could not load. Check your connection and try again.</p>

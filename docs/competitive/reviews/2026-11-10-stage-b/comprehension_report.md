@@ -1,0 +1,45 @@
+<!--
+FILE: docs/competitive/reviews/2026-11-10-stage-b/comprehension_report.md
+PURPOSE: Stage 6 comprehension test of the Stage B proposal.
+LAST-VERIFIED: 2026-11-10
+CHANGE NOTES:
+  - 2026-11-10: Initial comprehension test.
+-->
+
+# Stage 6 Comprehension Test
+
+## Feature Range Paraphrase (lines 1–325)
+
+This document proposes a clean-room competitive analysis based on nine visitor-level observations of two South African property platforms — Cape Town Property Prices (Mopane Technologies) and Property24. The evidence shows Cape Town Property Prices already occupies CapeWise's stated positioning with a free map of 925,531 municipal valuations across 727 suburbs, a five-month sales maturation curve, and a paid tier selling arithmetic on the City's own numbers (R500/month). The document concludes CapeWise cannot win on price transparency and should instead lead with its defensible differentiator: entitlement computation — what may lawfully be built on a parcel, what it costs, and what the development is worth. Two blocking facts govern sequencing: (1) a licensing conflict between `docs/research/RES-028` (asserts commercial reuse permitted) and `docs/planning/08` (records items as not blanket-cleared), and (2) the capability matrix scores CapeWise 48/48 while marking CAP-024, CAP-025 MISSING and CAP-008 PARTIAL on unlicensed fixtures. The proposal recommends approving a single narrow vertical — Suburb Development Headroom card built from already-ingested data with a reusable provenance footer — and treating all price-comparison features as licence-gated until the conflict resolves. Seven opportunities are scored (EXP-01 through EXP-07, with EXP-07 and EXP-08 explicitly declined), a reuse-first architecture is outlined (offline build → JSON artefact → read-only endpoint → existing drawer panel), legal/security/reputational assessments are provided, and a UX specification for the first slice defines four numbers with a mandatory provenance footer and ten required UI states.
+
+## Detailed Range Paraphrase (lines 326–370)
+
+The first slice specification names "Suburb Development Headroom" and justifies it as the only proposal using CapeWise's actual owned capability, needing no deeds licence, not copyable from competitors (neither computes entitlement), and serving the target personas. Definition of done at proposal level: (1) offline build produces dated, versioned per-suburb artefact for a bounded pilot with parcel counts, classified counts, exclusions and reasons; (2) read-only endpoint serves it, guarded by route-auth parity test; (3) drawer renders four tiles plus provenance footer with insufficient-evidence state implemented; (4) every displayed number traces to artefact field and recorded source dates; (5) no owner name, per-unit claim, market-value claim, or sales claim appears; (6) a short evidence note records pilot suburbs and observed distribution. Explicitly excluded: payments, PDF export, MCP, 3D, charts, comparison, saved views, new data providers. Estimated shape: one build script, one endpoint, one panel, one component, tests — if it cannot be delivered in that shape, scope should be cut. Five decisions are requested: (1) accept strategic posture of competing on "what may be built" not "price transparency"; (2) approve EXP-01 or redirect to EXP-03; (3) resolve licensing conflict in favor of Document 08 (item-level clearance before paid derived statistics); (4) authorize corpus correction task; (5) confirm owner-name stripping at ingest. The document explicitly does not establish: DMS 2015 implementation correctness, market demand/willingness to pay, competitor number accuracy, stability of competitor's free/paid boundary, pilot distribution interest, or any authorization for implementation/deployment/schema change/pricing/customer contact.
+
+## Findings
+
+| Sev | Line | Finding |
+|---|---|---|
+| 🔴 | 31 | Term "CAP-005" used as if reader knows it means "DMS 2015 zoning rights engine" — definition only appears later at line 158 in a table, not when first invoked. |
+| 🔴 | 32 | Term "CAP-008" used as "comparable sales" — definition only appears at line 165 as "PARTIAL on fixtures the same document calls unlicensed" without explaining what CAP-008 is. |
+| 🔴 | 32 | "competitive corpus nonetheless scores CapeWise 48/48" — the document never defines what the 48 dimensions are or where the matrix lives, only that it's "self-serving" (line 144 says "24 dimensions are the product's own feature list"). |
+| 🟡 | 27 | "what may lawfully be built on a parcel, what that costs, and what the resulting development is worth" — "what that costs" and "what the resulting development is worth" are asserted as capabilities but CAP-007 (massing) and CAP-006 (assembly) are marked only as "CURRENT (historical)" at lines 160-161, with no evidence they produce cost or worth estimates. |
+| 🟡 | 99 | "within 5% of the City's own figure in 561 of 577 comparable suburbs" — "comparable suburbs" is used without definition; the 82 excluded are called "small or farm suburbs" but no threshold for "comparable" is given. |
+| 🟡 | 125 | Table claims "CAP-005 CURRENT" for "Can a user ask what may be built?" but line 361 states "does not establish that CapeWise's DMS 2015 implementation is correct, complete, or current; CAP-026 records 11 of 12 zones running on SR1 fallbacks" — direct contradiction within the document. |
+| 🟡 | 173 | Scoring method "Value × defensibility with licence safety as a gate, not a tiebreak" — no definition of what scores 1-5 mean on any axis, making the ranking opaque. |
+| 🟡 | 177 | Gate for EXP-01 cites "DATA-002/003 reuse confirmation" but line 208-210 shows DATA-002 has "field-level redistribution and owner-name handling unreviewed" and DATA-003 has "scheme text is DATA-012 BLOCKED" — the gate condition is not satisfied per the document's own data. |
+| 🟡 | 198 | RES-028 claims "DATA-001–DATA-003 'PERMITTED_WITH_ATTRIBUTION'" but the document never shows RES-028's actual text — only a summary in a table cell. |
+| 🟡 | 202 | "RES-028 should be downgraded from 'closed' to 'policy basis established; item-level clearance outstanding'" — the document never shows RES-028's current status field, only asserts it is "closed". |
+| 🟡 | 217 | "Municipal valuation rolls commonly carry owner names" — asserted as general knowledge but not evidenced from the observed competitor (who "keeps owner data behind a paid boundary" per line 217) or CapeWise's actual roll ingest. |
+| 🟡 | 268 | "Copyright in derived statistics — Aggregation may attract its own rights; unclear" marked as "Unknown" with "obtain advice before charging" — this is a legal conclusion the document flags as unknown but then proceeds to propose a feature (EXP-01) that publishes derived suburb statistics. |
+| 🟡 | 294 | "Median municipal value per buildable unit (only where classification coverage supports it; otherwise the tile is absent, not zero)" — "classification coverage" and "buildable unit" are never defined in the UX spec. |
+| 🟡 | 330 | "needs no deeds licence" — but line 211 shows deeds data (DATA-004) is separate from GV2025 roll (DATA-002); the claim needs evidence that EXP-01 uses zero deeds data. |
+| 🟡 | 334 | "bounded pilot set of suburbs" — no criteria for selection, no number, no geographic scope defined. |
+| 🟢 | 13 | "Every claim is labelled Observable, Derived, Hypothesis, or Unknown" — the document uses these labels inconsistently (e.g., line 25 "Derived" for moat analysis, line 27 "Derived" for defensible expansion, line 78 "Observable" for company registration number). |
+| 🟢 | 44 | "web-site-capture, web-page-show, walkthrough DOM capture, and script/network inspection were not used: all four exceed the clean-room boundary" — tool names appear without explanation of what they are or what boundary they exceed. |
+| 🟢 | 101 | "A minimum-sample rule excludes suburbs under 100 properties from map rankings" — "map rankings" not defined; unclear if this is the quantile colouring or the suburb leaderboard. |
+| 🟢 | 224 | "no new infrastructure, no schema change, no new runtime dependency" — "infrastructure", "schema", and "runtime dependency" are absolute claims but the architecture diagram shows a new endpoint and build script. |
+| 🟢 | 298 | "the repository's ten are all required" — the ten UI states are never listed in this document; reader must know them from AGENTS.md §9. |
+| 🟢 | 343 | "If it cannot be delivered in that shape, the scope is wrong and should be cut rather than expanded" — tautological; no criteria for "that shape" beyond the component list. |
+| 🟢 | 361 | "CAP-026 records 11 of 12 zones running on SR1 fallbacks" — CAP-026 never defined or referenced elsewhere in the document. |
+| 🟢 | 362 | "does not establish market demand, willingness to pay, or that the target personas will buy" — "target personas" never defined in the document (only "small-developer and planner personas" at line 330). |

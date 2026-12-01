@@ -1,13 +1,14 @@
 <!--
-FILE: docs/specifications/evidence/evidence/05-gis-map.md
+FILE: docs/specifications/evidence/05-gis-map.md
 PURPOSE: Forensic evidence pack from the 2026-10-07 repository audit that underpins the docs/specifications/ suite.
 LAST-VERIFIED: 2026-10-07 (imported verbatim from the /tmp/capewise-spec forensic scratch tree on 2026-10-07; secret values redacted at import, nothing else altered.)
 CHANGE NOTES: No secret patterns found; unchanged.
+  - 2026-11-30: repository-location line rewritten to "this repository's working tree". It previously named `/home/mr/Desktop/firebase-project`, an unrelated checkout that is not present on this machine. Wording only — no citation, line number, probe result or verdict was re-run or changed.
 -->
 
 # Evidence Pack — DOMAIN: gis-map
 Forensic, read-only analysis of CapeWise GIS / mapping / spatial computation.
-Repo: `/home/mr/Desktop/firebase-project` · analyzed 2026-10-07 · no files modified.
+Repo: this repository's working tree (citations are repository-relative, e.g. `src/...`) · analyzed 2026-10-07 · no files modified.
 Evidence precedence applied: code > schema > tests > config > types > UI > docs > git > comments.
 Tagging: **FACT** = file:line actually observed or command actually run · **INFERRED** = chain stated · **TBD** = unresolvable from repo.
 

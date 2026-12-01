@@ -77,14 +77,14 @@ for (const width of [320, 390, 768]) {
   test(`discovery opens and restores keyboard focus at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 568 });
     await page.goto(`${fixture}?layout=1`);
-    const opener = page.getByRole('button', { name: 'Layers & discovery', exact: true });
+    const opener = page.getByRole('button', { name: 'Open discovery panel', exact: true });
     await expect(opener).toBeVisible();
     await opener.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('dialog', { name: 'Discovery & Intelligence' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Fixture layer' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Discovery & Intelligence' })).toHaveCount(0);
     await expect(opener).toBeFocused();
     await expect(page.getByRole('button', { name: 'Canvas action' })).toBeVisible();
   });
@@ -94,11 +94,11 @@ test('guest map exposes narrow discovery without authenticated fixtures', async 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/app/map');
   await expect(page.getByRole('region', { name: 'Interactive Spatial Intelligence Map', exact: true })).toBeVisible({ timeout: 45000 });
-  await page.getByRole('button', { name: 'Layers & discovery', exact: true }).click();
+  await page.getByRole('button', { name: 'Open discovery panel', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Discovery & Intelligence' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Discovery & Intelligence' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Layers & discovery', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Open discovery panel', exact: true })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

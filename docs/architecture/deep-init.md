@@ -3,11 +3,12 @@ FILE: docs/architecture/deep-init.md
 PURPOSE: System or integration architecture document.
 LAST-VERIFIED: 2026-11-06
 CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+  - 2026-11-30: repository-location line rewritten to "this repository's working tree"; it named `/home/mr/Desktop/firebase-project`, an unrelated checkout not present on this machine. Wording only — dated findings below were not re-run.
 -->
 
 # Deep Init Summary — CapeWise Urban Property Intelligence
 
-Repository: `/home/mr/Desktop/firebase-project`.
+Repository: this repository's working tree.
 
 Initialised: `2026-09-04` (reconciliation run; prior state 2026-08-19 superseded where contradicted below).
 

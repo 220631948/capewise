@@ -4,6 +4,17 @@ PURPOSE: Live-site audit of the deployed CapeWise SPA and Azure API across all p
 LAST-VERIFIED: 2026-11-12
 CHANGE NOTES:
   - 2026-11-12: created. Records the 2026-11-12 sweep of https://capewise-fd-dev.web.app and https://capewise-fd-dev-api.azurewebsites.net, closing the tenant_admin/super_admin coverage gap left open by the 2026-11-11 ledger.
+  - 2026-11-29 (F-2 mechanism superseded): the fix credited below never actually executed. The
+    production Content-Security-Policy has no nonce and no `'unsafe-inline'`, and a nonce never
+    covers a `style=` attribute, so every inline `<script>`, inline `<style>` and `style="..."`
+    in `index.html` was blocked and discarded on every deployed route. The `index.html` inline
+    script this row cites was one of those dead copies. The suppression behaviour it describes
+    was — and still is — provided by `src/App.tsx`'s `SeoHeroRouteGate`, and the
+    `#seo-identity[hidden] { display:none !important }` rule now lives in `src/index.css`.
+    The inline script/style has been externalized to `public/boot-shell.css` +
+    `public/theme-init.js`; the redundant inline SEO copy was deleted rather than extracted.
+    Every `index.html` line citation in this document predates that edit and has shifted
+    (`#seo-identity` is now `index.html:200`).
 -->
 
 # AUDIT-2026-11-12 — Live Site Audit (all routes, all roles)
@@ -22,7 +33,7 @@ CHANGE NOTES:
 | ID | Severity | Status | Finding |
 |---|---|---|---|
 | **F-1** | **P0 Blocker** | OPEN | Firestore daily read quota exhausted; the authenticated data layer returns `500 RESOURCE_EXHAUSTED` |
-| **F-2** | **P1** | FIXED | Static SEO shell renders a second `<h1>` and a visible stray band on **every** route — `index.html` inline script now removes `#seo-identity` unless `window.location.pathname === '/'` |
+| **F-2** | **P1** | FIXED | Static SEO shell renders a second `<h1>` and a visible stray band on **every** route — `index.html` inline script now removes `#seo-identity` unless `window.location.pathname === '/'` **[MECHANISM SUPERSEDED 2026-11-29 — the inline script it credits was CSP-blocked and has been deleted; the behaviour comes from `src/App.tsx`'s `SeoHeroRouteGate`. See the header note.]** |
 | **F-3** | **P1** | FIXED | Dashboard "SYSTEM HEALTH & QUALITY KPIs" and "Needs Attention" are hardcoded demo values presented as live status — "● SEED DATA — DEMO" badges + demo disclaimer banner added to both panels |
 | **F-4** | **P2** | FIXED | Techno-thriller copy across sign-in, sign-out, dashboard and sidebar — all remediated to plain-English equivalents |
 | **F-5** | **P2** | FIXED | "Access restricted" copy says "administration page" for every guarded route, and names no required role — denial now names required role via `roleNames` map + "Ask your administrator to grant it" |
@@ -125,6 +136,8 @@ The in-file comment states the intent: *"real, crawlable text so the homepage is
 ### Required remediation
 
 **Status (2026-11-12):** FIXED — `index.html` inline script (line 190-194) removes `#seo-identity` unless `window.location.pathname === '/'`, so the static SEO shell no longer renders on `/app/*` routes. The homepage (`/`) retains the crawlable `<h1>`.
+
+**Correction (2026-11-29):** the mechanism named above never executed in production — that inline script was blocked by the strict CSP (no nonce, no `'unsafe-inline'`) and was **deleted**, not merely relocated. The FIXED verdict stands, but it rests entirely on `src/App.tsx`'s `SeoHeroRouteGate`, which applies `hidden` on every pathname change, plus the relocated `#seo-identity[hidden] { display:none !important }` rule in `src/index.css`. The `index.html` line range 190-194 no longer exists. Detail in the header change note.
 
 ---
 

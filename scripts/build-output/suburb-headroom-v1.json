@@ -1,0 +1,165 @@
+{
+  "version": "1.0.0",
+  "generatedAt": "2026-11-10T14:13:11.825Z",
+  "sourceDates": {
+    "cadastre": "2026-11-01",
+    "gv2025": "2025-07-01",
+    "dzms2015": "2015-07-01"
+  },
+  "ruleSetVersion": "DMS-2015-SR1-fallback",
+  "pilotSuburbs": [
+    "retreat",
+    "grassy-park",
+    "muizenberg",
+    "strandfontein",
+    "tokai",
+    "lakeside",
+    "rondebosch"
+  ],
+  "minParcels": 100,
+  "minClassifiedPct": 90,
+  "totalParcels": 6,
+  "totalClassified": 3,
+  "suburbs": {
+    "cafda-village-retreat": {
+      "suburb": "Cafda Village, Retreat",
+      "slug": "cafda-village-retreat",
+      "parcelCount": 1,
+      "classifiedCount": 1,
+      "excludedCount": 0,
+      "classifiedPct": 100,
+      "sufficientEvidence": false,
+      "shareWithAdditionalDwelling": null,
+      "medianMunicipalValueZar": null,
+      "buildableUnitMedianZar": null,
+      "buildableUnitMedianAvailable": false,
+      "limitations": [
+        "aggregate at parent-parcel level (CAP-025 sectional-title units MISSING)",
+        "rule coverage: DMS-2015-SR1-fallback"
+      ]
+    },
+    "green-point": {
+      "suburb": "Green Point",
+      "slug": "green-point",
+      "parcelCount": 1,
+      "classifiedCount": 1,
+      "excludedCount": 0,
+      "classifiedPct": 100,
+      "sufficientEvidence": false,
+      "shareWithAdditionalDwelling": null,
+      "medianMunicipalValueZar": null,
+      "buildableUnitMedianZar": null,
+      "buildableUnitMedianAvailable": false,
+      "limitations": [
+        "aggregate at parent-parcel level (CAP-025 sectional-title units MISSING)",
+        "rule coverage: DMS-2015-SR1-fallback"
+      ]
+    },
+    "woodstock": {
+      "suburb": "Woodstock",
+      "slug": "woodstock",
+      "parcelCount": 1,
+      "classifiedCount": 0,
+      "excludedCount": 1,
+      "exclusionReasons": [
+        "zoning does not permit additional dwelling"
+      ],
+      "classifiedPct": 0,
+      "sufficientEvidence": false,
+      "shareWithAdditionalDwelling": null,
+      "medianMunicipalValueZar": null,
+      "buildableUnitMedianZar": null,
+      "buildableUnitMedianAvailable": false,
+      "limitations": [
+        "aggregate at parent-parcel level (CAP-025 sectional-title units MISSING)",
+        "rule coverage: DMS-2015-SR1-fallback",
+        "classification coverage 0.0% below 90% threshold"
+      ]
+    },
+    "rondebosch": {
+      "suburb": "Rondebosch",
+      "slug": "rondebosch",
+      "parcelCount": 1,
+      "classifiedCount": 1,
+      "excludedCount": 0,
+      "classifiedPct": 100,
+      "sufficientEvidence": false,
+      "shareWithAdditionalDwelling": null,
+      "medianMunicipalValueZar": null,
+      "buildableUnitMedianZar": null,
+      "buildableUnitMedianAvailable": false,
+      "limitations": [
+        "aggregate at parent-parcel level (CAP-025 sectional-title units MISSING)",
+        "rule coverage: DMS-2015-SR1-fallback"
+      ]
+    },
+    "claremont": {
+      "suburb": "Claremont",
+      "slug": "claremont",
+      "parcelCount": 1,
+      "classifiedCount": 0,
+      "excludedCount": 1,
+      "exclusionReasons": [
+        "zoning does not permit additional dwelling"
+      ],
+      "classifiedPct": 0,
+      "sufficientEvidence": false,
+      "shareWithAdditionalDwelling": null,
+      "medianMunicipalValueZar": null,
+      "buildableUnitMedianZar": null,
+      "buildableUnitMedianAvailable": false,
+      "limitations": [
+        "aggregate at parent-parcel level (CAP-025 sectional-title units MISSING)",
+        "rule coverage: DMS-2015-SR1-fallback",
+        "classification coverage 0.0% below 90% threshold"
+      ]
+    },
+    "cape-town-cbd": {
+      "suburb": "Cape Town CBD",
+      "slug": "cape-town-cbd",
+      "parcelCount": 1,
+      "classifiedCount": 0,
+      "excludedCount": 1,
+      "exclusionReasons": [
+        "zoning does not permit additional dwelling"
+      ],
+      "classifiedPct": 0,
+      "sufficientEvidence": false,
+      "shareWithAdditionalDwelling": null,
+      "medianMunicipalValueZar": null,
+      "buildableUnitMedianZar": null,
+      "buildableUnitMedianAvailable": false,
+      "limitations": [
+        "aggregate at parent-parcel level (CAP-025 sectional-title units MISSING)",
+        "rule coverage: DMS-2015-SR1-fallback",
+        "classification coverage 0.0% below 90% threshold"
+      ]
+    }
+  },
+  "auditSample": [
+    {
+      "hash": "87f53edfc760f377",
+      "class": "Single Residential",
+      "rule_version": "DMS-2015-SR1-fallback",
+      "value_band": 1400000
+    },
+    {
+      "hash": "1d69acd285ec5c01",
+      "class": "General Residential",
+      "rule_version": "DMS-2015-SR1-fallback",
+      "value_band": 4800000
+    },
+    {
+      "hash": "614b159bf21e5b3d",
+      "class": "Single Residential",
+      "rule_version": "DMS-2015-SR1-fallback",
+      "value_band": 3900000
+    }
+  ],
+  "limitations": [
+    "CADASTRE_PARCELS_STORE is a demo fixture (DEMO_FIXTURE_CADASTRE), not municipal production",
+    "suburb names are string-matched from parcel.allotmentArea / suburb fields",
+    "no deeds data, no sales, no AVM, no market-value claims (DATA-004 licence required)",
+    "no per-unit or per-m2 claims (CAP-025 MISSING)"
+  ]
+}

@@ -21,6 +21,9 @@ CHANGE NOTES:
     this doc's own "§10" cites (lines 20, 42, 88, 230) were themselves dangling —
     the defect this doc exists to remove, caught in its own artifact and repointed
     to §2.6.
+  - 2026-11-30 (docs-pass, commit 7adde4ea): A1 finding and §1 mission text still described
+    the pre-commit state (2 reviewer bodies "invisible to git"). Corrected to record the
+    post-fix tracked status; the original audit evidence is preserved alongside.
 -->
 
 # Instruction Governance Design — 2026-11-30
@@ -34,8 +37,9 @@ this design and are left untouched by it.
 
 CapeWise's agent-instruction ecosystem has drifted: the root contract triplicates a
 143-line block, 268 files cite section numbers that a compaction deleted, two tracked
-symlinks dangle on every clone, and the ten custom-agent bodies that the completion
-protocol depends on are invisible to git. The work is a behaviour-preserving
+symlinks dangle on every clone, and of the custom-agent bodies the completion protocol
+depends on, `docs-writer` had no `.agents/` counterpart in git and the two mandated
+reviewer bodies were invisible to git (both fixed 2026-11-30 — see A1b/A11/D12). The work is a behaviour-preserving
 reorganisation plus one new automated gate. No product code, no server change, no
 deploy, no `git push`.
 
@@ -83,7 +87,7 @@ named `###` rules. A single replacement string would mis-wire roughly a third of
 
 | ID | Sev | Finding | Evidence |
 |---|---|---|---|
-| **A1** | CRITICAL | Of the 3 agents the repo *mandates* (`docs-writer` via the completion protocol; both pre-merge reviewers), 2 are invisible to git: `gis-invariants-reviewer` and `token-compliance-reviewer`. A clone cannot reproduce either mandatory review | `git ls-files .agents/custom-agents` → 0; `git check-ignore -v` → `.gitignore:76 .agents/` for both; bodies on disk |
+| **A1** | CRITICAL (~~as of audit~~ — **fixed in commit 7adde4ea**) | Of the 3 agents the repo *mandates* (`docs-writer` via the completion protocol; both pre-merge reviewers), 2 were invisible to git: `gis-invariants-reviewer` and `token-compliance-reviewer`. A clone could not reproduce either mandatory review. Both are now tracked at `.agents/custom-agents/*.md` with their `.claude/agents/` symlinks | audit: `git ls-files .agents/custom-agents` → 0, `git check-ignore -v` → `.gitignore:76 .agents/` for both; post-fix: `git ls-files '.agents/custom-agents'` → 2 (`.gitignore:235–236`), `git ls-files .claude/agents` → 2 |
 | **A1b** | CRITICAL | **A1 as originally written was wrong and is corrected.** `docs-writer` is NOT unversioned — it is tracked at `docs/agent/agents/docs-writer.md`, byte-identical to the working copy. "All 10 untracked" over-counted. 3 of 10 bodies have a second, tracked home | `git ls-files docs/agent` → 9 entries incl. `docs/agent/agents/{docs-writer,commercial-dossier-qa,mcp-scout-integrator}.md`; `diff -u` → docs-writer identical, other two differ only by a 10-line slim header |
 | **A11** | HIGH | Two homes for the same 3 agent bodies. `docs/agent/agents/*.md` is tracked and its own `FILE:` headers declare it "canonical"; `.agents/custom-agents/*.md` is the machine-local copy the `.claude/agents` symlinks actually load. Tracking all 10 would create a permanent tracked duplicate of 3 | `docs/agent/agents/docs-writer.md:8` names itself canonical and documents the working copy; `git ls-files` on both paths |
 | **A2** | CRITICAL | 2 on-disk symlinks point at absolute machine-local paths that do not exist. **Corrected 2026-11-30: they are NOT tracked** (verified: `git ls-files \| grep weather` → 0 symlinks), so they never reach a clone — the harm is local-machine only, not clone-wide | `.claude/skills/weather-fetcher` → `/home/mr/.gemini/config/skills/weather-fetcher` (MISSING, mtime Oct 12:18); same for `weather-svg-creator`. All 28 *tracked* symlinks verified resolving |
@@ -205,7 +209,6 @@ docs/engineering/AI-AGENT-GOVERNANCE.md
 .github/instructions/         7 scoped adapters with applyTo globs.
 .github/copilot-instructions.md
                                short pointer + repo-wide norms only.
-.agents/skills/               241 tracked bodies (243 after the two weather skills).
 .agents/custom-agents/        2 tracked bodies (the two mandated reviewers, new);
                                3 further bodies have a tracked canonical home at
                                docs/agent/agents/ and are NOT duplicated here;

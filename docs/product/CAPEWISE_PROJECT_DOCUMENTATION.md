@@ -4,11 +4,12 @@ PURPOSE: Master reference for the CapeWise WebGIS platform — success criteria,
 LAST-VERIFIED: 2026-11-06
 CHANGE NOTES:
   - 2026-11-06: Added FILE header (§8); added route modularization section; updated Vite version reference.
+  - 2026-11-30: **Repo** path corrected to this checkout (`/home/mr/Desktop/capewise`); it named `/home/mr/Desktop/firebase-project`, an unrelated checkout that is not present on this machine. Wording only — no other line in this document was changed, and the surrounding claims were not re-verified against current source.
 -->
 # CapeWise Urban Property Intelligence — Project Master Documentation
 
 **Platform:** Urban Property Intelligence + GIS Analysis for Cape Town (CoCT)
-**Repo:** `/home/mr/Desktop/firebase-project`
+**Repo:** `/home/mr/Desktop/capewise`
 **Firebase Project (local default config):** `capewise-fd-dev` (per `.firebaserc` + `firebase-applet-config.json`; Firestore Database ID `(default)`)
 **Legacy AI Studio provisioning (reference only):** `studio-77615614-4629c` / `ai-studio-capetownurbanpro-43c07d7e-fcdf-4ab5-ac4d-7f5aa22d4570` (us-west2)
 **Entry point:** `/app/map` | **Test property:** "5 Retreat Road, Cafda Village, Cape Town"

@@ -53,7 +53,7 @@ $$\text{Weighted CPS} = \text{Base CPS} \times \text{Cape Town Multiplier (CTM)}
    - *Low (0–14):* Niche or cosmetic capabilities.
 
 2. **Competitor Deficit / Market Whitespace ($\text{CD} \in [0, 30]$):**
-   - Inability or failure of existing players (Lightstone, Property24, CCT CityMap) to deliver this capability.
+   - Inability or failure of existing players (Lightstone, Property24, CCT CityMap, Cape Town Property Prices) to deliver this capability.
    - *High (25–30):* Total market blindspot; zero competitors provide interactive/live version.
    - *Medium (15–24):* Delivered poorly, via static paid PDF or clunky government GIS only.
    - *Low (0–14):* Saturated; standard listing features already provided by Property24.

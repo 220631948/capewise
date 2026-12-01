@@ -3,8 +3,8 @@
  * FILE: src/components/compare/CompareTray.tsx
  * PURPOSE:
  *   Floating bottom tray that surfaces the current compare selection
- *   (up to 4 items) and lets users clear items or navigate to the
- *   dedicated compare view.
+ *   (up to MAX_COMPARE_ITEMS items) and lets users clear items or
+ *   navigate to the dedicated compare view.
  *
  * RESPONSIBILITIES:
  *   - Display compare items with per-type icons and remove/clear controls.
@@ -20,7 +20,8 @@
  *   - getIcon(): maps CompareItemType to lucide icons.
  *
  * DEPENDENCIES:
- *   - @/contexts/CompareContext (useCompareState, CompareItemType).
+ *   - @/contexts/CompareContext (useCompareState, CompareItemType,
+ *     MAX_COMPARE_ITEMS).
  *   - react-router (useNavigate, useLocation); lucide-react; ../ui/Button.
  *
  * DATA FLOW:
@@ -32,7 +33,10 @@
  * CHANGE NOTES:
  *   - Layout assumes a 280px left sidebar on md+ (bottom-left offset);
  *     mobile uses full-width left-4 stacking.
- *   - Max 4 items enforced by the context.
+ *   - Tray capacity, the `n/4` counter and the empty-slot placeholder all read
+ *     the context's exported MAX_COMPARE_ITEMS. A literal `4` here is a second
+ *     copy of the cap: it would keep showing `n/4` and stop offering the next
+ *     slot the moment the context's guard changes.
  *   - 2026-09-04 UI/UX: remove/clear actions are labeled 44px targets.
  *
  * AI AGENT NOTES:
@@ -42,7 +46,7 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import { Layers, X, Component, Map, LayoutDashboard, Bookmark, ArrowRight, Activity } from 'lucide-react';
-import { useCompareState, CompareItemType } from '@/contexts/CompareContext';
+import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button } from '@/components/ui/Button';
 
 export const CompareTray = () => {
@@ -70,7 +74,7 @@ export const CompareTray = () => {
              <div className="flex items-center gap-2 text-white font-medium">
                <Layers className="w-5 h-5 text-surface-400" />
                <span className="hidden md:inline">Compare</span>
-               <span className="text-surface-400 text-xs md:text-sm bg-surface-800 px-2 py-0.5 rounded-full">{compareItems.length}/4</span>
+               <span className="text-surface-400 text-xs md:text-sm bg-surface-800 px-2 py-0.5 rounded-full">{compareItems.length}/{MAX_COMPARE_ITEMS}</span>
              </div>
              <button onClick={clearCompare} aria-label="Clear compare tray" className="text-surface-400 hover:text-white transition-colors p-1 md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                 <X className="w-5 h-5" />
@@ -89,7 +93,7 @@ export const CompareTray = () => {
                  </button>
               </div>
             ))}
-            {compareItems.length < 4 && (
+            {compareItems.length < MAX_COMPARE_ITEMS && (
               <div className="flex items-center justify-center shrink-0 w-10 h-10 border border-dashed border-surface-700 rounded-lg text-surface-500 text-xs font-medium">
                  {compareItems.length + 1}
               </div>

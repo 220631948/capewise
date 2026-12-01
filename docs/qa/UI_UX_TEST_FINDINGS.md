@@ -2,7 +2,7 @@
 FILE: docs/qa/UI_UX_TEST_FINDINGS.md
 PURPOSE: Live UI/UX, responsiveness, overlap, and discrepancy findings captured from browser-based Playwright runs against localhost:3000 (dev server) with the Firebase Auth emulator on :9099. Complements the static read-only audit in docs/qa/UI_UX_AUDIT.md.
 LAST-VERIFIED: 2026-11-30 (runtime — round 4: authenticated audit COMPLETE, 3 roles)
-STATUS: PUBLIC COMPLETE + AUTHENTICATED COMPLETE. frontend-responsive 36/36 · frontend-primitives 16/16 · map-webgl-startup 2/2 · live-ux-baseline 77 authenticated captures across 36 routes × 3 roles (3 tests passed, 6.0m). **AUTH_VERIFY RESOLVED** — root cause was a down Firebase Auth emulator, not tenant configuration (§4.1). Overlap detector had 4 measurement bugs — FIXED (§3.8). Zero horizontal overflow on all 77 authenticated captures. **FIXED this round:** nested `<Link>`/`<Button>` at 7 sites (§4.2, statically + runtime verified). **OPEN P1s:** `/app/deals` select covering Export (§4.3), axe critical `select-name` on `/app/team` (§4.4 — partial, `TenantInviteManager` role select landed), cinematic HUD bar over hero CTAs (§3.1). Public colour-contrast still open.
+STATUS: PUBLIC COMPLETE + AUTHENTICATED COMPLETE. frontend-responsive 36/36 · frontend-primitives 16/16 · map-webgl-startup 2/2 · live-ux-baseline 77 authenticated captures across 36 routes × 3 roles (3 tests passed, 6.0m). **AUTH_VERIFY RESOLVED** — root cause was a down Firebase Auth emulator, not tenant configuration (§4.1). Overlap detector had 4 measurement bugs — FIXED (§3.8). Zero horizontal overflow on all 77 authenticated captures. **FIXED & VERIFIED this round:** nested `<Link>`/`<Button>` at 7 sites (§4.2), `/app/deals` select covering Export (§4.3), axe critical `select-name`+`label` on `/app/team` (§4.4), `baseline.jsonl` truncation (§4.8). **OPEN P1s:** cinematic HUD bar over hero CTAs (§3.1 — awaiting owner decision), `/api/admin/invites` 401 for tenant_admin causing a Close-over-heading dialog (§4.9). Public colour-contrast still open.
 CREDENTIALS: super_admin / tenant_admin / standard_user seeded accounts (emails per user-provided dev seeder credentials; values not stored in this document).
 -->
 
@@ -216,9 +216,13 @@ Verified @1440×900 (standard_user): `<select>` at (313,824 155×44) spans x 313
 
 *Probe labelling caveat:* the baseline reports the pair as `"All PrioritiesHigh PriorityMedium Priori"` because its label function uses raw `textContent`, which concatenates a `<select>`'s `<option>` text. The rect evidence above is what confirms the defect; the label is a known probe limitation (§3.8 item: labels are `textContent`, not accessible names).
 
-### 4.4 P1 — axe `select-name` (CRITICAL) on `/app/team` — **FIXED**
+### 4.4 P1 — axe `select-name` (CRITICAL) on `/app/team` — ✅ **FIXED & VERIFIED**
 
-`select-name`, impact **critical**, 2 nodes, at BOTH 1440×900 and 390×844 (tenant_admin). This was the only route carrying a `critical`-severity a11y violation in the authenticated set.
+`select-name`, impact **critical**, 2 nodes, at BOTH 1440×900 and 390×844 (tenant_admin), plus `label` (critical, 4 nodes) elsewhere on the tenant_admin block. Both were the only `critical`-severity a11y violations in the authenticated set.
+
+**Fix (landed, verified 2026-12-01):** `src/components/admin/TenantInviteManager.tsx:294,298` — the invite-role `<select>` gained `htmlFor="invite-role-select"` on its label and `id="invite-role-select"` on the element, associating the pair. `npx eslint` exit 0.
+
+**Verification:** re-ran the `tenant_admin` block of `live-ux-baseline.spec.ts` (`baseline-20261201T111956-2156146.jsonl`, 14 captures over 7 routes). **`select-name` and `label` are both cleared on every route at both viewports — zero critical violations remain.** Remaining on `/app/team`: `serious:color-contrast` ×10 @1440×900 / ×4 @390×844 and `serious:label-content-name-mismatch` ×1 (both tracked elsewhere).
 
 **Root cause:** `src/components/admin/TenantInviteManager.tsx` (mounted by `TenantUsersPage`, which renders `/app/team`) rendered two `<select>`s — "Assigned Role" and "Expires In (Hours)" — whose visible `<label>`s were not programmatically associated (no `htmlFor`/`id`, no `aria-label`). Three other inputs in the same invite form had the same defect.
 
@@ -256,6 +260,47 @@ Verified @1440×900 (standard_user): `<select>` at (313,824 155×44) spans x 313
 ### 4.8 Detector footgun (test infra)
 
 **FIXED (2026-12-01).** `beforeAll` no longer truncates; each run appends to its own `baseline-<runId>.jsonl` with a meta sidecar (`runId`, `startedAt`, `finishedAt`, `recordCount`), so filtered `-g` subsets never wipe sibling captures. +163/−32 in `live-ux-baseline.spec.ts`; `npx eslint` exit 0, `tsc` unchanged at the 4 pre-existing errors. All four overlap-detector fixes from §3.8 survived the rewrite (verified by reading `isVisuallyHidden` at the current source, not by grep — `rg -c "inset(50%)"` returns 0 because ripgrep parses `(` as a metacharacter). The pre-fix corpus was preserved as `baseline-previous-run.jsonl`.
+
+---
+
+### 4.9 P1 — `/api/admin/invites` returns 401 for tenant_admin; error dialog's `Close` covers the heading — **OPEN**
+
+**Root-cause finding, filed as `t_fc305cd7`.** Two linked symptoms, both verified 2026-12-01 (Playwright, authenticated `admin@companya.com` = tenant_admin):
+
+1. **`/api/admin/invites` → 401 Unauthorized**, twice per `/app/team` load. Direct probe of `/app/team` @1440×900: `["401 http://localhost:3000/api/admin/invites", "401 http://localhost:3000/api/admin/invites"]`.
+2. The resulting error dialog places its `Close` button over the page heading: `overlappingPairs` `[{"a":"Close","b":"Team DirectoryConfigure access credentia","frac":1}]` on `/app/team` at BOTH 1440×900 and 390×844 (`frac=1` = fully covered).
+
+**Why this is an authz defect, not noise:** `tenant_admin` is the role that owns tenant-scoped invite management — `TenantInviteManager.tsx` carries the invite form (whose role `<select>` the `t_aee99e86` fix just labelled), and `/app/team/invite` is a live route. Meanwhile the page shell authorises fine (`/app/team` renders; `interactiveCount` 28 @1440×900 / 14 @390×844), so this is not a blanket auth failure — the page resolves and the API call does not.
+
+**Open question for the implementer (do not resolve by guessing):** either (a) the route's guard demands a claim tenant_admin legitimately lacks and the route is mis-scoped, or (b) the emulator ID token is not attached to the request (dev-only infra). Distinguish before changing any rule.
+
+**Missed in the original filing:** the `Close`-over-heading overlap was observed on `/app/team` and `/app/tenant-dashboard` during the round-4 audit but was never given a task ID. Filed now with root cause attached.
+
+**Transient-state note for future probes:** the `Close` button was absent (`found: false`) when re-probed with a 4000 ms settle, so the dialog's lifetime is shorter than the baseline's 2500 ms settle — the overlap is timing-dependent and needs the baseline harness, not an ad-hoc probe, to reproduce.
+
+---
+
+### 4.10 ⚠️ Two false-green traps in this harness — read captures, never the exit code
+
+Both were hit during the round-5 re-verification. Recorded because they can silently invalidate an audit.
+
+**Trap 1 — the soft-fail spec reports success when every route failed.**
+The `standard_user` re-run reported:
+
+```
+✓ 1 [chromium-desktop] › live-ux-baseline.spec.ts:356:3 › UX baseline capture › standard_user routes (41.6s)
+1 passed (42.8s)
+```
+
+**Reading the actual captures showed 49 of 53 records were `status: "error"`**, every one `net::ERR_CONNECTION_REFUSED at http://localhost:3000/...`. `captureRoute` catches per-route errors and records them instead of throwing, so a dead server yields a *passing* test with an empty corpus. The 41.6s duration (vs 4.3m for a real run) is the tell.
+
+**Always verify: `recordCount`, the per-role record census, and `status: "error"` count in the run's `baseline-<runId>.jsonl` / `.meta.json` — not the test's green checkmark.** A run with any `status: "error"` capture is not evidence about that route.
+
+**Trap 2 — shared infrastructure races.** Kanban workers and this audit share one dev server (`:3000`) and one Auth emulator (`:9099`). During the round-5 re-run a worker **restarted the dev server** (pid `1147830` → `2212002`) mid-run, causing the connection-refused storm above; separately, workers create their own emulator accounts (`sa@capewise.local`, `ta@capewise.local`, `u@capewise.local`, `probe-tenant-admin@capewise.local`).
+
+Before any authenticated run, confirm: `/api/health` responds, the `:3000` and `:9099` pids are unchanged from the run's start, and the three `DEV_TEST_*` accounts resolve. **A clean full re-run requires all kanban workers to be idle** — otherwise interleaved restarts invalidate it.
+
+**Also repaired:** `scripts/seed-auth-emulator.mjs` calls `createUser` and, on "already exists", logs `EXISTS` **without updating the password**. An account created earlier by another process with different credentials therefore keeps the wrong password forever, surfacing as `auth/wrong-password` (and, via the AUTH_VERIFY alert, as a misleading "Is targeted Tenant ID context valid?"). The repair used `auth.updateUser(uid, {password, emailVerified:true})` against the uid that actually owns the email. **The seeder needs a real password-repair path** — see the open-items list.
 
 ---
 
@@ -300,12 +345,13 @@ Each live finding maps to a kanban task in the `default` board, assignee `defaul
 | 9 | `/app/map` <1024px | 320/390/768 | Mobile discovery sheet: no dialog role, **Escape did not close**, focus escaped, no focus return | 🔴 P1 a11y — FIXED | `t_11064f1c` |
 | 10 | Export dialog | 1440×900 light | Scope-count badge contrast 4.26:1 (< 4.5:1 AA) | 🟡 P1 a11y — FIXED | `t_999593eb` |
 | 11 | Responsive + map suites | all | Spec referenced retired `DockedHUDToolbar` interaction model on mobile | 🟢 P2 test debt — FIXED | `t_fa9261f8` |
+| 12 | Responsive + webgl suites | all | `.maplibregl-canvas` matched 2 elements (main + `OverviewMiniMap`) → strict-mode violation | 🟢 P2 test debt — FIXED | `t_84d24e09` |
 | 13 | `/app/areas` | 1440×900 + 390×844 | `<Link>` wrapping `<Button>` → `<button>` inside `<a>` at identical coords; link pointer-dead. **7 sites / 5 files** | 🟡 P1 — **FIXED** | `t_00dba46e` |
 | 14 | `/app/deals` | 1440×900 + 390×844 | Priority `<select>` fully covered Export `<button>` — unclickable | 🟡 P1 — **FIXED** | `t_93344141` |
-| 15 | `/app/team` | 1440×900 + 390×844 | axe `select-name` — `<select>` with no accessible name (**critical**) | ✅ FIXED | `t_aee99e86` |
+| 15 | `/app/team` | 1440×900 + 390×844 | axe `select-name` (critical) — `<select>` with no accessible name | 🟡 P1 — **FIXED** | `t_aee99e86` |
 | 16 | Auth error copy | all | AUTH_VERIFY alert blames tenant context for any invalid-credential failure | 🟢 P2 — not yet filed | — |
 | 17 | Test infra | n/a | `beforeAll` truncated shared `baseline.jsonl`, wiping sibling captures | 🟢 P2 — **FIXED** | `t_b544552c` |
-| 18 | Responsive + webgl suites | all | `.maplibregl-canvas` matched 2 elements (main + `OverviewMiniMap`) → strict-mode violation | 🟢 P2 test debt — FIXED | `t_84d24e09` |
+| 18 | `/app/team`, `/app/tenant-dashboard` | 1440×900 + 390×844 | `/api/admin/invites` **401 for tenant_admin** → error dialog's `Close` covers the `Team Directory` heading (frac=1) | 🟡 P1 — **OPEN** | `t_fc305cd7` |
 
 ---
 

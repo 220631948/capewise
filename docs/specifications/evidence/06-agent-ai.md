@@ -1,14 +1,15 @@
 <!--
-FILE: docs/specifications/evidence/evidence/06-agent-ai.md
+FILE: docs/specifications/evidence/06-agent-ai.md
 PURPOSE: Forensic evidence pack from the 2026-10-07 repository audit that underpins the docs/specifications/ suite.
 LAST-VERIFIED: 2026-10-07 (imported verbatim from the /tmp/capewise-spec forensic scratch tree on 2026-10-07; secret values redacted at import, nothing else altered.)
 CHANGE NOTES: No secret patterns found; unchanged.
+  - 2026-11-30: repository-location line rewritten to "this repository's working tree". It previously named `/home/mr/Desktop/firebase-project`, an unrelated checkout that is not present on this machine. Wording only — no citation, line number, probe result or verdict was re-run or changed.
 -->
 
 # Evidence Pack 06 — DOMAIN: agent-ai (AI integration + agent engine)
 
 Forensic, read-only pass over the CapeWise repository. All line numbers were observed by the
-author in this session. Repo root: `/home/mr/Desktop/firebase-project`.
+author in this session. Repo root: this repository's working tree (all citations below are repository-relative).
 Evidence precedence applied: executable code > schema > tests > config > types > UI > docs > comments.
 
 Tagging: **FACT** = cited file:line or command actually run. **INFERRED** = stated chain.

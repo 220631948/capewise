@@ -8,6 +8,13 @@
  *
  * DESIGN TOKENS:
  *   - Strictly uses surface-50..900 tokens and WCAG AA contrast.
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-29 Wave 3 token sweep (case 2): the superseded-state action button
+ *     moved from bg-white to bg-surface-50 with hover:bg-surface-100, because a
+ *     hover that resolves to the same value as the rest state reads as a dead
+ *     control. Classification artifact:
+ *     .antigravity/waves/PALETTE-CLASSIFICATION-2026-11-29.md
  * ============================================================
  */
 
@@ -85,7 +92,7 @@ export const RegulatoryCurrencyAlertBanner: React.FC<RegulatoryCurrencyAlertBann
             <button
               type="button"
               onClick={() => onViewSupersedingReport(report.supersededBySealId!)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-surface-300 hover:bg-surface-50 text-surface-900 text-xs font-semibold shadow-sm transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-50 border border-surface-300 hover:bg-surface-100 text-surface-900 text-xs font-semibold shadow-sm transition-colors"
             >
               <span>View Latest Report</span>
               <ExternalLink className="w-3.5 h-3.5 text-surface-600" />

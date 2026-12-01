@@ -49,16 +49,12 @@
 import type { Express, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { readFileSync, statSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { getSuburbList } from '../../services/suburbRegistryService.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
 
 /** public/data/suburb-choropleth.geojson, written by `npm run data:suburbs`. */
-const CHOROPLETH_PATH = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  '../../../public/data/suburb-choropleth.geojson',
-);
+const CHOROPLETH_PATH = resolve(process.cwd(), 'public/data/suburb-choropleth.geojson');
 
 const CHOROPLETH_METRICS = ['medianValueZar', 'zarPerSqm', 'propertyCount', 'valueChangePct'] as const;
 type ChoroplethMetric = (typeof CHOROPLETH_METRICS)[number];

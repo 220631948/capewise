@@ -79,7 +79,7 @@ const USERS = [
   {
     uid: "user-superadmin-001",
     email: "admin@capewise.dev",
-    password: "TestPass123!",
+    password: process.env.SEED_USER_PASSWORD || 'CHANGE_ME',
     displayName: "Super Admin",
     role: "super_admin",
     tenantId: "tenant-alpha",
@@ -88,7 +88,7 @@ const USERS = [
   {
     uid: "user-tenantadmin-001",
     email: "tenantadmin@capewise.dev",
-    password: "TestPass123!",
+    password: process.env.SEED_USER_PASSWORD || 'CHANGE_ME',
     displayName: "Tenant Admin Alpha",
     role: "tenant_admin",
     tenantId: "tenant-alpha",
@@ -97,7 +97,7 @@ const USERS = [
   {
     uid: "user-standard-001",
     email: "analyst@capewise.dev",
-    password: "TestPass123!",
+    password: process.env.SEED_USER_PASSWORD || 'CHANGE_ME',
     displayName: "Cape Town Analyst",
     role: "standard_user",
     tenantId: "tenant-alpha",
@@ -106,7 +106,7 @@ const USERS = [
   {
     uid: "user-standard-002",
     email: "viewer@capewise.dev",
-    password: "TestPass123!",
+    password: process.env.SEED_USER_PASSWORD || 'CHANGE_ME',
     displayName: "Read Only User",
     role: "standard_user",
     tenantId: "tenant-alpha",
@@ -115,7 +115,7 @@ const USERS = [
   {
     uid: "user-tenantadmin-002",
     email: "admin@beta.dev",
-    password: "TestPass123!",
+    password: process.env.SEED_USER_PASSWORD || 'CHANGE_ME',
     displayName: "Beta Admin",
     role: "tenant_admin",
     tenantId: "tenant-beta",

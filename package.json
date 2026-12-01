@@ -35,6 +35,7 @@
     "security:gate": "bash scripts/quality/security-gate.sh",
     "compliance:check": "bash scripts/quality/compliance-check.sh",
     "docs:links": "node scripts/qa/verify-doc-links.mjs",
+    "citations:gate": "node scripts/qa/verify-citation-drift.mjs",
     "docs:specs": "node scripts/qa/verify-specification-suite.mjs",
     "docs:mermaid": "node scripts/qa/verify-mermaid-blocks.mjs",
     "governance:gate": "node scripts/qa/verify-user-facing-governance-leaks.mjs",

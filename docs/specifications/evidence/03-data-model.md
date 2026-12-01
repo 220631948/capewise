@@ -1,9 +1,10 @@
 <!--
-FILE: /tmp/capewise-spec/evidence/03-data-model.md
+FILE: docs/specifications/evidence/03-data-model.md
 PURPOSE: Forensic evidence pack for the CapeWise persistence + data-model domain (Firestore, Postgres/Drizzle, caches, object storage, search index).
-LAST-VERIFIED: 2026-11-14 (audit write path re-verified against the working tree; all other rows retain their 2026-10-06 evidence and were not re-run)
+LAST-VERIFIED: 2026-11-29 (C5 `watchlists`/`match_logs` rows and the watchlist-tombstone row re-verified against the working tree; all other rows retain their 2026-10-06/2026-11-14 evidence and were not re-run)
 CHANGE NOTES: - Initial capture for the data-model specification.
   - 2026-11-14: corrected the audit write path (server Admin-SDK route, no direct client write), the platform collection (`/platform/auditLogs/entries`), and the stale `ipAddress` / `user_profiles`-role facts; other facts retain their 2026-10-06 evidence.
+  - 2026-11-29: removed the `capewise_watchlist_{…}` localStorage-key row. The zero-consumer hook that wrote it (`src/hooks/usePropertyWatchlist.ts`) was deleted; watchlist state is Firestore-backed via the `watchlists` collection (`src/hooks/useWatchlists.ts:101`). The row is retained as an explicit "no such key" entry so the key is not re-invented.
 -->
 
 # Evidence Pack 03 — Data Model & Persistence
@@ -287,7 +288,7 @@ Record shapes for the cadastre cache (`offlineCadastreService.ts:60-92`): `Offli
 | `capewise_maps_diagnostics_v1` | Google Maps diagnostics ring buffer | `src/utils/mapsDiagnostics.ts:73` |
 | `capewise_analytics_consent` | GA4 consent state (POPIA) | `src/types/analytics.ts:105`; `services/analytics/ga4AnalyticsHelper.ts:105,114` |
 | `capewise_parcel_salt` | POPIA parcel-hash salt | `src/types/analytics.ts:104`; `services/analytics/parcelHashSalt.ts:70,91` |
-| `capewise_watchlist_{…}` | local watchlist prefix | `src/hooks/usePropertyWatchlist.ts:37` |
+| *(no `capewise_watchlist_{…}` key)* | watchlist state is Firestore-backed, not localStorage | `src/hooks/useWatchlists.ts:101` (`watchlists` collection) |
 | `gmp_quota_{tenantId}_{YYYY-MM-DD}` | per-day GMP call counter (mirrors Firestore) | `src/hooks/useQuotaMonitor.ts:72,117` |
 | `gmp_quota_limit_{tenantId}` | cached quota ceiling | `useQuotaMonitor.ts:74` |
 | `workspace_active_project_id` | active project; default `'proj-default-workspace'` | `src/contexts/WorkspaceContext.tsx:72,100,110,139` |
@@ -295,6 +296,8 @@ Record shapes for the cadastre cache (`offlineCadastreService.ts:60-92`): `Offli
 | `layerPanelOpenGroups` | UI panel state | `src/components/map/LayerPanel.tsx` |
 | `recentPropertySearches` | recent searches (`RECENT_SEARCHES_KEY`) | `src/hooks/useRecentSearches.ts:40` |
 | `gis_layers_cache_key` | legacy layer cache marker (removed on clear) | `src/**` |
+
+> **Caveat (2026-11-29):** the `capewise_watchlist_{…}` row above is a tombstone, not a live key — its only writer (`src/hooks/usePropertyWatchlist.ts`) was deleted. "Exhaustive, literal" therefore covers the keys that exist today plus this one documented absence; the `capewise_watchlist_` prefix appears nowhere else in the repository.
 
 **sessionStorage keys:** `capewise_session_deals` (offline deal mirror, `src/hooks/useDeals.ts:65`), `capewise_latency_events`/event ring (`STORAGE_KEY` in a telemetry module).
 
