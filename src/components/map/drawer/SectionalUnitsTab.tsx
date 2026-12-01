@@ -24,6 +24,9 @@
  *     monthly rates per unit, EUA list
  *   - Rates unavailable edge: advisory badge when parent valuation is null/0
  *   - Unit row click → single-unit detail card replacing roster view
+ *   - Listens for the 'capewise:unit-selected' window event (dispatched by
+ *     SectionalUnitsLayer marker clicks) and opens that unit's detail card,
+ *     so a map marker click lands directly on the unit detail view
  *   - WCAG AA: keyboard-navigable rows, focus-ring, accessible labels,
  *     surface-* / primary-* / state-* design tokens only
  *
@@ -46,10 +49,12 @@
  *     Free/Pro roster split, blurred teaser, PQ% derived valuation,
  *     coctFY2025() rates, rates-unavailable advisory badge, unit detail
  *     drill-in, WCAG AA keyboard/focus treatment, token-safe surfaces.
+ *   - 2026-11-30: Added 'capewise:unit-selected' window-event listener so
+ *     SectionalUnitsLayer marker clicks open this tab's unit detail view.
  * ============================================================
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Search, UserCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
@@ -148,6 +153,21 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
 }) => {
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Map integration: SectionalUnitsLayer dispatches 'capewise:unit-selected'
+  // on marker click. Mirror the selected unit so the map click opens this
+  // unit's detail card (replacing the roster). Name kept as a literal so the
+  // drawer chunk does not import the map-layer module.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ unit?: { id?: string } }>).detail;
+      const unitId = detail?.unit?.id;
+      if (unitId) setSelectedUnitId(unitId);
+    };
+    window.addEventListener('capewise:unit-selected', handler);
+    return () => window.removeEventListener('capewise:unit-selected', handler);
+  }, []);
 
   let role = 'standard_user';
   let isProEntitled = false;

@@ -154,6 +154,7 @@
  *   - 2026-09-21 (Task 2): Relocated similarParcelsState HUD and context toast from
  *     top-center to bottom-center to free map canvas center from occlusion.
  *   - 2026-11-29 (symbology loop + furniture): passes each active layer's symbologyConfig into ActiveVectorLayer, which is what finally lets a configured renderer reach the paint. Added a visible map title badge (the sr-only h1 was the only title), a working locate-me control that populates the previously-dead userLocation source, and a single SpatialDiagnosticsOverlay mount with responsive positioning.
+ *   - 2026-11-30 (PBI-015 sectional title units): enriches the selected parcel with its tenant-seeded sectional scheme (sectionalSchemeRecord) and passes it as drawerFeature so the RightDetailDrawer 'Scheme Units' tab mounts; mounts SectionalUnitsLayer (clustered unit markers, Pro-gated via sectionalRosterPro) with marker clicks opening the drawer's unit detail; 'scheme-units' added to deep-link validTabs. Scheme discovery stays free — only the roster and markers are gated.
 
  *   - Has an eslint-disable @typescript-eslint/no-explicit-any directive at the top
  *   - Uses useToast() for non-blocking feedback (toast over window.alert)
@@ -371,6 +372,8 @@ import { mergeParcelGeometries } from "@/services/siteAssemblyService";
 
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
+import { sectionalTitleStore } from "@/services/property/SectionalTitleStore";
+import { useEntitlement } from "@/hooks/useEntitlement";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
@@ -390,6 +393,11 @@ import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
 const AddressPointLayer = lazy(() => import("@/components/map/AddressPointLayer"));
+// Sectional title units (PBI-015): clustered GeoJSON overlay behind the tenant-seeded scheme.
+// Small module, but kept off the eager chunk like its sibling point layers.
+const SectionalUnitsLayer = lazy(() =>
+  import("@/components/map/SectionalUnitsLayer").then((m) => ({ default: m.SectionalUnitsLayer }))
+);
 // Interaction-gated workstation surfaces. Each renders only behind a default-false flag, so
 // keeping them static put ~63 KB of source into the eagerly-parsed MapPage chunk. Every render
 // site below is wrapped in its own <Suspense fallback={null}> — without a local boundary these
@@ -1142,6 +1150,55 @@ export const MapPage = () => {
     isFetchingFeature, setIsFetchingFeature,
     hoveredParcel, setHoveredParcel,
   } = useParcelSelection();
+
+  // === PBI-015: Sectional Title Unit Disambiguation ===
+  // The signing-in tenant's demo scheme was seeded on first sign-in
+  // (AuthContext). Enrich the selected parcel with its scheme so the
+  // RightDetailDrawer 'Scheme Units' tab mounts, and expose the unit
+  // roster for SectionalUnitsLayer's clustered markers.
+  const {
+    isEntitled: sectionalRosterPurchased,
+  } = useEntitlement({
+    sg26: selectedErf
+      ? String((selectedErf as any).sg26Code ?? selectedErf.erfNumber ?? selectedErf.id ?? '')
+      : '',
+    featureKey: 'sectional-units',
+  });
+
+  const sectionalSchemeRecord = useMemo(() => {
+    if (!selectedErf || !profile?.tenantId) return null;
+    try {
+      const parcelKey = String(
+        (selectedErf as any).sg26Code ?? selectedErf.erfNumber ?? selectedErf.id
+      );
+      const scheme = sectionalTitleStore.getSchemeByParentErf(parcelKey, profile.tenantId);
+      if (!scheme) return null;
+      return { ...scheme, sections: sectionalTitleStore.getSectionsBySchemeId(scheme.id) };
+    } catch (err) {
+      console.warn('[MapPage] Sectional scheme resolution failed:', err);
+      return null;
+    }
+  }, [selectedErf, profile?.tenantId]);
+
+  const sectionalUnits = useMemo(
+    () => sectionalSchemeRecord?.sections ?? [],
+    [sectionalSchemeRecord]
+  );
+
+  // Mirror SectionalUnitsTab's tier logic: non-standard roles (tenant_admin,
+  // super_admin) count as Pro; otherwise a purchased per-parcel entitlement
+  // unlocks the roster. Standard users without entitlement see the drawer
+  // teaser and no unit markers.
+  const sectionalRosterPro =
+    (profile?.role && profile.role !== 'standard_user') || sectionalRosterPurchased;
+
+  // Feature passed to RightDetailDrawer carries the scheme so the
+  // 'Scheme Units' tab mounts for this parcel.
+  const drawerFeature = useMemo(() => {
+    if (!selectedErf) return selectedErf;
+    if (!sectionalSchemeRecord) return selectedErf;
+    return { ...selectedErf, sectionalScheme: sectionalSchemeRecord } as typeof selectedErf;
+  }, [selectedErf, sectionalSchemeRecord]);
   const setActiveMajorOverlay = useOverlayRegistry((s) => s.setActiveMajorOverlay);
   const setMobileSheetOpen = useOverlayRegistry((s) => s.setMobileSheetOpen);
 
@@ -1298,7 +1355,7 @@ export const MapPage = () => {
       // Canonical ids + legacy aliases that normalizeDrawerTab still accepts.
       const validTabs = [
         'overview', 'planning', 'zoning', 'valuation', 'environment', 'deals',
-        'env', 'massing3d', 'documents',
+        'env', 'massing3d', 'documents', 'scheme-units',
       ];
       if (validTabs.includes(tabParam.toLowerCase())) {
         setRightDrawerTab(tabParam.toLowerCase() as RightDetailDrawerTab);
@@ -4571,6 +4628,23 @@ export const MapPage = () => {
             />
           </Suspense>
         )}
+        {/* Sectional title units (PBI-015): clustered unit markers over the
+            selected parent erf. Renders only when the parcel resolves a scheme
+            for this tenant (seeded on first sign-in) and the roster is
+            Pro-gated; clicking a marker opens the unit detail in the drawer. */}
+        {sectionalSchemeRecord && selectedErf && (
+          <Suspense fallback={null}>
+            <SectionalUnitsLayer
+              visible={sectionalRosterPro}
+              units={sectionalUnits}
+              parentErfId={String(selectedErf.id)}
+              onUnitSelect={() => {
+                setDrawerOpen(true);
+                setRightDrawerTab('scheme-units' as unknown as RightDetailDrawerTab);
+              }}
+            />
+          </Suspense>
+        )}
         {/* Official CoCT suburb boundaries — default-on, independently toggleable.
             Queryable-only (no source contract): geometry arrives at runtime through
             /api/proxy from the municipal suburbs FeatureServer. */}
@@ -6190,7 +6264,7 @@ export const MapPage = () => {
               <RightDetailDrawer
                 isOpen={drawerOpen || selectedParcelsList.length > 1}
                 setIsOpen={setDrawerOpen}
-                feature={selectedErf}
+                feature={drawerFeature}
                 selectedParcels={selectedParcelsList}
                 onClearSelection={() => spatialSelection.clear()}
                 onSelectSingleParcel={(p) => {

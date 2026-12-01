@@ -17,6 +17,9 @@
  *   - Expose auth readiness contract via authReadyPromise/isAuthInitialized
  *   - Handle auth-required token refresh events
  *   - Defers Firebase auth initialization on public routes to improve LCP
+ *   - Seeds the per-tenant sectional-title demo fixture on first sign-in
+ *     (PBI-015): each tenant gets its own copy of the Sea Point demo scheme
+ *     because the shared 'system' fixture is invisible to non-system callers
  *
  * ARCHITECTURE ROLE:
  *   Context provider wrapping the app; consumed by most components
@@ -58,6 +61,9 @@
  *     - Protected routes (/app/*) initialize auth immediately
  *     - Public routes defer auth initialization using requestIdleCallback
  *   - 2026-09-09: Stabilized dev user restoration with userRef value guard to prevent redundant setUser calls and cascading consumer remount loops, while ensuring useAppStore remains synchronized with the dev session.
+ *   - 2026-11-30 (PBI-015): seeds sectionalTitleStore.seedDemoForTenant(claims.tenantId)
+ *     once per tenant when claims first resolve, so the Scheme Units tab and
+ *     SectionalUnitsLayer have a tenant-owned demo fixture to resolve.
  *
  * AI AGENT NOTES:
  *   - Do not gate login page on user presence; authReadyPromise means initialized, not authenticated
@@ -80,6 +86,7 @@ import { isAdminEmail } from '@/lib/adminEmails';
 import { normalizeRole } from '@/lib/roles';
 import { clearAllMapLocalState } from '@/hooks/useMapSessionPersistence';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
+import { sectionalTitleStore } from '@/services/property/SectionalTitleStore';
 
 interface AuthContextType {
   user: User | null;
@@ -161,6 +168,13 @@ export const AuthContext = createContext<AuthContextType | undefined>(undefined)
  */
 const LEGACY_DEV_SESSION_KEY = 'capewise_dev_user';
 
+/**
+ * PBI-015: tenant ids whose sectional-title demo fixture has already been
+ * seeded in this page session. seedDemoForTenant is idempotent per tenant;
+ * this set keeps the once-per-sign-in cheap and observable.
+ */
+const seededSectionalDemoTenants = new Set<string>();
+
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const userRef = React.useRef<User | null>(null);
@@ -197,6 +211,23 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       return () => window.removeEventListener('auth-required', handler as EventListener);
     }
   }, []);
+
+  // PBI-015: seed this tenant's sectional-title demo fixture the first time
+  // their tenantId resolves. The shared 'system' fixture is invisible to all
+  // non-system callers, so a tenant owns no sectional data until seeded. The
+  // seed writes tenant-scoped composite keys only — it never mutates the
+  // system pre-seed or any other tenant's data.
+  useEffect(() => {
+    const tenantId = claims?.tenantId;
+    if (!tenantId) return;
+    if (seededSectionalDemoTenants.has(tenantId)) return;
+    seededSectionalDemoTenants.add(tenantId);
+    try {
+      sectionalTitleStore.seedDemoForTenant(tenantId);
+    } catch (err) {
+      console.warn('[AuthContext] Sectional-title demo seed failed:', err);
+    }
+  }, [claims?.tenantId]);
 
 const isProtectedRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/app');
 
