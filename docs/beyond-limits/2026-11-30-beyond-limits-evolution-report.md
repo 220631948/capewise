@@ -82,9 +82,14 @@ financials but no live GIS. CapeWise bridges both, and this cycle added the
 
 ## E. Implementation Backlog (actionable)
 
-1. Wire `DevelopmentPrecedentCard` into the parcel detail drawer UI (component is
-   built & unit-tested; integration point is `src/components/map/drawer/`).
-2. Add a precedent fetch hook mirroring `useBufferAnalysis`/`useParcelSelection`.
+1. ~~Wire `DevelopmentPrecedentCard` into the parcel detail drawer UI~~ **DONE 2026-12-01**
+   (`4bde3c8a`): `DevelopmentPrecedentSection` container mounted in
+   `ParcelPlanningTab` beneath `DevelopmentRightsCard`; chain verified
+   `drawer/PlanningTab.tsx:87` → `ParcelPlanningTab` → section → card.
+2. ~~Add a precedent fetch hook~~ **DONE 2026-12-01** (`4bde3c8a`):
+   `src/services/planning/developmentPrecedentClient.ts` — identity extraction,
+   URL builder, Bearer-token auth, and outcome mapping (200 ok / 502+504
+   unavailable / 401 / 403 / offline) with 8 injected-dependency unit tests.
 3. GeoAI NL→spatial-query spike against `src/agent-core` (MAX_STEPS=8 engine).
 4. Replace static heritage seed with live ODP_SPLIT_3 layer (DATA-022 registered).
 5. Add a licence-gate CI assertion that every `mapLayerRegistry` source has a
@@ -108,6 +113,13 @@ New files on `feat/beyond-limits-development-precedent`:
   `test:quality`.
 - `docs/planning/08-licence-registry.json` — DATA-019…023 CoCT open-data rows.
 - `docs/competitive/competitive-matrix.md` — evidence-tier legend + VERIFIED row.
+- `src/services/planning/developmentPrecedentClient.ts` — browser adapter
+  (identity extraction, auth header, outcome mapping); `4bde3c8a`.
+- `src/components/planning/DevelopmentPrecedentSection.tsx` — stateful drawer
+  container (loading / slow-network / empty / 401 / 403 / offline / error+retry);
+  `4bde3c8a`.
+- `src/services/planning/__tests__/developmentPrecedentClient.unit.test.ts` —
+  8 client tests; `4bde3c8a`.
 
 ---
 
@@ -127,6 +139,18 @@ New files on `feat/beyond-limits-development-precedent`:
   `bp-residential-stratified.mjs`) measured live join coverage; known miss-cause:
   same ERF number reused across suburbs → resolved by binding erf **and** suburb,
   never by widening the parcel identity.
+- 2026-12-01 UI-wiring gates (`4bde3c8a`): `npx tsx --test` across card + client +
+  service suites → **tests 28 / pass 28 / fail 0**; `npx tsc --noEmit` → **0 errors**;
+  eslint on all touched files → clean; `npm run build` → **exit 0**.
+- Route smoke re-run 2026-12-01 (live): `LIVE 200 TIER_1_OFFICIAL_REGISTER records=2`,
+  `NO_RECORD 200 NO_RECORD_ON_REGISTER records=0`, `MISSING_ERF 400`, `UNAUTH 401`.
+- Live register metadata check 2026-12-01: the Building Plan Approvals layer
+  exposes 28 fields and **no SG26 key** — so (ERF_Number + Suburb) is the full
+  stable identity the source offers; SG26 is carried as provenance only.
+- Stratified coverage (live, 2026-12-01): sample=60 hit rate **8.3%**
+  (misses: erf present under different suburb labels — correctly not attributed);
+  stratified sample=40 hit rate **5%** (20 erf absent from register,
+  18 under different suburb labels; 0 matched via normalisation alone).
 
 Unresolved: full `npm run test:quality` wrapper cannot run in this sandbox (tsx IPC
 EPERM) — invoked per-file instead; PostGIS MCP requires credentials not present.
@@ -138,7 +162,9 @@ EPERM) — invoked per-file instead; PostGIS MCP requires credentials not presen
 - **Decision:** join precedent on (erfNumber + suburb + sg26), never widen identity.
   *Why:* ERF numbers are not unique across suburbs; live probes showed the same ERF
   mapping to ATLANTIS INDUSTRIAL, PAREL VALLEI, etc. Widening would attribute other
-  suburbs' approvals to a parcel — a false-clearance risk.
+  suburbs' approvals to a parcel — a false-clearance risk. 2026-12-01 metadata check
+  confirmed the register has no SG26 field, so erf+suburb is the strongest binding
+  the source supports; sg26 is carried as provenance, not used to widen the join.
 - **Decision:** render "no record" as `NO_RECORD_ON_REGISTER`, never `0 approvals`.
   *Why:* absence of a register row is not evidence of zero approvals.
 - **Decision:** add CoCT datasets to the licence register rather than treat them as

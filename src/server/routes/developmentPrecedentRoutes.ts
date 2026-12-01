@@ -31,6 +31,9 @@
  *     mismatch between them is a caller error, not a silent substitution.
  *   - Never widen the parcel identity the client supplied by querying the
  *     cadastral service on its behalf without the same binding check.
+ *   - 2026-12-01 live metadata check: this register exposes 28 fields and no
+ *     SG26 key, so (ERF_Number + Suburb) is the full stable identity the
+ *     source offers; SG26 travels as provenance only, never widens the join.
  * ============================================================
  */
 
