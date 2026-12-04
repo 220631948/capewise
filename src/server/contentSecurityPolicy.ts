@@ -9,7 +9,8 @@
  * RESPONSIBILITIES:
  *   - Preserve the production CSP byte-for-byte for Firebase Hosting parity
  *   - Add the same nonce to script-src and style-src in development
- *   - Never use unsafe-inline or unsafe-eval
+ *   - Allow style attributes (React/MapLibre) but never style-src unsafe-inline
+ *     or any script-src unsafe-inline/unsafe-eval
  *
  * ARCHITECTURE ROLE:
  *   Shared policy builder used by server.ts and the CSP contract regression test.
@@ -34,9 +35,10 @@ export const PRODUCTION_CONTENT_SECURITY_POLICY =
   "default-src 'self'; " +
   "script-src 'self' https://www.gstatic.com https://www.google.com https://www.googletagmanager.com https://maps.googleapis.com; " +
   "style-src 'self' https://fonts.googleapis.com; " +
+  "style-src-attr 'unsafe-inline'; " +
   "font-src 'self' data:; " +
   "img-src 'self' data: blob: https:; " +
-  "connect-src 'self' https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; " +
+  "connect-src 'self' data: https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; " +
   "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://accounts.google.com; " +
   "worker-src 'self' blob:; " +
   "child-src 'self' blob:; " +
@@ -46,9 +48,7 @@ export const PRODUCTION_CONTENT_SECURITY_POLICY =
   "report-uri https://capewise-fd-dev-api.azurewebsites.net/api/csp-report;";
 
 // Dev-only additions layered on top of the production contract.
-// R1: index.html's loader shell uses inline style attributes, which nonces do not cover.
-const DEV_STYLE_SRC_ATTR = " style-src-attr 'unsafe-inline';";
-// R2: local Firebase/Firestore/Auth emulators reachable only on loopback in development.
+// Local Firebase/Firestore/Auth emulators reachable only on loopback in development.
 const DEV_CONNECT_ORIGINS = " http://127.0.0.1:18080 http://127.0.0.1:9099";
 
 export function contentSecurityPolicyForMode(
@@ -69,9 +69,7 @@ export function contentSecurityPolicyForMode(
     // Nonce covers Vite's React-refresh preamble and dev-injected <style>.
     .replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`)
     .replace("style-src 'self'", `style-src 'self' 'nonce-${nonce}'`)
-    // R1: style attributes are not covered by nonces — dev only.
-    .replace("https://fonts.googleapis.com; ", "https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; ")
-    // R2: emulator origins reachable only on loopback in development.
+    // Emulator origins reachable only on loopback in development.
     .replace("https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; ", `https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net${DEV_CONNECT_ORIGINS}; `)
     // Dev violations must not POST to the production report endpoint.
     .replace(" report-uri https://capewise-fd-dev-api.azurewebsites.net/api/csp-report;", ";");
