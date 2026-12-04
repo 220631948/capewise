@@ -181,6 +181,16 @@ export const AppLayout = () => {
   const isAnyDegraded = services.some(s => s.status === 'degraded');
   const isAnyChecking = services.some(s => s.status === 'checking');
 
+  // CAPE-001: persist the collapse state on every change so a hard refresh
+  // keeps the user's choice. Storage failure degrades to session-only.
+  useEffect(() => {
+    try {
+      localStorage.setItem('capewise_sidebar_collapsed', String(sidebarCollapsed));
+    } catch {
+      // Storage unavailable (private mode / SSR); collapse stays session-only.
+    }
+  }, [sidebarCollapsed]);
+
   if (!isAuthReady) {
     return (
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-surface-50 text-surface-900 font-sans">
@@ -207,18 +217,6 @@ export const AppLayout = () => {
     connectionStatusLabel = 'Syncing gateways';
     statusColorDot = 'bg-sky-400 animate-pulse';
   }
-
-  // (sidebarCollapsed state is declared with the other hooks above.)
-
-  // CAPE-001: persist the collapse state on every change so a hard refresh
-  // keeps the user's choice. Storage failure degrades to session-only.
-  useEffect(() => {
-    try {
-      localStorage.setItem('capewise_sidebar_collapsed', String(sidebarCollapsed));
-    } catch {
-      // Storage unavailable (private mode / SSR); collapse stays session-only.
-    }
-  }, [sidebarCollapsed]);
 
   const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
   const showFullscreenElements = isMapFullscreen && isMapRoute;
