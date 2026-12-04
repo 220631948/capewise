@@ -84,6 +84,10 @@ if tail -n 1 "${STAGE_DIR}/dist/server.cjs" | grep -q '^//# sourceMappingURL='; 
   sed -i '$ d' "${STAGE_DIR}/dist/server.cjs"
 fi
 cp package.json "${STAGE_DIR}/package.json"
+# The choropleth route reads process.cwd()/public/data at runtime, so the
+# generated artifact must ship with the server bundle.
+mkdir -p "${STAGE_DIR}/public/data"
+cp public/data/suburb-choropleth.geojson "${STAGE_DIR}/public/data/suburb-choropleth.geojson"
 if [ -f "firebase-applet-config.json" ]; then
   cp firebase-applet-config.json "${STAGE_DIR}/firebase-applet-config.json"
 fi
