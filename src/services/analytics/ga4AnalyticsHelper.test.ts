@@ -49,7 +49,7 @@ let mockStorage: Record<string, string> = {};
 let mockDataLayer: unknown[] = [];
 let mockGtagCalls: unknown[][] = [];
 
-const originalEnvId = import.meta.env.VITE_GA4_MEASUREMENT_ID;
+const originalEnvId = process.env.VITE_GA4_MEASUREMENT_ID;
 
 function setupMockBrowserEnvironment() {
   mockScripts = [];
@@ -117,9 +117,9 @@ function setupMockBrowserEnvironment() {
 
 function restoreOriginalEnv() {
   if (originalEnvId !== undefined) {
-    import.meta.env.VITE_GA4_MEASUREMENT_ID = originalEnvId;
+    process.env.VITE_GA4_MEASUREMENT_ID = originalEnvId;
   } else {
-    delete import.meta.env.VITE_GA4_MEASUREMENT_ID;
+    delete process.env.VITE_GA4_MEASUREMENT_ID;
   }
 }
 
@@ -127,7 +127,7 @@ function restoreOriginalEnv() {
 beforeEach(() => {
   setupMockBrowserEnvironment();
   // Clear env measurement ID and reset analytics helper state
-  delete import.meta.env.VITE_GA4_MEASUREMENT_ID;
+  delete process.env.VITE_GA4_MEASUREMENT_ID;
   initAnalytics();
 });
 
@@ -140,7 +140,7 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 test('initAnalytics() returns false and remains uninitialized when VITE_GA4_MEASUREMENT_ID is missing', () => {
-  delete import.meta.env.VITE_GA4_MEASUREMENT_ID;
+  delete process.env.VITE_GA4_MEASUREMENT_ID;
   const result = initAnalytics();
   assert.equal(result, false);
   assert.equal(isAnalyticsEnabled(), false);
@@ -148,7 +148,7 @@ test('initAnalytics() returns false and remains uninitialized when VITE_GA4_MEAS
 });
 
 test('initAnalytics() returns false when VITE_GA4_MEASUREMENT_ID is empty or whitespace-only', () => {
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = '   ';
+  process.env.VITE_GA4_MEASUREMENT_ID = '   ';
   const result = initAnalytics();
   assert.equal(result, false);
   assert.equal(isAnalyticsEnabled(), false);
@@ -157,7 +157,7 @@ test('initAnalytics() returns false when VITE_GA4_MEASUREMENT_ID is empty or whi
 
 test('initAnalytics() bootstraps GA4 successfully with valid measurement ID', () => {
   const testId = 'G-TEST12345';
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = testId;
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
 
   const result = initAnalytics();
   assert.equal(result, true);
@@ -199,7 +199,7 @@ test('initAnalytics() bootstraps GA4 successfully with valid measurement ID', ()
 
 test('initAnalytics() deduplicates script tag injection on repeated calls', () => {
   const testId = 'G-TEST12345';
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = testId;
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
 
   initAnalytics();
   assert.equal(mockScripts.length, 1);
@@ -211,7 +211,7 @@ test('initAnalytics() deduplicates script tag injection on repeated calls', () =
 
 test('initAnalytics() restores prior granted consent from localStorage', () => {
   const testId = 'G-TEST12345';
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = testId;
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
   mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
 
   const result = initAnalytics();
@@ -234,7 +234,7 @@ test('initAnalytics() restores prior granted consent from localStorage', () => {
 
 test('initAnalytics() restores prior denied consent from localStorage', () => {
   const testId = 'G-TEST12345';
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = testId;
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
   mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'denied';
 
   const result = initAnalytics();
@@ -255,7 +255,7 @@ test('initAnalytics() restores prior denied consent from localStorage', () => {
 
 test('setAnalyticsConsent(true) enables analytics and updates gtag immediately', () => {
   const testId = 'G-TEST12345';
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = testId;
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
   initAnalytics();
 
   assert.equal(isAnalyticsEnabled(), false);
@@ -278,7 +278,7 @@ test('setAnalyticsConsent(true) enables analytics and updates gtag immediately',
 
 test('setAnalyticsConsent(false) disables analytics and updates gtag immediately', () => {
   const testId = 'G-TEST12345';
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = testId;
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
   mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
   initAnalytics();
 
@@ -320,7 +320,7 @@ test('setAnalyticsConsent() handles localStorage exception gracefully', () => {
 
 test('isAnalyticsEnabled() returns false if window.gtag is missing', () => {
   const testId = 'G-TEST12345';
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = testId;
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
   mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
   initAnalytics();
 
@@ -341,7 +341,7 @@ test('emit() returns false when analytics is disabled', () => {
 
 test('emit() emits valid registered event when analytics is enabled and consented', () => {
   const testId = 'G-TEST12345';
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = testId;
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
   mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
   initAnalytics();
 
@@ -360,7 +360,7 @@ test('emit() emits valid registered event when analytics is enabled and consente
 
 test('emit() rejects unregistered events or off-catalog parameters', () => {
   const testId = 'G-TEST12345';
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = testId;
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
   mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
   initAnalytics();
 
@@ -376,7 +376,7 @@ test('emit() rejects unregistered events or off-catalog parameters', () => {
 
 test('emit() rejects payloads containing PII parameters', () => {
   const testId = 'G-TEST12345';
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = testId;
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
   mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
   initAnalytics();
 
@@ -389,7 +389,7 @@ test('emit() rejects payloads containing PII parameters', () => {
 
 test('emitParcelEvent() emits parcel_linked: false on salt outage fallback', async () => {
   const testId = 'G-TEST12345';
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = testId;
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
   mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
   initAnalytics();
 
@@ -410,7 +410,7 @@ test('emitParcelEvent() emits parcel_linked: false on salt outage fallback', asy
 
 test('emitParcelEvent() emits parcel_hash and salt_quarter when cached salt is present', async () => {
   const testId = 'G-TEST12345';
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = testId;
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
   mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
 
   // Seed valid cached salt
@@ -448,7 +448,7 @@ test('emitParcelEvent() emits parcel_hash and salt_quarter when cached salt is p
 
 test('setAnalyticsUser() binds user_id and user_properties when enabled', () => {
   const testId = 'G-TEST12345';
-  import.meta.env.VITE_GA4_MEASUREMENT_ID = testId;
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
   mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
   initAnalytics();
 
