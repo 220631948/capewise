@@ -390,6 +390,7 @@ import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
 import { renderMapShell } from './src/entry-server.tsx';
 import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
+import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
@@ -5735,6 +5736,8 @@ Your answers MUST adhere to the following rules:
   app.use(createSurveyRouter(requireAuth(), adminRequireRole));
   app.use('/api/environmental/risk', mapsLimiter);
   app.use(createEnvironmentalRiskRouter(requireAuth()));
+  app.use('/api/planning/parcels', mapsLimiter);
+  app.use(createDevelopmentPrecedentRouter(requireAuth()));
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use(createAccessibilityRouter(undefined, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
