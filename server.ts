@@ -245,6 +245,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  * ============================================================
  */
 
+import { safeErrorMessage, sendSafeError } from './src/server/http/sendSafeError.ts';
 import dotenv from 'dotenv';
 dotenv.config();
 import { initServerSentry, setupServerErrorHandler } from './src/server/sentry';
@@ -1165,7 +1166,9 @@ async function startServer() {
       }
     } catch (err: any) {
       console.warn("[PROXY_WARN] Upstream fetch unavailable:", err.message, url);
-      res.status(200).json({ error: err.message, features: [], fallback: true });
+      // The upstream host/driver detail stays in the server log above; a
+      // degraded 200 must not relay it to the client.
+      res.status(200).json({ error: 'Upstream data unavailable', features: [], fallback: true });
     }
   });
 
@@ -1405,7 +1408,7 @@ async function startServer() {
         });
       } catch (err: any) {
         console.error("[DEV_LOGIN_ERR]", err);
-        return res.status(500).json({ error: err.message });
+        return sendSafeError(res, err);
       }
     };
 
@@ -1457,7 +1460,7 @@ async function startServer() {
       res.json({ success: true, message: `Successfully processed ${featureCount} features.` });
     } catch (err: any) {
       console.error("GEOJSON_PROCESS_ERROR", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -1499,7 +1502,7 @@ async function startServer() {
 
       res.json({ success: true, message: "Tile recomputation triggered successfully." });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -2396,7 +2399,7 @@ Your answers MUST adhere to the following rules:
       res.json({ analysis: text, timestamp: new Date().toISOString() });
     } catch (err: any) {
       console.error('Spatial Analyze error:', err);
-      res.status(500).json({ error: err.message || "Failed to synthesize geospatial text analysis" });
+      sendSafeError(res, err, { message: "Failed to synthesize geospatial text analysis" });
     }
   });
 
@@ -2710,7 +2713,7 @@ Your answers MUST adhere to the following rules:
       }
     } catch (err: any) {
       console.error('StreetView Availability Error', err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -2780,7 +2783,7 @@ Your answers MUST adhere to the following rules:
 
       res.json({ success: true, message: "Admin bootstrapped successfully", resetLink });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -2833,9 +2836,9 @@ Your answers MUST adhere to the following rules:
       return res.json({ logs });
     } catch (err: any) {
       if (err instanceof AuditAuthorizationError) {
-        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
-      return res.status(500).json({ error: err.message || 'Internal audit log query failure' });
+      return sendSafeError(res, err, { message: 'Internal audit log query failure' });
     }
   });
 
@@ -2895,9 +2898,9 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       if (err instanceof TenantInviteError) {
-        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
-      return res.status(500).json({ error: err.message || 'Internal failure creating invite' });
+      return sendSafeError(res, err, { message: 'Internal failure creating invite' });
     }
   });
 
@@ -2915,9 +2918,9 @@ Your answers MUST adhere to the following rules:
       return res.json({ invites });
     } catch (err: any) {
       if (err instanceof TenantInviteError) {
-        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
-      return res.status(500).json({ error: err.message || 'Internal failure listing invites' });
+      return sendSafeError(res, err, { message: 'Internal failure listing invites' });
     }
   });
 
@@ -2958,9 +2961,9 @@ Your answers MUST adhere to the following rules:
       return res.json({ success: true, invite });
     } catch (err: any) {
       if (err instanceof TenantInviteError) {
-        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
-      return res.status(500).json({ error: err.message || 'Internal failure revoking invite' });
+      return sendSafeError(res, err, { message: 'Internal failure revoking invite' });
     }
   });
 
@@ -3356,7 +3359,7 @@ Your answers MUST adhere to the following rules:
       res.json({ success: true, uid: user.uid, message: "User created and initialized successfully" });
     } catch (err: any) {
       console.error('Create User Error', err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -3419,7 +3422,7 @@ Your answers MUST adhere to the following rules:
       res.json({ success: true, inviteLink, message: "User invited successfully" });
     } catch (err: any) {
       console.error('Invite Error', err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -3452,7 +3455,7 @@ Your answers MUST adhere to the following rules:
       res.json({ success: true, resetLink, message: "Refresh tokens revoked and reset link generated" });
     } catch (err: any) {
       console.error('Password Reset Error', err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -3499,7 +3502,7 @@ Your answers MUST adhere to the following rules:
       }
       res.json(enrichmentData);
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -3567,7 +3570,7 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       console.error('[Billing] Failed to create checkout session:', err);
-      return res.status(500).json({ error: err.message || "Failed to create checkout session" });
+      return sendSafeError(res, err, { message: "Failed to create checkout session" });
     }
   });
 
@@ -3619,7 +3622,7 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       console.error('[Billing] Webhook error:', err);
-      return res.status(500).json({ error: err.message || "Failed to process webhook" });
+      return sendSafeError(res, err, { message: "Failed to process webhook" });
     }
   });
 
@@ -3667,7 +3670,7 @@ Your answers MUST adhere to the following rules:
       return res.json(result);
     } catch (err: any) {
       console.error('[Billing] Failed to query entitlement status:', err);
-      return res.status(500).json({ error: err.message || "Failed to query entitlement status" });
+      return sendSafeError(res, err, { message: "Failed to query entitlement status" });
     }
   });
 
@@ -3712,7 +3715,7 @@ Your answers MUST adhere to the following rules:
         orderId: result.orderId,
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message || "Mock payment completion failed" });
+      return sendSafeError(res, err, { message: "Mock payment completion failed" });
     }
   });
 
@@ -3734,7 +3737,7 @@ Your answers MUST adhere to the following rules:
       const subscription = await subStore.getSubscription(tenantId);
       res.json({ subscription });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -3799,9 +3802,7 @@ Your answers MUST adhere to the following rules:
       return res.json(dossier);
     } catch (err: any) {
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
-      return res.status(500).json({
-        error: err.message || "Failed to assemble spatial property dossier"
-      });
+      return sendSafeError(res, err, { message: "Failed to assemble spatial property dossier" });
     }
   });
 
@@ -4044,7 +4045,7 @@ Your answers MUST adhere to the following rules:
        }
      } catch(err: any) {
         console.error("Solar API Error", err);
-        res.status(500).json({ error: err.message });
+        sendSafeError(res, err);
      }
   });
 
@@ -4180,7 +4181,7 @@ Your answers MUST adhere to the following rules:
         res.status(response.status).json(data);
       } catch (err: any) {
          console.error("Places Nearby Error", err);
-         res.status(500).json({ error: err.message });
+         sendSafeError(res, err);
       }
   });
 
@@ -4226,7 +4227,7 @@ Your answers MUST adhere to the following rules:
         res.status(response.status).json(data);
       } catch (err: any) {
          console.error("Autocomplete API Error", err);
-         res.status(500).json({ error: err.message });
+         sendSafeError(res, err);
       }
   });
 
@@ -4299,7 +4300,7 @@ Your answers MUST adhere to the following rules:
         res.status(response.status).json(data);
       } catch (err: any) {
          console.error("Places API Error", err);
-         res.status(500).json({ error: err.message });
+         sendSafeError(res, err);
       }
   });
 
@@ -4349,7 +4350,7 @@ Your answers MUST adhere to the following rules:
         res.json(data);
       } catch (err: any) {
          console.error("Place Detail Error", err);
-         res.status(500).json({ error: err.message });
+         sendSafeError(res, err);
       }
   });
 
@@ -4374,7 +4375,7 @@ Your answers MUST adhere to the following rules:
         res.send(Buffer.from(buffer));
       } catch (err: any) {
          console.error("Place Photo API Error", err);
-         res.status(500).json({ error: err.message });
+         sendSafeError(res, err);
       }
   });
 
@@ -4402,7 +4403,7 @@ Your answers MUST adhere to the following rules:
         res.json(data);
       } catch (err: any) {
         console.error("Routes API Error", err);
-        res.status(500).json({ error: err.message });
+        sendSafeError(res, err);
       }
   });
 
@@ -4429,7 +4430,7 @@ Your answers MUST adhere to the following rules:
       }
       res.status(404).json({ error: "Not enriched yet" });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -5340,7 +5341,7 @@ Your answers MUST adhere to the following rules:
       res.send(Buffer.from(arrayBuffer));
     } catch (err: any) {
       console.error('Earth Engine tile proxy error:', err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -5458,7 +5459,7 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       console.error("Pipeline Error:", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -5541,10 +5542,11 @@ Your answers MUST adhere to the following rules:
           { osm_id: "42398402", name: "Cape Town Station Hub", amenity: "transit_station", geom: "POINT(18.4241 -33.9249)", lat: -33.9249, lng: 18.4241, feature_type: "Rail/Bus Interchange" },
           { osm_id: "90842031", name: "Groote Schuur Academic Hospital", amenity: "hospital", geom: "POINT(18.4628 -33.9416)", lat: -33.9416, lng: 18.4628, feature_type: "Medical/Emergency" }
         ], 
-        error: err.message,
+        error: 'BigQuery query failed; showing Cape Town OSM preview fallback.',
+        upstreamDetailLogged: true,
         simulated: true,
         queryFailed: true,
-        message: `Your BigQuery client is instantiated, but the query failed: ${err.message}. Showing Cape Town OSM preview fallback.`
+        message: `Your BigQuery client is instantiated, but the query failed. Showing Cape Town OSM preview fallback.`
       });
     }
   });
@@ -5789,7 +5791,7 @@ Your answers MUST adhere to the following rules:
       res.json({ message: "Tenant registered successfully", tenantId, customToken });
     } catch(err: any) {
       console.error("REGISTER_TENANT_ERROR", err.stack);
-      res.status(500).json({error: err.message});
+      sendSafeError(res, err);
     }
   });
 
@@ -6040,7 +6042,7 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       const status = err.status || 500;
-      res.status(status).json({ error: err.message || 'Buffer failed', code: err.code || 'BUFFER_ERROR' });
+      res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Buffer failed' }), code: err.code || 'BUFFER_ERROR' });
     }
   });
 
@@ -6078,7 +6080,7 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       const status = err.status || 500;
-      res.status(status).json({ error: err.message || 'Intersect failed', code: err.code || 'INTERSECT_ERROR' });
+      res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Intersect failed' }), code: err.code || 'INTERSECT_ERROR' });
     }
   });
 
@@ -6103,7 +6105,7 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       const status = err.status || 500;
-      res.status(status).json({ error: err.message || 'Distance failed', code: err.code || 'DISTANCE_ERROR' });
+      res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Distance failed' }), code: err.code || 'DISTANCE_ERROR' });
     }
   });
 
@@ -6147,7 +6149,7 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       const status = err.status || 500;
-      res.status(status).json({ error: err.message || 'Buffer job enqueue failed', code: err.code || 'JOB_ENQUEUE_ERROR' });
+      res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Buffer job enqueue failed' }), code: err.code || 'JOB_ENQUEUE_ERROR' });
     }
   });
 
@@ -6179,7 +6181,7 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       const status = err.status || 500;
-      res.status(status).json({ error: err.message || 'Intersect job enqueue failed', code: err.code || 'JOB_ENQUEUE_ERROR' });
+      res.status(status).json({ error: safeErrorMessage(err, { status: status, message: 'Intersect job enqueue failed' }), code: err.code || 'JOB_ENQUEUE_ERROR' });
     }
   });
 
@@ -7058,7 +7060,7 @@ Your answers MUST adhere to the following rules:
       const meta = await service.getMetadata();
       res.json(meta);
     } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Failed to read PMTiles metadata', code: 'PMTILES_METADATA_ERROR' });
+      res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Failed to read PMTiles metadata' }), code: 'PMTILES_METADATA_ERROR' });
     }
   });
 
@@ -7208,7 +7210,7 @@ Your answers MUST adhere to the following rules:
       const summary = sectionalTitleService.getSchemeByParentErf(parcelId, isSuperAdmin ? undefined : userTenant);
       res.json(summary);
     } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Internal server error', code: 'SCHEME_LOOKUP_FAILED' });
+      res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SCHEME_LOOKUP_FAILED' });
     }
   });
 
@@ -7261,7 +7263,7 @@ Your answers MUST adhere to the following rules:
         },
       });
     } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Internal server error', code: 'PARCEL_DETAIL_FAILED' });
+      res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'PARCEL_DETAIL_FAILED' });
     }
   });
 
@@ -7303,7 +7305,7 @@ Your answers MUST adhere to the following rules:
         coordinates: [numLng, numLat],
       });
     } catch (err: any) {
-      res.status(500).json({ error: err.message, code: 'COORDINATE_LOOKUP_FAILED' });
+      sendSafeError(res, err, { code: 'COORDINATE_LOOKUP_FAILED', message: 'Coordinate lookup failed' });
     }
   });
 
@@ -7320,7 +7322,7 @@ Your answers MUST adhere to the following rules:
       }
       res.json({ scheme });
     } catch (err: any) {
-      res.status(500).json({ error: err.message, code: 'SCHEME_FETCH_FAILED' });
+      sendSafeError(res, err, { code: 'SCHEME_FETCH_FAILED', message: 'Scheme fetch failed' });
     }
   });
 
@@ -7387,7 +7389,7 @@ Your answers MUST adhere to the following rules:
 
       res.json(detail);
     } catch (err: any) {
-      res.status(500).json({ error: err.message, code: 'UNITS_FETCH_FAILED' });
+      sendSafeError(res, err, { code: 'UNITS_FETCH_FAILED', message: 'Sectional units unavailable' });
     }
   });
 
@@ -7429,7 +7431,7 @@ Your answers MUST adhere to the following rules:
           code: err.code,
         });
       }
-      res.status(400).json({ error: err.message || 'Ingestion failed', code: err.code || 'INGESTION_ERROR' });
+      res.status(400).json({ error: safeErrorMessage(err, { status: 400, message: 'Ingestion failed' }), code: err.code || 'INGESTION_ERROR' });
     }
   });
 
@@ -8342,7 +8344,7 @@ Your answers MUST adhere to the following rules:
       res.json({ success: true, message: "Onboarded successfully", tenantId: sanitizedTenantId, customToken });
     } catch (err: any) {
       console.error("[API] Onboard error:", err);
-      res.status(500).json({ error: err.message || "Failed to onboard user" });
+      sendSafeError(res, err, { message: "Failed to onboard user" });
     }
   });
 
@@ -8494,10 +8496,10 @@ Your answers MUST adhere to the following rules:
 
     } catch (err: any) {
       if (err instanceof TenantInviteError) {
-        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
       }
       console.error("[API Invite Join Error]", err);
-      res.status(500).json({ error: err.message || "Failed to process invitation" });
+      sendSafeError(res, err, { message: "Failed to process invitation" });
     }
   });
 
@@ -8615,7 +8617,7 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       console.error("ADD_MEMBER_ERROR", err.stack);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -8700,7 +8702,7 @@ Your answers MUST adhere to the following rules:
       res.json({ success: true, crudPermissions: currentPerms });
     } catch (err: any) {
       console.error('[API] Update user permissions failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to update user permissions' });
+      sendSafeError(res, err, { message: 'Failed to update user permissions' });
     }
   });
 
@@ -8724,7 +8726,7 @@ Your answers MUST adhere to the following rules:
       res.json({ customToken: returnToken });
     } catch (err: any) {
       console.error("STOP_IMPERSONATION_ERROR", err.stack);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   };
 
@@ -8749,7 +8751,7 @@ Your answers MUST adhere to the following rules:
       res.json({ users });
     } catch (err: any) {
       console.error("[LIST_USERS_ERROR]", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -8958,7 +8960,7 @@ Your answers MUST adhere to the following rules:
 
     } catch (err: any) {
       console.error("[USER_MISMATCH_REPORT_ERROR]", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -9066,7 +9068,7 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       console.error("[FIX_USER_MISMATCH_ERROR]", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -9167,7 +9169,7 @@ Your answers MUST adhere to the following rules:
       });
     } catch (err: any) {
       console.error("[SYNC_USER_ROLES_ERROR]", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -9222,7 +9224,7 @@ Your answers MUST adhere to the following rules:
       return res.json({ exists: true, uid: targetUser.uid });
     } catch (err: any) {
       console.error("[CHECK_USER_EXISTS_ERROR]", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -9298,7 +9300,7 @@ Your answers MUST adhere to the following rules:
        res.json({ customToken });
      } catch (err: any) {
        console.error("[IMPERSONATION_ERROR]", err);
-       res.status(500).json({ error: err.message });
+       sendSafeError(res, err);
      }
   };
 
