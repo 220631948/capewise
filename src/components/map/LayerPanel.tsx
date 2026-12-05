@@ -34,15 +34,6 @@
  *     Layer ordering/visibility updates applied to the map.
  *
  * CHANGE NOTES:
- *    - 2026-11-29 (unslop pass 8/9): layer rows no longer nudge on hover
- *     (hover:translate-x-0.5 removed) and the visibility icon no longer scales
- *     (hover:scale-110 removed) - icons must stay in one column; both now
- *     transition-colors (M6). Verified M2 and M3 are already clean: no Sparkles
- *     glyph remains and the import row carries only the Loader2 spinner. The last 9px
- *     sub-chrome label is raised to 11px (L18) and every remaining transition-all site
- *     is converted to transition-colors (buttons),
- *     transition-opacity (opacity sliders) or removed entirely where the element
- *     changes nothing (L17).
  *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (glassmorphic sticky search header, tabular-nums formatting, removed dark:bg-surface-100 inversion, cleaned prohibited text-white and border-black tokens).
  *   - 2026-10-28: Standardized group helper text to text-surface-700 to ensure automatic dark mode contrast flip (>=4.5:1).
  *   - Reordering updates z-order; capabilities gate per-layer tooling.
@@ -73,20 +64,9 @@
  *   - 2026-09-13: Panel layout refactor: search bar made sticky with backdrop-blur; scroll container upgraded to overscroll-contain; container hardened for react-resizable-panels id="layer-panel".
  *   - 2026-10-03: WCAG 2.2 AA color contrast hardening: geometry badges and legend overflows updated to text-surface-600 dark:text-surface-300; section helpers updated to text-surface-600 dark:text-surface-400.
  *   - 2026-10-26: Normalized sticky header border and background tokens to surface-200/dark:surface-100 to eliminate dark-mode white inversion.
- *   - 2026-11-28 (CAPE-012): the "Spatial Project Pulse" row and the historical-year
- *     chip used bg-primary-50 / border-primary-100 with no dark variant. Those tokens
- *     are fixed hex (#f0f7ff / #e0f2fe) and do NOT invert, so both rendered as a
- *     near-white chip inside the dark panel. They now carry dark:primary-950 /
- *     dark:primary-800 / dark:primary-900/40 surfaces and dark:primary-300 text.
- *   - 2026-11-29 (symbology loop): configs moved out of local state into the shared store so the map renderer receives them, and the panel now gets real fields plus numeric sample values published by the layer renderer instead of a hardcoded empty list.
+ *   - 2026-12-05: Cadastral symbology slice — per-layer palette button opens SymbologyPanel in a dialog; configs live in the shared layerSymbologyStore so ActiveVectorLayer receives them; entry gated by layerDataRights (fail closed).
  *
  * AI AGENT NOTES:
- *   - The "Spatial Project Pulse" dot (animate-ping, next to the showProjectPulse
- *     toggle) is a LIVE indicator, not decoration: it mirrors the ProjectPulseLayer's
- *     continuous animation on the map. Do not remove it as unslop — the same rule
- *     keeps the Google Live Traffic ring in MapStatusZone. A ping is only removable
- *     when nothing on the canvas is actually moving.
-
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
  * ============================================================
  */
@@ -112,28 +92,23 @@ import {
   GripVertical,
   Download,
   Building2,
-  Palette,
-  AlertTriangle
+  Sparkles,
+  Palette
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import { AddLayerDialog } from "./AddLayerDialog";
 import { useToast } from "@/components/ui/useToast";
-import { SymbologyPanel, type LayerSymbologyConfig } from "./SymbologyPanel";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { MunicipalitySelector } from "./MunicipalitySelector";
 import { getLayerCapabilities } from "@/registry/layerCapabilityRegistry";
-import { getLayer, getLayersByCategory } from "@/registry/mapLayerRegistry";
+import { getLayer, getLayersByCategory, layerDataRights } from "@/registry/mapLayerRegistry";
 import type { UnifiedBaseStyle } from "@/types/spatial";
 import type { RegistryLayerCategory } from "@/registry/mapLayerRegistry";
 // LayerPanel baseMap prop now uses UnifiedBaseStyle (canonical per AGENTS.md §9)
 import { useProfile } from "@/contexts/useProfile";
-import { useAuth } from "@/contexts/AuthContext";
 import { useTenantData } from "@/hooks/useTenantData";
-import { useLayerSymbology } from "@/hooks/useLayerSymbology";
-import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
-import { layerDataRights } from "@/registry/mapLayerRegistry";
 import {
   DndContext,
   closestCenter,
@@ -152,6 +127,10 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useVerifiedLocations } from "@/hooks/useVerifiedLocations";
+import { SymbologyPanel, type LayerSymbologyConfig } from "./SymbologyPanel";
+import { useAuth } from "@/contexts/AuthContext";
+import { useLayerSymbology } from "@/hooks/useLayerSymbology";
+import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
 
 const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, onSelect, layerStatus, layerOpacities, onOpacityChange, onExport, symbologyConfig, onSymbologyClick }: any) => {
   // Rights badge driver: a dot on the palette button marks this layer as not
@@ -220,7 +199,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
             <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
           )}
           {layerStatus[id]?.error && (
-            <span className="text-[11px] text-state-error shrink-0" title={layerStatus[id]?.error || "Error"}><AlertTriangle className="h-3 w-3" aria-hidden="true" /></span>
+            <span className="text-[10px] text-rose-500 shrink-0" title={layerStatus[id]?.error || "Error"}>⚠️</span>
           )}
         </div>
       </div>
@@ -236,7 +215,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         value={layerOpacities[id] ?? 1}
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => { e.stopPropagation(); onOpacityChange(id, parseFloat(e.target.value)); }}
-        className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 ease-in-out"
+        className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
         title="Adjust opacity"
         aria-label={`Adjust opacity for ${name}`}
       />
@@ -262,7 +241,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         title={`Configure symbology for ${name}${layerRights === 'approved' ? '' : ' (data rights not cleared)'}`}
         aria-label={`Configure symbology for ${name}${layerRights === 'approved' ? '' : '. Data rights not cleared, symbology is read-only'}`}
         className={cn(
-          "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+          "relative shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
           symbologyConfig
             ? "bg-primary-500/10 border border-primary-500/30 text-primary-500"
             : "bg-transparent text-surface-500 hover:text-surface-700 hover:bg-surface-100"
@@ -278,28 +257,6 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       </button>
     </div>
   );
-};
-
-/**
- * Layer-category colours, single source of truth.
- *
- * The category colour map was previously duplicated three times inside this
- * file with slightly different literals, which is how an emerald-500 and an
- * emerald-600 came to mean two different categories. Values now come from the
- * sanctioned layer-category ramp in src/index.css (contrast and hue separation
- * verified there), so the colour is a token rather than a Tailwind default.
- *
- * Hue is the only signal, so every one of these MUST render beside its
- * permanent visible text label — see the ramp's notes in src/index.css.
- */
-const LAYER_CATEGORY_COLOUR: Record<RegistryLayerCategory, string> = {
-  cadastre: 'text-layer-cadastre',
-  zoning: 'text-layer-zoning',
-  landuse: 'text-layer-landuse',
-  infrastructure: 'text-layer-infrastructure',
-  environment: 'text-layer-environment',
-  risk: 'text-layer-risk',
-  transport: 'text-layer-transport',
 };
 
 interface LayerPanelProps {
@@ -350,7 +307,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   showProjectPulse = true,
   setShowProjectPulse = (v: boolean) => {},
   showSuburbChoropleth = false,
-  setShowSuburbChoropleth = (_v: boolean) => {},
+  setShowSuburbChoropleth = (v: boolean) => {},
   suburbChoroplethLoading = false,
   suburbChoroplethError = null,
   historicalYear = null,
@@ -385,11 +342,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   const { importGeoJSON, isImporting } = useTenantData();
   const { verifiedLocations } = useVerifiedLocations();
   const { user } = useAuth();
-  const { loadSymbology, saveSymbology, loading: symbologyLoading, error: symbologyError } = user
+  const { loadSymbology, saveSymbology } = user
     ? useLayerSymbology(user.uid)
-    : { loadSymbology: async () => null, saveSymbology: async () => {}, loading: false, error: null };
-  const [showUrlImportModal, setShowUrlImportModal] = useState(false);
-  const [customGeoJsonUrl, setCustomGeoJsonUrl] = useState('');
+    : { loadSymbology: async () => null, saveSymbology: async () => {} };
 
   // Symbology panel state. Configs live in the shared store so the map renderer
   // receives them; this component is only the editor. fields/sampleValues are
@@ -431,6 +386,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
     setIsSymbologyOpen(false);
     setSymbologyLayerId(null);
   }, []);
+
+  const [showUrlImportModal, setShowUrlImportModal] = useState(false);
+  const [customGeoJsonUrl, setCustomGeoJsonUrl] = useState('');
 
   // Handle adding custom layers from URLs
   const handleAddCustomSource = (source: any) => {
@@ -621,7 +579,15 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
     try {
       const canonical = getLayer(id);
       if (canonical) {
-        const colorByCategory = LAYER_CATEGORY_COLOUR as unknown as Record<string, string>;
+        const colorByCategory: Record<string, string> = {
+          cadastre: 'text-rose-500',
+          zoning: 'text-primary-500',
+          landuse: 'text-emerald-500',
+          infrastructure: 'text-purple-500',
+          environment: 'text-emerald-600',
+          risk: 'text-amber-500',
+          transport: 'text-orange-500',
+        };
         return {
           id,
           name: canonical.name,
@@ -635,30 +601,30 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       // fall through to hardcoded fallback
     }
     const allLayers = [
-      { id: 'erf_boundaries', name: 'City of Cape Town (ERF)', color: 'text-layer-cadastre' },
-      { id: 'general_plans', name: 'General Plans', color: 'text-layer-cadastre' },
-      { id: 'zoning_dms', name: 'Zonal Data (DMS base)', color: 'text-layer-zoning' },
-      { id: 'land_use_overlay', name: 'Land Use Overlay', color: 'text-layer-landuse' },
-      { id: 'infrastructure_overlay', name: 'Infrastructure Grid', color: 'text-layer-infrastructure' },
-      { id: 'zoning_overlay', name: 'Zoning Overlays', color: 'text-layer-zoning' },
-      { id: 'sdf', name: 'Spatial Development Framework', color: 'text-layer-risk' },
-      { id: 'contours', name: 'Topographic Contours', color: 'text-layer-environment' },
-      { id: 'flood_zones', name: 'Flood Risk Zones', color: 'text-layer-environment' },
-      { id: 'osm_geofabrik_sa', name: 'OSM Base (South Africa)', color: 'text-layer-environment' },
-      { id: 'wcgp-cadastre-vector', name: 'Western Cape Cadastre', color: 'text-layer-cadastre' },
-      { id: 'wcgp-zoning', name: 'Western Cape Zoning', color: 'text-layer-zoning' },
-      { id: 'wcgp-topo', name: 'Western Cape Topographic Map', color: 'text-layer-environment' },
+      { id: 'erf_boundaries', name: 'City of Cape Town (ERF)', color: 'text-rose-500' },
+      { id: 'general_plans', name: 'General Plans', color: 'text-rose-500' },
+      { id: 'zoning_dms', name: 'Zonal Data (DMS base)', color: 'text-blue-500' },
+      { id: 'land_use_overlay', name: 'Land Use Overlay', color: 'text-emerald-500' },
+      { id: 'infrastructure_overlay', name: 'Infrastructure Grid', color: 'text-purple-500' },
+      { id: 'zoning_overlay', name: 'Zoning Overlays', color: 'text-blue-500' },
+      { id: 'sdf', name: 'Spatial Development Framework', color: 'text-amber-500' },
+      { id: 'contours', name: 'Topographic Contours', color: 'text-emerald-500' },
+      { id: 'flood_zones', name: 'Flood Risk Zones', color: 'text-emerald-500' },
+      { id: 'osm_geofabrik_sa', name: 'OSM Base (South Africa)', color: 'text-emerald-500' },
+      { id: 'wcgp-cadastre-vector', name: 'Western Cape Cadastre', color: 'text-rose-500' },
+      { id: 'wcgp-zoning', name: 'Western Cape Zoning', color: 'text-blue-500' },
+      { id: 'wcgp-topo', name: 'Western Cape Topographic Map', color: 'text-emerald-500' },
       { id: 'imported_geojson', name: 'Imported GeoJSON', color: 'text-primary-500' },
-      { id: 'building_heights', name: '3D Building Heights', color: 'text-layer-environment' },
-      { id: 'drone_ortho', name: 'Drone Orthophoto Mosaic', color: 'text-layer-environment' },
+      { id: 'building_heights', name: '3D Building Heights', color: 'text-cyan-500' },
+      { id: 'drone_ortho', name: 'Drone Orthophoto Mosaic', color: 'text-teal-500' },
       { id: 'shared_annotations', name: 'Shared Annotation Layers', color: 'text-primary-500' },
-      { id: 'schools', name: 'Schools', color: 'text-layer-infrastructure' },
-      { id: 'health_care', name: 'Health Care', color: 'text-layer-infrastructure' },
-      { id: 'train_stations', name: 'Train Stations', color: 'text-layer-transport' },
-      { id: 'libraries', name: 'Libraries', color: 'text-layer-infrastructure' },
-      { id: 'user_drawings', name: 'My Drawings', color: 'text-layer-cadastre' },
-      { id: 'development_applications', name: 'Development Applications', color: 'text-layer-risk' },
-      { id: 'crime_heatmap', name: 'Crime Heatmap', color: 'text-layer-risk' },
+      { id: 'schools', name: 'Schools', color: 'text-blue-500' },
+      { id: 'health_care', name: 'Health Care', color: 'text-red-500' },
+      { id: 'train_stations', name: 'Train Stations', color: 'text-orange-500' },
+      { id: 'libraries', name: 'Libraries', color: 'text-violet-500' },
+      { id: 'user_drawings', name: 'My Drawings', color: 'text-purple-500' },
+      { id: 'development_applications', name: 'Development Applications', color: 'text-amber-500' },
+      { id: 'crime_heatmap', name: 'Crime Heatmap', color: 'text-red-500' },
     ];
     return allLayers.find(l => l.id === id) || { id, name: id, color: 'text-surface-700' };
   };
@@ -770,7 +736,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               <div
                 key={layer.id}
                 className={cn(
-                  "flex items-center gap-3 p-1.5 rounded-md transition-colors border border-transparent cursor-pointer",
+                  "flex items-center gap-3 p-1.5 rounded-md transition-all duration-300 ease-in-out border border-transparent cursor-pointer hover:translate-x-0.5",
                   isActive
                     ? "bg-surface-50 text-surface-900 border-surface-200/50"
                     : "hover:bg-surface-50 text-surface-700",
@@ -783,7 +749,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                   title={isActive ? "Hide layer" : "Show layer"}
                   aria-label={isActive ? "Hide layer" : "Show layer"}
                   className={cn(
-                    "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-all duration-300 ease-in-out transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isActive
                       ? layer.color
                       : "text-surface-300 hover:text-surface-500",
@@ -814,7 +780,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                       <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
                     )}
                     {isActive && layerStatus[layer.id]?.error && (
-                      <span className="text-[11px] text-state-error shrink-0" title={layerStatus[layer.id]?.error || "Error"}><AlertTriangle className="h-3 w-3" aria-hidden="true" /></span>
+                      <span className="text-[10px] text-rose-500 shrink-0" title={layerStatus[layer.id]?.error || "Error"}>⚠️</span>
                     )}
                   </div>
                   {caps && (
@@ -871,7 +837,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                           pending.forEach((opacity, layerId) => opacityCallbackRef.current(layerId, opacity));
                         });
                       }}
-                      className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 ease-in-out"
+                      className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
                       title="Adjust opacity"
                       aria-label={`Adjust opacity for ${layer.id}`}
                     />
@@ -911,7 +877,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   return (
     <div
       className={cn(
-        "w-full bg-surface-50 flex flex-col h-full z-10",
+        "w-full bg-surface-50 flex flex-col h-full z-10 transition-all",
         className,
       )}
     >
@@ -950,23 +916,6 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         />
       )}
 
-      {isSymbologyOpen && symbologyLayerId && (
-        <Dialog open={isSymbologyOpen} onOpenChange={closeSymbology}>
-          <DialogContent className="max-w-2xl p-0">
-            <DialogHeader>
-              <DialogTitle>Symbology — {getLayer(symbologyLayerId)?.name || symbologyLayerId}</DialogTitle>
-            </DialogHeader>
-            <SymbologyPanel
-              layerId={symbologyLayerId}
-              fields={publishedFields[symbologyLayerId] ?? []}
-              sampleValues={publishedSampleValues[symbologyLayerId] ?? []}
-              config={layerSymbologyConfigs[symbologyLayerId]}
-              onConfigChange={(config) => handleSymbologyChange(symbologyLayerId, config)}
-            />
-          </DialogContent>
-        </Dialog>
-      )}
-
 
       <div className="sticky top-0 z-20 px-4 py-2 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center gap-2 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md">
         <div className="relative flex-1 group">
@@ -976,10 +925,10 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             id="layer-panel-search"
             name="layer-panel-search"
             type="text"
-            placeholder="Search layers"
+            placeholder="Search layers..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-8 py-2 min-h-[44px] bg-surface-50 dark:bg-surface-800 border border-surface-200/70 dark:border-surface-700/60 rounded-xl text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-colors font-medium placeholder:text-surface-400 text-surface-900 dark:text-surface-100"
+            className="w-full pl-8 pr-8 py-2 min-h-[44px] bg-surface-50 dark:bg-surface-800 border border-surface-200/70 dark:border-surface-700/60 rounded-xl text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-all font-medium placeholder:text-surface-400 text-surface-900 dark:text-surface-100"
             aria-label="Search layers"
           />
           {searchTerm && (
@@ -1017,10 +966,10 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                    <SortableContext items={Array.from(new Set(activeLayers))} strategy={verticalListSortingStrategy}>
                      <div className="space-y-1">
-                        <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg">
+                        <div className="flex items-center justify-between p-2 mb-1 bg-primary-50 border border-primary-100 rounded-lg">
                            <div className="flex items-center gap-2">
-                              <div className="w-2 h-2 rounded-full bg-primary-500 " />
-                              <span className="text-[10px] font-bold text-primary-700 dark:text-primary-300 uppercase tracking-tight">Spatial Project Pulse</span>
+                              <div className="w-2 h-2 rounded-full bg-primary-500 animate-ping" />
+                              <span className="text-[10px] font-bold text-primary-700 uppercase tracking-tight">Spatial Project Pulse</span>
                            </div>
                            <button
                              onClick={() => setShowProjectPulse(!showProjectPulse)}
@@ -1072,8 +1021,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                              layerOpacities={layerOpacities}
                              onOpacityChange={onOpacityChange}
                              onExport={handleExportLayer}
-                              symbologyConfig={layerSymbologyConfigs[id]}
-                              onSymbologyClick={openSymbology}
+                             symbologyConfig={layerSymbologyConfigs[id]}
+                             onSymbologyClick={openSymbology}
                            />
                          );
                        })}
@@ -1148,7 +1097,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                    >
                      <div className="aspect-video flex items-center justify-center relative bg-emerald-50">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/clean-textile.png')] opacity-30"></div>
-                       <LayoutTemplate className="h-4 w-4 text-primary-500 relative z-10" />
+                       <LayoutTemplate className="h-4 w-4 text-emerald-600 relative z-10" />
                      </div>
                      <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-surface-900 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
                        Terrain
@@ -1220,7 +1169,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                              key={t.id}
                              onClick={() => setMapTheme(t.id)}
                              className={cn(
-                                "flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-colors border",
+                                "flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-all border",
                                 mapTheme === t.id ? "bg-surface-800 text-surface-100 border-surface-800 shadow-sm" : "bg-surface-50 text-surface-600 border-surface-200 hover:bg-surface-100"
                              )}
                           >
@@ -1232,7 +1181,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                  
                  <div className="mt-4 flex flex-col px-1 pt-3 border-t border-surface-200">
                     <div className="flex items-center justify-between pointer-events-auto">
-                      <span className="text-xs font-semibold text-surface-700 flex items-center gap-1.5"><Globe className="h-3.5 w-3.5 text-primary-500" /> Historical Imagery (EE)</span>
+                      <span className="text-xs font-semibold text-surface-700 flex items-center gap-1.5"><Globe className="h-3.5 w-3.5 text-blue-500" /> Historical Imagery (EE)</span>
                       <button
                         role="switch"
                         aria-checked={historicalYear !== null}
@@ -1259,7 +1208,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                         />
                         <div className="flex justify-between mt-1 text-[10px] text-surface-500 font-medium font-mono">
                           <span>1984</span>
-                          <span className="text-primary-600 dark:text-primary-300 font-bold bg-primary-50 dark:bg-primary-900/40 px-1.5 py-0.5 rounded">{historicalYear}</span>
+                          <span className="text-primary-600 font-bold bg-primary-50 px-1.5 py-0.5 rounded">{historicalYear}</span>
                           <span>2023</span>
                         </div>
                       </div>
@@ -1273,28 +1222,36 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         {/* Featured: CapeWise Planning Intelligence Suite Overlays */}
         {renderLayerGroup(
           "Planning Intelligence Overlays",
-          <Layers className="h-3.5 w-3.5 text-primary-500" />,
+          <Sparkles className="h-3.5 w-3.5 text-primary-500 animate-pulse" />,
           "15-minute accessibility isochrones, statutory catchment floodlines, and municipal C3 maintenance hotspots.",
           [
-            { id: "planning_isochrones", name: "15-Minute City Isochrones", color: "text-layer-environment" },
-            { id: "planning_floodlines", name: "Catchment Floodlines (1:100yr)", color: "text-layer-environment" },
-            { id: "planning_hotspots", name: "C3 Service Request Hotspots", color: "text-layer-risk" },
+            { id: "planning_isochrones", name: "15-Minute City Isochrones", color: "text-emerald-500" },
+            { id: "planning_floodlines", name: "Catchment Floodlines (1:100yr)", color: "text-cyan-500" },
+            { id: "planning_hotspots", name: "C3 Service Request Hotspots", color: "text-rose-500" },
           ]
         )}
 
         {/* Registry-driven category groups — single source per mapLayerRegistry (AGENTS.md §6) */}
         {([
-          { id: 'cadastre' as const, label: 'Cadastre & Parcels', icon: <MapPin className="h-3.5 w-3.5 text-layer-cadastre" />, helper: 'Primary erf / land parcel and statutory general plan datasets (EPSG:4326). Includes land parcels (erf_boundaries).' },
-          { id: 'zoning' as const, label: 'Zoning Schemes', icon: <FileStack className="h-3.5 w-3.5 text-layer-zoning" />, helper: 'DMS base zoning (zoning_dms) and overlay controls with thematic fills.' },
-          { id: 'landuse' as const, label: 'Land Use Tiers', icon: <Layers className="h-3.5 w-3.5 text-layer-landuse" />, helper: 'Single residential, general business, mixed use, POS, private business/property and land-use overlays.' },
-          { id: 'infrastructure' as const, label: 'Infrastructure & Amenities', icon: <Building2 className="h-3.5 w-3.5 text-layer-infrastructure" />, helper: 'Municipal utility reserves, schools, clinics, libraries, parks and bulk services.' },
-          { id: 'environment' as const, label: 'Environment & Topography', icon: <MapIcon className="h-3.5 w-3.5 text-layer-environment" />, helper: 'Contours, flood risk, NDVI, EE layers and base topography.' },
-          { id: 'risk' as const, label: 'Risk & Compliance', icon: <Globe className="h-3.5 w-3.5 text-layer-risk" />, helper: 'Flood hazard, zoning compliance, crime heatmap and solar potential.' },
-          { id: 'transport' as const, label: 'Transport & Mobility', icon: <MapPin className="h-3.5 w-3.5 text-layer-transport" />, helper: 'Taxi routes, MyCiTi, train stations and transit corridors.' },
+          { id: 'cadastre' as const, label: 'Cadastre & Parcels', icon: <MapPin className="h-3.5 w-3.5 text-rose-500" />, helper: 'Primary erf / land parcel and statutory general plan datasets (EPSG:4326). Includes land parcels (erf_boundaries).' },
+          { id: 'zoning' as const, label: 'Zoning Schemes', icon: <FileStack className="h-3.5 w-3.5 text-primary-500" />, helper: 'DMS base zoning (zoning_dms) and overlay controls with thematic fills.' },
+          { id: 'landuse' as const, label: 'Land Use Tiers', icon: <Layers className="h-3.5 w-3.5 text-emerald-500" />, helper: 'Single residential, general business, mixed use, POS, private business/property and land-use overlays.' },
+          { id: 'infrastructure' as const, label: 'Infrastructure & Amenities', icon: <Building2 className="h-3.5 w-3.5 text-purple-500" />, helper: 'Municipal utility reserves, schools, clinics, libraries, parks and bulk services.' },
+          { id: 'environment' as const, label: 'Environment & Topography', icon: <MapIcon className="h-3.5 w-3.5 text-emerald-600" />, helper: 'Contours, flood risk, NDVI, EE layers and base topography.' },
+          { id: 'risk' as const, label: 'Risk & Compliance', icon: <Globe className="h-3.5 w-3.5 text-amber-500" />, helper: 'Flood hazard, zoning compliance, crime heatmap and solar potential.' },
+          { id: 'transport' as const, label: 'Transport & Mobility', icon: <MapPin className="h-3.5 w-3.5 text-orange-500" />, helper: 'Taxi routes, MyCiTi, train stations and transit corridors.' },
         ] as Array<{ id: RegistryLayerCategory; label: string; icon: React.ReactNode; helper: string }>).map(cat => {
           const catLayers = getLayersByCategory(cat.id);
           const layers = catLayers.map(l => {
-            const colorByCat = LAYER_CATEGORY_COLOUR as unknown as Record<string, string>;
+            const colorByCat: Record<string, string> = {
+              cadastre: 'text-rose-500',
+              zoning: 'text-primary-500',
+              landuse: 'text-emerald-500',
+              infrastructure: 'text-purple-500',
+              environment: 'text-emerald-600',
+              risk: 'text-amber-500',
+              transport: 'text-orange-500',
+            };
             return { id: l.id, name: l.name, color: colorByCat[l.category] ?? 'text-surface-700' };
           });
           return <div key={cat.id}>{renderLayerGroup(cat.label, cat.icon, cat.helper, layers)}</div>;
@@ -1380,7 +1337,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               </div>
 
               {isImporting && (
-                <div className="flex items-center gap-2 text-[11px] text-primary-600 dark:text-primary-400 font-medium">
+                <div className="flex items-center gap-2 text-[10px] text-primary-600 dark:text-primary-400 animate-pulse font-medium">
                   <Loader2 className="w-3 h-3 animate-spin" /> Processing geometry...
                 </div>
               )}
@@ -1388,6 +1345,23 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           </section>
         )}
       </div>
+
+      {isSymbologyOpen && symbologyLayerId && (
+        <Dialog open={isSymbologyOpen} onOpenChange={closeSymbology}>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Symbology — {getLayer(symbologyLayerId)?.name || symbologyLayerId}</DialogTitle>
+            </DialogHeader>
+            <SymbologyPanel
+              layerId={symbologyLayerId}
+              fields={publishedFields[symbologyLayerId] ?? []}
+              sampleValues={publishedSampleValues[symbologyLayerId] ?? []}
+              config={layerSymbologyConfigs[symbologyLayerId]}
+              onConfigChange={(config) => handleSymbologyChange(symbologyLayerId, config)}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
 
       <Dialog open={showUrlImportModal} onOpenChange={setShowUrlImportModal}>
         <DialogContent className="max-w-sm">

@@ -159,36 +159,12 @@ async function waitForHealth(timeoutMs = 90000): Promise<void> {
   throw new Error(`server did not become healthy (last: ${last})\n--- child output ---\n${collected}`);
 }
 
-before(async () => {
-  const port = await freePort();
-  base = `http://127.0.0.1:${port}`;
-  // detached:true puts the child in its own process group so after() can kill the
-  // WHOLE tree. Spawning `npx` without it left the real node server alive after the
-  // wrapper died, its stdio pipes kept this test process open, and the suite hung
-  // until the runner timed out with no output.
-  // Production mode serves the prebuilt dist/ directly. Development booted the
-  // Vite dev middleware, whose first-run dependency optimisation added tens of
-  // seconds before the port opened — enough to blow the health budget on a CI
-  // runner where `npm run build` had just finished. The routes under test are
-  // identical in both modes.
-  // Spawn the node binary directly with tsx as an ESM loader. Going through
-  // `npx` put a wrapper process between this test and the process that binds
-  // PORT, so the PID we held (and killed) was not the listener's — on CI the
-  // listener died mid-suite and every later route request failed.
-  // scripts/pbi039.payment_safety.http.test.ts already spawns this way.
-  child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
-    env: { ...process.env, PORT: String(port), NODE_ENV: 'production' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true,
-  });
-  child.stdout?.on('data', (d) => { collected += d.toString(); });
-  child.stderr?.on('data', (d) => { collected += d.toString(); });
-  await waitForHealth();
-});
-
-after(() => {
+async function stopServer(): Promise<void> {
   const pid = child?.pid;
   try {
+    // detached:true puts the child in its own process group, so the negative pid
+    // kills the WHOLE tree. Killing only the `npx` wrapper once left the real
+    // node server alive, holding this test process's stdio pipes open.
     if (pid) process.kill(-pid, 'SIGKILL');
   } catch {
     child?.kill('SIGKILL');
@@ -197,7 +173,52 @@ after(() => {
   child?.stderr?.destroy();
   child?.unref();
   child = undefined;
-});
+}
+
+/**
+ * Boot the real server on an OS-assigned port. Production mode serves the
+ * prebuilt dist/ directly: development's Vite middleware spent tens of seconds
+ * on first-run dependency optimisation, enough to blow the health budget on a
+ * CI runner where `npm run build` had just finished. The routes under test are
+ * identical in both modes.
+ */
+async function startServer(timeoutMs = 90000): Promise<void> {
+  await stopServer();
+  collected = '';
+  const port = await freePort();
+  base = `http://127.0.0.1:${port}`;
+  // Spawn the node binary directly with tsx as an ESM loader, matching
+  // scripts/pbi039.payment_safety.http.test.ts. Going through `npx` put a
+  // wrapper between this test and the process that binds PORT.
+  child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
+    env: { ...process.env, PORT: String(port), NODE_ENV: 'production' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
+  });
+  child.stdout?.on('data', (d) => { collected += d.toString(); });
+  child.stderr?.on('data', (d) => { collected += d.toString(); });
+  await waitForHealth(timeoutMs);
+}
+
+/**
+ * A CI runner can take the shared child away mid-suite (reaped process group,
+ * container memory). Every test that needs the server asks for it first, so a
+ * dead listener becomes a bounded re-boot instead of a bare ECONNREFUSED that
+ * says nothing about the code under test.
+ */
+async function ensureServer(): Promise<void> {
+  if (child) {
+    try {
+      if ((await statusOf('/api/health')) === 200) return;
+    } catch {
+      // The listener is gone; restart below.
+    }
+  }
+  await startServer(30000);
+}
+
+before(() => startServer());
+after(() => stopServer());
 
 test('public routes are reachable without a bearer token', { timeout: 180000 }, async () => {
   const gated: string[] = [];
@@ -216,14 +237,16 @@ test('public routes are reachable without a bearer token', { timeout: 180000 }, 
   assert.deepEqual(gated, [], `public routes answered an auth failure (no global auth middleware may gate unlisted paths): ${JSON.stringify(results)}`);
 });
 
-test('private routes fail closed with 401 when unauthenticated', { timeout: 60000 }, async () => {
+test('private routes fail closed with 401 when unauthenticated', { timeout: 120000 }, async () => {
+  await ensureServer();
   for (const path of PRIVATE_FAIL_CLOSED) {
     const status = await statusOf(path);
-    assert.equal(status, 401, `${path} must reject an unauthenticated request, got ${status}`);
+    assert.equal(status, 401, `${path} must reject an unauthenticated request, got ${status}\n--- child output ---\n${collected}`);
   }
 });
 
-test('POST on a private route also fails closed, not just GET', { timeout: 60000 }, async () => {
+test('POST on a private route also fails closed, not just GET', { timeout: 120000 }, async () => {
+  await ensureServer();
   // POST-only routes must be probed with POST. /api/db/sync-user is deliberately
   // NOT in PRIVATE_FAIL_CLOSED: a GET to it does not match a route, and the
   // unauthenticated 401 seen on unmatched /api paths would satisfy the assertion
