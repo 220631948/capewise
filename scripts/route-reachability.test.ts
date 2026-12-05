@@ -166,8 +166,13 @@ before(async () => {
   // WHOLE tree. Spawning `npx` without it left the real node server alive after the
   // wrapper died, its stdio pipes kept this test process open, and the suite hung
   // until the runner timed out with no output.
+  // Production mode serves the prebuilt dist/ directly. Development booted the
+  // Vite dev middleware, whose first-run dependency optimisation added tens of
+  // seconds before the port opened — enough to blow the health budget on a CI
+  // runner where `npm run build` had just finished. The routes under test are
+  // identical in both modes.
   child = spawn('npx', ['tsx', 'server.ts'], {
-    env: { ...process.env, PORT: String(port), NODE_ENV: 'development' },
+    env: { ...process.env, PORT: String(port), NODE_ENV: 'production' },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
