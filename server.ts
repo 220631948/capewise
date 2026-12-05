@@ -2809,6 +2809,85 @@ Your answers MUST adhere to the following rules:
     }
   });
 
+  app.post('/api/admin/audit-log', requireAuth(), adminWriteLimiter, async (req, res) => {
+    const { identity } = (req as AuthedRequest).auth;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+
+    const action = typeof body.action === 'string' ? body.action.trim() : '';
+    if (!action || action.length > 128) {
+      return res.status(400).json({ error: 'action is required (max 128 chars)' });
+    }
+
+    const requestedTenant = typeof body.targetTenant === 'string' ? body.targetTenant.trim() : '';
+    const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : '';
+    const justification = typeof body.justification === 'string' ? body.justification : '';
+    const metadata =
+      body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata)
+        ? (body.metadata as Record<string, unknown>)
+        : {};
+
+    if (!identity.uid) {
+      return res.status(401).json({ error: 'Unauthenticated identity' });
+    }
+
+    // Tenant scope comes from the verified token, never from the request body:
+    // a client-supplied tenantId would otherwise let any authenticated user
+    // write into another tenant's audit collection. A super_admin may target
+    // another tenant explicitly; everyone else is confined to their own.
+    const wantsPlatformScope =
+      !requestedTenant || requestedTenant === 'system' || requestedTenant === 'none';
+    let tenantId: string | undefined;
+    if (identity.isSuperAdmin) {
+      // Super Admin actions are platform-scoped exclusively. A Super Admin
+      // tenant_switch (or any cross-tenant action) must be recorded in global
+      // root audit logs only, so foreign tenant IDs and Super Admin emails
+      // never appear in another tenant's scoped audit trail (ADM-005).
+      tenantId = undefined;
+    } else {
+      if (!identity.tenantId) {
+        return res
+          .status(403)
+          .json({ error: 'Audit entries require a tenant-scoped identity' });
+      }
+      tenantId = identity.tenantId;
+    }
+    const tenantMismatch =
+      !identity.isSuperAdmin &&
+      Boolean(requestedTenant) &&
+      !wantsPlatformScope &&
+      requestedTenant !== identity.tenantId;
+
+    try {
+      const entry = await getAuditLogService().logEvent(
+        {
+          ...(tenantId ? { tenantId } : {}),
+          action,
+          outcome: 'success',
+          actor: {
+            uid: identity.uid,
+            email: identity.email ?? undefined,
+            role: identity.role || undefined,
+            rawIp: req.ip,
+            userAgent: typeof req.get('user-agent') === 'string' ? req.get('user-agent') : undefined,
+          },
+          resourceType: 'audit_action',
+          resourceId: targetId || undefined,
+          metadata: {
+            ...metadata,
+            ...(justification ? { justification } : {}),
+            // The tenant actually used is the token's; record what the client
+            // claimed so a mismatch stays visible in the trail itself.
+            ...(tenantMismatch ? { requestedTenant } : {}),
+          },
+        },
+        { strict: true },
+      );
+      return res.json({ success: true, id: entry.id });
+    } catch (err: any) {
+      console.error('[AUDIT_LOG_ROUTE] Failed to persist audit entry:', err);
+      return sendSafeError(res, err, { message: 'Failed to record audit log' });
+    }
+  });
   app.get('/api/admin/audit-logs', adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const requestedTenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : undefined;
@@ -3534,16 +3613,23 @@ Your answers MUST adhere to the following rules:
 
   function getPaymentGatewayService(db: any): PaymentGatewayService {
     const isPayFastConfigured = !!(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY);
-    const isMock = process.env.MOCK_PAYFAST === 'true' || !isPayFastConfigured;
+    // Fail closed, matching resolvePaymentProvider(): the mock exists only under
+    // explicit MOCK_PAYFAST=true and PayFast only with BOTH merchant
+    // credentials. The previous `|| !isPayFastConfigured` mapped
+    // "unconfigured" onto the mock, and the hardcoded merchant id/key
+    // defaults below it are the credential defaults the service forbids.
+    const isMock = process.env.MOCK_PAYFAST === 'true';
 
-    const provider = isMock
+    const provider = isMock && !isPayFastConfigured
       ? new MockPaymentProvider()
-      : new PayFastPaymentProvider({
-          merchantId: process.env.PAYFAST_MERCHANT_ID || '10000100',
-          merchantKey: process.env.PAYFAST_MERCHANT_KEY || '46f0cd694581a',
-          passphrase: process.env.PAYFAST_PASSPHRASE,
-          isSandbox: process.env.PAYFAST_SANDBOX !== 'false',
-        });
+      : isPayFastConfigured
+        ? new PayFastPaymentProvider({
+            merchantId: process.env.PAYFAST_MERCHANT_ID!,
+            merchantKey: process.env.PAYFAST_MERCHANT_KEY!,
+            passphrase: process.env.PAYFAST_PASSPHRASE,
+            isSandbox: process.env.PAYFAST_SANDBOX !== 'false',
+          })
+        : null;
 
     const secretKey = process.env.PAYMENT_HMAC_SECRET || 'capewise_commercial_hmac_default_secret';
     return new PaymentGatewayService({ provider, db, secretKey });
@@ -3610,7 +3696,18 @@ Your answers MUST adhere to the following rules:
 
     try {
       const paymentService = getPaymentGatewayService(db);
-      const isValid = await (paymentService as any).provider?.verifyWebhook?.(req.headers, payload) ?? true;
+      // MockPaymentProvider.verifyWebhook accepts any payload, so a webhook is
+      // only verifiable against a real PSP. Without one this route must fail
+      // closed instead of writing entitlement records from anonymous requests
+      // (the `?? true` this replaces treated a missing provider as verified).
+      const provider = (paymentService as any).provider;
+      if (!provider || provider instanceof MockPaymentProvider) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
+      const isValid = await provider.verifyWebhook(req.headers, payload);
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
@@ -3623,18 +3720,26 @@ Your answers MUST adhere to the following rules:
       const custom_str2 = payload.custom_str2 || payload.sg26;
       const custom_str3 = payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
 
-      const result = await paymentService.processWebhookPayment({
-        pspReference,
-        sessionId: payload.sessionId || pspReference,
-        amountZar,
-        status: status as any,
-        buyerEmail,
-        uid: custom_str1,
-        sg26: custom_str2,
-        erfNumber: payload.item_name || 'Parcel',
-        suburb: 'Cape Town',
-        profile: custom_str3 as DossierProfile,
-      });
+      // A Firestore transaction never rejects when the backend is unreachable — it
+      // never settles, so the webhook would hang with no response at all. Bound
+      // the dependency call and answer 503 instead of hanging.
+      const result = await Promise.race([
+        paymentService.processWebhookPayment({
+          pspReference,
+          sessionId: payload.sessionId || pspReference,
+          amountZar,
+          status: status as any,
+          buyerEmail,
+          uid: custom_str1,
+          sg26: custom_str2,
+          erfNumber: payload.item_name || 'Parcel',
+          suburb: 'Cape Town',
+          profile: custom_str3 as DossierProfile,
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
+        ),
+      ]);
 
       return res.status(200).json({
         received: true,
@@ -5927,6 +6032,57 @@ Your answers MUST adhere to the following rules:
   };
 
   // 1. Development Pre-Screening API (Feature 1)
+  // Guest-reachable lead capture: the landing pricing CTA points here so an
+  // unauthenticated visitor never reaches a checkout that answers 503.
+  const LEAD_INTENTS = ['single_dossier', 'team_workspace', 'general'] as const;
+  app.post('/api/leads/interest', planningLimiter, async (req, res) => {
+    try {
+      const raw = req.body || {};
+      const email = sanitizeAgentText(raw.email || '', 254).trim().toLowerCase();
+      const intentRaw = sanitizeAgentText(raw.intent || '', 32).trim();
+      const intent = (LEAD_INTENTS as readonly string[]).includes(intentRaw)
+        ? intentRaw
+        : 'general';
+      const source = sanitizeAgentText(raw.source || '', 64).trim() || 'pricing';
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        return res.status(400).json({
+          success: false,
+          error: 'A valid email address is required so we can reply.',
+          code: 'INVALID_LEAD_EMAIL',
+        });
+      }
+
+      const lead = {
+        email,
+        intent,
+        source,
+        erfNumber: sanitizeAgentText(raw.erfNumber || '', 32).trim() || null,
+        suburb: sanitizeAgentText(raw.suburb || '', 120).trim() || null,
+        note: sanitizeAgentText(raw.note || '', 600).trim() || null,
+        createdAt: FieldValue.serverTimestamp(),
+      };
+
+      const db = getDb();
+      if (!db) {
+        const e: any = new Error('Lead capture is temporarily unavailable.');
+        e.status = 503; e.code = 'LEAD_STORE_UNAVAILABLE';
+        throw e;
+      }
+      const ref = await db.collection('pilot_interest').add(lead);
+      // PII discipline: log the write, never the address it belongs to.
+      console.log(`[LEADS] pilot interest recorded intent=${intent} source=${source} id=${ref.id}`);
+
+      res.json({ success: true, id: ref.id });
+    } catch (err: any) {
+      planningError(res, err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Valuation Anomaly & MPRA Objection Appeal Engine Endpoints
+  // ---------------------------------------------------------------------------
+
   app.post('/api/planning/parcel/:id/pre-screen', planningLimiter, requireAuth(), async (req, res) => {
     try {
       assertPlanningId(planningParamId(req));
@@ -7249,6 +7405,13 @@ Your answers MUST adhere to the following rules:
       const identifier = String(req.params.identifier || '').trim();
       if (!identifier) {
         return res.status(400).json({ error: 'Parcel identifier is required', code: 'MISSING_PARCEL_ID' });
+      }
+
+      // CCT-OBJECTID-001: reject non-integer identifiers before they reach the
+      // ArcGIS where-clause interpolation in queryCCTParcelById.
+      const objectIdNum = Number(identifier);
+      if (!Number.isFinite(objectIdNum) || !Number.isInteger(objectIdNum) || objectIdNum < 1 || objectIdNum > 999999999) {
+        return res.status(400).json({ error: 'Parcel identifier must be a positive integer', code: 'INVALID_OBJECTID' });
       }
 
       const record = await getLiveErfRecordById(identifier, { allowFallback: false });
