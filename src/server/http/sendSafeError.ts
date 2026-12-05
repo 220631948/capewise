@@ -30,7 +30,13 @@ export interface SafeErrorOptions {
 }
 
 function detailOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err ?? '');
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'string') return err;
+  if (err !== null && typeof err === 'object' && 'message' in err) {
+    const message = (err as { message?: unknown }).message;
+    return typeof message === 'string' ? message : '';
+  }
+  return '';
 }
 
 /** Redact 5xx detail in production; 4xx messages are client-facing by definition. */
@@ -44,12 +50,15 @@ export function safeErrorMessage(err: unknown, opts: SafeErrorOptions = {}): str
 
 export function sendSafeError(res: Response, err: unknown, opts: SafeErrorOptions = {}): void {
   const status = opts.status ?? 500;
-  const code = opts.code ?? 'INTERNAL_ERROR';
+  const code = opts.code ?? (status >= 500 ? 'INTERNAL_ERROR' : undefined);
   console.error('[SAFE_ERROR]', { status, code, detail: detailOf(err) });
   try {
     captureServerException(err);
   } catch {
     // Telemetry must never break the response path.
   }
-  res.status(status).json({ error: safeErrorMessage(err, opts), code });
+  res.status(status).json({
+    error: safeErrorMessage(err, opts),
+    ...(code !== undefined ? { code } : {}),
+  });
 }
