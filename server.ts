@@ -1019,8 +1019,10 @@ async function startServer() {
   // token' from production Firebase. firebase-admin reads
   // FIREBASE_AUTH_EMULATOR_HOST at request time; default it here so `npm run dev`
   // works with the local emulator stack without shell configuration. No-op in
-  // production (NODE_ENV=production) and when the variable is set explicitly.
-  if (process.env.NODE_ENV !== 'production' && !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+  // Only force the emulator when the developer asks for it. Forcing it for
+  // every non-production boot made `tsx server.ts` unusable without local
+  // Firebase credentials, which is how CI boots the route-reachability suite.
+  if (process.env.NODE_ENV !== 'production' && process.env.FIREBASE_USE_EMULATOR === 'true' && !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
     process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
   }
 
