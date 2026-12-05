@@ -216,23 +216,7 @@ test('public routes are reachable without a bearer token', { timeout: 180000 }, 
   assert.deepEqual(gated, [], `public routes answered an auth failure (no global auth middleware may gate unlisted paths): ${JSON.stringify(results)}`);
 });
 
-/**
- * The spawned child is shared by every test in this file, but a CI runner can
- * take it away mid-suite (port reuse, OOM, an upstream timeout). Re-waiting
- * here either recovers or fails with the child's own output attached, instead
- * of a bare ECONNREFUSED that says nothing about the actual defect.
- */
-async function ensureServerUp(): Promise<void> {
-  if (child === undefined) return;
-  try {
-    await statusOf('/api/health');
-  } catch {
-    await waitForHealth();
-  }
-}
-
 test('private routes fail closed with 401 when unauthenticated', { timeout: 60000 }, async () => {
-  await ensureServerUp();
   for (const path of PRIVATE_FAIL_CLOSED) {
     const status = await statusOf(path);
     assert.equal(status, 401, `${path} must reject an unauthenticated request, got ${status}`);
@@ -240,7 +224,6 @@ test('private routes fail closed with 401 when unauthenticated', { timeout: 6000
 });
 
 test('POST on a private route also fails closed, not just GET', { timeout: 60000 }, async () => {
-  await ensureServerUp();
   // POST-only routes must be probed with POST. /api/db/sync-user is deliberately
   // NOT in PRIVATE_FAIL_CLOSED: a GET to it does not match a route, and the
   // unauthenticated 401 seen on unmatched /api paths would satisfy the assertion
