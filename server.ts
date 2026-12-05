@@ -1026,8 +1026,19 @@ async function startServer() {
     process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
   }
 
-  // Diagnostic check for Firestore
+  // Diagnostic check for Firestore. Skipped when no credential is configured:
+  // firebase-admin's gRPC stub resolves Application Default Credentials
+  // lazily and OUTSIDE this await chain, so a missing credential surfaces as
+  // an unhandled rejection that kills the process on Node 22. A CI or
+  // credential-less dev boot must not die on an optional health probe.
+  const hasServiceAccountKey = Boolean(
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY || process.env.GOOGLE_APPLICATION_CREDENTIALS
+  );
   setTimeout(async () => {
+    if (!hasServiceAccountKey) {
+      console.log("[INIT] Skipping Firestore health check: no service-account key or ADC path configured.");
+      return;
+    }
     try {
       const db = getDb();
       if (!db) {
