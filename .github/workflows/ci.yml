@@ -103,6 +103,13 @@ jobs:
       - name: Run Authorization Tests
         run: npm run test:authz
 
+      # scripts/field/*.py build the GeoPackage with osgeo. The runner image has
+      # the binaries but not the Python bindings, so the field suite failed in
+      # before() and every case was cancelled. Install the bindings rather than
+      # skipping the suite: its CRS/coordinate-order assertions are the point.
+      - name: Install GDAL Python bindings
+        run: sudo apt-get update && sudo apt-get install -y python3-gdal
+
       - name: Run Domain Tests
         run: npm run test:domain
 
