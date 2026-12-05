@@ -58,6 +58,7 @@
  * ============================================================
  */
 
+import { sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
 
 export interface AuthDiagnosticsRouteDependencies {
@@ -95,7 +96,7 @@ export function createAuthDiagnosticsHandler(
 
       res.json({ diagnostics });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   };
 }
@@ -111,7 +112,7 @@ export function createAuthStatusHandler(
         const usersSnap = await db.collection('users').limit(1).get();
         return res.json({ exists: !usersSnap.empty });
       } catch (err: any) {
-        return res.status(500).json({ error: err.message });
+        return sendSafeError(res, err);
       }
   };
 }
