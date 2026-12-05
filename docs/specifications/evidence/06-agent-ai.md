@@ -480,8 +480,12 @@ LLM_SHAPE_PLAN_VALID=true
 21. FACT `payload.model` is client-controlled for chat/insights (`server.ts:1460`).
 22. FACT `payload.systemInstruction` is client-controlled (`server.ts:1457`).
 23. FACT Tenant AI quota exists only on `areaSummary`: 50/day, key `${tenantId}_${YYYY-MM-DD}`,
-    collection `tenantQuotas` (`server.ts:1748-1766`), incremented **only after** a successful
-    validated Gemini call (`:1826-1834`).
+    collection `tenantQuotas` (`server.ts:1748-1766`, audit-time pin; gate now at `server.ts:~2170`),
+    incremented **only after** a successful validated Gemini call (`:1826-1834`).
+    **Superseded in part (VQ-004, `dae28217`):** the lookup/increment no longer swallow Firestore
+    errors — the gate fails closed via `src/server/quota/tenantQuotaGuard.ts` (503
+    `TENANT_QUOTA_UNAVAILABLE` on unreadable counter, 503 `TENANT_QUOTA_RECORD_FAILED` on failed
+    increment). Cap, key shape, and increment-after-success semantics are unchanged.
 24. FACT `areaSummary` retry loop performs up to 2 billed calls (`:1786-1807`) but increments the
     quota once (`:1826`); on total validation failure it returns 200 `quarantined:true`
     (`:1809-1822`) and **does not** increment the quota.

@@ -48,10 +48,10 @@
  * ============================================================
  */
 
+import { sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
 import type { AuthedRequest } from '../authGuard.ts';
 import type { syncUser as SyncUser } from '../../db/operations.ts';
-import { sendSafeError } from '../http/sendSafeError.ts';
 
 export interface SyncUserRouteDependencies {
   getDb: () => any;

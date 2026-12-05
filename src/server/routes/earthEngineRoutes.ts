@@ -56,8 +56,8 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import type { RequestHandler } from 'express';
 
 /** GET /api/earth-engine/status — credential presence, never credential value. */
 export function createEarthEngineStatusHandler(): RequestHandler {

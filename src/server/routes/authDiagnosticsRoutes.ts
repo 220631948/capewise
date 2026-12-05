@@ -58,8 +58,8 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import type { RequestHandler } from 'express';
 
 export interface AuthDiagnosticsRouteDependencies {
   getDb: () => any;

@@ -55,8 +55,8 @@
  * ============================================================
  */
 
+import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
-import { sendSafeError, safeErrorMessage } from '../http/sendSafeError.ts';
 
 export interface StacObservationProvider {
   getParcelObservation(lon: number, lat: number): Promise<unknown>;
@@ -297,7 +297,7 @@ export function createFiresHandler(): RequestHandler {
       res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
       return res.json({ type: "FeatureCollection", features });
     } catch (err: any) {
-      return res.status(500).json({ error: safeErrorMessage(err), features: [] });
+      res.status(500).json({ error: safeErrorMessage(err), features: [] });
     }
   };
 }
@@ -334,7 +334,7 @@ export function createSeismicHandler(): RequestHandler {
         }
       });
     } catch (err: any) {
-      return res.status(500).json({ error: safeErrorMessage(err), features: [] });
+      res.status(500).json({ error: safeErrorMessage(err), features: [] });
     }
   };
 }
@@ -366,7 +366,9 @@ export function createEarthObservationGetHandler(deps: ContextRouteDependencies)
     } catch (err: any) {
       console.error('[EO-CONTEXT] Observation error:', err);
       const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
-      return sendSafeError(res, err, { status, message: "Failed to retrieve Sentinel-2 Earth Observation context" });
+      return res.status(status).json({
+        error: safeErrorMessage(err, { status, message: "Failed to retrieve Sentinel-2 Earth Observation context" })
+      });
     }
   };
 }
@@ -411,7 +413,9 @@ export function createEarthObservationPostHandler(deps: ContextRouteDependencies
     } catch (err: any) {
       console.error('[EO-CONTEXT] POST error:', err);
       const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
-      return sendSafeError(res, err, { status, message: "Failed to retrieve Sentinel-2 Earth Observation context" });
+      return res.status(status).json({
+        error: safeErrorMessage(err, { status, message: "Failed to retrieve Sentinel-2 Earth Observation context" })
+      });
     }
   };
 }

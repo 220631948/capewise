@@ -59,9 +59,9 @@
  * ============================================================
  */
 
+import { sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
 import type { AuthedRequest } from '../authGuard.ts';
-import { sendSafeError } from '../http/sendSafeError.ts';
 import type {
   getPropertyLeads as GetPropertyLeads,
   savePropertyLead as SavePropertyLead,
