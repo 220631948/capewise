@@ -403,7 +403,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             <div className="w-full bg-surface-200 h-1.5 rounded-full overflow-hidden flex">
               <div
                 className={cn(
-                  'h-full rounded-full transition-all duration-300',
+                  'h-full rounded-full transition-[color,background-color,border-color,opacity,transform] duration-300',
                   eo.ndvi > 0.5 ? 'bg-emerald-500' :
                   eo.ndvi >= 0.3 ? 'bg-lime-500' :
                   eo.ndvi >= 0.1 ? 'bg-amber-500' :

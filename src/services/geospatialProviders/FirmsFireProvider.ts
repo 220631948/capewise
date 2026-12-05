@@ -35,6 +35,9 @@
  *     PropertyFireRiskSummary with nearest fire distance, active count, and risk level
  *
  * CHANGE NOTES:
+ *   - 2026-11-27: (ADM-001) server-side branch of fetchActiveHotspots no longer
+ *     falls back to an IP-literal loopback origin. A missing API base throws into
+ *     the existing fail-soft catch, which returns baseline seasonal monitoring.
  *   - Adapted from GEV firmsAdapt.js / firmsCsv.js
  *   - Scoped strictly to South Africa Western Cape bounding box [17.5, -35.0, 24.5, -30.5]
  *   - Uses server-brokered FIRMS proxy or mock-free fail-soft seasonal calculation
@@ -213,8 +216,13 @@ export class FirmsFireProvider implements GeospatialDataProvider {
     try {
       let targetUrl = '/api/context/fires';
       if (typeof window === 'undefined') {
-        const port = process.env.PORT || 3000;
-        const apiBase = process.env.API_BASE_URL || `http://127.0.0.1:${port}`;
+        // No loopback fallback: server-side context lookups require an explicit base.
+        // A missing base throws into the fail-soft handler below, which returns baseline
+        // seasonal monitoring rather than silently querying a developer machine.
+        const apiBase = process.env.API_BASE_URL || process.env.VITE_API_BASE_URL || '';
+        if (!apiBase) {
+          throw new Error('[FirmsFireProvider] API_BASE_URL is not configured; skipping server-side hotspot fetch.');
+        }
         targetUrl = `${apiBase}/api/context/fires`;
       }
 

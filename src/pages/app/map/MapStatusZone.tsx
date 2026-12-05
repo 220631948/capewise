@@ -40,6 +40,10 @@
  *   Output: Camera resets, style toggles, layer attribution removals
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8): bearing caption moved to sentence case with normal
+ *     tracking at 11px (L10). Top-left, mini-map and control-stack wrappers
+ *     transition left / right rather than transition-all (L17). The Google Live
+ *     Traffic ring is deliberately untouched - it reports a genuinely live feed.
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets), dynamic rightOffset integration via useMapWorkspace for drawer collision avoidance, and font-mono tabular-nums telemetry readouts.
  *   - 2026-11-07: Added safe-area-inset and max-viewport bounds on mobile controls to prevent notch and edge overflows.
  *   - 2026-11-07: Converted MapLegend and UnifiedMapControlStack to React.lazy() with Suspense to resolve [INEFFECTIVE_DYNAMIC_IMPORT] warnings and isolate bundle chunks.
@@ -47,6 +51,7 @@
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized telemetry and floating overlays to dark technical tokens (neutral-900) to prevent dark-mode white inversion.
+ *   - 2026-11-29: no longer mounts a second SpatialDiagnosticsOverlay — the pill used to stack two copies in the same bottom-left slot. Forwards onLocateUser to the control stack. Whole-zone bail on the mobile sheet is unchanged.
  *
  * AI AGENT NOTES:
  *   - Never mount floating controls using fixed window offsets.
@@ -62,8 +67,8 @@ const MapLegend = lazy(() => import("@/components/map/MapLegend").then(m => ({ d
 const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
 import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
 import { LayerAttributionBar } from "@/components/map/LayerAttributionBar";
+import { GeographicScopeBar } from "@/components/map/GeographicScopeBar";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
-import { SpatialDiagnosticsOverlay } from "@/components/map/SpatialDiagnosticsOverlay";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { useMapWorkspace } from "./MapWorkspaceContext";
 import type { UnifiedBaseStyle, HeatmapMode } from "@/types/spatial";
@@ -103,6 +108,10 @@ export interface MapStatusZoneProps {
   isMapReady: boolean;
   isPanelExpanded: boolean;
   showGeoprocessing?: boolean;
+  /** True while the full-width bottom Table View drawer is open. */
+  isTableDrawerOpen?: boolean;
+  /** Zoom to the browser's reported location. */
+  onLocateUser?: () => void;
 }
 
 export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
@@ -134,6 +143,8 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   isMapReady,
   isPanelExpanded,
   showGeoprocessing = false,
+  isTableDrawerOpen = false,
+  onLocateUser,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const workspace = (() => {
@@ -159,7 +170,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           reset-north lives in UnifiedMapControlStack — this is read-only telemetry) */}
       <div
         className={cn(
-          "absolute top-4 flex flex-col gap-2.5 pointer-events-auto max-w-xs transition-all duration-300",
+          "absolute top-4 flex flex-col gap-2.5 pointer-events-auto max-w-xs transition-[left] duration-300",
           !isPanelExpanded || isMapFullscreen ? "left-16" : "left-4",
         )}
       >
@@ -177,22 +188,22 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             <span className="font-mono tabular-nums text-xs font-bold tracking-tight text-surface-900 dark:text-surface-100">
               {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
             </span>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+            <span className="text-[11px] tracking-normal text-surface-500">
               {(() => {
                 const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
                 if (deg >= 337.5 || deg < 22.5) return 'North';
-                if (deg < 67.5) return 'North-East';
+                if (deg < 67.5) return 'NE';
                 if (deg < 112.5) return 'East';
-                if (deg < 157.5) return 'South-East';
+                if (deg < 157.5) return 'SE';
                 if (deg < 202.5) return 'South';
-                if (deg < 247.5) return 'South-West';
+                if (deg < 247.5) return 'SW';
                 if (deg < 292.5) return 'West';
-                return 'North-West';
+                return 'NW';
               })()}
             </span>
           </div>
           {(viewState.pitch || 0) > 0 && (
-            <span className="rounded border border-primary-500/40 bg-primary-500/20 px-1 py-0.5 font-mono tabular-nums text-[10px] font-bold text-primary-700 dark:text-primary-300">
+            <span className="rounded border border-primary-500/40 bg-primary-500/20 px-1 py-0.5 font-mono tabular-nums text-[11px] font-semibold text-primary-700 dark:text-primary-300">
               {Math.round(viewState.pitch || 0)}° 3D
             </span>
           )}
@@ -228,6 +239,9 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             </button>
           </div>
         )}
+
+          {/* Geographic Scope Bar — active suburb scope with chips + clear (Part C.12) */}
+          <GeographicScopeBar />
       </div>
 
       {/* Fullscreen Telemetry HUD */}
@@ -260,28 +274,34 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
         />
       )}
 
-      {/* Overview Mini-Map (Bottom-Right, above control stack) */}
-      <div
-        style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
-        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+8rem)] right-2 sm:right-4 pointer-events-auto hidden lg:block transition-all duration-300"
-      >
-        {isMapReady && (
-          <Suspense fallback={null}>
-            <OverviewMiniMap
-              mainViewState={viewState}
-              viewportBBox={viewportBBox}
-              mapTheme={mapTheme}
-              getMapStyle={getMapStyle}
-              onMiniMapClick={handleMiniMapClick}
-            />
-          </Suspense>
-        )}
-      </div>
+      {/* Overview Mini-Map (Bottom-Right, above control stack).
+          Hidden while the bottom Table View drawer is open: this block is
+          positioned against MapStatusZone's own container with a +8rem bottom
+          offset, while the drawer docks to the map-canvas area, so its lower
+          edge would peek out from under the drawer. */}
+      {!isTableDrawerOpen && (
+        <div
+          style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
+          className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+8rem)] right-2 sm:right-4 pointer-events-auto hidden lg:block transition-[right] duration-300"
+        >
+          {isMapReady && (
+            <Suspense fallback={null}>
+              <OverviewMiniMap
+                mainViewState={viewState}
+                viewportBBox={viewportBBox}
+                mapTheme={mapTheme}
+                getMapStyle={getMapStyle}
+                onMiniMapClick={handleMiniMapClick}
+              />
+            </Suspense>
+          )}
+        </div>
+      )}
 
       {/* Unified Map Control Stack (Bottom-Right: camera/nav/layers only — Slice 1) */}
       <div
         style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
-        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] right-2 sm:right-4 pointer-events-auto transition-all duration-300"
+        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] right-2 sm:right-4 pointer-events-auto transition-[right] duration-300"
       >
         <Suspense fallback={null}>
           <UnifiedMapControlStack
@@ -291,6 +311,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             onResetNorth={onResetNorth}
             onZoomIn={() => mapRef.current?.zoomIn()}
             onZoomOut={() => mapRef.current?.zoomOut()}
+            onLocate={onLocateUser}
             currentBaseMap={currentBaseMap}
             onSelectBaseMap={onSelectBaseMap}
             activeHeatmap={activeHeatmap}
@@ -328,7 +349,9 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       </div>
 
       {/* Spatial Diagnostics Overlay */}
-      <SpatialDiagnosticsOverlay className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+0.375rem)] left-2 sm:left-4 pointer-events-auto max-w-[calc(100vw-1rem)]" />
+      {/* Spatial diagnostics mount once, in MapPage, so they survive this zone's
+          mobile-sheet bail. They used to mount here as well, which stacked two
+          copies of the same pill in the same bottom-left slot. */}
     </div>
   );
 };

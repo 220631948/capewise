@@ -1,8 +1,10 @@
 <!--
-FILE: /tmp/capewise-spec/evidence/03-data-model.md
+FILE: docs/specifications/evidence/03-data-model.md
 PURPOSE: Forensic evidence pack for the CapeWise persistence + data-model domain (Firestore, Postgres/Drizzle, caches, object storage, search index).
-LAST-VERIFIED: 2026-10-06 (read-only analysis of working tree at /home/mr/Desktop/firebase-project)
+LAST-VERIFIED: 2026-11-29 (C5 `watchlists`/`match_logs` rows and the watchlist-tombstone row re-verified against the working tree; all other rows retain their 2026-10-06/2026-11-14 evidence and were not re-run)
 CHANGE NOTES: - Initial capture for the data-model specification.
+  - 2026-11-14: corrected the audit write path (server Admin-SDK route, no direct client write), the platform collection (`/platform/auditLogs/entries`), and the stale `ipAddress` / `user_profiles`-role facts; other facts retain their 2026-10-06 evidence.
+  - 2026-11-29: removed the `capewise_watchlist_{…}` localStorage-key row. The zero-consumer hook that wrote it (`src/hooks/usePropertyWatchlist.ts`) was deleted; watchlist state is Firestore-backed via the `watchlists` collection (`src/hooks/useWatchlists.ts:101`). The row is retained as an explicit "no such key" entry so the key is not re-invented.
 -->
 
 # Evidence Pack 03 — Data Model & Persistence
@@ -47,7 +49,7 @@ Key: **Access** = `C` client SDK / `A` Admin SDK (`server.ts`, functions) / `S` 
 | 7 | `tenants/{t}/config/{configId}` | C | Y | (parent) | `updatedAt` | ✗ | `src/lib/tenancy.ts:167` (only inside dead `createTenant`) |
 | 8 | `tenants/{t}/system_internal/{docId}` | A | Y (`write:false`) | (parent) | — | ✗ | rule only, no code writer |
 | 9 | `tenants/{t}/system_internal/quotaUsage` | C | Y (explicit override) | (parent) | `lastUpdatedAt` | ✗ | `src/hooks/useQuotaMonitor.ts:123` |
-| 10 | `tenants/{t}/auditLogs/{logId}` | C | Y | (parent) | `timestamp` | ✗ | `src/services/AuditService.ts:116` |
+| 10 | `tenants/{t}/auditLogs/{logId}` | A | Y | (parent) | `timestamp` | ✗ | `server.ts:2885` → `src/services/audit/AuditLogService.ts:206-212` (Admin SDK; client create denied) |
 | 11 | `tenants/{t}/system_internal/auditLogs/{logId}` | — | Y | (parent) | — | ✗ | **rule only, zero code refs** |
 | 12 | `tenants/{t}/users/{userId}` | A | **N** | `role` | `createdAt` | ✗ | `server.ts:2896` |
 | 13 | `tenants/{t}/users/{uid}/mapPresets/{presetId}` | C | Y | (parent+uid) | `createdAt` | ✗ | `src/components/map/MapPresetSelector.tsx:183` |
@@ -78,7 +80,7 @@ Key: **Access** = `C` client SDK / `A` Admin SDK (`server.ts`, functions) / `S` 
 | 38 | `gis_reports/{reportId}` | A(read C) | Y | `userId` (**not** `ownerUid`) | `createdAt` | ✗ | `server.ts:4759`, `functions/src/gisAgent.ts:129`; polled `src/components/ai/GisAgentPanel.tsx:172` |
 | 39 | `participatory_submissions/{submissionId}` | — | Y | `tenantId` | — | ✗ | **rule only; zero code refs** |
 | 40 | `audit_logs/{logId}` | C | Y (super_admin) | ✗ | `timestamp` | ✗ | read `src/components/admin/RBACDiagnosticView.tsx:97`; **no writer** |
-| 41 | `__platform__/superadmin/auditLogs/{logId}` | C | Y (super_admin) | ✗ | `timestamp` | ✗ | `src/services/AuditService.ts:127`; read `SuperAdminAuditDashboard.tsx:71` |
+| 41 | `__platform__/superadmin/auditLogs/{logId}` (legacy) | C (read) | Y (super_admin) | ✗ | `timestamp` | ✗ | **no writer — read-only historical** (`firestore.rules:205-208`, client create denied); platform entries now land in `/platform/auditLogs/entries`, which `SuperAdminAuditDashboard.tsx:71` reads |
 | 42 | `diagnostics/{docId}` | C | Y (read super) | ✗ (`userId`) | `timestamp` | ✗ | `src/lib/robustFetch.ts:52`; read `RBACDiagnosticView.tsx:71`, `SuperAdminDashboard.tsx:78` |
 | 43 | `impersonation_logs/{logId}` | A(read C) | **N** | ✗ (no tenantId) | `timestamp` | ✗ | `server.ts:7969`; client read `ImpersonationLogsPage.tsx:61` → **denied → fake fallback** |
 | 44 | `system/{docId}` | C | Y (public read, write false) | ✗ | — | ✗ | health pings `ConnectionHealthContext.tsx:123`, `firebaseAi.ts:490` |
@@ -150,7 +152,7 @@ Key: **Access** = `C` client SDK / `A` Admin SDK (`server.ts`, functions) / `S` 
 
 **`property_notes` / `field_observations` / `property_leads`** (Firestore mirror) — see B3; written by `src/db/operations.ts:191-203 / 358-368 / 492-503`. Fields: `id (=doc.id), propertyId, title, content, color:'white', isArchived:false, isPinned:bool, createdAt:ISO, updatedAt:ISO, userUid, userEmail` / `observationText, riskRating, lat:'', lng:''` / `clientName, clientContact, interestLevel, notes:'', budgetZar:0`. **No `tenantId`** despite `firestore.rules:433-454` granting tenant-member reads via `isDocTenantMember()` (which then never matches) — access survives only via `isDocOwner()`.
 
-**Audit doc** (`src/services/AuditService.ts:93-103`) written to both `tenants/{t}/auditLogs/{logId}` and `__platform__/superadmin/auditLogs/{logId}`: `actorId, actorEmail, actorRole (read back from user_profiles), action, targetId, targetTenant, justification, metadata:{}, ipAddress, timestamp: serverTimestamp()`. `ipAddress` is **hardcoded `'127.0.0.1'`** when the caller omits it (`:102`).
+**Audit doc** — written only by the server: `POST /api/admin/audit-log` (`server.ts:2885`) calls `AuditLogService.logEvent(..., {strict: true})`, which writes via Admin SDK to `tenants/{t}/auditLogs/{logId}` or `platform/auditLogs/entries/{logId}` (`src/services/audit/AuditLogService.ts:200-221`). Client `AuditService` posts `action, targetId, targetTenant, justification, metadata, ipAddress` (`src/services/AuditService.ts:72-79`); the server ignores the client `ipAddress` and stamps actor uid/email/role, `req.ip` and user agent from the verified token/request, and derives tenant scope from the verified claims. Entry shape: `id, tenantId, scope, action, actor{uid,email,role,ipHash,userAgent}, resourceType, resourceId, outcome, metadata, timestamp` (`AuditLogEntry`, `src/services/audit/AuditLogService.ts:67-85`). The legacy `__platform__/superadmin/auditLogs` collection is read-only historical.
 
 **`ai_configurations/default`** (`src/lib/firebaseAi.ts:333-341`): `provider, mode, defaultModel, onDeviceFallbackEnabled: bool, sdkPath:'firebase/ai', lastSyncedAt: ISO`.
 
@@ -184,9 +186,9 @@ There is **no `firestore.indexes.json` anywhere in the repo** and no `indexes:` 
 | `spatial_findings` | `where(propertyId==) AND where(tenantId==) ORDER BY createdAt DESC` | `src/services/EvidenceEngine.ts:261-265` | yes, `:268-286` |
 
 Equality-only multi-filter queries (no composite index needed; Firestore index-merges single-field indexes): `bookmarks`/`annotations`/`drawings`/`saved_views` `(tenantId, projectId[, targetId])`, `match_logs` `(ownerUid, read)` (`useNotifications.ts:57-60`), `match_logs` `(watchlistId, erfNumber)` (`watchlistAlerts.ts:144-146`), `erfs` `(erfNumber, allotmentArea)` (`useErfSearch.ts:322-327`), `user_profiles` `(tenantId)`, `imported_geojson` `(tenantId)`.
-Single-field `orderBy('timestamp','desc')` queries (`audit_logs`, `diagnostics`) rely on the automatic single-field index — **but `diagnostics` docs written by `robustFetch` store `timestamp` as an ISO *string* (`src/lib/robustFetch.ts:60`), while `AuditService` stores a Firestore `Timestamp` (`src/services/AuditService.ts:91`) and the server's impersonation log stores `FieldValue.serverTimestamp()` (`server.ts:7972`); mixing string and Timestamp types in one ordered field yields a partial, type-bucketed ordering** — documents lacking the field are excluded from the ordered query entirely.
+Single-field `orderBy('timestamp','desc')` queries (`audit_logs`, `diagnostics`) rely on the automatic single-field index — **but `diagnostics` docs written by `robustFetch` store `timestamp` as an ISO *string* (`src/lib/robustFetch.ts:60`), server-written audit entries also store `timestamp` as an ISO-8601 string (`AuditLogEntry`, `src/services/audit/AuditLogService.ts:84`), and the server's impersonation log stores `FieldValue.serverTimestamp()` (`server.ts:7972`); mixing string and Timestamp types in one ordered field yields a partial, type-bucketed ordering** — documents lacking the field are excluded from the ordered query entirely.
 
-Not-required-but-used: `tenants/{t}/auditLogs` `orderBy('timestamp','desc') limit(50)` (`AuditTrail.tsx:68`), `__platform__…` `limit(100)` (`SuperAdminAuditDashboard.tsx:72`).
+Not-required-but-used: `tenants/{t}/auditLogs` `orderBy('timestamp','desc') limit(50)` (`AuditTrail.tsx:68`), `/platform/auditLogs/entries` `limit(100)` (`SuperAdminAuditDashboard.tsx:71-72`).
 
 ### B. PostgreSQL / Drizzle — CURRENT (in code)
 
@@ -286,7 +288,7 @@ Record shapes for the cadastre cache (`offlineCadastreService.ts:60-92`): `Offli
 | `capewise_maps_diagnostics_v1` | Google Maps diagnostics ring buffer | `src/utils/mapsDiagnostics.ts:73` |
 | `capewise_analytics_consent` | GA4 consent state (POPIA) | `src/types/analytics.ts:105`; `services/analytics/ga4AnalyticsHelper.ts:105,114` |
 | `capewise_parcel_salt` | POPIA parcel-hash salt | `src/types/analytics.ts:104`; `services/analytics/parcelHashSalt.ts:70,91` |
-| `capewise_watchlist_{…}` | local watchlist prefix | `src/hooks/usePropertyWatchlist.ts:37` |
+| *(no `capewise_watchlist_{…}` key)* | watchlist state is Firestore-backed, not localStorage | `src/hooks/useWatchlists.ts:101` (`watchlists` collection) |
 | `gmp_quota_{tenantId}_{YYYY-MM-DD}` | per-day GMP call counter (mirrors Firestore) | `src/hooks/useQuotaMonitor.ts:72,117` |
 | `gmp_quota_limit_{tenantId}` | cached quota ceiling | `useQuotaMonitor.ts:74` |
 | `workspace_active_project_id` | active project; default `'proj-default-workspace'` | `src/contexts/WorkspaceContext.tsx:72,100,110,139` |
@@ -294,6 +296,8 @@ Record shapes for the cadastre cache (`offlineCadastreService.ts:60-92`): `Offli
 | `layerPanelOpenGroups` | UI panel state | `src/components/map/LayerPanel.tsx` |
 | `recentPropertySearches` | recent searches (`RECENT_SEARCHES_KEY`) | `src/hooks/useRecentSearches.ts:40` |
 | `gis_layers_cache_key` | legacy layer cache marker (removed on clear) | `src/**` |
+
+> **Caveat (2026-11-29):** the `capewise_watchlist_{…}` row above is a tombstone, not a live key — its only writer (`src/hooks/usePropertyWatchlist.ts`) was deleted. "Exhaustive, literal" therefore covers the keys that exist today plus this one documented absence; the `capewise_watchlist_` prefix appears nowhere else in the repository.
 
 **sessionStorage keys:** `capewise_session_deals` (offline deal mirror, `src/hooks/useDeals.ts:65`), `capewise_latency_events`/event ring (`STORAGE_KEY` in a telemetry module).
 
@@ -364,10 +368,10 @@ Index record shape (from the Firestore trigger `src/backend/indexingTrigger.ts:7
 50. FACT `src/lib/safeFirestore.ts:222-254` — `setDoc` waits for auth (`:227`), sanitises, logs, and computes `tenantId` (`:229`) but does **not** inject `tenantId`/`ownerUid` into the payload; it only logs the claim.
 51. FACT `src/lib/safeFirestore.ts:211-217` (super-admin resolution) includes `isAdminEmail(effectiveUser.email) || isAdminEmail(claims.email)` at `:216` — an email-address fallback for client-side admin gating, while the equivalent email clause was deliberately removed from `firestore.rules` (`firestore.rules:61-67`). `src/lib/adminEmails.ts` supplies the list.
 52. FACT `firestore.rules:425-430` — `participatory_submissions` has full CRUD rules; `grep` finds no code reference to that collection.
-53. FACT `firestore.rules:266-270` — `tenants/{t}/system_internal/auditLogs/{logId}` is guarded; no code path writes it (only `tenants/{t}/auditLogs`).
+53. FACT `firestore.rules:266-270` — `tenants/{t}/system_internal/auditLogs/{logId}` is guarded; no code path writes it (the audit writers target `tenants/{t}/auditLogs` and `platform/auditLogs/entries`).
 54. FACT `src/components/admin/SoftDeleteManager.tsx:88-91` queries `user_profiles` with `where('deletedAt','!=',null)`; `grep -rn "deletedAt"` across `src/`, `server.ts` shows **no writer** ever sets `deletedAt`/`deletedBy` — only this component's restore path (`:137-140`) clears them.
-55. FACT `src/services/AuditService.ts:102` — audit `ipAddress` defaults to the literal `'127.0.0.1'`.
-56. FACT `src/services/AuditService.ts:120-127` — every action is double-written to `tenants/{t}/auditLogs/{logId}` and `__platform__/superadmin/auditLogs/{logId}`; the latter is `isSuperAdmin()`-only (`firestore.rules:193-195`), so non-super admins always fail that half.
+55. FACT `src/services/AuditService.ts:72-100` — the browser performs no direct audit write; `logAction` requires an authenticated Firebase session and POSTs to `/api/admin/audit-log`, throwing when there is no session or the response is non-2xx.
+56. FACT `server.ts:2885` (route) → `src/services/audit/AuditLogService.ts:200-221` — the server stamps actor uid/email/role, `req.ip` and user agent from the verified token/request (the client `ipAddress` field is unused), writes tenant scope to `tenants/{t}/auditLogs/{logId}` and platform scope to `platform/auditLogs/entries/{logId}` via Admin SDK, and answers HTTP 500 when `logEvent(..., { strict: true })` did not persist. The legacy `__platform__/superadmin/auditLogs/{logId}` collection has no writer (read-only historical).
 57. FACT `src/lib/tenancy.ts:140-175` — `createTenant()` writes `tenants/{t}` (rule: `create: if isSuperAdmin()`) and then `updateDoc(users/{uid}, {tenantId, role:'owner'})` (rule: self-update pins `role` and `tenantId`) — both are denied for a normal client. The function also has zero callers.
 58. FACT `src/lib/tenancy.ts:203-241` — `addMemberToTenant()` creates a `users/{autoId}` doc with `tenantId` + `role` set (`:220-231`) — precisely the `isSelfEscalatingCreate()` deny shape (`firestore.rules:176-184`), and `removeMemberFromTenant()` (`:268-281`) sets `role: null`, which the update rule also forbids. Both are wired to live UI (`src/pages/app/TenantAddUserPage.tsx:82`, `TenantUsersPage.tsx:115`).
 59. FACT `src/hooks/useDeals.ts:161` — new deal `tenantId` falls back through `deal.tenantId → user.tenantId → activeProject.tenantId → 'tenant_companya'`, and `:160` sets `ownerUid` to `'guest-analyst'` when signed out.
@@ -433,7 +437,7 @@ Index record shape (from the Firestore trigger `src/backend/indexingTrigger.ts:7
 3. **Client-side admin shortcut by email.** `src/lib/safeFirestore.ts:113-120` treats `isAdminEmail(claims.email)` as super-admin-equivalent for UI gating after the same signal was deliberately removed from rules. The client is not the trust boundary, but this re-introduces the forged-email pattern at the UI/`window` level and diverges from the enforced invariant.
 4. **Area-summary cache is write-only** (Facts 36-37): every `/api/gemini` `areaSummary` miss bills a Gemini call, evades the cache, and accumulates an unbounded `areaSummaries` document set. Quota (50/day) is the only brake, and quota failures are swallowed (`:1765-1767`, "Non-blocking"). **Superseded (VQ-004, `dae28217`):** the gate no longer swallows failures — it now fails CLOSED. The decision lives in `src/server/quota/tenantQuotaGuard.ts`: an unreadable counter blocks the billed call with 503 `TENANT_QUOTA_UNAVAILABLE`, and a failed increment is surfaced as 503 `TENANT_QUOTA_RECORD_FAILED` via `sendSafeError` (gate wired at `server.ts:2170-2270`, inside `POST /api/gemini`). Regression tests: `scripts/pbi-vq004-tenant-quota-failclosed.test.ts`.
 5. **Tenant data in shared caches.** `placeCache` shape #1 is not tenant-scoped (Facts 40) and the service worker caches `/api/search` + `/api/proxy` responses (66) — both violate `AGENTS.md §E` ("never cache user/tenant-specific data in shared stores").
-6. **Fabricated observability.** Hardcoded impersonation logs (34), hardcoded `audit_logs`/`diagnostics` fallback rows (`RBACDiagnosticView.tsx:78-83,100-108`), `ipAddress:'127.0.0.1'` (55), hardcoded `projectCount:6/drawingsCount:14/activeTasks:19` (`TenantDashboard.tsx:93-96`), and `FeatureVerificationPage` success reporting (72) mean several "verified" admin screens can display non-events as facts.
+6. **Fabricated observability.** Hardcoded impersonation logs (34), hardcoded `audit_logs`/`diagnostics` fallback rows (`RBACDiagnosticView.tsx:78-83,100-108`), hardcoded `projectCount:6/drawingsCount:14/activeTasks:19` (`TenantDashboard.tsx:93-96`), and `FeatureVerificationPage` success reporting (72) mean several "verified" admin screens can display non-events as facts.
 7. **No migration mechanism** (16-17). Any schema change is manual DDL against a live Azure-adjacent Cloud SQL instance with no versioning, no rollback artifact, and no way to detect drift — directly contradicting `AGENTS.md §12` migration safety.
 8. **SQL pool always constructed** (12): a mis-set `SQL_HOST` produces a permanently erroring pool plus a `console.log` of host/user/database at startup (`src/db/index.ts:74-81`), and `hasPassword` boolean leaks configuration state into logs (values not logged — acceptable, but the host/user/database triple is PII-adjacent infra detail in stdout).
 9. **RLS is inert** (27): policies exist only in an unapplied SQL artifact and depend on a session GUC no code sets; the connecting role is the table owner, which bypasses RLS by design (acknowledged in `postgres-planning-schema.sql:226-232`). Tenant isolation in Postgres is therefore entirely application-side — and the app never writes `tenant_id` (28).

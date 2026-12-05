@@ -105,16 +105,16 @@ export const APP_WORKSTATIONS: AppWorkstation[] = [
     isAuthGated: false,
     headline: "High-Performance 3D Cadastral & Parcel Intelligence Studio",
     description:
-      "Explore high-resolution Cape Town cadastral boundaries, AWS Terrarium 3D Table Mountain terrain, and OpenFreeMap building extrusions. Perform geodesic buffer measurements, radius spatial intersections, and time-series historical urban layer comparisons in real time.",
+      "Explore high-resolution Cape Town cadastral boundaries, AWS Terrarium 3D Table Mountain terrain, and OpenFreeMap building extrusions. Perform geodesic buffer measurements, radius spatial intersections, and time-series historical urban layer comparisons.",
     keyFeatures: [
-      "Sub-50ms Erf parcel lookup with SG26 cadastral code search and address autocomplete",
+      "Erf parcel lookup with SG26 cadastral code search and address autocomplete",
       "WGS84 EPSG:4326 geodesic buffer geoprocessing powered by client-side Turf.js engine",
       "Interactive 3D building massing and Table Mountain digital elevation model (DEM)",
       "Multi-layer vector switchboard: zoning schemes, heritage protection, and environmental floodlines",
     ],
     telemetry: [
       { label: "Rendering Engine", value: "MapLibre GL v5 + WebGL2" },
-      { label: "Cadastral Parcels", value: "850,000+ City of Cape Town" },
+      { label: "Cadastral Parcels", value: "City of Cape Town cadastre parcels" },
       { label: "Interchange CRS", value: "WGS84 (EPSG:4326)" },
       { label: "Default Resolution", value: "Sub-meter Geodetic" },
     ],
@@ -142,7 +142,7 @@ export const APP_WORKSTATIONS: AppWorkstation[] = [
     isAuthGated: true,
     headline: "Development Management Scheme (DMS 2015) Envelope Calculator",
     description:
-      "Statutory development parameters for all 23 Cape Town base zoning categories (SR1, GR, GB, MU, GI). Instantly calculate allowable Floor Area Ratio (FAR), maximum building heights, boundary building lines, coverage percentages, and secondary dwelling permissions.",
+      "DMS 2015 development parameters for all 23 Cape Town base zoning categories (SR1, GR, GB, MU, GI). Instantly calculate allowable Floor Area Ratio (FAR), maximum building heights, boundary building lines, coverage percentages, and secondary dwelling permissions.",
     keyFeatures: [
       "Automated development bulk envelope calculations: maximum GFA, coverage, and height limits",
       "Boundary setback matrix with street building lines, common boundary lines, and stepping rules",
@@ -179,16 +179,16 @@ export const APP_WORKSTATIONS: AppWorkstation[] = [
     isAuthGated: true,
     headline: "Municipal Rates Modeling & Valuation Appeal Dossier Studio",
     description:
-      "Model property rates using City of Cape Town sliding-tier valuation bands. Calculate residential statutory exclusions (first R300,000 threshold), commercial sliding ratios, water and refuse fixed overheads, and generate comparative evidence dossiers for municipal valuation objections.",
+      "Model property rates using City of Cape Town sliding-tier valuation bands. Calculate residential rebates through the FY2025 band model (confirm current tariffs with the City), commercial sliding ratios, water and refuse fixed overheads, and generate comparative evidence dossiers for municipal valuation objections.",
     keyFeatures: [
-      "Statutory rate formula calculation delegating through verified multi-year temporal bands",
-      "Residential rebate calculation with R300,000 statutory exclusion threshold",
+      "Rate formula calculation delegating through verified multi-year temporal bands",
+      "Residential rebate calculation through the FY2025 band model",
       "Valuation appeal evidence compiler with radius comparative market analysis (CMA)",
       "Fixed municipal utility overhead aggregation (water tariffs, electricity service, refuse charges)",
     ],
     telemetry: [
       { label: "Valuation Roll Baseline", value: "CoCT GV2025 Temporal Model" },
-      { label: "Residential Rebate", value: "First R300k Subsidized" },
+      { label: "Residential Rebate", value: "FY2025 residential band-model rebate" },
       { label: "Commercial Factor", value: "Sliding-scale Multiplier" },
       { label: "Dossier Export", value: "SHA-256 Fingerprinted" },
     ],
@@ -198,10 +198,10 @@ export const APP_WORKSTATIONS: AppWorkstation[] = [
       hudTitle: "Municipal Property Rates Model • Fiscal Year 2025",
       activeLayers: ["Valuation Roll Cadastre", "Comparative Sales Radius", "Sub-Market Tiers"],
       sampleStats: [
-        { label: "Roll Valuation", val: "R 4,850,000" },
-        { label: "Taxable Valuation", val: "R 4,550,000" },
-        { label: "Monthly Property Rates", val: "R 2,388.75 / mo" },
-        { label: "Service Overheads", val: "R 412.50 / mo" },
+        { label: "Roll Valuation", val: "See live map" },
+        { label: "Taxable Valuation", val: "See live map" },
+        { label: "Monthly Property Rates", val: "See live map" },
+        { label: "Service Overheads", val: "See live map" },
       ],
     },
   },

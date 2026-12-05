@@ -35,6 +35,8 @@
  *   Output: Exported types consumed by tab components and RightDetailDrawer
  *
  * CHANGE NOTES:
+ *   - 2026-11-11 (Drawer tabs): Added optional short label to DrawerTab so the tab bar
+ *     can share width across all five tabs at narrow viewports.
  *   - 2026-11-11 (Priority 1A): Added optional onOpenCommercialCheckout(initialProfile?: DossierProfile)
  *     to DrawerTabContext so PropertyTab can launch Tier 1 or Tier 2 checkout directly.
  *   - 2026-09-16: Initial creation for Phase 3 drawer decomposition.
@@ -59,7 +61,8 @@ export type CanonicalDrawerTab =
   | 'planning'
   | 'valuation'
   | 'environment'
-  | 'deals';
+  | 'deals'
+  | 'zoning';
 
 /** Legacy 14 flat tab identifiers maintained for backward compatibility */
 export type LegacyDrawerTab =
@@ -96,8 +99,9 @@ export function normalizeDrawerTab(tab?: string | null): CanonicalDrawerTab {
       return 'overview';
     case 'planning':
     case 'massing3d':
-    case 'zoning':
       return 'planning';
+    case 'zoning':
+      return 'zoning';
     case 'valuation':
     case 'market':
     case 'comparables':
@@ -121,6 +125,8 @@ export function normalizeDrawerTab(tab?: string | null): CanonicalDrawerTab {
 export interface DrawerTab {
   id: CanonicalDrawerTab;
   label: string;
+  /** Short label used when tabs share drawer width; ellipsizes to `title` tooltip on hover. */
+  short?: string;
   badge?: string | number;
 }
 
@@ -258,6 +264,20 @@ export interface DrawerTabContext {
   }) => void;
   /** Opens commercial dossier checkout pre-selected to Tier 1 or Tier 2 */
   onOpenCommercialCheckout?: (initialProfile?: DossierProfile) => void;
+  /** Optional suburb-level headroom summary (EXP-01) */
+  suburbHeadroom?: {
+    suburb: string;
+    slug: string;
+    parcelCount: number;
+    classifiedCount: number;
+    excludedCount: number;
+    sufficientEvidence: boolean;
+    shareWithAdditionalDwelling: number | null;
+    medianMunicipalValueZar: number | null;
+    buildableUnitMedianZar?: number | null;
+    buildableUnitMedianAvailable?: boolean;
+    limitations?: string[];
+  } | null;
 }
 
 /**

@@ -41,8 +41,6 @@
 name: Production Deployment (Firebase & Azure)
 
 on:
-  push:
-    branches: [ master, main ]
   workflow_dispatch:
     inputs:
       target:
@@ -91,17 +89,14 @@ jobs:
 
       - name: Run automated test suites
         if: ${{ !inputs.skip_tests }}
-        run: |
-          npx tsx scripts/test-neighborhood-slice1.ts
-          npx tsx scripts/test-neighborhood-slice2.ts
-          npx tsx scripts/test-neighborhood-slice5.ts
-          npx tsx scripts/test-neighborhood-tenant-cache.ts
+        run: npm run test:all
 
   deploy_azure:
     name: Deploy to Azure App Service (Express API)
     needs: validate_and_test
-    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'azure-only' }}
+    if: ${{ inputs.target == 'all' || inputs.target == 'azure-only' }}
     runs-on: ubuntu-latest
+    environment: production
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -137,9 +132,10 @@ jobs:
 
   deploy_firebase:
     name: Deploy to Firebase Hosting (Vite SPA)
-    needs: validate_and_test
-    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'firebase-only' }}
+    needs: deploy_azure
+    if: ${{ inputs.target == 'all' || inputs.target == 'firebase-only' }}
     runs-on: ubuntu-latest
+    environment: production
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

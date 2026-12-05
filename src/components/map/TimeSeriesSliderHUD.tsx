@@ -41,6 +41,11 @@
  *     (strategy); no storage or network access.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8): minimized control shell is rounded-xl rather than
+ *     rounded-full, and the CoCT Deeds & GIS badge is quiet mono text with normal
+ *     tracking (L13). The minimized chip's ping ring is gone - the time filter is
+ *     idle, not live (M12). Settings/strategy/playback/epoch buttons transition
+ *     named properties (L17).
  *   - activeYear defaults to MAX_YEAR (2026) when selectedYear is null,
  *     but reset() explicitly sends null back to the parent.
  *   - Playback uses a ref (activeYearRef) to avoid stale-closure ticks.
@@ -69,7 +74,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Sparkles,
   X,
   FastForward,
   Rewind,
@@ -215,13 +219,10 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
             initial={{ opacity: 0, scale: 0.9, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 10 }}
-            className="flex items-center justify-between gap-3 bg-surface-50/90 dark:bg-surface-900/90 border border-surface-200/70 dark:border-surface-700/60 rounded-full px-4 py-1.5 shadow-2xl backdrop-blur-md text-surface-900 dark:text-surface-100 whitespace-nowrap min-h-[44px]"
+            className="flex items-center justify-between gap-3 bg-surface-50/90 dark:bg-surface-900/90 border border-surface-200/70 dark:border-surface-700/60 rounded-xl px-4 py-1.5 shadow-2xl backdrop-blur-md text-surface-900 dark:text-surface-100 whitespace-nowrap min-h-[44px]"
           >
             <div className="flex items-center gap-2.5">
-              <span className="flex h-2.5 w-2.5 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-primary-500"></span>
-              </span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-primary-500"></span>
               <Calendar className="w-4 h-4 text-primary-500 dark:text-primary-400" />
               <div className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
                 <span className="text-surface-500">Time Filter:</span>
@@ -274,11 +275,11 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <h4 className="text-sm font-bold text-surface-900 dark:text-surface-100 tracking-wide">Spatial Time-Series Filter</h4>
-                    <span className="text-[10px] font-mono uppercase tracking-wider bg-primary-500/10 dark:bg-primary-950 text-primary-700 dark:text-primary-300 border border-primary-500/20 dark:border-primary-800/50 px-2 py-0.5 rounded-full">
+                    <span className="text-[11px] font-mono tracking-normal bg-primary-500/10 dark:bg-primary-950 text-primary-700 dark:text-primary-300 border border-primary-500/20 dark:border-primary-800/50 px-2 py-0.5 rounded-md">
                       CoCT Deeds & GIS
                     </span>
                   </div>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Filter property transactions & historical urban growth layers by year</p>
+                  <p className="text-[11px] font-semibold text-surface-500">Filter property transactions & historical urban growth layers by year</p>
                 </div>
               </div>
 
@@ -328,14 +329,14 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 >
                   {/* Mode Selector */}
                   <div className="flex flex-col gap-1.5 flex-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Target Layer:</span>
+                    <span className="text-[11px] font-semibold text-surface-500">Target layer:</span>
                     <div className="grid grid-cols-3 gap-1 bg-surface-50 dark:bg-surface-900 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
                       {(['all', 'transactions', 'urban_layers'] as TimeSeriesTargetMode[]).map((m) => (
                         <button
                           key={m}
                           onClick={() => onModeChange?.(m)}
                           className={cn(
-                            "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                            "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                             mode === m ? "bg-primary-600 text-surface-50 font-bold shadow-sm" : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
                           )}
                         >
@@ -347,14 +348,14 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
 
                   {/* Filter Strategy */}
                   <div className="flex flex-col gap-1.5 flex-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Filter Window:</span>
+                    <span className="text-[11px] font-semibold text-surface-500">Filter window:</span>
                     <div className="grid grid-cols-3 gap-1 bg-surface-50 dark:bg-surface-900 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
                       {(['exact', 'cumulative', 'range'] as TimeSeriesFilterStrategy[]).map((s) => (
                         <button
                           key={s}
                           onClick={() => onFilterStrategyChange?.(s)}
                           className={cn(
-                            "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                            "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                             filterStrategy === s ? "bg-primary-600 text-surface-50 font-bold shadow-sm" : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-200"
                           )}
                         >
@@ -387,14 +388,14 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 {/* Benchmark Mini Badge */}
                 <div className="hidden sm:flex items-center gap-3 text-right">
                   <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500 font-mono">CoCT Avg Sales Index</div>
+                    <div className="text-[11px] font-semibold text-surface-500 font-mono">CoCT Avg Sales Index</div>
                     <div className="tabular-nums font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                       R {(benchmark.avgPriceZar / 1000000).toFixed(2)}M
                     </div>
                   </div>
                   <div className="h-6 w-px bg-surface-200 dark:bg-surface-700" />
                   <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500 font-mono">Registered Deeds</div>
+                    <div className="text-[11px] font-semibold text-surface-500 font-mono">Registered Deeds</div>
                     <div className="tabular-nums font-mono text-xs font-semibold text-surface-700 dark:text-surface-200">
                       {benchmark.volume} / yr
                     </div>
@@ -450,7 +451,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 <button
                   onClick={() => setIsPlaying(!isPlaying)}
                   className={cn(
-                    "min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs transition-all shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    "min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs transition-colors shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isPlaying
                       ? "bg-amber-500 text-surface-900 font-bold"
                       : "bg-primary-600 text-surface-50 hover:bg-primary-500"
@@ -518,7 +519,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                     key={epoch.year}
                     onClick={() => onYearChange(epoch.year)}
                     className={cn(
-                      "min-h-[44px] px-3 flex items-center justify-center rounded-xl text-xs tabular-nums font-mono whitespace-nowrap transition-all border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                      "min-h-[44px] px-3 flex items-center justify-center rounded-xl text-xs tabular-nums font-mono whitespace-nowrap transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                       activeYear === epoch.year
                         ? "bg-primary-500/20 text-primary-700 dark:text-primary-300 border-primary-500/50 font-bold"
                         : "bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-400 border-surface-200 dark:border-surface-700 hover:text-surface-900 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700"
@@ -534,7 +535,6 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
             {/* Benchmark Insight Footer */}
             {benchmark.notes && (
               <div className="flex items-center gap-2 text-xs text-surface-600 dark:text-surface-400 bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 px-3 py-2.5 rounded-xl">
-                <Sparkles className="w-4 h-4 text-primary-500 dark:text-primary-400 shrink-0" />
                 <span
                   className="shrink-0 tabular-nums font-mono text-[10px] text-surface-700 dark:text-surface-300 bg-surface-200 dark:bg-surface-700/80 border border-surface-300/70 dark:border-surface-600/70 px-2 py-0.5 rounded font-semibold"
                   title="Model benchmark, not a statutory municipal tariff"

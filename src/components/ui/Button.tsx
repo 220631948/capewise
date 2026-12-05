@@ -52,6 +52,32 @@
  *     inverts to #f87171 in dark mode, and white-on-#f87171 measures ~3.0:1 (fails AA),
  *     while #dc2626/white = 4.69:1 and #b91c1c/white = 5.9:1 both pass. Purity here
  *     would cost legibility; a dedicated on-color error token is the real fix.
+ *   - 2026-11-30 (Wave 3 defect): primary/default gained a dark-mode branch
+ *     (dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400).
+ *     The old pairing was the inverted-ramp defect the 2026-10-13 note above
+ *     names app-wide: a dark fill token carrying light text. In dark mode
+ *     primary-600 resolves to @theme's #006699, whose boundary against the
+ *     inverted canvas surface-50 (#0F172A) measures 2.86:1, below the 3:1
+ *     non-text minimum of 1.4.11. Lightening the fill alone does NOT fix it:
+ *     that pairing pulls text contrast the other way, and no blue exists that
+ *     carries white text at 4.5:1 AND a 3:1 edge on the dark raised surface
+ *     (#334155) - the feasible window is empty. The token rebind approved in
+ *     the Wave 3 interview would therefore have traded a 1.4.11 boundary
+ *     defect for a 1.4.3 text defect at ~30 co-located text-white sites
+ *     (AppLayout.tsx:331, PublicLayout.tsx:76/83, DockedHUDToolbar.tsx:199/
+ *     224/265, PropertyComparisonModal.tsx:81/232). This local branch fixes
+ *     the carrier without touching those sites and stays correct under either
+ *     later token decision.
+ *     Measured (WCAG relative luminance, sRGB linearization):
+ *       dark rest  primary-500 #56b7e4 + text-surface-50 #0F172A ->
+ *            text 7.90:1, boundary 7.90 canvas / 6.47 card / 4.58 raised
+ *       dark hover primary-400 #38bdf8 + text-surface-50 #0F172A ->
+ *            text 8.33:1, boundary 8.33 canvas / 6.83 card / 4.83 raised
+ *       light rest  primary-600 #004e73 + text-white -> 8.98:1 (unchanged)
+ *       light hover primary-700 #0369a1 + text-white -> 5.93:1 (unchanged)
+ *     primary-400 in dark resolves to @theme's #38bdf8 because .dark
+ *     overrides only primary-500 (src/index.css:507), so the hover stays
+ *     monotonic-lighter instead of inverting to a darker fill.
  *   - 2026-11-07: Destructive variant migrated from raw red-600/700/500 to
  *     state-error / text-surface-50 tokens so the button flips correctly in dark
  *     mode and uses only sanctioned design tokens (raw red is not in the token
@@ -79,11 +105,11 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const baseStyles = "inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98]";
     
     const variants = {
-      primary: "bg-primary-600 text-white hover:bg-primary-700 shadow-md transition-colors",
+      primary: "bg-primary-600 text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 shadow-md transition-colors",
       secondary: "bg-surface-100 text-surface-900 hover:bg-surface-200 border border-surface-200 transition-colors",
       ghost: "text-surface-700 hover:bg-surface-100 hover:text-surface-900 transition-colors",
       outline: "border border-surface-200 bg-transparent hover:bg-surface-100 text-surface-700 hover:text-surface-900 transition-colors",
-      default: "bg-primary-600 text-white hover:bg-primary-700 shadow-md",
+      default: "bg-primary-600 text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 shadow-md",
       destructive: "bg-state-error text-surface-50 hover:bg-state-error/90 shadow-sm",
       link: "text-primary-600 dark:text-primary-400 underline-offset-4 hover:underline",
     };

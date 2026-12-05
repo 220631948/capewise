@@ -50,6 +50,8 @@
  * for "up to 30 consecutive calendar days, after which Customer must delete
  * the cached Solar Data". This is an upper bound — do not raise it.
  */
+// Google Maps Platform Service Specific Terms §20.2: "up to 30 consecutive
+// calendar days." Cap at 30 days to stay at the bound.
 export const SOLAR_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export type SolarKeySource = 'platform-env' | 'legacy-env' | 'absent';

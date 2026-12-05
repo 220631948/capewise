@@ -34,6 +34,12 @@
  *   Output: Dispatches onMove, onMoveEnd, onMouseMove, onContextMenu
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8/9): loading copy de-shouted and ellipsis dropped (C1).
+ *     WebGL-unavailable AlertTriangle is now static - an error state is never live
+ *     (M11). Crosshair tooltip transitions the properties it changes
+ *     ([opacity,transform,filter]) rather than transition-all (L17). NOTE: this
+ *     zone still has zero importers and is not mounted - changes are audit-hygiene
+ *     only.
  *   - 2026-10-04: Extracted from MapPage.tsx monolith per Phase 2 Decomposition.
  *   - 2026-10-04: Dropped dynamicCameraPadding to fix double-offsetting bug.
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
@@ -53,6 +59,7 @@ import { cn } from "@/lib/utils";
 import { UnifiedMapContainer } from "@/components/map/UnifiedMapContainer";
 import { CoreMapViewer } from "@/components/map/CoreMapViewer";
 import { FeaturePopup } from "@/components/map/FeaturePopup";
+import { SuburbLayer } from "@/components/map/SuburbLayer";
 import {
   MapCanvasControls,
   MapCanvasStatusOverlay,
@@ -181,7 +188,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
             <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-10 text-surface-900">
               <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
                 <div className="h-12 w-12 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
-                  <AlertTriangle className="h-5 w-5 animate-pulse" />
+                  <AlertTriangle className="h-5 w-5" />
                 </div>
                 <h3 className="text-sm font-bold text-surface-900 mb-2">
                   WebGL Graphics Acceleration Required
@@ -208,7 +215,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
                   <div className="flex flex-col items-center gap-3">
                     <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
                     <span className="text-xs font-mono text-surface-500">
-                      Initializing GIS Map Canvas...
+                      Initializing GIS map canvas
                     </span>
                   </div>
                 </div>
@@ -252,6 +259,11 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
                 >
                   {/* Vector, Raster, GeoJSON, and Drawing Layers */}
                   {children}
+
+                  {/* Suburb boundaries — default-on layer for geographic scope selection (Part 3) */}
+                  {activeLayers.includes('suburb_boundaries') && (
+                    <SuburbLayer visible={true} />
+                  )}
 
                   {/* Feature Popup */}
                   {popupInfo && !drawerOpen && (
@@ -308,7 +320,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
 
                     <div
                       className={cn(
-                        "absolute top-6 whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-all duration-300 ease-in-out origin-top",
+                        "absolute top-6 whitespace-nowrap bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 text-surface-900 text-[10px] font-mono py-1 px-2.5 rounded-lg shadow-2xl flex flex-col items-center gap-0.5 backdrop-blur-md transition-[opacity,transform,filter] duration-300 ease-in-out origin-top",
                         isMapMoving
                           ? "opacity-20 scale-95 blur-[0.5px]"
                           : "opacity-100 scale-100",

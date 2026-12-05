@@ -179,8 +179,6 @@ Those rows never emit `PASS` and never affect the exit code. **A green run is no
 certification**, and no agent may paraphrase it as one; the legal and regulatory assessment belongs to a
 named human owner.
 
----
-
 ## 6. Pull Request Documentation Standards
 
 Every PR description or handoff report must provide:
@@ -191,3 +189,54 @@ Every PR description or handoff report must provide:
 4. **Security & Tenancy Impact:** Analysis of custom claims, permissions, or Firestore rules touched.
 5. **Quality Gate Verification:** Output tails of `tsc`, `eslint`, `test:quality`, `security-gate.sh`, and `compliance-check.sh`.
 6. **Known Limitations & Rollback:** Plan for reverting the change if anomalies appear in staging.
+
+---
+
+## 7. Verified Findings Queue — `.security-loop/` (VQ-001 … VQ-012)
+
+The 8-color review triaged 12 verified findings (VQ-001 … VQ-012) and patched them in this branch.
+Two of the twelve carry automated regression tests (VQ-001, VQ-008); the remaining rows name the
+check that actually covers them. The working records live in `.security-loop/` at the repo root and
+are **gitignored** — local evidence, not committed policy:
+
+| Artifact | Purpose |
+|----------|---------|
+| `verified_queue.jsonl` | VQ-001 … VQ-012, each with severity, category, affected files/routes |
+| `findings.jsonl` / `findings.black.jsonl` | Raw Red + Black candidate findings (five `BLACK-*` candidates are **not yet triaged** into the queue) |
+| `blue_hardening.md` | Blue defensive-posture gaps (headers, CORS, cookies, rate limit, telemetry) |
+| `guardrails.md` | Orange Team secure coding specs keyed to each VQ ID |
+| `patches.jsonl` | Applied patch records |
+| `scope_lock.json` | Non-destructive, read-only scope lock |
+| `verification_report.md` | Green Team gate record (predates the final two patches; the table below is current) |
+
+### Verified findings summary
+
+| ID | Severity | Category | Patch | Verified by |
+|----|----------|----------|-------|-------------|
+| VQ-001 | HIGH | LLM data leak | `/api/gemini` scrubs `payload` with `scrubObject` before any SDK call | `scripts/security-regression.test.ts` |
+| VQ-002 | HIGH | Authentication bypass | `/api/admin/bootstrap`: `adminBootstrapLimiter` + `requireAuth()` + `adminRequireRole(['super_admin','tenant_admin'])`, 3-role allowlist, shared secret retained; only a `super_admin` actor may assign `super_admin` | guard-chain contract in `scripts/auth-guard.test.ts`; no route-specific test |
+| VQ-003 | HIGH | CORS misconfiguration | `/api` CORS uses an exact origin allowlist; `credentials` is granted only to allowlisted origins; methods narrowed to GET/POST/OPTIONS; origin-less clients proceed with **no** CORS grant (health probes) | `scripts/route-reachability.test.ts` exercises origin-less requests |
+| VQ-004 | MEDIUM | Information disclosure | `/api/auth/status` stays public by contract and returns a generic `{status:'ok'}` after a bounded read — no existence oracle | `src/server/routes/authDiagnosticsRoutes.test.ts` |
+| VQ-005 | MEDIUM | Injection | `cctOpenDataClient.ts` doubles single quotes in the ArcGIS `searchTerm` | static inspection |
+| VQ-006 | MEDIUM | HTTP headers | `firebase.json` hosting adds `Referrer-Policy` and `Permissions-Policy` (HSTS was already present) | `scripts/qa/verify-csp-contract.test.mjs` |
+| VQ-007 | MEDIUM | Error handling | Centralized error middleware after the Sentry handler returns a generic message in production | static inspection |
+| VQ-008 | MEDIUM | Audit logging | `AuditLogService` requires `AUDIT_IP_SALT` (no weak default) and writes `strict: true` by default | `scripts/security-regression.test.ts` |
+| VQ-009 | MEDIUM | CSP | `report-uri` in both `server.ts` and `firebase.json`, plus a rate-limited `POST /api/csp-report` sink that logs one bounded line | `scripts/qa/verify-csp-contract.test.mjs` |
+| VQ-010 | MEDIUM | CI/CD | **Not remediated in this branch.** `ci.yml` already runs gitleaks + lint + tsc + build + all suites; `security-scan.yml` is a pre-existing weekly `npm audit`. A duplicate PR-time workflow drafted during the loop was dropped in favour of `ci.yml`. | CI |
+| VQ-011 | LOW | Secrets management | `src/server/sentry.ts` reads `SENTRY_DSN` from the environment only; the hardcoded server DSN is gone and `scripts/verify-sentry-pipeline.ts` follows | `tsc` + `lint` |
+| VQ-012 | LOW | HTTP headers | Express HSTS adds `preload`; Firebase Hosting HSTS stays without `preload` until the domain is submitted to hstspreload.org | static inspection |
+
+### CI security gate note
+
+`.github/workflows/security-scan.yml` (created 2026-09-22, before this loop) runs a weekly
+`npm audit --audit-level=high` (`0 6 * * 1`, plus `workflow_dispatch`). It complements
+`ci.yml` (gitleaks action + lint + typecheck + build + all test suites) and
+`codeql.yml` (CodeQL SAST); it is **not** a PR-time gate. There is no
+`.github/workflows/security.yml` in the repo. Local `npm run security:scan` covers whole-history
+gitleaks, and `npm run security:gate` scans the staged index.
+
+### Regression tests
+
+`scripts/security-regression.test.ts` is wired into `npm run test:quality` and covers VQ-001
+(LLM PII scrub via `scrubObject`) and VQ-008 (audit salt + strict writes). Run it alone with
+`npx tsx --test scripts/security-regression.test.ts`.

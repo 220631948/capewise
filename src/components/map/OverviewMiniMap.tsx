@@ -30,6 +30,8 @@
  *     Overview map + extent box rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-11-11: Removed the debug width×height telemetry span from the header
+ *     (`size` state retained for the layout math).
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets on minimize/maximize button), micro-labels, and font-mono tabular-nums telemetry coordinates.
  *   - 2026-09-08: Memoized miniMapStyle and gated viewport Source on isMiniMapReady onLoad to prevent MapLibre style diff failure warnings.
  *   - Locked to zoom ~5 to keep regional context.
@@ -207,7 +209,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
   return (
     <div 
       className={cn(
-        "bg-surface-50/85 dark:bg-surface-900/85 border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl backdrop-blur-md select-none flex flex-col overflow-hidden transition-all duration-300 pointer-events-auto",
+        "bg-surface-50/85 dark:bg-surface-900/85 border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl backdrop-blur-md select-none flex flex-col overflow-hidden transition-[color,background-color,border-color,opacity,transform] duration-300 pointer-events-auto",
         "relative",
         className
       )}
@@ -231,15 +233,10 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
       {/* Title Bar */}
       <div className="flex items-center justify-between px-3 py-1 bg-surface-50/80 dark:bg-surface-900/80 border-b border-surface-200/70 dark:border-surface-700/60 shrink-0 select-none min-h-[44px]">
         <div className="flex items-center gap-1.5">
-          <Compass className="h-3.5 w-3.5 text-primary-500 animate-pulse" />
-          <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500 font-mono">Overview Map</span>
+          <Compass className="h-3.5 w-3.5 text-primary-500" />
+          <span className="text-[11px] font-medium tracking-normal text-surface-500 font-mono">Overview Map</span>
         </div>
         <div className="flex items-center gap-1">
-          {isOpen && (
-            <span className="text-[10px] font-mono tabular-nums font-bold text-surface-400 mr-1.5">
-              {size.width}x{size.height}
-            </span>
-          )}
           <button 
             onClick={() => setIsOpen(!isOpen)}
             aria-label={isOpen ? "Minimize mini-map" : "Maximize mini-map"}
@@ -324,7 +321,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
 
           {/* Compass / Center Overlay Badge on Map */}
           <div className="absolute bottom-2 left-2 z-[var(--z-status,10)] pointer-events-none bg-surface-900/85 backdrop-blur px-2.5 py-1 rounded-full border border-surface-700/60 shadow-md">
-            <span className="text-[10px] font-mono tabular-nums text-surface-300 font-bold tracking-wider uppercase">
+            <span className="text-[11px] font-mono tabular-nums text-surface-300 font-medium">
               COCT • {mainViewState.latitude.toFixed(4)}, {mainViewState.longitude.toFixed(4)}
             </span>
           </div>

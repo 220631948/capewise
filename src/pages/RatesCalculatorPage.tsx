@@ -105,13 +105,13 @@ export const RatesCalculatorPage: React.FC = () => {
             valuation notices.
           </span>
           <div className="flex flex-wrap items-center gap-4">
-            <Link to="/terms" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
+            <Link to="/terms" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
               Terms of Use
             </Link>
-            <Link to="/privacy" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
+            <Link to="/privacy" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
               Privacy Policy
             </Link>
-            <Link to="/paia" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
+            <Link to="/paia" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
               PAIA Manual
             </Link>
           </div>

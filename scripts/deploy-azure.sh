@@ -78,6 +78,11 @@ if [ -f "${ZIP_PATH}" ]; then rm -f "${ZIP_PATH}"; fi
 mkdir -p "${STAGE_DIR}/dist"
 
 cp dist/server.cjs "${STAGE_DIR}/dist/server.cjs"
+# The 47 MB source map is intentionally NOT packaged. Drop the dangling
+# sourceMappingURL comment so Node never probes for a file that isn't there.
+if tail -n 1 "${STAGE_DIR}/dist/server.cjs" | grep -q '^//# sourceMappingURL='; then
+  sed -i '$ d' "${STAGE_DIR}/dist/server.cjs"
+fi
 cp package.json "${STAGE_DIR}/package.json"
 if [ -f "firebase-applet-config.json" ]; then
   cp firebase-applet-config.json "${STAGE_DIR}/firebase-applet-config.json"
@@ -93,12 +98,32 @@ echo "    Package ready: ${ZIP_PATH} (~${ZIP_SIZE_MB} MB)"
 
 # 4. Deploy to Azure App Service
 echo "==> 4. Deploying to Azure App Service (${APP_NAME})..."
-az webapp deploy \
+# ZipDeploy POSTs the zip body to https://<app>.scm.azurewebsites.net.
+# This environment exports HTTP(S)_PROXY at a local intercepting proxy
+# (mitm CA via NODE_EXTRA_CA_CERTS). The `az` CLI is Python and honours
+# those vars, so a multi-MB body gets torn down mid-stream and surfaces as
+# ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer')).
+# Route Azure hosts around the local proxy and keep retrying: the peer may
+# legitimately reset the socket before the upload begins.
+export no_proxy=".azurewebsites.net,.scm.azurewebsites.net,.blob.core.windows.net,.azure.com,.management.azure.com,.login.microsoftonline.com,.vault.azure.net,.core.windows.net,${no_proxy:-localhost,127.0.0.1,::1}"
+export NO_PROXY="$no_proxy"
+
+MAX_ATTEMPTS=5
+attempt=1
+until az webapp deploy \
   --resource-group "${RESOURCE_GROUP}" \
   --name "${APP_NAME}" \
   --src-path "${ZIP_PATH}" \
   --type zip \
-  --async false
+  --async false; do
+  if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+    echo "ERROR: deployment failed after ${MAX_ATTEMPTS} attempts." >&2
+    exit 1
+  fi
+  echo "    Deployment attempt ${attempt} failed; retrying in $((attempt * 15))s..."
+  sleep "$((attempt * 15))"
+  attempt=$((attempt + 1))
+done
 
 echo "    Deployment command finished successfully."
 

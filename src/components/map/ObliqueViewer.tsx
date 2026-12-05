@@ -128,7 +128,7 @@ export const ObliqueViewer: React.FC<ObliqueViewerProps> = ({
             <div className="absolute inset-0 bg-gradient-to-t from-surface-50 dark:from-surface-100 via-surface-50/60 dark:via-surface-100/60 to-surface-50/20 dark:to-surface-100/20 pointer-events-none" />
 
             <div className="relative z-10 space-y-2">
-              <Compass className="w-10 h-10 text-primary-400 mx-auto animate-pulse" />
+              <Compass className="w-10 h-10 text-primary-400 mx-auto" />
               <div className="font-semibold text-white text-base">
                 {directionLabels[direction]}
               </div>

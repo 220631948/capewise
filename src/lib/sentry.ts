@@ -43,7 +43,9 @@ import * as Sentry from '@sentry/react';
 import { scrubPopiaData } from './utils';
 
 export const CAPEWISE_SENTRY_DSN =
-  'https://de907156776ed0ba6a41b863d99621be@o4508454922092544.ingest.us.sentry.io/4512355649060864';
+  (typeof process !== 'undefined' && process.env.SENTRY_DSN) ||
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SENTRY_DSN) ||
+  '';
 
 const SECRET_PATTERNS = [
   /AIzaSy[A-Za-z0-9-_]{35}/g,

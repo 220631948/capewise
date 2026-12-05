@@ -1,5 +1,10 @@
 # CapeWise — AI Agent Handbook (`AGENTS.md`)
+
 Compact contract for agents working on this repo. Precedence: user instruction > this file > canonical docs (`docs/engineering/`, `docs/ai/gemini-integration.md`) > nested `AGENTS.md` > adapters. Adapters compress; they never extend.
+
+**Purpose & precedence:** CapeWise is a multi-tenant urban property intelligence and WebGIS platform focused on Cape Town and the Western Cape. Every rule below is subordinate to the current user instruction, and every adapter of this file may compress it but never extend or contradict it. Report contradictions rather than silently choosing an interpretation.
+
+**Citation contract:** cite rules by heading name, never by section number — `AGENTS.md → "Quality gates"`. Section numbers were removed on 2026-11-30 because a compaction had orphaned 717 live citations repo-wide. Do not reintroduce `§N`.
 
 ## Stack (verified against `package.json`)
 
@@ -33,19 +38,63 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 
 ## Non-negotiable constraints
 
-- **GIS:** interchange boundary is EPSG:4326 `[longitude, latitude]`; reject `[0,0]` (Null Island); `toEPSG3857` throws beyond ±85.0511 lat. Render boundary is EPSG:3857 via MapLibre. Validate topology before parcel geometry updates.
-- **Design tokens:** single source `src/index.css`. Use `primary-*` (blue `#0e98d9`), `surface-50–900`, `state-*`, `focus-ring`. Never raw hex, `indigo-*`, `white`/`black`/`slate-*`/`zinc-*` for surfaces/borders. `surface-950` only inside `.public-editorial` (LPD-005); never in authenticated app surfaces.
-- **Valuation rates:** never hardcode — delegate to `coctFY2025()` (`src/services/SpatialComputationService.ts`).
-- **Auth/tenancy:** claims first, profile second; no self role-escalation; authentication ≠ authorization. Firestore `/users/` roles: `super_admin`, `tenant_admin`, `standard_user`.
-- **PII:** run `scrubParcelData` (`src/services/geminiService.ts`) before any parcel payload reaches an LLM. `GEMINI_API_KEY` server-only (never `VITE_`).
-- **Storage:** production uploads go to Azure Blob via server-minted SAS (`POST /api/storage/azure/sas`); `VITE_STORAGE_PROVIDER=azure` required for prod builds. Firebase Storage bucket is NOT provisioned.
-- **10 core UI states** must be handled (Loading, Success, Empty, Error, Unauthorized, Forbidden, Offline, Slow network, Retry, Partial failure). Never debounce instant-feedback inputs (draw, pan, zoom, sliders); debounce search ≥300ms and viewport persistence ≥2000ms.
-- **File headers:** every source file you create/edit must carry the `FILE:` header (first code comment; skeleton in §8 of the full handbook). `.md`/config use slim headers.
-- **No governance markers** (`AGENTS.md §N`, `Spec §N`, etc.) in user-reachable output (JSX, API error messages, reports/PDFs/CSV). Enforced by `npm run governance:gate`.
+### GIS & Projection Mandates
+
+- Interchange boundary is EPSG:4326 `[longitude, latitude]`; reject `[0,0]` (Null Island); `toEPSG3857` **throws** beyond ±85.0511 lat and clamps nothing.
+- Render boundary is EPSG:3857 via MapLibre. Validate topology before parcel geometry updates.
+
+### Map State & Preference Persistence
+
+- 10 core UI states must be handled (Loading, Success, Empty, Error, Unauthorized, Forbidden, Offline, Slow network, Retry, Partial failure).
+- Never debounce instant-feedback inputs (draw, pan, zoom, sliders); debounce search ≥300ms and viewport persistence ≥2000ms.
+
+### Municipal Valuation Tiers
+
+- Never hardcode valuation rates — delegate to `coctFY2025()` (`src/services/SpatialComputationService.ts`).
+
+### Security, Roles & Tenancy
+
+- Auth/tenancy: claims first, profile second; no self role-escalation; authentication ≠ authorization. Firestore `/users/` roles: `super_admin`, `tenant_admin`, `standard_user`.
+- Preserve tenant isolation and server-side authorization. Never treat UI-only feature restrictions as security controls.
+- Do not expose credentials or sensitive tenant information.
+
+### No Governance Markers in User Output
+
+- Never place internal governance markers (`AGENTS.md §N`, `Spec §N`, etc.) in user-reachable output — JSX text, product copy, API error messages, generated reports, PDFs or CSVs. Say the mechanism, not the governance reference. Statutory citations (NHRA §34, MPBL §35, MPRA §49, §13quad) stay. Enforced by `npm run governance:gate`.
+
+### Design System & Token Contract
+
+- Single source `src/index.css`. Use `primary-*` (blue `#0e98d9`), `surface-50–900`, `state-*`, `focus-ring`.
+- Never raw hex, `indigo-*`, `white`/`black`/`slate-*`/`zinc-*` for surfaces/borders. `surface-950` only inside `.public-editorial` (LPD-005); never in authenticated app surfaces.
+
+### File Documentation Headers
+
+- Every source file you create/edit must carry the `FILE:` header (first code comment; skeleton in the documentation-headers domain doc). `.md`/config use slim `<!-- FILE: -->` headers.
+
+### AI / Gemini Integration & PII
+
+- Run `scrubParcelData` (`src/services/geminiService.ts`) before any parcel payload reaches an LLM. `GEMINI_API_KEY` server-only (never `VITE_`).
+
+## Canonical detail layers
+
+Detail lives in `docs/engineering/domains/`; this file carries the summary. Cite the domain doc directly when its heading is the target.
+
+| Concern | Canonical doc |
+|---|---|
+| Provisioning, Azure/Firebase topology, deploy runbook | `docs/engineering/domains/cloud-and-deployment.md` |
+| Spatial/projection rules, CoCT data governance | `docs/engineering/domains/spatial-and-projections.md` |
+| Valuation formulas, statutory tier bands | `docs/engineering/domains/municipal-valuation.md` |
+| Tenancy, roles, authorization | `docs/engineering/domains/tenancy-and-authorization.md` |
+| Design tokens | `docs/engineering/domains/design-tokens.md` |
+| `FILE:` header rule | `docs/engineering/domains/documentation-headers.md` |
+| Agent-core contracts, evidence tiers | `docs/engineering/domains/agent-core.md` |
+| Git, CI and gates | `docs/engineering/domains/git-and-ci.md` |
+| Operating rules, instruction governance, doc routing | `docs/engineering/agent-operating-contract.md` |
+| Claim taxonomy, injection hygiene, scoping, completion | `docs/engineering/AI-AGENT-GOVERNANCE.md` |
 
 ## Nested `AGENTS.md` discovery
 
-Before changing a file, read every `AGENTS.md` from repo root down to that directory (root → target). Registered scoped files: `src/components/`, `src/server/`, `src/backend/`, `src/agent-core/`, `src/mcp/`, `src/db/`, `docs/`, `docs/planning/`, `functions/`. `src/` itself has none (root §7/§8/§9 apply). Chain-walk is an optimisation; the registry in §20.3 is authoritative.
+Before changing a file, read every `AGENTS.md` from repo root down to that directory (root → target). Registered scoped files: `src/components/`, `src/server/`, `src/backend/`, `src/agent-core/`, `src/mcp/`, `src/db/`, `docs/`, `docs/planning/`, `functions/`. `src/` itself has none (root rules apply). Chain-walk is an optimisation; the registry is authoritative. Reading, listing and searching are not gated. Helper: `scripts/quality/discover-instructions.sh`.
 
 ## Git workflow
 
@@ -54,7 +103,9 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 - `git push --force` forbidden without authorization (use `--force-with-lease` on isolated branches only). Never force-push to trunk.
 - Diff hygiene before completing: `git status`, `git diff --stat`, `git diff`. Stage explicit paths, never `git add -A`. Conventional commits `type(scope): subject`.
 
-## Quality gates (run before push/merge; paste output tails)
+## Quality gates
+
+Run before push/merge; paste output tails.
 
 ```bash
 npx tsc --noEmit
@@ -69,16 +120,56 @@ npm run governance:gate -- --dir .
 
 Shell scripts additionally: `bash -n` + `shellcheck`.
 
-## Completion protocol (after any code change)
+**Proof discipline:** a gate that did not run is NOT RUN, never green. Wrapper exit codes can mask earlier failures (tsx IPC EPERM returns 0) — verify by reading the actual output. Evidence beats assertion; state exact commands and their tails.
 
-1. Dispatch the repo-registered `docs-writer` agent (`.claude/agents/docs-writer.md`, inline fallback) to sync documentation (FILE: headers, `docs/`, §15 freshness if a contract moved).
+## Completion protocol
+
+After any code change:
+
+1. Dispatch the repo-registered `docs-writer` agent (`.claude/agents/docs-writer.md`, inline fallback) to sync documentation (`FILE:` headers, `docs/`, freshness entries if a contract moved).
 2. Write one completion note to `.ai-memory/<YYYY-MM-DD>T<HHMMSS>+0200-<tool>-<slug>.md` (tool, branch, task, progress, changed files, verify tail). `.ai-memory/` is gitignored — never commit it, never treat it as repo policy.
 3. Only after both may the change be reported complete.
 
-## Work modes (§21)
+## Work modes
 
 DISCOVER (read-only, no product code) → PLAN (plan + explicit approval, no code) → IMPLEMENT (one READY task, gates + completion protocol) → RESUME (re-read handoff, preserve uncommitted changes). Max 3 concurrent subagents, depth ≤ 2, ≤ 8 invocations per task; one responsibility + explicit file ownership each. End every task with a report.
 
-## Map refactor note (current work)
+## Agent skills
 
-Branch `feat/security-token-compliance` is active. Map redesign work spans `src/pages/app/map/*` and `src/components/map/*` (color tokens → state-*/surface-*/primary-*, accessibility, touch targets). Worktrees u1 (tokens), u2 (ui primitives), u3 (map surface) hold isolated subagent work awaiting integration. Do not assume map work is finished; re-verify gates from the last green point before resuming.
+### Issue tracker
+
+Hybrid: GitHub Issues (`gh`, remote `220631948/capewise`, four forms in `.github/ISSUE_TEMPLATE/`) for externally visible work, local markdown under `.scratch/` for internal engineering work — with `docs/planning/15-NEXT-WORK-QUEUE.md` still the sole authoritative dispatch queue. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default vocabulary, unchanged — the five canonical roles as both skill and tracker labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context. ADRs are the numbered `ADR-NNNN-*.md` files in `docs/decisions/` (plus `docs/product/decisions/`); there is no root `GLOSSARY.md` yet — proceed silently, and create one only lazily via `/domain-modeling`. See `docs/agents/domain.md`.
+
+## Automation
+
+Three layers run without being asked. They are a convenience net, not a substitute for the gates above — a clean hook never proves a change correct.
+
+### Hooks (`.claude/settings.json`, machine-local and gitignored)
+
+- **PreToolUse / `Bash`** — denies `git push` and `git reset --hard` before they run, with a reason pointing here. Run the command yourself with the `!` prefix if you intend it.
+- **PostToolUse / `Edit|Write`** — runs `eslint --quiet` on any `src/**` `.ts`/`.tsx` file just edited and feeds failures back into the agent's context via `hookSpecificOutput.additionalContext`.
+- `.claude/settings.json` is gitignored, so edits to it never appear in `git status`. Verify by reading the file back.
+
+### Repo skills (`.agents/skills/`, symlinked into `.claude/skills/`)
+
+| Skill | Invoke when |
+|---|---|
+| `quality-gates` | Before claiming done: the exact command list, the known env-blocked gates, and the false-green wrappers to distrust |
+| `gis-invariants-check` | Before or during any spatial change: EPSG/`[lon,lat]` ordering, Null Island rejection, `coctFY2025()` delegation, `scrubParcelData` before LLM payloads |
+
+### Read-only reviewer subagents (`.agents/custom-agents/`, symlinked into `.claude/agents/`)
+
+| Agent | Dispatch before merging |
+|---|---|
+| `gis-invariants-reviewer` | Any spatial change — invariants above; reports findings, never edits |
+| `token-compliance-reviewer` | Any UI change — token contract, banned colour families, `surface-950` exception, contrast in both themes |
+
+These reviewers are independent and must not be the author of the change under review. Authoring rules for all of the above: `docs/engineering/agent-operating-contract.md`.

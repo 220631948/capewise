@@ -45,6 +45,9 @@
  *     pair, so long DMS 2015 use strings and long setback figures wrap inside a narrow
  *     drawer instead of overflowing the panel (the old `truncate max-w-[240px]`
  *     silently hid permitted-use text).
+ *   - 2026-11-29 (unslop pass 8): L7 — the DMS 2015 envelope metric grid is no longer
+ *     four equal tiles: Floor Factor leads as a full-width row above three compact
+ *     tiles, giving the block a hierarchy instead of a flat quartet.
  *
  * AI AGENT NOTES:
  *   - Strictly follow statutory CoCT DMS 2015 parameter names
@@ -85,26 +88,26 @@ export const ZoningTab: React.FC<DrawerTabComponentProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center pt-1">
-          <div className="bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center pt-1">
+          <div className="col-span-2 sm:col-span-6 bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
             <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-0.5">Floor Factor</span>
             <span className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">{zoningEnvelope.floorFactor.toFixed(1)}</span>
             <span className="tabular-nums font-mono text-[10px] text-surface-500 block truncate">{zoningEnvelope.maxPermissibleBulkM2} m² bulk</span>
           </div>
 
-          <div className="bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
+          <div className="sm:col-span-2 bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
             <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-0.5">Max Height</span>
             <span className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">{zoningEnvelope.maxHeightM.toFixed(1)}m</span>
             <span className="text-[10px] text-surface-500 block">wall plate</span>
           </div>
 
-          <div className="bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
+          <div className="sm:col-span-2 bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
             <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-0.5">Coverage</span>
             <span className="tabular-nums font-mono text-sm font-bold text-surface-900 dark:text-surface-100">{zoningEnvelope.coveragePct}%</span>
             <span className="tabular-nums font-mono text-[10px] text-surface-500 block truncate">{zoningEnvelope.maxFootprintM2} m² base</span>
           </div>
 
-          <div className="bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
+          <div className="sm:col-span-2 bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
             <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-0.5">2nd Dwelling</span>
             <span className="text-xs font-bold text-state-success block pt-0.5">
               {zoningEnvelope.secondDwellingAllowed ? 'Permitted' : 'Consent'}

@@ -40,6 +40,29 @@
  *     Routed UI tree wrapped in providers, Google Maps APIProvider
  *
  * CHANGE NOTES:
+ *   - 2026-11-29 (landmark contract): LoadingFallback no longer renders a
+ *     <main>. It is the fallback of the outer <Suspense> that wraps <Routes>,
+ *     so it mounts INSIDE the layout's landmark. PublicLayout has no inner
+ *     boundary of its own, so every public-route lazy swap nested a second
+ *     <main role="main"> inside PublicLayout's <main id="main-content"> —
+ *     two simultaneous main landmarks, the landmark-one-main audit failure.
+ *     AppLayout was unaffected because it suspends inside its own <main>
+ *     (src/layouts/AppLayout.tsx:475) with a plain <div> fallback. Ownership
+ *     of a landmark belongs to the layout, never to a Suspense fallback. The
+ *     fallback keeps its accessible loading state via role="status" +
+ *     aria-live="polite". Guarded by
+ *     scripts/qa/verify-main-landmark-contract.test.mjs.
+ *   - 2026-11-29 (Wave 3 sweep case 3): the app-level loading spinner moved from
+ *     border-emerald-500 to border-primary-500. The spinner is brand chrome, not a
+ *     success signal, so it must not map to state-success. primary-500 flips with
+ *     the theme (#006699 light / #56b7e4 dark), so the 3:1 non-text bar holds on
+ *     both the light and dark loading surface. Classification artifact:
+ *     .antigravity/waves/PALETTE-CLASSIFICATION-2026-11-29.md
+ *   - 2026-11-27 (CAPE-001): mounted SeoHeroRouteGate inside BrowserRouter so the
+ *     static #seo-identity hero band is suppressed on every non-home route,
+ *     including client-side navigation (index.html's one-shot inline script
+ *     could not cover SPA transitions).
+ *   - 2026-11-12: /app/team route now wrapped in RequireRole allowedRoles={["tenant_admin","super_admin"]}.
  *   - 2026-10-17: Gate privileged route components before mounting them;
  *     role checks use resolved claims and never email addresses.
  *   - Licensed under Apache-2.0 (see @license / SPDX header above)
@@ -69,7 +92,7 @@
  */
 import React, { useEffect, lazy, Suspense } from 'react';
 import { MotionConfig } from 'motion/react';
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router';
 import { PublicLayout } from './layouts/PublicLayout';
 import { LandingPage } from '@/pages/Landing';
 import { AuthProvider } from '@/contexts/AuthContext';
@@ -114,6 +137,9 @@ const PaiaPage = lazy(() =>
 const TermsPage = lazy(() =>
   import('@/pages/TermsPage').then(m => ({ default: m.TermsPage }))
 );
+const PilotInterestPage = lazy(() =>
+  import('@/pages/PilotInterestPage').then(m => ({ default: m.PilotInterestPage }))
+);
 
 const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
@@ -128,6 +154,7 @@ const Map3DPage = lazy(() => import('@/pages/app/Map3DPage').then(m => ({ defaul
 const ProjectDetailPage = lazy(() => import('@/pages/app/ProjectDetailPage').then(m => ({ default: m.ProjectDetailPage })));
 const ParcelDetailPage = lazy(() => import('@/pages/app/ParcelDetailPage').then(m => ({ default: m.ParcelDetailPage })));
 const AreaIndexPage = lazy(() => import('@/pages/app/AreaIndexPage').then(m => ({ default: m.AreaIndexPage })));
+const SuburbIndexPage = lazy(() => import('@/pages/app/SuburbIndexPage').then(m => ({ default: m.SuburbIndexPage })));
 const AreaDetailPage = lazy(() => import('@/pages/app/AreaDetailPage').then(m => ({ default: m.AreaDetailPage })));
 const ComparePage = lazy(() => import('@/pages/app/ComparePage').then(m => ({ default: m.ComparePage })));
 const ProfilePage = lazy(() => import('@/pages/app/ProfilePage').then(m => ({ default: m.ProfilePage })));
@@ -159,12 +186,16 @@ const RezoningWizard = lazy(() => import('@/pages/planning/RezoningWizard').then
 const WorkspacesPage = lazy(() => import('@/pages/admin/WorkspacesPage').then(m => ({ default: m.WorkspacesPage })));
 
 const LoadingFallback = () => (
-  <main role="main" className="flex items-center justify-center h-full w-full bg-surface-50">
+  <div
+    role="status"
+    aria-live="polite"
+    className="flex items-center justify-center h-full w-full bg-surface-50"
+  >
     <div className="flex flex-col items-center">
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mb-2"></div>
       <p className="text-xs text-surface-500">Loading module...</p>
     </div>
-  </main>
+  </div>
 );
 
 import { ThemeProvider } from '@/contexts/ThemeContext';
@@ -187,6 +218,35 @@ const IndexRedirect = () => {
     return <Navigate to="tenant-dashboard" replace />;
   }
   return <Navigate to="map" replace />;
+};
+
+/**
+ * CAPE-001 + ADM-009: keeps the static `#seo-identity` SEO hero visible only on
+ * the public landing route.
+ *
+ * index.html already hides the band at first paint for non-home routes, but that
+ * inline script runs once per document load. Client-side navigation never
+ * re-runs it, so leaving `/` for any `/app/*` route left the band in the DOM
+ * directly above the authenticated header (hero bleed-through). The gate syncs
+ * the same `hidden` attribute on every pathname change, and REMOVES it when the
+ * route returns to `/` so the landing hero is restored — the element is hidden,
+ * never destroyed, because its copy is the landing hero, not React state.
+ *
+ * useLayoutEffect (not useEffect) runs before paint so the band never flashes
+ * into view on an /app/* transition.
+ */
+const SeoHeroRouteGate = () => {
+  const location = useLocation();
+  React.useLayoutEffect(() => {
+    const el = document.getElementById('seo-identity');
+    if (!el) return;
+    if (location.pathname === '/') {
+      el.removeAttribute('hidden');
+    } else {
+      el.setAttribute('hidden', '');
+    }
+  }, [location.pathname]);
+  return null;
 };
 
 export default function App() {
@@ -227,6 +287,9 @@ export default function App() {
               <OverlayRegistryProvider>
                 <Toaster />
                 <BrowserRouter>
+                {/* CAPE-001 + ADM-009: suppress the static SEO hero band on every
+                    non-home route, including client-side navigation. */}
+                <SeoHeroRouteGate />
                 <Suspense fallback={<LoadingFallback />}>
                   <Routes>
                     {/* Public Routes */}
@@ -247,6 +310,10 @@ export default function App() {
                       <Route path="/paia" element={<PaiaPage />} />
                       <Route path="/terms" element={<TermsPage />} />
                       <Route path="/support" element={<SupportPage />} />
+                      {/* Guest-reachable lead capture: the landing pricing CTA
+                          points here instead of a checkout that has no working
+                          payment provider (PSP_NOT_CONFIGURED in every env). */}
+                      <Route path="/pilot" element={<PilotInterestPage />} />
                       {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
                           404 instead of silently redirecting to the landing page. */}
                       <Route path="*" element={<NotFoundPage />} />
@@ -262,7 +329,7 @@ export default function App() {
                       <Route path="map3d" element={
                         <Suspense fallback={
                           <div className="flex h-screen w-full items-center justify-center bg-surface-900">
-                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
+                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" />
                           </div>
                         }>
                           <Map3DPage />
@@ -291,7 +358,7 @@ export default function App() {
                         <Route path="projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
                         <Route path="projects/:projectId" element={<RequireAuth><ProjectDetailPage /></RequireAuth>} />
                         <Route path="tasks" element={<RequireAuth><TasksPage /></RequireAuth>} />
-                        <Route path="team" element={<RequireAuth><TenantUsersPage /></RequireAuth>} />
+                        <Route path="team" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantUsersPage /></RequireRole></RequireAuth>} />
                         <Route path="team/invite" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantAddUserPage /></RequireRole></RequireAuth>} />
                         <Route path="team/:uid/edit" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantUserRolePage /></RequireRole></RequireAuth>} />
                         <Route path="roles" element={<RequireAuth><RequireRole allowedRoles={["tenant_admin","super_admin"]}><TenantRolesPage /></RequireRole></RequireAuth>} />
@@ -310,6 +377,10 @@ export default function App() {
                         {/* FUNC-003: /app/workspace legacy alias → /app/projects */}
                         <Route path="workspace" element={<Navigate to="../projects" replace />} />
                         <Route path="areas" element={<RequireAuth><AreaIndexPage /></RequireAuth>} />
+                        {/* Suburb comparison dashboard — authenticated, live CoCT valuation roll.
+                            Data is rights-UNVERIFIED for commercial redistribution; the page's
+                            acknowledgement banner is the provenance gate. */}
+                        <Route path="suburbs" element={<RequireAuth><SuburbIndexPage /></RequireAuth>} />
                         <Route path="areas/:areaId" element={<RequireAuth><AreaDetailPage /></RequireAuth>} />
                         <Route path="compare" element={<RequireAuth><ComparePage /></RequireAuth>} />
                         <Route path="verification" element={<RequireAuth><FeatureVerificationPage /></RequireAuth>} />

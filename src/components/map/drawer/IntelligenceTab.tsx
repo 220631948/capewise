@@ -22,7 +22,7 @@
  *   - EmbeddedAiIntelligenceView integration
  *
  * DEPENDENCIES:
- *   - react, lucide-react (Sparkles, Bot, FileText, Send)
+ *   - react, lucide-react (Bot)
  *   - @/components/ui/Button
  *   - @/components/map/ReportGeneratorPanel
  *   - @/components/ai/InsightPanel
@@ -43,6 +43,8 @@
  *     values. The hardcoded `amenitiesCount={12}` / `accessibilityScore={85}` had
  *     no data source behind them, so the panel showed a fabricated accessibility
  *     score; it now states plainly that no sourced count exists yet.
+ *   - 2026-11-29 (unslop pass 8): M15 replaced the decorative Sparkles glyph on the
+ *     Autonomous Spatial Agent header with Bot (the icon names the agent).
  *
  * AI AGENT NOTES:
  *   - Follow GEMINI.md directives for AI disclosures and POPIA scrubbing
@@ -51,7 +53,7 @@
  */
 
 import React from 'react';
-import { Sparkles, Bot } from 'lucide-react';
+import { Bot } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ReportGeneratorPanel } from '@/components/map/ReportGeneratorPanel';
 import { InsightPanel } from '@/components/ai/InsightPanel';
@@ -69,9 +71,9 @@ export const IntelligenceTab: React.FC<DrawerTabComponentProps> = ({
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
       {/* 1-Click CapeWise AI Assistant Prompt Bridge */}
-      <div className="bg-gradient-to-r from-primary-500/10 via-primary-500/15 to-primary-500/5 p-4 rounded-xl border border-primary-500/20 space-y-2 shadow-xs">
+      <div className="bg-primary-500/5 p-4 rounded-xl border border-primary-500/20 space-y-2 shadow-xs">
         <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+          <Bot className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           <h4 className="text-xs font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">
             Autonomous Spatial Agent
           </h4>

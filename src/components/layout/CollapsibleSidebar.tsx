@@ -35,6 +35,7 @@
  *     Navigation links; browseMode toggle; context-based rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-11-12: Brand text "CAPEWISE GIS SYSTEM PORTAL"→"CapeWise / Cape Town property intelligence".
  *   - Begins with a 'use client'; directive (must stay line 1).
  *   - 2026-10-28 (B3): reverted the interim neutral-900/800 dark pin to the auto-flipping
  *     surface ramp (bg-surface-50 dark:bg-surface-100). Light theme gets light chrome;
@@ -61,7 +62,7 @@
  * ============================================================
  */
 import React, { useState } from 'react';
-import { NavLink, useLocation } from 'react-router';
+import { NavLink, useLocation, useNavigate } from 'react-router';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   type LucideIcon,
@@ -89,6 +90,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { TenantSwitcher } from './TenantSwitcher';
 import { SignOutButton } from '../auth/SignOutButton';
+import { Button } from '@/components/ui/Button';
 
 interface CollapsibleSidebarProps {
   isCollapsed: boolean;
@@ -104,6 +106,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
   fluid = false,
 }) => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { profile, isAdmin, isSuperAdmin, isTenantAdmin, browseMode, toggleBrowseMode } = useProfile();
   const location = useLocation();
 
@@ -176,6 +179,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
           { to: '/app/planning', icon: Building2, label: 'Planning Observatory', public: false },
           { to: '/app/map3d', icon: Globe, label: '3D Explorer', public: true },
           { to: '/app/areas', icon: Layers, label: 'Areas & Precincts', public: false },
+          { to: '/app/appeals', icon: CheckSquare, label: 'Valuation Appeals', public: false },
         ]
       },
       {
@@ -245,10 +249,10 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 className="flex flex-col font-display leading-tight shrink-0"
               >
                 <span className="font-bold text-xs tracking-wider text-surface-900">
-                  CAPEWISE GIS
+                  CapeWise
                 </span>
-                <span className="font-mono text-[9px] uppercase tracking-widest text-surface-500 mt-0.5">
-                  SYSTEM PORTAL
+                <span className="font-mono text-[9px] tracking-widest text-surface-500 mt-0.5">
+                  Cape Town property intelligence
                 </span>
               </motion.div>
             )}
@@ -493,22 +497,34 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
 
         {/* User Card */}
         <div
-          title={user ? `${user.displayName || 'User'} (${user.email || ''})` : 'User Profile'}
+          title={user ? `${user.displayName || 'User'} (${user.email || ''})` : 'Sign in to access your workspace'}
           className={cn(
             "flex items-center gap-3 border-t border-surface-200/60 dark:border-surface-300/60 pt-2.5",
             isCollapsed ? "justify-center" : "px-1 text-left"
           )}
         >
-          {user?.photoURL ? (
-            <img 
-              src={user.photoURL} 
-              alt={user.displayName || 'Profile'} 
-              className="w-8 h-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shrink-0" 
-            />
+          {!user ? (
+            // Signed out: Sign In action instead of the green 'U' avatar (CAPE-019)
+            <Button
+              type="button"
+              onClick={() => navigate('/sign-in')}
+              className="w-8 h-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-xs font-semibold shrink-0 flex items-center justify-center hover:bg-surface-200 dark:hover:bg-surface-300"
+              size="sm"
+            >
+              Sign In
+            </Button>
           ) : (
-            <div className="w-8 h-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xs font-semibold shrink-0">
-              {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
-            </div>
+            user?.photoURL ? (
+              <img 
+                src={user.photoURL} 
+                alt={user.displayName || 'Profile'} 
+                className="w-8 h-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shrink-0" 
+              />
+            ) : (
+              <div className="w-8 h-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xs font-semibold shrink-0">
+                {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
+              </div>
+            )
           )}
 
           <AnimatePresence initial={false}>
@@ -521,11 +537,13 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 className="flex flex-col min-w-0"
               >
                 <span className="text-xs font-semibold text-surface-900 truncate leading-none mb-1">
-                  {user?.displayName || 'Advisory Agent'}
+                  {!user ? 'Guest' : user?.displayName || 'Advisory Agent'}
                 </span>
-                <span className="text-[10px] font-mono text-surface-500 truncate lowercase">
-                  {user?.email || 'portal-default@capewise.gov'}
-                </span>
+                {user && (
+                  <span className="text-[10px] font-mono text-surface-500 truncate lowercase">
+                    {user?.email || 'portal-default@capewise.gov'}
+                  </span>
+                )}
               </motion.div>
             )}
           </AnimatePresence>

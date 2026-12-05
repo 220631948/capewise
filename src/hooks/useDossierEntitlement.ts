@@ -74,6 +74,14 @@ export function useDossierEntitlement({
 
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const popupRef = useRef<Window | null>(null);
+  // Monotonic id for the latest status request. A response that arrives after a
+  // newer request started (parcel/profile switch, unmount) must not write state.
+  const statusRequestIdRef = useRef(0);
+  // Parcel/profile key the UI currently shows. A response for any other key is
+  // stale even if it is the newest in-flight request (an old closure called
+  // directly, e.g. by a poll timer, must not write or report a grant).
+  const activeKeyRef = useRef('');
+  const requestKey = `${sg26}::${profile}`;
 
   const clearPolling = useCallback(() => {
     if (pollIntervalRef.current) {
@@ -93,15 +101,27 @@ export function useDossierEntitlement({
 
   // Check entitlement status on server
   const checkStatus = useCallback(async (): Promise<boolean> => {
-    if (!sg26) return false;
+    const requestId = ++statusRequestIdRef.current;
 
-    const idToken = await auth.currentUser?.getIdToken().catch(() => null);
-    if (!idToken) {
+    // A response only counts when it belongs to the request the UI still shows.
+    const isCurrent = (): boolean =>
+      requestId === statusRequestIdRef.current && requestKey === activeKeyRef.current;
+
+    // Deny locally; ignore the write when a newer request has already started.
+    const applyDenied = (): boolean => {
+      if (!isCurrent()) return false;
       setIsEntitled(false);
       setEntitlementToken(null);
       setExpiresAt(null);
       return false;
-    }
+    };
+
+    // No parcel selected: there is nothing to be entitled to, so drop any
+    // previous grant rather than leaving it visible.
+    if (!sg26) return applyDenied();
+
+    const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    if (!idToken) return applyDenied();
 
     try {
       setIsLoading(true);
@@ -117,29 +137,40 @@ export function useDossierEntitlement({
 
       if (!resp.ok) {
         setIsLoading(false);
-        return false;
+        // PBI-039 regression (scripts/pbi039.entitlement_state.test.ts): a non-OK
+        // status response must not leave a previous grant in place.
+        return applyDenied();
       }
 
       const data = await resp.json();
+      setIsLoading(false);
+      // Auth lost while the request was in flight: a sign-out must never leave
+      // a dossier grant behind.
+      if (!auth.currentUser) return applyDenied();
+      if (!isCurrent()) return false;
       if (data.entitled && data.token) {
         setIsEntitled(true);
         setEntitlementToken(data.token);
         setExpiresAt(data.expiresAt || null);
         setIsLoading(false);
         return true;
-      } else {
-        setIsEntitled(false);
-        setEntitlementToken(null);
-        setExpiresAt(null);
-        setIsLoading(false);
-        return false;
       }
+      setIsLoading(false);
+      return applyDenied();
     } catch (err) {
       console.warn('[useDossierEntitlement] checkStatus error:', err);
       setIsLoading(false);
-      return false;
+      // Same regression: an offline/failed check must not retain entitlement.
+      return applyDenied();
     }
   }, [sg26, profile]);
+
+  // Track the parcel/profile the UI currently shows so stale responses are
+  // recognised. Declared before the query effect so a re-render with a new
+  // parcel updates the key before that parcel's own check starts.
+  useEffect(() => {
+    activeKeyRef.current = requestKey;
+  });
 
   // Query on mount or when parcel/profile changes
   useEffect(() => {

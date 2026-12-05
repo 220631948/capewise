@@ -17,6 +17,7 @@
  *
  * KEY ELEMENTS:
  *   - CompareProvider, useCompareState
+ *   - MAX_COMPARE_ITEMS (exported tray cap; the single source of the "4")
  *   - CompareItem / CompareItemType types (exported)
  *
  * DEPENDENCIES:
@@ -58,13 +59,20 @@ interface CompareContextType {
 
 const CompareContext = createContext<CompareContextType | undefined>(undefined);
 
+/**
+ * Maximum items the tray holds. Exported so every consumer that reports the cap to the
+ * user reads this value instead of its own literal — a second `4` drifts into a lying toast
+ * the moment this guard is changed.
+ */
+export const MAX_COMPARE_ITEMS = 4;
+
 export const CompareProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [compareItems, setCompareItems] = useState<CompareItem[]>([]);
 
   const addToCompare = (item: CompareItem) => {
     setCompareItems((prev) => {
       if (prev.find((i) => i.id === item.id)) return prev; // Avoid duplicates
-      if (prev.length >= 4) return prev; // Max 4 items
+      if (prev.length >= MAX_COMPARE_ITEMS) return prev; // Max 4 items
       return [...prev, item];
     });
   };

@@ -49,7 +49,8 @@ import {
   Activity,
   Trees,
   Utensils,
-  Building
+  Building,
+  Star
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { PlaceChip } from './PlaceChip';
@@ -174,7 +175,7 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
               const CatIcon = CATEGORIES.find(c => c.types.includes(mainType))?.icon || MapPin;
               
               return (
-                <Card key={place.id || idx} className="p-3 border-surface-200 dark:border-surface-800 hover:border-primary-300 dark:hover:border-primary-700 hover:shadow-md transition-all cursor-pointer group bg-surface-50/50 dark:bg-surface-900/50 backdrop-blur-sm">
+                <Card key={place.id || idx} className="p-3 border-surface-200 dark:border-surface-800 hover:border-primary-300 dark:hover:border-primary-700 hover:shadow-md transition-[color,background-color,border-color,opacity,transform] cursor-pointer group bg-surface-50/50 dark:bg-surface-900/50 backdrop-blur-sm">
                   <div className="flex items-start gap-3">
                     <div className="h-9 w-9 rounded-lg bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center shrink-0 group-hover:bg-primary-500/10 group-hover:border-primary-500/20 transition-colors">
                       <CatIcon className="w-4 h-4 text-surface-400 group-hover:text-primary-500" />
@@ -184,7 +185,8 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
                         <h5 className="text-xs font-bold text-surface-900 truncate tracking-tight">{place.displayName?.text || place.name}</h5>
                         {place.rating && (
                           <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-600 border border-amber-100 text-[10px] font-bold">
-                             {place.rating}★
+                             <Star className="h-3 w-3" aria-hidden="true" />
+                             {place.rating}
                           </div>
                         )}
                       </div>

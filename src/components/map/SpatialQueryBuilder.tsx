@@ -150,7 +150,7 @@ export const SpatialQueryBuilder: React.FC<SpatialQueryBuilderProps> = ({ onAppl
                 key={zone}
                 onMouseDown={(e) => { e.preventDefault(); toggleZoning(zone); }}
                 className={cn(
-                  "px-2.5 py-1 rounded-full text-[10px] font-bold transition-all border",
+                  "px-2.5 py-1 rounded-full text-[10px] font-bold transition-[color,background-color,border-color,opacity,transform] border",
                   filters.zoning?.includes(zone)
                     ? "bg-primary-500 text-white border-primary-600 shadow-sm"
                     : "bg-surface-50 text-surface-600 border-surface-200 hover:border-surface-300"

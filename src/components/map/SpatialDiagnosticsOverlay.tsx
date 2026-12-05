@@ -379,12 +379,12 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           }
         }}
         className={cn(
-          "w-auto max-w-max min-h-[44px] px-3.5 flex items-center gap-2 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-emerald-700 dark:hover:text-emerald-400 shadow-2xl cursor-pointer transition-all active:scale-95 duration-200 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+          "w-auto max-w-max min-h-[44px] px-3.5 flex items-center gap-2 rounded-2xl bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-emerald-700 dark:hover:text-emerald-400 shadow-2xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
           className ? className : "absolute top-4 right-4 z-[var(--z-dock,40)]"
         )}
         title="Telemetry & GIS Performance Logs"
       >
-        <Gauge className="w-4 h-4 shrink-0 animate-pulse text-rose-500" />
+        <Gauge className="w-4 h-4 shrink-0 text-rose-500" />
         <span className="tabular-nums font-mono text-xs font-semibold tracking-wide whitespace-nowrap">
           {fps} FPS | Avg: {averageLatency > 0 ? `${averageLatency}ms` : '0ms'} | {user ? 'AUTH' : 'ANON'}
         </span>
@@ -400,7 +400,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       {/* Header */}
       <div className="flex items-center justify-between pb-2 shrink-0 border-b border-surface-200/70 dark:border-surface-700/60">
         <div className="flex items-center gap-1.5">
-          <span className={`w-2 h-2 rounded-full ${getStatusBlfColor()} animate-pulse`} />
+          <span className={`w-2 h-2 rounded-full ${getStatusBlfColor()}`} />
           <h4 className="font-bold tracking-tight text-surface-900 dark:text-surface-100 flex items-center gap-1 text-xs">
             <Gauge className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
             GIS & Security HUD
@@ -417,7 +417,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-surface-200/70 dark:border-surface-700/60 text-[10px] font-mono tracking-wider shrink-0 bg-surface-100/50 dark:bg-surface-800/50 rounded-xl p-0.5 my-2">
+      <div className="flex border-b border-surface-200/70 dark:border-surface-700/60 text-[11px] font-mono shrink-0 bg-surface-100/50 dark:bg-surface-800/50 rounded-xl p-0.5 my-2">
         <button
           onClick={() => setActiveTab('perf')}
           className={`flex-1 min-h-[44px] px-2 rounded-lg text-center transition-colors font-bold uppercase cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
@@ -450,21 +450,21 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           {/* Main Stats Row */}
           <div className="grid grid-cols-2 gap-2 py-3 shrink-0 border-b border-surface-200/70 dark:border-surface-700/60">
             <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-1">
-              <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500 font-mono block">Render Speed</span>
+              <span className="text-[11px] font-semibold text-surface-500 block">Render speed</span>
               <div className="flex items-baseline gap-1">
                 <span className={`tabular-nums font-mono text-xs font-semibold ${getFpsColor(fps)}`}>{fps}</span>
-                <span className="text-[10px] text-surface-500 uppercase font-mono">fps</span>
+                <span className="text-[11px] text-surface-500 font-mono">fps</span>
               </div>
               <span className="text-[10px] text-surface-500 block truncate">Viewport refresh timing</span>
             </div>
 
             <div className="bg-surface-100/70 dark:bg-surface-800/60 border border-surface-200/80 dark:border-surface-700/60 rounded-xl p-2.5 space-y-1">
-              <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500 font-mono block">Sync Latency</span>
+              <span className="text-[11px] font-semibold text-surface-500 block">Sync latency</span>
               <div className="flex items-baseline gap-1">
                 <span className={`tabular-nums font-mono text-xs font-semibold ${getLatencyColor(averageLatency)}`}>
                   {averageLatency > 0 ? `${averageLatency}` : '0'}
                 </span>
-                <span className="text-[10px] text-surface-500 uppercase font-mono">ms</span>
+                <span className="text-[11px] text-surface-500 font-mono">ms</span>
               </div>
               <span className="text-[10px] text-surface-500 block truncate">Mean spatial asset pull</span>
             </div>
@@ -660,7 +660,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
             <button
               onClick={checkServicesHealth}
               disabled={isCheckingServices}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 p-1 rounded-xl transition-all cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 p-1 rounded-xl transition-[color,background-color,border-color,opacity,transform] cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Refresh Services Health"
               aria-label="Refresh Services Health"
             >

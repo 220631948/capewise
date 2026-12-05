@@ -2,7 +2,9 @@
 FILE: docs/engineering/FRONTEND_APPLICATION_INTELLIGENCE.md
 PURPOSE: Engineering baseline, checklist, or governance document.
 LAST-VERIFIED: 2026-11-06
-CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+CHANGE NOTES:
+  - Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+  - 2026-11-30: §3 repository-layout root renamed `firebase-project/` → `capewise/`; the old name was an unrelated checkout, not this repository. Directory tree below it was not re-verified against the current working tree.
 -->
 
 # FRONTEND_APPLICATION_INTELLIGENCE
@@ -54,7 +56,7 @@ Formatting/ESLint: `eslint.config.js` present; repo mandates `npx eslint --quiet
 ## 3. Repository Layout
 
 ```
-firebase-project/
+capewise/
 ├── index.html
 ├── server.ts                  # Express API (repo root, not src/)
 ├── vite.config.ts

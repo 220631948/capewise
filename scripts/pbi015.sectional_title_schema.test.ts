@@ -19,6 +19,7 @@
 
 import { describe, it, beforeEach, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
@@ -35,6 +36,7 @@ import {
 import {
   scrubSectionalTitleFeed,
   type SectionalTitleIngestPayload,
+  type SectionalSchemeRecord,
 } from '../src/types/sectionalTitle.ts';
 import {
   SectionalTitleStore,
@@ -228,7 +230,7 @@ describe('PBI-015: SectionalTitleIngestService & Statutory Invariant Verificatio
     assert.equal(res.pqIntegrityStatus, 'BALANCED');
     assert.equal(res.sectionsCount, 2);
 
-    const savedScheme = store.getSchemeByNumber('SS 99/2021');
+    const savedScheme = store.getSchemeByNumber('SS 99/2021', 'tenant-test-1');
     assert.ok(savedScheme);
     assert.equal(savedScheme.name, 'OCEAN CREST');
   });
@@ -435,19 +437,19 @@ describe('PBI-015: SectionalTitleStore & Cadastral Linkage (SG21, SG26, PRCL_KEY
   });
 
   it('12. Pre-seeded Sea Point fixture resolves by parent cadastre erf ID and SG21 key', () => {
-    const scheme1 = sectionalTitleStore.getSchemeByParentErf(SEA_POINT_DEMO_ERF);
+    const scheme1 = sectionalTitleStore.getSchemeByParentErf(SEA_POINT_DEMO_ERF, 'system');
     assert.ok(scheme1, 'Must resolve by SEA_POINT_DEMO_ERF');
     assert.equal(scheme1.name, 'THE VERGE');
     assert.equal(scheme1.schemeNumber, 'SS 124/2018');
 
-    const scheme2 = sectionalTitleStore.getSchemeByParentErf('C01600010000123400000');
+    const scheme2 = sectionalTitleStore.getSchemeByParentErf('C01600010000123400000', 'system');
     assert.ok(scheme2, 'Must resolve by alternate SG21 key');
     assert.equal(scheme2.id, scheme1.id);
   });
 
   it('13. Resolves Sea Point fixture by canonical 26-character SG26 code (C0160000000009300000000000)', () => {
     assert.equal(SEA_POINT_SG26_ERF.length, 26, 'SG26 code must be exactly 26 characters');
-    const scheme = sectionalTitleStore.getSchemeByParentErf(SEA_POINT_SG26_ERF);
+    const scheme = sectionalTitleStore.getSchemeByParentErf(SEA_POINT_SG26_ERF, 'system');
     assert.ok(scheme, 'Must resolve by canonical SG26 erf key');
     assert.equal(scheme.name, 'THE VERGE');
     assert.equal(scheme.schemeNumber, 'SS 124/2018');
@@ -455,28 +457,28 @@ describe('PBI-015: SectionalTitleStore & Cadastral Linkage (SG21, SG26, PRCL_KEY
 
   it('14. Parent erf lookups are resilient to lowercase casing and leading/trailing whitespace', () => {
     const lowercaseSg26 = `  ${SEA_POINT_SG26_ERF.toLowerCase()}  `;
-    const schemeBySg26 = sectionalTitleStore.getSchemeByParentErf(lowercaseSg26);
+    const schemeBySg26 = sectionalTitleStore.getSchemeByParentErf(lowercaseSg26, 'system');
     assert.ok(schemeBySg26, 'Must resolve lowercase and padded SG26 key');
     assert.equal(schemeBySg26.schemeNumber, 'SS 124/2018');
 
     const lowercasePrcl = `  ${SEA_POINT_DEMO_ERF.toLowerCase()}  `;
-    const schemeByPrcl = sectionalTitleStore.getSchemeByParentErf(lowercasePrcl);
+    const schemeByPrcl = sectionalTitleStore.getSchemeByParentErf(lowercasePrcl, 'system');
     assert.ok(schemeByPrcl, 'Must resolve lowercase and padded PRCL_KEY');
     assert.equal(schemeByPrcl.schemeNumber, 'SS 124/2018');
   });
 
   it('15. Resolves scheme by scheme number and ID (including case-insensitivity)', () => {
-    const schemeByNum = sectionalTitleStore.getSchemeByNumber('ss 124/2018');
+    const schemeByNum = sectionalTitleStore.getSchemeByNumber('ss 124/2018', 'system');
     assert.ok(schemeByNum, 'Must resolve lowercase scheme number');
     assert.equal(schemeByNum.name, 'THE VERGE');
 
-    const schemeById = sectionalTitleStore.getSchemeById(`  ${schemeByNum.id}  `);
+    const schemeById = sectionalTitleStore.getSchemeById(`  ${schemeByNum.id}  `, 'system');
     assert.ok(schemeById, 'Must resolve scheme by trimmed ID');
     assert.equal(schemeById.schemeNumber, 'SS 124/2018');
   });
 
   it('16. Retrieves 42 sections sorted by sectionNumber with associated EUAs', () => {
-    const scheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018');
+    const scheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018', 'system');
     assert.ok(scheme);
 
     const units = sectionalTitleStore.getSectionsBySchemeId(scheme.id);
@@ -492,17 +494,17 @@ describe('PBI-015: SectionalTitleStore & Cadastral Linkage (SG21, SG26, PRCL_KEY
   });
 
   it('17. deleteScheme() cleans scheme, sections, and all alias cadastral parent erf keys', () => {
-    const scheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018');
+    const scheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018', 'system');
     assert.ok(scheme);
 
     const deleted = sectionalTitleStore.deleteScheme(scheme.id);
     assert.equal(deleted, true);
 
-    assert.equal(sectionalTitleStore.getSchemeById(scheme.id), null);
-    assert.equal(sectionalTitleStore.getSchemeByNumber('SS 124/2018'), null);
-    assert.equal(sectionalTitleStore.getSchemeByParentErf(SEA_POINT_DEMO_ERF), null);
-    assert.equal(sectionalTitleStore.getSchemeByParentErf(SEA_POINT_SG26_ERF), null);
-    assert.equal(sectionalTitleStore.getSchemeByParentErf('C01600010000123400000'), null);
+    assert.equal(sectionalTitleStore.getSchemeById(scheme.id, 'system'), null);
+    assert.equal(sectionalTitleStore.getSchemeByNumber('SS 124/2018', 'system'), null);
+    assert.equal(sectionalTitleStore.getSchemeByParentErf(SEA_POINT_DEMO_ERF, 'system'), null);
+    assert.equal(sectionalTitleStore.getSchemeByParentErf(SEA_POINT_SG26_ERF, 'system'), null);
+    assert.equal(sectionalTitleStore.getSchemeByParentErf('C01600010000123400000', 'system'), null);
     assert.equal(sectionalTitleStore.getSectionsBySchemeId(scheme.id).length, 0);
   });
 });
@@ -513,28 +515,28 @@ describe('PBI-015: SectionalTitleService, Pagination & Canonical Rates Computati
   });
 
   it('18. getSchemeByParentErf() resolves summary status and handles missing erf safely', () => {
-    const resTrue = sectionalTitleService.getSchemeByParentErf(SEA_POINT_DEMO_ERF);
+    const resTrue = sectionalTitleService.getSchemeByParentErf(SEA_POINT_DEMO_ERF, 'system');
     assert.equal(resTrue.hasSectionalScheme, true);
     assert.ok(resTrue.scheme);
     assert.equal(resTrue.scheme.name, 'THE VERGE');
 
-    const resSg26 = sectionalTitleService.getSchemeByParentErf(SEA_POINT_SG26_ERF);
+    const resSg26 = sectionalTitleService.getSchemeByParentErf(SEA_POINT_SG26_ERF, 'system');
     assert.equal(resSg26.hasSectionalScheme, true);
     assert.ok(resSg26.scheme);
 
-    const resFalse = sectionalTitleService.getSchemeByParentErf('NONEXISTENT_ERF_9999');
+    const resFalse = sectionalTitleService.getSchemeByParentErf('NONEXISTENT_ERF_9999', 'system');
     assert.equal(resFalse.hasSectionalScheme, false);
     assert.equal(resFalse.scheme, undefined);
 
-    const resEmpty = sectionalTitleService.getSchemeByParentErf('');
+    const resEmpty = sectionalTitleService.getSchemeByParentErf('', 'system');
     assert.equal(resEmpty.hasSectionalScheme, false);
   });
 
   it('19. getUnitsByScheme() calculates balanced PQ sum and provides STSMA disclaimer', () => {
-    const scheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018');
+    const scheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018', 'system');
     assert.ok(scheme);
 
-    const res = sectionalTitleService.getUnitsByScheme(scheme.id);
+    const res = sectionalTitleService.getUnitsByScheme(scheme.id, { tenantId: 'system' });
     assert.ok(res);
     assert.equal(res.totalUnitsCount, 42);
     assert.equal(res.pqSum, 1.0000);
@@ -543,12 +545,13 @@ describe('PBI-015: SectionalTitleService, Pagination & Canonical Rates Computati
   });
 
   it('20. Unit rates calculation strictly delegates to canonical SpatialComputationService.coctFY2025()', () => {
-    const scheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018');
+    const scheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018', 'system');
     assert.ok(scheme);
 
     const res = sectionalTitleService.getUnitsByScheme(scheme.id, {
       parentValuationZar: 100_000_000,
       zoning: 'Single Residential 1',
+      tenantId: 'system',
     });
     assert.ok(res);
 
@@ -587,10 +590,10 @@ describe('PBI-015: SectionalTitleService, Pagination & Canonical Rates Computati
   });
 
   it('22. getUnitsByScheme() supports limit and offset pagination for large schemes', () => {
-    const scheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018');
+    const scheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018', 'system');
     assert.ok(scheme);
 
-    const page1 = sectionalTitleService.getUnitsByScheme(scheme.id, { limit: 10, offset: 0 });
+    const page1 = sectionalTitleService.getUnitsByScheme(scheme.id, { limit: 10, offset: 0, tenantId: 'system' });
     assert.ok(page1);
     assert.equal(page1.totalUnitsCount, 42);
     assert.equal(page1.units.length, 10);
@@ -599,7 +602,7 @@ describe('PBI-015: SectionalTitleService, Pagination & Canonical Rates Computati
     assert.equal(page1.limit, 10);
     assert.equal(page1.offset, 0);
 
-    const page2 = sectionalTitleService.getUnitsByScheme(scheme.id, { limit: 10, offset: 10 });
+    const page2 = sectionalTitleService.getUnitsByScheme(scheme.id, { limit: 10, offset: 10, tenantId: 'system' });
     assert.ok(page2);
     assert.equal(page2.totalUnitsCount, 42);
     assert.equal(page2.units.length, 10);
@@ -637,7 +640,10 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
           return { uid: 'u-admin2', email: 'admin2@test.com', role: 'tenant_admin', plan: 'pro', tenantId: 'tenant-2' } as any;
         }
         if (token === 'token-super') {
-          return { uid: 'u-super', email: 'super@test.com', role: 'super_admin', tenantId: 'tenant-1' } as any;
+          return { uid: 'u-super', email: 'super@test.com', role: 'super_admin', plan: 'pro', tenantId: 'tenant-1' } as any;
+        }
+        if (token === 'token-system') {
+          return { uid: 'u-sys', email: 'sys@test.com', role: 'super_admin', plan: 'pro', tenantId: 'system' } as any;
         }
         throw new Error('UNAUTHENTICATED');
       },
@@ -681,7 +687,10 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
           }
         }
 
-        const summary = sectionalTitleService.getSchemeByParentErf(parcelId);
+        const auth = (req as any).auth;
+        const userTenant = auth?.identity?.tenantId;
+        const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+        const summary = sectionalTitleService.getSchemeByParentErf(parcelId, isSuperAdmin ? 'system' : userTenant);
         res.json(summary);
       } catch (err: any) {
         res.status(500).json({ error: err.message || 'Internal server error', code: 'SCHEME_LOOKUP_FAILED' });
@@ -737,7 +746,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
         const auth = (req as any).auth;
         const userTenant = auth?.identity?.tenantId;
         const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-        const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
+        const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? 'system' : userTenant);
         if (!scheme) {
           return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
         }
@@ -754,7 +763,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
         const auth = (req as any).auth;
         const userTenant = auth?.identity?.tenantId;
         const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-        const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
+        const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? 'system' : userTenant);
         if (!scheme) {
           return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
         }
@@ -790,7 +799,7 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
         const detail = sectionalTitleService.getUnitsByScheme(schemeId, {
           parentValuationZar,
           zoning,
-          tenantId: isSuperAdmin ? undefined : userTenant,
+          tenantId: isSuperAdmin ? 'system' : userTenant,
           limit,
           offset,
         });
@@ -899,18 +908,29 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
     const unauthBody = await unauthRes.json() as any;
     assert.equal(unauthBody.code, 'UNAUTHENTICATED');
 
-    // Authenticated request with PRCL_KEY
+    // Authenticated tenant-1 request: the pre-seeded scheme is owned by 'system',
+    // so a non-system tenant sees nothing
     const authRes = await fetch(`${baseUrl}/api/parcels/${SEA_POINT_DEMO_ERF}/sectional-scheme`, {
       headers: { Authorization: 'Bearer token-standard' },
     });
     assert.equal(authRes.status, 200);
     const bodyPrcl = await authRes.json() as any;
-    assert.equal(bodyPrcl.hasSectionalScheme, true);
-    assert.equal(bodyPrcl.scheme.name, 'THE VERGE');
+    assert.equal(bodyPrcl.hasSectionalScheme, false);
+    assert.equal(bodyPrcl.scheme, undefined);
 
-    // Authenticated request with SG26 key
+    // A system caller sees the pre-seeded scheme by PRCL_KEY
+    const sysRes = await fetch(`${baseUrl}/api/parcels/${SEA_POINT_DEMO_ERF}/sectional-scheme`, {
+      headers: { Authorization: 'Bearer token-super' },
+    });
+    assert.equal(sysRes.status, 200);
+    const bodySys = await sysRes.json() as any;
+    assert.equal(bodySys.hasSectionalScheme, true);
+    assert.equal(bodySys.scheme.name, 'THE VERGE');
+    assert.equal(bodySys.scheme.schemeNumber, 'SS 124/2018');
+
+    // Authenticated system request with SG26 key
     const authResSg26 = await fetch(`${baseUrl}/api/parcels/${SEA_POINT_SG26_ERF}/sectional-scheme`, {
-      headers: { Authorization: 'Bearer token-standard' },
+      headers: { Authorization: 'Bearer token-system' },
     });
     assert.equal(authResSg26.status, 200);
     const bodySg26 = await authResSg26.json() as any;
@@ -999,18 +1019,24 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
   });
 
   it('27. GET /api/schemes/:schemeId returns 404 for unknown scheme and 200 for valid scheme', async () => {
-    const validScheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018');
+    const validScheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018', 'system');
     assert.ok(validScheme);
 
     const okRes = await fetch(`${baseUrl}/api/schemes/${validScheme.id}`, {
-      headers: { Authorization: 'Bearer token-standard' },
+      headers: { Authorization: 'Bearer token-super' },
     });
     assert.equal(okRes.status, 200);
     const okBody = await okRes.json() as any;
     assert.equal(okBody.scheme.name, 'THE VERGE');
 
+    // A non-system tenant cannot see the 'system'-owned scheme
+    const tenantRes = await fetch(`${baseUrl}/api/schemes/${validScheme.id}`, {
+      headers: { Authorization: 'Bearer token-pro' },
+    });
+    assert.equal(tenantRes.status, 404);
+
     const notFoundRes = await fetch(`${baseUrl}/api/schemes/nonexistent-scheme-uuid`, {
-      headers: { Authorization: 'Bearer token-standard' },
+      headers: { Authorization: 'Bearer token-super' },
     });
     assert.equal(notFoundRes.status, 404);
     const notFoundBody = await notFoundRes.json() as any;
@@ -1018,48 +1044,110 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
   });
 
   it('28. GET /api/schemes/:schemeId/units returns 402 ENTITLEMENT_REQUIRED for standard users', async () => {
-    const validScheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018');
-    assert.ok(validScheme);
+    const ingestRes = await fetch(`${baseUrl}/api/schemes/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-admin-1' },
+      body: JSON.stringify({
+        schemeNumber: 'SS 201/2024',
+        parentErfId: 'WCPTC016000000000201000000',
+        tenantId: 'tenant-1',
+        idempotencyKey: 'sti-units-402',
+        provenance: 'DEMO_FIXTURE_CADASTRE',
+        dataPayload: {
+          scheme: {
+            schemeNumber: 'SS 201/2024',
+            name: 'UNITS 402 SCHEME',
+            parentErfId: 'WCPTC016000000000201000000',
+            totalSections: 2,
+            totalFloorAreaSqm: 200,
+            registrationDate: '2024-02-01',
+            status: 'REGISTERED',
+          },
+          sections: [
+            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
+            { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
+          ],
+        },
+      }),
+    });
+    assert.equal(ingestRes.status, 201);
+    const ingestBody = await ingestRes.json() as any;
+    const schemeId = ingestBody.schemeId;
+    assert.ok(schemeId);
 
-    const res = await fetch(`${baseUrl}/api/schemes/${validScheme.id}/units`, {
+    const res = await fetch(`${baseUrl}/api/schemes/${schemeId}/units`, {
       headers: { Authorization: 'Bearer token-standard' },
     });
     assert.equal(res.status, 402);
     const body = await res.json() as any;
     assert.equal(body.code, 'ENTITLEMENT_REQUIRED');
     assert.equal(body.feature, 'sectional_title_intelligence');
-    assert.equal(body.totalSections, 42);
-    assert.equal(body.schemeNumber, 'SS 124/2018');
+    assert.equal(body.totalSections, 2);
+    assert.equal(body.schemeNumber, 'SS 201/2024');
   });
 
   it('29. GET /api/schemes/:schemeId/units returns 200 and paginates unit roster for Pro users', async () => {
-    const validScheme = sectionalTitleStore.getSchemeByNumber('SS 124/2018');
-    assert.ok(validScheme);
+    const ingestRes = await fetch(`${baseUrl}/api/schemes/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-admin-1' },
+      body: JSON.stringify({
+        schemeNumber: 'SS 202/2024',
+        parentErfId: 'WCPTC016000000000202000000',
+        tenantId: 'tenant-1',
+        idempotencyKey: 'sti-units-200',
+        provenance: 'DEMO_FIXTURE_CADASTRE',
+        dataPayload: {
+          scheme: {
+            schemeNumber: 'SS 202/2024',
+            name: 'UNITS 200 SCHEME',
+            parentErfId: 'WCPTC016000000000202000000',
+            totalSections: 2,
+            totalFloorAreaSqm: 200,
+            registrationDate: '2024-02-01',
+            status: 'REGISTERED',
+          },
+          sections: [
+            { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
+            { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5000, useType: 'residential' },
+          ],
+        },
+      }),
+    });
+    assert.equal(ingestRes.status, 201);
+    const ingestBody = await ingestRes.json() as any;
+    const schemeId = ingestBody.schemeId;
+    assert.ok(schemeId);
 
     // Full unpaginated request
-    const proRes = await fetch(`${baseUrl}/api/schemes/${validScheme.id}/units`, {
+    const proRes = await fetch(`${baseUrl}/api/schemes/${schemeId}/units`, {
       headers: { Authorization: 'Bearer token-pro' },
     });
     assert.equal(proRes.status, 200);
     const proBody = await proRes.json() as any;
-    assert.equal(proBody.totalUnitsCount, 42);
-    assert.equal(proBody.units.length, 42);
+    assert.equal(proBody.totalUnitsCount, 2);
+    assert.equal(proBody.units.length, 2);
     assert.equal(proBody.pqIntegrityStatus, 'BALANCED');
 
-    // Paginated request: limit 5, offset 10
-    const pageRes = await fetch(`${baseUrl}/api/schemes/${validScheme.id}/units?limit=5&offset=10`, {
+    // Paginated request: limit 1, offset 1
+    const pageRes = await fetch(`${baseUrl}/api/schemes/${schemeId}/units?limit=1&offset=1`, {
       headers: { Authorization: 'Bearer token-pro' },
     });
     assert.equal(pageRes.status, 200);
     const pageBody = await pageRes.json() as any;
-    assert.equal(pageBody.totalUnitsCount, 42);
-    assert.equal(pageBody.units.length, 5);
-    assert.equal(pageBody.units[0].sectionNumber, 11);
-    assert.equal(pageBody.limit, 5);
-    assert.equal(pageBody.offset, 10);
+    assert.equal(pageBody.totalUnitsCount, 2);
+    assert.equal(pageBody.units.length, 1);
+    assert.equal(pageBody.units[0].sectionNumber, 2);
+    assert.equal(pageBody.limit, 1);
+    assert.equal(pageBody.offset, 1);
+
+    // Tenant-2 cannot see tenant-1's unit roster
+    const t2Res = await fetch(`${baseUrl}/api/schemes/${schemeId}/units`, {
+      headers: { Authorization: 'Bearer token-tenant-2' },
+    });
+    assert.equal(t2Res.status, 404);
 
     // Invalid limit
-    const badLimitRes = await fetch(`${baseUrl}/api/schemes/${validScheme.id}/units?limit=-5`, {
+    const badLimitRes = await fetch(`${baseUrl}/api/schemes/${schemeId}/units?limit=-5`, {
       headers: { Authorization: 'Bearer token-pro' },
     });
     assert.equal(badLimitRes.status, 400);
@@ -1228,5 +1316,203 @@ describe('PBI-015: Express Route Mounting & Real Behavioral HTTP Contract Verifi
       headers: { Authorization: 'Bearer token-pro' },
     });
     assert.equal(t1UnitsRes.status, 200);
+  });
+});
+
+describe('PBI-015: Sectional Title Tenant Isolation (C-2)', () => {
+  const makeScheme = (overrides: Partial<SectionalSchemeRecord> = {}): SectionalSchemeRecord => ({
+    id: randomUUID(),
+    schemeNumber: 'SS 801/2025',
+    name: 'UNIT TEST SCHEME',
+    parentErfId: 'WCPTC016000000000801000000',
+    totalSections: 1,
+    totalFloorAreaSqm: 100,
+    registrationDate: '2025-01-01',
+    status: 'REGISTERED',
+    tenantId: 'tenant-a',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    ...overrides,
+  });
+
+  const makePayload = (overrides: Partial<SectionalTitleIngestPayload> = {}): SectionalTitleIngestPayload => {
+    const schemeNumber = (overrides.schemeNumber ?? 'SS 801/2025').trim();
+    const parentErfId = (overrides.parentErfId ?? 'WCPTC016000000000801000000').trim();
+    const payload: SectionalTitleIngestPayload = {
+      schemeNumber,
+      parentErfId,
+      tenantId: 'tenantId' in overrides ? (overrides.tenantId as string) : 'tenant-a',
+      idempotencyKey: overrides.idempotencyKey ?? 'sti-iso-1',
+      provenance: 'DEMO_FIXTURE_CADASTRE',
+      dataPayload: {
+        scheme: {
+          schemeNumber: (overrides.dataPayload?.scheme?.schemeNumber as string | undefined) ?? schemeNumber,
+          name: 'ISO SCHEME',
+          parentErfId: (overrides.dataPayload?.scheme?.parentErfId as string | undefined) ?? parentErfId,
+          totalSections: 1,
+          totalFloorAreaSqm: 100,
+          registrationDate: '2025-01-01',
+          status: 'REGISTERED',
+        },
+        sections: [
+          { sectionNumber: 1, floorAreaM2: 100, participationQuota: 1.0000, useType: 'residential' },
+        ],
+      },
+    };
+    return payload;
+  };
+
+  const assertRejectsWithCode = async (fn: () => Promise<unknown>, code: string): Promise<void> => {
+    await assert.rejects(
+      fn(),
+      (err: any) => {
+        assert.equal(err.code, code);
+        return true;
+      }
+    );
+  };
+
+  let store: SectionalTitleStore;
+  let ingestService: SectionalTitleIngestService;
+
+  beforeEach(() => {
+    store = new SectionalTitleStore();
+    ingestService = new SectionalTitleIngestService(store);
+  });
+
+  it('32. The pre-seeded system scheme is visible to a system caller only', () => {
+    const bySystem = sectionalTitleStore.getSchemeByNumber('SS 124/2018', 'system');
+    assert.ok(bySystem, 'System caller must resolve the pre-seeded scheme');
+    assert.equal(bySystem.name, 'THE VERGE');
+    assert.equal(bySystem.tenantId, 'system');
+
+    // No tenantId: lookup requires tenantId → null
+    assert.equal(sectionalTitleStore.getSchemeByNumber('SS 124/2018'), null);
+    assert.equal(sectionalTitleStore.getSchemeById(bySystem.id), null);
+    assert.equal(sectionalTitleStore.getSchemeByParentErf(SEA_POINT_DEMO_ERF), null);
+
+    // A non-system tenant never sees 'system' rows (no bypass)
+    assert.equal(sectionalTitleStore.getSchemeByNumber('SS 124/2018', 'tenant-a'), null);
+    assert.equal(sectionalTitleStore.getSchemeById(bySystem.id, 'tenant-a'), null);
+    assert.equal(sectionalTitleStore.getSchemeByParentErf(SEA_POINT_DEMO_ERF, 'tenant-a'), null);
+    assert.equal(sectionalTitleStore.getSchemeByParentErf(SEA_POINT_SG26_ERF, 'tenant-a'), null);
+  });
+
+  it('33. upsertScheme rejects the reserved system tenant', async () => {
+    await assertRejectsWithCode(
+      async () => {
+        store.upsertScheme(makeScheme({ tenantId: 'system' }));
+      },
+      'TENANT_REQUIRED'
+    );
+    // The store must not contain the rejected scheme
+    assert.equal(store.getSchemeByNumber('SS 801/2025', 'system'), null);
+  });
+
+  it('34. upsertScheme rejects a missing tenantId', async () => {
+    await assertRejectsWithCode(
+      async () => {
+        store.upsertScheme(makeScheme({ tenantId: undefined as unknown as string }));
+      },
+      'TENANT_REQUIRED'
+    );
+    assert.equal(store.getSchemeByNumber('SS 801/2025', 'tenant-a'), null);
+  });
+
+  it('35. upsertScheme under a real tenant isolates the scheme by tenant', () => {
+    const scheme = makeScheme({ tenantId: 'tenant-a', schemeNumber: 'SS 802/2025' });
+    store.upsertScheme(scheme);
+
+    assert.ok(store.getSchemeByNumber('SS 802/2025', 'tenant-a'));
+    assert.equal(store.getSchemeByNumber('SS 802/2025', 'tenant-b'), null);
+    assert.equal(store.getSchemeByNumber('SS 802/2025', 'system'), null); // not a system row
+    assert.equal(store.getSchemeById(scheme.id, 'tenant-b'), null);
+    assert.equal(store.getSchemeByParentErf(scheme.parentErfId, 'tenant-b'), null);
+  });
+
+  it('36. Ingestion passes tenantId through to the stored scheme and isolates it', async () => {
+    const payload = makePayload({ schemeNumber: 'SS 803/2025', tenantId: 'tenant-a' });
+    const res = await ingestService.ingestScheme(payload);
+    assert.equal(res.success, true);
+
+    const stored = store.getSchemeByNumber('SS 803/2025', 'tenant-a');
+    assert.ok(stored);
+    assert.equal(stored.tenantId, 'tenant-a');
+    assert.equal(stored.id, res.schemeId);
+
+    // Other tenants and system callers see nothing
+    assert.equal(store.getSchemeByNumber('SS 803/2025', 'tenant-b'), null);
+    assert.equal(store.getSchemeByNumber('SS 803/2025', 'system'), null);
+    assert.equal(store.getSchemeByNumber('SS 803/2025'), null); // tenantId required
+  });
+
+  it('37. Ingestion rejects cross-tenant scheme-number collisions with TENANT_MISMATCH', async () => {
+    const first = await ingestService.ingestScheme(
+      makePayload({ schemeNumber: 'SS 901/2025', tenantId: 'tenant-a', idempotencyKey: 'sti-iso-a' })
+    );
+    assert.equal(first.success, true);
+
+    await assertRejectsWithCode(
+      () =>
+        ingestService.ingestScheme(
+          makePayload({
+            schemeNumber: 'SS 901/2025',
+            tenantId: 'tenant-b',
+            idempotencyKey: 'sti-iso-b',
+            parentErfId: 'WCPTC016000000000902000000',
+          })
+        ),
+      'TENANT_MISMATCH'
+    );
+  });
+
+  it('38. Ingestion rejects cross-tenant parent-erf collisions with TENANT_MISMATCH', async () => {
+    await ingestService.ingestScheme(
+      makePayload({ schemeNumber: 'SS 902/2025', tenantId: 'tenant-a', idempotencyKey: 'sti-pe-a', parentErfId: 'WCPTC016000000000903000000' })
+    );
+
+    await assertRejectsWithCode(
+      () =>
+        ingestService.ingestScheme(
+          makePayload({ schemeNumber: 'SS 903/2025', tenantId: 'tenant-b', idempotencyKey: 'sti-pe-b', parentErfId: 'WCPTC016000000000903000000' })
+        ),
+      'TENANT_MISMATCH'
+    );
+  });
+
+  it('39. Ingestion rejects a missing tenantId and the reserved system tenant', async () => {
+    await assertRejectsWithCode(
+      () => ingestService.ingestScheme(makePayload({ tenantId: undefined as unknown as string })),
+      'TENANT_REQUIRED'
+    );
+    await assertRejectsWithCode(
+      () => ingestService.ingestScheme(makePayload({ tenantId: 'system' })),
+      'TENANT_REQUIRED'
+    );
+    assert.equal(store.getSchemeByNumber('SS 801/2025', 'tenant-a'), null);
+  });
+
+  it('40. Idempotency key bound to another tenant is rejected with TENANT_MISMATCH', async () => {
+    await ingestService.ingestScheme(
+      makePayload({ schemeNumber: 'SS 904/2025', tenantId: 'tenant-a', idempotencyKey: 'sti-shared-key' })
+    );
+
+    await assertRejectsWithCode(
+      () =>
+        ingestService.ingestScheme(
+          makePayload({ schemeNumber: 'SS 905/2025', tenantId: 'tenant-b', idempotencyKey: 'sti-shared-key' })
+        ),
+      'TENANT_MISMATCH'
+    );
+
+    // Same tenant re-ingesting the same key stays idempotent
+    const res1 = await ingestService.ingestScheme(
+      makePayload({ schemeNumber: 'SS 904/2025', tenantId: 'tenant-a', idempotencyKey: 'sti-shared-key' })
+    );
+    const res2 = await ingestService.ingestScheme(
+      makePayload({ schemeNumber: 'SS 904/2025', tenantId: 'tenant-a', idempotencyKey: 'sti-shared-key' })
+    );
+    assert.equal(res1.schemeId, res2.schemeId);
+    assert.equal(store.getSectionsBySchemeId(res1.schemeId).length, 1);
   });
 });

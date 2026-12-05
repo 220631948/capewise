@@ -29,6 +29,8 @@
  *     Verification persisted + modal confirmation.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 7): verification-reason placeholder shortened and
+ *     ellipsis dropped (C7).
  *   - Verification history is retained for auditability.
  *
  * AI AGENT NOTES:
@@ -168,7 +170,7 @@ export const OsintVerificationModal: React.FC<OsintVerificationModalProps> = ({
           <div className="space-y-2">
             <label className="text-sm font-medium">Verification Reason</label>
             <Textarea
-              placeholder="e.g. Confirmed via street view that the entrance is actually 20m north..."
+              placeholder="e.g. Confirmed via street view that the entrance is actually 20m north"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               rows={4}

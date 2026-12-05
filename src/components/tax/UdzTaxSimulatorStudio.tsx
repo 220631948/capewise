@@ -44,6 +44,14 @@
  *   - 2026-09-14 (UDZ Task 2): Added "Indicative boundaries — approximate" text badge
  *     + verify-against-official-cadastre/gazette notice on the eligibility card
  *     (real text, not color-only); surfaces boundaryQuality/provenanceNote trust cues.
+ *   - 2026-11-11: s13quat copy corrected to statute (new erection 11 years, low-cost
+ *     7 years); money delegated to the shared formatZar; KPI values use a 2-col
+ *     money-safe grid at text-base so long Rand figures never clip; the NPV sentence
+ *     now lives inside its card; the acquisition and parameter grids use container
+ *     queries (@lg) instead of viewport breakpoints so three cards never collide inside
+ *     the narrow drawer; classification cards are a true radiogroup (arrow keys,
+ *     aria-checked, checkmark) with min-w-0 / flex-wrap / line-clamp so long copy
+ *     cannot overflow.
  *
  * AI AGENT NOTES:
  *   - Complies with WCAG 2.2 AA and Tailwind v4 surface-* tokens.
@@ -53,6 +61,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { ErfRecord } from '@/types/spatial';
+import { formatZar } from '@/utils/formatters';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { UdzProjectType, UdzEligibilityResult, UdzAcquisitionMode } from '@/types/tax';
 import { Button } from '@/components/ui/Button';
@@ -123,6 +132,31 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
 
   // Financial Modeling State
   const [projectType, setProjectType] = useState<UdzProjectType>(initialProjectType);
+  const [radioFocus, setRadioFocus] = useState(0);
+
+  // Radiogroup keyboard navigation: ArrowLeft/Right cycle, Home/End jump; focus moves with selection
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target || !target.closest('[role="radiogroup"]')) return;
+      const order: UdzProjectType[] = ['refurbishment', 'new_erection', 'low_cost_residential'];
+      const idx = order.indexOf(projectType);
+      if (idx === -1) return;
+      let next = idx;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % order.length;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + order.length) % order.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = order.length - 1;
+      else return;
+      e.preventDefault();
+      setRadioFocus(next);
+      setProjectType(order[next]);
+      const radio = target.closest('[role="radiogroup"]')?.querySelectorAll('[role="radio"]')[next];
+      if (radio instanceof HTMLElement) radio.focus();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [projectType]);
   const [acquisitionMode, setAcquisitionMode] = useState<UdzAcquisitionMode>('direct_cost');
   const [capexZar, setCapexZar] = useState<number>(initialCapexZar);
   const [capexInputText, setCapexInputText] = useState<string>(String(initialCapexZar));
@@ -158,14 +192,6 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
     { label: 'R 50m', value: 50000000 }
   ];
 
-  const formatZar = (val: number) => {
-    return new Intl.NumberFormat('en-ZA', {
-      style: 'currency',
-      currency: 'ZAR',
-      maximumFractionDigits: 0
-    }).format(val);
-  };
-
   const featureValuation = feature?.lastValuation ?? (feature as any)?.currentValuationZar ?? null;
 
   const handleZoneNavigation = () => {
@@ -177,7 +203,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
   };
 
   return (
-    <div className="space-y-6 text-surface-900 dark:text-surface-100 font-sans">
+    <div className="@container space-y-6 text-surface-900 dark:text-surface-100 font-sans">
       {/* Header Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-surface-200 dark:border-surface-800 pb-4">
         <div>
@@ -264,82 +290,96 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       )}
 
       {/* Input Parameters Controls */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 @lg:grid-cols-3 gap-4">
         {/* Project Classification Toggle */}
-        <div className="lg:col-span-3 bg-surface-50 dark:bg-surface-900/60 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-4">
+        <div className="@lg:col-span-3 bg-surface-50 dark:bg-surface-900/60 p-4 rounded-xl border border-surface-200 dark:border-surface-800 space-y-4 @container">
           <div>
             <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-2">
               1. Development Project Classification (Section 13quat)
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <button
-                type="button"
-                onClick={() => setProjectType('refurbishment')}
-                className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
-                  projectType === 'refurbishment'
-                    ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                    : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
-                    <Building className="w-3.5 h-3.5 text-primary-500" />
-                    Building Refurbishment
-                  </span>
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
-                    5 Years
-                  </span>
-                </div>
-                <p className="text-[11px] text-surface-500">
-                  20% straight-line per annum for 5 years on existing building conversions or upgrades.
-                </p>
-              </button>
+            <div role="radiogroup" aria-label="Development project classification (Section 13quat)">
+              <div className="grid grid-cols-1 @md:grid-cols-3 gap-3">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={projectType === 'refurbishment'}
+                  tabIndex={radioFocus === 0 ? 0 : -1}
+                  onClick={() => { setRadioFocus(0); setProjectType('refurbishment'); }}
+                  className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                    projectType === 'refurbishment'
+                      ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                      : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
+                    <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                      <Building className="w-3.5 h-3.5 text-primary-500" />
+                      Building Refurbishment
+                      {projectType === 'refurbishment' && <span className="ml-1 text-primary-600 dark:text-primary-400">✓</span>}
+                    </span>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
+                      5 Years
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-surface-500 line-clamp-3">
+                    20% straight-line per annum for 5 years on existing building conversions or upgrades.
+                  </p>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setProjectType('new_erection')}
-                className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
-                  projectType === 'new_erection'
-                    ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                    : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
-                    <Building className="w-3.5 h-3.5 text-primary-500" />
-                    New Building Erection
-                  </span>
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
-                    17 Years
-                  </span>
-                </div>
-                <p className="text-[11px] text-surface-500">
-                  20% in Year 1, followed by 5% per annum for 16 years (100% total write-off).
-                </p>
-              </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={projectType === 'new_erection'}
+                  tabIndex={radioFocus === 1 ? 0 : -1}
+                  onClick={() => { setRadioFocus(1); setProjectType('new_erection'); }}
+                  className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                    projectType === 'new_erection'
+                      ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                      : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
+                    <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                      <Building className="w-3.5 h-3.5 text-primary-500" />
+                      New Building Erection
+                      {projectType === 'new_erection' && <span className="ml-1 text-primary-600 dark:text-primary-400">✓</span>}
+                    </span>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
+                      11 Years
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-surface-500 line-clamp-3">
+                    20% in Year 1, followed by 8% per annum over the next 10 years (100% over 11 years).
+                  </p>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setProjectType('low_cost_residential')}
-                className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
-                  projectType === 'low_cost_residential'
-                    ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
-                    : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
-                    <Building className="w-3.5 h-3.5 text-primary-500" />
-                    Low-Cost Residential
-                  </span>
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
-                    16 Years
-                  </span>
-                </div>
-                <p className="text-[11px] text-surface-500">
-                  25% in Year 1, followed by 5% per annum for 15 years on qualifying affordable units.
-                </p>
-              </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={projectType === 'low_cost_residential'}
+                  tabIndex={radioFocus === 2 ? 0 : -1}
+                  onClick={() => { setRadioFocus(2); setProjectType('low_cost_residential'); }}
+                  className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                    projectType === 'low_cost_residential'
+                      ? 'bg-surface-50 dark:bg-surface-800 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                      : 'bg-surface-100/60 dark:bg-surface-800/40 border-surface-200 dark:border-surface-700 hover:border-surface-300'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between mb-1 min-w-0">
+                    <span className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5">
+                      <Building className="w-3.5 h-3.5 text-primary-500" />
+                      Low-Cost Residential
+                      {projectType === 'low_cost_residential' && <span className="ml-1 text-primary-600 dark:text-primary-400">✓</span>}
+                    </span>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200">
+                      7 Years
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-surface-500 line-clamp-3">
+                    25% in Year 1, followed by 13% per annum for 5 years, then 10% in year 7 (100% over 7 years).
+                  </p>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -348,7 +388,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
               Acquisition Structure & Deemed Expenditure Ratio (Section 13quat(3))
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 @md:grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setAcquisitionMode('direct_cost')}
@@ -541,64 +581,63 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             onChange={(e) => setDiscountRatePercent(Number(e.target.value))}
             className="w-full accent-primary-600 h-1.5 bg-surface-200 dark:bg-surface-700 rounded-lg cursor-pointer mt-3"
           />
-          <p className="text-[11px] text-surface-500 leading-tight pt-1">
-            Calculates the Net Present Value (NPV) of future tax write-offs in today's Rand terms.
-          </p>
         </div>
       </div>
 
       {/* KPI Financial Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
-            <Building className="w-3 h-3 text-surface-400" />
-            Qualifying Capex
-          </span>
-          <p className="text-lg sm:text-xl font-extrabold text-surface-900 dark:text-surface-50 mt-1">
-            {formatZar(amortization.totalQualifyingCapexZar)}
-          </p>
-          <span className="text-[10px] text-surface-500">
-            {amortization.deemedQualifyingPercent}% of expenditure
-          </span>
-        </div>
+      <div className="@container">
+        <div className="grid grid-cols-2 gap-3">
+          <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
+              <Building className="w-3 h-3 text-surface-400" />
+              Qualifying Capex
+            </span>
+            <p className="text-base font-extrabold text-surface-900 dark:text-surface-50 mt-1 whitespace-nowrap tabular-nums">
+              {formatZar(amortization.totalQualifyingCapexZar)}
+            </p>
+            <span className="text-[10px] text-surface-500">
+              {amortization.deemedQualifyingPercent}% of expenditure
+            </span>
+          </div>
 
-        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-            <Percent className="w-3 h-3" />
-            Total Tax Savings
-          </span>
-          <p className="text-lg sm:text-xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1">
-            {formatZar(amortization.totalTaxSavingsZar)}
-          </p>
-          <span className="text-[10px] text-surface-500">
-            {amortization.marginalTaxRatePercent}% Cash Tax Shelter
-          </span>
-        </div>
+          <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+              <Percent className="w-3 h-3" />
+              Total Tax Savings
+            </span>
+            <p className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 mt-1 whitespace-nowrap tabular-nums">
+              {formatZar(amortization.totalTaxSavingsZar)}
+            </p>
+            <span className="text-[10px] text-surface-500">
+              {amortization.marginalTaxRatePercent}% Cash Tax Shelter
+            </span>
+          </div>
 
-        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 flex items-center gap-1">
-            <Sparkles className="w-3 h-3" />
-            Year 1 Tax Shelter
-          </span>
-          <p className="text-lg sm:text-xl font-extrabold text-primary-600 dark:text-primary-400 mt-1">
-            {formatZar(amortization.annualSchedule[0]?.taxSavingsZar || 0)}
-          </p>
-          <span className="text-[10px] text-surface-500">
-            {amortization.annualSchedule[0]?.ratePercent}% initial deduction
-          </span>
-        </div>
+          <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 flex items-center gap-1">
+              <Sparkles className="w-3 h-3" />
+              Year 1 Tax Shelter
+            </span>
+            <p className="text-base font-extrabold text-primary-600 dark:text-primary-400 mt-1 whitespace-nowrap tabular-nums">
+              {formatZar(amortization.annualSchedule[0]?.taxSavingsZar || 0)}
+            </p>
+            <span className="text-[10px] text-surface-500">
+              {amortization.annualSchedule[0]?.ratePercent}% initial deduction
+            </span>
+          </div>
 
-        <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400 flex items-center gap-1">
-            <Clock className="w-3 h-3" />
-            NPV of Tax Savings
-          </span>
-          <p className="text-lg sm:text-xl font-extrabold text-purple-600 dark:text-purple-400 mt-1">
-            {formatZar(amortization.npvTaxSavingsZar)}
-          </p>
-          <span className="text-[10px] text-surface-500">
-            At {amortization.discountRatePercent}% discount rate
-          </span>
+          <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400 flex items-center gap-1">
+              <Clock className="w-3 h-3" />
+              NPV of Tax Savings
+            </span>
+            <p className="text-base font-extrabold text-purple-600 dark:text-purple-400 mt-1 whitespace-nowrap tabular-nums">
+              {formatZar(amortization.npvTaxSavingsZar)}
+            </p>
+            <span className="text-[10px] text-surface-500">
+              At {amortization.discountRatePercent}% discount rate — calculates the Net Present Value (NPV) of future tax write-offs in today's Rand terms.
+            </span>
+          </div>
         </div>
       </div>
 

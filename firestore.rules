@@ -145,7 +145,6 @@ service cloud.firestore {
     function isDocTenantMember() {
       return isAuth() && (
         isSuperAdmin() ||
-        isDocOwner() ||
         (
           request.auth.token.get('tenantId', '') != '' &&
           resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
@@ -156,7 +155,6 @@ service cloud.firestore {
     function isRequestTenantMatch() {
       return isAuth() && (
         isSuperAdmin() ||
-        isRequestOwnerMatch() ||
         (
           request.auth.token.get('tenantId', '') != '' &&
           request.resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
@@ -203,10 +201,16 @@ service cloud.firestore {
     }
 
     // ─── Platform Superadmin Audit Logs (Server Admin SDK writes only; immutable) ────
+    // Legacy collection: /__platform__/superadmin/auditLogs (kept for historical reads)
     match /__platform__/superadmin/auditLogs/{logId} {
       allow get, list: if isSuperAdmin();
-      allow create: if false; // Written exclusively by server Admin SDK
-      allow update, delete: if false; // Strictly immutable audit trail
+      allow create, update, delete: if false; // Immutable; Admin SDK writes bypass rules
+    }
+
+    // New platform audit collection: /platform/auditLogs/entries
+    match /platform/auditLogs/entries/{logId} {
+      allow get, list: if isSuperAdmin();
+      allow create, update, delete: if false; // Immutable; Admin SDK writes bypass rules
     }
 
     match /audit_logs/{logId} {
@@ -355,7 +359,7 @@ service cloud.firestore {
     // requires owner + tenant match; update requires owner/tenant-admin plus
     // request tenant match so cross-tenant members cannot overwrite deals.
     match /deals/{dealId} {
-      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow read: if isDocTenantMember() || isSuperAdmin();
       allow create: if (isRequestOwnerMatch() && isRequestTenantMatch()) || isSuperAdmin();
       allow update: if (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))) && isRequestTenantMatch();
       allow delete: if isDocOwner() || isSuperAdmin();

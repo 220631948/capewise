@@ -46,6 +46,7 @@ import { useParams, useNavigate } from 'react-router';
 import { Shield, ArrowLeft, User, Check, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useProfile } from '@/contexts/useProfile';
+import { canManageTeamMembers, normalizeRole } from '@/lib/roles';
 import { getTenantUsers, getTenantRoles, updateMemberRole, TenantRole } from '@/lib/tenancy';
 import { PermissionToggle } from '@/components/ui/PermissionToggle';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -75,7 +76,7 @@ export const TenantUserRolePage: React.FC = () => {
           const targetUser = uLists.find(u => u.uid === uid);
           if (targetUser) {
             setUser(targetUser);
-            setSelectedRole(targetUser.role || 'viewer');
+            setSelectedRole(targetUser.role || 'standard_user');
             setSelectedCrud(targetUser.crudPermissions || []);
           } else {
             setError('User not found in this organization.');
@@ -94,12 +95,12 @@ export const TenantUserRolePage: React.FC = () => {
   const handleSave = async (force: boolean = false) => {
     if (!profile?.tenantId || !uid) return;
     
-    if (profile?.role !== 'owner' && profile?.role !== 'admin') {
+    if (!canManageTeamMembers(profile?.role)) {
       setError('You do not have permission to modify roles.');
       return;
     }
-    
-    if (!force && user?.uid === profile.uid && selectedRole !== 'owner' && profile.role === 'owner') {
+
+    if (!force && user?.uid === profile.uid && normalizeRole(profile.role) === 'tenant_admin' && normalizeRole(selectedRole) !== 'tenant_admin') {
        setShowSelfDemotionConfirm(true);
        return;
     }
@@ -336,7 +337,7 @@ export const TenantUserRolePage: React.FC = () => {
         onOpenChange={setShowSelfDemotionConfirm}
         onConfirm={handleSelfDemotionConfirm}
         title="Confirm Self-Demotion"
-        description="You are changing your own role away from Owner. You may lose access to these settings. Continue?"
+        description="You are changing your own role away from administrator. You may lose access to these settings. Continue?"
         confirmText="Continue"
         variant="destructive"
       />

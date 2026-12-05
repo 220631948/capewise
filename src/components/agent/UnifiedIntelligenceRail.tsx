@@ -119,7 +119,19 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const [steps, setSteps] = useState<UiStep[]>([]);
   const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
   const [finalAnswer, setFinalAnswer] = useState<string | null>(null);
-  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  // Replay/resume bookkeeping.
+  //
+  // The server's ring buffer (server.ts /api/agent/stream) is keyed by the runId
+  // IT minted for the session, but the runId it broadcasts inside every event is
+  // that value suffixed with "-<8 hex>" (agent-core/loop.ts builds it as
+  // `${sessionId}-${traceId.slice(0,8)}`). The two are never equal, so the wire
+  // runId cannot be used as a resume key. The only reliable key is the runId we
+  // supply in the request body, which the server echoes back as its buffer key.
+  //
+  // Kept in refs, not state: they change on every streamed event and must not
+  // re-render the panel.
+  const resumeRunIdRef = useRef<string | null>(null);
+  const lastEventIdRef = useRef(-1);
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     steps: true,
     evidence: true,
@@ -127,6 +139,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   });
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const lastQueryRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (initialQuery) {
@@ -215,6 +228,15 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
+      // A new query must not resume the previous run's buffer: mint a fresh id
+      // and reset the cursor. A resubmission of the same query keeps both so the
+      // server replays what it already computed.
+      if (lastQueryRef.current !== trimmed) {
+        lastQueryRef.current = trimmed;
+        resumeRunIdRef.current = crypto.randomUUID();
+        lastEventIdRef.current = -1;
+      }
+
       try {
         const response = await fetch('/api/agent/stream', {
           method: 'POST',
@@ -226,6 +248,13 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             center: viewportCenter
               ? { lng: viewportCenter[0], lat: viewportCenter[1] }
               : undefined,
+            // Same runId + lastEventId on resubmission => the server replays
+            // the buffered events instead of re-running the plan (no second
+            // Gemini call). Sent in the body, not the Last-Event-ID header,
+            // because that header is absent from the server's CORS
+            // allowedHeaders list and would be dropped cross-origin.
+            runId: resumeRunIdRef.current ?? undefined,
+            lastEventId: lastEventIdRef.current >= 0 ? lastEventIdRef.current : undefined,
           }),
           signal: controller.signal,
         });
@@ -252,7 +281,13 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             let dataStr = '';
 
             for (const line of rawLines) {
-              if (line.startsWith('data: ')) {
+              // 'id:' drives resume; 'event:' carries the same value as
+              // event.type so it is not needed separately; ': keep-alive'
+              // comment frames have no field and fall through harmlessly.
+              if (line.startsWith('id: ')) {
+                const parsed = Number(line.slice(4));
+                if (Number.isFinite(parsed)) lastEventIdRef.current = parsed;
+              } else if (line.startsWith('data: ')) {
                 dataStr = line.slice(6);
               }
             }
@@ -263,7 +298,6 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
               const event = JSON.parse(dataStr) as AgentStreamEvent;
 
               if (event.type === 'run_start') {
-                setActiveRunId(event.runId);
                 setCurrentPlan(event.plan);
                 setSteps(
                   event.plan.steps.map((s) => ({
@@ -430,7 +464,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 size="sm"
                 onClick={() => executeQuery(query)}
                 disabled={!query.trim()}
-                className="h-7 px-2.5 text-xs rounded-lg flex items-center gap-1 bg-primary-500 hover:bg-primary-600 text-white"
+                className="h-7 px-2.5 text-xs rounded-lg flex items-center gap-1 bg-primary-500 hover:bg-primary-600 text-surface-50"
               >
                 <Play className="w-3 h-3 fill-current" />
                 <span>Run</span>
@@ -482,9 +516,9 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 {steps.map((step) => (
                   <div key={step.stepId} className="p-3 flex items-start gap-2.5">
                     <div className="mt-0.5 shrink-0">
-                      {step.status === 'completed' && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+                      {step.status === 'completed' && <CheckCircle2 className="w-4 h-4 text-state-success" />}
                       {step.status === 'running' && <Loader2 className="w-4 h-4 animate-spin text-primary-500" />}
-                      {step.status === 'error' && <AlertTriangle className="w-4 h-4 text-amber-500" />}
+                      {step.status === 'error' && <AlertTriangle className="w-4 h-4 text-state-warning" />}
                       {step.status === 'pending' && <div className="w-4 h-4 rounded-full border border-surface-400" />}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -502,7 +536,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                         {step.rationale}
                       </p>
                       {step.error && (
-                        <p className="text-[10px] text-rose-500 mt-1 bg-rose-50 dark:bg-rose-950/30 p-1.5 rounded">
+                        <p className="text-[10px] text-state-error mt-1 bg-state-error/10 p-1.5 rounded">
                           {step.error}
                         </p>
                       )}
@@ -553,7 +587,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                               'text-[9px] px-1.5 py-0 uppercase tracking-wider font-semibold',
                               item.tier === 0 && 'border-surface-400 text-surface-600',
                               item.tier === 1 && 'border-primary-500 text-primary-600 dark:text-primary-400',
-                              item.tier === 2 && 'border-emerald-500 text-emerald-600 dark:text-emerald-400'
+                              item.tier === 2 && 'border-state-success text-state-success'
                             )}
                           >
                             Tier {item.tier}
@@ -606,7 +640,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
-                <FileCheck className="w-4 h-4 text-emerald-500" />
+                <FileCheck className="w-4 h-4 text-state-success" />
                 <span>Synthesized Spatial Insight</span>
               </div>
               {expandedSections.answer ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -658,7 +692,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             variant="ghost"
             onClick={clearScratchpad}
             disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-500 hover:text-rose-600"
+            className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-500 hover:text-state-error"
             title="Clear map scratchpad"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -671,7 +705,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             size="sm"
             onClick={handleSaveToWorkspace}
             disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2.5 text-[11px] flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg"
+            className="h-8 px-2.5 text-[11px] flex items-center gap-1 bg-state-success hover:bg-state-success/90 text-surface-50 rounded-lg"
           >
             <BookmarkPlus className="w-3.5 h-3.5" />
             <span>Save to Workspace</span>

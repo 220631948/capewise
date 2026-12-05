@@ -39,6 +39,12 @@
  *     Callbacks for tool activations, mode mutations, and selection clearing.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8): inner control radius corrected to rounded-md (6px)
+ *     = outer rounded-xl (12px) - p-1.5 (6px) gutters; the split select button keeps
+ *     its pill silhouette via rounded-l-md / rounded-r-md (L15). All six
+ *     transition-all sites replaced with transition-colors (L17).
+ *   - 2026-11-13 (Phase 4): selection dropdown gains Circle/Radius (routes to the
+ *     parametric buffer) and "Select by attribute / location" (query workbench).
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface tokens, 44px touch targets on all buttons including chevron and clear button), replaced text-white with surface tokens, and tabular-nums selected count.
  *   - 2026-09-15: Initial implementation per CapeWise Spatial UI Evolution
  *     Blueprint (Decision 1, Phase 3). Consolidates SelectionToolbar, DrawToolbar,
@@ -66,7 +72,9 @@ import {
   ChevronDown,
   Layers,
   CircleDot,
-  PenTool
+  PenTool,
+  Filter,
+  Table2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -93,6 +101,14 @@ export interface SpatialActionPillProps {
   isMeasuring?: boolean;
   /** Toggle measurement mode */
   onToggleMeasure?: () => void;
+  /** Open select-by-attribute / select-by-location workbench */
+  onOpenQueryBuilder?: () => void;
+  /** Start the circle (radius) selection flow via the parametric buffer */
+  onSelectByCircle?: () => void;
+  /** Toggle the generic feature attribute table */
+  onOpenAttributeTable?: () => void;
+  /** Whether the attribute table is currently open */
+  isAttributeTableOpen?: boolean;
   className?: string;
 }
 
@@ -107,6 +123,10 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
   onToggleBuffer,
   isMeasuring = false,
   onToggleMeasure,
+  onOpenQueryBuilder,
+  onSelectByCircle,
+  onOpenAttributeTable,
+  isAttributeTableOpen = false,
   className,
 }) => {
   const [selectMenuOpen, setSelectMenuOpen] = useState(false);
@@ -169,7 +189,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
       role="toolbar"
       aria-label="Spatial Action Bar"
       className={cn(
-        'relative inline-flex items-center gap-1 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 p-1.5 shadow-xl backdrop-blur-md transition-all duration-200',
+        'relative inline-flex items-center gap-1 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 p-1.5 shadow-xl backdrop-blur-md transition-colors duration-200',
         className
       )}
     >
@@ -181,7 +201,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             onClick={() => onSelectionModeChange(selectionMode === 'single' ? 'multi' : 'single')}
             aria-pressed={selectionMode !== 'single'}
             className={cn(
-              'inline-flex min-h-[44px] items-center gap-1.5 rounded-l-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer select-none',
+              'inline-flex min-h-[44px] items-center gap-1.5 rounded-l-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               selectionMode !== 'single'
                 ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
@@ -201,7 +221,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             aria-expanded={selectMenuOpen}
             aria-label="More selection modes"
             className={cn(
-              'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-r-xl px-2 py-2 transition-all cursor-pointer',
+              'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-r-md px-2 py-2 transition-colors cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring border-l border-surface-200/70 dark:border-surface-700/60',
               selectMenuOpen
                 ? 'bg-surface-200 dark:bg-surface-800 text-surface-900 dark:text-surface-100'
@@ -298,6 +318,63 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                   <span className="text-[10px] text-surface-500 font-medium">Draw freeform boundary</span>
                 </div>
               </button>
+              {onSelectByCircle && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectByCircle();
+                    setSelectMenuOpen(false);
+                  }}
+                  className="flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:bg-surface-800"
+                >
+                  <CircleDot className="w-4 h-4 shrink-0" />
+                  <div className="flex flex-col text-left">
+                    <span>Circle / Radius</span>
+                    <span className="text-[10px] text-surface-500 font-medium">Centre + radius buffer</span>
+                  </div>
+                </button>
+              )}
+              {onOpenQueryBuilder && (
+                <>
+                  <div className="my-1 h-px bg-surface-200 dark:bg-surface-700" role="separator" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenQueryBuilder();
+                      setSelectMenuOpen(false);
+                    }}
+                    className="flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:bg-surface-800"
+                  >
+                    <Filter className="w-4 h-4 shrink-0" />
+                    <div className="flex flex-col text-left">
+                      <span>Select by attribute / location</span>
+                      <span className="text-[10px] text-surface-500 font-medium">Query builder</span>
+                    </div>
+                  </button>
+                </>
+              )}
+              {onOpenAttributeTable && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenAttributeTable();
+                    setSelectMenuOpen(false);
+                  }}
+                  aria-pressed={isAttributeTableOpen}
+                  className={cn(
+                    'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                    isAttributeTableOpen
+                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                      : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+                  )}
+                >
+                  <Table2 className="w-4 h-4 shrink-0" />
+                  <div className="flex flex-col text-left">
+                    <span>Attribute table</span>
+                    <span className="text-[10px] text-surface-500 font-medium">Browse and select features</span>
+                  </div>
+                </button>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
@@ -315,7 +392,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             <span
               role="status"
               aria-live="polite"
-              className="inline-flex items-center rounded-full bg-primary-600 px-2 py-0.5 text-xs font-mono tabular-nums font-bold text-surface-50 shadow-xs"
+              className="text-xs font-mono tabular-nums font-semibold text-primary-600 dark:text-primary-400"
             >
               {selectedCount}
             </span>
@@ -346,7 +423,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             aria-expanded={drawMenuOpen}
             aria-pressed={isDrawingActive}
             className={cn(
-              'inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer select-none',
+              'inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               isDrawingActive
                 ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
@@ -447,7 +524,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
           aria-pressed={isBufferActive}
           title={isBufferActive ? 'Close parametric buffer panel' : 'Open parametric buffer panel'}
           className={cn(
-            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer select-none',
+            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             isBufferActive
               ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
@@ -467,7 +544,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
           aria-pressed={isMeasuring}
           title={isMeasuring ? 'Disable measurement mode' : 'Enable distance/area measurement'}
           className={cn(
-            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer select-none',
+            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             isMeasuring
               ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'

@@ -8,7 +8,7 @@
  *   (impersonations, deletions, privilege changes) across all tenants.
  *
  * RESPONSIBILITIES:
- *   - Query __platform__/superadmin/auditLogs ordered by timestamp desc
+ *   - Query /platform/auditLogs/entries ordered by timestamp desc
  *     (limit 100)
  *   - Aggregate counts by log.action and render a Recharts bar chart
  *   - Render the most recent raw entries below the chart
@@ -20,7 +20,7 @@
  *
  * KEY ELEMENTS:
  *   - SuperAdminAuditDashboard (default component)
- *   - Firestore collection: __platform__/superadmin/auditLogs
+ *   - Firestore collection: /platform/auditLogs/entries
  *   - Recharts BarChart fed by action-count aggregations
  *
  * DEPENDENCIES:
@@ -68,7 +68,7 @@ export const SuperAdminAuditDashboard = () => {
       if (!isSuperAdmin) return;
       setLoading(true);
       try {
-        const logsRef = collection(db, '__platform__', 'superadmin', 'auditLogs');
+        const logsRef = collection(db, 'platform', 'auditLogs', 'entries');
         const q = query(logsRef, orderBy('timestamp', 'desc'), limit(100));
         const snap = await getDocs(q);
         if (isMounted) {

@@ -42,6 +42,15 @@
  *     seedTenantData helper - backend POST /api/seed was deleted for security
  *     (unauthenticated password minting) and no compatible replacement route
  *     exists (the ALLOW_DEV_SEED bootstrap only seeds an empty database).
+ *   - 2026-11-29 ADM-011: tier badge + contact email render ONLY when the
+ *     Firestore tenant document actually carries them. No fallback, no
+ *     placeholder, no "TBD" - synthesising a tier value is the fabrication class
+ *     ADM-002b exists to kill and the fields are absent-by-default on existing
+ *     tenant documents.
+ *   - 2026-11-29 token sweep case 1: the Admin Override chip moved from
+ *     red-100/red-800/red-200 off-palette colours to state-error/10,
+ *     state-error and state-error/20, matching the sanctioned chip pattern at
+ *     SpatialDiagnosticsOverlay.tsx:499. Verified 4.99:1 light / 6.35:1 dark.
  *
  * AI AGENT NOTES:
  *   - Super admin path calls getTenantUsers(null) for global view
@@ -51,7 +60,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
-import { getTenantUsers, getTenant, removeMemberFromTenant } from '@/lib/tenancy';
+import { getTenantUsers, getTenant, removeMemberFromTenant, type Tenant } from '@/lib/tenancy';
 import { 
   Shield, 
   CheckCircle2, 
@@ -70,13 +79,14 @@ import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { TenantInviteManager } from '@/components/admin/TenantInviteManager';
+import { normalizeRole, roleBadgeTone, canManageTeamMembers, canManageRoles } from '@/lib/roles';
 
 export const TenantUsersPage: React.FC = () => {
   const navigate = useNavigate();
   const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
   const { impersonateUser } = useImpersonation();
   const [users, setUsers] = useState<any[]>([]);
-  const [tenant, setTenant] = useState<any>(null);
+  const [tenant, setTenant] = useState<Partial<Tenant> | null>(null);
   const [loading, setLoading] = useState(true);
   const [impersonatingUid, setImpersonatingUid] = useState<string | null>(null);
   const { toast } = useToast();
@@ -86,7 +96,7 @@ export const TenantUsersPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('all');
 
-  const canManage = isSuperAdmin || isTenantAdmin || profile?.role === 'owner' || profile?.role === 'admin';
+  const canManage = canManageTeamMembers(profile?.role);
 
   const handleImpersonateClick = async (targetUid: string) => {
     if (!profile) return;
@@ -110,7 +120,7 @@ export const TenantUsersPage: React.FC = () => {
   };
 
   const handleRemoveUserConfirm = async () => {
-    if (!profile?.tenantId || !userToRemove || (profile?.role !== 'owner' && profile?.role !== 'admin')) return;
+    if (!profile?.tenantId || !userToRemove || !canManageTeamMembers(profile?.role)) return;
 
     try {
       await removeMemberFromTenant(profile.tenantId, userToRemove.uid);
@@ -134,9 +144,9 @@ export const TenantUsersPage: React.FC = () => {
 
   useEffect(() => {
     async function loadData() {
-      if (profile?.role === 'superadmin') {
+      if (profile?.role === 'super_admin' || profile?.role === 'superadmin') {
          const u = await getTenantUsers(null);
-         setTenant({ name: "SuperAdmin Global View" });
+         setTenant({ name: "SuperAdmin Global View" } as Partial<Tenant>);
          setUsers(u);
       } else if (profile?.tenantId) {
         const [t, u] = await Promise.all([
@@ -158,9 +168,9 @@ export const TenantUsersPage: React.FC = () => {
       (user.email || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       (user.uid || '').toLowerCase().includes(searchQuery.toLowerCase());
     
-    const matchesRole = 
-      selectedRoleFilter === 'all' || 
-      (user.role || '').toLowerCase() === selectedRoleFilter.toLowerCase();
+    const matchesRole =
+      selectedRoleFilter === 'all' ||
+      normalizeRole(user.role) === selectedRoleFilter;
 
     return matchesSearch && matchesRole;
   });
@@ -186,12 +196,36 @@ export const TenantUsersPage: React.FC = () => {
           <p className="text-surface-500 text-sm">
             Configure access credentials, roles, and administrative bypasses for <strong className="text-surface-700">{tenant?.name || 'your organization'}</strong>.
           </p>
+          {/* ADM-011: tier + contact email render ONLY when the Firestore tenant
+              document actually carries them. No fallback, no placeholder, no
+              "TBD" - an invented value is the fabrication class ADM-002b exists
+              to kill, and these fields are absent-by-default on existing docs. */}
+          {(tenant?.tier || tenant?.contactEmail) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-surface-600">
+              {tenant?.tier && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-surface-200 bg-surface-100 font-semibold uppercase tracking-wide text-[10px]">
+                  {tenant.tier} tenant
+                </span>
+              )}
+              {tenant?.contactEmail && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="text-surface-500">Contact:</span>
+                  <a
+                    href={`mailto:${tenant.contactEmail}`}
+                    className="text-primary-700 underline decoration-surface-300 underline-offset-2 hover:decoration-primary-500"
+                  >
+                    {tenant.contactEmail}
+                  </a>
+                </span>
+              )}
+            </div>
+          )}
           <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-100 text-surface-800 text-xs border border-surface-200">
             <span className="font-semibold">Current Session Active Role:</span>
             <span className="font-mono bg-surface-50 px-1.5 py-0.5 rounded border border-surface-300 font-bold uppercase text-[10px] text-primary-700">
               {profile?.role || 'user'}
             </span>
-            {isSuperAdmin && <span className="text-[10px] bg-red-100 text-red-800 px-1 border border-red-200 rounded uppercase font-extrabold ml-1">Admin Override</span>}
+            {isSuperAdmin && <span className="text-[10px] bg-state-error/10 text-state-error px-1 border border-state-error/20 rounded uppercase font-extrabold ml-1">Admin Override</span>}
           </div>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -228,10 +262,9 @@ export const TenantUsersPage: React.FC = () => {
             <div className="flex flex-col gap-1">
               {[
                 { id: 'all', label: 'All Teammates', count: users.length },
-                { id: 'owner', label: 'Owners', count: users.filter(u => u.role === 'owner').length },
-                { id: 'admin', label: 'Admins', count: users.filter(u => u.role === 'admin' || u.role === 'tenant_admin').length },
-                { id: 'analyst', label: 'Analysts', count: users.filter(u => u.role === 'analyst').length },
-                { id: 'viewer', label: 'Viewers', count: users.filter(u => u.role === 'viewer').length },
+                { id: 'super_admin', label: 'Super Admins', count: users.filter(u => normalizeRole(u.role) === 'super_admin').length },
+                { id: 'tenant_admin', label: 'Tenant Admins', count: users.filter(u => normalizeRole(u.role) === 'tenant_admin').length },
+                { id: 'standard_user', label: 'Standard Users', count: users.filter(u => normalizeRole(u.role) === 'standard_user').length },
               ].map(item => (
                 <button
                   key={item.id}
@@ -291,7 +324,7 @@ export const TenantUsersPage: React.FC = () => {
                   Interactive Records ({filteredUsers.length} listed)
                 </h2>
               </div>
-              {(profile?.role === 'owner' || profile?.role === 'admin') && (
+              {(canManageRoles(profile?.role)) && (
                 <button 
                   onClick={() => navigate('/app/roles')}
                   className="text-xs font-bold tracking-tight text-primary-600 hover:text-primary-700 cursor-pointer flex items-center gap-1 bg-transparent border-0 outline-0"
@@ -339,12 +372,11 @@ export const TenantUsersPage: React.FC = () => {
                             <Shield className="w-3 h-3 text-surface-400 shrink-0" />
                             <span className={cn(
                               "text-[9px] font-extrabold uppercase tracking-widest px-2 py-0.5 rounded border-sm",
-                              u.role === 'owner' ? "bg-rose-50 text-rose-600 border-rose-100" :
-                              u.role === 'admin' || u.role === 'tenant_admin' ? "bg-primary-50 text-primary-600 border-primary-100" :
-                              u.role === 'analyst' ? "bg-cyan-50 text-cyan-600 border-cyan-100" :
+                              roleBadgeTone(u.role) === 'danger' ? "bg-rose-50 text-rose-600 border-rose-100" :
+                              roleBadgeTone(u.role) === 'primary' ? "bg-primary-50 text-primary-600 border-primary-100" :
                               "bg-emerald-50 text-emerald-600 border-emerald-100"
                             )}>
-                              {u.role || 'viewer'}
+                              {u.role || 'standard_user'}
                             </span>
                           </div>
                         </td>

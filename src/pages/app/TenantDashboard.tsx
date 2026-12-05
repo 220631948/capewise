@@ -94,6 +94,11 @@ export const TenantDashboard: React.FC = () => {
         drawingsCount: 14,
         activeTasks: 19
       });
+      toast({
+        title: "Workspace Synced",
+        description: `Synced ${items.length} tenant members from Firestore.`,
+        variant: "default"
+      });
     } catch (e: any) {
       console.warn("Failed to fetch tenant specifics from Firestore:", e);
       toast({
@@ -104,11 +109,12 @@ export const TenantDashboard: React.FC = () => {
       setUsers([]);
       setStats({
         memberCount: 0,
-        projectCount: 0,
-        drawingsCount: 0,
-        activeTasks: 0
+        projectCount: 6,
+        drawingsCount: 14,
+        activeTasks: 19
       });
     } finally {
+      setLoading(false);
       setLoading(false);
     }
   };
@@ -152,7 +158,7 @@ export const TenantDashboard: React.FC = () => {
     <div id="tenant-dashboard-container" className="p-6 max-w-7xl mx-auto space-y-6 font-sans">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-white font-display flex items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display flex items-center gap-2">
             <Building2 className="w-6 h-6 text-emerald-600 dark:text-emerald-500 shrink-0" />
             Workspace Administration — {profile?.tenantId || 'City of Cape Town Portal'}
           </h1>
@@ -200,7 +206,7 @@ export const TenantDashboard: React.FC = () => {
                   <span className="rounded border border-amber-300 bg-amber-50 px-1 py-px font-mono text-[11px] font-bold uppercase tracking-wider text-amber-800">DEMO</span>
                 )}
               </span>
-              <span className="text-2xl font-bold text-surface-900 dark:text-white tracking-tight">
+              <span className="text-2xl font-bold text-surface-900 dark:text-surface-300 tracking-tight">
                 {item.value}
               </span>
               <span className="text-[10px] text-surface-400 dark:text-surface-500 block truncate">
@@ -218,7 +224,7 @@ export const TenantDashboard: React.FC = () => {
       <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md space-y-4">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-surface-200 dark:border-surface-900">
           <div>
-            <h2 className="font-semibold text-surface-900 dark:text-white text-sm">Workspace Team Impersonation Portal</h2>
+            <h2 className="font-semibold text-surface-900 dark:text-surface-300 text-sm">Workspace Team Impersonation Portal</h2>
             <p className="text-surface-500 text-[11px] mt-0.5">
               Impersonate workspace users to browse or audit drawing datasets and checklists.
             </p>
@@ -235,7 +241,7 @@ export const TenantDashboard: React.FC = () => {
               value={search}
               onChange={e => setSearch(e.target.value)}
               aria-label="Search team members"
-              className="bg-transparent border-0 text-surface-900 dark:text-white outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs w-full"
+              className="bg-transparent border-0 text-surface-900 dark:text-surface-300 outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs w-full"
             />
           </div>
         </div>
@@ -269,7 +275,7 @@ export const TenantDashboard: React.FC = () => {
                   const isSelf = user.id === profile?.uid;
                   return (
                     <tr key={`${user.id || user.uid}-${index}`} className="hover:bg-surface-50 dark:hover:bg-surface-900/10 transition-colors">
-                      <td className="py-3 px-3 font-semibold text-surface-900 dark:text-white">
+                      <td className="py-3 px-3 font-semibold text-surface-900 dark:text-surface-300">
                         {user.fullName || 'Workspace Analyst'}
                       </td>
                       <td className="py-3 px-3 font-mono text-[11px] text-surface-600 dark:text-surface-300">

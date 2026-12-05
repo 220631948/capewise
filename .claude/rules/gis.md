@@ -9,11 +9,11 @@ paths:
 
 Upstream chain this file compresses, in precedence order:
 
-1. `AGENTS.md §3`
+1. `AGENTS.md` — "GIS & Projection Mandates"
 2. `src/agent-core/AGENTS.md`
 3. `docs/engineering/domains/spatial-and-projections.md`
 
-AGENTS.md §2: adapters may compress, never extend. Any line below that is not traceable to the chain above is a defect — promote the fact upstream, then delete it here. Do not fix drift by editing this file.
+AGENTS.md: adapters may compress, never extend. Any line below that is not traceable to the chain above is a defect — promote the fact upstream, then delete it here. Do not fix drift by editing this file.
 
 
 # GIS rules (adapter)

@@ -2,37 +2,36 @@
  * ============================================================
  * FILE: src/lib/adminEmails.ts
  * PURPOSE:
- *   Single source of truth for the platform super-admin allow-list on
- *   the client. Reads VITE_ADMIN_EMAILS (comma-separated) at build time
- *   and falls back to the legacy dev fixtures when unset. Server-side
- *   gates read ADMIN_EMAILS in server.ts.
+ *   Single source of truth for the platform super-admin allow-list.
+ *   Client-side: ADMIN_EMAILS is always empty; authorization in
+ *   production derives exclusively from verified Firebase custom
+ *   claims (role/tenantId/isSuperAdmin), never from email
+ *   addresses. Server-side (server.ts) reads ADMIN_EMAILS env var
+ *   and is the authoritative source.
+ *
+ *   VITE_ADMIN_EMAILS must NOT be read in the client bundle — it
+ *   would embed real email addresses in shipped JS. This file
+ *   intentionally does not reference import.meta.env.
  *
  * RESPONSIBILITIES:
- *   - Export isAdminEmail(email) for role bootstrap, security gates,
- *     and diagnostics across the client.
+ *   - Export isAdminEmail(email) for emulator-mode convenience only
+ *   - Export ADMIN_EMAILS (empty on client, populated server-side)
  *
  * ARCHITECTURE ROLE:
  *   Pure module with zero Firebase imports — safe to import from
  *   lib/firebase, safeFirestore, contexts, and utilities.
  *
  * CHANGE NOTES:
- *   - B4: centralized hard-coded email checks (2026-08-17)
- *   - Defensive optional chaining on import.meta?.env for Node/tsx script compatibility
+ *   - Fix F (security): removed VITE_ADMIN_EMAILS read from client
+ *     bundle. Admin emails are server-side only; client-side
+ *     isAdminEmail() is gated on emulator mode in all callers.
  * ============================================================
  */
 
-const EMAIL_LIST = (((import.meta.env ? import.meta.env.VITE_ADMIN_EMAILS : undefined) as string | undefined) ?? '')
-  .split(',')
-  .map((s) => s.trim().toLowerCase())
-  .filter(Boolean);
-
-// Legacy dev fixtures — only used when VITE_ADMIN_EMAILS is unset.
-// No real personal emails: set VITE_ADMIN_EMAILS explicitly for production.
-const FALLBACK_ADMIN_EMAILS = [
-  'admin@system.local',
-];
-
-const ADMIN_EMAILS = EMAIL_LIST.length > 0 ? EMAIL_LIST : FALLBACK_ADMIN_EMAILS;
+// Client-side allow-list is intentionally empty. Production
+// authorization derives exclusively from verified custom claims;
+// email addresses are never an authorization input on live backends.
+const ADMIN_EMAILS: string[] = [];
 
 export { ADMIN_EMAILS };
 export const isAdminEmail = (email?: string | null): boolean => {

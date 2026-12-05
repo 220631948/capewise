@@ -18,6 +18,15 @@
  *
  * ARCHITECTURE ROLE:
  *   Verification gate wired into package.json test:quality.
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-29: TC-1A-3 now also supplies a buyer email and asserts the CTA
+ *     stays disabled until BOTH the acknowledgement and a valid email are
+ *     present. The server rejects a falsy buyerEmail with 400, so the email
+ *     gate is a real requirement, not test noise.
+ *   - 2026-11-11: TC-1A-3 now ticks the new acknowledgement checkbox (zone
+ *     polygons indicative / not tax advice) and asserts checkout stays disabled
+ *     until it is ticked.
  * ============================================================
  */
 
@@ -202,6 +211,41 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
           b.textContent?.includes('Create Checkout Session')
         );
         assert.ok(submitButton, 'Create Checkout Session button must exist');
+        assert.strictEqual(
+          (submitButton as HTMLButtonElement).disabled,
+          true,
+          'Checkout must stay disabled until the acknowledgement is ticked'
+        );
+
+        const ackCheckbox = container.querySelector('#checkout-acknowledge') as HTMLInputElement | null;
+        assert.ok(ackCheckbox, 'Acknowledgement checkbox must render before payment');
+        await act(async () => {
+          ackCheckbox.click();
+        });
+        // The server rejects a falsy buyerEmail with 400 MISSING_CHECKOUT_FIELDS,
+        // so the CTA is gated on a valid email as well as the acknowledgement.
+        assert.strictEqual(
+          (submitButton as HTMLButtonElement).disabled,
+          true,
+          'Checkout must stay disabled until a valid buyer email is present'
+        );
+
+        const emailInput = container.querySelector('#checkout-buyer-email') as HTMLInputElement | null;
+        assert.ok(emailInput, 'Buyer email input must render before payment');
+        const setNativeValue = Object.getOwnPropertyDescriptor(
+          dom.window.HTMLInputElement.prototype,
+          'value'
+        )!.set!;
+        await act(async () => {
+          setNativeValue.call(emailInput, 'buyer@example.com');
+          emailInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        });
+        assert.strictEqual(
+          (submitButton as HTMLButtonElement).disabled,
+          false,
+          'Checkout must enable after the acknowledgement is ticked and a valid email is entered'
+        );
+
         await act(async () => {
           submitButton.click();
           await Promise.resolve();

@@ -28,7 +28,7 @@
  *   - geminiService (generateAdvancedReport)
  *   - ReactMarkdown for report rendering
  *   - generatePropertyPDFReport from '@/utils/pdfGenerator'
- *   - lucide-react icons (Loader2, Network, Sparkles, Search, FileDown)
+ *   - lucide-react icons (Loader2, Network, Search, FileDown)
  *
  * DATA FLOW:
  *   Input:
@@ -43,6 +43,15 @@
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized AI panel to neutral-900 / border-neutral-800 to prevent dark-mode white inversion.
+*   - 2026-11-29 (unslop pass 8): M15 removed the decorative Sparkles glyph from the
+ *     "Thinking Model / Live Search Grounded" caption; removed the redundant
+ *     animate-pulse from the generating caption (the Loader2 spinner is the single
+ *     in-flight motion); fixed the light-mode contrast break left by the 2026-10-28
+ *     B3 revert — the panel now flips bg-surface-50 / dark:bg-surface-900 with a
+ *     hairline border instead of inverting to a lighter dark surface, and the h3
+ *     heading uses text-surface-900 / dark:text-surface-100 (it was text-white on a
+ *     light fill, i.e. invisible in light mode); rose/emerald button and error-box
+ *     classes migrated to state-error / state-success tokens.
  *
  * AI AGENT NOTES:
  *   - Sanitize/scrub PoPIA-sensitive data before sending (see utils).
@@ -50,7 +59,7 @@
  * ============================================================
  */
 import React, { useState } from 'react';
-import { Loader2, Network, Sparkles, Search, FileDown } from 'lucide-react';
+import { Loader2, Network, Search, FileDown } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { geminiService } from '@/services/geminiService';
 import { ErfRecord } from '@/hooks/useErfSearch';
@@ -101,23 +110,22 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
   };
 
   return (
-    <div className={cn("bg-surface-50 dark:bg-surface-100 rounded-xl overflow-hidden border border-surface-200 dark:border-surface-300 shadow-xl text-surface-900", className)}>
-      <div className="p-4 flex items-start justify-between border-b border-surface-200 dark:border-surface-300">
+    <div className={cn("bg-surface-50 dark:bg-surface-900 rounded-xl overflow-hidden border border-surface-200 dark:border-surface-800 shadow-xl text-surface-900 dark:text-surface-100", className)}>
+      <div className="p-4 flex items-start justify-between border-b border-surface-200 dark:border-surface-800">
         <div>
-          <h3 className="text-sm font-bold text-white flex items-center gap-2 font-mono">
+          <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2 font-mono">
             <Network className="w-4 h-4 text-primary-400" />
             AI Investment Strategist
           </h3>
-          <p className="text-xs text-surface-400 flex items-center gap-1.5 mt-1 font-sans">
-            <Sparkles className="w-3 h-3 text-fynbos-gold" />
-            Thinking Model <span className="opacity-50">|</span> <Search className="w-3 h-3 text-emerald-400" /> Live Search Grounded
+          <p className="text-xs text-surface-500 dark:text-surface-400 flex items-center gap-1.5 mt-1 font-sans">
+            Thinking Model <span className="opacity-50">|</span> <Search className="w-3 h-3 text-state-success" /> Live Search Grounded
           </p>
         </div>
         {!report && !isGenerating && (
-          <Button 
-            size="sm" 
+          <Button
+            size="sm"
             onClick={handleGenerate}
-            className="bg-primary-600 hover:bg-primary-500 text-white font-semibold shadow-lg shadow-primary-900/50 border border-primary-500 cursor-pointer font-mono text-xs"
+            className="bg-primary-600 hover:bg-primary-500 text-surface-50 font-semibold shadow-lg shadow-primary-900/50 border border-primary-500 cursor-pointer font-mono text-xs"
           >
             Generate Report
           </Button>
@@ -127,7 +135,7 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
       {isGenerating && (
         <div className="p-8 flex flex-col items-center justify-center space-y-4">
           <Loader2 className="w-8 h-8 text-primary-400 animate-spin" />
-          <p className="text-sm text-surface-300 font-medium text-center animate-pulse">
+          <p className="text-sm text-surface-600 dark:text-surface-300 font-medium text-center">
             Deep processing & searching the web for context...<br/>
             <span className="text-xs text-surface-500 font-mono">This may take up to 20 seconds.</span>
           </p>
@@ -135,7 +143,7 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
       )}
 
       {error && (
-        <div className="p-4 bg-rose-500/10 text-rose-400 text-sm border-t border-rose-500/20 font-mono">
+        <div className="p-4 bg-state-error/10 text-state-error text-sm border-t border-state-error/30 font-mono">
           {error}
         </div>
       )}
@@ -161,11 +169,11 @@ export const ReportGeneratorPanel: React.FC<ReportGeneratorPanelProps> = ({ feat
                   properties: feature,
                 });
               }}
-              className="h-8 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer font-mono"
+              className="h-8 text-xs bg-state-success hover:bg-state-success/90 text-surface-50 font-semibold flex items-center gap-1.5 cursor-pointer font-mono"
             >
               <FileDown className="w-3.5 h-3.5" /> Export PDF Summary
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setReport(null)} className="h-8 text-xs text-surface-300 border-surface-700 hover:bg-surface-800 hover:text-white cursor-pointer font-mono">
+            <Button size="sm" variant="outline" onClick={() => setReport(null)} className="h-8 text-xs text-surface-600 dark:text-surface-300 border-surface-300 dark:border-surface-700 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-50 cursor-pointer font-mono">
               Reset Report
             </Button>
           </div>

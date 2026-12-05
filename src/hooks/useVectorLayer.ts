@@ -63,6 +63,9 @@
  *     cold-start 5MB ArcGIS GeoJSON fetching during automated performance audits.
  *   - 2026-09-14: Added direct GeoJSON endpoint support (for /api/layers/* and static .geojson
  *     endpoints) bypassing ArcGIS FeatureServer proxy query transformation.
+ *   - 2026-11-11: Signal-aborted early return, AbortError catch, and layer deactivation now
+ *     dispatch terminal vector-layer-status events, so the status overlay can never stick
+ *     on a stale loading layer.
  *
  * AI AGENT NOTES:
  *   - Loading also reflects verified-locations loading state.
@@ -397,6 +400,16 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     }
 
     const maplibreMap = map.getMap();
+    // Layers without a URL (e.g. client-derived suburb boundaries) have nothing to fetch.
+    if (!layerConfig.url) {
+      safeSetState(() => {
+        setData({ type: 'FeatureCollection', features: [] });
+        setError(null);
+        setLoading(false);
+      });
+      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: 0 });
+      return;
+    }
     if (layerConfig.minzoom && maplibreMap.getZoom() < layerConfig.minzoom) {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
@@ -467,7 +480,10 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
         serverTotalCount = result.totalCount ?? null;
       }
 
-      if (abortController.signal.aborted) return;
+      if (abortController.signal.aborted) {
+        dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: null });
+        return;
+      }
 
       retryAttemptsRef.current = 0;
       rawFeaturesRef.current = featureCollection;
@@ -483,6 +499,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
 
     } catch (err: any) {
       if (err.name === 'AbortError' || err.message === 'Aborted' || abortController.signal.aborted) {
+        dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: null });
         return;
       }
       inFlightRef.current = false;
@@ -534,6 +551,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
       }
       inFlightRef.current = false;
       setLoading(false);
+      dispatchLayerStatus({ id: layerConfig.id, loading: false, error: null, loaded: 0, total: null });
     }
   }, [isActive]);
 

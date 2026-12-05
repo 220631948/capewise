@@ -155,7 +155,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'draw-toolbar' } }));
           }}
           title="Expand Draw Tools"
-          className="p-3 bg-surface-100 hover:bg-surface-200 text-surface-600 hover:text-surface-900 rounded-xl transition-all flex items-center justify-center cursor-pointer"
+          className="p-3 bg-surface-100 hover:bg-surface-200 text-surface-600 hover:text-surface-900 rounded-xl transition-[color,background-color,border-color,opacity,transform] flex items-center justify-center cursor-pointer"
         >
           <PencilRuler className="w-5 h-5" />
         </button>
@@ -176,8 +176,8 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
           active={activeMode === 'select'} 
           onClick={() => onModeChange('select')} 
           className={cn(
-            hasSelectedFeature && activeMode !== 'select' && "ring-2 ring-emerald-500 ring-offset-1 shadow-[0_0_12px_rgba(16,185,129,0.4)] animate-pulse border-emerald-200",
-            hasSelectedFeature && activeMode === 'select' && "ring-2 ring-emerald-400 ring-offset-2"
+            hasSelectedFeature && activeMode !== 'select' && "ring-2 ring-state-success/60 ring-offset-1",
+            hasSelectedFeature && activeMode === 'select' && "ring-2 ring-state-success/60 ring-offset-2"
           )}
         />
         
@@ -189,7 +189,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onClick={onToggleBuffer}
             className={cn(
               showBuffer 
-                ? "bg-violet-600 text-surface-100 shadow-[0_0_12px_rgba(124,58,237,0.3)]"                 : "text-violet-600 hover:bg-violet-50 border border-transparent hover:border-violet-200"
+                ? "bg-primary-600 text-surface-50 shadow-sm"                 : "text-primary-600 hover:bg-primary-500/10 border border-transparent hover:border-primary-500/30"
             )}
           />
         )}
@@ -236,7 +236,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onClick={onToggleGeoprocessing}
             className={cn(
               showGeoprocessing 
-                ? "bg-primary-600 text-surface-100 shadow-[0_0_12px_rgba(14,152,217,0.4)]" 
+                ? "bg-primary-600 text-surface-50 shadow-sm" 
                 : "text-primary-600 hover:bg-primary-50 border border-transparent hover:border-primary-200"
             )}
           />
@@ -323,7 +323,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
               </div>
               <span className="text-[9px] font-bold text-surface-400 mt-2">{Math.round((layerOpacity ?? 1) * 100)}%</span>
               
-              <span className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-[var(--z-dock,40)] transform translate-x-2 group-hover:translate-x-0 shadow-xl border border-surface-700/50 backdrop-blur-sm" aria-hidden="true">                Map Layer Opacity
+              <span className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-white text-[11px] font-mono rounded-md opacity-0 group-hover:opacity-100 transition-[opacity] duration-200 pointer-events-none whitespace-nowrap" aria-hidden="true">                Map Layer Opacity
               </span>
             </div>
           </>
@@ -404,19 +404,19 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
         aria-label={label}
         aria-describedby={tooltipId}
         className={cn(
-          "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-all relative font-sans active:scale-95 cursor-pointer",
+          "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-[color,background-color,border-color,opacity,transform] relative font-sans active:scale-95 cursor-pointer",
           active 
-            ? "bg-primary-600 text-surface-100 shadow-xl shadow-primary-500/30 scale-105 ring-2 ring-primary-300 ring-offset-2 z-[var(--z-tool-strip,30)]" 
+            ? "bg-primary-600 text-surface-100 shadow-sm ring-1 ring-primary-700 z-[var(--z-tool-strip,30)]" 
             : "text-surface-600 hover:bg-surface-100 hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50",
           className
         )}
       >
-        <Icon className={cn("h-5 w-5", active ? "scale-110 stroke-[2.5]" : "scale-100 transition-transform group-hover:scale-110 stroke-[2]")} />
+        <Icon className={cn("h-5 w-5", active ? "stroke-[2.5]" : "stroke-[2]")} />
         {active && (
-          <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-white rounded-full shadow-sm animate-pulse ring-1 ring-primary-500/20" />
+          <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-surface-50 dark:border-surface-900 rounded-full shadow-sm" />
         )}
       </button>
-      <span id={tooltipId} role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-surface-100 text-[10px] font-mono tracking-widest uppercase rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 whitespace-nowrap z-[var(--z-dock,40)] transform translate-x-2 group-hover:translate-x-0 shadow-xl border border-surface-700/50 backdrop-blur-sm">
+      <span id={tooltipId} role="tooltip" className="absolute right-full mr-3 px-2 py-1 bg-surface-900 text-surface-100 text-[11px] font-mono rounded-md opacity-0 group-hover:opacity-100 pointer-events-none transition-[opacity] duration-200 whitespace-nowrap z-[var(--z-dock,40)] border border-surface-700/50">
         {label}
       </span>
     </div>

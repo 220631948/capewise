@@ -40,6 +40,23 @@ CHANGE NOTES:
 | `DATA-016` | JRC PVGIS (European Commission) | **PVGIS v6 — TMY and PV performance** | `FEAT-SOL-001` (S2) | Public REST, no payment, no key | Global land plus 25 km sea | Time window 2014–2025 (verified 2026-10-27) | **Unresolved.** PVGIS-5 guidance states free/unrestricted results; v6 current ToS not confirmed for commercial redistribution | Caching permitted in practice; retention/redistribution terms unconfirmed | `REVIEW` — **verified breaking changes** 2026-07-23 (`snake_case`, no transition) and 2026-10-19 (POST params moved to `multipart/form-data`) |
 | `DATA-017` | NASA POWER | **Historical hourly/daily meteorology** | `FEAT-SOL-001` (context only) | Public REST | Global | Daily/hourly reanalysis grids | Attribution and load rules to be confirmed | Not established | `REVIEW` — grid is far coarser than a building; climate context only |
 | `DATA-018` | Google | **Solar API (existing production integration)** | `CW-ENV-004`, `FEAT-SOL-001` (segregated) | Server proxy `/api/maps/solar` | **Unverified for Cape Town** | Provider-managed | **Paid/licensed provider — classification not recorded anywhere before now** | Restricted to product output; not redistributable as data | `REVIEW` — retro-fitted into the licence gate (plan D-09, D-27); must never contribute to an open-data-only claim |
+| `DATA-019` | City of Cape Town | **Street Address Numbers (verified address points)** | `FEAT-PERM-001`, `CAP-026`, `CAP-027` | ArcGIS FeatureServer `ODP_SPLIT_6/layer 1` (`esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/1`) | Metropolitan CoCT | Release-specific effective date/cadence UNVERIFIED | City released-item policy basis; verify exact terms | Source/collection-specific terms require review | `REVIEW` — **Verified live** 2026-11-28 (HTTP 200; 12 address fields incl. `ADR_NO`, `STR_NAME`, `FULL_ADR`, `OFC_SBRB_NAME`, `LU_ADR_STS_KEY`; sample query returned 5 live records). Connector query implemented 2026-11-29 as `queryCctStreetAddressNumbers` (provenance `cct-odp-street-address-numbers`, Null-Island/bounds rejection, graceful empty fallback) and covered by `scripts/cct-odp-address-points.test.ts`; no UI/search consumer yet. |
+
+---
+
+## 3. Display & Attribution Records (DAR)
+
+**Status:** Required before any public deployment of derivative statistics (EXP-01 Suburb Development Headroom). Free public display constitutes redistribution under the CoCT Open Data Policy; item-level clearance must be recorded before launch.
+
+Each DAR row records the exact attribution sentence to render, the policy/licence basis for *display* (not merely access), the intended reproduction scope, the named reviewer, and the date.
+
+| Source Item | Publisher URL | Release / Version | Retrieval Date | Custodian | Policy / Licence Basis | Display Attribution Sentence | Intended Reproduction | Named Reviewer | Date |
+|---|---|---|---|---|---|---|---|---|---|
+| `DATA-001` | https://gis.capetown.gov.za | GV2025 roll, release date UNVERIFIED | 2026-11-10 | City of Cape Town Corporate GIS | CoCT Open Data Policy (public release); item-level terms UNPINNED | "Municipal cadastre data © City of Cape Town. Released under CoCT Open Data Policy." | Aggregate suburb statistics only; no parcel-level publication | Product Owner | 2026-11-10 |
+| `DATA-002` | https://gis.capetown.gov.za | GV2025 General Valuation Roll | 2026-11-10 | City of Cape Town | CoCT Open Data Policy (public statutory roll); item-level terms UNPINNED | "General Valuation Roll 2025 © City of Cape Town. Published statutory roll." | Aggregate suburb statistics only; median municipal value per suburb | Product Owner | 2026-11-10 |
+| `DATA-003` | https://gis.capetown.gov.za | DMS 2015 Zoning Scheme | 2026-11-10 | City of Cape Town | CoCT Open Data Policy (public overlay); item-level terms UNPINNED; scheme text BLOCKED (DATA-012) | "Development Management Scheme (DMS) 2015 zoning © City of Cape Town. Scheme text not publicly gazetted." | Aggregate headroom counts only (no per-parcel rule claims); parent-parcel level aggregation | Product Owner | 2026-11-10 |
+
+**Gate:** No public deployment of derivative statistics until all three DAR rows are signed by the Product Owner. The artefact serves as the display basis for `GET /api/suburbs/:slug/headroom` (EXP-01).
 
 ---
 

@@ -118,19 +118,19 @@ export const BufferAnalysisTool: React.FC<BufferAnalysisToolProps> = ({
       <div className="flex bg-surface-100 dark:bg-surface-800 rounded-md p-0.5 mb-4">
          <button 
            onClick={() => setMode('walk')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm flex items-center justify-center gap-1.5 transition-all", mode === 'walk' ? 'bg-surface-50 dark:bg-surface-900 shadow-sm text-primary-500' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-200')}
+           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm flex items-center justify-center gap-1.5 transition-[color,background-color,border-color,opacity,transform]", mode === 'walk' ? 'bg-surface-50 dark:bg-surface-900 shadow-sm text-primary-500' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-200')}
          >
            <Footprints className="w-3.5 h-3.5" /> Walk
          </button>
          <button 
            onClick={() => setMode('drive')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm flex items-center justify-center gap-1.5 transition-all", mode === 'drive' ? 'bg-surface-50 dark:bg-surface-900 shadow-sm text-primary-500' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-200')}
+           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm flex items-center justify-center gap-1.5 transition-[color,background-color,border-color,opacity,transform]", mode === 'drive' ? 'bg-surface-50 dark:bg-surface-900 shadow-sm text-primary-500' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-200')}
          >
            <Car className="w-3.5 h-3.5" /> Drive
          </button>
          <button 
            onClick={() => setMode('custom')}
-           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm flex items-center justify-center gap-1.5 transition-all", mode === 'custom' ? 'bg-surface-50 dark:bg-surface-900 shadow-sm text-primary-500' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-200')}
+           className={cn("flex-1 text-xs font-medium py-1.5 rounded-sm flex items-center justify-center gap-1.5 transition-[color,background-color,border-color,opacity,transform]", mode === 'custom' ? 'bg-surface-50 dark:bg-surface-900 shadow-sm text-primary-500' : 'text-surface-500 hover:text-surface-900 dark:hover:text-surface-200')}
          >
            <Settings className="w-3.5 h-3.5" /> Custom
          </button>

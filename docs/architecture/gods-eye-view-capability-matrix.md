@@ -3,11 +3,12 @@ FILE: docs/architecture/gods-eye-view-capability-matrix.md
 PURPOSE: System or integration architecture document.
 LAST-VERIFIED: 2026-11-06
 CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+  - 2026-11-30: repository-location line rewritten to "this repository's working tree"; it named `/home/mr/Desktop/firebase-project`, an unrelated checkout not present on this machine. Wording only — dated findings below were not re-run.
 -->
 
 # God's Eye View — Capability Matrix (Cross-Repository Architectural Assessment)
 
-**Target System:** CapeWise Urban Property Intelligence (`/home/mr/Desktop/firebase-project`)  
+**Target System:** CapeWise Urban Property Intelligence (this repository's working tree)  
 **Reference System:** God's Eye View (`/home/mr/Desktop/gis-projects/gods-eye-view` @ main `7596522`)  
 **Evidence Standard:** Repository Implementation > DeepWiki (`880a672b`) > Provider Docs > Web Fetch > Architectural Inference  
 **Evaluation Standard:** Cape Town / Western Cape Property GIS Relevance, Tenant Security, EPSG Invariants, Legal License Compatibility  

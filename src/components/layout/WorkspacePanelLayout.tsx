@@ -47,6 +47,15 @@
  *     slide-over sheets on mobile/tablet. Dispatches capewise:map:resize events.
  *
  * CHANGE NOTES:
+ *   - 2026-11-30 (a11y restoration): the <1024px discovery bottom sheet had lost
+ *     the keyboard semantics of the portalled dialog it replaced — no
+ *     role="dialog", Escape did not close it, Tab focus escaped into the obscured
+ *     map, and focus never returned to its trigger. Sheet now carries
+ *     role="dialog" / aria-modal (from the 'mid' snap upward, matching the
+ *     backdrop's own visibility rule) / aria-label="Discovery & Intelligence";
+ *     Escape closes it, focus enters on open, Tab is contained while modal, and
+ *     focus returns to the trigger on close. Confined to the !isDesktop branch;
+ *     desktop panel behaviour untouched.
  *   - 2026-11-11 (RESP-001/RESP-002): The <1024px branch rendered the discovery and
  *     layer panels as full-height side slide-overs whose fixed-inset backdrop covered
  *     the entire map viewport, so opening a panel left nothing on screen. Both are now
@@ -497,6 +506,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   // Active dragging state across any resize handle (used to shield map canvas)
   const [isDraggingHandle, setIsDraggingHandle] = useState(false);
 
+  // Mobile/tablet (<1024px) sheet keyboard semantics. The bottom-sheet rebuild
+  // (RESP-001/002) replaced the portalled Radix dialog and lost its Escape /
+  // focus-containment / focus-return contract; these refs restore it.
+  const mobileSheetRef = useRef<HTMLDivElement | null>(null);
+  const mobileSheetReturnFocusRef = useRef<HTMLElement | null>(null);
+
   // Local imperative refs if external ones are not supplied
   const internalLeftPanelRef = useRef<PanelImperativeHandle | null>(null);
   const internalSidebarRef = useRef<PanelImperativeHandle | null>(null);
@@ -602,6 +617,92 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
       triggerMapResize();
     }
   }, [isDraggingHandle]);
+
+  // Mobile/tablet (<1024px) discovery sheet keyboard contract:
+  //   - Escape closes the sheet
+  //   - focus moves into the sheet on open and returns to the opener on close
+  //   - Tab is contained while the sheet is modal (snap beyond 'peek' has a backdrop)
+  // The 'peek' snap deliberately leaves the map interactive, so containment only
+  // applies from 'mid' upward — matching the backdrop's own visibility rule.
+  const isLeftSheetOpen = !isDesktop && !!leftPanelContent && !!effectiveLeftOpen;
+  const isLeftSheetModal = isLeftSheetOpen && leftSnap !== 'peek';
+
+  /**
+   * Closes the mobile/tablet discovery sheet and returns focus to its trigger.
+   * The reopen affordance unmounts with the sheet and remounts as a fresh DOM
+   * node, so the stored node is detached by the time React runs the close
+   * effect — poll for the live trigger across a few frames instead.
+   */
+  const closeLeftSheetAndRestoreFocus = useCallback(() => {
+    effectiveToggleLeft?.();
+    const restore = (attempt: number): void => {
+      const live = document.querySelector<HTMLElement>('button[aria-label="Open discovery panel"]');
+      const stored = mobileSheetReturnFocusRef.current;
+      const target =
+        live ?? (stored && document.contains(stored) ? stored : null);
+      if (target) {
+        target.focus();
+        return;
+      }
+      if (attempt < 6) requestAnimationFrame(() => restore(attempt + 1));
+    };
+    requestAnimationFrame(() => restore(0));
+  }, [effectiveToggleLeft]);
+
+  useEffect(() => {
+    if (!isLeftSheetOpen) {
+      mobileSheetReturnFocusRef.current = null;
+      return;
+    }
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    if (previouslyFocused && !mobileSheetRef.current?.contains(previouslyFocused)) {
+      mobileSheetReturnFocusRef.current = previouslyFocused;
+    }
+    const sheet = mobileSheetRef.current;
+    if (sheet) {
+      const firstFocusable = sheet.querySelector<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      );
+      firstFocusable?.focus();
+    }
+  }, [isLeftSheetOpen]);
+
+  useEffect(() => {
+    if (!isLeftSheetOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        closeLeftSheetAndRestoreFocus();
+        return;
+      }
+      if (event.key !== 'Tab' || !isLeftSheetModal) return;
+      const sheet = mobileSheetRef.current;
+      if (!sheet) return;
+      const focusables = Array.from(
+        sheet.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (!sheet.contains(active)) {
+        event.preventDefault();
+        first.focus();
+        return;
+      }
+      if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isLeftSheetOpen, isLeftSheetModal, closeLeftSheetAndRestoreFocus]);
 
   // RESP-001/002 cross-breakpoint alignment: a sheet left at 'full' on mobile/tablet
   // grows its desktop counterpart, and 'peek' collapses it. The persisted snap is the
@@ -771,8 +872,12 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               />
             )}
             <div
+              ref={mobileSheetRef}
               data-panel-id="left-discovery"
               data-snap={leftSnap}
+              role="dialog"
+              aria-modal={leftSnap !== 'peek'}
+              aria-label="Discovery & Intelligence"
               className={cn(
                 "relative w-full max-w-lg mx-auto bg-surface-50 dark:bg-surface-900 shadow-2xl rounded-t-2xl border-t border-surface-200 dark:border-surface-800 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden",
                 SNAP_HEIGHTS[leftSnap]
@@ -809,7 +914,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={effectiveToggleLeft}
+                  onClick={closeLeftSheetAndRestoreFocus}
                   className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-white hover:bg-surface-100 dark:hover:bg-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   aria-label="Close discovery panel"
                 >
@@ -938,9 +1043,9 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
         {/* Mobile reopen affordance: both sheets collapsed leaves the map alone with no way back.
             A single docked button per sheet restores the previous breakpoint's arrangement. */}
-        {!effectiveLeftOpen && !isDetailOpen && !isMapFullscreen && (
+        {!isDetailOpen && !isMapFullscreen && (
           <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[var(--z-dock,40)] flex items-center gap-2">
-            {leftPanelContent && (
+            {leftPanelContent && !effectiveLeftOpen && (
               <button
                 type="button"
                 onClick={() => {
@@ -952,6 +1057,17 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
               >
                 <ChevronRight className="w-4 h-4" />
                 Discovery
+              </button>
+            )}
+            {!leftPanelContent && !isLayerOpen && onToggleLayer && (
+              <button
+                type="button"
+                onClick={onToggleLayer}
+                className="pointer-events-auto flex items-center gap-1.5 min-h-[44px] px-3 rounded-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-lg text-xs font-semibold text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                aria-label="Open layer panel"
+              >
+                <ChevronRight className="w-4 h-4" />
+                Layer
               </button>
             )}
           </div>

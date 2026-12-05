@@ -144,7 +144,7 @@ export async function signInViaUi(
   await ensureOnSignIn(page);
   await page.fill('#email', account.email);
   await page.fill('#password', account.password);
-  const btn = page.getByRole('button', { name: /Initialize Session|Decrypting/i }).first();
+  const btn = page.getByRole('button', { name: /Sign in|Initialize Session|Decrypting/i }).first();
   await btn.waitFor({ state: 'visible', timeout: 10000 });
   await btn.click();
   await page.waitForURL(/\/app/, { timeout: 30000 });

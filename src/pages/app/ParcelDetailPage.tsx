@@ -672,16 +672,16 @@ export const ParcelDetailPage = () => {
                     </div>
                   )}
 
-                  <div className="bg-violet-50 border border-violet-200 rounded-lg p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                  <div className="bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <h3 className="font-semibold text-violet-900 flex items-center gap-2">
+                      <h3 className="font-semibold text-primary-900 dark:text-primary-300 flex items-center gap-2">
                         <Layers className="h-4 w-4" />
                         Site Context Buffer Tool
                       </h3>
-                      <p className="text-sm text-violet-700">Dynamically draw a 50m bounding radius around this parcel to visualize adjacent uses and constraints.</p>
+                      <p className="text-sm text-primary-700 dark:text-primary-300">Dynamically draw a 50m bounding radius around this parcel to visualize adjacent uses and constraints.</p>
                     </div>
                     <Button 
-                      className="shrink-0 bg-violet-600 hover:bg-violet-700 text-white"
+                      className="shrink-0 bg-primary-600 hover:bg-primary-500 text-surface-50"
                       disabled={!parcelData?.geometry}
                       onClick={() => navigate('/app/map', { state: { focusErf: parcelData, showBuffer: true } })}
                     >

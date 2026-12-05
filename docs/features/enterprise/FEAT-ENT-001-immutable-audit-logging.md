@@ -1,9 +1,10 @@
 <!--
 FILE: docs/features/enterprise/FEAT-ENT-001-immutable-audit-logging.md
 PURPOSE: Level B Feature Brief for Immutable Audit Logging & Enterprise Tenancy Governance.
-LAST-VERIFIED: 2026-10-15 (portfolio reconciliation; source inspection only unless separately stated)
+LAST-VERIFIED: 2026-11-14 (audit storage target and writer re-verified against the working tree; portfolio reconciliation 2026-10-15 otherwise unchanged)
 AUTHORITY: High (Product Feature Brief)
 CHANGE NOTES:
+  - 2026-11-14: corrected the platform audit target to `/platform/auditLogs/entries/{logId}` (legacy `/__platform__/superadmin/auditLogs` is read-only historical) and the writer to the Admin-SDK server route; feature intent and scope unchanged.
   - 2026-10-15 (PORTFOLIO-2026-10): Reconciled portfolio maturity, sequencing and feature-specific adverse acceptance; no implementation authorization.
   - 2026-10-12: Aligned §3 storage model with `firestore.rules:260-264` (`/tenants/{tenantId}/auditLogs/{logId}`) and `firestore.rules:193-195` (`/__platform__/superadmin/auditLogs/{logId}`), locked `allow update, delete: if false;` across all audit collections, specified `GET /api/admin/audit-logs` (`tenant_admin` confined to own `tenantId`; `super_admin` global), and replaced raw IP logging with SHA-256 `ipHash` for POPIA compliance (`PBI-018` / `OBS-001`).
 -->
@@ -41,14 +42,14 @@ Institutional financial corporations, banks, and major property funds cannot ado
 
 ## 3. Scope & Key Capabilities
 - **Canonical Append-Only Firestore Storage (`AuditLogStore`):**
-  - Tenant-scoped events written to `/tenants/{tenantId}/auditLogs/{logId}` (`firestore.rules:260-264`).
-  - Platform-wide and cross-tenant `super_admin` events written to `/__platform__/superadmin/auditLogs/{logId}` (`firestore.rules:193-195`).
-  - All audit collections in `firestore.rules` (`/__platform__/superadmin/auditLogs/{logId}`, `/audit_logs/{logId}`, `/tenants/{tenantId}/auditLogs/{logId}`) enforce `allow update, delete: if false;` so not even `super_admin` can mutate or delete recorded entries via client SDK.
+  - Tenant-scoped events written by the Admin SDK to `/tenants/{tenantId}/auditLogs/{logId}` (`firestore.rules:296-300`).
+  - Platform-wide and cross-tenant `super_admin` events written by the Admin SDK to `/platform/auditLogs/entries/{logId}` (`firestore.rules:210-214`). The legacy `/__platform__/superadmin/auditLogs/{logId}` collection is read-only historical (`firestore.rules:203-208`) and is retained for historical reads only.
+  - Client SDK writes are denied on all audit collections in `firestore.rules` (`/platform/auditLogs/entries/{logId}`, `/__platform__/superadmin/auditLogs/{logId}`, `/audit_logs/{logId}`, `/tenants/{tenantId}/auditLogs/{logId}`): `allow create, update, delete: if false;`. Writes go through `POST /api/admin/audit-log`, which uses the Admin SDK, so not even `super_admin` can mutate or delete recorded entries via client SDK.
 - **POPIA-Compliant Structured Event Schema (`AuditLogEntry`):**
   - Captures `id`, `tenantId`, `actorUid`, `actorEmail` (masked or omitted on public failures), `actorRole`, `action` (`auth.onboard`, `invite.create`, `invite.redeem`, `invite.revoke`, `member.add`, `role.change`, `dossier.export`, `dossier.seal`, `auth.rejected`), `resourceType`, `resourceId`, `outcome` (`success` | `denied` | `error`), `ipHash` (SHA-256 salted hash of client IP — never raw IP or bearer tokens), `traceId`, `metadata`, and ISO-8601 `timestamp`.
 - **Express Query & Export API (`GET /api/admin/audit-logs`):**
   - Guarded by `requireAuth()` and `adminRequireRole(['tenant_admin', 'super_admin'])`.
-  - `tenant_admin` callers are strictly confined to `req.auth.identity.tenantId`; `super_admin` callers can inspect `/__platform__/superadmin/auditLogs` or filter by a target `tenantId`.
+  - `tenant_admin` callers are strictly confined to `req.auth.identity.tenantId`; `super_admin` callers can inspect `/platform/auditLogs/entries` or filter by a target `tenantId`.
   - Supports query filters (`action`, `outcome`, `actorUid`, `limit`) and `?format=csv` / `?format=json` export for compliance audits.
 - **Admin Compliance Viewer (`src/components/admin/RBACDiagnosticView.tsx`):**
   - Fetches live records from `GET /api/admin/audit-logs`, eliminating the silent production fallback to fake mock rows (`superadmin123`, `tenantadmin456`).

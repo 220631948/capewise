@@ -30,6 +30,7 @@ credentials_export.md
 
 # Local Worktrees & Tooling
 .claude/worktrees/
+.worktrees/
 .playwright-mcp/
 .playwright/
 playwright-report/
@@ -75,6 +76,9 @@ test-results/
 .agents/
 .omg/
 .ai-memory/
+# sapper-v2 engagement fact graph (working memory, one JSON per node). Machine-local
+# by design: facts reference hosts/creds/flags, so commit only with explicit review.
+.sapper/
 *.png
 !docs/testing/assets/**/*.png
 !public/assets/sprites/**/*.png
@@ -135,9 +139,12 @@ test-results/
 # Tracked surfaces under §16 must be re-included explicitly, or the blanket
 # rule above silently prevents a recreated symlink from ever being re-added:
 #   skills/       — 26 tracked symlinks into .agents/skills (never copy or fork)
+#   agents/       — symlinks into .agents/custom-agents (read-only reviewers)
 #   .gitignore    — the local intent record for this directory itself
 #   launch.json   — tracked tool launch config
 !.claude/skills/
+!.claude/agents/
+!.claude/agents/*.md
 !.claude/.gitignore
 !.claude/launch.json
 # NOT re-included: settings.json. A previous `!.claude/settings.json` negation
@@ -213,12 +220,56 @@ docs/qa/**/qa-fixtures.local.json
 # Repo-authored recall skill (tracked despite the blanket *.md rule).
 !.agents/skills/capewise-recall/SKILL.md
 
+# Repo-authored skills and reviewers. TRUTH (verified 2026-11-29 with
+# `git check-ignore -v`): the negations below are INERT for these paths.
+# Git cannot re-include a file whose parent directory is excluded, and `.agents/`
+# is excluded wholesale by the rule at line 76. The already-tracked bodies
+# (e.g. capewise-recall) escape only because tracking beats ignore rules —
+# `git check-ignore` reports them as not-ignored for that reason, not because of
+# these lines. New bodies under `.agents/` therefore need an explicit
+# `git add -f <path>` when they are first committed; once tracked they stay
+# visible forever. The symlinks under `.claude/skills/` and `.claude/agents/`
+# are the committed surface and resolve to these bodies.
+!.agents/skills/quality-gates/SKILL.md
+!.agents/skills/gis-invariants-check/SKILL.md
+!.agents/custom-agents/gis-invariants-reviewer.md
+!.agents/custom-agents/token-compliance-reviewer.md
+
 # Local scratch and trash
 .Trash-1000/
 qa_artifacts/
 .capewise-pgdata/
 .capewise-pg.log
 
+# Security-loop state bus: local, non-destructive evidence with endpoint/parameter
+# pointers. Never commit; it is working state, not a repository contract.
+.security-loop/
+
+# Agent-generated temporary tsconfig scopes used for scoped tsc runs.
+tsconfig.*.tmp.json
+
 # Root navigation atlas is tracked despite the blanket *.md rule (2026-10-26 Phase 1).
 !PROJECT_MAP.md
 
+.perch
+.logs
+.idea
+.vscode
+/planning
+/plans
+# The two rules above were bare names, which match at ANY depth: they silently
+# excluded the tracked `docs/planning/` (36 files), `docs/plans/` (84),
+# `docs/superpowers/plans/` (6) and `src/components|pages|services/planning/`
+# directories, so NEW files added there never appeared in `git status`.
+# Root-anchoring keeps a stray root-level planning/ or plans/ ignored while
+# leaving every nested directory visible. Do not un-anchor these.
+!docs/planning
+!docs/plans
+!docs/superpowers/plans
+playwright-report
+
+
+
+# Antigravity 6-wave remediation handoff contract artifacts: machine-checkable
+# JSON gates at .antigravity/waves/. Local working state, never a repo contract.
+.antigravity/

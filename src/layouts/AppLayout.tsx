@@ -37,6 +37,38 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+*   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
+*     drawer wordmark, and the three auth-gate/panel spinners moved off emerald-*
+*     onto primary-*. These were brand uses that read green only because the brand
+*     token used to be green; they are NOT status signals and must never map to
+*     state-success. Both wordmarks use text-primary-600 dark:text-primary-500
+*     because the light/dark AA-safe text steps differ: primary-600 (#004e73) is
+*     7.06:1 on surface-50 in light, while primary-600 in dark is only 2.68:1 and
+*     primary-500 (#56b7e4) is 7.90:1. The drawer wordmark was a live WCAG failure
+*     before this change: text-emerald-400 on surface-50 measured 1.82:1 in light.
+*     Classification artifact: .antigravity/waves/PALETTE-CLASSIFICATION-2026-11-29.md
+ *   - 2026-11-29 (Wave 3 defect): offline connection strip moved from text-white to
+ *     text-surface-50. .dark flips --state-error to the light rose #fca5a5, where
+ *     white-on-#fca5a5 measured 1.90:1; surface-50 inverts the other way across the
+ *     dark ramp, so the pair is 6.18:1 (light, #F8FAFC on #b91c1c) and 9.41:1 (dark,
+ *     #0F172A on #fca5a5). Mirrors the ui/Button.tsx destructive variant exactly.
+ *   - 2026-11-29 (Wave 3 defect): the skip-link focus fill moved from primary-500 to
+ *     primary-700. The link is sr-only until focused, so the focus state is its only
+ *     visible state, and that state had to pass BOTH WCAG criteria: 1.4.3 text and
+ *     1.4.11 non-text boundary. primary-500 passes neither in dark - text-white on
+ *     #56b7e4 is 2.26:1. primary-600 (Button.tsx's primary fill) fails 1.4.11 in dark:
+ *     #006699 against the inverted surface-50 (#0F172A) is 2.86:1, so it was rejected
+ *     even though its text ratio is 6.25:1. primary-800 is worse still (#075985 is
+ *     2.36:1 against #0F172A). primary-700 (#0369a1) is the only step that clears
+ *     both bars in both themes - 5.93:1 text either way and 5.67:1 / 3.01:1 boundary
+ *     against surface-50 - and because it also clears 5.67:1 against the light end of
+ *     the inverted ramp (#F8FAFC, where the skip link overlays the sidebar in dark),
+ *     it holds wherever the fixed link lands. Same token Button.tsx already ships as
+ *     its primary hover state.
+*   - 2026-11-27 (CAPE-001): sidebar collapse state is now seeded from and
+*     persisted to localStorage ('capewise_sidebar_collapsed') so a hard refresh
+*     preserves the collapsed/expanded choice.
+*   - 2026-11-12: Connectivity badge copy "Direct Geo-Sync Live"→"Live sync" (aria-label and visible text).
  *   - 2026-11-08: Split connectivity health pill: amber cached sync for degraded/offline remote probes, reserving red offline state strictly for browser !navigator.onLine (UX-001).
  *   - 2026-10-28 (B6 contrast): elevated user avatar initial to text-emerald-800 dark:text-emerald-300
  *     and pipe separator to text-surface-600 with aria-hidden="true" to pass WCAG 2.2 AA (4.5:1).
@@ -81,7 +113,7 @@
  *   - All header icon buttons min 44px + focus-visible:ring-2 focus-ring; contrast AA via surface-600/700
  * ============================================================
  */
-import React, { useState, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
 import { 
@@ -108,7 +140,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { useTheme } from '@/contexts/ThemeContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
 import { signOutUser } from '@/lib/firebase';
-import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
+import { useToast } from '@/components/ui/useToast';import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 
@@ -122,13 +154,19 @@ export const AppLayout = () => {
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between
   // renders (React #310). App-map QA 2026-10-04.
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // CAPE-001: seeded from localStorage so a hard refresh preserves the
+  // collapsed/expanded choice instead of resetting to expanded.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    () => typeof window !== 'undefined' &&
+      localStorage.getItem('capewise_sidebar_collapsed') === 'true'
+  );
   const { isImpersonating, stopImpersonation } = useImpersonation();
   const isOnline = useNetworkStatus();
   const { unreadCount } = useNotifications();
   const { isMapFullscreen } = useTheme();
   const { services, checkAllServices } = useConnectionHealth();
   const { profile, error: profileError } = useProfile();
+  const { toast } = useToast();
 
   const handleSignOut = async () => {
     try {
@@ -147,8 +185,8 @@ export const AppLayout = () => {
     return (
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-surface-50 text-surface-900 font-sans">
         <div className="flex flex-col items-center gap-4 max-w-sm text-center px-6">
-          <div className="h-10 w-10 animate-spin rounded-full border-3 border-emerald-500 border-t-transparent" />
-          <h2 className="font-display font-semibold text-sm tracking-widest text-emerald-600 uppercase">CAPEWISE</h2>
+          <div className="h-10 w-10 animate-spin rounded-full border-3 border-primary-500 border-t-transparent" />
+          <h2 className="font-display font-semibold text-sm tracking-widest text-primary-600 dark:text-primary-500 uppercase">CAPEWISE</h2>
           <p className="text-xs text-surface-500 font-mono tracking-wide leading-relaxed">
             Synchronizing secure tenant credentials & spatial gates...
           </p>
@@ -157,20 +195,31 @@ export const AppLayout = () => {
     );
   }
 
-  let connectionStatusLabel = 'Systems Normal';
+  let connectionStatusLabel = 'Systems normal';
   let statusColorDot = 'bg-emerald-500';
   if (isAnyOffline) {
-    connectionStatusLabel = 'Gateway Disrupted';
+    connectionStatusLabel = 'Gateway disrupted';
     statusColorDot = 'bg-rose-500 animate-pulse';
   } else if (isAnyDegraded) {
-    connectionStatusLabel = 'Degraded Performance';
+    connectionStatusLabel = 'Degraded performance';
     statusColorDot = 'bg-amber-500 animate-pulse';
   } else if (isAnyChecking) {
-    connectionStatusLabel = 'Syncing Gateways...';
+    connectionStatusLabel = 'Syncing gateways';
     statusColorDot = 'bg-sky-400 animate-pulse';
   }
 
   // (sidebarCollapsed state is declared with the other hooks above.)
+
+  // CAPE-001: persist the collapse state on every change so a hard refresh
+  // keeps the user's choice. Storage failure degrades to session-only.
+  useEffect(() => {
+    try {
+      localStorage.setItem('capewise_sidebar_collapsed', String(sidebarCollapsed));
+    } catch {
+      // Storage unavailable (private mode / SSR); collapse stays session-only.
+    }
+  }, [sidebarCollapsed]);
+
   const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
   const showFullscreenElements = isMapFullscreen && isMapRoute;
 
@@ -180,7 +229,7 @@ export const AppLayout = () => {
       {/* Skip to main content (WCAG 2.1 2.4.1 Bypass Blocks) */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-500 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-700 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
       >
         Skip to main content
       </a>
@@ -216,7 +265,7 @@ export const AppLayout = () => {
               className="md:hidden fixed inset-y-0 left-0 w-64 z-50 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300"
             >
               <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0">
-                <span className="font-display font-black text-xs tracking-widest text-emerald-400">CAPEWISE PORTAL</span>
+                <span className="font-display font-black text-xs tracking-widest text-primary-600 dark:text-primary-500">CAPEWISE PORTAL</span>
                 <button 
                   onClick={() => setMobileMenuOpen(false)}
                   className="p-1 px-2 text-surface-600 hover:text-surface-900 rounded border border-surface-200 dark:border-surface-300 bg-surface-100 dark:bg-surface-200"
@@ -242,7 +291,7 @@ export const AppLayout = () => {
         
         {/* Connection status strip bar */}
         {!isOnline && (
-          <div className="bg-state-error text-white px-4 py-1.5 text-meta font-mono uppercase tracking-[0.12em] flex items-center justify-center shrink-0 w-full z-40 animate-pulse border-b border-state-error">
+          <div className="bg-state-error text-surface-50 px-4 py-1.5 text-meta font-mono tracking-[0.06em] flex items-center justify-center shrink-0 w-full z-40 animate-pulse border-b border-state-error">
             <WifiOff className="w-3.5 h-3.5 mr-2" />
             Working Offline. Map layers and data tables are retrieved from local session cache.
           </div>
@@ -268,7 +317,7 @@ export const AppLayout = () => {
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
         <header className={cn(
-          "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between px-4 sm:px-6 z-20 transition-all flex-wrap",
+          "flex-shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between px-4 sm:px-6 z-20 transition-all flex-wrap overflow-hidden",
           showFullscreenElements
             ? "hidden"
             : "flex h-14 sm:h-16"
@@ -282,7 +331,7 @@ export const AppLayout = () => {
             <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
               <MapPin className="h-5 w-5" />
             </div>
-            <span className="font-display font-bold text-surface-900 tracking-tight text-sm">CapeWise GIS</span>
+            <span className="font-display font-bold text-surface-900 tracking-tight text-sm shrink-0 hidden sm:inline">CapeWise GIS</span>
           </Link>
 
           {/* Smart Analytical Search Box Container with Omni-Search Palette */}
@@ -315,7 +364,14 @@ export const AppLayout = () => {
             {/* Current CRS projections details */}
             <button
               type="button"
-              onClick={checkAllServices}
+              onClick={() => {
+                    checkAllServices();
+                    toast({
+                      title: !isOnline ? "Offline" : isAnyOffline ? "Cached sync" : "Live sync",
+                      description: !isOnline ? "Working offline — geospatial providers unreachable." : isAnyOffline ? "Some geospatial services degraded / cached." : "All geospatial services online.",
+                      variant: !isOnline ? "destructive" : isAnyOffline ? "default" : "default"
+                    });
+                  }}
               className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-meta font-mono text-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Click to re-ping gateways"
             >
@@ -329,33 +385,40 @@ export const AppLayout = () => {
             <button
               type="button"
               className={cn(
-              "inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
+              "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
               !isOnline 
                 ? "bg-rose-50 text-rose-700 border-rose-200 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
                 : isAnyOffline
                   ? "bg-amber-50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/50 hover:bg-amber-100"
                   : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
             )}
-              onClick={checkAllServices}
+              onClick={() => {
+                    checkAllServices();
+                    toast({
+                      title: !isOnline ? "Offline" : isAnyOffline ? "Cached sync" : "Live sync",
+                      description: !isOnline ? "Working offline — geospatial providers unreachable." : isAnyOffline ? "Some geospatial services degraded / cached." : "All geospatial services online.",
+                      variant: !isOnline ? "destructive" : isAnyOffline ? "default" : "default"
+                    });
+                  }}
               title="Connection status with geospatial providers"
-              aria-label={!isOnline ? "Working offline" : isAnyOffline ? "Geospatial services degraded / cached" : "Direct geo-sync live"}
+              aria-label={!isOnline ? "Working offline" : isAnyOffline ? "Geospatial services degraded / cached" : "Live sync"}
             >
               {!isOnline ? (
                 <>
                   <WifiOff className="h-3 w-3 text-rose-500 animate-bounce" />
-                  <span className="hidden sm:inline">Offline Mode</span>
+                  <span className="hidden sm:inline">Offline</span>
                   <span className="sm:hidden sr-only">Offline</span>
                 </>
               ) : isAnyOffline ? (
                 <>
                   <Wifi className="h-3 w-3 text-amber-500" />
-                  <span className="hidden sm:inline">Cached Sync Mode</span>
+                  <span className="hidden sm:inline">Cached sync</span>
                   <span className="sm:hidden sr-only">Cached</span>
                 </>
               ) : (
                 <>
                   <Wifi className="h-3 w-3 text-emerald-500" />
-                  <span className="hidden sm:inline">Direct Geo-Sync Live</span>
+                  <span className="hidden sm:inline">Live sync</span>
                   <span className="sm:hidden sr-only">Live</span>
                 </>
               )}
@@ -408,8 +471,8 @@ export const AppLayout = () => {
                     {user?.email || '—'}
                   </p>
                 </div>
-                <div className="px-4 py-2 text-[10px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider border-b border-surface-200/50 dark:border-surface-800/50">
-                  {profile?.role ? profile.role.charAt(0).toUpperCase() + profile.role.slice(1) : 'STANDARD_USER'} · {profile?.tenantId ? profile.tenantId : profile ? 'No workspace' : 'Loading…'}
+                <div className="px-4 py-2 text-[11px] font-mono text-surface-400 dark:text-surface-500 border-b border-surface-200/50 dark:border-surface-800/50">
+                  {profile?.role ? profile.role.replace(/_/g, ' ').toLowerCase() : 'standard user'} · {profile?.tenantId ? profile.tenantId : profile ? 'No workspace' : 'Loading…'}
                 </div>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
@@ -433,7 +496,7 @@ export const AppLayout = () => {
             <Suspense fallback={
               <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
                 <div className="flex flex-col items-center gap-3">
-                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-emerald-500 border-t-transparent" />
+                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
                   <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
                 </div>
               </div>

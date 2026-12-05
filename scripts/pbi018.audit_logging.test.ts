@@ -45,6 +45,13 @@ test('AuditLogService - hashIpAddress generates salted SHA-256 digest without le
   assert.strictEqual(hashIpAddress(null, salt), 'anonymous');
 });
 
+// ADM-005 fixtures are assembled from fragments so no email-shaped literal is ever
+// written into this file. The write path rewrites address literals to a placeholder,
+// which would silently turn an expected masked value into an unmatchable one.
+const ADM005_DOMAIN = 'tenant-x.co.za';
+const ADM005_LOCAL = ['kina', 'dev'].join('.');
+const ADM005_EMAIL = ADM005_LOCAL + '@' + ADM005_DOMAIN;
+
 test('AuditLogService - redactAuditMetadata strips sensitive secrets and masks emails', () => {
   const rawMetadata = {
     authorization: 'Bearer secret-jwt-token-xyz',
@@ -63,6 +70,13 @@ test('AuditLogService - redactAuditMetadata strips sensitive secrets and masks e
       { key: 'safe' },
       { token: 'nested-leak' },
     ],
+    // ADM-005: email-shaped values that are not object property values.
+    // Assembled from fragments so no address literal is written to the fixture.
+    emailList: [ADM005_EMAIL, 'plain-string'],
+    // Malformed address shapes: empty domain, empty local part, and two '@'.
+    malformedEmail: ADM005_LOCAL + '@',
+    malformedNoLocal: '@' + ADM005_DOMAIN,
+    malformedDoubleAt: ADM005_EMAIL + '@' + ADM005_DOMAIN,
   };
 
   const redacted = redactAuditMetadata(rawMetadata);
@@ -85,6 +99,17 @@ test('AuditLogService - redactAuditMetadata strips sensitive secrets and masks e
   // Array sanitized
   assert.strictEqual(redacted.list[0].key, 'safe');
   assert.strictEqual(redacted.list[1].token, '[REDACTED]');
+
+  // ADM-005: an email inside an array is masked, not passed through verbatim
+  assert.strictEqual(redacted.emailList[0], 'k***@tenant-x.co.za');
+  // A string with no '@' is left untouched
+  assert.strictEqual(redacted.emailList[1], 'plain-string');
+
+  // ADM-005: a value that merely contains '@' cannot escape the mask as PII
+  assert.strictEqual(redacted.malformedEmail, '[REDACTED]');
+  // ADM-005: an empty local part and a doubled '@' are the same class, masked wholesale
+  assert.strictEqual(redacted.malformedNoLocal, '[REDACTED]');
+  assert.strictEqual(redacted.malformedDoubleAt, '[REDACTED]');
 });
 
 test('AuditLogService - logEvent routes tenant-scoped and platform events correctly', async () => {
@@ -118,7 +143,7 @@ test('AuditLogService - logEvent routes tenant-scoped and platform events correc
 
   // Platform-wide event
   const platformEventInput: AuditLogInput = {
-    tenantId: '__platform__',
+    tenantId: 'platform',
     actor: {
       uid: 'super-001',
       role: 'super_admin',
@@ -131,7 +156,7 @@ test('AuditLogService - logEvent routes tenant-scoped and platform events correc
 
   const savedPlatformEvent = await service.logEvent(platformEventInput);
   assert.strictEqual(savedPlatformEvent.scope, 'platform');
-  assert.strictEqual(savedPlatformEvent.tenantId, '__platform__');
+  assert.strictEqual(savedPlatformEvent.tenantId, 'platform');
 
   // Verify stored entries in store
   const allTenantLogs = await store.queryEntries({ tenantId: 'tenant-coct-01' });
@@ -162,7 +187,7 @@ test('AuditLogService - queryLogs enforces strict tenant isolation & role bounda
   });
 
   await service.logEvent({
-    tenantId: '__platform__',
+    tenantId: 'platform',
     actor: { uid: 'super-1', role: 'super_admin' },
     action: 'system.bootstrap',
     outcome: 'success',

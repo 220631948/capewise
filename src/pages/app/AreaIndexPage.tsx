@@ -90,13 +90,13 @@ export const AreaIndexPage = () => {
                Area intelligence will appear here once verified sources are connected. Use the map to explore regions currently.
             </p>
             <div className="mt-6 flex items-center gap-4">
-              <Link to="/app/map">
-                <Button>Go to Map Workspace</Button>
-              </Link>
+              <Button asChild>
+                <Link to="/app/map">Go to Map Workspace</Link>
+              </Button>
               {/* Dummy link to demonstrate the area detail route */}
-              <Link to="/app/areas/cbd-precinct">
-                 <Button variant="outline">Preview Area Detail Shell</Button>
-              </Link>
+              <Button asChild variant="outline">
+                <Link to="/app/areas/cbd-precinct">Preview Area Detail Shell</Link>
+              </Button>
             </div>
           </div>
 

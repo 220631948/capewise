@@ -1,0 +1,1 @@
+../../.agents/custom-agents/gis-invariants-reviewer.md

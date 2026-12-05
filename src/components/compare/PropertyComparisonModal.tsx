@@ -33,9 +33,17 @@
  *   - Returns null when the compare list is empty.
  *   - Cadastral area read from data.properties['SHAPE.STArea()'].
  *   - Columns are 480px wide with horizontal scroll for >2 items.
+ *   - 2026-11-29: removed fabricated fallbacks. Absent values render as
+ *     "Not recorded" / "Suburb not recorded" / "Zoning not recorded" /
+ *     "Property type not recorded" instead of invented data. No placeholder
+ *     parcel is ever synthesised to fill a comparison column.
  *
  * AI AGENT NOTES:
- *   - data fields are loosely typed; nullable fallbacks are inline defaults.
+ *   - data fields are loosely typed; a missing value must render as
+ *     "Not recorded", never as an invented default. Formatting a missing
+ *     valuation as "ZAR 0" asserts a fact the dataset does not carry.
+ *   - The single-item column carries exactly one CTA (minimize to the map to
+ *     pick another parcel); it never fabricates a second item.
  * ============================================================
  */
 import React, { useState } from 'react';
@@ -116,7 +124,9 @@ export const PropertyComparisonModal: React.FC = () => {
             {compareItems.map((item, index) => {
               const data = item.data;
               const formatCurrency = (val: any) => {
-                if (!val) return 'ZAR 0';
+                if (val === null || val === undefined || val === '' || Number.isNaN(Number(val))) {
+                  return 'Not recorded';
+                }
                 return new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(Number(val));
               };
 
@@ -143,7 +153,7 @@ export const PropertyComparisonModal: React.FC = () => {
                     <h3 className="text-xl font-bold text-surface-900 tracking-tight">{item.title}</h3>
                     <p className="text-sm text-surface-500 flex items-center gap-1.5 mt-1">
                       <MapPin className="w-3.5 h-3.5" />
-                      {item.subtitle || data?.suburb || 'Cape Town Suburb'}
+                      {item.subtitle || data?.suburb || 'Suburb not recorded'}
                     </p>
                   </div>
 
@@ -156,14 +166,14 @@ export const PropertyComparisonModal: React.FC = () => {
                            <Tag className="w-3.5 h-3.5" />
                            <span className="text-[10px] font-bold uppercase tracking-widest">Rateable Value</span>
                          </div>
-                         <p className="font-mono text-lg font-bold text-surface-900">{formatCurrency(data?.landValue || data?.lastValuation || 0)}</p>
+                         <p className="font-mono text-lg font-bold text-surface-900">{formatCurrency(data?.landValue ?? data?.lastValuation ?? data?.valuationZar ?? null)}</p>
                        </div>
                        <div className="p-4 bg-surface-50 rounded-xl border border-surface-100">
                          <div className="flex items-center gap-1.5 text-surface-400 mb-1">
                            <Building2 className="w-3.5 h-3.5" />
                            <span className="text-[10px] font-bold uppercase tracking-widest">Zoning</span>
                          </div>
-                         <p className="text-sm font-semibold text-surface-900 truncate">{data?.zoning || 'Residential 1'}</p>
+                         <p className="text-sm font-semibold text-surface-900 truncate">{data?.zoning || 'Zoning not recorded'}</p>
                        </div>
                     </div>
 
@@ -176,7 +186,7 @@ export const PropertyComparisonModal: React.FC = () => {
                         </div>
                         <div className="flex justify-between py-1 border-b border-surface-50">
                           <dt className="text-surface-500 font-medium text-xs">Property Type</dt>
-                          <dd className="font-semibold text-surface-900 text-xs">{data?.propertyType || 'Freehold'}</dd>
+                          <dd className="font-semibold text-surface-900 text-xs">{data?.propertyType || 'Property type not recorded'}</dd>
                         </div>
                         <div className="flex justify-between py-1 border-b border-surface-50">
                           <dt className="text-surface-500 font-medium text-xs">Bedrooms</dt>
@@ -213,9 +223,16 @@ export const PropertyComparisonModal: React.FC = () => {
                   <Scale className="w-8 h-8 text-surface-300" />
                 </div>
                 <h3 className="font-bold text-surface-900 mb-2">Add another property</h3>
-                <p className="text-sm text-surface-500 max-w-[280px]">
+                <p className="text-sm text-surface-500 max-w-[280px] mb-4">
                   Select "Compare" on another ERF parcel to enable side-by-side comparative analysis of metrics and history.
                 </p>
+                <Button
+                  size="sm"
+                  onClick={() => setIsMinimized(true)}
+                  className="bg-primary-700 hover:bg-primary-800 text-white rounded-full px-4"
+                >
+                  Pick another parcel
+                </Button>
               </div>
             )}
           </div>

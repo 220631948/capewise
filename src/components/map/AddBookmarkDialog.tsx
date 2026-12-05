@@ -34,6 +34,8 @@
  *     Firestore bookmark document write on submit.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 7): label and notes placeholders reworded to sentence
+ *     case with ellipses dropped (C7).
  *   - Requires an active project to attach the bookmark.
  *   - Source type is inferred from the currently focused feature.
  *   - 2026-09-09: Added keyboard Escape key dismissal and 44px accessible close button.
@@ -190,7 +192,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
               required
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder="e.g. Interesting parcel, Central business district..."
+              placeholder="e.g. Interesting parcel, central business district"
               className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-rose-500 bg-surface-50"
             />
           </div>
@@ -200,7 +202,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Add your analysis or context..."
+              placeholder="Add your analysis or context"
               rows={3}
               className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-rose-500 bg-surface-50 resize-none"
             />

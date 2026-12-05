@@ -167,7 +167,7 @@ export const ProjectDetailPage: React.FC = () => {
                   <Button 
                      disabled
                      aria-describedby="project-verification-unavailable"
-                     className="bg-purple-600 hover:bg-purple-700 text-white text-xs flex items-center gap-1.5"
+                     className="bg-primary-600 hover:bg-primary-500 text-surface-50 text-xs flex items-center gap-1.5"
                   >
                      <Bot className="h-4 w-4" /> Agent Inspector
                   </Button>
@@ -287,11 +287,9 @@ export const ProjectDetailPage: React.FC = () => {
                               <BookmarkIcon className="h-5 w-5 text-surface-400" />
                               Bookmarks
                            </h2>
-                           <Link to="/app/map">
-                              <Button variant="outline" size="sm" className="text-xs">
-                                 Go to Map
-                              </Button>
-                           </Link>
+                           <Button asChild variant="outline" size="sm" className="text-xs">
+                             <Link to="/app/map">Go to Map</Link>
+                           </Button>
                         </div>
                         
                         {isLoadingBookmarks ? (

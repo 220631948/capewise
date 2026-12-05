@@ -1,0 +1,66 @@
+/**
+ * ============================================================================
+ * FILE: src/pages/__tests__/LegalDataPage.unit.test.ts
+ * PURPOSE:
+ *   Unit tests for the legal and data transparency surfaces mounted on this
+ *   branch. Verifies real public components, routes, and statutory disclosures
+ *   without importing the unmerged LegalDataPage candidate from another branch.
+ *
+ * RESPONSIBILITIES:
+ *   - Verify public legal/data page modules export usable components
+ *   - Verify the five public transparency routes remain mounted
+ *   - Verify POPIA and PAIA disclosures remain in their owning pages
+ * ============================================================================
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PaiaPage } from '../PaiaPage';
+import { PrivacyPage } from '../PrivacyPage';
+import { SourcesPage } from '../SourcesPage';
+import { TermsPage } from '../TermsPage';
+
+const PUBLIC_COMPONENTS = {
+  PaiaPage,
+  PrivacyPage,
+  SourcesPage,
+  TermsPage,
+};
+
+const PUBLIC_TRANSPARENCY_ROUTES = ['/sources', '/rates', '/privacy', '/paia', '/terms'];
+
+function readPageSource(pageName: string): string {
+  return readFileSync(new URL(`../${pageName}.tsx`, import.meta.url), 'utf8');
+}
+
+describe('Legal & data transparency surface invariants', () => {
+  it('exports the public legal and data components implemented on this branch', () => {
+    for (const [name, component] of Object.entries(PUBLIC_COMPONENTS)) {
+      assert.equal(typeof component, 'function', `${name} must be a React functional component`);
+    }
+  });
+
+  it('mounts all five public transparency routes', () => {
+    const appSource = readFileSync(new URL('../../App.tsx', import.meta.url), 'utf8');
+
+    for (const route of PUBLIC_TRANSPARENCY_ROUTES) {
+      assert.ok(
+        appSource.includes(`path="${route}"`),
+        `App.tsx must mount ${route} in the public route surface`
+      );
+    }
+  });
+
+  it('keeps statutory privacy and access-to-information disclosures in their owning pages', () => {
+    const privacySource = readPageSource('PrivacyPage');
+    assert.ok(privacySource.includes('Section 72'), 'PrivacyPage must retain the POPIA Section 72 disclosure');
+    assert.ok(
+      privacySource.includes('Information Regulator'),
+      'PrivacyPage must retain Information Regulator guidance'
+    );
+
+    const paiaSource = readPageSource('PaiaPage');
+    assert.ok(paiaSource.includes('Section 51'), 'PaiaPage must retain the PAIA Section 51 manual disclosure');
+  });
+});

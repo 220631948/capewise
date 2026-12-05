@@ -30,6 +30,12 @@ DATA FLOW:
 CHANGE NOTES:
   - Keep flag tables in sync with the script usage() text
   - Cron PATH note is load-bearing: cron ships a minimal PATH
+  - 2026-11-30: cron line and systemd unit repointed to this repository's
+    working-tree path (`/home/mr/Desktop/capewise`); they previously pointed at
+    `/home/mr/Desktop/firebase-project`, an unrelated checkout that is not present
+    on this machine, so a following operator would have installed a timer whose
+    `WorkingDirectory` did not exist. Script name, flags and log paths were
+    re-verified against `scripts/sync-jules-prs.sh` and `.logs/` and are unchanged.
 
 AI AGENT NOTES:
   - Never document push/merge steps here: workflow is local-only
@@ -80,7 +86,7 @@ than the script, e.g. `JULES_PATTERN='^jules' ./scripts/sync-jules-prs.sh`.
 crontab -e
 # Daily Jules PR sync, 07:00 local, logs to .logs/jules-sync-cron.log
 PATH=/usr/local/bin:/usr/bin:/bin
-0 7 * * * cd /home/mr/Desktop/firebase-project && ./scripts/sync-jules-prs.sh --yes >> .logs/jules-sync-cron.log 2>&1
+0 7 * * * cd /home/mr/Desktop/capewise && ./scripts/sync-jules-prs.sh --yes >> .logs/jules-sync-cron.log 2>&1
 ```
 
 Adapt the repo path when this is set up on another machine. `gh`
@@ -96,8 +102,8 @@ Description=Daily Jules PR sync (local only)
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/mr/Desktop/firebase-project
-ExecStart=/home/mr/Desktop/firebase-project/scripts/sync-jules-prs.sh --yes
+WorkingDirectory=/home/mr/Desktop/capewise
+ExecStart=/home/mr/Desktop/capewise/scripts/sync-jules-prs.sh --yes
 ```
 
 `~/.config/systemd/user/jules-sync.timer`:

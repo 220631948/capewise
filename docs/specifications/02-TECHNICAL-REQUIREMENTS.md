@@ -5,6 +5,14 @@ PURPOSE: Describes how CapeWise is actually built today, the architecture decisi
 LAST-VERIFIED: 2026-10-08 against package.json, src/App.tsx, src/main.tsx, server.ts,
   src/db/*, src/index.css, firebase.json, .github/workflows, vite.config.ts.
 CHANGE NOTES:
+  - 2026-11-29 (TRD-A11Y-001 factual correction): the landmark status changed from
+    "partially present (`LoadingFallback` sets `role="main"`)" to CURRENT. The
+    duplicate-<main> defect was in `src/App.tsx`'s outer Suspense fallback, which
+    mounted inside the layout's landmark on every public-route lazy swap; the
+    fallback now renders a plain `<div role="status" aria-live="polite">`.
+    No requirement or design decision changed. Evidence:
+    `src/App.tsx`, `src/layouts/AppLayout.tsx:475`, `src/layouts/PublicLayout.tsx:172`,
+    `scripts/qa/verify-main-landmark-contract.test.mjs` (4/4 pass 2026-11-29).
   - 2026-10-08 (Task #6 factual re-derivation only — no requirement or design decision changed):
     §3 stack table — `@radix-ui/*` is 13 packages (was 14), `@turf/*` is 17 (was 20), and
     `tailwind-merge` `^3.7.0` now has a stated version (the row gave three names, two versions).
@@ -516,7 +524,7 @@ and `/api/cct-cadastre` (`:824`, base + `/*splat`). The columns now reconcile wi
 |---|---|---|---|---|
 | `/api/planning` | 15 | 0 | 15 | Rate-limited but unauthenticated; includes submissions POST, `agent/execute`, `suitability/evaluate`, `dossier/generate`, `simulate-infrastructure` |
 | `/api/maps` | 11 | 0 | 11 | Google Platform proxies — quota/cost exposure to anonymous callers. Corrected from 10/10: `/api/maps/elevation` `:4107` was missing |
-| `/api/admin` | 9 | 8 | 4 | **Well guarded** (`adminRequireRole`), except `/api/admin/bootstrap` |
+| `/api/admin` | 9 | 8 | 4 | **Well guarded** (`adminRequireRole`); `/api/admin/bootstrap` gained `requireAuth()` + `adminRequireRole` + a limiter under VQ-002 |
 | `/api/db` | 8 | 7 | 0 | Notes/observations/leads CRUD; the DELETE on `property-notes/:noteId` is unguarded. Three of these 8 patterns are the GET+POST twins on `:propertyId` that collapse to 5 unique paths |
 | `/api/context` | 7 | 0 | 0 | Weather/air/fires/seismic/EO/dossier/enrich; reads are plausibly public, the two POSTs are not |
 | `/api/auth` | 6 | 3 | 5 | Includes `dev-login` handler pair and `seed-if-empty` |
@@ -790,7 +798,12 @@ statement for the app is "the process must not restart while work is in flight".
 ## 23. Accessibility Technical Requirements
 
 **TRD-A11Y-001** semantic landmarks and headings, a real skip link, and one `<main>` per route —
-partially present (`LoadingFallback` sets `role="main"`). **TRD-A11Y-002** visible `focus-ring`
+CURRENT as of 2026-11-29. The landmark is owned by the layouts
+(`src/layouts/AppLayout.tsx:475`, `src/layouts/PublicLayout.tsx:172`, both
+`id="main-content"`); the outer `<Suspense>` fallback in `src/App.tsx` no longer
+renders a `<main>`, so a public-route lazy swap no longer nests a second
+`role="main"` inside the layout's landmark. Guarded by
+`scripts/qa/verify-main-landmark-contract.test.mjs`. **TRD-A11Y-002** visible `focus-ring`
 token, keyboard operability of the map tools and dialogs, focus returned on close, and error
 summaries tied to fields via `aria-describedby`. **TRD-A11Y-003** contrast in both themes,
 `prefers-reduced-motion` respected (CURRENT via `MotionConfig`), 44 px targets (CURRENT in map

@@ -124,7 +124,7 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
                  onClick={() => onRadiusChange?.(r)}
                  aria-pressed={radius === r}
                  className={cn(
-                   "text-[9px] font-bold px-1.5 py-0.5 rounded border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                   "text-[9px] font-bold px-1.5 py-0.5 rounded border transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                    radius === r 
                     ? "bg-primary-500 border-primary-500 text-white shadow-sm" 
                     : "bg-surface-50 border-surface-200 text-surface-500 hover:border-primary-400"
@@ -194,7 +194,7 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
             <div className="space-y-2">
               <p className="text-[10px] font-bold text-surface-500 uppercase tracking-widest px-1">Detailed Breakdown</p>
               {results.map((group, idx) => (
-                <div key={`${group.category}-${idx}`} className="group p-3 bg-surface-50 border border-surface-100 rounded-xl transition-all">
+                <div key={`${group.category}-${idx}`} className="group p-3 bg-surface-50 border border-surface-100 rounded-xl transition-[color,background-color,border-color,opacity,transform]">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="h-8 w-8 bg-surface-50 rounded-lg flex items-center justify-center text-surface-400 group-hover:text-primary-500 transition-colors">

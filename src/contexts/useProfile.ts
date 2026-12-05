@@ -35,7 +35,12 @@
  *     ProfileContextValue: { profile, loading, error, updateProfile, role flags, browseMode, toggleBrowseMode, setBrowseMode }
  *
  * CHANGE NOTES:
- *   - Known admin emails may be auto-promoted to super_admin, but ONLY while the Firebase emulator flag (`VITE_USE_FIREBASE_EMULATOR=true`) is active. In live mode the fallback profile fabricates nothing: no tenantId/tenantName, no admin role — server claims and the `user_profiles/{uid}` document are the only role authorities (AGENTS.md §6: email addresses are not role authority). QA defect S2-001 (2026-10-18).
+*   - 2026-11-27 (ADM-009): VIEW MODE is now persisted by a single effect on
+*     `browseMode`, so both the toggle and the direct `setBrowseMode` (used by
+*     Map3DPage) survive a hard refresh. Previously only the toggle wrote
+*     `capewise_browse_mode`, so a direct set was lost on reload and the shell
+*     reverted to the 'admin' default.
+*   - Known admin emails may be auto-promoted to super_admin, but ONLY while the Firebase emulator flag (`VITE_USE_FIREBASE_EMULATOR=true`) is active. In live mode the fallback profile fabricates nothing: no tenantId/tenantName, no admin role — server claims and the `user_profiles/{uid}` document are the only role authorities (AGENTS.md §6: email addresses are not role authority). QA defect S2-001 (2026-10-18).
  *   - Prevented infinite re-render loop on admin role promotion by keying on profile?.role and guarding execution with attemptedRolePromotionRef.
  *   - 2026-09-06: Added resilience timeout to onSnapshot listener to resolve fallback profile after 2.5s and prevent hanging TenantAuthGuard loading states during initial network negotiation.
  *   - 2026-09-07: Updated defaultZoom from 12 to 14 to match City of Cape Town cadastral resolution scale.
@@ -213,12 +218,25 @@ function useProfileInternal(): ProfileContextValue {
     return 'admin';
   });
 
+  // ADM-009: persist VIEW MODE on every change, whichever setter produced it.
+  // The toggle used to be the only path that wrote localStorage, so the direct
+  // setBrowseMode call in Map3DPage.tsx (returning to "MAP & GIS") changed
+  // React state without persisting it — a hard refresh then reverted the shell
+  // to the 'admin' default. One effect covers both paths.
+  useEffect(() => {
+    try {
+      localStorage.setItem('capewise_browse_mode', browseMode);
+    } catch {
+      // Storage unavailable (private mode / SSR); VIEW MODE stays session-only.
+    }
+  }, [browseMode]);
+
+  const setBrowseMode = useCallback((value: React.SetStateAction<'admin' | 'general'>) => {
+    setBrowseModeState(value);
+  }, []);
+
   const toggleBrowseMode = useCallback(() => {
-    setBrowseModeState(prev => {
-      const next = prev === 'admin' ? 'general' : 'admin';
-      localStorage.setItem('capewise_browse_mode', next);
-      return next;
-    });
+    setBrowseModeState(prev => (prev === 'admin' ? 'general' : 'admin'));
   }, []);
 
   const resolvedBrowseMode = isAdmin ? browseMode : 'general';
@@ -242,7 +260,7 @@ function useProfileInternal(): ProfileContextValue {
     isTenantAdmin,
     browseMode: resolvedBrowseMode,
     toggleBrowseMode,
-    setBrowseMode: setBrowseModeState
+    setBrowseMode
   }), [
     resolvedProfile,
     loading,
@@ -252,7 +270,8 @@ function useProfileInternal(): ProfileContextValue {
     isSuperAdmin,
     isTenantAdmin,
     resolvedBrowseMode,
-    toggleBrowseMode
+    toggleBrowseMode,
+    setBrowseMode
   ]);
 }
 

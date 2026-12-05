@@ -39,6 +39,8 @@
  *     Tool activations, route navigation, panel expansion toggles.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8): all nine rail tool and route-jump controls
+ *     transition colors rather than transition-all (L17).
  *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (adaptive glassmorphism, 48px square touch targets, cleaned dark:bg-surface-100 inversions, active border-l-2/ring tokens, token safety removing raw text-white).
  *   - 2026-10-28: Normalized expandable drawer tokens to canonical surface-50/200/900 per AGENTS.md §7
  *     to prevent dark mode surface inversion and guarantee >=4.5:1 WCAG AA contrast.
@@ -234,7 +236,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             aria-label="Layers & Cadastre"
             title="Layers & Cadastre"
             className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTool === 'layers' && isExpanded
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
@@ -251,7 +253,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             aria-label="Universal Search"
             title="Universal Search"
             className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTool === 'search' && isExpanded
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
@@ -268,7 +270,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             aria-label="Analytical Filters"
             title="Analytical Filters"
             className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTool === 'filters' && isExpanded
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
@@ -285,7 +287,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             aria-label="Saved Bookmarks"
             title="Saved Bookmarks"
             className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTool === 'bookmarks' && isExpanded
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
@@ -302,7 +304,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             aria-label="Projects & Drawings"
             title="Projects & Drawings"
             className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTool === 'projects' && isExpanded
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
@@ -320,7 +322,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             title="Command Center Dashboard"
             aria-label="Command Center Dashboard"
             className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               location.pathname.startsWith('/app/dashboard')
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
@@ -335,7 +337,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             title="Urban Planning & Zoning Studio"
             aria-label="Urban Planning & Zoning Studio"
             className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               location.pathname.startsWith('/app/planning')
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
@@ -350,7 +352,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             title="MPRA Section 49 Valuation Appeals"
             aria-label="MPRA Section 49 Valuation Appeals"
             className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               location.pathname.startsWith('/app/appeals')
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
@@ -365,7 +367,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             title="Workspace Library"
             aria-label="Workspace Library"
             className={cn(
-              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-all cursor-pointer',
+              'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               location.pathname.startsWith('/app/library')
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
@@ -401,7 +403,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
         <div className="flex-1 h-full flex flex-col min-w-0 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border-r border-surface-200/70 dark:border-surface-700/60 shadow-xl overflow-hidden">
           {/* Header */}
           <div className="px-3.5 py-2 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center justify-between bg-surface-50/90 dark:bg-surface-900/90 shrink-0 h-13">
-            <h2 className="text-xs font-semibold text-surface-900 dark:text-surface-100 uppercase tracking-wider font-display truncate">
+            <h2 className="text-xs font-semibold text-surface-900 dark:text-surface-100 font-display truncate">
               {getToolTitle()}
             </h2>
             <button

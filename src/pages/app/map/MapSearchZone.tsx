@@ -24,7 +24,7 @@
  *   - MapSearchZoneProps interface
  *
  * DEPENDENCIES:
- *   - react, lucide-react (Search, X, PenTool, Ruler, Sparkles)
+ * *   - react, lucide-react (Search, X, PenTool, Ruler, Layers, Filter)
  *   - @/components/ai/SpatialCommandBar
  *   - @/store/overlayRegistryStore (useOverlayRegistry)
  *
@@ -33,6 +33,10 @@
  *   Output: Search query execution, tool deactivation, mode transitions
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8/9): search icon no longer scales on group hover -
+ *     it now steps to primary-600 via transition-colors (M7). Morphing strip and
+ *     AI Query button transition named properties, not transition-all (L17).
+ *     Active-tool label moved to sentence case, normal tracking and 11px (L11).
  *   - 2026-11-07: Workstream 2 refactor: Refined Spatial Studio aesthetic (adaptive glassmorphism, surface-50/85 dark:surface-900/85, surface tokens, 44px touch targets), replaced text-white with text-surface-50, and ensured clear vertical spacing without collision.
  *   - 2026-11-07: Safe-area insets, mobile max-width clamping, 44px minimum touch targets, and focus-visible rings for WCAG 2.2 AA compliance.
  *
@@ -43,7 +47,7 @@
  */
 
 import React from "react";
-import { Search, X, PenTool, Ruler, Layers, Sparkles } from "lucide-react";
+import { Search, X, PenTool, Ruler, Layers, Filter } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SpatialCommandBar } from "@/components/ai/SpatialCommandBar";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
@@ -80,7 +84,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
       className="absolute top-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 isolate z-[var(--z-tool-strip,30)] pointer-events-auto flex flex-col items-center gap-2 max-w-[calc(100vw-1rem)] w-[calc(100vw-1rem)] sm:max-w-2xl sm:w-auto px-2 sm:px-0"
     >
       {/* Dynamic Morphing Strip Container */}
-      <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl p-1.5 transition-all duration-300 w-full sm:w-auto overflow-x-auto sm:overflow-visible scrollbar-none">
+      <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 shadow-xl rounded-xl p-1.5 transition-[top] duration-300 w-full sm:w-auto overflow-x-auto sm:overflow-visible scrollbar-none">
         {!isToolActive ? (
           /* Mode A: Idle Global Command Bar */
           <div className="flex items-center gap-2 px-2 py-1">
@@ -95,11 +99,11 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
               title="Search addresses, Erven, or prompt AI (⌘K)"
               aria-label="Search addresses, Erven, or prompt AI (Command K)"
             >
-              <Search className="w-4 h-4 text-primary-500 group-hover:scale-110 transition-transform" aria-hidden="true" />
+              <Search className="w-4 h-4 text-primary-500 group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors" aria-hidden="true" />
               <span className="font-medium hidden sm:inline truncate pr-28">
-                Search Erf, Address, or Natural Query...
+                Search Erf, address, or natural query
               </span>
-              <span className="font-medium sm:hidden">Search GIS...</span>
+              <span className="font-medium sm:hidden">Search GIS</span>
               <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-surface-200/70 dark:border-surface-700/60 bg-surface-100 dark:bg-surface-800 text-[10px] font-mono tabular-nums text-surface-500">
                 ⌘K
               </kbd>
@@ -112,7 +116,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
               type="button"
               onClick={() => setShowSpatialBuilder(!showSpatialBuilder)}
               className={cn(
-                "flex items-center gap-1.5 min-h-[44px] px-3 py-1 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                "flex items-center gap-1.5 min-h-[44px] px-3 py-1 rounded-xl text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                 showSpatialBuilder
                   ? "bg-primary-600 text-surface-50 shadow-sm"
                   : "text-surface-600 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800",
@@ -120,14 +124,17 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
               aria-label={showSpatialBuilder ? "AI Query — Close spatial builder" : "AI Query — Toggle AI Spatial Filter"}
               title="AI Spatial Filter & Natural Query Builder"
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+              {/* A plain filter glyph, not a sparkle: the button opens the spatial filter
+                  builder, and a magic-wand icon promises something the tool does
+                  not do. Same set, text-role colour. */}
+              <Filter className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">AI Query</span>
             </button>
           </div>
         ) : (
           /* Mode B: Active Tool Parameter Strip */
           <div className="flex items-center gap-3 px-2 py-1 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400">
+            <div className="flex items-center gap-2 text-[11px] font-bold tracking-normal text-primary-600 dark:text-primary-400">
               {activePrimaryTool === "draw" && <PenTool className="w-4 h-4" />}
               {activePrimaryTool === "measure" && <Ruler className="w-4 h-4" />}
               {activePrimaryTool === "buffer" && <Layers className="w-4 h-4" />}

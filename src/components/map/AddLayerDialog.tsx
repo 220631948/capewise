@@ -33,6 +33,10 @@
  *     Imported layer persisted to the tenant workspace / layer registry.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 7): protocol badge raised from 9px to 11px (L18) and the
+ *     detect/inject buttons transition-colors instead of transition-all with
+ *     active:scale-95 (L17). Source-URL placeholder given a concrete
+ *     well-formed example instead of a "..." stub (C7).
  *   - URL import requires the remote service to support OGC capabilities.
  *   - File import only supports GeoJSON payloads.
  *   - 2026-09-05 a11y: added tablist/tab semantics with aria-selected to import tabs.
@@ -195,20 +199,20 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                <Input 
                  value={url} 
                  onChange={e => setUrl(e.target.value)}
-                 placeholder="https://.../data.geojson"
+                 placeholder="https://example.com/data.geojson"
                  className="h-10 bg-surface-50 border-surface-100 font-mono text-[10px] rounded-lg"
                />
             </div>
             
             {!detectedService ? (
-              <Button onClick={handleDetect} disabled={isDetecting || !url} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-all active:scale-95 text-white">
+              <Button onClick={handleDetect} disabled={isDetecting || !url} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50">
                  {isDetecting ? 'Sensing Service Type...' : 'Analyze & Inject'}
               </Button>
             ) : (
               <div className="bg-primary-500/10 p-4 rounded-xl text-xs border border-primary-500/20 animate-in slide-in-from-bottom-2">
                  <p className="font-bold text-primary-400 border-b border-primary-500/20 pb-2 mb-3 flex justify-between">
                    <span>Protocol Isolated</span>
-                   <span className="uppercase text-[9px] bg-primary-500/20 px-1.5 py-0.5 rounded tracking-tighter text-primary-300">{detectedService.type}</span>
+                   <span className="text-[11px] bg-primary-500/20 px-1.5 py-0.5 rounded tracking-tighter text-primary-300">{detectedService.type}</span>
                  </p>
                  {detectedService.layers && detectedService.layers.length > 0 && (
                     <p className="text-[10px] font-bold text-primary-400/80 uppercase mb-3 text-center">
@@ -278,7 +282,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               <Button 
                 onClick={handleUploadSubmit} 
                 disabled={!uploadFile || isImporting || !uploadName.trim() || !profile} 
-                className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-all active:scale-95 text-white"
+                className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50"
               >
                  {isImporting ? 'Validating & Uploading...' : 'Upload & Validate Layer'}
               </Button>

@@ -29,7 +29,7 @@ All 4 tasks completed with **zero regressions**, **100% test pass rate (215/215 
 |:---|:---|:---:|:---|
 | **HPOZ & Planning Test Suite** | `npx tsx scripts/test-planning-heritage.ts` | **PASS** | 215 passed, 0 failed across 4 sections |
 | **Dossier Trust Test Suite** | `npx tsx scripts/test-dossier-trust.ts` | **PASS** | 50 passed, 0 failed (23 de-fab + 27 tax/dossier) |
-| **SARS Section 13quad UDZ Suite**| `npx tsx scripts/test-udz-tax.ts` | **PASS** | 97 passed, 0 failed |
+| **SARS Section 13quad UDZ Suite**| `npx tsx scripts/test-udz-tax.ts` | **PASS** | 99 passed, 0 failed |
 | **3D Massing & Envelope Suite** | `npx tsx scripts/test_zoning_envelope_massing.ts` | **PASS** | 102 passed, 0 failed |
 | **TypeScript Compilation** | `npx tsc --noEmit` | **PASS** | 0 errors across entire workspace |
 | **ESLint Static Analysis** | `npx eslint --quiet <touched-files>` | **PASS** | 0 errors / 0 warnings on new files |

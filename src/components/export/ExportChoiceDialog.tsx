@@ -154,7 +154,7 @@ function ScopeRadio({
           <span
             className={cn(
               'inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold',
-              checked ? 'border-primary-500/40 bg-primary-500/10 text-primary-700 dark:text-primary-300' : 'border-surface-300 bg-surface-100 text-surface-700',
+              checked ? 'border-primary-500/40 bg-primary-500/10 text-primary-800 dark:text-primary-300' : 'border-surface-300 bg-surface-100 text-surface-700',
             )}
           >
             {option.count.toLocaleString('en-ZA')} records

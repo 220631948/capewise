@@ -2,9 +2,9 @@
  * ============================================================
  * FILE: src/pages/app/ComparePage.tsx
  * PURPOSE:
- *   Side-by-side comparison view for up to four compare items (parcels,
- *   areas, saved maps, bookmarks). Renders live comparison columns plus an
- *   AI-generated comparison summary.
+ *   Side-by-side comparison view for up to MAX_COMPARE_ITEMS compare items
+ *   (parcels, areas, saved maps, bookmarks). Renders live comparison columns
+ *   plus an AI-generated comparison summary.
  *
  * RESPONSIBILITIES:
  *   - Render compare columns from CompareContext state
@@ -23,7 +23,8 @@
  *   - LiveCompareColumn / AIComparisonSummary composition
  *
  * DEPENDENCIES:
- *   - @/contexts/CompareContext (useCompareState, CompareItemType)
+ *   - @/contexts/CompareContext (useCompareState, CompareItemType,
+ *     MAX_COMPARE_ITEMS)
  *   - @/components/compare/LiveCompareColumn, AIComparisonSummary
  *   - @/hooks/useProjects
  *   - @/components/ui (Button, DataStatusBanner)
@@ -35,7 +36,8 @@
  *     Comparison columns UI; compare-tray mutations; navigation
  *
  * CHANGE NOTES:
- *   - Compare list capped at four items (add column hidden beyond that)
+ *   - Compare list capped at MAX_COMPARE_ITEMS (add column hidden beyond that);
+ *     the cap is read from the context, never restated as a literal.
  *   - 2026-09-04 UI/UX: empty state uses shared EmptyState; columns scroll
  *     horizontally instead of overflowing the page.
  *   - 2026-09-22 (CW-DEC-003 MVP): criteria weighting (extent, affordability,
@@ -49,7 +51,7 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Trash2, Map, LayoutDashboard, Component, Bookmark, Building2, MapPin, Tag, MessageSquare, Plus, ShieldCheck, Info } from 'lucide-react';
-import { useCompareState, CompareItemType } from '@/contexts/CompareContext';
+import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button, EmptyState } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useProjects } from '@/hooks/useProjects';
@@ -309,7 +311,7 @@ export const ComparePage = () => {
                  ))}
                  
                  {/* Add more column */}
-                 {compareItems.length < 4 && (
+                 {compareItems.length < MAX_COMPARE_ITEMS && (
                     <div className="w-[300px] shrink-0 border-2 border-dashed border-surface-200 rounded-lg flex flex-col items-center justify-center p-6 text-center text-surface-500 hover:text-surface-700 hover:border-surface-300 hover:bg-surface-100 transition-colors cursor-pointer" onClick={() => navigate('/app/map')}>
                        <Plus className="w-8 h-8 mb-2 text-surface-400" />
                        <span className="font-medium text-sm">Add Item</span>

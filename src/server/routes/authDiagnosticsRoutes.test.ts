@@ -249,33 +249,33 @@ test('fail-closed: adminApp null answers 500 and reads neither the env nor the A
 // GET /api/auth/status
 // ---------------------------------------------------------------------------
 
-test('status reports exists false for an empty users collection using a bounded read', async () => {
+test('status answers a generic ok for an empty users collection using a bounded read', async () => {
   const { deps, calls } = makeDeps({ empty: true });
   await start(deps);
   try {
     const { status, body } = await get('/api/auth/status');
     assert.equal(status, 200);
-    assert.deepEqual(body, { exists: false });
+    assert.deepEqual(body, { status: 'ok' });
     assert.deepEqual(calls.collection, ['users']);
     assert.deepEqual(calls.limit, [1], 'the probe must stay bounded to one document');
   } finally { stop(); }
 });
 
-test('status reports exists true when a user document exists', async () => {
+test('status answers the same generic ok when a user document exists', async () => {
   const { deps } = makeDeps({ empty: false });
   await start(deps);
   try {
     const { body } = await get('/api/auth/status');
-    assert.deepEqual(body, { exists: true });
+    assert.deepEqual(body, { status: 'ok' }, 'response must not distinguish an existing user from an empty database');
   } finally { stop(); }
 });
 
-test('status never returns more than the boolean', async () => {
+test('status never exposes an existence oracle', async () => {
   const { deps } = makeDeps({ empty: false });
   await start(deps);
   try {
     const { body } = await get('/api/auth/status');
-    assert.deepEqual(Object.keys(body).sort(), ['exists'], 'no email, uid or count may be exposed by a public probe');
+    assert.deepEqual(Object.keys(body).sort(), ['status'], 'no exists flag, email, uid or count may be exposed by a public probe');
   } finally { stop(); }
 });
 

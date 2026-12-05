@@ -188,9 +188,9 @@ export const SavedMapsPage = () => {
                         >
                            Delete
                         </Button>
-                        <Link to={`/app/map`} state={{ savedMapId: map.id }}>
-                           <Button size="sm" className="min-h-[44px] text-xs px-4 bg-primary-600 hover:bg-primary-700 text-white">Open Map</Button>
-                        </Link>
+                        <Button asChild size="sm" className="min-h-[44px] text-xs px-4 bg-primary-600 hover:bg-primary-700 text-white">
+                           <Link to={`/app/map`} state={{ savedMapId: map.id }}>Open Map</Link>
+                        </Button>
                      </div>
                   </div>
                </div>

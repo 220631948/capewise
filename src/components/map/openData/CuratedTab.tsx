@@ -1,0 +1,157 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/openData/CuratedTab.tsx
+ * PURPOSE:
+ *   The curated dataset grid for the Open Data Explorer modal.
+ *   Renders a catalogue of curated geospatial datasets with tags,
+ *   record estimates, attribution, and add-to-map / spreadsheet actions.
+ *
+ * RESPONSIBILITIES:
+ *   - Render the curated dataset grid (empty state or item cards)
+ *   - Wire inspect, add-to-map, and open-in-spreadsheet handlers
+ *   - Highlight the currently inspecting dataset
+ *
+ * ARCHITECTURE ROLE:
+ *   Presentational tab component. All state and handlers live in the
+ *   modal shell; this component only renders.
+ *
+ * KEY ELEMENTS:
+ *   - CuratedTab
+ *
+ * DEPENDENCIES:
+ *   - @/components/ui/Button (none used directly; inline buttons)
+ *   - @/types/openData (OpenDatasetItem)
+ *   - lucide-react icons (Layers, TableIcon)
+ *   - @/lib/utils (cn)
+ *
+ * DATA FLOW:
+ *   Input: filteredCurated datasets + handlers + inspectingDataset id
+ *   Output: curated dataset grid markup
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-17: Extracted verbatim from OpenDataPortalExplorerModal.
+ *     Markup and classes unchanged; receives shared state as flat props.
+ *
+ * AI AGENT NOTES:
+ *   - Keep item cards at min 44px touch targets
+ * ============================================================
+ */
+import React from 'react';
+import { Layers, Loader2, TableIcon } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import type { OpenDatasetItem } from '@/types/openData';
+
+export interface CuratedTabProps {
+  filteredCurated: OpenDatasetItem[];
+  handleInspect: (dataset: OpenDatasetItem) => void;
+  handleAddToMap: (dataset: OpenDatasetItem) => void | Promise<void>;
+  handleOpenSpreadsheet: (dataset: OpenDatasetItem) => void | Promise<void>;
+  activeActionId: string | null;
+  inspectingDataset: OpenDatasetItem | null;
+}
+
+export const CuratedTab: React.FC<CuratedTabProps> = ({
+  filteredCurated,
+  handleInspect,
+  handleAddToMap,
+  handleOpenSpreadsheet,
+  activeActionId,
+  inspectingDataset,
+}) => {
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+  {filteredCurated.length === 0 ? (
+    <div className="col-span-full py-12 text-center text-surface-400 font-mono text-xs">
+      No datasets match your search criteria. Try a different search term or category.
+    </div>
+  ) : (
+    filteredCurated.map(item => (
+      <article
+        key={item.id}
+        onClick={() => handleInspect(item)}
+        className={cn(
+          'group p-4 rounded-xl border transition-[color,background-color,border-color,opacity,transform] cursor-pointer flex flex-col justify-between relative',
+          inspectingDataset?.id === item.id
+            ? 'bg-surface-800/90 border-primary-500 shadow-md ring-1 ring-primary-500/30'
+            : 'bg-surface-50/60 dark:bg-surface-100/60 border-surface-800 hover:border-surface-700 hover:bg-surface-800/40'
+        )}
+      >
+        <div>
+          <div className="flex items-start justify-between gap-2 mb-2">
+            <div className="flex items-center gap-2">
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: item.color }}
+                aria-hidden="true"
+              />
+              <h3 className="font-bold text-sm text-white font-display group-hover:text-primary-400 transition-colors">
+                {item.title}
+              </h3>
+            </div>
+            <span className="shrink-0 text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
+              {item.geometryType.toUpperCase()}
+            </span>
+          </div>
+
+          <p className="text-xs text-surface-400 line-clamp-2 mb-3">
+            {item.description}
+          </p>
+
+          <div className="flex flex-wrap gap-1.5 mb-3">
+            {item.tags.slice(0, 3).map(tag => (
+              <span
+                key={tag}
+                className="text-[10px] font-mono text-surface-400 bg-surface-900 px-1.5 py-0.5 rounded border border-surface-800"
+              >
+                #{tag}
+              </span>
+            ))}
+            <span className="text-[10px] font-mono text-surface-500 self-center">
+              • {item.recordCountEstimate}
+            </span>
+          </div>
+        </div>
+
+        {/* Card Action Toolbar */}
+        <div
+          className="pt-3 border-t border-surface-800/60 flex items-center justify-between gap-2"
+          onClick={e => e.stopPropagation()}
+        >
+          <span className="text-[10px] text-surface-500 truncate max-w-[150px]">
+            {item.attribution.split('—')[0]}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleAddToMap(item)}
+              disabled={activeActionId === item.id}
+              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-lg flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+              title="Add as interactive layer to MapLibre"
+            >
+              {activeActionId === item.id ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Layers className="w-3.5 h-3.5" />
+              )}
+              <span>Map</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleOpenSpreadsheet(item)}
+              disabled={activeActionId === item.id}
+              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-surface-800 hover:bg-surface-700 text-surface-200 rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-surface-700"
+              title="Open in Cadastre Spreadsheet Workbench"
+            >
+              <TableIcon className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Table</span>
+            </button>
+          </div>
+        </div>
+      </article>
+    ))
+  )}
+</div>
+    </div>
+  );
+};

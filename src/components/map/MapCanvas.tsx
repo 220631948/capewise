@@ -53,6 +53,9 @@
  *     rendered as children of the MapLibre <Map> element.
  *
  * CHANGE NOTES:
+ *   - 2026-11-11: Status pill relocated below the search strip (top-24, z-status token)
+ *     so it no longer covers the active-layer chips; stale per-layer entries are pruned
+ *     against activeLayers so loading/error counts never inflate.
  *   - Never use beforeId overlay positioning — raster mounts first via
  *     source order, then vector, then draw (AGENTS.md §2).
  *   - moveLayer draw-on-top is kept but gated behind
@@ -282,7 +285,8 @@ export const MapCanvasStatusOverlay: React.FC<{
     const handler = (e: Event) => {
       const { id, loading, error, loaded, total, zoomGated, minzoom } = (e as CustomEvent).detail;
       setStatusByLayer((prev) => {
-        const next = { ...prev };
+        // Prune entries for layers no longer active so counts never inflate with stale layers
+        const next = Object.fromEntries(Object.entries(prev).filter(([layerId]) => activeLayers.includes(layerId)));
         if (loading) {
           // Record start time when entering loading state
           if (!prev[id] || !prev[id].loading) {
@@ -298,7 +302,7 @@ export const MapCanvasStatusOverlay: React.FC<{
     };
     window.addEventListener('vector-layer-status', handler as EventListener);
     return () => window.removeEventListener('vector-layer-status', handler as EventListener);
-  }, []);
+  }, [activeLayers]);
 
   const loadingLayers = useMemo(
     () => Object.entries(statusByLayer).filter(([, s]) => s.loading),
@@ -312,6 +316,7 @@ export const MapCanvasStatusOverlay: React.FC<{
     () => Object.entries(statusByLayer).filter(([id, s]) => activeLayers.includes(id) && s.zoomGated),
     [statusByLayer, activeLayers]
   );
+  const loadingCount = loadingLayers.length;
   const hasActiveLayers = activeLayers.length > 0;
   const isAnyLoading = loadingLayers.length > 0 || isInitialMapLoading;
   const isEmpty = !hasActiveLayers && !isAnyLoading && !hasSelection;
@@ -326,7 +331,7 @@ export const MapCanvasStatusOverlay: React.FC<{
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute top-3 left-1/2 z-[var(--z-tool-strip,30)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
+          className="pointer-events-none absolute top-24 left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-surface-200 dark:border-surface-800 bg-surface-50/95 dark:bg-surface-900/95 px-4 py-2 shadow-xl backdrop-blur-md"
         >
           <Loader2 className="h-4 w-4 animate-spin text-primary-500 shrink-0" />
           <span className="text-xs font-medium text-surface-700 dark:text-surface-200">

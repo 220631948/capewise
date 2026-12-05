@@ -1,8 +1,11 @@
 <!--
 FILE: docs/qa/BILLING_ENTITLEMENTS_AUDIT.md
 PURPOSE: Source-only billing and entitlement audit covering provider selection, access gates, quota use, and report delivery.
-LAST-VERIFIED: 2026-11-02
-CHANGE NOTES: Initial Wave 3 read-only audit; no provider calls, charges, or live subscription changes.
+LAST-VERIFIED: 2026-11-14 (audit-log write target corrected to `/platform/auditLogs/entries`; legacy `/__platform__/superadmin/auditLogs` is read-only historical)
+CHANGE NOTES:
+  - 2026-11-14: Corrected audit storage target from `/__platform__/superadmin/auditLogs` to `/platform/auditLogs/entries` (server Admin SDK); legacy collection is read-only historical.
+  - 2026-11-13: Legacy `/api/billing/webhook` fail-open (`?? true`) fixed to fail-closed (`?? false`) at `server.ts:3588`. `/api/billing/mock-complete` now gated behind `MOCK_PAYFAST==='true' && NODE_ENV!=='production'` (returns 404 otherwise) at `server.ts:3675-3682`. Updated line references in P1 finding.
+  - 2026-11-02: Initial Wave 3 read-only audit; no provider calls, charges, or live subscription changes.
 -->
 
 # Billing, Entitlements, and Report Access Audit
@@ -19,7 +22,7 @@ CHANGE NOTES: Initial Wave 3 read-only audit; no provider calls, charges, or liv
 | New pay-per-export receipt + entitlement token | Firestore `/commercial_transactions/{pspReference}` via `PaymentGatewayService.processWebhookPayment()` (`src/services/commercial/PaymentGatewayService.ts:460-520`) | No explicit `commercial_transactions` match was found in `firestore.rules`; absent a broader match, default deny applies to clients. Server Admin SDK is the writer. `/transactions/{txId}` is a separate collection (`firestore.rules:512-515`). | Code-level transaction is atomic; provider verification and deployed data are not runtime-verified. |
 | Legacy generic transaction records | `TransactionLedger` writes `/transactions/{txId}` (`src/services/billing/TransactionLedger.ts:25-65`) | Client writes denied; super-admin read only (`firestore.rules:512-515`). | No server import/call site found; appears to be an unconnected legacy abstraction. |
 | Report seal / canonical payload | Firestore `/report_seals/{sealId}` via `ReportSealStore` (`src/services/reports/ReportSealStore.ts:26-44`) | Firestore rule permits public reads and denies client writes (`firestore.rules:518-522`). | Direct public Firestore reads expose the stored record fields; API response sanitization is a separate path. |
-| Audit logs | Tenant path `/tenants/{tenantId}/auditLogs` and platform path `/__platform__/superadmin/auditLogs` via `AuditLogService` (`src/services/audit/AuditLogService.ts:197-254`) | Rules reserve writes to server and restrict reads to tenant/platform admins (`firestore.rules:201-205,288-298`). | Billing action constants exist, but source search found no payment/checkout/webhook or dossier quota call sites for them. |
+| Audit logs | Tenant path `/tenants/{tenantId}/auditLogs` and platform path `/platform/auditLogs/entries` via `AuditLogService.FirestoreAuditLogStore` (`src/services/audit/AuditLogService.ts:197-254`); the legacy `/__platform__/superadmin/auditLogs` collection is read-only historical | Client writes denied on every audit collection; reads restricted to tenant/platform admins (`firestore.rules:203-214,296-300`). Writes are server Admin SDK only. | Billing action constants exist, but source search found no payment/checkout/webhook or dossier quota call sites for them. |
 
 Billing persistence is Firestore-owned in the inspected code; no PostgreSQL schema/table for subscriptions or transactions is referenced by these services. Two transaction models coexist: the generic `/transactions` ledger and active commercial `/commercial_transactions` records. Do not treat one as a replica of the other.
 
@@ -30,7 +33,7 @@ Billing persistence is Firestore-owned in the inspected code; no PostgreSQL sche
 There are three provider construction paths in `server.ts`:
 
 - `getPaymentGateway()` always constructs `MockPaymentProvider` (`server.ts:637-650`) and is used by public `/api/commercial/checkout/snapshot`, `/api/commercial/webhook/payment`, token status, and artifact routes (`:7811-7884,7926-7938`). The public commercial webhook therefore verifies with the mock provider, whose `verifyWebhook()` always returns true (`PaymentGatewayService.ts:151-169`), before calling the paid-status processor. It has no authentication or configured-provider requirement.
-- `getPaymentGatewayService()` manually chooses Mock when the PayFast credential pair is missing or `MOCK_PAYFAST === 'true'` (`server.ts:3861-3875`). `/api/billing/webhook` is public and calls the provider method directly, with `?? true` if no method exists (`:3925-3974`); `/api/billing/mock-complete` requires only any authenticated user and has no environment gate (`:4025-4068`). The visible `useDossierEntitlement` hook calls this billing route and auto-completes when `isMock` is true (`src/hooks/useDossierEntitlement.ts:161-213`).
+- `getPaymentGatewayService()` manually chooses Mock when the PayFast credential pair is missing or `MOCK_PAYFAST === 'true'` (`server.ts:3796-3811`). **FIXED 2026-11-13:** `/api/billing/webhook` no longer fails open — missing/undefined `provider.verifyWebhook` now returns `false` (`server.ts:3588`, was `?? true`). **FIXED 2026-11-13:** `/api/billing/mock-complete` now gated behind `MOCK_PAYFAST==='true' && NODE_ENV!=='production'`; returns 404 otherwise (`server.ts:3675-3682`, was callable by any authenticated user with no environment gate). The visible `useDossierEntitlement` hook calls this billing route and auto-completes when `isMock` is true (`src/hooks/useDossierEntitlement.ts:161-213`).
 - The newer `buildPaymentGatewayService()` and `resolvePaymentProvider()` fail-closed logic exists in `PaymentGatewayService.ts:241-285`, but repository search found no `server.ts` call site. `scripts/pbi039_040.payment_factory_failclosed.test.ts` tests the helper directly, not these Express factories.
 
 Therefore source shows mock fulfillment remains reachable through shipped routes. Whether production environment selects the mock fallback was not checked. Treat payment as **MOCKED / NOT VERIFIED** until route wiring requires the shared factory and an actual signed provider scenario is separately approved and tested. No payment route was invoked.

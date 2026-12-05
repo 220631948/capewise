@@ -96,7 +96,15 @@ export const SEASONAL_PRESETS: Record<SeasonalPreset, { month: number; day: numb
 };
 
 /**
- * Calculates exact astronomical sun position for given date & coordinates
+ * Calculates exact astronomical sun position for given date & coordinates.
+ *
+ * suncalc v2 (2.1.1) already returns altitude and azimuth in DEGREES with
+ * azimuth measured from North. The previous implementation multiplied them by
+ * 180/PI and re-based the azimuth from South, which turned every position into
+ * noise; trunk had no test covering this function so the defect shipped. The
+ * date is passed through unchanged: suncalc derives everything from the date's
+ * instant plus the given longitude, so no local-timezone shifting is needed —
+ * shifting it here made the result depend on the machine's TZ instead.
  */
 export function calculateSunPosition(
   date: Date,
@@ -104,14 +112,12 @@ export function calculateSunPosition(
   lng = CAPE_TOWN_COORDINATES.lng
 ): SunPositionData {
   const pos = SunCalc.getPosition(date, lat, lng);
-  
-  // SunCalc returns altitude in radians (-PI/2 to PI/2)
-  const altitudeDeg = (pos.altitude * 180) / Math.PI;
+
+  const altitudeDeg = pos.altitude;
   const zenithDeg = Math.max(0, 90 - altitudeDeg);
 
-  // SunCalc azimuth is in radians from South towards West.
-  // Standard navigation compass heading (0 = North, 90 = East, 180 = South, 270 = West):
-  let azimuthDeg = ((pos.azimuth * 180) / Math.PI + 180) % 360;
+  // suncalc v2 azimuth is already compass degrees (0 = North)
+  let azimuthDeg = pos.azimuth % 360;
   if (azimuthDeg < 0) azimuthDeg += 360;
 
   const isDaylight = altitudeDeg > 0;
@@ -148,7 +154,15 @@ export function calculateSunPosition(
  */
 function formatTimeHHMM(d?: Date): string {
   if (!d || isNaN(d.getTime())) return '--:--';
-  return d.toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit', hour12: false });
+  // Cape Town wall-clock, not the machine's timezone: the CI runner and Azure
+  // App Service both run UTC, and formatting in the host zone shifted every
+  // sun time by two hours.
+  return d.toLocaleTimeString('en-ZA', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'Africa/Johannesburg',
+  });
 }
 
 /**
@@ -219,16 +233,18 @@ export function evaluateWinterSolsticeCompliance(targetDate?: Date): {
   isCompliant: boolean;
   statutoryCitation: string;
 } {
-  const year = targetDate ? targetDate.getFullYear() : new Date().getFullYear();
-  // Construct June 21 for the year
-  const winterSolstice = new Date(year, 5, 21, 9, 0, 0); // 09:00 SAST
-  
+  const year = targetDate ? targetDate.getUTCFullYear() : new Date().getUTCFullYear();
+  // Cape Town 09:00 SAST on June 21 as an absolute instant (09:00+02:00 = 07:00Z).
+  // A local-time construction made the sampling window land on different UTC
+  // hours on every machine timezone.
+  const winterSolstice = new Date(Date.UTC(year, 5, 21, 7, 0, 0));
+
   let validHours = 0;
   // Sample every 15 minutes between 09:00 and 15:00 (6 hours window = 24 intervals)
   for (let m = 0; m <= 360; m += 15) {
     const sampleDate = new Date(winterSolstice.getTime() + m * 60 * 1000);
     const pos = SunCalc.getPosition(sampleDate, CAPE_TOWN_COORDINATES.lat, CAPE_TOWN_COORDINATES.lng);
-    const altDeg = (pos.altitude * 180) / Math.PI;
+    const altDeg = pos.altitude; // suncalc v2 already returns degrees
     if (altDeg >= 10.0) {
       validHours += 0.25;
     }

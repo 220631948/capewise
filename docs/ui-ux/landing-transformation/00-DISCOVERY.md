@@ -126,7 +126,7 @@ Probe: `.ai-memory/evidence/2026-10-09-landing-discovery/probe.mjs` (gitignored)
 
 | Link text | Landed | Page headline |
 |---|---|---|
-| "Planning Observatory" | **`/sign-in`** | "Access Terminal", password form present |
+| "Planning Observatory" | **`/sign-in`** | "Sign in to CapeWise", password form present |
 | "Contact Enterprise Sales" | **`/sources`** | "Spatial Data Catalog" |
 
 27 in-page links: `/app/map` ×12, `/register-tenant` ×4, `/sources` ×3, `/app/deals` ×2, `/app/planning` ×1,
@@ -157,7 +157,7 @@ Concept 2 makes `/app/map` the single conversion goal, so that surface had to be
 it. Probe: `.ai-memory/evidence/2026-10-09-landing-discovery/probe2.mjs` → `guest-map-report.txt` + `shots2/`.
 Anonymous context, no storage state, deployed origin, headless chromium, 12 s settle.
 
-**Positive control passed:** `/sign-in` reported `passwordField: true`, `h1: "Access Terminal"`. The probe can
+**Positive control passed:** `/sign-in` reported `passwordField: true`, `h1: "Sign in to CapeWise"`. The probe can
 detect an auth wall, so every "no wall observed" result below is meaningful.
 
 | Route | Landed | Map rendered | Auth/tenant wall | Visible interactive targets | Notes |
@@ -167,8 +167,8 @@ detect an auth wall, so every "no wall observed" result below is meaningful.
 | `/app/map` @360×640 | `/app/map` | yes, canvas 360×552 | none | 25 | `overflowX: 0`; attribution live: "© Esri, Maxar, Earthstar Geographics"; "Buffer Tools" present |
 | `/sources` @1440 | `/sources` | n/a | none | 4 | load 4,085 ms; **`spinner: true` still set after 12 s settle** — needs a look |
 | `/register-tenant?plan=analyst` | same URL | n/a | **soft wall** | 4 | h1 `null`; copy: "Please create an account or sign in to establish your organization's spatial workspace." |
-| `/app/planning` @1440 | **`/sign-in`** | n/a | **hard wall** | 4 | "Access Terminal" |
-| `/app/deals` @1440 | **`/sign-in`** | n/a | **hard wall** | 4 | "Access Terminal" |
+| `/app/planning` @1440 | **`/sign-in`** | n/a | **hard wall** | 4 | "Sign in to CapeWise" |
+| `/app/deals` @1440 | **`/sign-in`** | n/a | **hard wall** | 4 | "Sign in to CapeWise" |
 
 **Conclusion — LPD-001's destination is sound.** The guest map is a real, populated workspace with a live
 MapLibre canvas, a geodesic buffer tool and correct Esri/Maxar attribution, at both desktop and 360 px, with no

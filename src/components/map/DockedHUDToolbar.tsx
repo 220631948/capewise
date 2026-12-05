@@ -33,6 +33,10 @@
  *   Output: Mode changes followed by primary-tool activation, or existing panel toggles.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 8): verified L14 - every inner control is rounded-lg
+ *     (8px) inside a rounded-xl (12px) nav with p-0.5/p-1, so inner radius <=
+ *     12 - 4 = 8 and no change was required. Removed the outer transition-all,
+ *     which animated nothing on that element (L17).
  *   - Select/Draw split controls are single menu triggers; choosing a mode activates it.
  *     Missing mode callbacks retain direct tool activation instead of an empty menu.
  *   - Radix owns outside dismissal, Escape and focus restoration for portalled menus;
@@ -59,7 +63,6 @@ import {
   Pencil,
   Boxes,
   Layers,
-  Sparkles,
   ChevronDown,
   X,
 } from 'lucide-react';
@@ -236,7 +239,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
     <nav
       aria-label="GIS Workstation Primary Tools"
       className={cn(
-        'flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl shadow-xl text-surface-900 select-none transition-all max-w-[calc(100vw-1rem)] overflow-x-auto no-scrollbar',
+        'flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl shadow-xl text-surface-900 select-none max-w-[calc(100vw-1rem)] overflow-x-auto no-scrollbar',
         className
       )}
     >
@@ -460,11 +463,10 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
         className={cn(
           'flex shrink-0 items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 min-h-[44px] min-w-[44px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           showSpatialBuilder
-            ? 'bg-purple-600 text-white shadow-sm font-semibold'
+            ? 'bg-primary-600 text-surface-50 shadow-sm font-semibold'
             : 'text-surface-700 hover:text-surface-900 hover:bg-surface-100'
         )}
       >
-        <Sparkles className="w-4 h-4" />
         <span className="hidden sm:inline">AI Query</span>
       </button>
 

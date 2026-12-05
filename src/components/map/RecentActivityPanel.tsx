@@ -174,13 +174,13 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
         onClick={() => setIsOpen(true)}
         style={style}
         className={cn(
-          "flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-50/90 dark:bg-surface-100/90 hover:bg-surface-50 dark:hover:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 text-xs font-semibold text-surface-600 hover:text-surface-900 shadow-xl cursor-pointer transition-all active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
+          "flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface-50/90 dark:bg-surface-100/90 hover:bg-surface-50 dark:hover:bg-surface-100 border border-surface-200/80 dark:border-surface-300/80 text-xs font-semibold text-surface-600 hover:text-surface-900 shadow-xl cursor-pointer transition-[color,background-color,border-color,opacity,transform] active:scale-95 duration-200 backdrop-blur-md font-mono pointer-events-auto",
           className ? className : "absolute bottom-1 left-44 z-[var(--z-dock,40)]"
         )}
         title="View Recent Map Interaction History"
       >
         <Clock className="w-3.5 h-3.5 shrink-0 text-primary-400" />
-        <span className="text-[10px] tracking-wide whitespace-nowrap">History ({activities.length})</span>
+        <span className="text-[11px] whitespace-nowrap">History ({activities.length})</span>
       </button>
     );
   }
@@ -235,7 +235,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
               <div
                 key={act.id}
                 onClick={() => onRestoreActivity(act)}
-                className="group p-2.5 rounded-xl border border-surface-900/60 bg-surface-900/40 hover:bg-surface-900 hover:border-surface-800 cursor-pointer flex items-start gap-2.5 transition-all text-[11px]"
+                className="group p-2.5 rounded-xl border border-surface-900/60 bg-surface-900/40 hover:bg-surface-900 hover:border-surface-800 cursor-pointer flex items-start gap-2.5 transition-[color,background-color,border-color,opacity,transform] text-[11px]"
               >
                 <div className="mt-0.5 p-1 rounded-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 shadow-inner">
                   {getActivityIcon(act.type)}

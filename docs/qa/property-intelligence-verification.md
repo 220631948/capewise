@@ -26,10 +26,10 @@ CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirem
 | Test Suite | Purpose | Tests | Status |
 |:---|:---|:---|:---|
 | `scripts/test-dossier-trust.ts` | Dossier de-fabrication & UDZ tax advisory section | 50 / 50 | **PASS** |
-| `scripts/test-udz-tax.ts` | SARS Section 13quad UDZ tax engine & spatial boundaries | 97 / 97 | **PASS** |
+| `scripts/test-udz-tax.ts` | SARS Section 13quad UDZ tax engine & spatial boundaries | 99 / 99 | **PASS** |
 | `scripts/test-gemini-auth.ts` | Firebase ID-token gating on AI proxy endpoints | 18 / 18 | **PASS** |
 | `src/services/planning/capewise-quality.regression.test.ts` | Statutory CoCT rates, spatial buffering & cadastre invariants | 33 / 33 | **PASS** |
-| **TOTAL** | | **198 / 198** | **100% PASS** |
+| **TOTAL** | | **200 / 200** | **100% PASS** |
 
 ## 3. Feature Deliverable Verification
 

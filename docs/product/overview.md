@@ -247,7 +247,7 @@ Single Express server (~60 endpoints) at `/api/*`, proxying Firebase, Google Map
 
 ## 11. Database Schema
 
-**Firestore Collections (firestore.rules):** `users`, `user_profiles`, `userPreferences`, `tenants`, `roles`, `tasks`, `projects` (via `saved_projects`), `saved_views`, `drawings`, `annotations`, `bookmarks`, `watchlists`, `deals`, `erfs`, `features`, `imported_geojson`, `layer_preferences`, `project_evidence`, `property_attachments`, `source_catalog`, `verified_locations`, `config`, `diagnostics`, `match_logs`, `system`, `system_internal` (+ `auditLogs`, `__platform__/superadmin/auditLogs`).
+**Firestore Collections (firestore.rules):** `users`, `user_profiles`, `userPreferences`, `tenants`, `roles`, `tasks`, `projects` (via `saved_projects`), `saved_views`, `drawings`, `annotations`, `bookmarks`, `watchlists`, `deals`, `erfs`, `features`, `imported_geojson`, `layer_preferences`, `project_evidence`, `property_attachments`, `source_catalog`, `verified_locations`, `config`, `diagnostics`, `match_logs`, `system`, `system_internal` (+ `tenants/{t}/auditLogs`, `/platform/auditLogs/entries`, legacy `__platform__/superadmin/auditLogs` read-only).
 
 **PostgreSQL (Cloud SQL, Drizzle ORM — src/db/schema.ts):** `users`, `property_notes`, `field_observations`, `property_leads`.
 

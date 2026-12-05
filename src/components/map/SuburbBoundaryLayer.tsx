@@ -1,0 +1,341 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/SuburbBoundaryLayer.tsx
+ * PURPOSE:
+ *   Renders official City of Cape Town suburb/ward boundary polygons
+ *   (118 wards from ODP_SPLIT_5/layer 6) as a default-on, clickable,
+ *   hoverable MapLibre layer. Clicking a suburb adds it to the active
+ *   geographic scope (multi-suburb, additive); hovering highlights the
+ *   boundary and shows the ward name. Geometry is fetched live from the
+ *   municipal wards FeatureServer via /api/proxy; no polygon is ever
+ *   derived, interpolated or fabricated in the browser.
+ *
+ * RESPONSIBILITIES:
+ *   - Fetch suburb/ward polygons from ODP_SPLIT_5/layer 6 via cctOpenDataClient
+ *   - Reject Null-Island ([0,0]) and out-of-extent geometry before it reaches the map
+ *   - Declare fill, stroke and label MapLibre layers from design tokens via maplibreTokens
+ *   - Click: add ward to geographic scope via useGeographicScope; feature-state selected
+ *   - Hover: temporary highlight + ward name tooltip via feature-state
+ *   - Expose load status for the 10 core UI states (loading, empty, error, partial)
+ *
+ * ARCHITECTURE ROLE:
+ *   Map overlay mounted from MapPage inside the MapWorkspaceProvider. It is
+ *   deliberately queryable-only: geometry arrives at runtime through the
+ *   CCT ODP client, not through a tile endpoint. Interoperates with
+ *   GeographicScopeBar (scope chips) and any scope-aware filter/analysis
+ *   component.
+ *
+ * KEY ELEMENTS:
+ *   - SuburbBoundaryLayer (default export component)
+ *   - SUBURB_BOUNDARY_LAYER_IDS (source + fill/line/symbol/hover layer ids)
+ *   - isRenderableSuburbGeometry (Null-Island guard, exported for tests)
+ *   - SuburbBoundaryStatus (load state union)
+ *   - Ward feature-id: `ward-<objectId>` for feature-state lookups
+ *
+ * DEPENDENCIES:
+ *   - react-map-gl/maplibre (useMap, type MapMouseEvent, Source, Layer)
+ *   - ../source_connectors/cctOpenDataClient (queryAllCctSuburbWardsGeoJson)
+ *   - ./maplibreTokens (readMapPaintTokens)
+ *   - ./hooks/useGeographicScope (addSuburb, activeSuburbs, isInScope)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     visible, bbox [minLng, minLat, maxLng, maxLat], themeKey, onStatusChange
+ *   Output:
+ *     A GeoJSON source and four MapLibre layers; status callbacks to the host
+ *     'capewise:suburb-selected' CustomEvent on click
+ *   Events:
+ *     map click -> useGeographicScope.addSuburb(wardName)
+ *     map mousemove -> hover highlight + tooltip
+ * ============================================================
+ */
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useMap } from 'react-map-gl/maplibre';
+import type { MapMouseEvent } from 'react-map-gl/maplibre';
+import { Source, Layer, type LayerProps } from 'react-map-gl/maplibre';
+import type { FeatureCollection } from 'geojson';
+import { queryAllCctSuburbWardsGeoJson } from '@/source_connectors/cctOpenDataClient';
+import { readMapPaintTokens } from './maplibreTokens';
+import { useGeographicScope } from '@/hooks/useGeographicScope';
+
+export const SUBURB_BOUNDARY_LAYER_IDS = {
+  source: 'suburb-boundaries-source',
+  fill: 'suburb-boundaries-fill',
+  line: 'suburb-boundaries-line',
+  symbol: 'suburb-boundaries-symbol',
+  hover: 'suburb-boundaries-hover',
+} as const;
+
+export type SuburbBoundaryStatus =
+  | 'idle'
+  | 'loading'
+  | 'ready'
+  | 'partial'
+  | 'empty'
+  | 'error';
+
+export interface SuburbBoundaryLayerProps {
+  visible: boolean;
+  /** Viewport extent [minLng, minLat, maxLng, maxLat] in EPSG:4326. */
+  bbox?: [number, number, number, number];
+  /** Theme identity; change re-resolves paint tokens so dark mode is honoured. */
+  themeKey?: string;
+  onStatusChange?: (status: SuburbBoundaryStatus, detail?: { featureCount?: number; message?: string }) => void;
+}
+
+/** ArcGIS refuses envelopes this wide; keep requests to a sane viewport. */
+const MAX_FEATURE_REQUEST = 2000;
+
+/**
+ * Null-Island + extent guard. Rejects the [0,0] sentinel, non-finite values and
+ * coordinates outside the Western Cape envelope. Exported so tests can pin the
+ * contract without mounting a map.
+ */
+export function isRenderableSuburbGeometry(geometry: unknown): boolean {
+  if (!geometry || typeof geometry !== 'object') return false;
+  const type = (geometry as { type?: unknown }).type;
+  if (type !== 'Polygon' && type !== 'MultiPolygon') return false;
+
+  const coordinates = (geometry as { coordinates?: unknown }).coordinates;
+  if (!Array.isArray(coordinates)) return false;
+
+  const visit = (node: unknown): boolean => {
+    if (!Array.isArray(node)) return false;
+    if (typeof node[0] === 'number' && typeof node[1] === 'number') {
+      const [lng, lat] = [node[0], node[1]];
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false;
+      if (lng === 0 && lat === 0) return false;
+      // Western Cape envelope, generous padding around Cape Town.
+      if (lng < 16.0 || lng > 25.0) return false;
+      if (lat < -35.5 || lat > -30.0) return false;
+      return true;
+    }
+    return node.every(visit);
+  };
+
+  return visit(coordinates);
+}
+
+const EMPTY_COLLECTION: FeatureCollection = {
+  type: 'FeatureCollection',
+  features: [],
+};
+
+export default function SuburbBoundaryLayer({
+  visible,
+  bbox,
+  themeKey,
+  onStatusChange,
+}: SuburbBoundaryLayerProps) {
+  const mapRef = useMap();
+  const [geometry, setGeometry] = useState<FeatureCollection>(EMPTY_COLLECTION);
+  const tokens = useMemo(() => readMapPaintTokens(), [themeKey]);
+  const statusRef = useRef<SuburbBoundaryStatus>('idle');
+  const {
+    addSuburb,
+    activeSuburbs,
+    isInScope,
+  } = useGeographicScope();
+  const [hoveredWardId, setHoveredWardId] = useState<string | null>(null);
+
+  const publishStatus = (next: SuburbBoundaryStatus, detail?: { featureCount?: number; message?: string }) => {
+    statusRef.current = next;
+    onStatusChange?.(next, detail);
+  };
+
+  // Fetch all 118 wards when the layer becomes visible. Small enough to load once.
+  useEffect(() => {
+    if (!visible) {
+      setGeometry(EMPTY_COLLECTION);
+      if (statusRef.current !== 'idle') publishStatus('idle');
+      return;
+    }
+    let cancelled = false;
+    publishStatus('loading');
+    queryAllCctSuburbWardsGeoJson()
+      .then((collection) => {
+        if (cancelled) return;
+        const rawFeatures = Array.isArray(collection?.features) ? collection.features : [];
+        const features = rawFeatures.filter((f) => isRenderableSuburbGeometry((f as { geometry?: unknown })?.geometry));
+        const truncated = (collection as { exceededTransferLimit?: boolean } | undefined)?.exceededTransferLimit === true;
+
+        setGeometry({ type: 'FeatureCollection', features } as FeatureCollection);
+
+        if (features.length === 0) {
+          publishStatus(truncated ? 'partial' : 'empty', { featureCount: 0, message: truncated ? 'Suburb geometry request exceeded the source transfer limit' : undefined });
+          return;
+        }
+        publishStatus(truncated ? 'partial' : 'ready', { featureCount: features.length, message: truncated ? 'Suburb geometry request exceeded the source transfer limit' : undefined });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const message = error instanceof Error ? error.message : 'Suburb geometry request failed';
+        setGeometry(EMPTY_COLLECTION);
+        publishStatus('error', { message });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visible]);
+
+  if (!visible || geometry.features.length === 0) return null;
+
+  const fillLayer: LayerProps = {
+    id: SUBURB_BOUNDARY_LAYER_IDS.fill,
+    type: 'fill',
+    source: SUBURB_BOUNDARY_LAYER_IDS.source,
+    paint: {
+      ...(tokens.fill ? { 'fill-color': tokens.fill } : {}),
+      'fill-opacity': 0.15,
+    },
+  };
+
+  const lineLayer: LayerProps = {
+    id: SUBURB_BOUNDARY_LAYER_IDS.line,
+    type: 'line',
+    source: SUBURB_BOUNDARY_LAYER_IDS.source,
+    paint: {
+      ...(tokens.line ? { 'line-color': tokens.line } : {}),
+      'line-width': 1.5,
+    },
+  };
+
+  const symbolLayer: LayerProps = {
+    id: SUBURB_BOUNDARY_LAYER_IDS.symbol,
+    type: 'symbol',
+    source: SUBURB_BOUNDARY_LAYER_IDS.source,
+    minzoom: 11,
+    layout: {
+      'text-field': ['coalesce', ['get', 'WARD_NAME'], ['get', 'WARD_CODE'], ''],
+      'text-font': ['Noto Sans Bold'],
+      'text-size': 11,
+      'text-allow-overlap': false,
+    },
+    paint: {
+      ...(tokens.label ? { 'text-color': tokens.label } : {}),
+      ...(tokens.halo ? { 'text-halo-color': tokens.halo } : {}),
+      'text-halo-width': 1.2,
+    },
+  };
+
+  const hoverLayer: LayerProps = {
+    id: SUBURB_BOUNDARY_LAYER_IDS.hover,
+    type: 'line',
+    source: SUBURB_BOUNDARY_LAYER_IDS.source,
+    paint: {
+      'line-color': '#f59e0b', // amber-500 hover highlight
+      'line-width': 4,
+      'line-opacity': 0,
+      'line-dasharray': [4, 2],
+    },
+    filter: ['==', ['get', 'WARD_NAME'], ''],
+  };
+
+  // --- Interaction handlers (imperative; layers are declarative) ---
+  useEffect(() => {
+    const mapInstance = mapRef.current?.getMap();
+    if (!mapInstance) return;
+
+    const handleMouseMove = (e: MapMouseEvent) => {
+      const features = mapInstance.queryRenderedFeatures(e.point, {
+        layers: [SUBURB_BOUNDARY_LAYER_IDS.fill],
+      });
+      const props = features.length > 0
+        ? (features[0].properties as { objectId?: number; WARD_NAME?: string })
+        : null;
+      const wardId = props ? `ward-${props.objectId}` : null;
+
+      if (wardId !== hoveredWardId) {
+        if (hoveredWardId) {
+          mapInstance.setFeatureState(
+            { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: hoveredWardId },
+            { hover: false }
+          );
+        }
+        setHoveredWardId(wardId);
+        if (wardId) {
+          mapInstance.setFeatureState(
+            { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: wardId },
+            { hover: true }
+          );
+          mapInstance.setFilter(SUBURB_BOUNDARY_LAYER_IDS.hover, ['==', ['id'], wardId]);
+        } else {
+          mapInstance.setFilter(SUBURB_BOUNDARY_LAYER_IDS.hover, ['==', ['get', 'WARD_NAME'], '']);
+        }
+      }
+    };
+
+    const handleClick = (e: MapMouseEvent) => {
+      const features = mapInstance.queryRenderedFeatures(e.point, {
+        layers: [SUBURB_BOUNDARY_LAYER_IDS.fill],
+      });
+      if (features.length === 0) return;
+
+      const props = features[0].properties as { objectId?: number; WARD_NAME?: string };
+      const wardName = props.WARD_NAME;
+      const objectId = props.objectId;
+      if (!wardName || !objectId) return;
+
+      const wardId = `ward-${objectId}`;
+      mapInstance.setFeatureState(
+        { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: wardId },
+        { selected: true }
+      );
+
+      addSuburb(wardName);
+
+      mapInstance.getContainer().dispatchEvent(
+        new CustomEvent('capewise:suburb-selected', {
+          detail: { suburbName: wardName, objectId, lngLat: e.lngLat },
+        })
+      );
+    };
+
+    const handleMouseLeave = () => {
+      if (!hoveredWardId) return;
+      mapInstance.setFeatureState(
+        { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: hoveredWardId },
+        { hover: false }
+      );
+      mapInstance.setFilter(SUBURB_BOUNDARY_LAYER_IDS.hover, ['==', ['get', 'WARD_NAME'], '']);
+      setHoveredWardId(null);
+    };
+
+    mapInstance.on('mousemove', SUBURB_BOUNDARY_LAYER_IDS.fill, handleMouseMove);
+    mapInstance.on('click', SUBURB_BOUNDARY_LAYER_IDS.fill, handleClick);
+    mapInstance.on('mouseleave', SUBURB_BOUNDARY_LAYER_IDS.fill, handleMouseLeave);
+
+    return () => {
+      mapInstance.off('mousemove', SUBURB_BOUNDARY_LAYER_IDS.fill, handleMouseMove);
+      mapInstance.off('click', SUBURB_BOUNDARY_LAYER_IDS.fill, handleClick);
+      mapInstance.off('mouseleave', SUBURB_BOUNDARY_LAYER_IDS.fill, handleMouseLeave);
+    };
+  }, [mapRef, hoveredWardId, addSuburb]);
+
+  // Update feature-state selected when activeSuburbs changes (scope changes from elsewhere)
+  useEffect(() => {
+    const mapInstance = mapRef.current?.getMap();
+    if (!mapInstance) return;
+    geometry.features.forEach((f) => {
+      const props = f.properties as { WARD_NAME?: string; objectId?: number };
+      const wardName = props.WARD_NAME;
+      if (!wardName) return;
+      const selected = isInScope(wardName);
+      mapInstance.setFeatureState(
+        { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: `ward-${props.objectId}` },
+        { selected }
+      );
+    });
+  }, [mapRef, activeSuburbs, isInScope, geometry]);
+
+  return (
+    <Source id={SUBURB_BOUNDARY_LAYER_IDS.source} type="geojson" data={geometry}>
+      <Layer {...fillLayer} />
+      <Layer {...lineLayer} />
+      <Layer {...symbolLayer} />
+      <Layer {...hoverLayer} />
+    </Source>
+  );
+}

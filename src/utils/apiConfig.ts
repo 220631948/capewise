@@ -3,6 +3,19 @@
  * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
  * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
+ *   - 2026-11-27: (ADM-002) fetchWithAuthRetry added. A cached ID token that predates a
+ *     server-minted custom claim (e.g. super_admin) carries no role, so the identity
+ *     resolver returns role=null -> HTTP 403. Firebase only re-reads claims on a forced
+ *     refresh, so this helper force-refreshes exactly once and retries once, and only when
+ *     the first response is 401/403. A successful forced refresh is also written back into
+ *     the shared idTokenCache, otherwise the stale token keeps replaying for the rest of
+ *     its 5-minute TTL and each subsequent admin call repeats the 403/retry round trip.
+ *     Never call getIdToken() directly for /api/admin/*. Characterised by
+ *     scripts/fetchWithAuthRetry.test.ts (needs --experimental-test-module-mocks).
+ *   - 2026-11-27: (ADM-001) SSR/non-browser branch no longer falls back to
+ *     'http://localhost:5000'. It returns VITE_API_BASE_URL or '' — a missing base
+ *     yields relative paths resolved against the caller's own origin instead of
+ *     silently proxying production traffic to a developer machine.
  *   - 2026-11-07: getApiBaseUrl dynamically derives origin and port from window.location in local dev/testing instead of hardcoding port 5000.
  *   - 2026-10-31: Optimized interceptor (OPT-035) - hoisted base URL, early returns
  *   - 2026-11-02: Production now returns VITE_API_BASE_URL (Azure backend) instead of '' so the
@@ -27,8 +40,11 @@ export function getApiBaseUrl(): string {
       return `${protocol}//${hostname}`;
     }
   }
-  // Default for SSR or other environments
-  return process.env.VITE_API_BASE_URL || 'http://localhost:5000';
+  // SSR or other non-browser environments: an explicit VITE_API_BASE_URL is the only
+  // valid base. An empty string makes resolveApiUrl return relative paths, which the
+  // caller resolves against its own origin - a loopback default would silently proxy
+  // production traffic to a developer machine.
+  return process.env.VITE_API_BASE_URL || '';
 }
 
 export function resolveApiUrl(path: string): string {
@@ -71,10 +87,10 @@ function getCachedApiConfig() {
 
 // Lazy ID-token resolver for authenticated /api/* calls to the Azure backend.
 // Dynamic import avoids any module-load ordering issues with firebase.ts.
-async function resolveApiIdToken(): Promise<string | null> {
+async function resolveApiIdToken(forceRefresh = false): Promise<string | null> {
   try {
     const { auth } = await import('@/lib/firebase');
-    return (await auth.currentUser?.getIdToken()) ?? null;
+    return (await auth.currentUser?.getIdToken(forceRefresh)) ?? null;
   } catch {
     return null;
   }
@@ -92,6 +108,11 @@ let idTokenCache: string | null = null;
 let idTokenCacheTs = 0;
 const ID_TOKEN_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
+function setCachedIdToken(token: string): void {
+  idTokenCache = token;
+  idTokenCacheTs = Date.now();
+}
+
 async function getCachedIdToken(): Promise<string | null> {
   const now = Date.now();
   if (idTokenCache && now - idTokenCacheTs < ID_TOKEN_CACHE_TTL_MS) {
@@ -101,6 +122,59 @@ async function getCachedIdToken(): Promise<string | null> {
   idTokenCache = token;
   idTokenCacheTs = now;
   return token;
+}
+
+/**
+ * ADM-002: Fetch an authenticated /api/* resource, recovering once from a stale
+ * cached ID token.
+ *
+ * Root cause this closes: a custom claim (e.g. super_admin) minted server-side
+ * after the browser cached its ID token leaves that token without the claim.
+ * Firebase only re-reads claims when the token is force-refreshed, so every
+ * `auth.currentUser.getIdToken()` replay returns the pre-claim token and the
+ * server's identity resolver sees no role -> HTTP 403. A hard page reload masks
+ * it because the app remount re-runs the claims-hydration loop.
+ *
+ * The retry is silent and one-shot on purpose: it makes the propagation window
+ * invisible to a legitimately-privileged user without adding UI states, and it
+ * costs an extra token round-trip only on the failure path. A genuine
+ * authorization failure still surfaces, because the retry also fails.
+ *
+ * `forceRefresh` exists so callers that already hold a token (query params,
+ * non-Header transports) can force one explicitly.
+ */
+export async function fetchWithAuthRetry(
+  input: string,
+  init?: RequestInit & { forceRefresh?: boolean },
+): Promise<Response> {
+  const { forceRefresh, ...requestInit } = init ?? {};
+  const buildHeaders = (token: string | null): Headers => {
+    const headers = new Headers(requestInit.headers);
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    return headers;
+  };
+
+  const firstToken = forceRefresh ? null : await getCachedIdToken();
+  let response = await fetch(input, { ...requestInit, headers: buildHeaders(firstToken) });
+
+  // A 401/403 is the only signal we treat as a stale-claim candidate. Anything
+  // else (5xx, offline, malformed body) is a real failure and must not be masked
+  // by a token refresh that cannot help it.
+  if (response.status === 401 || response.status === 403) {
+    const freshToken = await resolveApiIdToken(true);
+    if (freshToken && freshToken !== firstToken) {
+      // The forced token is now the credential we hold; write it back into the
+      // shared cache. Without this the next ordinary getCachedIdToken() replays
+      // the stale token inside its 5-minute TTL, so every subsequent admin call
+      // pays its own 403-and-retry round trip.
+      setCachedIdToken(freshToken);
+      // Re-issue the request with the refreshed credential. Body streams cannot
+      // be reused, so re-send from the original init each time.
+      response = await fetch(input, { ...requestInit, headers: buildHeaders(freshToken) });
+    }
+  }
+
+  return response;
 }
 
 // Install fetch/XHR interceptor to rewrite /api/* calls to backend in dev

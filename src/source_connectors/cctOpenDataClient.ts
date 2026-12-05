@@ -41,6 +41,10 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-11-27: (ADM-001) proxiedFetch no longer falls back to
+ *     'http://localhost:3000'. Without a configured base it throws a descriptive
+ *     error instead of silently proxying municipal lookups to a developer machine;
+ *     with a base, relative paths still resolve to `${origin}${url}`.
  *   - 2026-10-27: added `CADASTRE_PARCELS_STORE_PROVENANCE = 'DEMO_FIXTURE_CADASTRE'` beside
  *     the store, so the fixture declares its own synthetic status at the point of use. Route
  *     mounts pass it through; consumers resolve from the store but must badge evidence as a
@@ -457,7 +461,15 @@ import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
 export { CCT_OPEN_DATA_CONFIG };
 
 async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any> {
-  const origin = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');
+  // No loopback fallback. In the browser getApiBaseUrl() always returns a base
+  // (production Azure backend or the serving origin). Server-side, a missing base is a
+  // deployment misconfiguration, so it fails loudly instead of silently proxying to a
+  // developer's machine.
+  const configuredBase = getApiBaseUrl();
+  const origin = configuredBase || (typeof window !== 'undefined' ? window.location.origin : '');
+  if (!origin) {
+    throw new Error('[CCT Connector] API base URL is not configured. Set VITE_API_BASE_URL (client) or API_BASE_URL (server) before running server-side CoCT lookups.');
+  }
   let targetUrl: string;
   if (url.startsWith('/')) {
     targetUrl = `${origin}${url}`;
@@ -546,7 +558,233 @@ export async function queryCCTZoningByCoords(lng: number, lat: number) {
   }
 }
 
+// ============================================================
+// TIER 3 EXTENSION: CCT STREET ADDRESS NUMBERS (ODP_SPLIT_6 / layer 1)
+// ============================================================
+
+// Verified live per RES-ODP-001 (2026-11-28): Street Address Numbers layer,
+// esriGeometryPoint, 12 address fields, HTTP 200 OK on ODP_SPLIT_6.
+// Queried via /api/proxy (same allowlist route as parcels/zoning, see server.ts).
+export const STREET_ADDRESS_NUMBERS_ENDPOINT =
+  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/1';
+
+// Western Cape bounds (EPSG:4326 [lng, lat]) — rejects coordinates clearly
+// outside the City of Cape Town jurisdiction before they reach the upstream.
+const WESTERN_CAPE_BOUNDS = {
+  minLng: 16.0,
+  maxLng: 19.5,
+  minLat: -35.0,
+  maxLat: -33.0,
+};
+
+function isWithinWesternCapeBounds(lng: number, lat: number): boolean {
+  return (
+    lng >= WESTERN_CAPE_BOUNDS.minLng &&
+    lng <= WESTERN_CAPE_BOUNDS.maxLng &&
+    lat >= WESTERN_CAPE_BOUNDS.minLat &&
+    lat <= WESTERN_CAPE_BOUNDS.maxLat
+  );
+}
+
+export interface CctAddressRecord {
+  objectId: number;
+  adrNo: number | null;
+  adrNoPrf: string | null;
+  adrNoSfx: string | null;
+  strName: string | null;
+  fullAdr: string | null;
+  ofcSbrbName: string | null;
+  luAdrStsKey: number | null;
+  luAdrTypeKey: number | null;
+  center: { lng: number; lat: number };
+  source: 'cct-odp-street-address-numbers';
+  retrievedAt: string;
+  provenance: 'cct-odp-street-address-numbers';
+}
+
+export async function queryCctStreetAddressNumbers(
+  lng: number,
+  lat: number,
+  radiusM?: number,
+): Promise<CctAddressRecord[]> {
+  // Null Island and invalid WGS84 are rejected up front (ADR-002/ADR-0024).
+  if (!isValidWgs84(lng, lat)) {
+    return [];
+  }
+  // Coordinates outside Western Cape bounds never reach the upstream service.
+  if (!isWithinWesternCapeBounds(lng, lat)) {
+    return [];
+  }
+
+  const retrievedAt = new Date().toISOString();
+  const geometry = encodeURIComponent(
+    JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
+  );
+  let url = `${STREET_ADDRESS_NUMBERS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
+  if (radiusM != null && Number.isFinite(radiusM) && radiusM > 0) {
+    url += `&distance=${Number(radiusM)}&units=esriSRUnit_Meter`;
+  }
+
+  try {
+    const data = await proxiedFetch(url);
+    const features = data?.features ?? [];
+    return features.map((f: any) => {
+      const g = f?.geometry;
+      const coords = Array.isArray(g?.coordinates) ? g.coordinates : [lng, lat];
+      const props = f?.properties ?? {};
+      return {
+        objectId: Number(props.OBJECTID ?? props.objectid ?? 0),
+        adrNo: props.ADR_NO != null ? Number(props.ADR_NO) : null,
+        adrNoPrf: props.ADR_NO_PRF ?? null,
+        adrNoSfx: props.ADR_NO_SFX ?? null,
+        strName: props.STR_NAME ?? null,
+        fullAdr: props.FULL_ADR ?? null,
+        ofcSbrbName: props.OFC_SBRB_NAME ?? null,
+        luAdrStsKey: props.LU_ADR_STS_KEY != null ? Number(props.LU_ADR_STS_KEY) : null,
+        luAdrTypeKey: props.LU_ADR_TYPE_KEY != null ? Number(props.LU_ADR_TYPE_KEY) : null,
+        center: { lng: Number(coords[0] ?? lng), lat: Number(coords[1] ?? lat) },
+        source: 'cct-odp-street-address-numbers',
+        retrievedAt,
+        provenance: 'cct-odp-street-address-numbers',
+      };
+    });
+  } catch {
+    // Graceful fallback: service unavailable → empty array, never present
+    // demo fixture as live address data (AC-3).
+    return [];
+  }
+}
+
+// ============================================================
+// TIER 3 EXTENSION: CCT SUBURB WARDS (ODP_SPLIT_5 / layer 6)
+// ============================================================
+
+// Verified live per RES-ODP-002: Suburb/ward boundaries layer,
+// esriGeometryPolygon, 118 wards, queried via /api/proxy.
+// Used for geographic scope selection and attribute filtering.
+export const SUBURB_WARDS_ENDPOINT = CCT_OPEN_DATA_CONFIG.suburbWardsEndpoint;
+
+export interface CctSuburbWardRecord {
+  objectId: number;
+  wardName: string | null;
+  wardCode: string | null;
+  subCouncil: string | null;
+  center: { lng: number; lat: number };
+  source: 'cct-odp-suburb-wards';
+  retrievedAt: string;
+  provenance: 'cct-odp-suburb-wards';
+}
+
+export async function queryCctSuburbWards(
+  lng: number,
+  lat: number,
+  radiusM?: number,
+): Promise<CctSuburbWardRecord[]> {
+  // Null Island and invalid WGS84 are rejected up front.
+  if (!isValidWgs84(lng, lat)) {
+    return [];
+  }
+  // Coordinates outside Western Cape bounds never reach the upstream service.
+  if (!isWithinWesternCapeBounds(lng, lat)) {
+    return [];
+  }
+
+  const retrievedAt = new Date().toISOString();
+  const geometry = encodeURIComponent(
+    JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }),
+  );
+  let url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=*&returnGeometry=true`;
+  if (radiusM != null && Number.isFinite(radiusM) && radiusM > 0) {
+    url += `&distance=${Number(radiusM)}&units=esriSRUnit_Meter`;
+  }
+
+  try {
+    const data = await proxiedFetch(url);
+    const features = data?.features ?? [];
+    return features.map((f: any) => {
+      const g = f?.geometry;
+      const coords = Array.isArray(g?.coordinates) ? g.coordinates : [lng, lat];
+      const props = f?.properties ?? {};
+      // CoCT ward fields vary by export; coalesce common aliases.
+      const wardName =
+        props.WARD_NAME ?? props.Ward_Name ?? props.NAME ?? props.WARD ?? null;
+      const wardCode =
+        props.WARD_CODE ?? props.Ward_Code ?? props.WARD_NO ?? props.WardNo ?? null;
+      const subCouncil =
+        props.SUB_COUNCIL ?? props.Sub_Council ?? props.SUBCOUNCIL ?? null;
+      return {
+        objectId: Number(props.OBJECTID ?? props.objectid ?? 0),
+        wardName,
+        wardCode,
+        subCouncil,
+        center: { lng: Number(coords[0] ?? lng), lat: Number(coords[1] ?? lat) },
+        source: 'cct-odp-suburb-wards',
+        retrievedAt,
+        provenance: 'cct-odp-suburb-wards',
+      };
+    });
+  } catch {
+    // Graceful fallback: service unavailable → empty array, never present
+    // demo fixture as live ward data.
+    return [];
+  }
+}
+
+export async function queryAllCctSuburbWards(): Promise<CctSuburbWardRecord[]> {
+  // Fetch all 118 Cape Town wards without a spatial filter — the ward
+  // layer is small enough (n=118) to load in a single request.
+  const retrievedAt = new Date().toISOString();
+  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=*&returnGeometry=true`;
+
+  try {
+    const data = await proxiedFetch(url);
+    const features = data?.features ?? [];
+    return features.map((f: any) => {
+      const g = f?.geometry;
+      const coords = Array.isArray(g?.coordinates) ? g.coordinates : [18.4241, -33.9249];
+      const props = f?.properties ?? {};
+      const wardName =
+        props.WARD_NAME ?? props.Ward_Name ?? props.NAME ?? props.WARD ?? null;
+      const wardCode =
+        props.WARD_CODE ?? props.Ward_Code ?? props.WARD_NO ?? props.WardNo ?? null;
+      const subCouncil =
+        props.SUB_COUNCIL ?? props.Sub_Council ?? props.SUBCOUNCIL ?? null;
+      return {
+        objectId: Number(props.OBJECTID ?? props.objectid ?? 0),
+        wardName,
+        wardCode,
+        subCouncil,
+        center: { lng: Number(coords[0] ?? 18.4241), lat: Number(coords[1] ?? -33.9249) },
+        source: 'cct-odp-suburb-wards',
+        retrievedAt,
+        provenance: 'cct-odp-suburb-wards',
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** Fetch all 118 Cape Town wards as a GeoJSON FeatureCollection (with polygon geometry) for map rendering. */
+export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureCollection'; features: any[] }> {
+  const url = `${SUBURB_WARDS_ENDPOINT}/query?f=geojson&where=1%3D1&outSR=4326&outFields=*&returnGeometry=true`;
+  try {
+    const data = await proxiedFetch(url);
+    return data ?? { type: 'FeatureCollection', features: [] };
+  } catch {
+    return { type: 'FeatureCollection', features: [] };
+  }
+}
+
 export async function queryCCTParcelById(objectId: string, options: { signal?: AbortSignal } = {}) {
+  // CCT-OBJECTID-001: OBJECTID must be a bounded positive integer. The value is
+  // interpolated into an ArcGIS REST where-clause (OBJECTID=${objectId}), so a
+  // non-integer identifier is a WHERE-injection surface.
+  const objectIdNum = Number(objectId);
+  if (!Number.isFinite(objectIdNum) || !Number.isInteger(objectIdNum) || objectIdNum < 1 || objectIdNum > 999999999) {
+    return { type: "FeatureCollection", features: [] };
+  }
+
   const cacheKey = `parcel_id_${objectId}`;
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
@@ -566,6 +804,9 @@ export async function queryCCTParcelById(objectId: string, options: { signal?: A
 
 export async function searchCCTParcels(searchTerm: string) {
   const cleanTerm = searchTerm.trim();
+  // VQ-005: escape single quotes so user input cannot break out of the ArcGIS
+  // REST WHERE string literal (classic WHERE-clause injection).
+  const escapedTerm = cleanTerm.replace(/'/g, "''");
   const cacheKey = `search_parcels_${cleanTerm.toLowerCase()}`;
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
@@ -593,11 +834,11 @@ export async function searchCCTParcels(searchTerm: string) {
   }
 
   const isNumeric = /^\d+$/.test(cleanTerm);
-  let where = `TAG_VALUE LIKE '${cleanTerm.toUpperCase()}%' OR Town_name LIKE '${cleanTerm.toUpperCase()}%'`;
+  let where = `TAG_VALUE LIKE '${escapedTerm.toUpperCase()}%' OR Town_name LIKE '${escapedTerm.toUpperCase()}%'`;
   if (isNumeric) {
-    where = `TAG_VALUE = '${cleanTerm}'`;
+    where = `TAG_VALUE = '${escapedTerm}'`;
   } else {
-    where = `Town_name LIKE '${cleanTerm.toUpperCase()}%' OR MUNICNAME LIKE '${cleanTerm.toUpperCase()}%'`;
+    where = `Town_name LIKE '${escapedTerm.toUpperCase()}%' OR MUNICNAME LIKE '${escapedTerm.toUpperCase()}%'`;
   }
   
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=*&returnGeometry=true&resultRecordCount=10`;

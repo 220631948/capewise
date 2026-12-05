@@ -70,7 +70,7 @@ export const PlaceChip: React.FC<PlaceChipProps> = ({
       type="button"
       aria-pressed={Boolean(active)}
       className={cn(
-        "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all border min-h-[44px] min-w-[44px] justify-center",
+        "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border min-h-[44px] min-w-[44px] justify-center",
         active 
           ? "bg-primary-600 border-primary-600 text-white shadow-sm" 
           : "bg-surface-50 border-surface-200 text-surface-500 hover:border-surface-300 hover:text-surface-700",

@@ -37,6 +37,32 @@
  *   - Requires at least one data source to be selected.
  *   - 2026-09-05 integrity: geometry-less annotations are skipped on export
  *     (former [0,0] fallback violated the Null-Island guard).
+ *   - 2026-11-29 (Wave 3 defect): the footer CTA moved from raw bg-emerald-600 /
+ *     hover:bg-emerald-700 / text-white to the app's established affirmative-CTA
+ *     idiom bg-state-success hover:bg-state-success/90 text-surface-50 (same
+ *     pairing as ui/Button.tsx destructive, and as the export CTA in
+ *     FeasibilityDossierExportModal). Raw emerald-600 (#059669) under white text
+ *     measured 3.77:1 and failed AA in BOTH themes because raw Tailwind hues do
+ *     not flip. Simply darkening the raw ramp does not work either: emerald-700
+ *     fixes the text (5.48:1) and its rest-state boundary passes (5.24:1 light,
+ *     3.26:1 dark), but its HOVER fill emerald-800 collapses the button boundary
+ *     to 1.84:1 against the dark footer's inverted surface-50 (#0F172A), below
+ *     the 3:1 non-text minimum - so hovering the CTA would fail 1.4.11. The
+ *     emerald-700 to emerald-800 hover delta is 1.77:1, so the hover itself is
+ *     plainly visible; the hover-state boundary is what disqualifies the ramp.
+ *     state-success/text-surface-50 passes both the 4.5:1 text test and the 3:1
+ *     boundary test in each theme: 4.79:1 light, 12.71:1 dark. The remaining
+ *     emerald-* uses in this modal are the export feature's CATEGORICAL identity
+ *     (selection borders, format icons, success banner) and are intentionally NOT
+ *     status tokens - do not flatten them onto state-*.
+ *   - 2026-11-29 (Wave 3 defect): the success banner's 10px status line moved
+ *     from text-emerald-600 to text-emerald-700. The banner fills emerald-50
+ *     (#ecfdf5), and emerald-600 (#059669) measured 3.58:1 against it, which
+ *     fails 1.4.3 - at 10px this is normal text, so the 4.5:1 bar applies, not
+ *     the 3:1 large-text bar. emerald-700 (#047857) measures 5.21:1 and stays
+ *     inside the export feature's categorical emerald family. The 16px
+ *     CheckCircle2 icon beside it keeps emerald-600 at 3.58:1: that is a
+ *     non-text element, so the 3:1 bar applies and it passes.
  *
  * AI AGENT NOTES:
  *   - Large exports should be chunked to avoid blocking the UI thread.
@@ -266,7 +292,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
               <div>
                 <p className="font-bold">System Export Generated</p>
-                <p className="text-[10px] mt-0.5 text-emerald-600">{successMsg}</p>
+                <p className="text-[10px] mt-0.5 text-emerald-700">{successMsg}</p>
               </div>
             </div>
           )}
@@ -278,7 +304,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               <button
                 onClick={() => { setExportScope('drawings'); setSuccessMsg(null); }}
                 className={cn(
-                  "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-all",
+                  "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]",
                   exportScope === 'drawings'
                     ? "border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm"
                     : "border-surface-200 hover:border-emerald-400"
@@ -294,7 +320,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               <button
                 onClick={() => { setExportScope('selected-parcel'); setSuccessMsg(null); }}
                 className={cn(
-                  "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-all",
+                  "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]",
                   exportScope === 'selected-parcel'
                     ? "border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm"
                     : "border-surface-200 hover:border-emerald-400"
@@ -312,7 +338,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               <button
                 onClick={() => { setExportScope('active-layers'); setSuccessMsg(null); }}
                 className={cn(
-                  "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-all",
+                  "flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]",
                   exportScope === 'active-layers'
                     ? "border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm"
                     : "border-surface-200 hover:border-emerald-400"
@@ -334,7 +360,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               <button
                 onClick={() => { setExportFormat('geojson'); setSuccessMsg(null); }}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-all",
+                  "flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]",
                   exportFormat === 'geojson'
                     ? "border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold"
                     : "border-surface-200 hover:border-emerald-400 text-surface-500"
@@ -347,7 +373,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               <button
                 onClick={() => { setExportFormat('kml'); setSuccessMsg(null); }}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-all",
+                  "flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]",
                   exportFormat === 'kml'
                     ? "border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold"
                     : "border-surface-200 hover:border-emerald-400 text-surface-500"
@@ -360,7 +386,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               <button
                 onClick={() => { setExportFormat('csv'); setSuccessMsg(null); }}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-all",
+                  "flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]",
                   exportFormat === 'csv'
                     ? "border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold"
                     : "border-surface-200 hover:border-emerald-400 text-surface-500"
@@ -386,7 +412,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
             Cancel
           </Button>
           <Button
-            className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px]"
+            className="flex-1 bg-state-success hover:bg-state-success/90 text-surface-50 font-bold text-[11px]"
             onClick={handleStartExport}
             disabled={isExporting}
           >

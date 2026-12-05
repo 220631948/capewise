@@ -43,6 +43,11 @@
  *   - 2026-10-07 (OPT-016): Dark-mode shallow water-table depth tokenised from raw
  *     `dark:text-cyan-300` to `dark:text-state-info`; light branch (`text-cyan-700`) untouched.
  *   - 2026-09-22: Initial implementation for Swarm P0 Flood Risk Surface Visibility.
+ *   - 2026-11-29 (unslop pass 8): L7 — the three-metric grid is no longer equal:
+ *     Stormwater Basin leads full width with Water Table and Floodline Status
+ *     compact beside it; M12 — the shallow-water-table indicator's decorative
+ *     animate-ping ring is gone (a static estimate, not live data), leaving one
+ *     static dot; L18 raised the 9px metric labels to 11px.
  *
  * AI AGENT NOTES:
  *   - Design tokens ONLY: surface-*, primary-*, state-* scales.
@@ -158,10 +163,10 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       </div>
 
       {/* 3-Column Metrics Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-left">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
         {/* Metric 1: Stormwater Basin */}
-        <div className="bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
-          <span className="text-[9px] uppercase font-bold text-surface-400 block mb-0.5 tracking-wider">
+        <div className="sm:col-span-2 bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
+          <span className="text-[11px] uppercase font-bold text-surface-400 block mb-0.5 tracking-wider">
             Stormwater Basin
           </span>
           <span className="text-xs font-bold text-surface-900 dark:text-surface-100 block truncate" title={risk.catchmentName}>
@@ -175,14 +180,11 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
         {/* Metric 2: Seasonal Water Table */}
         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
           <div className="flex items-center justify-between mb-0.5">
-            <span className="text-[9px] uppercase font-bold text-surface-400 tracking-wider">
+            <span className="text-[11px] uppercase font-bold text-surface-400 tracking-wider">
               Water Table
             </span>
             {risk.waterTableDepthEstimate === '< 1.5m (Shallow)' && (
-              <span className="flex h-2 w-2 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-info opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-state-info" />
-              </span>
+              <span className="inline-flex h-2 w-2 rounded-full bg-state-info" />
             )}
           </div>
           <span className={cn(
@@ -200,7 +202,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
 
         {/* Metric 3: Floodline Exposure */}
         <div className="bg-surface-100/70 dark:bg-surface-800/60 p-2.5 rounded-lg border border-surface-200/60 dark:border-surface-700/60">
-          <span className="text-[9px] uppercase font-bold text-surface-400 block mb-0.5 tracking-wider">
+          <span className="text-[11px] uppercase font-bold text-surface-400 block mb-0.5 tracking-wider">
             Floodline Status
           </span>
           <span className={cn(

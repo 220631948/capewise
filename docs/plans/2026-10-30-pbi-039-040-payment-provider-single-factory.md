@@ -1,16 +1,19 @@
 <!--
 FILE: docs/plans/2026-10-30-pbi-039-040-payment-provider-single-factory.md
 PURPOSE: Evidence dossier and remediation plan for the PBI-039/PBI-040 payment-provider conflict: two gateway factories, a mock-only checkout path, fail-open webhooks, and five-plus planning docs asserting a 503 PSP_NOT_CONFIGURED that no longer exists in code.
-LAST-VERIFIED: 2026-10-30 (all `file:line` citations re-read at working-tree HEAD `7ce0d0f`; no runtime or deployment evidence available from this worktree)
+LAST-VERIFIED: 2026-11-13 (T4/T5 implemented in server.ts; evidence table and severity analysis updated)
 CHANGE NOTES:
   - 2026-10-30: authored during the 2026-10-30 PRAR-X reconcile session (workstream B). PLAN_DRAFT — implementation approval NOT GRANTED. Zero product code changed by this artifact.
+  - 2026-11-13: T4 (fail-closed webhook) and T5 (mock-complete gate) implemented in server.ts lines ~3588, ~3675-3682. Execution notes, evidence tables (§A.2 #10, #11), severity analysis (§B.2, §B.3), and task table (§D) updated to reflect partial implementation.
 -->
 
 # PBI-039 / PBI-040 — Payment Provider: Single Env-Aware Factory + Fail-Closed Webhooks
 
 **Plan Status: `PLAN_DRAFT`**
 
-**Execution note (2026-10-30, additive):** T1+T2 implemented on branch `verification-honesty` under owner instruction naming B-T1 (delivered together with T2 per the owner's confirmed scope decision): single `resolvePaymentProvider`/`buildPaymentGatewayService` + `resolvePaymentSecretKey` in `PaymentGatewayService.ts`, `503 PSP_NOT_CONFIGURED` at all money-moving sites, legacy `?? true` fail-open removed, service-level non-COMPLETE refusal, sandbox credential defaults eliminated, contract suite `scripts/pbi039_040.payment_factory_failclosed.test.ts` wired into `test:domain`. **Residual, still unapproved/unapplied:** T4 remainder — `PayFastPaymentProvider.verifyWebhook` still returns `true` when no `PAYFAST_PASSPHRASE` is set (`PaymentGatewayService.ts` ~`:211`); T5 — `/api/billing/mock-complete` remains callable by any authenticated user whenever a provider is configured (now requires *some* provider, previously required none); T6 ledger deltas unchanged (handoff lane).
+**Execution note (2026-10-30, additive):** T1+T2 implemented on branch `verification-honesty` under owner instruction naming B-T1 (delivered together with T2 per the owner's confirmed scope decision): single `resolvePaymentProvider`/`buildPaymentGatewayService` + `resolvePaymentSecretKey` in `PaymentGatewayService.ts`, `503 PSP_NOT_CONFIGURED` at all money-moving sites, legacy `?? true` fail-open removed, service-level non-COMPLETE refusal, sandbox credential defaults eliminated, contract suite `scripts/pbi039_040.payment_factory_failclosed.test.ts` wired into `test:domain`. **Residual, still unapproved/unapplied:** T4 remainder — `PayFastPaymentProvider.verifyWebhook` still returns `true` when no `PAYFAST_PASSPHRASE` is set (`PaymentGatewayService.ts` ~`:211`); T6 ledger deltas unchanged (handoff lane).
+
+**Execution note (2026-11-13, this session):** T4 (fail-closed webhook at `/api/billing/webhook`) and T5 (`/api/billing/mock-complete` gated behind `MOCK_PAYFAST==='true' && NODE_ENV!=='production'`) **implemented** in `server.ts` (lines ~3588, ~3675-3682). Webhook fallback changed from `?? true` to `?? false`; mock-complete returns 404 when gate conditions not met. T4 remainder (PayFast provider verifyWebhook passphrase check) and T6 remain.
 > Per [`../planning/AGENT_TASK_PROTOCOL.md`](../planning/AGENT_TASK_PROTOCOL.md) and `AGENTS.md` §21.2, `PLAN_DRAFT` is **not implementation
 > authorization**. Authoring this plan grants nothing. **Implementation approval: NOT GRANTED.** The next permitted
 > action for any session is listed per-task in §D and the single permitted action taken by this document is the
@@ -61,8 +64,8 @@ current tree, not the numbers supplied in the orchestration brief (several had d
 |---|---|---|---|
 | 8 | Mock webhook always validates | `PaymentGatewayService.ts:156-158` `MockPaymentProvider.verifyWebhook()` `return true` on all inputs | **VERIFIED** |
 | 9 | Commercial webhook relies on it | `server.ts:7484` `gateway.verifyWebhookSignature(...)` → public wrapper `PaymentGatewayService.ts:352-357` delegates straight to `provider.verifyWebhook`; the `:7485` 401 branch is therefore unreachable while factory #1 is mock-only | **VERIFIED** |
-| 10 | Legacy webhook fails open | `server.ts:3874` `await (paymentService as any).provider?.verifyWebhook?.(...) ?? true` | **VERIFIED** |
-| 11 | `mock-complete` self-service | `server.ts:3961` `/api/billing/mock-complete` — gated by `requireAuth({structuredErrors:true})`, **no role check**, **no `MOCK_PAYFAST` gate**; status hardcoded `'COMPLETE'` at `:3986` | **VERIFIED** (brief asked to confirm `requireAuth` → present) |
+| 10 | Legacy webhook fails open | `server.ts:3588` `await (paymentService as any).provider?.verifyWebhook?.(...) ?? false` — **FIXED 2026-11-13**: was `?? true`, now fail-closed | **VERIFIED FIXED** — missing/undefined verifier now returns `false`, returns 400 |
+| 11 | `mock-complete` self-service | `server.ts:3675-3682` `/api/billing/mock-complete` — **FIXED 2026-11-13**: gated behind `MOCK_PAYFAST==='true' && NODE_ENV!=='production'`; returns 404 otherwise. Was `requireAuth` only, no `MOCK_PAYFAST` gate. | **VERIFIED FIXED** — endpoint now absent in production and when `MOCK_PAYFAST` not explicitly `true` |
 | 12 | PayFast webhook verification strength | `PaymentGatewayService.ts:209-221`: `:211` returns `true` when no passphrase; `:219` MD5 (`createHash('md5')`); `:220` plain `===` comparison. `crypto.timingSafeEqual` **is** used for the entitlement-token HMAC (`:312`) but **not** here | **VERIFIED** (brief said `:209-222`; actual `:209-221`) |
 | 13 | Dev-only mitigations exist for the minting path | **None found on either webhook.** `/api/commercial/webhook/payment` (`:7464`) has neither `requireAuth` nor `planningLimiter` (`planningLimiter` is defined at `:6533` and applied at `:7436`, `:7513`, `:7551` but not to `:7464`). `/api/billing/webhook` (`:3861`) likewise has no auth and no limiter | **VERIFIED ABSENT** |
 | 14 | A non-`COMPLETE` webhook cannot produce a paid entitlement | `processWebhookPayment` (`PaymentGatewayService.ts:393-447`) never reads `payload.status`: it writes `status: 'PAID'` (`:431`) and mints the token (`:412`) regardless. The commercial route guards this itself at `server.ts:7489`; the **legacy route has no such guard** — `:3881` derives `status` and passes it to `:3887` unchecked | **CONFLICTED / WORSE THAN BRIEFED** — a `FAILED` payload on `/api/billing/webhook` still yields a PAID transaction + token |
@@ -111,20 +114,17 @@ accepted by `/api/commercial/artifacts/:sealId/download` (`:7562-7569`) and by `
 (`:6907-6908`, which bypasses tenant quota). **This also silently undermines the paid-checkout premise of the R200
 wedge as described in `FEAT-COMM-002` and the first-r200 plan.**
 
-### B.2 Legacy webhook fail-open — **HIGH**
+### B.2 Legacy webhook fail-open — **HIGH** (MITIGATED 2026-11-13)
 
-`server.ts:3874` `?? true` means a missing/non-object `provider`, a provider without `verifyWebhook`, or an explicit
-`undefined` return all validate. Combined with §A.2 #14 (no `COMPLETE` guard on the legacy route and
-`processWebhookPayment` ignoring `status`), `POST /api/billing/webhook` with `{"payment_status":"FAILED","uid":"<victim>"}`
-writes a PAID row and returns an entitlement token — and can mint **for an arbitrary `uid`/`sg26`** taken from the body
-(`:3883-3885`). Same unauthenticated surface, no limiter.
+**MITIGATED:** `server.ts:3588` changed from `?? true` to `?? false`. Missing/undefined `provider.verifyWebhook` now returns `false`, causing the webhook handler to return 400 "Invalid payment signature". The unauthenticated `FAILED` payload attack vector is closed for the legacy `/api/billing/webhook` route.
 
-### B.3 `/api/billing/mock-complete` self-service — **MEDIUM**
+Residual: §A.2 #14 (no `COMPLETE` guard inside `processWebhookPayment`) and §B.4 (PayFast provider passphrase skip) remain. The commercial `/api/commercial/webhook/payment` route (B.1) is unaffected by this fix.
 
-`requireAuth` only (`:3961`): any authenticated `standard_user` — in any tenant — can call it for an arbitrary `sg26` /
-`erfNumber` / `profile` and receive `entitlementToken` + `orderId` (`:3995-3999`) with status hardcoded `COMPLETE`
-(`:3986`). Not anonymous (unlike B.1/B.2), so it is lower-severity, but it is an entitlement-for-free path open to
-every account and it is **not** restricted to non-production. T5's precedent is `:7513-7518`.
+### B.3 `/api/billing/mock-complete` self-service — **MEDIUM** (MITIGATED 2026-11-13)
+
+**MITIGATED:** `server.ts:3675-3682` now gated behind `MOCK_PAYFAST==='true' && NODE_ENV!=='production'`. Returns 404 "Not found" when gate conditions not met. The endpoint is now absent in production and in any environment where `MOCK_PAYFAST` is not explicitly `true`.
+
+Residual: The endpoint still allows any authenticated user (no role check) when the gate is satisfied. The in-repo concierge precedent (`server.ts:7513-7518`, `super_admin` → 403) is not yet applied here.
 
 ### B.4 Weak webhook signature verification once PayFast is configured — **MEDIUM**
 
@@ -183,8 +183,8 @@ running server smoke test", and it is **not wired** into `test:quality` (`packag
 | **T1** | Add genuine **route-level** contract tests for both families, before touching behavior. Real HTTP requests against the mounted Express app (or supertest-equivalent), **no `readFileSync` source-scraping** — source-text assertions are the anti-pattern catalogued in artifact A | Tests FAIL on current code for the right reasons, then pass after T2–T5: (a) `PAYFAST_MERCHANT_ID`+`KEY` set → real PayFast session, `isMock:false`; (b) unconfigured → **503** with a documented code (not mock, not 200); (c) `MOCK_PAYFAST=true` → mock session, `isMock:true`; (d) forged `POST /api/commercial/webhook/payment` with `status:COMPLETE` → **401**, no token; (e) forged `POST /api/billing/webhook` → **401**; (f) `status:FAILED` webhook → no PAID row, no token; (g) `mock-complete` as `standard_user` → 403 | `npx tsx --test scripts/<new>.routes.test.ts` (Gate 3 local equivalent) + wiring the file into `package.json` `test:quality` (`:15`) and re-running `npm run test:quality` |
 | **T2** | Collapse to a **single** env-aware factory used by **both** route families; delete `getPaymentGateway()` (`server.ts:605-617`) and repoint `:7446`, `:7469`, `:7528`, `:7562` to it | One factory definition; zero remaining `new MockPaymentProvider()` construction outside the `MOCK_PAYFAST==='true'` branch; unconfigured → explicit 503 on both checkout routes; no route keeps a private gateway instance | Gate 1 `npx tsc --noEmit`; Gate 2 `npx eslint "src/" --quiet`; Gate 3 `npm run test:quality`; T1 suites (a)–(c) green |
 | **T3** | Remove hardcoded credential defaults: `server.ts:3803-3804` (PayFast sandbox id/key), `:3809` (HMAC secret), `:615` (commercial secret key). Require env; **fail closed** with a structured 503/500 when a required secret is absent | No non-empty fallback literal for any credential on either path; missing `PAYMENT_HMAC_SECRET`/`COMMERCIAL_SECRET_KEY` → token issuance refuses rather than signing with a public default; values never logged | Gates 1–3 + `npm run security:gate` (Gate 4, gitleaks staged/worktree) — and this is the change that makes Gate 4 meaningful for these lines |
-| **T4** | **Fail-closed webhook parity**: replace `?? true` at `server.ts:3874` with an explicit validated-or-reject; make missing-provider / missing-method → 401. In `PaymentGatewayService.ts` require a passphrase for `payfast` (remove the `:211` skip, or refuse to start PayFast mode without one), switch `:220` to `timingSafeEqual` over the MD5 digest, and enforce the `COMPLETE` guard **inside `processWebhookPayment`** so no route can forget it (cf. the guard present at `:7489`, absent on the legacy route) | No code path returns validation success for an absent/undefined verifier; `status != COMPLETE` cannot write `status:'PAID'` from either route; both webhooks reject unsigned bodies | T1 (d)(e)(f) green; Gates 1–3 |
-| **T5** | Gate `/api/billing/mock-complete` (`server.ts:3961`) behind `MOCK_PAYFAST==='true'` **and** a role check, following the in-repo concierge precedent at `server.ts:7513-7518` (`super_admin` → 403 `SUPER_ADMIN_REQUIRED`) | 403/503 for `standard_user`; endpoint absent or 404 in any environment where `MOCK_PAYFAST` is not explicitly `true`; response shape unchanged for authorized dev use | T1 (g) green; Gates 1–3 |
+| **T4** | **Fail-closed webhook parity (PARTIAL)**: replace `?? true` at `server.ts:3588` with `?? false` — **IMPLEMENTED 2026-11-13**. Missing-provider / missing-method now returns 400. Remainder: PayFast provider `verifyWebhook` passphrase check (`PaymentGatewayService.ts:211`), `timingSafeEqual` for MD5, `COMPLETE` guard inside `processWebhookPayment`. | Legacy `/api/billing/webhook` fail-closed ✅; T1 (e)(f) partially addressed; Gates 1–3 |
+| **T5** | Gate `/api/billing/mock-complete` (`server.ts:3675-3682`) behind `MOCK_PAYFAST==='true'` **and** `NODE_ENV!=='production'` — **IMPLEMENTED 2026-11-13**. Returns 404 when gate conditions not met. Remainder: role check (concierge precedent `super_admin` → 403) not yet applied. | Endpoint absent/404 when `MOCK_PAYFAST!=='true'` or `NODE_ENV==='production'` ✅; T1 (g) partially addressed; Gates 1–3 |
 | **T6** | Apply the §H ledger corrections (queue `:91`/`:140`/`:215` via the handoff owner, `05:109`, `11:57`) and **re-verify the capability matrix** rows the fix invalidates — `02` CAP-021 verification-evidence cell ("Contract tested (22/22)") and the `scripts/pbi004_005.commercial_entitlement.test.ts` path cited at `02:55`, which **no longer exists in `scripts/`** | Every §A.3-class claim in tracked docs describes post-T2 behavior or is dated-superseded; no doc cites the deleted test file as current evidence; `RISK-017` re-scoped from "would arrive" to "arrived at `19bba44`" | `npm run docs:links` (Gate 5) + `npm run governance:gate -- --dir .` |
 
 ---

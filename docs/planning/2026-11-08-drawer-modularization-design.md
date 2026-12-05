@@ -1,4 +1,4 @@
-<!-- FILE: docs/planning/2026-11-08-drawer-modularization-design.md | PURPOSE: Design document for P2 drawer redesign — Option B: modular drawer panels splitting RightDetailDrawer into focused section components. | LAST-VERIFIED: 2026-11-08 | CHANGE NOTES: Draft resolved all Goldfish findings G-001 through G-010; Stage 9 Implementation Readiness passed; pending user approval for implementation. -->
+<!-- FILE: docs/planning/2026-11-08-drawer-modularization-design.md | PURPOSE: Design document for P2 drawer redesign — Option B: modular drawer panels splitting RightDetailDrawer into focused section components. | LAST-VERIFIED: 2026-11-12 | CHANGE NOTES: Draft resolved all Goldfish findings G-001 through G-010; Stage 9 Implementation Readiness passed; pending user approval for implementation. 2026-11-12: annotated §7 tab labels with the implemented label set (visible "Enviro", full name on aria-label/title) — the design's press-and-hold tooltip never shipped. -->
 
 # Drawer Modularization Design — Option B
 
@@ -148,6 +148,12 @@ Each section is behind `React.lazy` + `Suspense`. Shell renders a `SkeletonBlock
 ### Tab labels (per contract `docs/planning/2026-11-08-map-workspace-v2-contract.md` §9.1 resolved decision)
 
 Short labels everywhere with press-and-hold tooltip: `Overview`, `Planning`, `Valuation`, `Environment`, `Deals`.
+
+> **Implemented 2026-11-12 (`754bd9ec`) — supersedes the sentence above.** The tab bar stacks an
+> icon over a 10px short label and uses the native `title` attribute, not a press-and-hold tooltip.
+> Visible short labels are `Overview`, `Planning`, `Valuation`, **`Enviro`**, `Deals` — "Enviro" is
+> shortened so no tab truncates at 390px; the full `Environment` string lives on `aria-label` and
+> `title`. `src/components/map/drawer/DrawerTabBar.tsx` is the source of truth.
 
 ---
 

@@ -1,14 +1,15 @@
 <!--
-FILE: docs/specifications/evidence/evidence/07-sources-data.md
+FILE: docs/specifications/evidence/07-sources-data.md
 PURPOSE: Forensic evidence pack from the 2026-10-07 repository audit that underpins the docs/specifications/ suite.
 LAST-VERIFIED: 2026-10-07 (imported verbatim from the /tmp/capewise-spec forensic scratch tree on 2026-10-07; secret values redacted at import, nothing else altered.)
 CHANGE NOTES: No secret patterns found; unchanged.
+  - 2026-11-30: repository-location line rewritten to "this repository's working tree". It previously named `/home/mr/Desktop/firebase-project`, an unrelated checkout that is not present on this machine. Wording only — no citation, line number, probe result or verdict was re-run or changed.
 -->
 
 # Evidence Pack 07 — sources-data (External Data Sources, Ingestion, Search)
 
 Domain: `sources-data`
-Repo: `/home/mr/Desktop/firebase-project`
+Repo: this repository's working tree (all citations below are repository-relative)
 Mode: READ-ONLY forensic analysis. No repo file was created, modified, or deleted.
 Probes: live `curl` GET requests were issued against public upstreams (read-only, `--max-time 20-25`). Probe artifacts written only under `/tmp/capewise-spec/probe/`.
 Tag convention: **FACT** (file:line or command actually run) / **INFERRED** (chain stated) / **TBD**.

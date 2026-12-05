@@ -33,6 +33,7 @@
  *     Rendered dashboard view and navigation events
  *
  * CHANGE NOTES:
+ *   - 2026-11-12: Added "● SEED DATA — DEMO" badges + demo disclaimer banner to KPI panel and Work Queue panel.
  *   - 2026-11-08: Deep linked Needs Attention work queue items directly to /app/map?erf={erf} for instant parcel context inspection (FUNC-006).
  *   - 2026-10-28: Upgraded "New Project" CTA to bg-primary-600 (4.68:1 AA contrast per user choice A1).
  *     Removed inline text-surface-700 from Explore Map to allow Button outline variant to invert cleanly.
@@ -70,6 +71,17 @@ interface TriPanelDashboardProps {
   projects: SavedProject[];
   onCreateProject?: () => void;
 }
+
+/**
+ * Dashboard preview cap. The component header ("Active & Recent Projects Grid")
+ * is a summary surface; the full list lives at /app/projects behind
+ * "View All Projects" (:234-241). Without a cap, one tenant with 1169 workspaces
+ * rendered ~105k characters of DOM text (~1169 cards) and unmounted nothing but
+ * rendered everything. The heading still reports projects.length so the total
+ * stays honest. Virtualization is unnecessary here: this grid is inside an
+ * already-scrolling page, so a display cap is the cheaper correct fix.
+ */
+const DASHBOARD_PROJECT_LIMIT = 12;
 
 export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
   projects,
@@ -162,12 +174,18 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       {/* PANEL 1: System Health KPIs */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-primary-500" /> System Health & Quality KPIs
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-primary-500" /> System Health & Quality KPIs
+            </h2>
+            <span className="text-amber-800 bg-amber-50 border border-amber-300 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
+          </div>
           <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-emerald-500"></span> All engines operational
           </span>
+        </div>
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+          <span><strong>DEMO — static seed illustrations.</strong> KPI values below are curated static seeds for layout preview, not live system metrics.</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -189,9 +207,12 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       {/* PANEL 2: Needs Attention Work Queue */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-500" /> Needs Attention ({workQueueItems.length})
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-500" /> Needs Attention ({workQueueItems.length})
+            </h2>
+            <span className="text-amber-800 bg-amber-50 border border-amber-300 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
+          </div>
         </div>
 
         <div className="space-y-2.5">
@@ -249,7 +270,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {projects.map((proj) => (
+            {projects.slice(0, DASHBOARD_PROJECT_LIMIT).map((proj) => (
               <Card 
                 key={proj.id}
                 onClick={() => navigate(`/app/projects/${proj.id}`)}

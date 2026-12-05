@@ -59,7 +59,7 @@
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { Loader2, Camera, MapPin, Maximize2 } from 'lucide-react';
+import { Loader2, Camera, MapPin, Maximize2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -182,7 +182,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           <img 
             src={src} 
             alt="Street View" 
-            className={cn("w-full h-full object-cover transition-transform duration-700 group-hover:scale-105", loading ? "opacity-0" : "opacity-100")}
+            className={cn("w-full h-full object-cover transition-transform duration-700 group-", loading ? "opacity-0" : "opacity-100")}
             onLoad={handleImageLoad}
             onError={handleImageError}
           />
@@ -244,7 +244,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
                 onClick={() => setExpanded(false)}
                 className="min-h-[44px] px-4 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-700 dark:text-surface-200 border border-surface-200/70 dark:border-surface-700/60 rounded-xl transition-colors text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
               >
-                ✕ Close Preview
+                <X className="h-3.5 w-3.5" aria-hidden="true" /> Close Preview
               </button>
             </div>
 
@@ -259,7 +259,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
             {/* Footer detail */}
             <div className="p-3 bg-surface-100/70 dark:bg-surface-900/90 text-center text-[10px] text-surface-500 border-t border-surface-200/70 dark:border-surface-700/60 uppercase tracking-wider font-semibold font-mono">
-              🛰️ Authorized static panoramas proxied securely via CoCT municipal registries
+              Authorized static panoramas proxied securely via CoCT municipal registries
             </div>
           </motion.div>
         </motion.div>

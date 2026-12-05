@@ -28,6 +28,7 @@
  *     Municipality filter change event.
  *
  * CHANGE NOTES:
+ *    - 2026-11-29 (unslop pass 7): search placeholder shortened and ellipsis dropped (C7).
  *   - Filter applies to the layer stack, not the basemap.
  *   - Added aria-label on search input to satisfy WCAG form label requirements.
  *   - 2026-09-05 a11y: added accessible name to clear-filter button, hid decorative icon.
@@ -133,7 +134,7 @@ export const MunicipalitySelector: React.FC = () => {
               name="municipality-search"
               type="text"
               aria-label="Search municipality"
-              placeholder="Search municipality..."
+              placeholder="Search municipality"
               className="w-full py-2 bg-transparent outline-none text-surface-700 text-sm placeholder:text-surface-400"
               value={search}
               onChange={(e) => setSearch(e.target.value)}

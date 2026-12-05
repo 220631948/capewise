@@ -1,0 +1,389 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/selection/FeatureAttributeTable.tsx
+ * PURPOSE:
+ *   Generic, layer-agnostic attribute table for the CapeWise map
+ *   workbench. Shows every selectable vector feature (not just cadastre),
+ *   with search, sortable columns, drag-resizable columns, virtualized
+ *   rows, record counts, CSV export, and bidirectional selection sync
+ *   with the map.
+ *
+ * RESPONSIBILITIES:
+ *   - Snapshot selectable features on open with an explicit Refresh action
+ *   - Apply the active geographic scope and a debounced (300ms) search
+ *   - Sort by column click (asc/desc, numeric vs string aware)
+ *   - Resize columns by dragging the header divider
+ *   - Virtualize rows with @tanstack/react-virtual
+ *   - Reflect map selection (selectedIds) and drive map selection
+ *     (click = New, Ctrl/Cmd = add, Shift = range add)
+ *   - Export the current filtered/sorted view to CSV
+ *
+ * ARCHITECTURE ROLE:
+ *   Docked bottom panel owned by MapToolsZone. Selection state remains in
+ *   useSpatialSelection; this component computes views and calls back.
+ *
+ * KEY ELEMENTS:
+ *   - FeatureAttributeTable (exported component)
+ *   - FeatureAttributeTableProps
+ *   - ResizableHeaderCell internal helper
+ *
+ * DEPENDENCIES:
+ *   - react, @tanstack/react-virtual, lucide-react
+ *   - @/services/attributeTableService
+ *   - @/hooks/useGeographicScope
+ *   - @/utils/featureId
+ *
+ * DATA FLOW:
+ *   Input:  getFeatures(), selectedIds, onApplySelection(action, features)
+ *   Output: selection callbacks, CSV download
+ *
+ * CHANGE NOTES:
+ *   - 2026-11-13: Created for Phase 4 (Part C.5). CadastreDataTableModal
+ *     stays the parcel workflow table; this one works for any vector layer.
+ * ============================================================
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { ArrowDown, ArrowUp, Download, RefreshCw, Search, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import type { SelectionAction } from '@/hooks/useSpatialSelection';
+import { useGeographicScope } from '@/hooks/useGeographicScope';
+import { deriveFeatureId } from '@/utils/featureId';
+import {
+  buildAttributeColumns,
+  featuresToCsv,
+  filterFeatures,
+  sortFeatures,
+  type AttributeColumn,
+  type SortDirection,
+} from '@/services/attributeTableService';
+
+export interface FeatureAttributeTableProps {
+  getFeatures: () => GeoJSON.Feature[];
+  selectedIds: ReadonlySet<string>;
+  onApplySelection: (action: SelectionAction, features: GeoJSON.Feature[]) => void;
+  onClearSelection: () => void;
+  onClose: () => void;
+  className?: string;
+}
+
+const ROW_HEIGHT = 32;
+const MIN_COLUMN_WIDTH = 90;
+const MAX_COLUMN_WIDTH = 480;
+const DEFAULT_COLUMN_WIDTH = 150;
+
+function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
+
+const HeaderCell: React.FC<{
+  column: AttributeColumn;
+  width: number;
+  sortField: string | null;
+  sortDirection: SortDirection;
+  onSort: (field: string) => void;
+  onResize: (field: string, width: number) => void;
+}> = ({ column, width, sortField, sortDirection, onSort, onResize }) => {
+  const dragState = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLSpanElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    dragState.current = { startX: event.clientX, startWidth: width };
+    const handleMove = (moveEvent: PointerEvent) => {
+      if (!dragState.current) return;
+      const next = Math.min(
+        MAX_COLUMN_WIDTH,
+        Math.max(MIN_COLUMN_WIDTH, dragState.current.startWidth + (moveEvent.clientX - dragState.current.startX))
+      );
+      onResize(column.name, next);
+    };
+    const handleUp = () => {
+      dragState.current = null;
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+    };
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+  };
+
+  const isSorted = sortField === column.name;
+
+  return (
+    <div
+      role="columnheader"
+      aria-sort={isSorted ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+      className="relative flex shrink-0 items-center border-b border-r border-surface-200 bg-surface-100 dark:border-surface-700 dark:bg-surface-800"
+      style={{ width }}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(column.name)}
+        className="flex min-h-[36px] w-full items-center gap-1 px-2 text-left text-[11px] font-semibold uppercase tracking-wide text-surface-600 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:text-surface-100"
+        title={`Sort by ${column.name}`}
+      >
+        <span className="truncate">{column.name}</span>
+        {isSorted && (sortDirection === 'asc' ? <ArrowUp className="h-3 w-3 shrink-0" /> : <ArrowDown className="h-3 w-3 shrink-0" />)}
+      </button>
+      <span
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={`Resize ${column.name} column`}
+        onPointerDown={handlePointerDown}
+        className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize hover:bg-primary-400/60"
+      />
+    </div>
+  );
+};
+
+export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
+  getFeatures,
+  selectedIds,
+  onApplySelection,
+  onClearSelection,
+  onClose,
+  className,
+}) => {
+  const [features, setFeatures] = useState<GeoJSON.Feature[] | null>(null);
+  const [search, setSearch] = useState('');
+  const [sortField, setSortField] = useState<string | null>(null);
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
+  const [lastClickedIndex, setLastClickedIndex] = useState<number | null>(null);
+
+  const { activeSuburbs, isCitywide, scopeSuburbs } = useGeographicScope();
+  const debouncedSearch = useDebouncedValue(search, 300);
+
+  const refresh = useCallback(() => {
+    setFeatures(getFeatures().filter((feature) => Boolean(feature?.geometry)));
+    setLastClickedIndex(null);
+  }, [getFeatures]);
+
+  useEffect(() => {
+    refresh();
+    // Snapshot once per open; Refresh re-collects deliberately.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const columns = useMemo(() => (features ? buildAttributeColumns(features) : []), [features]);
+
+  const filtered = useMemo(() => {
+    if (!features) return [];
+    return filterFeatures(features, {
+      search: debouncedSearch,
+      scopeSuburbs: isCitywide ? undefined : activeSuburbs,
+    });
+  }, [features, debouncedSearch, activeSuburbs, isCitywide]);
+
+  const sorted = useMemo(() => {
+    if (!sortField) return filtered;
+    const column = columns.find((entry) => entry.name === sortField);
+    return sortFeatures(filtered, sortField, sortDirection, column?.type ?? 'string');
+  }, [filtered, sortField, sortDirection, columns]);
+
+  const totalWidth = useMemo(
+    () => columns.reduce((sum, column) => sum + (columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH), 0),
+    [columns, columnWidths]
+  );
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: sorted.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 10,
+  });
+
+  const handleSort = (field: string) => {
+    if (sortField === field) {
+      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDirection('asc');
+    }
+  };
+
+  const handleResize = (field: string, width: number) => {
+    setColumnWidths((prev) => ({ ...prev, [field]: width }));
+  };
+
+  const handleRowClick = (
+    event: React.MouseEvent,
+    feature: GeoJSON.Feature,
+    index: number
+  ) => {
+    if (event.shiftKey && lastClickedIndex !== null) {
+      const start = Math.min(lastClickedIndex, index);
+      const end = Math.max(lastClickedIndex, index);
+      onApplySelection('add', sorted.slice(start, end + 1));
+    } else if (event.ctrlKey || event.metaKey) {
+      onApplySelection('add', [feature]);
+    } else {
+      onApplySelection('new', [feature]);
+    }
+    setLastClickedIndex(index);
+  };
+
+  const handleExport = () => {
+    const csv = featuresToCsv(sorted, columns);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `capewise-features-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <section
+      data-testid="feature-attribute-table"
+      aria-label="Feature attribute table"
+      className={cn(
+        'pointer-events-auto flex h-[52vh] min-h-[280px] flex-col overflow-hidden rounded-xl border border-surface-200/80 bg-surface-50/97 shadow-2xl backdrop-blur-md dark:border-surface-700/70 dark:bg-surface-900/97',
+        className
+      )}
+    >
+      <header className="flex flex-wrap items-center gap-2 border-b border-surface-200 px-3 py-2 dark:border-surface-700">
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-surface-900 dark:text-surface-100">Attribute table</h2>
+          <span className="rounded-full bg-surface-200 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-surface-700 dark:bg-surface-700 dark:text-surface-200">
+            {sorted.length} of {features?.length ?? 0}
+          </span>
+          {!isCitywide && (
+            <span className="rounded-full bg-primary-500/15 px-2 py-0.5 text-[11px] font-semibold text-primary-700 dark:text-primary-300">
+              Scope: {scopeSuburbs.length} suburb{scopeSuburbs.length === 1 ? '' : 's'}
+            </span>
+          )}
+        </div>
+
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          <label htmlFor="attribute-table-search" className="sr-only">Search features</label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-surface-400" />
+            <input
+              id="attribute-table-search"
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search attributes"
+              className="min-h-[34px] w-40 rounded-md border border-surface-200 bg-surface-50 pl-7 pr-2 text-xs text-surface-900 placeholder:text-surface-400 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-100 sm:w-56"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={refresh}
+            aria-label="Reload features"
+            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-md text-surface-500 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:bg-surface-800 dark:hover:text-surface-100"
+          >
+            <RefreshCw className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={sorted.length === 0}
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-surface-200 px-2 text-xs font-semibold text-surface-700 hover:bg-surface-100 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:border-surface-700 dark:text-surface-200 dark:hover:bg-surface-800"
+          >
+            <Download className="h-3.5 w-3.5" /> CSV
+          </button>
+          <button
+            type="button"
+            onClick={onClearSelection}
+            className="inline-flex min-h-[34px] items-center rounded-md px-2 text-xs font-semibold text-surface-600 hover:bg-surface-100 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:text-surface-300 dark:hover:bg-surface-800"
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close attribute table"
+            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-md text-surface-500 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:bg-surface-800 dark:hover:text-surface-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {features === null ? (
+        <p className="p-4 text-xs text-surface-500">Loading features…</p>
+      ) : features.length === 0 ? (
+        <p className="p-4 text-xs text-surface-500">No selectable vector features are loaded. Enable a vector layer.</p>
+      ) : sorted.length === 0 ? (
+        <p className="p-4 text-xs text-surface-500">
+          No features match the current search{isCitywide ? '' : ' and geographic scope'}.
+        </p>
+      ) : (
+        <div ref={scrollRef} className="flex-1 overflow-auto">
+          <div style={{ width: totalWidth, minWidth: '100%' }} role="grid" aria-rowcount={sorted.length} aria-colcount={columns.length}>
+            <div role="row" className="sticky top-0 z-10 flex">
+              {columns.map((column) => (
+                <HeaderCell
+                  key={column.name}
+                  column={column}
+                  width={columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH}
+                  sortField={sortField}
+                  sortDirection={sortDirection}
+                  onSort={handleSort}
+                  onResize={handleResize}
+                />
+              ))}
+            </div>
+
+            <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+              {virtualizer.getVirtualItems().map((row) => {
+                const feature = sorted[row.index];
+                const id = deriveFeatureId(feature);
+                const isSelected = selectedIds.has(id);
+                const props = (feature.properties ?? {}) as Record<string, unknown>;
+                return (
+                  <div
+                    key={row.key}
+                    role="row"
+                    aria-selected={isSelected}
+                    tabIndex={0}
+                    onClick={(event) => handleRowClick(event, feature, row.index)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        handleRowClick(event as unknown as React.MouseEvent, feature, row.index);
+                      }
+                    }}
+                    className={cn(
+                      'absolute left-0 top-0 flex w-full cursor-pointer border-b border-surface-100 text-xs dark:border-surface-800',
+                      isSelected
+                        ? 'bg-primary-500/15 text-surface-900 dark:text-surface-100'
+                        : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'
+                    )}
+                    style={{ transform: `translateY(${row.start}px)`, height: `${row.size}px` }}
+                  >
+                    {columns.map((column) => (
+                      <div
+                        key={column.name}
+                        role="gridcell"
+                        className="shrink-0 truncate border-r border-surface-100 px-2 py-1.5 dark:border-surface-800"
+                        style={{ width: columnWidths[column.name] ?? DEFAULT_COLUMN_WIDTH }}
+                        title={props[column.name] === null || props[column.name] === undefined ? '' : String(props[column.name])}
+                      >
+                        {props[column.name] === null || props[column.name] === undefined ? '' : String(props[column.name])}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
+
+export default FeatureAttributeTable;

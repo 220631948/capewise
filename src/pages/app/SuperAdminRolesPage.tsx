@@ -72,7 +72,7 @@ export const SuperAdminRolesPage: React.FC = () => {
   return (
     <div id="superadmin-roles-container" className="p-6 max-w-7xl mx-auto space-y-6 font-sans">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-white font-display">
+        <h1 className="text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-300 font-display">
           Identity Matrices & Role Access Control Schemes
         </h1>
         <p className="text-surface-500 text-xs mt-1">
@@ -89,7 +89,7 @@ export const SuperAdminRolesPage: React.FC = () => {
                   <Shield className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="font-semibold text-surface-900 dark:text-white text-xs">{role.name}</h2>
+                  <h2 className="font-semibold text-surface-900 dark:text-surface-300 text-xs">{role.name}</h2>
                   <span className="font-mono text-[11px] uppercase text-surface-400 dark:text-surface-500 tracking-widest block mt-0.5">
                     ID: {role.id}
                   </span>

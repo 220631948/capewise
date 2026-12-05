@@ -40,9 +40,6 @@
 import * as Sentry from '@sentry/node';
 import type { Express } from 'express';
 
-export const CAPEWISE_SENTRY_DSN =
-  'https://de907156776ed0ba6a41b863d99621be@o4508454922092544.ingest.us.sentry.io/4512355649060864';
-
 const SECRET_PATTERNS = [
   /AIzaSy[A-Za-z0-9-_]{35}/g,
   /sk-[a-zA-Z0-9]{20,}/g,
@@ -119,8 +116,7 @@ export function serverBeforeSendScrubber(
 export function initServerSentry(): void {
   const dsn =
     process.env.SENTRY_DSN ||
-    process.env.VITE_SENTRY_DSN ||
-    CAPEWISE_SENTRY_DSN;
+    process.env.VITE_SENTRY_DSN;
 
   if (!dsn) {
     console.warn('[ServerSentry] No DSN provided, server telemetry disabled');

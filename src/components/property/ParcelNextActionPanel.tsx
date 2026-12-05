@@ -177,11 +177,9 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
           >
             + Deal <ArrowRight className="ml-1 h-3 w-3" aria-hidden />
           </Button>
-          <Link to="/app/deals" className="flex-1">
-            <Button type="button" size="sm" variant="outline" className="h-8 w-full text-xs min-h-[44px]">
-              Pipeline
-            </Button>
-          </Link>
+          <Button asChild size="sm" variant="outline" className="h-8 w-full text-xs min-h-[44px]">
+            <Link to="/app/deals" className="flex-1">Pipeline</Link>
+          </Button>
         </div>
         <p className="mt-2 text-[11px] text-surface-500">
           Deals: {relatedDeals.length} linked · tenant-scoped via <span className="font-mono">useDeals</span> (ownerUid + tenantId)

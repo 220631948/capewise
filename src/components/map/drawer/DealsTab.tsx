@@ -37,6 +37,11 @@
  *     *1.15 extrapolation, fake 450 m2 extent) presented invented figures as data.
  *     The `compItem` synthesis and its helper values are retained for the chart key
  *     types but never rendered without a real target.
+ *   - 2026-11-29 (unslop pass 8): M15 replaced the decorative Sparkles glyph on the
+ *     UDZ Tax sub-module header with Calculator (same icon as the Valuation tab's
+ *     13quat studio); L18 raised the 9px sub-chrome text (sunset badge, comparison
+ *     zoning chips) to 11px; L17 narrowed the sub-pill transition-all to
+ *     transition-colors.
  * ============================================================
  */
 
@@ -46,8 +51,8 @@ import {
   BookOpen,
   Plus,
   Layers,
-  Sparkles,
   Scale,
+  Calculator,
   MessageSquare,
   Info
 } from 'lucide-react';
@@ -208,7 +213,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               aria-selected={isSelected}
               onClick={() => setActiveSubSection(sub.id)}
               className={cn(
-                "px-3 py-2 min-h-[44px] text-xs font-semibold rounded-lg transition-all whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring select-none",
+                "px-3 py-2 min-h-[44px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring select-none",
                 isSelected
                   ? "bg-surface-50 dark:bg-surface-900 text-primary-600 dark:text-primary-400 shadow-2xs border border-surface-200/80 dark:border-surface-700"
                   : "text-surface-600 dark:text-surface-400 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-200/50 dark:hover:bg-surface-700/50 border border-transparent"
@@ -231,7 +236,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-              <h3 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
+              <h3 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
                 Analyst Notebook
               </h3>
             </div>
@@ -292,12 +297,12 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-                <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
+                <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
                   CRM Acquisition Pipeline
                 </h4>
               </div>
-              <span className="text-[10px] font-mono uppercase bg-state-success/15 text-state-success px-2 py-0.5 rounded-full font-bold border border-state-success/30">
-                10-Stage Pipeline
+              <span className="text-[11px] font-mono bg-state-success/15 text-state-success px-2 py-0.5 rounded-full font-semibold border border-state-success/30">
+                10-stage pipeline
               </span>
             </div>
 
@@ -332,7 +337,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-                <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
+                <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
                   Site Assembly & Cadastral Union
                 </h4>
               </div>
@@ -390,12 +395,12 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           <div className="bg-surface-50/80 dark:bg-surface-900/80 backdrop-blur-xs p-4 rounded-xl border border-surface-200/80 dark:border-surface-800 space-y-2 shadow-xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-                <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 uppercase tracking-wider">
+                <Calculator className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                <h4 className="text-xs font-semibold text-surface-900 dark:text-surface-100">
                   SARS Section 13quat UDZ Tax Incentive
                 </h4>
               </div>
-              <span className="text-[9px] tabular-nums font-mono uppercase bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 px-2 py-0.5 rounded-full font-bold border border-primary-200/50 dark:border-primary-800/50">
+              <span className="text-[11px] tabular-nums font-mono uppercase bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 px-2 py-0.5 rounded-full font-bold border border-primary-200/50 dark:border-primary-800/50">
                 Sunset: 31 Mar 2030
               </span>
             </div>
@@ -559,12 +564,12 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                   <tr>
                     <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Zoning Code</td>
                     <td className="p-2.5 bg-primary-500/5">
-                      <span className="bg-primary-500/10 text-primary-700 dark:text-primary-300 px-1.5 py-0.5 rounded font-mono text-[9px] font-bold border border-primary-500/20">
+                      <span className="bg-primary-500/10 text-primary-700 dark:text-primary-300 px-1.5 py-0.5 rounded font-mono text-[11px] font-bold border border-primary-500/20">
                         {feature.zoning || 'SR1'}
                       </span>
                     </td>
                     <td className="p-2.5">
-                      <span className="bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 px-1.5 py-0.5 rounded font-mono text-[9px] font-bold border border-surface-300/40 dark:border-surface-700">
+                      <span className="bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 px-1.5 py-0.5 rounded font-mono text-[11px] font-bold border border-surface-300/40 dark:border-surface-700">
                         {compItem.zoning || 'SR1'}
                       </span>
                     </td>

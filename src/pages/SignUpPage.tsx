@@ -3,9 +3,10 @@
  * FILE: src/pages/SignUpPage.tsx
  * PURPOSE:
  *   Public account creation page. Lets users sign up with email/password
- *   or Google OAuth, collects tenant context (creating or joining a tenant),
- *   runs a low-GPU capability check for rendering, and routes into the app
- *   on success.
+ *   or Google OAuth, runs a low-GPU capability check for rendering, and
+ *   routes into the app on success. It does NOT collect tenant context:
+ *   a new account is provisioned tenantless (tenantId null), and workspace
+ *   provisioning is a separate step reached via the /register-tenant link.
  *
  * RESPONSIBILITIES:
  *   - Render email/password and Google sign-up flows
@@ -27,9 +28,11 @@
  *
  * DATA FLOW:
  *   Input:
- *     email/password or Google OAuth + tenant context
+ *     email/password or Google OAuth credentials only
  *   Output:
  *     successful sign-up -> navigate to /app/map
+ *     (account carries no tenantId; the claims-polling shortcut in
+ *      src/contexts/AuthContext.tsx relies on exactly that state)
  *
  * CHANGE NOTES:
  *   - 2026-10-07 WCAG: three contrast-probe fixes on the dark sign-up card —

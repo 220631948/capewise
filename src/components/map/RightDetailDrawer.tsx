@@ -27,9 +27,14 @@
  *   into WorkspacePanelLayout.
  *
  * CHANGE NOTES:
+ *   - 2026-11-29 (unslop pass 8): C3 — the commercial checkout success toast title
+ *     is now "Dossier ready" ("Unlocked" was hype); M15 replaced the decorative
+ *     Sparkles glyph on the Consult CapeWise AI dropdown item with Bot.
  *   - 2026-11-11 (Priority 1A): Added commercialInitialProfile state + onOpenCommercialCheckout
  *     handoff to PropertyTab/DossierTierComparisonTable, reset default CTA to TIER_1_FACTUAL,
  *     and added public redacted Sea Point SAMPLE PDF link in secondary dropdown menu.
+ *   - 2026-11-11 (D6): Removed the nested overflow-y-auto wrapper; DrawerShell is now the
+ *     single scroll owner so the detail drawer never shows two scrollbars.
  *   - 2026-11-09: Modularized into DrawerShell + 5 lazy-loaded section wrappers under
  *     src/components/map/drawer/sections/ with React.Suspense boundaries.
  *   - 2026-11-07: Refined Spatial Studio aesthetic: adaptive glassmorphism & structured surface
@@ -49,7 +54,7 @@ import {
   FileStack,
   ExternalLink,
   Download,
-  Sparkles,
+  Bot,
   MoreVertical,
   Layers,
   MapPin,
@@ -67,6 +72,7 @@ import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { useProjects } from '@/hooks/useProjects';
 import { useCompareState } from '@/contexts/CompareContext';
+import { auth } from '@/lib/firebase';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { isCapeFlatsLowLyingCatchment, evaluateFloodAndWaterTableRisk } from '@/services/riskService';
@@ -107,13 +113,18 @@ import {
   type RightDetailDrawerTab,
   type CanonicalDrawerTab,
   type DrawerTabComponentProps,
+  type DrawerTab,
 } from '@/components/map/drawer';
+import {
+  SectionalUnitsTab,
+} from '@/components/map/drawer/SectionalUnitsTab';
 import {
   OverviewSection,
   PlanningSection,
   ValuationSection,
   EnvironmentSection,
   DealsSection,
+  ZoningSection,
 } from './drawer/sections';
 
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
@@ -224,6 +235,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [internalTab, setInternalTab] = useState<RightDetailDrawerTab>('overview');
   const activeTab = externalActiveTab !== undefined ? externalActiveTab : internalTab;
   const normalizedActiveTab = normalizeDrawerTab(activeTab);
+  const hasSectionalScheme = Boolean(
+    (feature as any)?.sectionalScheme || (feature as any)?.properties?.sectionalScheme,
+  );
 
   const setActiveTab = useCallback(
     (tab: RightDetailDrawerTab) => {
@@ -713,7 +727,17 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
             ? CANONICAL_DRAWER_TABS.filter(
                 (t) => t.id === 'overview' || t.id === 'valuation' || t.id === 'deals'
               )
-            : CANONICAL_DRAWER_TABS
+            : (() => {
+              const drawerTabs: DrawerTab[] = [...CANONICAL_DRAWER_TABS];
+              if (hasSectionalScheme) {
+                drawerTabs.push({
+                  id: 'scheme-units' as CanonicalDrawerTab,
+                  label: 'Scheme Units',
+                  short: 'Units',
+                });
+              }
+              return drawerTabs;
+            })()
       }
       activeTab={normalizedActiveTab}
       onTabChange={setActiveTab}
@@ -781,7 +805,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   </DropdownMenuItem>
                   <DropdownMenuSeparator className="bg-surface-200/80 dark:bg-surface-800" />
                   <DropdownMenuItem onClick={handleConsultAi} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <Sparkles className="h-4 w-4 text-primary-600 dark:text-primary-400" />                    <span>Consult CapeWise AI</span>
+                    <Bot className="h-4 w-4 text-primary-600 dark:text-primary-400" />                    <span>Consult CapeWise AI</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -791,8 +815,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       }
     >
       {/* Main Tab Content Area */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 flex flex-col gap-4">
-        <DrawerErrorBoundary>
+      <DrawerErrorBoundary>
           {!feature ? (
             <div className="flex flex-col items-center justify-center text-center py-8 px-4 flex-1">
               <div className="h-12 w-12 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 flex items-center justify-center text-surface-400 mb-4">
@@ -950,11 +973,12 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               {normalizedActiveTab === 'planning' && <PlanningSection tabContext={tabContext} />}
               {normalizedActiveTab === 'valuation' && <ValuationSection tabContext={tabContext} />}
               {normalizedActiveTab === 'environment' && <EnvironmentSection tabContext={tabContext} />}
+              {normalizedActiveTab === 'zoning' && <ZoningSection tabContext={tabContext} />}
+              {String(activeTab) === 'scheme-units' && <SectionalUnitsTab {...tabContext} />}
               {normalizedActiveTab === 'deals' && <DealsSection tabContext={tabContext} />}
             </>
           )}
         </DrawerErrorBoundary>
-      </div>
 
       {/* Note Editor Overlay Modal */}
       {isEditingNote && feature && (
@@ -1026,13 +1050,14 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         <CommercialSnapshotCheckoutModal
           isOpen={isCommercialModalOpen}
           onClose={() => setIsCommercialModalOpen(false)}
+          user={auth.currentUser}
           erfNumber={String(feature.erfNumber || feature.id || '')}
           suburb={String((feature as any).suburb || feature.allotmentArea || 'Cape Town')}
           initialProfile={commercialInitialProfile}
           onComplete={(result) => {
             setIsCommercialModalOpen(false);
             toast({
-              title: "Dossier Unlocked",
+              title: "Dossier ready",
               description: `Verification Seal #${result.sealId.slice(0, 8)} issued. Vector PDF download ready.`,
               variant: "default",
             });

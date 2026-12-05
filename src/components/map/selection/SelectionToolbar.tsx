@@ -185,7 +185,7 @@ const ModeButton: React.FC<ModeButtonProps> = ({ active, disabled, icon: Icon, l
       onKeyDown={handleKeyDown}
       title={`${label} [${kbd}]`}
       className={cn(
-        'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border px-2.5 py-2 text-xs font-semibold transition-all',
+        'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border px-2.5 py-2 text-xs font-semibold transition-[color,background-color,border-color,opacity,transform]',
         active
           ? 'border-primary-500 bg-primary-600 text-white shadow-md ring-2 ring-primary-500/20'
           : 'border-surface-200 bg-surface-50 text-surface-700 hover:bg-surface-100 hover:text-primary-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-200 dark:hover:text-primary-300',

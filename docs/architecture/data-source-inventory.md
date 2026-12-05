@@ -94,7 +94,7 @@ Four providers registered in `src/services/geospatialProviders/GeospatialProvide
 - `GET /api/earth-engine/catalog` — EE catalog listing
 
 ### Auth / Tenant APIs
-- `POST /api/auth/dev-login`, `/api/auth/status`, `/api/auth/seed-if-empty`
+- `POST /api/auth/dev-login`, `/api/auth/status` (public, returns status ok without user oracle, VQ-004), `/api/auth/seed-if-empty`
 - `POST /api/admin/create-user`, `/api/admin/invite`, `/api/admin/force-password-reset`
 - `POST /api/impersonate`, `/api/stop-impersonation`
 - `POST /api/register-tenant`, `/api/onboard`, `/api/add-member`

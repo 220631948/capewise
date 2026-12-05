@@ -5,13 +5,13 @@
  *   Enterprise immutable audit logging service for CapeWise (FEAT-ENT-001 / PBI-018 / OBS-001).
  *   Provides structured, POPIA-compliant append-only event recording across tenant-scoped
  *   collections (/tenants/{tenantId}/auditLogs) and platform collections
- *   (/__platform__/superadmin/auditLogs), with salted IP hashing and PII/secret redaction.
+ *   (/platform/auditLogs/entries), with salted IP hashing and PII/secret redaction.
  *
  * RESPONSIBILITIES:
  *   - Hash client IP addresses using SHA-256 + secret salt to avoid storing raw IPs.
  *   - Redact credentials, tokens, secrets, and mask email addresses in metadata.
  *   - Route tenant events to /tenants/{tenantId}/auditLogs/{logId} and platform events
- *     to /__platform__/superadmin/auditLogs/{logId}.
+ *     to /platform/auditLogs/entries/{logId}.
  *   - Enforce tenant-confinement and authorization on log querying.
  *
  * ARCHITECTURE ROLE:
@@ -119,7 +119,22 @@ export class AuditAuthorizationError extends Error {
 
 const DEFAULT_SALT = 'capewise-audit-salt-v1';
 
-export function hashIpAddress(rawIp?: string | null, salt: string = process.env.AUDIT_IP_SALT ?? DEFAULT_SALT): string {
+/**
+ * Resolve the audit IP salt. Requires AUDIT_IP_SALT to be configured;
+ * refuses to fall back to a hardcoded default so weak/silent hashing
+ * cannot be introduced by misconfiguration.
+ */
+function getAuditSalt(): string {
+  const salt = process.env.AUDIT_IP_SALT;
+  if (!salt || salt === DEFAULT_SALT) {
+    throw new Error(
+      '[AUDIT] AUDIT_IP_SALT environment variable is required; refusing to run with a default/weak salt'
+    );
+  }
+  return salt;
+}
+
+export function hashIpAddress(rawIp?: string | null, salt: string = getAuditSalt()): string {
   if (!rawIp || typeof rawIp !== 'string' || rawIp.trim() === '') {
     return 'anonymous';
   }
@@ -132,25 +147,41 @@ export function hashIpAddress(rawIp?: string | null, salt: string = process.env.
 
 const SENSITIVE_KEY_REGEX = /(?:password|token|authorization|secret|apiKey|idToken|bearer|cookie|credential)/i;
 
+/**
+ * Mask an email-shaped string to `first***@domain`.
+ *
+ * A value that merely contains `@` but cannot be split into exactly one local
+ * part and one domain (an empty side, or more than one `@`) is masked wholesale
+ * rather than passed through: this branch exists to hide PII, and a malformed
+ * address is still PII. A value with no `@` is returned verbatim so ordinary
+ * strings are untouched.
+ */
+function maskEmailValue(value: string): string {
+  if (!value.includes('@')) {
+    return value;
+  }
+  const parts = value.split('@');
+  if (parts.length === 2 && parts[0] && parts[1]) {
+    return `${parts[0][0]}***@${parts[1]}`;
+  }
+  return '[REDACTED]';
+}
+
 export function redactAuditMetadata(input: unknown): any {
+  if (Array.isArray(input)) {
+    // Primitive items must pass through the same masking. Recursing a bare
+    // string returned it unchanged, so an email inside an array leaked.
+    return input.map(item => (typeof item === 'string' ? maskEmailValue(item) : redactAuditMetadata(item)));
+  }
   if (!input || typeof input !== 'object') {
     return input;
-  }
-  if (Array.isArray(input)) {
-    return input.map(item => redactAuditMetadata(item));
   }
   const clean: Record<string, any> = {};
   for (const [key, value] of Object.entries(input as Record<string, any>)) {
     if (SENSITIVE_KEY_REGEX.test(key)) {
       clean[key] = '[REDACTED]';
-    } else if (typeof value === 'string' && value.includes('@')) {
-      const parts = value.split('@');
-      if (parts.length === 2 && parts[0] && parts[1]) {
-        const name = parts[0];
-        clean[key] = `${name[0]}***@${parts[1]}`;
-      } else {
-        clean[key] = value;
-      }
+    } else if (typeof value === 'string') {
+      clean[key] = maskEmailValue(value);
     } else if (typeof value === 'object' && value !== null) {
       clean[key] = redactAuditMetadata(value);
     } else {
@@ -199,10 +230,11 @@ export class FirestoreAuditLogStore implements AuditLogStore {
 
   async writeEntry(entry: AuditLogEntry): Promise<void> {
     if (!this.db) {
-      console.warn('[AUDIT_STORE] No Firestore instance provided; write ignored');
-      return;
+      // Throw rather than return silently: logEvent's strict mode must be able
+      // to report the entry as not persisted.
+      throw new Error('[AUDIT_STORE] No Firestore instance provided');
     }
-    if (entry.scope === 'tenant' && entry.tenantId && entry.tenantId !== '__platform__' && entry.tenantId !== 'default') {
+    if (entry.scope === 'tenant' && entry.tenantId && entry.tenantId !== 'platform' && entry.tenantId !== 'default') {
       await this.db
         .collection('tenants')
         .doc(entry.tenantId)
@@ -211,9 +243,9 @@ export class FirestoreAuditLogStore implements AuditLogStore {
         .set(entry);
     } else {
       await this.db
-        .collection('__platform__')
-        .doc('superadmin')
-        .collection('auditLogs')
+        .collection('platform')
+        .doc('auditLogs')
+        .collection('entries')
         .doc(entry.id)
         .set(entry);
     }
@@ -232,7 +264,7 @@ export class FirestoreAuditLogStore implements AuditLogStore {
       }
       colRef = this.db.collection('tenants').doc(filter.tenantId).collection('auditLogs');
     } else if (filter.scope === 'platform' || !filter.tenantId) {
-      colRef = this.db.collection('__platform__').doc('superadmin').collection('auditLogs');
+      colRef = this.db.collection('platform').doc('auditLogs').collection('entries');
     } else {
       colRef = this.db.collection('tenants').doc(filter.tenantId).collection('auditLogs');
     }
@@ -257,17 +289,25 @@ export class FirestoreAuditLogStore implements AuditLogStore {
 export class AuditLogService {
   constructor(
     private readonly store: AuditLogStore,
-    private readonly salt: string = process.env.AUDIT_IP_SALT ?? DEFAULT_SALT
+    private readonly salt: string = getAuditSalt()
   ) {}
 
-  async logEvent(input: AuditLogInput): Promise<AuditLogEntry> {
+  /**
+   * Record an audit entry.
+   *
+   * `options.strict` rethrows a store write failure instead of only logging
+   * it. Callers that promise persistence (e.g. the HTTP route answering 200)
+   * must use it: a swallowed write failure would report an entry that was
+   * never stored.
+   */
+  async logEvent(input: AuditLogInput, options: { strict?: boolean } = { strict: true }): Promise<AuditLogEntry> {
     const isPlatform =
       !input.tenantId ||
-      input.tenantId === '__platform__' ||
+      input.tenantId === 'platform' ||
       input.tenantId === 'default' ||
-      input.actor.role === 'super_admin' && (!input.tenantId || input.tenantId === '__platform__');
+      input.actor.role === 'super_admin' && (!input.tenantId || input.tenantId === 'platform');
 
-    const effectiveTenantId = isPlatform ? '__platform__' : input.tenantId!;
+    const effectiveTenantId = isPlatform ? 'platform' : input.tenantId!;
     const effectiveScope: 'tenant' | 'platform' = isPlatform ? 'platform' : 'tenant';
 
     const ipHash = input.actor.ipHash ?? hashIpAddress(input.actor.rawIp, this.salt);
@@ -304,6 +344,9 @@ export class AuditLogService {
         tenantId: entry.tenantId,
         error: err?.message,
       });
+      // strict: the caller asserted persistence, so a failed write must not be
+      // reported back as a stored entry.
+      if (options.strict) throw err;
     }
 
     return entry;

@@ -9,6 +9,7 @@
  */
 
 import React from 'react';
+import { X, AlertTriangle } from 'lucide-react';
 
 export interface MassingMetricsHUDProps {
   zoningCode: string;
@@ -34,7 +35,7 @@ export const MassingMetricsHUD: React.FC<MassingMetricsHUDProps> = ({
   return (
     <div
       data-testid="massing-metrics-hud"
-      className="absolute top-20 right-4 z-20 w-80 bg-surface-900/90 backdrop-blur-md border border-surface-700/60 rounded-xl p-4 text-surface-50 shadow-2xl transition-all"
+      className="absolute top-20 right-4 z-20 w-80 bg-surface-900/90 backdrop-blur-md border border-surface-700/60 rounded-xl p-4 text-surface-50 shadow-2xl transition-[color,background-color,border-color,opacity,transform]"
     >
       <div className="flex items-center justify-between pb-3 border-b border-surface-800">
         <div>
@@ -49,14 +50,14 @@ export const MassingMetricsHUD: React.FC<MassingMetricsHUDProps> = ({
             aria-label="Close HUD"
             className="text-surface-400 hover:text-surface-50 text-xs px-2 py-1 rounded bg-surface-800 hover:bg-surface-700 transition-colors"
           >
-            ✕
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         )}
       </div>
 
       {isWebGlFallback && (
         <div className="mt-2 p-2 bg-amber-500/10 border border-amber-500/30 rounded-lg text-[11px] text-amber-300">
-          ⚠️ 3D acceleration unavailable. Displaying 2D statutory setback & footprint metrics.
+          <span className="flex items-center gap-1.5"><AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />3D acceleration unavailable. Displaying 2D statutory setback & footprint metrics.</span>
         </div>
       )}
 

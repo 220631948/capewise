@@ -3,6 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      Boot-shell styles and pre-paint theme seeding are EXTERNAL files.
+      The production Content-Security-Policy has no nonce and no 'unsafe-inline',
+      so an inline <style>, <script> or style="..." attribute is blocked on every
+      deployed route. The stylesheet loads first so the fixed overlay is correct
+      from the first paint; the script is a classic (non-module) script so it runs
+      before the bundle and dark mode never flashes light.
+      scripts/qa/verify-csp-contract.test.mjs fails if index.html regains any of them.
+    -->
+    <link rel="stylesheet" href="/boot-shell.css" />
+    <script src="/theme-init.js"></script>
     <!-- Preload self-hosted web fonts so text (incl. LCP element) renders without waiting for CSS-discovered font loads -->
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/fonts/inter-latin-wght.woff2" />
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/fonts/space-grotesk-latin-wght.woff2" />
@@ -90,14 +101,17 @@
       PURPOSE:
         Vite SPA entry document for CapeWise. Declares SEO/social meta,
         non-blocking font loading, map tile/glyph origin hints, PWA
-        manifest, and the boot loader shell removed by src/App.tsx on
+        manifest, and the boot loader shell removed by src/main.tsx on
         mount. (Placed at end of head: Vite injects its client +
         react-refresh preamble right after <head>, so no comment block
         may precede the <html>/<head> opening tags.)
 
       RESPONSIBILITIES:
-        - Keep render-blocking work out of <head> (fonts use preload +
-          media=print onload; tile origins use preconnect/dns-prefetch)
+        - Hold NO inline script, inline style element or style attribute:
+          the production CSP blocks all three, so a stylesheet and a classic
+          script in <head> are the only ways to style or seed before paint
+        - Keep render-blocking work out of <head> (fonts use preload;
+          tile origins use preconnect/dns-prefetch)
         - Own the #root mount point and the module script to /src/main.tsx
 
       ARCHITECTURE ROLE:
@@ -106,15 +120,35 @@
       KEY ELEMENTS:
         - SEO/OG/Twitter meta, canonical, theme-color #0e98d9
         - Font preconnect/preload, tile-origin preconnect/dns-prefetch
+        - <link href="/boot-shell.css"> + <script src="/theme-init.js">: the
+          external boot-shell style and pre-paint theme seed, from public/
         - #debug-initial-load boot shell, #root, module script
 
       DEPENDENCIES:
-        - Google Fonts (non-blocking), /manifest.json, /icon.svg
+        - public/boot-shell.css (boot shell + spin keyframes)
+        - public/theme-init.js (pre-paint .dark seeding)
+        - Self-hosted woff2 fonts, /manifest.json, /icon.svg
 
       DATA FLOW:
         Input: static markup. Output: browser-parsed document for React.
 
       CHANGE NOTES:
+        - 2026-11-29 (SEC-CSP): this document now contains NO inline script,
+          NO inline style element and NO style attribute. All three were
+          blocked on every deployed route because the production CSP
+          (src/server/contentSecurityPolicy.ts, mirrored by firebase.json) has
+          no nonce and no 'unsafe-inline'. Extracted instead to:
+            * public/boot-shell.css — the boot shell + @keyframes spin
+            * public/theme-init.js — pre-paint .dark seeding (classic script,
+              so it still runs before the deferred module bundle)
+          The redundant inline SEO-hero script was deleted outright rather than
+          extracted: src/App.tsx's SeoHeroRouteGate already applies the same
+          `hidden` attribute on every pathname change, so the inline copy could
+          only ever duplicate it. The CAPE-001 #seo-identity[hidden] rule moved
+          to src/index.css. scripts/qa/verify-csp-contract.test.mjs asserts
+          that none of these regress.
+        - 2026-11-27 (CAPE-001) [SUPERSEDED 2026-11-29]: the inline script now HIDES #seo-identity (hidden attribute) instead of removing it. The 2026-11-12 removal only ran at page load, so client-side navigation from / to /app/* left the band in the DOM above the app shell. Hiding keeps the element restorable so returning to / shows the hero again; src/App.tsx's SeoHeroRouteGate keeps the attribute in sync on every pathname change, and #seo-identity[hidden]{display:none!important} pins the suppression. (That rule now lives in src/index.css; the script itself was deleted — see the 2026-11-29 note above.)
+        - 2026-11-12: Added inline script removing #seo-identity hero band unless window.location.pathname === '/', preventing 2nd H1/stray band on /app/* routes.
         - 2026-10-11: <title> was shortened to match the og:title / twitter:title
           already on this page. The dropped suffix implied municipal authority the
           product does not have; the 2026-10-09 meta pass rewrote the descriptions
@@ -131,54 +165,59 @@
           report), while the list only covered services.arcgisonline.com.
         - 2026-09-07: Added synchronous anti-flash theme detection script
           in head for seamless dark-mode startup before React hydration.
+          [MOVED 2026-11-29]: that script now lives in public/theme-init.js and is
+          referenced as an external classic script; the inline form was blocked in
+          production. The intent (no light flash before React hydration) is unchanged.
 
       AI AGENT NOTES:
         - Never add render-blocking scripts/styles here; hints only.
         - theme-color must stay #0e98d9 (primary-500 canonical).
       ============================================================
     -->
-    <script>
-      (function() {
-        try {
-          var theme = localStorage.getItem('vite-ui-theme') || 'system';
-          var isDark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          if (isDark) {
-            document.documentElement.classList.add('dark');
-          } else {
-            document.documentElement.classList.remove('dark');
-          }
-        } catch (e) {}
-      })();
-    </script>
-  </head>
+    </head>
   <body class="bg-surface-50 text-surface-900 selection:bg-primary-500/30">
-    <div id="debug-initial-load" style="position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0b1120; color: #f8fafc; font-family: ui-sans-serif, system-ui, sans-serif; z-index: 99999;">
-      <svg class="animate-spin" style="animation: spin 1s linear infinite; height: 40px; width: 40px; color: #0e98d9; margin-bottom: 20px;" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-        <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" style="opacity: 0.25;"></circle>
-        <path fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" style="opacity: 0.75;"></path>
+    <!-- Boot shell: styled entirely by the external public/boot-shell.css
+         linked in <head>. It must carry NO inline style="" attribute and no
+         inline <style> child — the production CSP blocks both, and an unstyled
+         fixed overlay falls into normal document flow, which pushed #root down
+         and caused layout shift until src/main.tsx:167 removed the node. -->
+    <div id="debug-initial-load">
+      <svg class="animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+        <path fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
       </svg>
-      <div id="loader-title" style="font-size: 1.25rem; font-weight: 600; letter-spacing: -0.025em; margin-bottom: 8px;">CapeWise Spatial Environment</div>
-      <div id="loader-status" style="font-size: 0.875rem; color: #94a3b8;">Loading spatial intelligence and cadastre indices...</div>
-      <style>
-        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-      </style>
+      <div id="loader-title">CapeWise Spatial Environment</div>
+      <div id="loader-status">Loading spatial intelligence and cadastre indices...</div>
     </div>
     <!-- Server-shell SEO content: real, crawlable text so the homepage is not an
          empty app shell for bots and AI readers (fixes SEO-005 and the missing h1).
          Mirrors the verified hero copy; React mounts into #root below and does not
          touch this sibling. Kept visible so users and bots see the same heading. -->
-    <header id="seo-identity" class="bg-surface-950 text-white px-6 py-5 sm:px-8 sm:py-8 border-b border-surface-800">
-      <div class="max-w-7xl mx-auto">
-        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white drop-shadow-sm">
-          Cape Town property intelligence &mdash; 3D cadastral mapping, zoning screening &amp; municipal rates modelling
-        </h1>
-        <p class="mt-2 text-sm sm:text-base leading-relaxed text-surface-300 max-w-2xl">
-          CapeWise is an urban property intelligence platform for Cape Town developers and planners. Bring parcel
-          cadastre, DMS 2015 zoning and FY2025 municipal rates modelling into one workspace, buffer what came back,
-          and export it with the sources and the gaps named. Advisory analysis &mdash; not a statutory determination.
-        </p>
-      </div>
-    </header>
+    <div class="public-editorial">
+      <!-- LPD-005: surface-950 is sanctioned only inside .public-editorial pages; the shell
+           header sits outside #root/PublicLayout, so wrap it so bg-surface-950 resolves to #020617
+           instead of transparent (white-on-near-white WCAG 1.4.3 failure on every public route). -->
+      <header id="seo-identity" class="bg-surface-950 text-white px-6 py-5 sm:px-8 sm:py-8 border-b border-surface-800">
+        <div class="max-w-7xl mx-auto">
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white drop-shadow-sm">Cape Town property intelligence &mdash; 3D cadastral mapping, zoning screening &amp; municipal rates modelling</h1>
+          <p class="mt-2 text-sm sm:text-base leading-relaxed text-surface-300 max-w-2xl">
+            CapeWise is an urban property intelligence platform for Cape Town developers and planners. Bring parcel
+            cadastre, DMS 2015 zoning and FY2025 municipal rates modelling into one workspace, buffer what came back,
+            and export it with the sources and the gaps named. Advisory analysis &mdash; not a statutory determination.
+          </p>
+        </div>
+      </header>
+    </div>
+
+    <!-- The inline SEO-hero scoping script that lived here was removed
+         2026-11-29. It was redundant AND blocked in production: the CSP has
+         no nonce, so it never ran, yet src/App.tsx's SeoHeroRouteGate already
+         sets the same `hidden` attribute on every pathname change (verified by
+         DOM inspection on https://capewise-fd-dev.web.app/app/map: #seo-identity
+         carries hidden and computes display:none). The pre-removal hash was
+         sha256-UzVq8diDU74XxJO+VuEHorFUrXXMyd256rSTnAeMUDk=.
+         The `#seo-identity[hidden] { display: none !important }` rule that
+         pinned the suppression moved to src/index.css for the same reason. -->
 
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

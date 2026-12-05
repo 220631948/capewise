@@ -21,7 +21,7 @@ CHANGE NOTES: Added a prominent qualification to the prior 20/20 heuristic resul
 
 | Route | Page Component | WCAG Critical Violations | Heading Hierarchy | Contrast & ARIA |
 |---|---|---|---|---|
-| `/sign-in` | `SignInPage` | 0 | H1 Access Terminal, labeled inputs | Pass (4.5:1+) |
+| `/sign-in` | `SignInPage` | 0 | H1 Sign in to CapeWise, labeled inputs | Pass (4.5:1+) |
 | `/sign-up` | `SignUpPage` | 0 | Form labels, error live-regions | Pass |
 | `/` | `LandingPage` | 0 | Skip-to-content, landmarks | Pass |
 | `/verify` | `VerifyReportPage` | 0 | Cryptographic seal validation feedback | Pass |

@@ -31,7 +31,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-01: Initial creation for PBI-015 (FEAT-PROP-001)
- * ============================================================
+ *   - 2026-11-30: Tenant isolation (C-2): ingestion requires a valid caller
+ *     tenantId and rejects the reserved 'system' tenant; cross-tenant scheme
+ *     number / parent erf collisions are rejected with TENANT_MISMATCH.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -64,6 +66,22 @@ export class SectionalTitleIngestService {
   constructor(private store: SectionalTitleStore = sectionalTitleStore) {}
 
   /**
+   * Confirms an existing scheme record belongs to the ingesting tenant.
+   * Cross-tenant ownership is a hard collision rejected with TENANT_MISMATCH.
+   * Only the owning tenant id is compared — scheme contents are never exposed
+   * through this check.
+   */
+  private assertSameTenant(schemeId: string, tenantId: string, what: string): string {
+    const owningTenant = this.store.getOwningTenantId(schemeId);
+    if (owningTenant && owningTenant !== tenantId) {
+      const err = new Error(`TENANT_MISMATCH: ${what} is already owned by tenant "${owningTenant}"`);
+      (err as any).code = 'TENANT_MISMATCH';
+      throw err;
+    }
+    return schemeId;
+  }
+
+  /**
    * Ingests a sectional scheme batch with strict statutory validation.
    */
   public async ingestScheme(rawPayload: SectionalTitleIngestPayload): Promise<IngestionResult> {
@@ -75,8 +93,19 @@ export class SectionalTitleIngestService {
       throw err;
     }
 
-    const { schemeNumber, parentErfId, idempotencyKey, provenance, dataPayload } = payload;
+    const { schemeNumber, parentErfId, idempotencyKey, provenance, dataPayload, tenantId } = payload;
     const { scheme: schemeData, sections: sectionsData } = dataPayload;
+
+    // Guard: ingestion always runs under a real tenant context. A missing
+    // tenantId is an isolation failure, and the reserved 'system' tenant
+    // cannot own schemes (SectionalTitleStore.upsertScheme rejects it too).
+    if (!tenantId || tenantId === 'system') {
+      const err = new Error(
+        'Sectional title ingestion requires a valid tenantId: the caller tenant context is mandatory and the reserved "system" tenant cannot own schemes'
+      );
+      (err as any).code = 'TENANT_REQUIRED';
+      throw err;
+    }
 
     if (!SCHEME_NUMBER_REGEX.test(schemeNumber.trim())) {
       const err = new Error(
@@ -119,11 +148,52 @@ export class SectionalTitleIngestService {
       );
     }
 
-    // 3. Resolve existing scheme for idempotency
-    let schemeId = this.store.getSchemeIdByIdempotencyKey(idempotencyKey);
+    // 3. Resolve existing scheme idempotently, strictly within the caller's
+    //    tenant. A scheme number or parent erf already claimed by another
+    //    tenant is a hard cross-tenant collision rejected with TENANT_MISMATCH.
+    let schemeId: string | null = null;
+
+    if (idempotencyKey) {
+      const keyedId = this.store.getSchemeIdByIdempotencyKey(idempotencyKey);
+      if (keyedId) {
+        schemeId = this.assertSameTenant(keyedId, tenantId, `idempotency key "${idempotencyKey}"`);
+      }
+    }
+
     if (!schemeId) {
-      const existingByNumber = this.store.getSchemeByNumber(schemeNumber);
-      schemeId = existingByNumber ? existingByNumber.id : randomUUID();
+      const byNumber = this.store.getSchemeByNumber(schemeNumber, tenantId);
+      schemeId = byNumber ? byNumber.id : null;
+    }
+
+    if (!schemeId) {
+      const collidingNumberId = this.store.getSchemeIdByNumber(schemeNumber);
+      if (collidingNumberId) {
+        schemeId = this.assertSameTenant(
+          collidingNumberId,
+          tenantId,
+          `scheme number "${schemeNumber}"`
+        );
+      }
+    }
+
+    if (!schemeId) {
+      const byErf = this.store.getSchemeByParentErf(parentErfId, tenantId);
+      schemeId = byErf ? byErf.id : null;
+    }
+
+    if (!schemeId) {
+      const collidingErfId = this.store.getSchemeIdByParentErf(parentErfId);
+      if (collidingErfId) {
+        schemeId = this.assertSameTenant(
+          collidingErfId,
+          tenantId,
+          `parent erf "${parentErfId}"`
+        );
+      }
+    }
+
+    if (!schemeId) {
+      schemeId = randomUUID();
     }
 
     const now = new Date().toISOString();
@@ -136,7 +206,7 @@ export class SectionalTitleIngestService {
       totalFloorAreaSqm: schemeData.totalFloorAreaSqm,
       registrationDate: schemeData.registrationDate,
       status: schemeData.status || 'REGISTERED',
-      tenantId: payload.tenantId || 'system',
+      tenantId,
       metadata: schemeData.metadata || {},
       provenance: provenance || 'DEMO_FIXTURE_CADASTRE',
       createdAt: now,

@@ -11,7 +11,6 @@ import * as Sentry from '@sentry/node';
 import {
   scrubServerText,
   serverBeforeSendScrubber,
-  CAPEWISE_SENTRY_DSN,
 } from '../src/server/sentry';
 
 async function runVerification() {
@@ -44,13 +43,14 @@ async function runVerification() {
   }
 
   console.log('\n--- 2. Initializing Sentry Node SDK ---');
+  const dsn = process.env.SENTRY_DSN;
   Sentry.init({
-    dsn: CAPEWISE_SENTRY_DSN,
+    dsn,
     environment: 'production',
     release: 'capewise@1.0.0',
     beforeSend: serverBeforeSendScrubber,
   });
-  console.log('  ✓ Sentry initialized with DSN:', CAPEWISE_SENTRY_DSN);
+  console.log('  ✓ Sentry initialized with DSN:', dsn ? '[SET]' : '[NONE - telemetry disabled]');
 
   console.log('\n--- 3. Dispatching Diagnostic Events for Production Error Vectors ---');
 

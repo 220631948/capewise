@@ -128,7 +128,7 @@ export const RegisterTenantPage: React.FC = () => {
           <div className="w-16 h-16 bg-primary-500/10 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-primary-500/30">
             <Building2 className="w-8 h-8 text-primary-400" />
           </div>
-          <h2 className="text-xl font-bold text-white mb-3 tracking-tight font-display">Organization Registration</h2>
+          <h1 className="text-xl font-bold text-white mb-3 tracking-tight font-display">Organization Registration</h1>
           <p className="text-surface-300 mb-8 text-sm leading-relaxed font-light">
             Please create an account or sign in to establish your organization's spatial workspace.
           </p>

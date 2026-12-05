@@ -50,6 +50,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useProfile } from '@/contexts/useProfile';
+import { canManageRoles } from '@/lib/roles';
 import { getTenantRoles, createTenantRole, updateTenantRole } from '@/lib/tenancy';
 import { cn } from '@/lib/utils';
 
@@ -140,8 +141,8 @@ export const TenantRoleEditPage: React.FC = () => {
     e.preventDefault();
     if (!profile?.tenantId) return;
     
-    if (profile?.role !== 'owner') {
-      setError('Only the organization owner can modify roles.');
+    if (!canManageRoles(profile?.role)) {
+      setError('Only a super admin can modify roles.');
       return;
     }
 

@@ -1,0 +1,24 @@
+<!--
+FILE: docs/competitive/reviews/2026-11-10-stage-b/intermediate_zoom_out_report.md
+PURPOSE: Stage 8 intermediate zoom-out review of the Stage B proposal.
+LAST-VERIFIED: 2026-11-10
+CHANGE NOTES:
+  - 2026-11-10: Initial intermediate zoom-out review.
+-->
+
+# Stage 8 Intermediate Zoom Out
+
+| Severity | Line(s) | Finding |
+|----------|---------|---------|
+| 🔴 Blocker | §12 (lines 326-345), §13.2 | **First-slice approval option contradicts prior Critic finding B1.** The Critic report found `src/server.ts` does not exist (repo root has `server.ts`). §12 says "one endpoint" and §13.2 asks to approve EXP-01 or redirect to EXP-03, but neither the Architecture (§8) nor First Slice (§12) specifies the correct file path. An implementer following this proposal would target a non-existent file. |
+| 🔴 Blocker | §7.2 (lines 206-214), §12 (line 334) | **DoD requires `DATA-002`/`003` clearance note but §7.2 rates them "terms unpinned" / "unreviewed".** §12 DoD item 1 says "carrying parcel counts, classified counts, exclusions and reasons" but §7.2 explicitly states these inputs lack item-level clearance. The approval gate (§13.3) asks to resolve in favour of Document 08, yet the slice DoD assumes clearance is achievable. Contradiction between readiness assessment and delivery definition. |
+| 🟡 Major | §8 (lines 226-243), §12 (line 336) | **Architecture proposes offline build + endpoint but Critic M2/M3 flagged server/client boundary ambiguity for similar services.** The diagram shows `suburbRegistryService` (new) querying cadastre + GV2025 + DMS 2015 offline. `CADASTRE_PARCELS_STORE` lives in a client-side module (`cctOpenDataClient.ts`). The proposal does not state whether the offline build runs in Node (script) or browser, nor how it imports the store without pulling browser code. Same cross-boundary risk the Critic identified. |
+| 🟡 Major | §10 (lines 287-299), §12 (line 336) | **UX spec requires "insufficient evidence" state with threshold shown, but no threshold is defined.** §10 line 298 says "insufficient evidence… with the threshold shown". §12 DoD item 3 says "insufficient-evidence state implemented and demonstrated". Neither document defines the threshold (n ≥ ? parcels, minimum classification rate). The prior Zoom Out report flagged "2+ parcels minimum is an unexplained magic number" (Nit); here it's a Major because the DoD requires it demonstrated but the spec omits the value. |
+| 🟡 Major | §11 (lines 314-322), §13.2 | **Backlog lists EXP-01 as "first slice" but §13.2 offers redirect to EXP-03 as alternative.** EXP-03 (Parcel opportunity brief) depends on `CAP-005` per-zone rule coverage and `DATA-012` (scheme text), both of which §7.2 rates as BLOCKED/unavailable. Offering a blocked item as an alternative to the approved slice undermines the gate's credibility. |
+| 🟡 Major | §13.4, §4 (lines 138-146) | **Corpus correction requested but no owner or timeline assigned.** §13.4 asks to "authorize a follow-up task to correct the 48/48 score, the 'sole platform bridging' claim, and the missing competitor". §4 identifies these as Blocking for external use. No decision in §13 assigns ownership, priority, or deadline. The corpus remains quotable in its flawed state until a separate approval (which this document does not secure). |
+| 🟢 Nit | §8 (line 242), §10 (line 296) | **Provenance footer specified twice with slightly different content.** Architecture: "ProvenanceFooter component". UX: "`Source · Roll GV2025 (effective <date>) · n = <classified> of <total> parcels · <limitation>`". The UX version is more specific; the Architecture version is a component name. Not a contradiction but duplication without cross-reference. |
+| 🟢 Nit | §12 (line 343) | **"If it cannot be delivered in that shape, the scope is wrong and should be cut rather than expanded" — no mechanism to enforce.** This is a principle statement with no gate, reviewer, or checkpoint attached. The prior Critic report required specific fixes before implementation; this sentence acknowledges scope creep risk but provides no structural control. |
+
+**Summary:** The target document does not address the server/file-path error (Critic B1), the server/client boundary ambiguity (Critic M2/M3), or the undefined "insufficient evidence" threshold (Zoom Out Nit → Major here). The approval gate (§13) asks for decisions that conflict with the data-readiness assessment (§7.2). The backlog (§11) includes a blocked alternative (EXP-03). Corpus correction (§13.4) lacks ownership. These are altitude-level issues — the proposal recommends a slice whose prerequisites are explicitly unmet in the same document.
+
+**Risk the user must know:** Approving §13.2 as written authorizes work on an endpoint that targets a non-existent file (`src/server.ts` vs `server.ts`), with data inputs the document itself rates as unclear, and a DoD threshold that is undefined.

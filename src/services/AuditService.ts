@@ -2,44 +2,54 @@
  * ============================================================
  * FILE: src/services/AuditService.ts
  * PURPOSE:
- *   Records critical administrative and platform actions to Firestore, ensuring multi-tenant isolation
- *   and global traceability of sensitive operations.
+ *   Records critical administrative and platform actions via server-side endpoint, ensuring
+ *   multi-tenant isolation and global traceability. All writes go through the Admin SDK
+ *   on the server because firestore.rules denies client creates on both tenant-scoped
+ *   and platform-scoped auditLogs collections.
  *
  * RESPONSIBILITIES:
- *   - Fetch current user profile details to authenticate identity and determine actor roles.
- *   - Write detailed audit entries into tenant-scoped sub-collections (/tenants/{tenantId}/system_internal/auditLogs/{logId}).
- *   - Write synchronized audit logs globally into the superadmin platform space (/__platform__/superadmin/auditLogs/{logId}).
+ *   - Require an authenticated Firebase Auth session before forwarding an entry.
+ *   - POST audit entries to /api/admin/audit-log which writes via Admin SDK to both
+ *     tenant-scoped (/tenants/{tenantId}/auditLogs) and platform-scoped
+ *     (/platform/auditLogs/entries) collections. Actor identity and tenant scope
+ *     are derived server-side from the verified token, never from this payload.
  *
  * ARCHITECTURE ROLE:
- *   Security, audit, and compliance service operating on the database layer to satisfy security logging invariants.
+ *   Security, audit, and compliance service operating on the database layer to satisfy
+ *   security logging invariants.
  *
  * KEY ELEMENTS:
  *   - AuditService: Singleton class managing administrative logging.
  *   - auditService: Exported shared instance of AuditService.
  *   - AuditLogPayload: Interface defining properties needed for audit records.
  *
- * DEPENDENCIES:
- *   - @/lib/firebase (db, auth)
- *   - firebase/firestore (doc, serverTimestamp, getDoc)
- *   - @/lib/safeFirestore (setDoc)
- *
  * DATA FLOW:
  *   Input:
  *     - payload: Omit<AuditLogPayload, 'actorId' | 'actorRole' | 'timestamp'> (action details, target, justification, etc.)
  *   Output:
- *     - Asynchronous Firestore write operations writing twin logs to tenant-scoped and platform-scoped paths.
+ *     - Asynchronous HTTP POST to server endpoint which performs Admin SDK writes.
  *
  * CHANGE NOTES:
- *   - Fails silently with console warnings if invoked without an authenticated Firebase Auth session.
- *   - Includes try-catch wrappers around profile-fetching to fall back safely to standard user roles.
+ *   - 2026-11-13 (A3 audit integrity): removed direct client writes to tenant-scoped
+ *     auditLogs (rules deny create). All writes now route through /api/admin/audit-log
+ *     server endpoint which uses Admin SDK. Failures are thrown, not swallowed.
+ *   - 2026-11-13 (R-OPS-03 unblock): the platform twin is now POSTed to
+ *     /api/admin/audit-log, which writes it with the Admin SDK. It was
+ *     previously a direct client setDoc into a rules-closed collection, so it
+ *     was always denied and the failure was swallowed — the platform audit
+ *     trail silently stopped. Actor identity is stamped server-side.
+ *   - 2026-11-14 (audit hardening): removed the client-side profile read (its
+ *     role was never used — the server stamps the actor role from claims);
+ *     tenant scope is now derived server-side from the verified token, never
+ *     from the request body.
+ *   - Fails with thrown error if invoked without an authenticated Firebase Auth session.
  *
  * AI AGENT NOTES:
  *   - Mandatory for all destructive user-management, impersonation, or data-export operations to call this service.
+ *   - Callers must handle rejection; failures are no longer silently caught.
  * ============================================================
  */
-import { db, auth } from '@/lib/firebase';
-import { doc, serverTimestamp, getDoc } from 'firebase/firestore';
-import { setDoc } from '@/lib/safeFirestore';
+import { auth } from '@/lib/firebase';
 
 export interface AuditLogPayload {
   actorId: string;
@@ -50,6 +60,43 @@ export interface AuditLogPayload {
   justification?: string; // Required for destructive actions like delete
   metadata?: Record<string, any>;
   ipAddress?: string;
+}
+
+/**
+ * POST an audit entry to the server-side writer.
+ *
+ * The server stamps actor identity from the verified token (never from request body)
+ * and writes via Admin SDK to both tenant-scoped and platform-scoped collections.
+ * A missing session or a non-2xx response throws so the caller's failure path is observable.
+ */
+async function postAuditLog(entry: {
+  action: string;
+  targetId?: string;
+  targetTenant?: string;
+  justification?: string;
+  metadata?: Record<string, any>;
+  ipAddress?: string;
+}): Promise<{ success: boolean; id: string }> {
+  const idToken = await auth.currentUser?.getIdToken();
+  if (!idToken) {
+    throw new Error('[AuditService] audit log skipped: no authenticated session');
+  }
+
+  const response = await fetch('/api/admin/audit-log', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(entry),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => '');
+    throw new Error(`[AuditService] audit log rejected: HTTP ${response.status} ${errorText}`);
+  }
+
+  return response.json();
 }
 
 export class AuditService {
@@ -65,71 +112,29 @@ export class AuditService {
   }
 
   /**
-   * Log an administrative action to both the specific tenant's internal audit collection
-   * and the global superadmin platform audit database.
+   * Log an administrative action to the server-side audit writer.
+   *
+   * The server writes to both tenant-scoped (/tenants/{tenantId}/auditLogs)
+   * and platform-scoped (/platform/auditLogs/entries) collections via Admin SDK.
+   * Throws on failure — callers MUST handle rejection.
    */
-  public async logAction(payload: Omit<AuditLogPayload, 'actorId' | 'actorRole' | 'timestamp'>) {
-    try {
-      const currentUser = auth.currentUser;
-      if (!currentUser) {
-        console.warn('[AuditService] Attempted to log action without an active authenticated session:', payload.action);
-        return;
-      }
-
-      // Fetch user profile role to ensure we have the most accurate role
-      let actorRole = 'user';
-      try {
-        const profileSnap = await getDoc(doc(db, 'user_profiles', currentUser.uid));
-        if (profileSnap.exists()) {
-          actorRole = profileSnap.data().role || 'user';
-        }
-      } catch (err) {
-        console.warn('[AuditService] Could not retrieve role from user profile during audit log; using default.', err);
-      }
-
-      const logId = `log_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-      const timestamp = serverTimestamp();
-
-      const fullLog = {
-        actorId: currentUser.uid,
-        actorEmail: currentUser.email || 'unknown',
-        actorRole,
-        action: payload.action,
-        targetId: payload.targetId || '',
-        targetTenant: payload.targetTenant || '',
-        justification: payload.justification || '',
-        metadata: payload.metadata || {},
-        ipAddress: payload.ipAddress || '127.0.0.1',
-        timestamp,
-      };
-
-      // Write to tenant-scoped logs: /tenants/{tenantId}/auditLogs/{logId}
-      if (payload.targetTenant && payload.targetTenant !== 'system' && payload.targetTenant !== 'none') {
-        // Safe check to avoid empty tenant id or routing issues
-        const tenantLogRef = doc(
-          db,
-          'tenants',
-          payload.targetTenant,
-          'auditLogs',
-          logId
-        );
-        await setDoc(tenantLogRef, fullLog);
-      }
-
-      // Write to global platform logs: /__platform__/superadmin/auditLogs/{logId}
-      const globalLogRef = doc(
-        db,
-        '__platform__',
-        'superadmin',
-        'auditLogs',
-        logId
-      );
-      await setDoc(globalLogRef, fullLog);
-
-      console.log(`[AuditService] Successfully recorded audit log [Action: ${payload.action}] [ID: ${logId}]`);
-    } catch (err) {
-      console.error('[AuditService] Failed to record and write administrative audit log:', err);
+  public async logAction(payload: Omit<AuditLogPayload, 'actorId' | 'actorRole' | 'timestamp'>): Promise<{ success: boolean; id: string }> {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      throw new Error('[AuditService] Attempted to log action without an active authenticated session: ' + payload.action);
     }
+
+    // Forward to server endpoint which writes via Admin SDK to both collections.
+    // Actor identity and role come from the verified token server-side; a
+    // client-side profile read here would be an untrusted duplicate.
+    return postAuditLog({
+      action: payload.action,
+      targetId: payload.targetId,
+      targetTenant: payload.targetTenant,
+      justification: payload.justification,
+      metadata: payload.metadata,
+      ipAddress: payload.ipAddress,
+    });
   }
 }
 

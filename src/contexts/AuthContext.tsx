@@ -17,6 +17,9 @@
  *   - Expose auth readiness contract via authReadyPromise/isAuthInitialized
  *   - Handle auth-required token refresh events
  *   - Defers Firebase auth initialization on public routes to improve LCP
+ *   - Seeds the per-tenant sectional-title demo fixture on first sign-in
+ *     (PBI-015): each tenant gets its own copy of the Sea Point demo scheme
+ *     because the shared 'system' fixture is invisible to non-system callers
  *
  * ARCHITECTURE ROLE:
  *   Context provider wrapping the app; consumed by most components
@@ -28,6 +31,7 @@
  *   - resolveAuthReady / isAuthReady / authReadyPromise / isAuthReadyPromise
  *   - authInitialized, isAuthInitialized, isAuthInitializedPromise
  *   - Lazy auth initialization using requestIdleCallback for public routes
+ *   - justSignedUpUidRef: one-shot flag so a brand-new self-signup skips the claims wait
  *
  * DEPENDENCIES:
  *   - firebase/auth (onIdTokenChanged, createUserWithEmailAndPassword, ...)
@@ -42,6 +46,11 @@
  *     AuthContext value; Zustand appStore auth sync; localStorage caches
  *
  * CHANGE NOTES:
+ *   - 2026-11-28 (C3): signUpWithEmail records the new uid in justSignedUpUidRef; the
+ *     Firestore profile fallback short-circuits on that uid and clears the flag, so a
+ *     self-signup no longer burns the full 6s claims budget. All other users still
+ *     run the complete 30x200ms loop. Guarded by
+ *     scripts/auth-signup-claims-skip.static.test.ts.
  *   - Claims polling waits up to ~6s before fallback.
  *   - Do not remove super-admin email allowlist without review.
  *   - 2026-10-18 (S2-001): isSuperAdmin() email fallback applies ONLY when VITE_USE_FIREBASE_EMULATOR='true'; live sessions resolve from custom claims / cached claims only.
@@ -52,6 +61,9 @@
  *     - Protected routes (/app/*) initialize auth immediately
  *     - Public routes defer auth initialization using requestIdleCallback
  *   - 2026-09-09: Stabilized dev user restoration with userRef value guard to prevent redundant setUser calls and cascading consumer remount loops, while ensuring useAppStore remains synchronized with the dev session.
+ *   - 2026-11-30 (PBI-015): seeds sectionalTitleStore.seedDemoForTenant(claims.tenantId)
+ *     once per tenant when claims first resolve, so the Scheme Units tab and
+ *     SectionalUnitsLayer have a tenant-owned demo fixture to resolve.
  *
  * AI AGENT NOTES:
  *   - Do not gate login page on user presence; authReadyPromise means initialized, not authenticated
@@ -60,6 +72,8 @@
  *   - Firebase auth initialization is deferred on public routes to improve LCP
  *   - Uses same pattern as TerrainHeroMap.tsx: requestIdleCallback with setTimeout fallback
  *   - Protected routes (/app/*) bypass deferral for immediate auth availability
+ *   - Claims polling is bounded (30 attempts); the signup skip must not weaken it for
+ *     users who legitimately await minted claims
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
@@ -69,8 +83,10 @@ import { useAppStore } from '@/store/appStore';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { isAdminEmail } from '@/lib/adminEmails';
+import { normalizeRole } from '@/lib/roles';
 import { clearAllMapLocalState } from '@/hooks/useMapSessionPersistence';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
+import { sectionalTitleStore } from '@/services/property/SectionalTitleStore';
 
 interface AuthContextType {
   user: User | null;
@@ -85,14 +101,17 @@ interface AuthContextType {
   isSuperAdmin: () => boolean;
   hasPermission: (permission: string) => boolean;
   role: string | null;
+  refreshCustomClaims: () => Promise<void>;
   logPermissionDeniedError: (error: any, contextInfo: string) => void;
 }
 
+// Keyed on the canonical three-tier taxonomy (src/lib/roles.ts). Legacy aliases
+// are resolved by normalizeRole before the lookup, so 'standard_user' no longer
+// falls through to an empty permission set (ADM-006).
 const ROLE_PERMISSIONS: Record<string, string[]> = {
-  viewer: ['maps:read:tenant', 'audit:read:tenant'],
-  editor: ['maps:read:tenant', 'maps:write:tenant', 'audit:read:tenant'],
-  tenantadmin: ['maps:read:tenant', 'maps:write:tenant', 'users:read:tenant', 'users:write:tenant', 'audit:read:tenant', 'audit:write:tenant'],
-  superadmin: ['*:*:*'],
+  standard_user: ['maps:read:tenant', 'maps:write:tenant', 'audit:read:tenant'],
+  tenant_admin: ['maps:read:tenant', 'maps:write:tenant', 'users:read:tenant', 'users:write:tenant', 'audit:read:tenant', 'audit:write:tenant'],
+  super_admin: ['*:*:*'],
 };
 
 /**
@@ -115,6 +134,19 @@ export const isAuthReady = new Promise<void>((resolve) => {
 export const authReadyPromise = isAuthReady;
 export const isAuthReadyPromise = isAuthReady;
 
+/**
+ * Forced refresh of the caller's Firebase ID token + custom claims, used by
+ * SPA route guards before evaluating privileged roles. On navigation into a
+ * super_admin-protected route the token may be stale (claims granted mid-session
+ * are not reflected until the token is refreshed). This re-resolves claims from
+ * the live token so `hasAllowedRouteRole` / `isSuperAdmin` evaluate against
+ * current claims rather than a possibly-stale cache.
+ *
+ * Fail-closed: on error the existing claims state is left untouched so a guard
+ * denies rather than elevates.
+ */
+export let refreshCustomClaims: () => Promise<void>;
+
 export let authInitialized = false;
 export const isAuthInitializedPromise = isAuthReady;
 /**
@@ -123,7 +155,7 @@ export const isAuthInitializedPromise = isAuthReady;
  */
 export function isAuthInitialized() { return authInitialized; }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 /**
  * Legacy forged-session key from the removed Demo Auth flow.
@@ -135,6 +167,13 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
  * sessions in an existing browser are destroyed rather than merely ignored.
  */
 const LEGACY_DEV_SESSION_KEY = 'capewise_dev_user';
+
+/**
+ * PBI-015: tenant ids whose sectional-title demo fixture has already been
+ * seeded in this page session. seedDemoForTenant is idempotent per tenant;
+ * this set keeps the once-per-sign-in cheap and observable.
+ */
+const seededSectionalDemoTenants = new Set<string>();
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -173,6 +212,23 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, []);
 
+  // PBI-015: seed this tenant's sectional-title demo fixture the first time
+  // their tenantId resolves. The shared 'system' fixture is invisible to all
+  // non-system callers, so a tenant owns no sectional data until seeded. The
+  // seed writes tenant-scoped composite keys only — it never mutates the
+  // system pre-seed or any other tenant's data.
+  useEffect(() => {
+    const tenantId = claims?.tenantId;
+    if (!tenantId) return;
+    if (seededSectionalDemoTenants.has(tenantId)) return;
+    seededSectionalDemoTenants.add(tenantId);
+    try {
+      sectionalTitleStore.seedDemoForTenant(tenantId);
+    } catch (err) {
+      console.warn('[AuthContext] Sectional-title demo seed failed:', err);
+    }
+  }, [claims?.tenantId]);
+
 const isProtectedRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/app');
 
   // Defer Firebase auth initialization to avoid blocking landing page LCP
@@ -209,6 +265,11 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       }
     };
   }, []);
+
+  // Uid of an account created by signUpWithEmail in this session. A fresh signup has
+  // no tenant and no custom claim yet, so the claims-polling loop must not spend its
+  // full budget waiting for something that cannot arrive.
+  const justSignedUpUidRef = React.useRef<string | null>(null);
 
   const initializeAuthListener = useCallback(() => {
     if (unsubscribeRef.current) return;
@@ -269,6 +330,18 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
                 localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
                 break;
               }
+
+              if (justSignedUpUidRef.current === currentUser.uid) {
+                // An account created by signUpWithEmail in this session: provisioning has
+                // already written this profile with tenantId null, so neither the token
+                // nor this document can ever supply a tenant. Burn the flag and stop
+                // polling -- the full 30x200ms budget would only delay the post-signup
+                // navigation. Clearing the flag means a later token change (an invite
+                // claim mint) resumes the normal full loop and still waits for its claims.
+                justSignedUpUidRef.current = null;
+                console.log('[AuthContext] Signup without workspace detected, skipping claims wait loop.');
+                break;
+              }
             } else {
               // The profile document does not exist! This is a brand new user onboarding.
               // We should not block them with a 6-second delay waiting for claims they don't have yet.
@@ -325,6 +398,35 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
       }
     });
     
+    // Not a hook: this assignment runs inside the onIdTokenChanged listener
+    // callback, so useCallback here would throw "Invalid hook call" and crash
+    // AuthProvider on every token change.
+    refreshCustomClaims = async () => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) return;
+      try {
+        // Force a fresh ID token so custom claims (role / tenantId / superadmin)
+        // are re-issued by Firebase Auth and reflect any mid-session grant.
+        const tokenResult = await currentUser.getIdTokenResult(true);
+        const tokenClaims: Record<string, any> | null = tokenResult.claims || {};
+        
+        if (tokenClaims && (tokenClaims.role || tokenClaims.tenantId)) {
+          (currentUser as any).tenantId = tokenClaims.tenantId || null;
+          (currentUser as any).role = tokenClaims.role || null;
+          (currentUser as any).superadmin = tokenClaims.superadmin || false;
+          localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
+          localStorage.setItem('capewise_cached_claims', JSON.stringify(tokenClaims));
+        }
+        
+        if (!isMountedRef.current) return;
+        setClaims(tokenClaims);
+        setUser(currentUser);
+      } catch (e) {
+        // Leave existing claims untouched on failure; guards stay fail-closed.
+        console.error('[AuthContext] Critical failure refreshing custom claims:', e);
+      }
+    };
+    
     unsubscribeRef.current = unsubscribe;
     return () => unsubscribe();
   }, [auth, db, resolveAuthReady, useAppStore]);
@@ -364,6 +466,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   const signUpWithEmail = useCallback(async (email: string, pass: string) => {
     const result = await createUserWithEmailAndPassword(auth, email, pass);
     if (result.user) {
+      justSignedUpUidRef.current = result.user.uid;
       try {
         await ensureUserDocuments(result.user);
       } catch (err) {
@@ -427,7 +530,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   const role = useMemo(() => {
     if (claims?.role) return claims.role;
     if (!user) return null;
-    return ((user as any).role as string) || 'viewer';
+    return ((user as any).role as string) || 'standard_user';
   }, [user, claims]);
 
   const isSuperAdmin = useCallback(() => {
@@ -463,8 +566,8 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
   }, [user, claims]);
 
   const hasPermission = useCallback((permission: string) => {
-    const userRole = (((claims?.role || (user as any)?.role || 'viewer') as string) || 'viewer').toLowerCase().replace('_', '');
-    if (userRole === 'superadmin') return true;
+    const userRole = normalizeRole(claims?.role || (user as any)?.role);
+    if (userRole === 'super_admin') return true;
 
     const allowed = ROLE_PERMISSIONS[userRole] || [];
     if (allowed.includes(permission) || allowed.includes('*:*:*')) return true;
@@ -492,8 +595,9 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     isSuperAdmin,
     hasPermission,
     role,
+    refreshCustomClaims,
     logPermissionDeniedError,
-  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
+  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, refreshCustomClaims, logPermissionDeniedError]);
 
   return (
     <AuthContext.Provider value={value}>

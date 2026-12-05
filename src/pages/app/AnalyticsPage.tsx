@@ -1177,8 +1177,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
         {activeTab === 'market' ? (
           <>
-            {/* Region Title Flag */}
-        <div className="bg-gradient-to-r from-surface-900 to-primary-950 text-white rounded-xl p-5 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            {/* Region Title Flag. NOTE: the gradient must use fixed-literal primary-*
+                 tokens, not surface-*. The .dark block (src/index.css:339) INVERTS the
+                 surface scale (--surface-900: #F8FAFC), so a from-surface-900 gradient
+                 turns near-white in dark mode and this panel's text-white /
+                 text-primary-300 text becomes invisible (measured 1.59). primary-900/950
+                 are @theme literals and identical in both themes. */}
+        <div className="bg-gradient-to-r from-primary-900 to-primary-950 text-white rounded-xl p-5 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div className="space-y-1">
             <span className="text-primary-300 font-semibold font-mono text-[10px] tracking-widest uppercase">Currently Analyzing</span>
             <h2 className="text-xl md:text-2xl font-bold font-display">{currentData.regionName}</h2>

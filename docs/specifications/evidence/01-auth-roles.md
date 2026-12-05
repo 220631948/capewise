@@ -1,14 +1,19 @@
 <!--
-FILE: docs/specifications/evidence/evidence/01-auth-roles.md
+FILE: docs/specifications/evidence/01-auth-roles.md
 PURPOSE: Forensic evidence pack from the 2026-10-07 repository audit that underpins the docs/specifications/ suite.
-LAST-VERIFIED: 2026-10-07 (imported verbatim from the /tmp/capewise-spec forensic scratch tree on 2026-10-07; secret values redacted at import, nothing else altered.)
+LAST-VERIFIED: 2026-11-29 (I-2 non-role citation list re-verified against the working tree; all other findings retain their 2026-10-07/2026-11-28 evidence and were not re-run.)
 CHANGE NOTES: Redacted at import: codes=4, emails=1
+  - 2026-11-14: corrected the impersonation audit-write entry — no direct client Firestore write; `logAction` POSTs to `/api/admin/audit-log`, failures throw client-side and return HTTP 500 server-side, and the legacy platform collection is read-only historical. Also corrected the `firestore.rules` match-block rows for the audit collections (client writes are denied on the legacy platform and `/audit_logs` paths; platform writes target `/platform/auditLogs/entries`).
+  - 2026-11-28: corrected the claims-loop bullets below — the "doc does not exist" early exit is no longer the new-user path; `signUpWithEmail` records the signup uid in `justSignedUpUidRef` and the Firestore fallback short-circuits on it (`AuthContext.tsx:236,296-306,433`). The flag is cleared after consumption so later token changes still run the full 30x200ms poll. No authorization or polling-budget change.
+  - 2026-11-29: dropped `src/hooks/usePropertyWatchlist.ts:41` from the I-2 non-role literal-match citation list — that zero-consumer hook was deleted; the remaining two citations still support the same claim, and the `TenantRolesPage.tsx` site has drifted to line 110. The I-2 literal counts were **not** re-run, but they are unaffected by this deletion: the hook's only match under the documented grep pattern was its `'guest'` literal, and `guest` is not one of the counted role strings.
+  - 2026-11-30: FORENSIC NOTE rewritten to state that citations are repository-relative. It previously declared them relative to `/home/mr/Desktop/firebase-project` — an unrelated checkout that is not present on this machine — so the note was false for any reader of this repository even though the `src/...` citations it governs resolve correctly here. Wording only: no citation, line number, count or verdict was re-run or changed.
 -->
 
 # Evidence Pack 01 — Authentication, Authorization, Tenancy, Roles
 
-FORENSIC NOTE: paths are relative to `/home/mr/Desktop/firebase-project`. All line numbers were observed by
-direct read/grep in this session (2026-10-07). Tags: FACT = cited file:line or command run; INFERRED = chain
+FORENSIC NOTE: every citation below is **repository-relative** (`src/...`), so it resolves against this
+repository's working tree from any checkout location. All line numbers were observed by
+direct read/grep in the 2026-10-07 session. Tags: FACT = cited file:line or command run; INFERRED = chain
 stated; TBD = unresolved from repo alone.
 
 ---
@@ -90,7 +95,7 @@ Literal counts across `src/`, `server.ts`, `functions/src`, `scripts` (command r
 `grep -rhoE "'(super_admin|superadmin|tenant_admin|tenantadmin|standard_user|owner|admin|analyst|user|viewer|editor|member|billing|guest)'" … | sort | uniq -c`):
 `tenant_admin` 123, `super_admin` 113, `standard_user` 84, `admin` 46, `owner` 31, `user` 23, `superadmin` 20,
 `viewer` 16, `analyst` 11, `tenantadmin` 1, `editor` 1. `'billing'`/`'guest'` matches are not roles
-(`src/pages/app/TenantRolesPage.tsx:109`, `src/hooks/usePropertyWatchlist.ts:41`,
+(`src/pages/app/TenantRolesPage.tsx:110`,
 `src/services/openDataCatalogService.ts:192`).
 
 ### I-3. Auth-related HTTP surface in `server.ts` (FACT, complete list of auth/tenancy routes)
@@ -98,9 +103,9 @@ Literal counts across `src/`, `server.ts`, `functions/src`, `scripts` (command r
 | Route | Line | Gate | Notes |
 |---|---|---|---|
 | `POST /api/auth/dev-login` | 1032 | `devLoginLimiter` + registered only if `ALLOW_DEV_LOGIN==='true'` AND valid `DEV_AUTH_USERS` (`server.ts:901,949,961`) | mints privileged custom tokens from an env-supplied email/password list |
-| `POST /api/admin/bootstrap` | 2851 | **no authentication**; requires `ADMIN_BOOTSTRAP_SECRET` match (2856-2865) | creates Auth user, `setCustomUserClaims({role,tenantId})` incl. `super_admin` (2894), returns `generatePasswordResetLink` (2906-2908) |
+| `POST /api/admin/bootstrap` | 2791 | `adminBootstrapLimiter` + `requireAuth()` + `adminRequireRole(['super_admin','tenant_admin'])` + 3-role allowlist; `ADMIN_BOOTSTRAP_SECRET` match still required (2796-2811); only a `super_admin` actor may assign `super_admin` (2827) | creates/looks up Auth user, `setCustomUserClaims({role,tenantId})` (2847), returns `generatePasswordResetLink` (VQ-002) |
 | `GET /api/admin/auth-diagnostics` | 2914 | `adminRequireRole(['super_admin'])` | body is a hardcoded 3-email/3-uid fixture list (2921-2925) |
-| `GET /api/auth/status` | 2942 | none (public) | returns `{exists}` from `users` collection emptiness |
+| `GET /api/auth/status` | 3139 | none (public by contract) | returns generic `{status: 'ok'}` from a bounded `users` read — no existence oracle (VQ-004) |
 | `POST /api/auth/seed-if-empty` | 3234 | `devSeedLimiter`, registered only if `ALLOW_DEV_SEED==='true'` + valid `BOOTSTRAP_SEED_USERS` (3178,3213,3225) | creates accounts + super_admin claims |
 | `POST /api/admin/create-user` | 3299 | `adminRequireRole(['tenant_admin','owner'])` | role allowlist 3317; no-super-cannot-mint-super 3321; tenant match 3311 |
 | `POST /api/admin/invite` | 3361 | `adminRequireRole(['tenant_admin','owner'])` | writes `adminInvites` + `tenantUsers` (unruled collections) |
@@ -149,11 +154,12 @@ Helpers (`firestore.rules:74-184`), verbatim logic:
 | `isPrivilegedRoleValue(role)` | 162 | `role in ['super_admin','superadmin','tenant_admin','owner']` |
 | `isSelfEscalatingCreate()` | 176 | `isSuperAdmin-ish create blocked if data.isSuperAdmin==true OR isPrivilegedRoleValue(data.role) OR data.roles.hasAny(['super_admin','superadmin','tenant_admin','owner']) OR (data.tenantId != null && != '')` |
 
-Match blocks (all 33 paths, exhaustive):
+Match blocks (all 33 paths, exhaustive). Line numbers are the 2026-10-07 positions and shifted when the
+audit collections were reorganised; only rows 2–3 were re-derived on 2026-11-14.
 
 1. `/system/{docId}` — `read: if true; write: if false` (187-190)
-2. `/__platform__/superadmin/auditLogs/{logId}` — `read, write: if isSuperAdmin()` (193-195)
-3. `/audit_logs/{logId}` — `read, write: if isSuperAdmin()` (197-199)
+2. `/__platform__/superadmin/auditLogs/{logId}` — as of 2026-10-07 `read, write: if isSuperAdmin()` (193-195); **in the current `firestore.rules`** this is a legacy read-only collection: `get, list: if isSuperAdmin()`, `create, update, delete: if false` (203-208). Platform writes now target `/platform/auditLogs/entries/{logId}` — server Admin SDK only, client `create, update, delete: if false` (210-214).
+3. `/audit_logs/{logId}` — as of 2026-10-07 `read, write: if isSuperAdmin()` (197-199); **in the current `firestore.rules`** `get, list: if isSuperAdmin()`, `create, update, delete: if false` (216-219).
 4. `/users/{uid}` — read `isOwner || isDocTenantMember || isSuperAdmin`; create `isOwner(uid) && isRequestUidMatch() && (isSuperAdmin() || !isSelfEscalatingCreate())`; update `isSuperAdmin() || (isOwner(uid) && role==role && isSuperAdmin==isSuperAdmin && tenantId==tenantId)`; delete `isSuperAdmin()` (202-212)
 5. `/user_profiles/{uid}` — identical shape to `/users/{uid}` (215-225)
 6. `/userPreferences/{uid}` — read/write `isOwner(uid) || isSuperAdmin()` (228-231)
@@ -312,11 +318,12 @@ Audit trail (three parallel, mutually inconsistent records):
 1. `impersonation_logs` (server, Admin SDK, `{adminUid, targetUid, timestamp}` only) — no `firestore.rules`
    match → unreadable by any client, including super_admin.
 2. `auditService.logAction({action:'impersonation_start'|'impersonation_end', targetTenant:'system', …})`
-   from the browser (`ImpersonationContext.tsx:181-189,227-232`) → writes
-   `/__platform__/superadmin/auditLogs/{id}` which requires `isSuperAdmin()` claims to write
-   (`firestore.rules:194`) and is skipped when `targetTenant==='system'` for the tenant copy
-   (`src/services/AuditService.ts:107-118`). Failures are swallowed to `console.error`
-   (`AuditService.ts:131`).
+   from the browser (`ImpersonationContext.tsx:181-189,227-232`) → POSTs to
+   `/api/admin/audit-log` (`src/services/AuditService.ts:72-100`) with no direct Firestore write;
+   the route stamps actor identity, IP and user agent from the verified token/request and writes
+   platform scope to `/platform/auditLogs/entries/{id}` via Admin SDK (`server.ts:2885`).
+   Failures now throw client-side (`AuditService.ts:94-97`) and answer HTTP 500 server-side when the
+   entry was not persisted.
 3. `diagnostics` collection (`firestore.rules:457-461`, create allowed for any authenticated user) surfaced
    on `SuperAdminDashboard.fetchLogs` (`src/pages/app/SuperAdminDashboard.tsx:74-96`).
 
@@ -328,7 +335,8 @@ Audit trail (three parallel, mutually inconsistent records):
   token, later attempts force-refresh (`226-228`); success condition is `claims.role || claims.tenantId` (232).
 - Firestore fallback inside the loop: reads `user_profiles/{uid}`; if found with `tenantId`, synthesizes
   claims locally `{tenantId, role: profileData.role || 'viewer', superadmin: profileData.role==='super_admin'}`
-  (247-269); if the doc does **not** exist it breaks out immediately for new users (270-275).
+  (247-269); the "doc does not exist" early exit is no longer the new-user path — since 2026-11-28 the loop
+  short-circuits for a self-signup on `justSignedUpUidRef` instead (296-306).
 - Cache writes: `localStorage['capewise_last_token_refresh']`, `localStorage['capewise_cached_claims']`
   (238-239, 266-267) — read back by `src/lib/safeFirestore.ts:142,189,205`.
 - Lazy init: protected route (`window.location.pathname.startsWith('/app')`) initializes immediately; public
@@ -447,9 +455,9 @@ client-shipped code; `server.ts:2921-2925` hard-codes three account emails + UID
 20. FACT — Impersonation is gated inside the handler, not the route: both `/api/impersonate` and
     `/api/auth/impersonate` register `requireAuth()` only (`server.ts:7992-7993`), with the admin check at
     `7936-7939`. Auto-provisioning (`verifyOrProvisionUser`) is super-only (7945-7951).
-21. FACT — `/api/admin/bootstrap` is the only privileged route with **no** authentication middleware; its
+21. FACT (as of 2026-10-07; **superseded by VQ-002**, see the I-3 table) — `/api/admin/bootstrap` was the only privileged route with **no** authentication middleware; its
     sole control is a shared `ADMIN_BOOTSTRAP_SECRET` string comparison, and it responds with a generated
-    password-reset link (`server.ts:2851-2912`). It has no rate limiter (contrast: every other privileged
+    password-reset link (`server.ts:2851-2912`). It had no rate limiter (contrast: every other privileged
     route carries `impersonateLimiter`/`devSeedLimiter`/`devLoginLimiter`).
 22. FACT — Dev-only privileged minting is env-gated and fail-closed: `ALLOW_DEV_LOGIN` + `DEV_AUTH_USERS`
     (`server.ts:901,916-961`) and `ALLOW_DEV_SEED` + `BOOTSTRAP_SEED_USERS` (`server.ts:3178-3225`), each with
@@ -638,9 +646,10 @@ client-shipped code; `server.ts:2921-2925` hard-codes three account emails + UID
 - **R-2 (HIGH) — Hardcoded backdoor invite codes** `[REDACTED invite code — live value remains in server.ts:7108-7136]` / `[REDACTED invite code — live value remains in server.ts:7108-7136]` auto-seeded on demand and
   minting `standard_user` / `tenant_admin` claims for `tenant_coct_statutory` / `tenant_primary`
   (`server.ts:7108-7136,7214-7215`). Also no expiry and no per-user uniqueness in this path.
-- **R-3 (HIGH) — `/api/admin/bootstrap` is unauthenticated and unrate-limited**, gated only by a shared-secret
-  string compare, can create Auth users, mint `super_admin` claims, and returns a live password-reset link to
-  the caller (`server.ts:2851-2912`).
+- **R-3 (HIGH, closed by VQ-002) — `/api/admin/bootstrap` was unauthenticated and unrate-limited**, gated only by a shared-secret
+  string compare, could create Auth users, mint `super_admin` claims, and returned a live password-reset link to
+  the caller (`server.ts:2851-2912`). **Fixed by VQ-002:** `requireAuth()` + `adminRequireRole` +
+  `adminBootstrapLimiter` now precede the secret check.
 - **R-4 (HIGH) — authorization decided from a fabricated profile.** `useProfile` synthesizes a fallback profile
   with `tenantId:'tenant_companya'` and an email-derived `super_admin`/`tenant_admin` role after 2.5 s, on any
   listener error, or immediately in webdriver/Lighthouse contexts (`useProfile.ts:108-159`). `TenantAuthGuard`
@@ -654,11 +663,11 @@ client-shipped code; `server.ts:2921-2925` hard-codes three account emails + UID
   never an authorization signal" contract (`firestore.rules:61-67`) and AGENTS.md §6, and the guardrail test
   only checks `server.ts`/`firestore.rules` (`security-guardrails.test.ts:329,350`) — the client is unguarded.
 - **R-6 (MEDIUM-HIGH) — audit trail is unreliable and partly fictional.** `impersonation_logs` is unreadable
-  (no rule) and its UI substitutes invented rows (`ImpersonationLogsPage.tsx:61-76`); the client-side audit
-  path requires `super_admin` claims to write at all (`firestore.rules:194`) and swallows failures
-  (`AuditService.ts:131`); `ipAddress` is hardcoded `'127.0.0.1'` (`AuditService.ts:102`) so every audit row's
-  origin field is false; `tenants/{t}/auditLogs` allows `create` by *any* tenant member
-  (`firestore.rules:262`) with `update/delete` denied — an append-only log any member can forge entries into.
+  (no rule) and its UI substitutes invented rows (`ImpersonationLogsPage.tsx:61-76`); the browser-side audit
+  path POSTs to `/api/admin/audit-log` and throws on failure (`AuditService.ts:72-100`), and client creates on
+  `tenants/{t}/auditLogs` are now denied (`firestore.rules:296-300`). At the 2026-10-07 audit this path required
+  `super_admin` claims to write at all (`firestore.rules:194`) and swallowed failures (`AuditService.ts:131`), and
+  every row's origin was the hardcoded `'127.0.0.1'` (`AuditService.ts:102`).
 - **R-7 (MEDIUM) — admin surfaces are reachable by any authenticated user** because routes carry no role guard
   (FACT 41); three of five super-admin pages render real shells to `standard_user`, and two contain no role
   check at all. Combined with R-8 this is a class of "authorization enforced only client-side".
@@ -716,7 +725,7 @@ client-shipped code; `server.ts:2921-2925` hard-codes three account emails + UID
 | `onboarding.ts:31` "defaultZoom 14" | matches `onboarding.ts:100` but that file is dead (FACT 35) |
 | `AuthContext.tsx:8-16` header "tracks custom tenant claims… retries claims resolution on login" | Accurate, but the header omits that it also synthesizes claims from Firestore and grafts them onto the `User` object (FACT 3) |
 | `App.tsx:56` "decoupled /app/map from TenantAuthGuard for public-first guest map access per Decision D-01" | True (`App.tsx:223`) — but `/app/map` is likewise outside `RequireAuth`, so an unauthenticated session renders the map page (only `MapPage.tsx:3597` browse-mode branch) |
-| `ImpersonationContext.tsx:5-13` "enforces read-only mode and writes audit log entries" | Read-only is a client boolean (FACT 20); audit writes require super claims and swallow errors (R-6) |
+| `ImpersonationContext.tsx:5-13` "enforces read-only mode and writes audit log entries" | Read-only is a client boolean (FACT 20); audit writes now POST to `/api/admin/audit-log` and throw on failure (R-6) |
 | `adminEmails.ts:6-12` "Single source of truth for the platform super-admin allow-list" | `server.ts:2921-2925` hard-codes a *different* email/uid fixture list; `useProfile.ts:108` adds `admin@companya.com` as a special case outside the allow-list |
 | AGENTS.md §12 "no second server" / docs' claims about deployed rules | `firebase.json` deploys `firestore.rules`+`storage.rules`, but a stale second rules copy is on disk (FACT 56) — deployment source-of-truth ambiguity |
 | `SuperAdminRolesPage.tsx:46-47` asserts super_admin permissions include `write:all_tenants`, `bypass:isolation` | No code enforces these tokens anywhere (FACT 33) |

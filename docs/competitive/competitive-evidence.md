@@ -89,7 +89,8 @@ Evidence Ladder:
 - **Evidence:**
   - Designated Cape Town CBD and Bellville commercial development corridors qualify for accelerated tax depreciation allowances.
   - Refurbishment of existing commercial buildings: 20% straight-line tax write-off in Year 1, followed by 20% per annum for the subsequent 4 years (100% write-off over 5 years).
-  - Construction of new commercial buildings in UDZ: 20% straight-line tax write-off in Year 1, followed by 8% per annum for the subsequent 10 years.
+  - Construction of new commercial buildings in UDZ: 20% straight-line tax write-off in Year 1, followed by 8% per annum for the subsequent 10 years (100% over 11 years).
+  - Low-cost residential units in UDZ: 25% write-off in Year 1, followed by 13% per annum for 5 years, then 10% in year 7 (100% over 7 years).
 - **Implications for CapeWise:**
   Enables CapeWise Deal Pipeline and Financial Underwriting engine (`useDeals.ts`) to calculate net after-tax yield and accelerated write-offs for commercial refurbishments in the Cape Town CBD and Bellville nodes.
 
