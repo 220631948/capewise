@@ -171,7 +171,12 @@ before(async () => {
   // seconds before the port opened — enough to blow the health budget on a CI
   // runner where `npm run build` had just finished. The routes under test are
   // identical in both modes.
-  child = spawn('npx', ['tsx', 'server.ts'], {
+  // Spawn the node binary directly with tsx as an ESM loader. Going through
+  // `npx` put a wrapper process between this test and the process that binds
+  // PORT, so the PID we held (and killed) was not the listener's — on CI the
+  // listener died mid-suite and every later route request failed.
+  // scripts/pbi039.payment_safety.http.test.ts already spawns this way.
+  child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
     env: { ...process.env, PORT: String(port), NODE_ENV: 'production' },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
