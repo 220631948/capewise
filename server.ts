@@ -246,6 +246,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError } from './src/server/http/sendSafeError.ts';
+import {
+  checkTenantQuota,
+  recordTenantQuotaCall,
+  QUOTA_RESPONSES,
+} from './src/server/quota/tenantQuotaGuard.ts';
 import dotenv from 'dotenv';
 dotenv.config();
 import { initServerSentry, setupServerErrorHandler } from './src/server/sentry';
@@ -2162,23 +2167,34 @@ async function startServer() {
         }
 
         // Tenant daily AI summary quota enforcement (Decision: 50 requests/day per tenant on fresh LLM synthesis)
+        // VQ-004: the lookup must FAIL CLOSED. An empty catch here let a billed
+        // Gemini call proceed whenever the counter could not be read, so a
+        // Firestore fault became unbounded spend. `ensureAdminApp` guards the
+        // service; below, `checkTenantQuota` reports 'unavailable' on a read
+        // error and the handler blocks with 503.
         const today = new Date().toISOString().split('T')[0];
         const quotaKey = `${tenantId}_${today}`;
+        const quotaDb = getDb();
+        if (!quotaDb) {
+          // Firestore unavailable is indistinguishable from an unreadable
+          // counter, so the gate cannot open. Fail closed.
+          console.error('[QUOTA] Firestore unavailable at quota gate (fail closed)');
+          return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
+        }
         try {
-          const quotaSnap = await adminApp.firestore().collection('tenantQuotas').doc(quotaKey).get();
-          if (quotaSnap.exists) {
-            const qData = quotaSnap.data();
-            if ((qData?.geminiCalls ?? 0) >= 50) {
-              return res.status(429).json({
-                error: "Tenant daily AI summary quota exceeded (50/50). Resets at midnight UTC.",
-                quotaExceeded: true,
-                dailyLimit: 50,
-                geminiCalls: qData?.geminiCalls ?? 50,
-              });
-            }
+          const quota = await checkTenantQuota(quotaDb, tenantId, quotaKey);
+          if (quota.status === 'unavailable') {
+            console.error('[QUOTA] tenant quota lookup failed (fail closed):', quota.reason);
+            return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
           }
-        } catch {
-          // Non-blocking quota lookup failure
+          if (quota.status === 'exceeded') {
+            return res.status(429).json(QUOTA_RESPONSES.exceeded(quota.used, quota.limit));
+          }
+        } catch (err) {
+          // checkTenantQuota absorbs read errors itself; a throw here means a
+          // bug, not a Firestore fault. Fail closed regardless.
+          console.error('[QUOTA] unexpected quota-gate error (fail closed):', err);
+          return res.status(503).json(QUOTA_RESPONSES.lookupUnavailable);
         }
 
         // Build prompt with structured output schema
@@ -2237,18 +2253,24 @@ Return JSON only.`;
           });
         }
 
-        // Increment tenant quota (only on billed Gemini call)
-        try {
-          await getFirestore(adminApp).collection('tenantQuotas').doc(quotaKey).set({
-            tenantId,
-            date: new Date().toISOString().split('T')[0],
-            geminiCalls: FieldValue.increment(1),
-            googleSolarCalls: 0,
-            openAqCalls: 0,
-            openMeteoCalls: 0,
-            updatedAt: new Date().toISOString(),
-          }, { merge: true });
-        } catch { /* quota tracking failure non-blocking */ }
+        // VQ-004: the increment must also fail closed. The spend has already
+        // happened by this point, so the choice is between a silent accounting
+        // gap (usage never recorded -> the cap is meaningless) and an explicit
+        // 503 that tells the caller the call is unaccounted. An unrecorded
+        // increment lets a tenant exceed the cap indefinitely, so surface it.
+        // Retry amplification is bounded: geminiLimiter caps 60 requests/15min
+        // per IP, and the 503 is the correct signal to back off.
+        const quotaRecorded = await recordTenantQuotaCall(
+          quotaDb, tenantId, quotaKey, (n) => FieldValue.increment(n),
+        );
+        if (!quotaRecorded) {
+          console.error('[QUOTA] tenant quota increment failed (fail closed):', quotaKey);
+          return sendSafeError(res, new Error('tenant quota could not be recorded'), {
+            status: 503,
+            code: QUOTA_RESPONSES.recordFailed.code,
+            message: QUOTA_RESPONSES.recordFailed.error,
+          });
+        }
 
         // Cache write
         try {
