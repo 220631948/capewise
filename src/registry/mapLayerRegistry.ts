@@ -125,6 +125,12 @@ export type RegistrySourceType = 'geojson' | 'vector' | 'raster' | 'tiles';
 
 export type RegistryGeometryType = LayerCapabilities['geometryType'];
 
+/**
+ * Whether a layer's data may be re-styled or redistributed.
+ * See CanonicalLayerDefinition.rights.
+ */
+export type LayerDataRights = 'approved' | 'restricted' | 'unverified';
+
 export interface RegistryLayerStyle {
   color: string;
   fillOpacity?: number;
@@ -163,6 +169,23 @@ export interface CanonicalLayerDefinition {
   url?: string;
   tileUrl?: string;
   attribution?: string;
+  /**
+   * Redistribution rights for this layer's data, distinct from attribution.
+   * Attribution says who to credit; this says whether we may re-style,
+   * re-classify or redistribute the underlying features at all.
+   *
+   *   approved    - the publisher's terms permit our use, including derivative
+   *                 rendering such as user-configured symbology
+   *   restricted  - reproduction or transmission requires the publisher's
+   *                 written permission, so user-configurable symbology that
+   *                 re-classifies the data is not permitted
+   *   unverified  - terms not yet checked; treated as restricted until audited
+   *
+   * Absent is treated as `unverified`, so a new layer cannot silently inherit
+   * a right it was never granted.
+   */
+  rights?: LayerDataRights;
+  license?: string;
   legend?: RegistryLegend | string;
   description?: string;
   sourceId?: string;
@@ -225,6 +248,8 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     description: 'Canonical cadastre layer — CoCT EGIS Viewer parcels + WCGP cadastre vector tiles',
     sourceId: 'erf_boundaries',
     metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'properties' },
+    rights: 'approved',
+    license: 'City of Cape Town Open Data Terms of Use (capetown.gov.za/General/Terms-of-use-open-data), retrieved 2026-11-29 — data made available without any remuneration, as-is, no redistribution restriction in the retrieved text; ArcGIS Online item 7c59bb7a1b724d11a70d3db591233df1',
   },
   {
     id: 'wcg-provincial-cadastre',
@@ -274,6 +299,28 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     description: 'Cloud-native serverless cadastral vector tiles streaming via PMTiles v3 HTTP byte ranges (ADR-0028)',
     sourceId: 'cct-cadastre-pmtiles',
     metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'cadastre' },
+  },
+  {
+    id: 'suburb_boundaries',
+    aliases: ['suburbs', 'suburb', 'municipal_suburbs', 'coct_suburbs'],
+    name: 'Suburb Boundaries',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Polygon',
+    capabilities: caps('suburb_boundaries', 'Polygon', 'vector', { supportsEditing: false, supportsFiltering: true }),
+    defaultOpacity: 0.4,
+    opacity: 0.4,
+    defaultVisible: true,
+    visible: true,
+    minZoom: 9,
+    maxZoom: 22,
+    style: { color: '#0e98d9', fillOpacity: 0.15, lineWidth: 2, outlineColor: '#0369a1', icon: 'map-pin' },
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/6',
+    attribution: 'City of Cape Town / Western Cape Government',
+    legend: { type: 'color', items: [{ label: 'Suburb boundary', color: '#0e98d9' }], description: 'Cape Town suburb/ward boundaries for geographic scope selection' },
+    description: 'Cape Town suburb/ward boundaries (118 wards from ODP_SPLIT_5/layer 6). Default-on layer for geographic scope. Click a suburb to set/add geographic scope.',
+    sourceId: 'cct-suburb-boundaries',
+    metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'suburbs', isRenderable: false, isQueryable: true },
   },
   {
     id: 'general_plans',
@@ -343,6 +390,13 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     style: { color: '#3b82f6', fillOpacity: 0.45, lineWidth: 1, outlineColor: '#ffffff', icon: 'layers' },
     url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
     attribution: 'City of Cape Town (DMS)',
+    // The City's Zoning Viewer disclaimer states its data map is all rights
+    // reserved and requires written permission for reproduction or
+    // transmission. Zoning polygons are rendered as published (the fixed
+    // palette below), but user-configured symbology that re-classifies them is
+    // gated off until written permission is on file.
+    rights: 'restricted',
+    license: 'City of Cape Town Zoning Viewer disclaimer — all rights reserved, written permission required',
     legend: {
       type: 'color',
       items: [
@@ -621,6 +675,28 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     legend: { type: 'icon', items: [{ label: 'School', color: '#3b82f6', icon: 'book-open' }] },
   },
   {
+    id: 'address_points',
+    aliases: ['street_address_numbers', 'odp_address_numbers', 'cct_address_numbers'],
+    name: 'Street Address Numbers (ODP)',
+    category: 'infrastructure',
+    sourceType: 'vector',
+    geometryType: 'Point',
+    capabilities: caps('address_points', 'Point', 'vector', { supportsFiltering: true }),
+    defaultOpacity: 0.9,
+    opacity: 0.9,
+    defaultVisible: false,
+    visible: false,
+    minZoom: 11,
+    maxZoom: 22,
+    style: { color: '#0e98d9', icon: 'map-pin' },
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/1',
+    attribution: 'City of Cape Town — Open Data Portal (live)',
+    legend: { type: 'color', items: [{ label: 'Address point', color: '#0e98d9' }] },
+    description: 'CCT ODP Street Address Numbers (866,457 points, ODP_SPLIT_6/layer 1). Server-side spatial query + client-side clustering (60px radius, breakout at zoom 14).',
+    sourceId: 'cct-odp-street-address-numbers',
+    metadata: { epsg: '4326', recordCountEstimate: '866,457', clustering: { radius: 60, maxZoom: 14 } },
+  },
+  {
     id: 'health_care',
     aliases: ['healthcare', 'clinics', 'hospitals'],
     name: 'Health Care Facilities',
@@ -794,6 +870,8 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     description: 'Zoning supplement (INT_ZONE_CODE/DESC + SL_ZNG_SPLT_KEY, 21k polygons, bbox-paged); does not replace zoning_dms',
     sourceId: 'odp_split_zoning',
     metadata: { epsg: '4326', maxRecordCount: 4000, paging: 'bbox' },
+    rights: 'approved',
+    license: 'City of Cape Town Open Data Portal publisher terms (service copyrightText: Corporate GIS, City of Cape Town); Open Data Terms of Use retrieved 2026-11-29 — no per-layer restriction in either retrieved instrument; the separate Zoning Viewer written-permission question is with the CoCT Development Management Dept (enquiry drafted 2026-11-30)',
   },
   {
     id: 'odp_libraries',
@@ -1557,6 +1635,18 @@ const mapLayerRegistry = {
   getBasemapStyle,
   getDefaultBaseStyle,
   assertValidBaseStyle,
+  layerDataRights,
 };
+
+/**
+ * Redistribution rights for a layer id, defaulting to `unverified` so a layer
+ * absent from the registry — or one added without a rights decision — cannot
+ * silently inherit a permission it was never granted.
+ */
+export function layerDataRights(layerId: string): LayerDataRights {
+  const canonical = resolveCanonicalId(layerId);
+  const layer = MAP_LAYER_REGISTRY.find((l) => l.id === canonical);
+  return layer?.rights ?? 'unverified';
+}
 
 export default mapLayerRegistry;

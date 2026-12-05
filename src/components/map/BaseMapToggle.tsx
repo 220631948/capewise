@@ -63,17 +63,17 @@ interface BaseMapToggleProps {
 }
 
 const BASEMAP_META: Record<UnifiedBaseStyle, { label: string; icon: React.ComponentType<any>; style: string }> = {
-  satellite: { label: 'Satellite', icon: Globe, style: 'from-surface-900 to-surface-800 text-surface-100 border-surface-700' },
-  hybrid: { label: 'Hybrid', icon: Layers, style: 'from-primary-900 to-primary-800 text-surface-100 border-primary-700' },
-  roadmap: { label: 'Street', icon: Map, style: 'from-surface-100 to-surface-50 text-surface-900 border-surface-200' },
-  terrain: { label: 'Terrain', icon: Layers, style: 'from-surface-100 to-surface-50 text-surface-700 border-surface-300' },
-  dark: { label: 'Dark', icon: Layers, style: 'from-surface-800 to-surface-900 text-surface-100 border-surface-700' },
-  streets: { label: 'Streets', icon: Map, style: 'from-surface-100 to-surface-50 text-surface-900 border-surface-200' },
-  light: { label: 'Light', icon: Map, style: 'from-surface-50 to-surface-100 text-surface-900 border-surface-200' },
-  topo: { label: 'Topo', icon: Layers, style: 'from-surface-100 to-surface-200 text-surface-800 border-surface-300' },
-  'esri-dark': { label: 'Esri Dark', icon: Layers, style: 'from-surface-800 to-surface-900 text-primary-300 border-primary-700/60' },
-  'esri-topo': { label: 'Esri Topo', icon: Layers, style: 'from-surface-100 to-surface-200 text-surface-800 border-surface-300' },
-  'esri-imagery': { label: 'Esri Imagery', icon: Globe, style: 'from-surface-900 to-surface-800 text-surface-100 border-surface-700' },
+  satellite: { label: 'Satellite', icon: Globe, style: 'bg-surface-900 text-surface-100 border-surface-700' },
+  hybrid: { label: 'Hybrid', icon: Layers, style: 'bg-primary-900 text-surface-100 border-primary-700' },
+  roadmap: { label: 'Street', icon: Map, style: 'bg-surface-100 text-surface-900 border-surface-200' },
+  terrain: { label: 'Terrain', icon: Layers, style: 'bg-surface-100 text-surface-700 border-surface-300' },
+  dark: { label: 'Dark', icon: Layers, style: 'bg-surface-800 text-surface-100 border-surface-700' },
+  streets: { label: 'Streets', icon: Map, style: 'bg-surface-100 text-surface-900 border-surface-200' },
+  light: { label: 'Light', icon: Map, style: 'bg-surface-50 text-surface-900 border-surface-200' },
+  topo: { label: 'Topo', icon: Layers, style: 'bg-surface-100 text-surface-800 border-surface-300' },
+  'esri-dark': { label: 'Esri Dark', icon: Layers, style: 'bg-surface-800 text-primary-300 border-primary-700/60' },
+  'esri-topo': { label: 'Esri Topo', icon: Layers, style: 'bg-surface-100 text-surface-800 border-surface-300' },
+  'esri-imagery': { label: 'Esri Imagery', icon: Globe, style: 'bg-surface-900 text-surface-100 border-surface-700' },
 };
 
 export const BaseMapToggle: React.FC<BaseMapToggleProps> = ({
@@ -101,9 +101,9 @@ export const BaseMapToggle: React.FC<BaseMapToggleProps> = ({
               type="button"
               onClick={() => onBaseMapChange(option.id)}
               className={cn(
-                "inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1",
+                "inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1",
                 isActive
-                  ? cn("bg-gradient-to-r shadow-md font-bold", option.style)
+                  ? cn("shadow-sm", option.style)
                   : "bg-transparent text-surface-600 dark:text-surface-400 border-transparent hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
               )}
               title={`Switch to ${option.label} View`}

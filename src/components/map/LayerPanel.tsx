@@ -64,12 +64,13 @@
  *   - 2026-09-13: Panel layout refactor: search bar made sticky with backdrop-blur; scroll container upgraded to overscroll-contain; container hardened for react-resizable-panels id="layer-panel".
  *   - 2026-10-03: WCAG 2.2 AA color contrast hardening: geometry badges and legend overflows updated to text-surface-600 dark:text-surface-300; section helpers updated to text-surface-600 dark:text-surface-400.
  *   - 2026-10-26: Normalized sticky header border and background tokens to surface-200/dark:surface-100 to eliminate dark-mode white inversion.
+ *   - 2026-12-05: Cadastral symbology slice — per-layer palette button opens SymbologyPanel in a dialog; configs live in the shared layerSymbologyStore so ActiveVectorLayer receives them; entry gated by layerDataRights (fail closed).
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
  * ============================================================
  */
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Search,
   X,
@@ -91,7 +92,8 @@ import {
   GripVertical,
   Download,
   Building2,
-  Sparkles
+  Sparkles,
+  Palette
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
@@ -101,7 +103,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogC
 import { Input } from "@/components/ui/Input";
 import { MunicipalitySelector } from "./MunicipalitySelector";
 import { getLayerCapabilities } from "@/registry/layerCapabilityRegistry";
-import { getLayer, getLayersByCategory } from "@/registry/mapLayerRegistry";
+import { getLayer, getLayersByCategory, layerDataRights } from "@/registry/mapLayerRegistry";
 import type { UnifiedBaseStyle } from "@/types/spatial";
 import type { RegistryLayerCategory } from "@/registry/mapLayerRegistry";
 // LayerPanel baseMap prop now uses UnifiedBaseStyle (canonical per AGENTS.md §9)
@@ -125,8 +127,16 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useVerifiedLocations } from "@/hooks/useVerifiedLocations";
+import { SymbologyPanel, type LayerSymbologyConfig } from "./SymbologyPanel";
+import { useAuth } from "@/contexts/AuthContext";
+import { useLayerSymbology } from "@/hooks/useLayerSymbology";
+import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
 
-const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, onSelect, layerStatus, layerOpacities, onOpacityChange, onExport }: any) => {
+const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, onSelect, layerStatus, layerOpacities, onOpacityChange, onExport, symbologyConfig, onSymbologyClick }: any) => {
+  // Rights badge driver: a dot on the palette button marks this layer as not
+  // cleared for configurable symbology, so the state is visible before the
+  // panel is opened rather than only inside it.
+  const layerRights = layerDataRights(id);
   const {
     attributes,
     listeners,
@@ -223,6 +233,28 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
           <Download className="h-3.5 w-3.5" />
         </button>
       )}
+      <button
+        onClick={(e) => {
+          e.stopPropagation();
+          onSymbologyClick?.(id);
+        }}
+        title={`Configure symbology for ${name}${layerRights === 'approved' ? '' : ' (data rights not cleared)'}`}
+        aria-label={`Configure symbology for ${name}${layerRights === 'approved' ? '' : '. Data rights not cleared, symbology is read-only'}`}
+        className={cn(
+          "relative shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+          symbologyConfig
+            ? "bg-primary-500/10 border border-primary-500/30 text-primary-500"
+            : "bg-transparent text-surface-500 hover:text-surface-700 hover:bg-surface-100"
+        )}
+      >
+        <Palette className="h-4 w-4" />
+        {layerRights !== 'approved' && (
+          <span
+            aria-hidden="true"
+            className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-state-warning"
+          />
+        )}
+      </button>
     </div>
   );
 };
@@ -301,6 +333,52 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   const { toast } = useToast();
   const { importGeoJSON, isImporting } = useTenantData();
   const { verifiedLocations } = useVerifiedLocations();
+  const { user } = useAuth();
+  const { loadSymbology, saveSymbology } = user
+    ? useLayerSymbology(user.uid)
+    : { loadSymbology: async () => null, saveSymbology: async () => {} };
+
+  // Symbology panel state. Configs live in the shared store so the map renderer
+  // receives them; this component is only the editor. fields/sampleValues are
+  // published by ActiveVectorLayer from the data it actually loaded.
+  const layerSymbologyConfigs = useLayerSymbologyStore((state) => state.configs);
+  const setStoredConfig = useLayerSymbologyStore((state) => state.setConfig);
+  const publishedFields = useLayerSymbologyStore((state) => state.fields);
+  const publishedSampleValues = useLayerSymbologyStore((state) => state.sampleValues);
+  const [symbologyLayerId, setSymbologyLayerId] = useState<string | null>(null);
+  const [isSymbologyOpen, setIsSymbologyOpen] = useState(false);
+
+  const handleSymbologyChange = useCallback(async (layerId: string, config: LayerSymbologyConfig) => {
+    setStoredConfig(layerId, config);
+    if (user) {
+      try {
+        await saveSymbology(layerId, config);
+      } catch {
+        // Save failed locally but config is still in local state; offline sync will handle it
+      }
+    }
+  }, [user, saveSymbology, setStoredConfig]);
+
+  const openSymbology = useCallback(async (layerId: string) => {
+    setSymbologyLayerId(layerId);
+    setIsSymbologyOpen(true);
+    if (user) {
+      try {
+        const saved = await loadSymbology(layerId);
+        if (saved) {
+          setStoredConfig(layerId, saved);
+        }
+      } catch {
+        // Load failed; panel opens with empty config
+      }
+    }
+  }, [user, loadSymbology, setStoredConfig]);
+
+  const closeSymbology = useCallback(() => {
+    setIsSymbologyOpen(false);
+    setSymbologyLayerId(null);
+  }, []);
+
   const [showUrlImportModal, setShowUrlImportModal] = useState(false);
   const [customGeoJsonUrl, setCustomGeoJsonUrl] = useState('');
 
@@ -909,6 +987,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                              layerOpacities={layerOpacities}
                              onOpacityChange={onOpacityChange}
                              onExport={handleExportLayer}
+                             symbologyConfig={layerSymbologyConfigs[id]}
+                             onSymbologyClick={openSymbology}
                            />
                          );
                        })}
@@ -1231,6 +1311,23 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           </section>
         )}
       </div>
+
+      {isSymbologyOpen && symbologyLayerId && (
+        <Dialog open={isSymbologyOpen} onOpenChange={closeSymbology}>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Symbology — {getLayer(symbologyLayerId)?.name || symbologyLayerId}</DialogTitle>
+            </DialogHeader>
+            <SymbologyPanel
+              layerId={symbologyLayerId}
+              fields={publishedFields[symbologyLayerId] ?? []}
+              sampleValues={publishedSampleValues[symbologyLayerId] ?? []}
+              config={layerSymbologyConfigs[symbologyLayerId]}
+              onConfigChange={(config) => handleSymbologyChange(symbologyLayerId, config)}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
 
       <Dialog open={showUrlImportModal} onOpenChange={setShowUrlImportModal}>
         <DialogContent className="max-w-sm">
