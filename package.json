@@ -171,7 +171,7 @@
     "qs": "^6.17.1",
     "shell-quote": "^1.9.0",
     "@grpc/grpc-js": "^1.14.6",
-    "ws": "^8.21.3",
+    "ws": "^8.23.1",
     "uuid": "$uuid",
     "body-parser": "^2.4.0",
     "drizzle-kit": {
