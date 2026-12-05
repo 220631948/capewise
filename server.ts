@@ -463,7 +463,7 @@ import {
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
-import { sendSafeError } from './src/server/http/sendSafeError.ts';
+import { sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -8320,6 +8320,21 @@ async function startServer() {
   app.post('/api/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
   app.post('/api/auth/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
 
+  // Unmatched /api paths are dead endpoints, never client routes. Both the dev
+  // Vite middleware and the production SPA fallback would otherwise answer
+  // 200 text/html, which hid missing routes behind a page no API caller can
+  // parse — /api/suburbs/choropleth once looked healthy while the running
+  // binary had no such route.
+  app.use((req, res, next) => {
+    if (req.path === '/api' || req.path.startsWith('/api/')) {
+      return res.status(404).json({
+        error: 'not_found',
+        detail: `No API route is mounted for ${req.method} ${req.path}`,
+      });
+    }
+    next();
+  });
+
   // Vite middleware for development
   if (!isProduction) {
     console.log("[INIT] Running in DEVELOPMENT mode with Vite middleware.");
@@ -8387,7 +8402,7 @@ async function startServer() {
       if (req.path.includes('.') && !req.path.endsWith('.html')) {
         return res.status(404).send('Asset not found');
       }
-      
+
       const indexPath = path.join(distPath, 'index.html');
       if (fs.existsSync(indexPath)) {
         res.sendFile(indexPath);
@@ -8406,6 +8421,18 @@ async function startServer() {
   app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (res.headersSent) return _next(err);
     const isProd = process.env.NODE_ENV === 'production';
+
+    // Body-parser failures are the caller's fault, never the server's. Label them
+    // as such instead of reporting "Internal server error" for a 400, which sent
+    // clients looking for a server fault.
+    if (isBodyParserError(err)) {
+      const tooLarge = (err as { type?: string }).type === 'entity.too.large';
+      return res.status(tooLarge ? 413 : 400).json({
+        error: tooLarge ? 'payload_too_large' : 'invalid_json',
+        detail: tooLarge ? 'Request body exceeds the size limit.' : 'Request body is not valid JSON.',
+      });
+    }
+
     const status = err.status || err.statusCode || 500;
     res.status(status).json({ error: isProd ? 'Internal server error' : err.message });
   });

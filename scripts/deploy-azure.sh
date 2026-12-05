@@ -131,11 +131,32 @@ done
 
 echo "    Deployment command finished successfully."
 
-# 5. Execute Post-Deployment Smoke Test
+# 5. Verify what actually landed, then smoke test
 if [ "$SKIP_SMOKE" = false ]; then
-  echo "==> 5. Running post-deployment health & proxy smoke test..."
-  # Wait 5 seconds for App Service restart
-  sleep 5
+  echo "==> 5. Verifying the deployed artifact..."
+  # A zip deploy can report success while the worker keeps serving a previous
+  # build, and OneDeploy can also partially extract. The choropleth route only
+  # exists in builds that ship the suburb routes, so requiring a JSON answer
+  # here proves the running binary is the one this script packaged.
+  API_HOST_FOR_PROBE="https://${APP_NAME}.azurewebsites.net"
+  landed_json=false
+  for attempt in 1 2 3 4 5 6; do
+    content_type=$(curl -s --noproxy '*' -m 30 -o /dev/null -w '%{content_type}' "${API_HOST_FOR_PROBE}/api/suburbs/choropleth" || true)
+    if printf '%s' "${content_type}" | grep -q 'application/json'; then
+      landed_json=true
+      break
+    fi
+    echo "    attempt ${attempt}: choropleth returned '${content_type}'; waiting 10s for the worker to restart"
+    sleep 10
+  done
+  if [ "${landed_json}" != true ]; then
+    echo "ERROR: /api/suburbs/choropleth did not answer application/json after deployment." >&2
+    echo "       The running server is not the artifact this script packaged." >&2
+    exit 1
+  fi
+  echo "    Deployed binary confirmed serving the packaged artifact."
+
+  echo "==> 6. Running post-deployment health & proxy smoke test..."
   npx tsx scripts/smoke-test-deployment.ts
 else
   echo "==> 5. Skipping smoke test (--skip-smoke set)."

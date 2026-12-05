@@ -216,6 +216,11 @@ test('T4 manifest validator rejects lossy counts, count mismatch, bad hash, CRS 
     ['bad zoom', { minzoom: 15, maxzoom: 15 }, 'INVALID_ZOOM'],
     ['bad licence', { source: { ...validManifest.source, licenceBasis: 'unknown' } }, 'INVALID_LICENCE'],
     ['path archive', { archive: '../evil.pmtiles' }, 'INVALID_ARCHIVE_NAME'],
+    // An unbuilt archive is not a publishable one. The deployed
+    // PMTILES_CADASTRE_MANIFEST was exactly this shape, so the descriptor route
+    // handed clients an archiveUrl that answers 409 while claiming to be cadastre.
+    ['zero digest', { sha256: '0'.repeat(64) }, 'MANIFEST_NOT_BUILT'],
+    ['zero features', { featureCount: 0, counts: { fetched: 0, valid: 0, rejected: 0 } }, 'MANIFEST_NOT_BUILT'],
   ] as Array<[string, Record<string, unknown>, string]>) {
     const result = parseCadastreArchiveManifest({ ...validManifest, ...patch });
     assert.equal(result.ok, false, label);

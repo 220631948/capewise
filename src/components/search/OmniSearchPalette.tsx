@@ -220,7 +220,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const { profile } = useProfile();
   const tenantId = (claims?.tenantId as string) || (profile?.tenantId as string) || (user as any)?.tenantId || null;
   const { recentSearches, saveRecentSearch, removeRecentSearch, clearAllRecentSearches } = useRecentSearches(8);
-  const { searchSuggestions: erfSearchSuggestions, results: erfResults } = useErfSearch();
+  const { searchSuggestions: erfSearchSuggestions, results: erfResults, authNotice: erfAuthNotice } = useErfSearch();
 
   // Google Places session token + map center bias
   const [sessionToken, setSessionToken] = useState<string>('');
@@ -1412,6 +1412,15 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   <p className="text-[11px] text-surface-400 max-w-xs">
                     Try switching filter modes or asking an AI spatial query like "Find SR1 properties in Rondebosch".
                   </p>
+                  {erfAuthNotice && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('/sign-in')}
+                      className="mt-1 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
+                    >
+                      {erfAuthNotice}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
