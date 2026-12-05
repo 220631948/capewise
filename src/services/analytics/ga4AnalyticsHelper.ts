@@ -32,6 +32,7 @@
  *
  * CHANGE NOTES:
  *   - No measurement ID = silent no-op mode; safe for dev and tests.
+ *   - Node/SSR reads fall back to process.env when Vite's module-local env is absent.
  *   - Consent persists in localStorage; init() restores a prior grant.
  *   - Salt outage degrades to parcel_linked:false, never raw identifiers.
  *
@@ -72,7 +73,11 @@ let consent: AnalyticsConsentState = 'unknown';
 /** Read the measurement ID without ever throwing on missing env. */
 function readMeasurementId(): string | null {
   try {
-    const raw: unknown = import.meta.env[GA4_MEASUREMENT_ID_ENV];
+    const viteValue: unknown = import.meta.env?.[GA4_MEASUREMENT_ID_ENV];
+    const nodeValue: unknown = typeof process !== 'undefined'
+      ? process.env[GA4_MEASUREMENT_ID_ENV]
+      : undefined;
+    const raw = viteValue ?? nodeValue;
     if (typeof raw !== 'string') return null;
     const trimmed = raw.trim();
     return trimmed ? trimmed : null;

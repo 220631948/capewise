@@ -84,7 +84,20 @@ describe('B-T1: single env-aware provider resolution', () => {
   test('T1.1 unconfigured environment resolves to no provider; requireProvider build returns null', () => {
     assert.equal(resolvePaymentProvider({}), null);
     const state: DbState = {};
-    assert.equal(buildPaymentGatewayService(makeDb(state) as any, {}, { requireProvider: true }), null);
+    assert.equal(
+      buildPaymentGatewayService(makeDb(state) as any, {}, {}),
+      null,
+      'missing HMAC configuration must fail closed before service construction'
+    );
+    assert.equal(
+      buildPaymentGatewayService(
+        makeDb(state) as any,
+        { PAYMENT_HMAC_SECRET: 'test-secret' },
+        { requireProvider: true }
+      ),
+      null,
+      'HMAC configuration alone must not satisfy the provider requirement'
+    );
   });
 
   test('T1.2 partial PayFast credentials are NOT treated as configured (fail closed)', () => {
@@ -133,13 +146,13 @@ describe('B-T1: single env-aware provider resolution', () => {
 describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
   test('T2.1 provider-less service rejects webhook signatures outright (replaces the old ?? true bypass)', async () => {
     const state: DbState = {};
-    const svc = buildPaymentGatewayService(makeDb(state) as any, {}, {})!;
+    const svc = buildPaymentGatewayService(makeDb(state) as any, { PAYMENT_HMAC_SECRET: 'test-secret' }, {})!;
     assert.equal(await svc.verifyWebhookSignature({}, { status: 'COMPLETE', pspReference: 'x' }), false);
   });
 
   test('T2.2 provider-less checkout attempt throws instead of silently mocking', async () => {
     const state: DbState = {};
-    const svc = buildPaymentGatewayService(makeDb(state) as any, {}, {})!;
+    const svc = buildPaymentGatewayService(makeDb(state) as any, { PAYMENT_HMAC_SECRET: 'test-secret' }, {})!;
     await assert.rejects(() => svc.createCheckoutSession(checkoutParams), /PSP_NOT_CONFIGURED/);
   });
 
@@ -197,7 +210,7 @@ describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
 
   test('T2.6 concierge founder wedge works with no provider configured (not money-moving)', async () => {
     const state: DbState = {};
-    const svc = buildPaymentGatewayService(makeDb(state) as any, {}, {})!;
+    const svc = buildPaymentGatewayService(makeDb(state) as any, { PAYMENT_HMAC_SECRET: 'test-secret' }, {})!;
     const result = await svc.fulfillConciergeOrder({
       adminUserId: 'admin_t26',
       buyerEmail: 'vip@example.co.za',
