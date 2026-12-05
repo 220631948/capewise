@@ -76,6 +76,7 @@
  *   - 2026-11-05 (PBI-051 review): the PMTiles Source now carries the descriptor
  *     attribution into MapLibre and the zoom swap follows the descriptor maxzoom
  *     instead of a duplicated literal.
+ *   - 2026-11-29 (symbology loop): graduated-symbol radius and colour stops now use the real class boundaries. Pushing a constant 0 as every radius break made size never vary, and pushing the loop index made colour key to class ordinal rather than value. Graduated colours uses the first scheme colour as the step base output (the fallback there shifted every colour up one class and lied to the legend), accepts breaks from classificationService as well as manualBreaks, and treats a hand-entered manual list as explicit separators rather than class upper bounds. The layer's discovered attribute schema and numeric sample values are published to the symbology store so the editor can offer real fields.
  *
  * AI AGENT NOTES:
  *   - To add a new renderable layer, extend the registry and/or
@@ -84,14 +85,18 @@
  * ============================================================
  */
 import React, { useState, useMemo, useEffect } from 'react';
-import { Source, Layer, useMap } from 'react-map-gl/maplibre';
+import { Source, Layer, useMap, type LayerProps } from 'react-map-gl/maplibre';
 import { useVectorLayer, getVectorLayerById } from '../../hooks/useVectorLayer';
 import { useCadastralPmtilesSource } from '../../hooks/useCadastralPmtilesSource';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useVectorSchemaValidation } from '../../hooks/useVectorSchemaValidation';
 import { buildZoningFillExpression, buildZoningOutlineExpression, ZONING_OPACITY } from './ThematicStyles';
+import { layerDataRights } from '@/registry/mapLayerRegistry';
+import { getSchemeColours } from '@/services/colourSchemeService';
 import { resolveApiUrl } from '../../utils/apiConfig';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLayerSymbologyStore, type LayerFieldInfo } from '@/store/layerSymbologyStore';
+import type { LayerSymbologyConfig } from './SymbologyPanel';
 
 const THEMATIC_LAYER_IDS = new Set(['zoning_dms', 'zoning_overlay', 'land_use_overlay', 'zonation_overlay', 'sdf']);
 const LAND_USE_TIER_IDS = new Set(['single_residential', 'general_business', 'mixed_land_use', 'private_business_property', 'public_open_space', 'municipal_utility_reserves', 'heritage_protection', 'infrastructure_overlay']);
@@ -101,6 +106,21 @@ const LAND_USE_TIER_IDS = new Set(['single_residential', 'general_business', 'mi
  * These stream pre-indexed PBF tiles via WebWorkers instead of downloading
  * multi-megabyte GeoJSON collections on the main thread.
  */
+/**
+ * The single, testable rights gate for configurable symbology.
+ *
+ * A user-configured renderer re-classifies the publisher's data, which
+ * restricted or unverified terms do not permit — so only a layer with a
+ * recorded `rights: 'approved'` determination may be re-styled. The absent
+ * default (`unverified`) fails closed. Both the editor (SymbologyPanel) and
+ * this renderer gate call the same registry function; this helper makes the
+ * renderer's half directly testable (per the design's rights-gate and
+ * test-strategy sections, owner-approved 2026-11-30).
+ */
+export function symbologyAllowedForLayer(layerId: string): boolean {
+  return layerDataRights(layerId) === 'approved';
+}
+
 export const TILE_CAPABLE_LAYERS = new Set([
   'erf_boundaries',
   'cadastre',
@@ -112,6 +132,203 @@ export const TILE_CAPABLE_LAYERS = new Set([
   'udz',
 ]);
 
+// ------------------------------------------------------------
+// Symbology expression builders (MapLibre Style Spec)
+// ------------------------------------------------------------
+
+/** Build a MapLibre match expression for unique_values renderer on the value field. */
+export function buildUniqueValuesFillExpression(config: LayerSymbologyConfig['uniqueValueConfig'], fallbackColor: string): any {
+  const categories = config?.categories ?? [];
+  const expr: any = ['match', ['get', config.field]];
+  for (const cat of categories) {
+    expr.push(cat.value, cat.colour || fallbackColor);
+  }
+  expr.push(fallbackColor);
+  return expr;
+}
+
+/**
+ * Class boundaries for a MapLibre step expression.
+ *
+ * Two sources, two shapes:
+ *   - `breaks` comes from classificationService, which returns one upper
+ *     bound per class (length = classCount). The final entry is the maximum
+ *     and is not a boundary between classes, so it is dropped.
+ *   - `manualBreaks` is typed by a human as the explicit separators, so
+ *     every entry is a boundary and none is dropped. Using the wrong shape
+ *     here silently leaves the top class unpainted.
+ */
+function stepStops(breaks: number[] | undefined, manualBreaks: number[] | undefined): number[] {
+  if (breaks?.length) return breaks.slice(0, -1);
+  if (manualBreaks?.length) return manualBreaks;
+  return [];
+}
+
+/** Colours for one class, cycling through the scheme rather than exceeding it. */
+function colourAt(schemeColours: string[], classIndex: number, fallback: string): string {
+  return schemeColours[classIndex] ?? schemeColours[schemeColours.length - 1] ?? fallback;
+}
+
+/**
+ * Build a MapLibre step expression for graduated_colours renderer on the value field.
+ *
+ * The base output must be schemeColours[0], not the fallback: step's base
+ * output covers every value below the first boundary, which is class 1.
+ * Painting the fallback there made the legend's first swatch a lie and
+ * shifted every colour up one class.
+ */
+export function buildGraduatedColoursFillExpression(config: LayerSymbologyConfig['graduatedColoursConfig'], schemeColours: string[], fallbackColor: string): any {
+  const stops = stepStops(config?.breaks, config?.manualBreaks);
+  if (stops.length === 0 || schemeColours.length === 0) {
+    return fallbackColor;
+  }
+  const expr: any = ['step', ['get', config.field], schemeColours[0]];
+  // Walk classes 2..n; class 1 is the base output above.
+  for (let i = 1; i <= stops.length; i++) {
+    expr.push(stops[i - 1], colourAt(schemeColours, i, fallbackColor));
+  }
+  return expr;
+}
+
+/**
+ * Build a MapLibre step expression for graduated_symbols renderer:
+ * circle radius grows by value class, colour follows the same classes.
+ *
+ * Radius steps must be the real class boundaries, and colour stops must be
+ * those boundaries too. Pushing a constant 0 made radius never vary, and
+ * pushing the loop index made colour key to class ordinal rather than to
+ * value — both were unreachable against real attributes.
+ */
+export function buildGraduatedSymbolsCirclePaint(config: LayerSymbologyConfig['graduatedSymbolsConfig'], schemeColours: string[]): any {
+  const baseSize = config?.baseSize ?? 4;
+  const maxSize = config?.maxSize ?? 24;
+  const stops = stepStops(config?.breaks, undefined);
+  const classCount = stops.length + 1;
+  const baseColour = colourAt(schemeColours, 0, '#0e98d9');
+
+  // Without boundaries there is nothing to graduate by: fall back to a flat
+  // symbol rather than emitting a step that silently never changes.
+  if (stops.length === 0) {
+    return {
+      'circle-color': baseColour,
+      'circle-radius': baseSize,
+      'circle-stroke-width': 1,
+      'circle-stroke-color': '#ffffff',
+      'circle-opacity': 0.85,
+    };
+  }
+
+  // Even size ramp across the classes, capped at maxSize.
+  const sizeStep = classCount > 1 ? (maxSize - baseSize) / (classCount - 1) : 0;
+  const radiusForClass = (classIndex: number) => Math.min(baseSize + sizeStep * classIndex, maxSize);
+
+  const radiusExpr: any = ['step', ['get', config.field], radiusForClass(0)];
+  const colourExpr: any = ['step', ['get', config.field], baseColour];
+  for (let i = 1; i <= stops.length; i++) {
+    radiusExpr.push(stops[i - 1], radiusForClass(i));
+    colourExpr.push(stops[i - 1], colourAt(schemeColours, i, '#0e98d9'));
+  }
+
+  return {
+    'circle-color': colourExpr,
+    'circle-radius': radiusExpr,
+    'circle-stroke-width': 1,
+    'circle-stroke-color': '#ffffff',
+    'circle-opacity': 0.85,
+  };
+}
+
+/** Build a MapLibre interpolate expression for proportional_symbols renderer. */
+export function buildProportionalSymbolsCirclePaint(config: LayerSymbologyConfig['proportionalSymbolsConfig']): any {
+  const minSize = config?.minSize ?? 4;
+  const maxSize = config?.maxSize ?? 32;
+  const minValue = config?.minValue ?? 0;
+  const maxValue = config?.maxValue ?? 1000;
+  const colour = config?.colour ?? '#0e98d9';
+
+  return {
+    'circle-color': colour,
+    'circle-radius': [
+      'interpolate',
+      ['linear'],
+      ['get', config.field],
+      minValue, minSize,
+      maxValue, maxSize,
+    ],
+    'circle-stroke-width': 1,
+    'circle-stroke-color': '#ffffff',
+    'circle-opacity': 0.85,
+  };
+}
+
+/**
+ * Derive an attribute schema and numeric sample values from loaded features.
+ *
+ * Field types are inferred from the first non-null value seen per key, which
+ * is enough for the editor's field picker and classification preview. Values
+ * are capped at MAX_SAMPLE_VALUES because calculateBreaks is O(n log n) and
+ * the preview only needs a representative sample, not the whole collection.
+ */
+const MAX_SAMPLE_VALUES = 500;
+
+function describeAttributes(features: Array<{ properties?: Record<string, unknown> | null }>): {
+  fields: LayerFieldInfo[];
+  values: number[];
+} {
+  const types = new Map<string, string>();
+  const numericValues: number[] = [];
+  const scanned = Math.min(features.length, 50);
+  for (let i = 0; i < scanned; i++) {
+    const props = features[i]?.properties;
+    if (!props) continue;
+    for (const [key, value] of Object.entries(props)) {
+      if (value === null || value === undefined) continue;
+      if (!types.has(key)) types.set(key, inferFieldType(value));
+      if (numericValues.length < MAX_SAMPLE_VALUES && typeof value === 'number' && Number.isFinite(value)) {
+        numericValues.push(value);
+      }
+    }
+  }
+  const fields: LayerFieldInfo[] = [];
+  for (const [name, type] of types) fields.push({ name, type });
+  return { fields, values: numericValues };
+}
+
+function inferFieldType(value: unknown): string {
+  if (typeof value === 'number') return Number.isInteger(value) ? 'integer' : 'double';
+  if (typeof value === 'boolean') return 'boolean';
+  if (typeof value === 'string') {
+    // ArcGIS date columns arrive as epoch milliseconds; surface them as dates
+    // rather than huge integers that would wreck a size ramp.
+    if (/^\d{13}$/.test(value.trim()) && Number(value) > 946684800000) return 'date';
+    return 'string';
+  }
+  return 'string';
+}
+
+export function buildSymbologyLabelLayer(layerId: string, config: LayerSymbologyConfig['labelConfig'], sourceId: string): LayerProps | null {
+  if (!config?.enabled) return null;
+  return {
+    id: `layer-${layerId}-symbology-label`,
+    type: 'symbol',
+    source: sourceId,
+    minzoom: config.minZoom,
+    maxzoom: config.maxZoom,
+    layout: {
+      'text-field': ['get', config.field],
+      'text-font': [config.fontFamily || 'Noto Sans Regular'],
+      'text-size': config.fontSize,
+      'text-anchor': config.placement === 'point' ? 'center' : config.placement === 'line' ? 'center' : 'center',
+      'text-allow-overlap': config.allowOverlap,
+    } as any,
+    paint: {
+      'text-color': config.textColor,
+      'text-halo-color': config.haloColor,
+      'text-halo-width': config.haloWidth,
+    } as any,
+  };
+}
+
 export const ActiveVectorLayer: React.FC<{
   layerId: string;
   opacity?: number;
@@ -122,9 +339,30 @@ export const ActiveVectorLayer: React.FC<{
     cadastreOpacity: number;
     highContrast: boolean;
   };
+  symbologyConfig?: LayerSymbologyConfig;
   onRetry?: () => void;
-}> = ({ layerId, opacity = 1, useVectorTiles, themeConfig, onRetry }) => {
+}> = ({ layerId, opacity = 1, useVectorTiles, themeConfig, symbologyConfig, onRetry }) => {
   const config = useMemo(() => getVectorLayerById(layerId), [layerId]);
+  const publishFields = useLayerSymbologyStore((state) => state.publishFields);
+
+  // Rights gate: a user-configured renderer re-classifies the publisher's data,
+  // which restricted terms do not permit. The layer still renders its published
+  // palette; only the re-styling is withheld, and the reason is logged once per
+  // layer so the map team can chase written permission rather than wonder why a
+  // config silently had no effect.
+  const symbologyAllowed = useMemo(() => {
+    if (symbologyAllowedForLayer(layerId)) return true;
+    if (symbologyConfig) {
+      const rights = layerDataRights(layerId);
+      console.warn(
+        `[ActiveVectorLayer] layer "${layerId}" is ${rights === 'restricted' ? 'rights-restricted' : 'of unverified rights'}; ` +
+        'a configured renderer would re-classify the publisher\'s data, so the published palette is used instead. ' +
+        'Record rights in mapLayerRegistry to enable configurable symbology.'
+      );
+    }
+    return false;
+  }, [layerId, symbologyConfig]);
+  const effectiveSymbology = symbologyAllowed ? symbologyConfig : undefined;
 
   const { user, isAuthReady } = useAuth();
   const isGuestSession = !isAuthReady || !user;
@@ -222,6 +460,24 @@ export const ActiveVectorLayer: React.FC<{
     return () => clearTimeout(timer);
   }, [data, validate, effectiveUseVectorTiles, layerId]);
 
+  // Publish this layer's discovered attribute schema and numeric sample values so the
+  // SymbologyPanel can offer real fields and classificationService can compute real
+  // classes. Also idle-budgeted: it is an O(features) pass whose only consumer is the
+  // editor dialog, never the paint path.
+  useEffect(() => {
+    if (effectiveUseVectorTiles || !data?.features?.length) return;
+    const run = () => {
+      const { fields, values } = describeAttributes(data.features);
+      publishFields(layerId, fields, values);
+    };
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(run, { timeout: 2000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = setTimeout(run, 200);
+    return () => clearTimeout(timer);
+  }, [data, effectiveUseVectorTiles, layerId, publishFields]);
+
   const validFeatures = useMemo(() => {
     if (!data?.features) return [];
     return data.features.filter((f: any) => {
@@ -286,6 +542,49 @@ export const ActiveVectorLayer: React.FC<{
     }
     return buildZoningOutlineExpression(!!themeConfig?.highContrast);
   }, [layerId, themeConfig?.highContrast]);
+
+  // Symbology-driven paint overrides (when a symbology config is active for this layer)
+  const effectiveSymbologyFillPaint = useMemo(() => {
+    if (!effectiveSymbology) return null;
+    const fallback = config.color || '#3b82f6';
+    switch (effectiveSymbology.rendererType) {
+      case 'unique_values':
+        return { 'fill-color': buildUniqueValuesFillExpression(effectiveSymbology.uniqueValueConfig, fallback) };
+      case 'graduated_colours': {
+        const gc = effectiveSymbology.graduatedColoursConfig;
+        const colours = gc ? getSchemeColours(gc.colourScheme, gc.classCount) : [fallback];
+        return { 'fill-color': buildGraduatedColoursFillExpression(gc, colours, fallback) };
+      }
+      case 'single_symbol':
+        return { 'fill-color': effectiveSymbology.uniqueValueConfig?.colourScheme || fallback };
+      default:
+        return null;
+    }
+  }, [effectiveSymbology, config.color]);
+
+  const effectiveSymbologyCirclePaint = useMemo(() => {
+    if (!effectiveSymbology) return null;
+    switch (effectiveSymbology.rendererType) {
+      case 'graduated_symbols': {
+        const gs = effectiveSymbology.graduatedSymbolsConfig;
+        const colours = gs ? getSchemeColours(gs.colourScheme, gs.classCount) : ['#0e98d9'];
+        return buildGraduatedSymbolsCirclePaint(gs, colours);
+      }
+      case 'proportional_symbols':
+        return buildProportionalSymbolsCirclePaint(effectiveSymbology.proportionalSymbolsConfig);
+      case 'single_symbol':
+        return {
+          'circle-color': effectiveSymbology.uniqueValueConfig?.colourScheme || '#0e98d9',
+          'circle-radius': 6,
+          'circle-stroke-width': 1,
+          'circle-stroke-color': '#ffffff',
+          'circle-opacity': 0.85,
+        };
+      default:
+        return null;
+    }
+  }, [effectiveSymbology]);
+
   const processedData = useMemo(() => ({
     ...data,
     features: validFeatures
@@ -367,7 +666,7 @@ export const ActiveVectorLayer: React.FC<{
             type="fill"
             source-layer="properties"
             paint={{
-              'fill-color': isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent'),
+              'fill-color': effectiveSymbologyFillPaint?.['fill-color'] ?? (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent')),
               'fill-opacity': effectiveFillOpacity,
               'fill-opacity-transition': { duration: 300 },
               'fill-outline-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
@@ -413,9 +712,9 @@ export const ActiveVectorLayer: React.FC<{
           type="fill"
           source-layer={sourceLayer}
           paint={{
-            'fill-color': isThematic
+            'fill-color': effectiveSymbologyFillPaint?.['fill-color'] ?? (isThematic
               ? (thematicFill as any)
-              : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent')),
+              : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent'))),
             'fill-opacity': effectiveFillOpacity,
             'fill-opacity-transition': { duration: 300 },
             'fill-outline-color': isThematic ? thematicOutline : (isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color)),
@@ -452,9 +751,9 @@ export const ActiveVectorLayer: React.FC<{
             minzoom={config.minzoom}
             maxzoom={config.maxzoom}
             paint={{
-              'fill-color': isThematic
+              'fill-color': effectiveSymbologyFillPaint?.['fill-color'] ?? (isThematic
                 ? (thematicFill as any)
-                : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent')),
+                : (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent'))),
               'fill-opacity': effectiveFillOpacity,
               'fill-opacity-transition': { duration: 300 },
               'fill-outline-color': isThematic
@@ -476,6 +775,7 @@ export const ActiveVectorLayer: React.FC<{
                 } as any}
              />
           )}
+          {effectiveSymbology?.labelConfig && buildSymbologyLabelLayer(layerId, effectiveSymbology.labelConfig, `src-${layerId}`)}
         </Source>
       ) : (
         <Source 
@@ -504,29 +804,31 @@ export const ActiveVectorLayer: React.FC<{
             source={`src-${layerId}`}
             filter={['has', 'point_count']}
             paint={{
-              'circle-color': [
-                'step',
-                ['get', 'point_count'],
-                config.color || '#3b82f6',
-                100, 
-                '#4F46E5', 
-                750,
-                '#312E81'
-              ],
-              'circle-radius': [
-                'step',
-                ['get', 'point_count'],
-                20,
-                100,
-                30,
-                750,
-                40
-              ],
-              'circle-stroke-width': themeConfig?.highContrast ? 4 : 3,
-              'circle-stroke-color': themeConfig?.highContrast ? '#ffffff' : '#ffffff',
-              'circle-opacity': 0.9,
-              'circle-stroke-opacity': 1,
-              'circle-opacity-transition': { duration: 300 }
+              ...(effectiveSymbologyCirclePaint ?? {
+                'circle-color': [
+                  'step',
+                  ['get', 'point_count'],
+                  config.color || '#3b82f6',
+                  100, 
+                  '#4F46E5', 
+                  750,
+                  '#312E81'
+                ],
+                'circle-radius': [
+                  'step',
+                  ['get', 'point_count'],
+                  20,
+                  100,
+                  30,
+                  750,
+                  40
+                ],
+                'circle-stroke-width': themeConfig?.highContrast ? 4 : 3,
+                'circle-stroke-color': themeConfig?.highContrast ? '#ffffff' : '#ffffff',
+                'circle-opacity': 0.9,
+                'circle-stroke-opacity': 1,
+                'circle-opacity-transition': { duration: 300 }
+              })
             } as any}
           />
           <Layer
@@ -549,11 +851,13 @@ export const ActiveVectorLayer: React.FC<{
             source={`src-${layerId}`}
             filter={['!', ['has', 'point_count']]}
             paint={{
-              'circle-color': themeConfig?.cadastreColor || '#6366f1',
-              'circle-radius': 8,
-              'circle-stroke-width': 2,
-              'circle-stroke-color': '#fff',
-              'circle-opacity': 1
+              ...(effectiveSymbologyCirclePaint ?? {
+                'circle-color': themeConfig?.cadastreColor || '#6366f1',
+                'circle-radius': 8,
+                'circle-stroke-width': 2,
+                'circle-stroke-color': '#fff',
+                'circle-opacity': 1
+              })
             } as any}
           />
           <Layer 
@@ -563,28 +867,31 @@ export const ActiveVectorLayer: React.FC<{
             maxzoom={config.maxzoom}
             filter={['all', ['!', ['has', 'point_count']], ['!=', ['get', 'isOverrideLine'], true]]}
             paint={{
-              'circle-color': [
-                'case',
-                ['==', ['get', 'isGhostPoint'], true], '#9ca3af',
-                ['==', ['get', 'isVerified'], true], '#10b981',
-                config.color || '#3b82f6'
-              ],
-              'circle-radius': [
-                'case',
-                ['==', ['get', 'isGhostPoint'], true], 3,
-                ['==', ['get', 'isVerified'], true], 6,
-                5
-              ],
-              'circle-stroke-width': 1,
-              'circle-stroke-color': '#ffffff',
-              'circle-opacity': [
-                'case',
-                ['==', ['get', 'isGhostPoint'], true], opacity * 0.5,
-                opacity
-              ],
-              'circle-opacity-transition': { duration: 300 }
+              ...(effectiveSymbologyCirclePaint ?? {
+                'circle-color': [
+                  'case',
+                  ['==', ['get', 'isGhostPoint'], true], '#9ca3af',
+                  ['==', ['get', 'isVerified'], true], '#10b981',
+                  config.color || '#3b82f6'
+                ],
+                'circle-radius': [
+                  'case',
+                  ['==', ['get', 'isGhostPoint'], true], 3,
+                  ['==', ['get', 'isVerified'], true], 6,
+                  5
+                ],
+                'circle-stroke-width': 1,
+                'circle-stroke-color': '#ffffff',
+                'circle-opacity': [
+                  'case',
+                  ['==', ['get', 'isGhostPoint'], true], opacity * 0.5,
+                  opacity
+                ],
+                'circle-opacity-transition': { duration: 300 }
+              })
             } as any} 
           />
+          {effectiveSymbology?.labelConfig && buildSymbologyLabelLayer(layerId, effectiveSymbology.labelConfig, `src-${layerId}`)}
         </Source>
       )}
     </>
