@@ -53,6 +53,7 @@
  * ============================================================
  */
 
+import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import { FieldValue } from 'firebase-admin/firestore';
 import {
@@ -164,7 +165,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       res.json(results);
     } catch (err: any) {
       console.error("NEARBY_SEARCH_ERROR", err);
-      res.status(500).json({ error: err.message });
+      sendSafeError(res, err);
     }
   });
 
@@ -482,7 +483,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
     } catch (err: any) {
       console.error('[PLACES-NEW] Unhandled error:', err);
       const errPayload: NeighborhoodErrorResponse = {
-        error: err.message || "Internal server error during nearby search.",
+        error: safeErrorMessage(err, { status: 500, message: "Internal server error during nearby search." }),
         code: 'provider_error',
         statusCode: 500,
         traceId,
@@ -619,7 +620,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
     } catch (err: any) {
       console.error('[PLACES-DETAILS] Error:', err);
       const errPayload: NeighborhoodErrorResponse = {
-        error: err.message || "Failed to fetch place details.",
+        error: safeErrorMessage(err, { status: 500, message: "Failed to fetch place details." }),
         code: 'provider_error',
         statusCode: 500,
         traceId,

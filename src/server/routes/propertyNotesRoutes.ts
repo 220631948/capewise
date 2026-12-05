@@ -64,6 +64,7 @@
  * ============================================================
  */
 
+import { sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
 import type { AuthedRequest } from '../authGuard.ts';
 import type {
@@ -98,7 +99,7 @@ export function createListPropertyNotesHandler(
       res.json(notes);
     } catch (err: any) {
       console.error('[API] Fetching notes failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to load property notes.' });
+      sendSafeError(res, err, { message: 'Failed to load property notes.' });
     }
   };
 }
@@ -138,7 +139,7 @@ export function createSavePropertyNoteHandler(
       res.json({ success: true, note: savedNote });
     } catch (err: any) {
       console.error('[API] Saving note failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to save property note.' });
+      sendSafeError(res, err, { message: 'Failed to save property note.' });
     }
   };
 }
@@ -170,7 +171,7 @@ export function createDeletePropertyNoteHandler(
       res.json({ success: true });
     } catch (err: any) {
       console.error('[API] Note deletion failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to delete note.' });
+      sendSafeError(res, err, { message: 'Failed to delete note.' });
     }
   };
 }

@@ -48,6 +48,7 @@
  * ============================================================
  */
 
+import { sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
 import type { AuthedRequest } from '../authGuard.ts';
 import type { syncUser as SyncUser } from '../../db/operations.ts';
@@ -77,7 +78,7 @@ export function createSyncUserHandler(
       res.json({ success: true, user: syncedRecord });
     } catch (err: any) {
       console.error('[API] User sync failed:', err);
-      res.status(500).json({ error: err.message || 'Failed to sync user.' });
+      sendSafeError(res, err, { message: 'Failed to sync user.' });
     }
   };
 }
