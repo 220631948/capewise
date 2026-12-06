@@ -92,6 +92,9 @@
  *     approximate (no statutory demarcation precision claim); incentive meaning kept.
  *   - 2026-09-14: Wired heritage_protection layer to promulgated COCT_HERITAGE_BOUNDARIES GeoJSON (Task 1).
  *   - 2026-09-14: Registered buildable_envelope vector layer for DMS 2015 statutory setback footprints (Task 3).
+ *   - 2026-12-06 (Beyond Limits Cycle 2): Added licenceDatasetId linking every source-backed layer
+ *     to docs/planning/08-licence-registry.json (DATA-019..030) and added live ODP_SPLIT_3 URL to
+ *     heritage_protection (DATA-022).
  *
  * AI AGENT NOTES:
  *   - Add new layers here only; do not edit useVectorLayer or
@@ -185,6 +188,8 @@ export interface CanonicalLayerDefinition {
    * a right it was never granted.
    */
   rights?: LayerDataRights;
+  /** Canonical dataset ID in docs/planning/08-licence-registry.json (e.g. DATA-019). */
+  licenceDatasetId?: string;
   license?: string;
   legend?: RegistryLegend | string;
   description?: string;
@@ -249,6 +254,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     sourceId: 'erf_boundaries',
     metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'properties' },
     rights: 'approved',
+    licenceDatasetId: 'DATA-019',
     license: 'City of Cape Town Open Data Terms of Use (capetown.gov.za/General/Terms-of-use-open-data), retrieved 2026-11-29 — data made available without any remuneration, as-is, no redistribution restriction in the retrieved text; ArcGIS Online item 7c59bb7a1b724d11a70d3db591233df1',
   },
   {
@@ -276,6 +282,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     },
     description: 'Provincial cadastre covering regional farms, rural agricultural holdings, and peri-urban parcels across the Western Cape (1.2M features)',
     sourceId: 'wcg-provincial-cadastre',
+    licenceDatasetId: 'DATA-028',
     metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'cadastre' },
   },
   {
@@ -298,6 +305,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     legend: { type: 'color', items: [{ label: 'Serverless Erf Boundary', color: '#3b82f6' }], description: 'Serverless HTTP Range Cadastral Boundaries' },
     description: 'Cloud-native serverless cadastral vector tiles streaming via PMTiles v3 HTTP byte ranges (ADR-0028)',
     sourceId: 'cct-cadastre-pmtiles',
+    licenceDatasetId: 'DATA-019',
     metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'cadastre' },
   },
   {
@@ -320,6 +328,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     legend: { type: 'color', items: [{ label: 'Suburb boundary', color: '#0e98d9' }], description: 'Cape Town suburb/ward boundaries for geographic scope selection' },
     description: 'Cape Town suburb/ward boundaries (118 wards from ODP_SPLIT_5/layer 6). Default-on layer for geographic scope. Click a suburb to set/add geographic scope.',
     sourceId: 'cct-suburb-boundaries',
+    licenceDatasetId: 'DATA-024',
     metadata: { province: 'Western Cape', epsg: '4326', sourceLayer: 'suburbs', isRenderable: false, isQueryable: true },
   },
   {
@@ -396,6 +405,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     // palette below), but user-configured symbology that re-classifies them is
     // gated off until written permission is on file.
     rights: 'restricted',
+    licenceDatasetId: 'DATA-020',
     license: 'City of Cape Town Zoning Viewer disclaimer — all rights reserved, written permission required',
     legend: {
       type: 'color',
@@ -456,6 +466,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     },
     description: 'Indicative CoCT Urban Development Zone areas for SARS Section 13quad accelerated depreciation modelling — approximate boundaries, verify against the gazetted demarcation before relying.',
     sourceId: 'cct-udz-boundary',
+    licenceDatasetId: 'DATA-027',
     metadata: { statute: 'Income Tax Act Section 13quad', authority: 'SARS / CoCT' }
   },
   {
@@ -607,7 +618,9 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#ca8a04', fillOpacity: 0.25, lineWidth: 1.5, outlineColor: '#a16207', icon: 'landmark' },
+    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3',
     data: COCT_HERITAGE_BOUNDARIES,
+    licenceDatasetId: 'DATA-022',
     attribution: 'City of Cape Town (NHRA Act 25 of 1999)',
     legend: {
       type: 'color',
@@ -671,6 +684,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     style: { color: '#3b82f6', icon: 'book-open' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/Community_Services/MapServer/6',
+    licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'School', color: '#3b82f6', icon: 'book-open' }] },
   },
@@ -690,6 +704,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     maxZoom: 22,
     style: { color: '#0e98d9', icon: 'map-pin' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/1',
+    licenceDatasetId: 'DATA-023',
     attribution: 'City of Cape Town — Open Data Portal (live)',
     legend: { type: 'color', items: [{ label: 'Address point', color: '#0e98d9' }] },
     description: 'CCT ODP Street Address Numbers (866,457 points, ODP_SPLIT_6/layer 1). Server-side spatial query + client-side clustering (60px radius, breakout at zoom 14).',
@@ -710,6 +725,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     style: { color: '#ef4444', icon: 'activity' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13',
+    licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Clinic / Hospital', color: '#ef4444', icon: 'activity' }] },
   },
@@ -726,6 +742,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     style: { color: '#8b5cf6', icon: 'library' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15',
+    licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Library', color: '#8b5cf6', icon: 'library' }] },
   },
@@ -743,6 +760,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     style: { color: '#10b981', icon: 'leaf' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3',
+    licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Park', color: '#10b981', icon: 'leaf' }] },
   },
@@ -760,6 +778,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     style: { color: '#3b82f6', icon: 'droplets' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/1',
+    licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Sports ground', color: '#3b82f6', icon: 'droplets' }] },
   },
@@ -777,6 +796,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     style: { color: '#fbbf24', icon: 'zap' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/0',
+    licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Substation', color: '#fbbf24', icon: 'zap' }] },
   },
@@ -793,6 +813,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     style: { color: '#f59e0b', icon: 'message-square' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/11',
+    licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Trading area', color: '#f59e0b', icon: 'message-square' }] },
   },
@@ -810,6 +831,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     style: { color: '#f97316', lineWidth: 2, icon: 'train' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/11',
+    licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
     legend: { type: 'color', items: [{ label: 'Taxi route', color: '#f97316' }] },
   },
@@ -827,6 +849,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     style: { color: '#f97316', icon: 'train' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer/6',
+    licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
     legend: { type: 'icon', items: [{ label: 'Train station', color: '#f97316', icon: 'train' }] },
   },
@@ -871,6 +894,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     sourceId: 'odp_split_zoning',
     metadata: { epsg: '4326', maxRecordCount: 4000, paging: 'bbox' },
     rights: 'approved',
+    licenceDatasetId: 'DATA-020',
     license: 'City of Cape Town Open Data Portal publisher terms (service copyrightText: Corporate GIS, City of Cape Town); Open Data Terms of Use retrieved 2026-11-29 — no per-layer restriction in either retrieved instrument; the separate Zoning Viewer written-permission question is with the CoCT Development Management Dept (enquiry drafted 2026-11-30)',
   },
   {
@@ -888,6 +912,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     minZoom: 11,
     style: { color: '#3b82f6', icon: 'library' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15',
+    licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town — Open Data Portal (live)',
     legend: { type: 'icon', items: [{ label: 'Library (live)', color: '#3b82f6', icon: 'library' }] },
     description: 'Live library points (NAME/CTGY, n=102, single fetch)',
@@ -909,6 +934,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     minZoom: 11,
     style: { color: '#0e98d9', icon: 'activity' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13',
+    licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town — Open Data Portal (live)',
     legend: { type: 'icon', items: [{ label: 'Clinic / Hospital (live)', color: '#0e98d9', icon: 'activity' }] },
     description: 'Live health facility points (NAME/TYPE/ADR, n=159, single fetch)',
@@ -930,6 +956,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     minZoom: 11,
     style: { color: '#0e98d9', icon: 'bus' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/10',
+    licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town — Open Data Portal (live)',
     legend: { type: 'icon', items: [{ label: 'MyCiTi stop (live)', color: '#0e98d9', icon: 'bus' }] },
     description: 'Live MyCiTi stop points (STOP_NAME/TYPE/STS, single fetch)',
@@ -951,6 +978,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     minZoom: 10,
     style: { color: '#22c55e', fillOpacity: 0.3, lineWidth: 1, outlineColor: '#16a34a', icon: 'leaf' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3',
+    licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town — Open Data Portal (live)',
     legend: { type: 'color', items: [{ label: 'Park (live)', color: '#22c55e' }] },
     description: 'Live park polygons (PARK_NAME/LU_PARK_TYPE, 5.8k, bbox + paged)',
@@ -1080,6 +1108,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     visible: false,
     style: { color: '#ef4444', icon: 'car' },
     tileUrl: resolveApiUrl('/api/tiles/traffic/{z}/{x}/{y}'),
+    licenceDatasetId: 'DATA-029',
     attribution: '© Google Traffic',
     legend: { type: 'gradient', items: [{ label: 'Free flow', color: '#22c55e' }, { label: 'Congested', color: '#ef4444' }] },
   },
@@ -1117,6 +1146,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     style: { color: '#0284c7', fillOpacity: 0.3, lineWidth: 1.5, outlineColor: '#0369a1', icon: 'waves' },
     url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Flood_Lines_and_Risk_Areas/FeatureServer/0',
     tileUrl: resolveApiUrl('/api/tiles/environmental_hazards/{z}/{x}/{y}.pbf'),
+    licenceDatasetId: 'DATA-026',
     attribution: 'City of Cape Town (Catchment & Coastal Management) & DWS',
     legend: {
       type: 'color',
@@ -1151,6 +1181,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     maxZoom: 18,
     style: { color: '#16a34a', fillOpacity: 0.5, lineWidth: 1, outlineColor: '#15803d', icon: 'trees' },
     tileUrl: resolveApiUrl('/api/raster/stac/tiles/{z}/{x}/{y}?expression=(B08-B04)/(B08%2BB04)'),
+    licenceDatasetId: 'DATA-030',
     attribution: 'ESA Copernicus Sentinel-2 / Microsoft Planetary Computer',
     legend: {
       type: 'color',

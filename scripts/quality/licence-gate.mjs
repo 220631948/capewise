@@ -14,7 +14,11 @@
  * KEY ELEMENTS: loadRegistry(), evaluateDataset(), main(), process exit code.
  * DEPENDENCIES: node:fs, node:path (no external packages)
  * DATA FLOW: Input: registry JSON → Output: pass/fail/warn + exit code
- * CHANGE NOTES: none (new file).
+ * CHANGE NOTES:
+ *   - 2026-10-28: Initial PBI-041 gate implementation.
+ *   - 2026-12-06 (Beyond Limits Cycle 2): Case-normalised status checks and
+ *     added mapLayerRegistry.ts <-> 08-licence-registry.json parity check so
+ *     every source-backed layer must reference a registered DATA-* row.
  * AI AGENT NOTES: This is a QA/infrastructure script, not application source.
  *   It does not modify src/**, database schemas, or CI workflows.
  */
@@ -24,9 +28,10 @@ import { readFileSync } from 'node:fs';
 const REPO_ROOT = new URL('../..', import.meta.url).pathname;
 
 const DEFAULT_REGISTRY = 'docs/planning/08-licence-registry.json';
+const DEFAULT_MAP_REGISTRY = 'src/registry/mapLayerRegistry.ts';
 
-const FAIL_STATUSES = new Set(['RESTRICTED', 'UNKNOWN', 'blocked-pending-review']);
-const WARN_STATUSES = new Set(['REVIEW']);
+const FAIL_STATUSES = new Set(['restricted', 'unknown', 'blocked-pending-review']);
+const WARN_STATUSES = new Set(['review']);
 const PASS_STATUSES = new Set(['open', 'city-owned']);
 
 let failures = 0;
@@ -57,33 +62,169 @@ function evaluateDataset(id, entry) {
   const licence = entry && entry.licence;
   const status = entry && entry.status;
   const reviewRequired = entry && entry.reviewRequired;
+  const licenceNorm = typeof licence === 'string' ? licence.trim().toLowerCase() : '';
+  const statusNorm = typeof status === 'string' ? status.trim().toLowerCase() : '';
 
   if (!licence) {
     fail(`${id}: no licence status declared`);
-    return;
+    return 'fail';
   }
 
-  if (FAIL_STATUSES.has(licence) || FAIL_STATUSES.has(status)) {
+  if (
+    FAIL_STATUSES.has(statusNorm) ||
+    licenceNorm === 'unknown' ||
+    licenceNorm === 'blocked-pending-review' ||
+    (licenceNorm === 'restricted' && statusNorm !== 'review')
+  ) {
     fail(`${id}: licence="${licence}" status="${status}" — dataset blocked from commercial output`);
-    return;
+    return 'fail';
   }
 
-  if (WARN_STATUSES.has(licence) || WARN_STATUSES.has(status) || reviewRequired) {
+  if (WARN_STATUSES.has(licenceNorm) || WARN_STATUSES.has(statusNorm) || reviewRequired) {
     warn(`${id}: licence="${licence}" status="${status}" — review required before commercial use`);
-    return;
+    return 'warn';
   }
 
-  if (PASS_STATUSES.has(licence) || PASS_STATUSES.has(status)) {
-    return;
+  if (PASS_STATUSES.has(licenceNorm) || PASS_STATUSES.has(statusNorm)) {
+    return 'pass';
   }
 
   // Unknown status — fail closed
   fail(`${id}: unknown licence status "${licence}" — fail closed`);
+  return 'fail';
+}
+
+function extractMapLayerBlocks(src) {
+  const marker = 'export const MAP_LAYER_REGISTRY';
+  const markerIdx = src.indexOf(marker);
+  if (markerIdx === -1) return [];
+  const eqIdx = src.indexOf('=', markerIdx);
+  if (eqIdx === -1) return [];
+  const arrayStart = src.indexOf('[', eqIdx);
+  if (arrayStart === -1) return [];
+
+  const blocks = [];
+  let depth = 0;
+  let objStart = -1;
+  let inString = false;
+  let quoteChar = '';
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  for (let i = arrayStart; i < src.length; i++) {
+    const ch = src[i];
+    const next = src[i + 1];
+
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+    if (inString) {
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === quoteChar) inString = false;
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i++;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i++;
+      continue;
+    }
+    if (ch === '\'' || ch === '"' || ch === '`') {
+      inString = true;
+      quoteChar = ch;
+      continue;
+    }
+
+    if (ch === '{') {
+      if (depth === 1) objStart = i;
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 1 && objStart !== -1) {
+        blocks.push(src.slice(objStart, i + 1));
+        objStart = -1;
+      }
+    } else if (ch === '[' && depth === 0) {
+      depth = 1;
+    } else if (ch === ']' && depth === 1) {
+      break;
+    }
+  }
+  return blocks;
+}
+
+function validateMapLayerParity(datasets, mapRegistryPath) {
+  const absPath = mapRegistryPath.startsWith('/')
+    ? mapRegistryPath
+    : new URL(mapRegistryPath, `file://${REPO_ROOT}/`).pathname;
+  let src;
+  try {
+    src = readFileSync(absPath, 'utf8');
+  } catch (err) {
+    fail(`cannot read mapLayerRegistry at ${mapRegistryPath}: ${err.message}`);
+    return;
+  }
+
+  const blocks = extractMapLayerBlocks(src);
+  if (blocks.length === 0) {
+    fail(`no layer definitions parsed from ${mapRegistryPath}`);
+    return;
+  }
+
+  let checkedLayers = 0;
+  for (const block of blocks) {
+    const idMatch = block.match(/\bid:\s*['"]([^'"]+)['"]/);
+    if (!idMatch) continue;
+    const layerId = idMatch[1];
+    const hasSource = /\b(?:url|tileUrl):/.test(block) || layerId === 'heritage_protection';
+    if (!hasSource) continue;
+
+    checkedLayers++;
+    const dsMatch = block.match(/\blicenceDatasetId:\s*['"]([^'"]+)['"]/);
+    if (!dsMatch) {
+      fail(`mapLayerRegistry layer "${layerId}" defines a source without licenceDatasetId`);
+      continue;
+    }
+
+    const dsId = dsMatch[1];
+    const entry = datasets[dsId];
+    if (!entry) {
+      fail(`mapLayerRegistry layer "${layerId}" references missing dataset "${dsId}"`);
+      continue;
+    }
+    const statusNorm = typeof entry.status === 'string' ? entry.status.trim().toLowerCase() : '';
+    const licenceNorm = typeof entry.licence === 'string' ? entry.licence.trim().toLowerCase() : '';
+    if (FAIL_STATUSES.has(statusNorm) || licenceNorm === 'unknown' || licenceNorm === 'blocked-pending-review') {
+      fail(`mapLayerRegistry layer "${layerId}" references blocked dataset "${dsId}"`);
+    }
+  }
+
+  if (checkedLayers === 0) {
+    fail(`no source-backed layers found in ${mapRegistryPath}`);
+  }
 }
 
 function main() {
   const args = process.argv.slice(2);
   const fixtureArg = args.includes('--fixture') ? args[args.indexOf('--fixture') + 1] : null;
+  const mapRegArg = args.includes('--map-registry') ? args[args.indexOf('--map-registry') + 1] : null;
+  const skipMapLayers = args.includes('--skip-map-layers');
   const registryPath = fixtureArg || DEFAULT_REGISTRY;
 
   const registry = loadRegistry(registryPath);
@@ -101,6 +242,10 @@ function main() {
 
   for (const id of datasetIds) {
     evaluateDataset(id, datasets[id]);
+  }
+
+  if ((!fixtureArg && !skipMapLayers) || mapRegArg) {
+    validateMapLayerParity(datasets, mapRegArg || DEFAULT_MAP_REGISTRY);
   }
 
   const gateRules = registry.gateRules || {};
