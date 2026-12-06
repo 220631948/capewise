@@ -120,6 +120,15 @@ export function parseCadastreArchiveManifest(input: unknown): CadastreValidation
   if (!isIntegerInRange(input.featureCount, 0, Number.MAX_SAFE_INTEGER)) {
     return fail('INVALID_FEATURE_COUNT', 'Manifest featureCount must be a non-negative integer.');
   }
+  // A manifest whose digest is all zeroes describes a placeholder, not a built
+  // archive. Serving it would hand clients an archiveUrl that answers 404/409
+  // while claiming to be the cadastre layer — fabricated data in production.
+  if (/^0+$/.test(input.sha256)) {
+    return fail('MANIFEST_NOT_BUILT', 'Manifest sha256 is a zero digest: the archive has not been built or published yet.');
+  }
+  if (input.featureCount === 0) {
+    return fail('MANIFEST_NOT_BUILT', 'Manifest featureCount is 0: the archive has not been built or published yet.');
+  }
 
   if (!isRecord(input.counts)) return fail('INVALID_COUNTS', 'Manifest counts must be an object.');
   const { fetched, valid, rejected } = input.counts;

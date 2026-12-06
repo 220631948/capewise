@@ -12,9 +12,10 @@
  *   - Assert the directive sets are identical
  *   - Assert the origins the browser genuinely contacts are allowed
  *   - Assert index.html carries no inline script / inline <style> / style
- *     attribute, because the production policy has no nonce and no
- *     'unsafe-inline' — an inline anything in that document is dead code on
- *     every deployed route
+ *     attribute, because the production policy has no nonce — an inline
+ *     anything in that document is dead code on every deployed route.
+ *     (style-src-attr does allow style="" attributes set at runtime by React
+ *     and MapLibre; index.html's own markup stays attribute-free.)
  *
  * ARCHITECTURE ROLE:
  *   Wired into `test:quality` (CI validate job).
@@ -91,7 +92,8 @@ test('development CSP uses a nonce without weakening the production policy', () 
   assert.ok(developmentDirectives.get('script-src')?.includes(`'nonce-${nonce}'`));
   assert.ok(developmentDirectives.get('style-src')?.includes(`'nonce-${nonce}'`));
 
-  // R1: style attributes (loader shell) are not covered by nonces — dev only.
+  // R1: style attributes (React/MapLibre) are not covered by nonces, so
+  // production allows them narrowly through style-src-attr.
   assert.ok(developmentDirectives.get('style-src-attr')?.includes("'unsafe-inline'"));
 
   // No unsafe-inline/unsafe-eval in script-src or style-src.
@@ -124,6 +126,9 @@ test('CSP allows every origin the SPA contacts at runtime', () => {
   const policy = directives(hostedPolicy());
   const connect = new Set(policy.get('connect-src'));
 
+  // Guest map sessions return an inline empty-protobuf tile via a data: URL.
+  assert.ok(connect.has('data:'), 'connect-src must allow the data: tile fallback');
+
   // Exact origins observed in live traffic or required by the backend.
   for (const origin of [
     'https://capewise-fd-dev-api.azurewebsites.net',
@@ -144,12 +149,15 @@ test('CSP keeps the hardening directives from the vulnerability report', () => {
   assert.equal(policy.get('object-src')?.[0], "'none'");
   assert.ok(policy.get('worker-src')?.includes('blob:'), 'worker-src must allow blob: for MapLibre workers');
   assert.equal(policy.get('frame-ancestors')?.[0], "'none'");
+  // Style attributes are allowed; whole <style> blocks are not.
+  assert.deepEqual(policy.get('style-src-attr'), ["'unsafe-inline'"]);
+  assert.ok(!policy.get('style-src')?.includes("'unsafe-inline'"));
 });
 
-// SEC-CSP 2026-11-29. The production policy has no nonce and no
-// 'unsafe-inline', so inline JS/CSS in index.html is blocked everywhere and
-// silently does nothing. The boot shell and the pre-paint theme seed therefore
-// live in public/ and are referenced from <head>.
+// SEC-CSP 2026-11-29. The production policy has no nonce, so inline JS/CSS in
+// index.html is blocked everywhere and silently does nothing. The boot shell
+// and the pre-paint theme seed therefore live in public/ and are referenced
+// from <head>.
 test('index.html carries no inline script, inline style or style attribute', () => {
   const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
 
@@ -180,7 +188,7 @@ test('index.html carries no inline script, inline style or style attribute', () 
   assert.deepEqual(
     styleAttributes,
     [],
-    'index.html must not contain style="..." attributes: script-src/style-src nonces never cover attributes, and style-src-attr is only relaxed in development.'
+    'index.html must not contain style="..." attributes: nonces never cover attributes, and inline attributes there are dead code. Runtime style attributes are allowed through style-src-attr.'
   );
 });
 

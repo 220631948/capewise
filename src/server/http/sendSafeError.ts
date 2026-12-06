@@ -39,6 +39,17 @@ function detailOf(err: unknown): string {
   return '';
 }
 
+/**
+ * True when the error came from body parsing (malformed or oversized JSON).
+ * These are the caller's fault and must never be reported as server faults —
+ * the production handler would otherwise label a 400 "Internal server error".
+ */
+export function isBodyParserError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const type = (err as { type?: unknown }).type;
+  return type === 'entity.parse.failed' || type === 'entity.verify.failed' || type === 'entity.too.large';
+}
+
 /** Redact 5xx detail in production; 4xx messages are client-facing by definition. */
 export function safeErrorMessage(err: unknown, opts: SafeErrorOptions = {}): string {
   const status = opts.status ?? 500;
