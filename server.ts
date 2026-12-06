@@ -1242,9 +1242,6 @@ async function startServer() {
     }
   });
 
-  // Health Check - MOVE TO TOP
-  registerHealthRoute(app, { getAdminApp: () => adminApp });
-
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
   //
@@ -9613,6 +9610,12 @@ Your answers MUST adhere to the following rules:
       },
       appType: "spa",
     });
+
+    // Health Check - registered before Vite SPA middleware so /api/health
+    // is not swallowed by the SPA fallback (see git history: was registered
+    // after vite.middlewares, causing 404 on /api/health in dev mode).
+    registerHealthRoute(app, { getAdminApp: () => adminApp });
+
     app.use(vite.middlewares);
   } else {
     // Production: Serve static assets from 'dist'
