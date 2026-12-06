@@ -1,7 +1,7 @@
 {
   "registryVersion": 1,
-  "lastUpdated": "2026-10-28",
-  "source": "PBI-041 licence gate — machine-readable conversion of docs/planning/08-DATA-AND-LICENSING-BACKLOG.md DATA-013..018",
+  "lastUpdated": "2026-12-06",
+  "source": "PBI-041 licence gate — machine-readable registry covering DATA-013..030 across solar, CoCT ODP, WCG, and EO layers",
   "datasets": {
     "DATA-013": {
       "id": "DATA-013",
@@ -144,6 +144,97 @@
       "commercialUse": "permitted-with-attribution",
       "attribution": "Required — City of Cape Town Open Data Portal",
       "notes": "Added 2026-11-30 during the beyond-limits review. Verified live 2026-11-28 by docs/research/2026-11-28-cct-odp-dataset-verification.md: 12 address fields including FULL_ADR, STR_NAME, ADR_NO, OFC_SBRB_NAME."
+    },
+    "DATA-024": {
+      "id": "DATA-024",
+      "provider": "City of Cape Town",
+      "dataset": "Suburb Boundaries (ODP_SPLIT_5 / FeatureServer / 6)",
+      "commercialRights": "Published on the City of Cape Town Open Data Portal under City of Cape Town Open Data Terms of Use.",
+      "redistribution": "Viewing and rendering permitted under open-data terms; redistribution of derived extracts requires attribution.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required — City of Cape Town Open Data Portal",
+      "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs suburb_boundaries (118 wards)."
+    },
+    "DATA-025": {
+      "id": "DATA-025",
+      "provider": "City of Cape Town",
+      "dataset": "Civic, Utility & Transport FeatureServers (ODP_SPLIT_1, ODP_SPLIT_2, ODP_SPLIT_6, ODP_SPLIT_12, Community_Services)",
+      "commercialRights": "Published on the City of Cape Town Open Data Portal (esapqa.capetown.gov.za) under City of Cape Town Open Data Terms of Use.",
+      "redistribution": "Viewing and rendering permitted under open-data terms; attribution required.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required — City of Cape Town Open Data Portal",
+      "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Covers schools, health_care, odp_health, libraries, odp_libraries, parks, odp_parks, sports_grounds, electricity_substations, informal_trading, taxi_routes, train_stations, odp_myciti_stops."
+    },
+    "DATA-026": {
+      "id": "DATA-026",
+      "provider": "City of Cape Town / DWS",
+      "dataset": "Flood Lines and Risk Areas (services6.arcgis.com / Flood_Lines_and_Risk_Areas / FeatureServer / 0)",
+      "commercialRights": "Published City of Cape Town ArcGIS Online open-data service under City of Cape Town Open Data Terms of Use; indicative flood/coastal screening only.",
+      "redistribution": "Viewing and rendering permitted under open-data terms with statutory safe-harbor disclaimer.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required — City of Cape Town (Catchment & Coastal Management) & DWS",
+      "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs environmental_hazards."
+    },
+    "DATA-027": {
+      "id": "DATA-027",
+      "provider": "City of Cape Town & National Treasury",
+      "dataset": "Urban Development Zones (UDZ) Demarcation (/api/layers/udz)",
+      "commercialRights": "Gazetted SARS Section 13quad municipal UDZ boundaries; indicative local layer served by CapeWise.",
+      "redistribution": "Permitted with indicative boundary disclaimer.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required — City of Cape Town & National Treasury (SARS Section 13quad)",
+      "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs cct-udz-boundary."
+    },
+    "DATA-028": {
+      "id": "DATA-028",
+      "provider": "Western Cape Government",
+      "dataset": "Provincial SG Planning Cadastre (gis.westerncape.gov.za / SG_PlanningCadastre / MapServer / 2)",
+      "commercialRights": "Provincial spatial warehouse service; commercial redistribution terms require written confirmation.",
+      "redistribution": "Unverified for commercial extract redistribution; review required.",
+      "status": "REVIEW",
+      "licence": "custom",
+      "reviewRequired": true,
+      "commercialUse": "unverified",
+      "attribution": "Required — Western Cape Government",
+      "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs wcg-provincial-cadastre."
+    },
+    "DATA-029": {
+      "id": "DATA-029",
+      "provider": "Google",
+      "dataset": "Google Maps Traffic Tiles (/api/tiles/traffic)",
+      "commercialRights": "Paid/licensed Google Maps Platform service; not open data and not redistributable.",
+      "redistribution": "Restricted to product UI display under Google Maps Platform Terms.",
+      "status": "REVIEW",
+      "licence": "restricted",
+      "reviewRequired": true,
+      "commercialUse": "blocked-pending-review",
+      "attribution": "Required — © Google Traffic",
+      "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs google-traffic."
+    },
+    "DATA-030": {
+      "id": "DATA-030",
+      "provider": "ESA Copernicus / Microsoft Planetary Computer / Element84",
+      "dataset": "Sentinel-2 L2A STAC Tiles (/api/raster/stac/tiles)",
+      "commercialRights": "Copernicus Sentinel data is free and open under Copernicus Terms; STAC tile rendering host (TITILER_URL) and attribution terms under review.",
+      "redistribution": "Permitted with ESA Copernicus attribution once raster host is verified.",
+      "status": "REVIEW",
+      "licence": "open",
+      "reviewRequired": true,
+      "commercialUse": "unverified",
+      "attribution": "Required — ESA Copernicus Sentinel-2",
+      "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs sentinel2_ndvi."
     }
   },
   "gateRules": {

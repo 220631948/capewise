@@ -44,6 +44,8 @@
  *     architectural plan for streaming intelligence.
  *   - 2026-09-10 (Boost P0): Added initialQuery prop and capewise:gis-agent:query event listener
  *     to enable 1-click parcel due diligence prompt injection from RightDetailDrawer.
+ *   - 2026-12-06 (Beyond Limits Cycle 2): Updated preset queries with Town Planner /
+ *     Developer due diligence and Heritage HPOZ + Section 34 workflows.
  *
  * AI AGENT NOTES:
  *   - Always use surface-* tokens (surface-50, surface-200, surface-800, etc.)
@@ -100,10 +102,10 @@ interface UiStep {
 }
 
 const PRESET_QUERIES = [
+  'Full planning due diligence & flood risk near current center',
+  'Heritage HPOZ & Section 34 check at current center',
   '500m buffer around Cape Town Station with land parcels',
-  'Zoning and land use near 18.4241, -33.9249',
-  'Sentinel-2 NDVI vegetation health over Kirstenbosch',
-  'Valuation roll attributes in Rondebosch',
+  'Comparable parcels and zoning near 18.4241, -33.9249',
 ];
 
 export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = ({

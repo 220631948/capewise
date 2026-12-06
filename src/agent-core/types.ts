@@ -45,6 +45,9 @@
  *     real-time lifecycle callbacks (run_start, step_start, step_complete,
  *     evidence_captured, reasoning_token, done, error).
  *   - 2026-09-14: Added tax_udz_inquiry to AgentIntent for SARS 13quad tax planning.
+ *   - 2026-12-06: Added development_precedent, heritage_status, flood_risk_check,
+ *     comparable_sales, and parcel_due_diligence intents plus RunRequest.suburb
+ *     for Beyond Limits Cycle 2 GeoAI queries.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [lng, lat] is the only portable coordinate convention here.
@@ -77,6 +80,11 @@ export type AgentIntent =
   | 'zoning_at_point'
   | 'valuation_lookup'
   | 'tax_udz_inquiry'
+  | 'development_precedent'
+  | 'heritage_status'
+  | 'flood_risk_check'
+  | 'comparable_sales'
+  | 'parcel_due_diligence'
   | 'unknown';
 
 export type AgentBadge =
@@ -174,6 +182,7 @@ export interface RunRequest {
   center?: LngLat;
   radiusMeters?: number;
   erfNo?: string;
+  suburb?: string;
 }
 
 export type AgentStreamEvent =

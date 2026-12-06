@@ -49,6 +49,9 @@
  *   - 2026-09-14 (UDZ Task 3): extractTaxInputs parses capex/projectType from
  *     the NL query (validated defaults R10m/refurbishment); plan() tax branch
  *     consumes it instead of hardcoded inputs.
+ *   - 2026-12-06 (Beyond Limits Cycle 2): Added development_precedent,
+ *     heritage_status, flood_risk_check, comparable_sales, and multi-step
+ *     parcel_due_diligence intents with extractErfAndSuburb() & extractYearBuilt().
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -87,27 +90,114 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'write-off',
     'urban development zone',
   ],
+  development_precedent: [
+    'precedent',
+    'building plan',
+    'building plans',
+    'approval history',
+    'approved plans',
+    'plan approvals',
+  ],
+  heritage_status: [
+    'heritage',
+    'hpoz',
+    'section 34',
+    'nhra',
+    'conservation area',
+    'historic',
+  ],
+  flood_risk_check: [
+    'flood',
+    'coastal setback',
+    'stormwater',
+    'sea level',
+    'floodplain',
+  ],
+  comparable_sales: [
+    'comparable',
+    'comparable parcels',
+    'comparables',
+    'comps',
+    'nearby parcels',
+    'similar plots',
+    'similar properties',
+  ],
+  parcel_due_diligence: [
+    'due diligence',
+    'feasibility',
+    'full assessment',
+    'full check',
+    'planning check',
+    'developer check',
+  ],
 };
 
 export function classifyIntent(query: string): AgentIntent {
   const norm = query.toLowerCase();
-  const scores: Record<string, number> = {
+  const scores: Record<Exclude<AgentIntent, 'unknown'>, number> = {
     parcels_in_buffer: 0,
     zoning_at_point: 0,
     valuation_lookup: 0,
     tax_udz_inquiry: 0,
+    development_precedent: 0,
+    heritage_status: 0,
+    flood_risk_check: 0,
+    comparable_sales: 0,
+    parcel_due_diligence: 0,
   };
-  for (const [intent, keywords] of Object.entries(INTENT_KEYWORDS)) {
+  for (const [intent, keywords] of Object.entries(INTENT_KEYWORDS) as [
+    Exclude<AgentIntent, 'unknown'>,
+    string[],
+  ][]) {
     for (const keyword of keywords) {
       if (norm.includes(keyword)) {
         scores[intent] += 1;
       }
     }
   }
+  // Composite due diligence wins when explicitly requested alongside domain words.
+  if (scores.parcel_due_diligence > 0) {
+    return 'parcel_due_diligence';
+  }
+  // Explicit comparable-property queries outrank generic "within <radius>" buffer matching.
+  if (scores.comparable_sales > 0) {
+    return 'comparable_sales';
+  }
   const best = (Object.entries(scores) as [AgentIntent, number][]).sort(
     (a, b) => b[1] - a[1]
   )[0];
   return best[1] > 0 ? best[0] : 'unknown';
+}
+
+export function extractYearBuilt(query: string): number | undefined {
+  const match = query.match(/\b(?:built|constructed|year\s*built|from)\s+(?:in\s+)?(18\d{2}|19\d{2}|20[0-2]\d)\b/i);
+  if (!match) return undefined;
+  const yr = Number(match[1]);
+  const currentYear = new Date().getFullYear();
+  return Number.isFinite(yr) && yr >= 1800 && yr <= currentYear ? yr : undefined;
+}
+
+export function extractErfAndSuburb(
+  query: string,
+  request?: Pick<RunRequest, 'erfNo' | 'suburb'>
+): { erfNo?: string; suburb?: string } {
+  const erfMatch = query.match(/\berf\s+(\d+(?:-re)?)\b/i);
+  const erfNo = request?.erfNo?.trim() || (erfMatch ? erfMatch[1].toUpperCase() : undefined);
+
+  let suburb = request?.suburb?.trim() || undefined;
+  if (!suburb) {
+    const subMatch = query.match(
+      /\b(?:in|at)\s+([A-Za-z][A-Za-z\s'-]{1,40}?)(?:\s*$|[.,;?!]|\s+(?:built|year|for|with|and|on)\b)/i
+    );
+    if (subMatch) {
+      const candidate = subMatch[1].trim();
+      if (candidate.length >= 2 && !/^cape town cbd$/i.test(candidate)) {
+        suburb = candidate.toUpperCase();
+      }
+    }
+  }
+
+  return { erfNo, suburb };
 }
 
 export function extractRadiusMeters(query: string): number | undefined {
@@ -267,6 +357,94 @@ export function plan(request: RunRequest): AgentPlan {
       },
       rationale: 'Simulate SARS Section 13quad tax depreciation and assess CoCT UDZ spatial eligibility.',
     });
+  } else if (intent === 'development_precedent') {
+    const { erfNo, suburb } = extractErfAndSuburb(query, request);
+    if (erfNo && suburb) {
+      steps.push({
+        stepId: '1',
+        toolName: 'development_precedent',
+        input: { erfNo, suburb },
+        rationale: 'Query official CoCT Building Plan Approvals 2014–2026 register for erf + suburb.',
+      });
+    } else if (center) {
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_valuations',
+        input: { lngLat: center, maxFeatures: 5 },
+        rationale: 'Resolve erf number and suburb at queried point before precedent lookup.',
+      });
+    } else {
+      return fallback(query, 'development_precedent', 'erfNo and suburb (or center coordinates) are required');
+    }
+  } else if (intent === 'heritage_status') {
+    if (!center) {
+      return fallback(query, 'heritage_status', 'center coordinates are required');
+    }
+    const yearBuilt = extractYearBuilt(query);
+    steps.push({
+      stepId: '1',
+      toolName: 'heritage_lookup',
+      input: yearBuilt !== undefined ? { center, yearBuilt } : { center },
+      rationale: 'Evaluate live CoCT HPOZ overlay (ODP_SPLIT_3) and NHRA Section 34 structure age protection.',
+    });
+  } else if (intent === 'flood_risk_check') {
+    if (!center) {
+      return fallback(query, 'flood_risk_check', 'center coordinates are required');
+    }
+    steps.push({
+      stepId: '1',
+      toolName: 'flood_risk',
+      input: { center, includeCoastalSetback: true },
+      rationale: 'Run Tier-0 flood and coastal setback pre-screen.',
+    });
+  } else if (intent === 'comparable_sales') {
+    if (!center) {
+      return fallback(query, 'comparable_sales', 'center coordinates are required');
+    }
+    steps.push({
+      stepId: '1',
+      toolName: 'cct_comparables',
+      input: { center, radiusMeters, maxFeatures: 10 },
+      rationale: 'Query nearby comparable parcels from the CoCT Property FeatureServer.',
+    });
+  } else if (intent === 'parcel_due_diligence') {
+    if (!center) {
+      return fallback(query, 'parcel_due_diligence', 'center coordinates are required');
+    }
+    const yearBuilt = extractYearBuilt(query);
+    const { erfNo, suburb } = extractErfAndSuburb(query, request);
+    steps.push({
+      stepId: '1',
+      toolName: 'cct_zoning',
+      input: { lngLat: center },
+      rationale: 'Resolve official DMS zoning designation.',
+    });
+    steps.push({
+      stepId: '2',
+      toolName: 'cct_valuations',
+      input: { lngLat: center, maxFeatures: 5 },
+      rationale: 'Resolve official parcel erf, suburb, and ward metadata.',
+    });
+    steps.push({
+      stepId: '3',
+      toolName: 'heritage_lookup',
+      input: yearBuilt !== undefined ? { center, yearBuilt } : { center },
+      rationale: 'Evaluate HPOZ heritage overlay (DATA-022) and NHRA Section 34 status.',
+    });
+    steps.push({
+      stepId: '4',
+      toolName: 'flood_risk',
+      input: { center, includeCoastalSetback: true },
+      rationale: 'Run flood and coastal setback pre-screen.',
+    });
+    if (erfNo && suburb) {
+      steps.push({
+        stepId: '5',
+        toolName: 'development_precedent',
+        input: { erfNo, suburb },
+        rationale: 'Join official CoCT Building Plan Approvals history for erf and suburb.',
+      });
+    }
   } else {
     return fallback(query, intent, undefined);
   }

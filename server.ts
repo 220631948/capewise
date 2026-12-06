@@ -5032,7 +5032,8 @@ Your answers MUST adhere to the following rules:
             typeof body.radiusMeters === 'number' && body.radiusMeters > 0
               ? body.radiusMeters
               : undefined,
-          erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
+            erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
+            suburb: typeof body.suburb === 'string' ? body.suburb.slice(0, 64) : undefined,
         },
         {
           userId: verifiedUserId,
@@ -5059,6 +5060,8 @@ Your answers MUST adhere to the following rules:
 
   interface AgentRunSession {
     runId: string;
+    userId: string;
+    tenantId: string;
     createdAt: number;
     events: BufferedAgentEvent[];
     completed: boolean;
@@ -5125,6 +5128,13 @@ Your answers MUST adhere to the following rules:
 
       if (requestedRunId && agentRunSessions.has(requestedRunId)) {
         const session = agentRunSessions.get(requestedRunId)!;
+        if (session.tenantId !== verifiedTenantId || session.userId !== verifiedUserId) {
+          clearInterval(keepAlive);
+          res.write(
+            `event: error\ndata: ${JSON.stringify({ error: 'Forbidden: stream belongs to another user or tenant', code: 'FORBIDDEN' })}\n\n`
+          );
+          return res.end();
+        }
 
         for (const item of session.events) {
           if (item.eventId > lastEventId) {
@@ -5176,6 +5186,8 @@ Your answers MUST adhere to the following rules:
 
       const session: AgentRunSession = {
         runId,
+        userId: verifiedUserId,
+        tenantId: verifiedTenantId,
         createdAt: Date.now(),
         events: [],
         completed: false,
@@ -5224,6 +5236,7 @@ Your answers MUST adhere to the following rules:
                   ? body.radiusMeters
                   : undefined,
               erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
+              suburb: typeof body.suburb === 'string' ? body.suburb.slice(0, 64) : undefined,
             },
             {
               userId: verifiedUserId,

@@ -4,8 +4,9 @@ PURPOSE: Canonical contract for the dependency-free rule-based spatial agent - e
   loop semantics, evidence tiers, tool contracts, egress enforcement, and build gates
   (AGENTS.md §13 and §14 detail layer).
 CANONICAL-FOR: src/agent-core/**, server.ts (agent routes), scripts/poc6-demo.ts
-LAST-VERIFIED: 2026-11-11
+LAST-VERIFIED: 2026-12-06
 CHANGE NOTES:
+  - 2026-12-06: Updated registered tool count to 19 (added development_precedent and heritage_lookup) per Beyond Limits Cycle 2.
   - 2026-11-11: Updated §1 /api/proxy allowlist and SSRF controls to match server.ts:977-1047 (exact 20-host Set, HTTPS-only, DNS private-IP block, redirect: 'manual', 10s timeout, proxyLimiter).
   - 2026-10-02: promoted from .claude/rules/agent-core.md during instruction-system refactor; fact corrections applied
 -->
@@ -58,16 +59,17 @@ External wire data is always Tier 1, never Tier 0. Label answers as evidence-bac
 ## Tool registry
 
 `src/agent-core/tools/registry.ts` is the canonical and complete list of registered tools
-(`createDefaultRegistry(deps)`, `findTool(registry, name)`). **Count as of 2026-11-06: 17**,
+(`createDefaultRegistry(deps)`, `findTool(registry, name)`). **Count as of 2026-12-06: 19**,
 established by constructing the registry at runtime rather than by reading prose:
 
 ```bash
 npx tsx -e "import {createDefaultRegistry} from './src/agent-core/tools/registry.ts';
   const r = createDefaultRegistry({fetch: globalThis.fetch, now: () => 0, newId: () => 'x'});
   console.log(r.length, r.map(t => t.name).join(','));"
-# 17 spatial_buffer,spatial_intersection,cct_parcels,cct_zoning,cct_valuations,parcel_lookup,
+# 19 spatial_buffer,spatial_intersection,cct_parcels,cct_zoning,cct_valuations,parcel_lookup,
 #    osm_query,osm_geocoder,stac_sentinel_ndvi,env_solar,env_airquality,gemini_area_summary,
-#    neighborhood_profile,tax_udz_simulator,evidence_compile,cct_comparables,flood_risk
+#    neighborhood_profile,tax_udz_simulator,evidence_compile,cct_comparables,flood_risk,
+#    development_precedent,heritage_lookup
 ```
 
 `cct_parcels`/`cct_zoning`/`cct_valuations` arrive via a spread (`...createCctFeatureTools()`), so

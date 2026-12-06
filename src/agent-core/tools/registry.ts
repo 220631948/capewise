@@ -52,6 +52,9 @@
  *   - 2026-09-14: Registered tax_udz_simulator (Tier-0, zero-cent, statutory SARS 13quad).
  *   - 2026-11-06: Registered cct_comparables (CoCT Property FeatureServer neighbour
  *     lookup, Tier-1) and flood_risk (local flood/coastal pre-screen, Tier-0).
+ *   - 2026-12-06: Registered development_precedent (CoCT Building Plan Approvals
+ *     DATA-021, Tier-1) and heritage_lookup (live CoCT ODP_SPLIT_3 HPOZ DATA-022
+ *     with static seed fallback + NHRA Section 34).
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -78,6 +81,8 @@ import { createNeighborhoodProfileTool } from './neighborhoodProfile';
 import { createTaxUdzSimulatorTool } from './taxUdzSimulator';
 import { createCctComparablesTool } from './cctComparables';
 import { floodRiskTool } from './floodRisk';
+import { createDevelopmentPrecedentTool } from './developmentPrecedent';
+import { createHeritageLookupTool } from './heritageLookup';
 
 export type {
   CapeWiseTool,
@@ -119,6 +124,8 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'evidence_compile',
   'cct_comparables',
   'flood_risk',
+  'development_precedent',
+  'heritage_lookup',
 ]);
 
 function widen<TSchema>(
@@ -146,6 +153,8 @@ export function createDefaultRegistry(
     widen(evidenceCompileTool),
     widen(createCctComparablesTool(deps.fetch)),
     widen(floodRiskTool),
+    widen(createDevelopmentPrecedentTool(deps)),
+    widen(createHeritageLookupTool(deps)),
   ];
 
   // Drift guard both directions. A tool built here but missing from
