@@ -142,6 +142,17 @@ service cloud.firestore {
       return isAuth() && resource.data.get('ownerUid', '') == request.auth.uid;
     }
 
+    // A tenant-less (solo) user stores documents tagged with their own uid.
+    // Ownership therefore scopes correctly when the document carries no
+    // tenantId at all, or carries one equal to the caller's own uid — never
+    // across a real foreign tenant (R-SEC-04).
+    function isDocOwnerInScope() {
+      return isDocOwner() && (
+        resource.data.get('tenantId', '') == '' ||
+        resource.data.get('tenantId', '') == request.auth.uid
+      );
+    }
+
     function isDocTenantMember() {
       return isAuth() && (
         isSuperAdmin() ||
@@ -361,8 +372,8 @@ service cloud.firestore {
     match /deals/{dealId} {
       allow read: if isDocTenantMember() || isSuperAdmin();
       allow create: if (isRequestOwnerMatch() && isRequestTenantMatch()) || isSuperAdmin();
-      allow update: if (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))) && isRequestTenantMatch();
-      allow delete: if isDocOwner() || isSuperAdmin();
+      allow update: if (isDocOwnerInScope() || isTenantAdmin(resource.data.get('tenantId', ''))) && isRequestTenantMatch();
+      allow delete: if isDocOwnerInScope() || isSuperAdmin();
     }
 
     // ─── Tasks (user-scoped) ─────────────────────────────────────────
@@ -506,9 +517,9 @@ service cloud.firestore {
 
     // ─── GIS Reports (tenant & owner scoped) ─────────────────────────
     match /gis_reports/{reportId} {
-      allow read: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
-      allow create: if isRequestOwnerMatch() || isRequestTenantMatch() || isSuperAdmin();
-      allow update: if isDocOwner() || isDocTenantMember() || isSuperAdmin();
+      allow read: if isDocTenantMember() || isSuperAdmin();
+      allow create: if isRequestTenantMatch() || isSuperAdmin();
+      allow update: if isDocTenantMember() || isSuperAdmin();
       allow delete: if isSuperAdmin();
     }
 

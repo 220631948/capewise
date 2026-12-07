@@ -66,6 +66,7 @@
  */
 import { getDocs, getDoc } from '@/lib/safeFirestore';
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
 import { collection, query, where, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 // Modular @turf import (tree-shaken): same v7 centroid the @turf/turf barrel
@@ -106,6 +107,11 @@ export function useErfSearch() {
   const [results, setResults] = useState<ErfRecord[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Guests can search the offline cadastre but never the address-geocode proxy,
+  // which is authenticated by design (geocodeRoutes.ts). Tell them which half of
+  // search they lost instead of silently dropping address matches.
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const { user } = useAuth();
   const lastMapCenterRef = useRef<{ lat: number; lng: number } | null>(null);
 
   useEffect(() => {
@@ -542,6 +548,11 @@ export function useErfSearch() {
 
       // If no local parcel results or few results, try geocoding (EPSG:4326 guarded)
       if (parsed.length < 3) {
+        if (!user) {
+          setAuthNotice('Sign in to search addresses and places by name.');
+        } else {
+          setAuthNotice(null);
+        }
         try {
           const { geocodeAddress } = await import('@/services/geocodingService');
           const geocodeResults = await geocodeAddress(searchTerm);
@@ -620,7 +631,7 @@ export function useErfSearch() {
     }
   }, []);
 
-  const clearResults = useCallback(() => setResults([]), []);
+  const clearResults = useCallback(() => { setResults([]); setAuthNotice(null); }, []);
 
-  return { results, isSearching, error, searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails };
+  return { results, isSearching, error, authNotice, searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails };
 }

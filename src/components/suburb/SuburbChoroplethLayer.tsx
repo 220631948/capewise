@@ -135,7 +135,7 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
   }, [config.colorScale, domain]);
 
   useEffect(() => {
-    const map = mapRef.current;
+    const map = mapRef.current?.getMap();
     if (!map) return;
 
     if (geojson.features.length === 0) {
@@ -187,15 +187,17 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
       }
     };
 
-    map.on('mousemove', layerId, handleMouseMove);
-    map.on('mouseleave', layerId, () => {
+    const handleMouseLeave = () => {
       map.getCanvas().style.cursor = '';
       onSuburbHover?.(null);
-    });
+    };
+
+    map.on('mousemove', layerId, handleMouseMove);
+    map.on('mouseleave', layerId, handleMouseLeave);
 
     return () => {
       map.off('mousemove', layerId, handleMouseMove);
-      map.off('mouseleave', layerId, () => {});
+      map.off('mouseleave', layerId, handleMouseLeave);
       if (map.getLayer(layerId)) {
         map.removeLayer(layerId);
       }

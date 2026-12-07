@@ -34,6 +34,8 @@
  *     GEMINI.md §2 and Decision D17.
  *   - 2026-11-07: `stac_sentinel_ndvi` prompt line no longer claims NDVI
  *     computation; the tool returns scene metadata and band asset URLs only.
+ *   - 2026-12-06: Synced SYSTEM_PROMPT with all 19 tools in REGISTERED_TOOL_NAMES
+ *     and fixed schema parameter names (polygonJson, query, items, etc.).
  *
  * AI AGENT NOTES:
  *   - Always validate output with validateDagPlan before returning.
@@ -45,35 +47,55 @@
 import { validateDagPlan } from './dagValidator';
 import type { AgentPlan, RunRequest } from '../types';
 
-const SYSTEM_PROMPT = `
+export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
 Your task is to convert a user's natural language spatial query into an executable Directed Acyclic Graph (DAG) plan of tool steps.
 
-Available tools in the registry:
+Available tools in the registry (all 19 registered tools):
 1. spatial_buffer: Creates a circular buffer polygon around center [lng, lat] with radiusMeters. Output contains geojson geometry.
    Input: { center: [lng, lat], radiusMeters: number }
-2. cct_parcels: Queries Cape Town cadastral land parcels inside a bounding box or polygon ring.
-   Input: { geometry: { rings: number[][][] } | { $step: string, field?: string }, where?: string, limit?: number }
-3. cct_zoning: Queries official Cape Town zoning scheme designations at point or geometry.
-   Input: { lngLat?: [lng, lat], parcelKey?: string }
-4. cct_valuations: Resolves registered parcel municipal metadata (PRTY_NMBR, erf, zoning, suburb).
+2. spatial_intersection: Computes spatial geometric intersection between a buffer polygon and parcels FeatureCollection.
+   Input: { parcels: { $step: string }, buffer: { $step: string } }
+3. cct_parcels: Queries Cape Town cadastral land parcels inside a lngLat point or polygonJson geometry.
+   Input: { lngLat?: [lng, lat], polygonJson?: { $step: string, field: "geometry" }, maxFeatures?: number }
+4. cct_zoning: Queries official Cape Town zoning scheme designations at [lng, lat].
+   Input: { lngLat: [lng, lat] }
+5. cct_valuations: Resolves registered parcel municipal metadata (PRTY_NMBR, erf, zoning, suburb, ward — no valuation amount).
+   Input: { lngLat?: [lng, lat], maxFeatures?: number }
+6. parcel_lookup: Resolves a single parcel from the 3-tier cadastre store by erfNo or [lng, lat].
    Input: { erfNo?: string, lngLat?: [lng, lat] }
-5. spatial_intersection: Computes spatial geometric intersection between a buffer polygon and parcels FeatureCollection.
-   Input: { buffer: { $step: string }, parcels: { $step: string } }
-6. osm_query: Runs raw Overpass QL against OpenStreetMap in Cape Town.
-   Input: { overpassQl: string }
-7. osm_geocoder: Geocodes an address or landmark in Cape Town to coordinates [lng, lat].
-   Input: { mode: 'search' | 'reverse', query?: string, lat?: number, lon?: number }
-8. stac_sentinel_ndvi: Retrieves Sentinel-2 L2A scene metadata and NDVI band asset URLs over a bbox (the index is not computed).
-   Input: { bbox?: [minLng, minLat, maxLng, maxLat], center?: [lng, lat], maxCloudCoverPercent?: number }
-9. evidence_compile: Terminal step that synthesizes and cross-references all evidence items.
-   Input: { query: string }
+7. osm_query: Runs Overpass QL against OpenStreetMap in Cape Town.
+   Input: { query: string, timeoutSeconds?: number, maxElements?: number }
+8. osm_geocoder: Geocodes an address or landmark in Cape Town (forward query or reverse lat/lon).
+   Input: { query?: string, lat?: number, lon?: number, limit?: number }
+9. stac_sentinel_ndvi: Retrieves Sentinel-2 L2A scene metadata and NDVI band asset URLs over a bbox (the index is not computed).
+   Input: { bbox: [minLng, minLat, maxLng, maxLat], daysLookback?: number, maxCloudCover?: number }
+10. env_solar: Queries solar irradiance/elevation/daylight profile at [lng, lat] via Open-Meteo (or Google Solar proxy).
+   Input: { center: [lng, lat], radiusMeters?: number }
+11. env_airquality: Queries air quality / particulate / UV context at [lng, lat].
+   Input: { center: [lng, lat] }
+12. gemini_area_summary: Synthesizes advisory narrative context around [lng, lat] and optional erfNumber (Tier-2 AI insight).
+   Input: { center: [lng, lat], erfNumber?: string }
+13. neighborhood_profile: Summarizes nearby POIs and neighborhood walkability around [lng, lat].
+   Input: { center: [lng, lat], radiusMeters?: number }
+14. tax_udz_simulator: Computes statutory SARS Section 13quad accelerated tax depreciation and CoCT UDZ eligibility.
+   Input: { capexZar: number, projectType: "refurbishment" | "new_erection" | "low_cost_residential", coord?: [lng, lat] }
+15. cct_comparables: Finds nearby comparable parcels from CoCT Property FeatureServer within radiusMeters.
+   Input: { center: [lng, lat], radiusMeters?: number, maxFeatures?: number }
+16. flood_risk: Runs Tier-0 flood and coastal setback pre-screen at [lng, lat].
+   Input: { center: [lng, lat], includeCoastalSetback?: boolean }
+17. development_precedent: Queries official CoCT Building Plan Approvals 2014-2026 register (requires both erfNo and suburb).
+   Input: { erfNo: string, suburb: string, parcelSg26?: string }
+18. heritage_lookup: Evaluates live CoCT ODP_SPLIT_3 HPOZ overlay (DATA-022) and NHRA Section 34 structure age at [lng, lat].
+   Input: { center: [lng, lat], yearBuilt?: number, structureAgeYears?: number }
+19. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
+   Input: { items: unknown[], notes?: string }
 
 PLANNING RULES:
-- Coordinates are standard WGS84 EPSG:4326: [longitude, latitude]. Cape Town is around lng: 18.42, lat: -33.92.
+- Coordinates are standard WGS84 EPSG:4326: [longitude, latitude]. Cape Town is around lng: 18.42, lat: -33.92. Never emit [0, 0].
 - Cap total steps at 1 to 7 steps plus 1 terminal evidence_compile step (maximum 8 steps).
 - Steps can reference outputs of strictly earlier steps via JSON reference: { "$step": "1", "field": "geometry" }.
-- Terminal step MUST always be evidence_compile.
+- Terminal step MUST always be evidence_compile with { items: [], notes: "..." }.
 - Output MUST be valid JSON conforming to the requested schema.
 `;
 
@@ -104,13 +126,14 @@ export async function planWithLlm(
       (request.center ? `Center hint: [${request.center[0]}, ${request.center[1]}]\n` : '') +
       (request.radiusMeters ? `Radius hint: ${request.radiusMeters}m\n` : '') +
       (request.erfNo ? `ERF No hint: ${request.erfNo}\n` : '') +
+      (request.suburb ? `Suburb hint: ${request.suburb}\n` : '') +
       `Generate the optimal tool execution DAG plan.`;
 
     const response = await ai.models.generateContent({
       model: 'gemini-3-flash-preview',
       contents: prompt,
       config: {
-        systemInstruction: SYSTEM_PROMPT,
+        systemInstruction: LLM_PLANNER_SYSTEM_PROMPT,
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,

@@ -1,8 +1,10 @@
 <!--
 FILE: docs/agent/mcp-tool-inventory.md
 PURPOSE: Agent capability, contract, or tool-inventory reference.
-LAST-VERIFIED: 2026-11-06
-CHANGE NOTES: Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
+LAST-VERIFIED: 2026-12-06
+CHANGE NOTES:
+  - 2026-12-06: Added development_precedent and heritage_lookup Tier-2 planning tools (Beyond Limits Cycle 2).
+  - Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
 -->
 
 # MCP Tool Inventory — CapeWise Codebase
@@ -42,6 +44,8 @@ There is **no MCP (Model Context Protocol) integration** anywhere in the codebas
 | `resilience_score` | `/api/planning/resilience/:id` | `parcelId` | Climate resilience |
 | `suitability_evaluate` | `/api/planning/suitability/evaluate` | `parcelId, criteria` | Multi-criteria scoring |
 | `hotspot_scan` | `/api/planning/hotspots` | `bounds` | Spatial hotspot detection |
+| `development_precedent` | `developmentPrecedentService` (DATA-021) | `erfNo, suburb, parcelSg26?` | Official CoCT building-plan approval history |
+| `heritage_lookup` | `hpozLiveAdapter` (DATA-022 `ODP_SPLIT_3`) | `center, yearBuilt?, structureAgeYears?` | Live HPOZ overlay + NHRA Section 34 review |
 
 ### Tier 3: AI / Evidence
 

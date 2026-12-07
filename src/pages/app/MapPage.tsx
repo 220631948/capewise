@@ -4603,7 +4603,7 @@ export const MapPage = () => {
             <SuburbScanLayer visible={showSuburbScan} />
           </Suspense>
         )}
-        {showSuburbChoropleth && (
+        {isMapReady && showSuburbChoropleth && (
           <Suspense fallback={null}>
             <SuburbChoroplethLayer
                features={suburbChoroplethFeatures}

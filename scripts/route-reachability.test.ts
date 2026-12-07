@@ -143,6 +143,21 @@ function statusOf(path: string, method = 'GET'): Promise<number> {
   });
 }
 
+function requestOf(path: string, options: { method?: string; body?: string; headers?: Record<string, string> } = {}): Promise<{ status: number; contentType: string; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(`${base}${path}`, { method: options.method ?? 'GET', timeout: 20000, headers: options.headers }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, contentType: res.headers['content-type'] ?? '', body }));
+    });
+    req.on('error', reject);
+    req.on('timeout', () => req.destroy(new Error(`timeout: ${path}`)));
+    if (options.body !== undefined) req.write(options.body);
+    req.end();
+  });
+}
+
 async function waitForHealth(timeoutMs = 90000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let last = 'never-reached';
@@ -255,6 +270,48 @@ test('POST on a private route also fails closed, not just GET', { timeout: 12000
     const status = await statusOf(path, 'POST');
     assert.equal(status, 401, `unauthenticated POST ${path} must not reach the write path, got ${status}`);
   }
+});
+
+/**
+ * The SPA catch-all must not swallow unknown API paths. Production answered
+ * 200 text/html for /api/suburbs/choropleth once the running binary lacked the
+ * subsurface routes, and every stale-or-missing endpoint looked like a healthy
+ * page to both clients and smoke tests.
+ */
+test('an unmatched /api path returns 404 JSON, not the SPA shell', { timeout: 60000 }, async () => {
+  for (const path of ['/api/reachability-probe-does-not-exist', '/api']) {
+    const res = await requestOf(path);
+    assert.equal(res.status, 404, `${path} must 404, got ${res.status}`);
+    assert.match(res.contentType, /application\/json/, `${path} must answer JSON, got ${res.contentType}`);
+    const payload = JSON.parse(res.body) as { error?: string };
+    assert.equal(payload.error, 'not_found', `${path} must carry a not_found code, got ${JSON.stringify(payload)}`);
+  }
+});
+
+/**
+ * A malformed body is a caller error. Reporting it as "Internal server error"
+ * sent clients hunting a server fault for their own bad JSON.
+ */
+test('a malformed JSON body returns 400 invalid_json, not a server error', { timeout: 60000 }, async () => {
+  const res = await requestOf('/api/places/nearbySearch', {
+    method: 'POST',
+    body: '{not json',
+    headers: { 'Content-Type': 'application/json', 'x-places-fixture': 'true' },
+  });
+  assert.equal(res.status, 400, `malformed body must be 400, got ${res.status}`);
+  const payload = JSON.parse(res.body) as { error?: string };
+  assert.equal(payload.error, 'invalid_json', `malformed body must be invalid_json, got ${JSON.stringify(payload)}`);
+});
+
+/**
+ * Positive control for the previous check: without the body-parser branch the
+ * generic handler would label this same 400 "Internal server error".
+ */
+test('POSITIVE CONTROL: the body-parser classifier drives that label', async () => {
+  const { isBodyParserError } = await import('../src/server/http/sendSafeError.ts');
+  assert.equal(isBodyParserError({ type: 'entity.parse.failed' }), true, 'a parse failure must be recognised as a body-parser error');
+  assert.equal(isBodyParserError({ type: 'entity.verify.failed' }), true, 'a verify failure must be recognised as a body-parser error');
+  assert.equal(isBodyParserError({ status: 400 }), false, 'an ordinary status-only error must not be mistaken for a body-parser error');
 });
 
 /**
