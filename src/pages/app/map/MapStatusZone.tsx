@@ -278,7 +278,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           so zero bounding-box overlap occurs and Minimize mini-map remains >=44x44px). */}
       {!isTableDrawerOpen && (
         <div
-          style={{ right: rightOffset ? `calc(5.5rem + ${rightOffset}px)` : '5.5rem' }}
+          style={{ right: rightOffset ? `calc(7rem + ${rightOffset}px)` : '7rem' }}
           className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+2rem)] pointer-events-auto hidden lg:block transition-[right] duration-300"
         >
           {isMapReady && (
