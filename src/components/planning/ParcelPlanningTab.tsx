@@ -58,6 +58,8 @@
  *     under departure_deltas sub-view replacing legacy mock pre-screening form.
  *   - 2026-10-15 (PBI-028 / FEAT-PERM-003): Mounted OpportunityScoreCard
  *     under opportunity_matrix sub-view for statutory envelope and ADR-0025 MCDA scoring.
+ *   - 2026-12-11: Mounted StatutoryBlockerSection (StatutoryBlockerAlertCard) wired to
+ *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -72,6 +74,8 @@ import { ParcelPotentialProfile } from '@/types/planning';
 import { Button } from '@/components/ui/Button';
 import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import { DevelopmentPrecedentSection } from './DevelopmentPrecedentSection';
+import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
+import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
 import { DepartureDeltaSimulator } from './permitwise/DepartureDeltaSimulator';
 import { OpportunityScoreCard } from './permitwise/OpportunityScoreCard';
@@ -93,12 +97,16 @@ export interface ParcelPlanningTabProps {
   feature: ErfRecord;
   constructionYear?: number | null;
   onConstructionYearChange?: (year: number | null) => void;
+  blockerClientDeps?: StatutoryBlockerClientDeps;
+  blockerDebounceMs?: number;
 }
 
 export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   feature,
   constructionYear: propConstructionYear,
   onConstructionYearChange,
+  blockerClientDeps,
+  blockerDebounceMs,
 }) => {
   const navigate = useNavigate();
 
@@ -214,6 +222,15 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 
       {/* Statutory Development Precedent — official building-plan approval history */}
       <DevelopmentPrecedentSection feature={feature} />
+
+      {/* Statutory Hard Blocker & Conditional Gate Screening */}
+      <StatutoryBlockerSection
+        feature={feature}
+        constructionYear={constructionYear}
+        clientDeps={blockerClientDeps}
+        debounceMs={blockerDebounceMs}
+        onSignIn={() => navigate('/signin')}
+      />
 
       {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}
       <div
