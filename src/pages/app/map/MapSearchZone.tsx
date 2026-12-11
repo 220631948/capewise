@@ -95,16 +95,15 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
                   new KeyboardEvent("keydown", { key: "k", metaKey: true }),
                 )
               }
-              className="flex items-center gap-2.5 min-h-[44px] px-3 text-xs text-surface-500 dark:text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-xl"
+              className="flex items-center gap-2.5 min-h-[44px] px-3 text-xs text-surface-500 dark:text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] rounded-xl"
               title="Search addresses, Erven, or prompt AI (⌘K)"
-              aria-label="Search addresses, Erven, or prompt AI (Command K)"
             >
               <Search className="w-4 h-4 text-primary-500 group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors" aria-hidden="true" />
-              <span className="font-medium hidden sm:inline truncate pr-28">
+              <span className="font-medium hidden sm:inline truncate pr-4">
                 Search Erf, address, or natural query
               </span>
               <span className="font-medium sm:hidden">Search GIS</span>
-              <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-surface-200/70 dark:border-surface-700/60 bg-surface-100 dark:bg-surface-800 text-[10px] font-mono tabular-nums text-surface-500">
+              <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-surface-200/70 dark:border-surface-700/60 bg-surface-100 dark:bg-surface-800 text-[10px] font-mono tabular-nums text-surface-500">
                 ⌘K
               </kbd>
             </button>

@@ -593,7 +593,7 @@ export const AppScreensExplorer: React.FC = () => {
                   <span>Advisory spatial intelligence · CoCT Connected</span>
                   <Link
                     to={selectedWorkstation.route}
-                    className="text-primary-300 hover:text-primary-200 underline font-medium"
+                    className="inline-flex min-h-[24px] items-center px-1 py-0.5 rounded text-primary-300 hover:text-primary-200 underline font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     Launch Workstation →
                   </Link>

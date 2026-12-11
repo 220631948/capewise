@@ -552,7 +552,7 @@ body {
 @media (max-width: 768px) {
   .maplibregl-ctrl-bottom-right {
     margin-right: 72px !important;
-    margin-bottom: 72px !important;
+    margin-bottom: 64px !important;
   }
   .maplibregl-ctrl-bottom-left {
     margin-bottom: 16px !important;
@@ -560,8 +560,8 @@ body {
 }
 @media (max-width: 390px) {
   .maplibregl-ctrl-bottom-right {
-    margin-right: 12px !important;
-    margin-bottom: 86px !important;
+    margin-right: 72px !important;
+    margin-bottom: 84px !important;
   }
 }
 
@@ -637,18 +637,16 @@ body {
   --color-surface-800: #1E293B;
   --color-surface-900: #0F172A;
   --color-surface-950: #020617;
-  /* Editorial subtree state re-pin (Wave 3, 2026-11-29). This block must
-     re-declare --color-state-* because it also matches under html.dark, where
-     the .dark block has already flipped them to the dark values. The former
-     values (16a34a/d97706/dc2626/0e98d9) are the pre-Wave-3 light set that
-     failed 4.5:1 on the editorial card #F1F5F9; they are replaced with the
-     same verified light values :root now carries, so there is one set of light
-     literals to keep in sync. */
-  --color-state-success: #15803d;
-  --color-state-warning: #9b5e07;
-  --color-state-error: #b91c1c;
-  --color-state-info: #0369a1;
-  --color-focus-ring: #006699;
+  /* Editorial subtree state re-pin (2026-12-11, Slice 2B).
+     .public-editorial renders dark editorial surfaces (surface-950 #020617,
+     surface-900 #0F172A, #0b1427, #1d1e26), so semantic state text tokens must
+     use the verified dark-background AA values (>=4.5:1) rather than the
+     light-card literals (#15803d / #9b5e07) which dropped to 3.15-3.66:1. */
+  --color-state-success: #86efac;
+  --color-state-warning: #fde68a;
+  --color-state-error: #fca5a5;
+  --color-state-info: #7dd3fc;
+  --color-focus-ring: #38bdf8;
 }
 
 /* Landing film-grain overlay (2026-09-05 perf): same-origin inline SVG noise.

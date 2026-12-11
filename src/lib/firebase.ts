@@ -101,7 +101,6 @@ const isBrowser = typeof window !== 'undefined';
 
 export const auth = initializeAuth(getFirebaseApp(), {
   persistence: isBrowser ? [browserLocalPersistence] : [inMemoryPersistence],
-  popupRedirectResolver: isBrowser ? browserPopupRedirectResolver : undefined,
 });
 
 // AI Studio specifically uses a custom database ID often.
@@ -310,7 +309,8 @@ const defaultLayerPreferencesFor = (user: User): LayerPreferences => ({
 });
 
 export function signInWithGoogle() {
-  return signInWithPopup(auth, googleProvider).then(async (result) => {
+  const resolver = isBrowser ? browserPopupRedirectResolver : undefined;
+  return signInWithPopup(auth, googleProvider, resolver).then(async (result) => {
     const credential = GoogleAuthProvider.credentialFromResult(result);
     cachedGoogleAccessToken = credential?.accessToken ?? null;
     await ensureUserDocuments(result.user).catch(e => console.warn("Failed to sync user docs:", e));

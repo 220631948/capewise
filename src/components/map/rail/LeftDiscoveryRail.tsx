@@ -221,7 +221,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
           {/* Brand Logo Mark */}
           <Link
             to="/app/map"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center mb-1 rounded-xl bg-primary-500/15 text-primary-600 dark:text-primary-400 hover:bg-primary-500/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center mb-1 rounded-xl bg-primary-500/15 text-primary-600 dark:text-primary-400 hover:bg-primary-500/25 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
             title="CapeWise Map"
             aria-label="CapeWise Map"
           >
@@ -237,7 +237,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             title="Layers & Cadastre"
             className={cn(
               'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               activeTool === 'layers' && isExpanded
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
                 : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
@@ -254,7 +254,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             title="Universal Search"
             className={cn(
               'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               activeTool === 'search' && isExpanded
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
                 : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
@@ -271,7 +271,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             title="Analytical Filters"
             className={cn(
               'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               activeTool === 'filters' && isExpanded
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
                 : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
@@ -288,7 +288,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             title="Saved Bookmarks"
             className={cn(
               'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               activeTool === 'bookmarks' && isExpanded
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
                 : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
@@ -305,7 +305,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             title="Projects & Drawings"
             className={cn(
               'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               activeTool === 'projects' && isExpanded
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
                 : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
@@ -323,7 +323,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             aria-label="Command Center Dashboard"
             className={cn(
               'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               location.pathname.startsWith('/app/dashboard')
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
                 : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
@@ -338,7 +338,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             aria-label="Urban Planning & Zoning Studio"
             className={cn(
               'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               location.pathname.startsWith('/app/planning')
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
                 : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
@@ -353,7 +353,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             aria-label="MPRA Section 49 Valuation Appeals"
             className={cn(
               'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               location.pathname.startsWith('/app/appeals')
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
                 : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
@@ -368,7 +368,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             aria-label="Workspace Library"
             className={cn(
               'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
               location.pathname.startsWith('/app/library')
                 ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
                 : 'text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 border-l-2 border-transparent'
@@ -391,7 +391,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
             }}
             title={isExpanded ? 'Collapse Panel' : 'Expand Panel'}
             aria-label={isExpanded ? 'Collapse Discovery Panel' : 'Expand Discovery Panel'}
-            className="flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
           >
             {isExpanded ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
           </button>
@@ -415,7 +415,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
                   setInternalExpanded(false);
                 }
               }}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100 dark:hover:bg-surface-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-surface-500 hover:text-surface-900 dark:hover:text-surface-100 hover:bg-surface-100 dark:hover:bg-surface-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring transition-colors"
               aria-label="Close pane"
               title="Close pane"
             >

@@ -221,30 +221,19 @@ const IndexRedirect = () => {
 };
 
 /**
- * CAPE-001 + ADM-009: keeps the static `#seo-identity` SEO hero visible only on
- * the public landing route.
- *
- * index.html already hides the band at first paint for non-home routes, but that
- * inline script runs once per document load. Client-side navigation never
- * re-runs it, so leaving `/` for any `/app/*` route left the band in the DOM
- * directly above the authenticated header (hero bleed-through). The gate syncs
- * the same `hidden` attribute on every pathname change, and REMOVES it when the
- * route returns to `/` so the landing hero is restored — the element is hidden,
- * never destroyed, because its copy is the landing hero, not React state.
- *
- * useLayoutEffect (not useEffect) runs before paint so the band never flashes
- * into view on an /app/* transition.
+ * CAPE-001 + ADM-009: removes the static pre-hydration `#seo-identity` shell
+ * once React mounts `#root` (PublicLayout + HeroCopy own the single live
+ * `<header>` and `<h1>` on `/`, so keeping `#seo-identity` mounted after
+ * hydration duplicated `<h1>`, pushed the sticky header down, and failed
+ * landmark uniqueness). Non-JS crawlers still receive `#seo-identity` from
+ * static `index.html`.
  */
 const SeoHeroRouteGate = () => {
   const location = useLocation();
   React.useLayoutEffect(() => {
     const el = document.getElementById('seo-identity');
     if (!el) return;
-    if (location.pathname === '/') {
-      el.removeAttribute('hidden');
-    } else {
-      el.setAttribute('hidden', '');
-    }
+    el.remove();
   }, [location.pathname]);
   return null;
 };

@@ -632,7 +632,7 @@ export const LiveMvpGisCard: React.FC = () => {
                       Inspect on Map
                     </Link>
                   </Button>
-                  <Button asChild size="sm" className="h-8 text-xs font-bold bg-primary-600 hover:bg-primary-500 text-white">
+                  <Button asChild size="sm" className="h-8 text-xs font-bold bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50">
                     <Link to="/app/planning" state={{ selectedErf: { id: current.id, erfNumber: current.erfNumber, address: current.address, suburb: current.suburb, center: { lng: current.coordinates[0], lat: current.coordinates[1] } } }}>
                       Open Planning (sign in) <ArrowRight className="w-3.5 h-3.5 ml-1" />
                     </Link>

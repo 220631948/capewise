@@ -99,7 +99,7 @@ export const PublicLayout: React.FC = () => {
           <div className="flex items-center gap-4">
             {user ? (
               <div className="flex items-center gap-3">
-                <Button asChild className="rounded-full bg-primary-600 hover:bg-primary-500 text-white font-bold px-6 shadow-xl border-0">
+                <Button asChild className="rounded-full bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold px-6 shadow-xl border-0">
                   <Link to="/app/map">Workbench</Link>
                 </Button>
                 <Button 
@@ -121,7 +121,7 @@ export const PublicLayout: React.FC = () => {
                 <Button variant="ghost" asChild className="hidden sm:inline-flex text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
                   <Link to="/sign-in">Sign In</Link>
                 </Button>
-                <Button asChild className="bg-primary-600 hover:bg-primary-500 text-white font-bold rounded-full px-6 shadow-lg shadow-primary-600/20 border-0 text-xs">
+                <Button asChild className="bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold rounded-full px-6 shadow-lg shadow-primary-600/20 border-0 text-xs">
                   <Link to="/register-tenant">Get Started</Link>
                 </Button>
               </>

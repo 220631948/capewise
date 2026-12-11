@@ -77,7 +77,7 @@ export const RatesCalculatorPage: React.FC = () => {
         <span className="text-surface-200">Rates Calculator</span>
       </nav>
 
-      <main id="main-content" tabIndex={-1} className="max-w-4xl mx-auto space-y-8">
+      <div className="max-w-4xl mx-auto space-y-8">
         <header className="space-y-3">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <Calculator className="w-4 h-4" />
@@ -116,7 +116,7 @@ export const RatesCalculatorPage: React.FC = () => {
             </Link>
           </div>
         </footer>
-      </main>
+      </div>
     </div>
   );
 };

@@ -256,8 +256,12 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
             longitude={mainViewState.longitude}
             zoom={miniZoom}
             attributionControl={false}
+            locale={{ 'Map.Title': 'Overview mini-map' }}
             mapStyle={miniMapStyle}
-            onLoad={() => setIsMiniMapReady(true)}
+            onLoad={(e) => {
+              e.target?.getCanvas?.()?.setAttribute('aria-label', 'Overview mini-map');
+              setIsMiniMapReady(true);
+            }}
             onClick={handleMapClick}
             // Ensure lightweight performance
             interactive={true}
