@@ -9,12 +9,13 @@
  *   - Assert audit/impersonation log collections deny client create/update/delete
  *   - Assert tenant invite redemption stays server-only
  * CHANGE NOTES:
+ *   - 2026-12-11: Added assertions for single canonical /gis_reports/{reportId}
+ *     match block and super_admin-only /report_seals/{sealId} reads; wired
+ *     into `npm run test:quality`.
  *   - 2026-10-27: the impersonation_logs assertions previously REQUIRED an
  *     `isAuth()` create branch, which codified an audit-trail pollution hole.
  *     They now require `allow create: if false;` and reject any `isAuth()`
  *     fallback in that block.
- *   - This file is not wired into `npm run test:quality`; run it directly with
- *     `npx tsx --test scripts/firestore_rules.static.test.ts`.
  * ============================================================
  */
 import { test } from 'node:test';
@@ -133,6 +134,44 @@ test('Firestore Rules: Platform impersonation logs must be readable only by supe
   assert.ok(
     !body.includes('isAuth()'),
     'Impersonation logs create must not fall back to any authenticated caller'
+  );
+});
+
+test('Firestore Rules: /gis_reports/{reportId} has exactly one canonical match block scoped by tenant and solo-owner', () => {
+  const gisMatches = [...rulesContent.matchAll(/match\s+\/gis_reports\/\{reportId\}\s*\{([\s\S]*?)\n\s*\}/g)];
+  assert.equal(
+    gisMatches.length,
+    1,
+    `firestore.rules must contain exactly 1 match /gis_reports/{reportId} block (found ${gisMatches.length})`
+  );
+
+  const body = gisMatches[0][1];
+  assert.ok(body.includes('isDocTenantMember()'), 'gis_reports read/update must allow isDocTenantMember()');
+  assert.ok(body.includes('isDocOwner()'), 'gis_reports read/update must support solo-owner isDocOwner()');
+  assert.ok(body.includes('isRequestTenantMatch()'), 'gis_reports create must enforce isRequestTenantMatch()');
+  assert.ok(body.includes('isRequestOwnerMatch()'), 'gis_reports create must support solo-owner isRequestOwnerMatch()');
+  assert.ok(body.includes('isSuperAdmin()'), 'gis_reports must preserve isSuperAdmin() access');
+  assert.match(body, /allow delete:\s*if\s+isSuperAdmin\(\);/, 'gis_reports delete must require isSuperAdmin()');
+});
+
+test('Firestore Rules: /report_seals/{sealId} restricts client reads to isSuperAdmin() and denies client writes', () => {
+  const sealMatch = rulesContent.match(/match\s+\/report_seals\/\{sealId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(sealMatch, 'match /report_seals/{sealId} rule block must exist in firestore.rules');
+  const body = sealMatch[1];
+
+  assert.match(
+    body,
+    /allow read:\s*if\s+isSuperAdmin\(\);/,
+    '/report_seals/{sealId} must restrict read to isSuperAdmin()'
+  );
+  assert.ok(
+    !body.includes('allow read: if isAuth();'),
+    '/report_seals/{sealId} must not grant cross-tenant isAuth() read access'
+  );
+  assert.match(
+    body,
+    /allow write:\s*if\s+false;/,
+    '/report_seals/{sealId} must deny client writes'
   );
 });
 
