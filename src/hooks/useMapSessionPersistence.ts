@@ -26,7 +26,7 @@
  *
  * DEPENDENCIES:
  *   - react (useEffect, useCallback, useRef)
- *   - use-debounce (useDebounce)
+ *   - ./useDebouncedValue (useDebouncedValue)
  *   - @/registry/mapLayerRegistry (resolveCanonicalId)
  *
  * DATA FLOW:
@@ -46,6 +46,7 @@
  *     here, then overwrites with Firestore layerPrefs once profile/prefs
  *     load — local edits debounce back to both stores (2000ms guards).
  *   - Deduplicate activeLayers on read to eliminate React duplicate key errors
+ *   - 2026-12-11: Replaced render-phase use-debounce with effect-driven useDebouncedValue to eliminate React 19 unmounted-fiber state update warnings.
  *   - Uses registry-backed resolveCanonicalId to canonicalize all layer aliases
  *     (including zonation_overlay -> zoning_overlay).
  *
@@ -58,7 +59,7 @@
  * ============================================================
  */
 import { useEffect, useCallback, useRef } from 'react';
-import { useDebounce } from 'use-debounce';
+import { useDebouncedValue } from './useDebouncedValue';
 import { resolveCanonicalId } from '@/registry/mapLayerRegistry';
 import { clearAllLocalPreferences } from '@/utils/preferencesIndexedDB';
 
@@ -166,7 +167,7 @@ export function useMapSessionPersistence(
   options?: UseMapSessionPersistenceOptions
 ) {
   const writeEnabled = options?.writeEnabled ?? true;
-  const [debouncedState] = useDebounce(currentState, 1000);
+  const debouncedState = useDebouncedValue(currentState, 1000);
   const isFirstRender = useRef(true);
 
   // Auto-save debounced state to LocalStorage
