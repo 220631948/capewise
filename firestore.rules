@@ -32,6 +32,10 @@ rules_version = '2';
  *     allow/deny per match path
  *
  * CHANGE NOTES:
+ *   - 2026-12-11 SECURITY: Consolidated duplicate /gis_reports/{reportId}
+ *     match blocks into one canonical tenant+solo-owner rule and tightened
+ *     /report_seals/{sealId} reads to isSuperAdmin() (verification routes via
+ *     server API).
  *   - 2026-11-09 SECURITY: Tenant-scoped /erfs and /source_catalog reads/writes
  *     (preserving legacy empty-tenantId read tolerance), restricted /report_seals
  *     direct reads to isAuth(), and required userId == request.auth.uid on
@@ -468,14 +472,6 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // ─── GIS Reports (owner-scoped; mirrors jobs lifecycle) ─────────────
-    match /gis_reports/{reportId} {
-      allow read: if isDocOwner() || isSuperAdmin();
-      allow create: if isRequestOwnerMatch();
-      allow update: if isDocOwner() || isSuperAdmin();
-      allow delete: if isSuperAdmin();
-    }
-
     // ─── Participatory Submissions (tenant read; moderated writes) ───────
     match /participatory_submissions/{submissionId} {
       allow read: if isDocTenantMember();
@@ -515,11 +511,17 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // ─── GIS Reports (tenant & owner scoped) ─────────────────────────
+    // ─── GIS Reports (tenant & solo-owner scoped) ────────────────────
     match /gis_reports/{reportId} {
-      allow read: if isDocTenantMember() || isSuperAdmin();
-      allow create: if isRequestTenantMatch() || isSuperAdmin();
-      allow update: if isDocTenantMember() || isSuperAdmin();
+      allow read: if isDocTenantMember()
+        || (isDocOwner() && (resource.data.get('tenantId', '') == '' || resource.data.get('tenantId', null) == null))
+        || isSuperAdmin();
+      allow create: if isRequestTenantMatch()
+        || (isRequestOwnerMatch() && (request.resource.data.get('tenantId', '') == '' || request.resource.data.get('tenantId', null) == null))
+        || isSuperAdmin();
+      allow update: if isDocTenantMember()
+        || (isDocOwner() && (resource.data.get('tenantId', '') == '' || resource.data.get('tenantId', null) == null))
+        || isSuperAdmin();
       allow delete: if isSuperAdmin();
     }
 
@@ -542,9 +544,9 @@ service cloud.firestore {
       allow write: if false; // Server-only via Admin SDK
     }
 
-    // ─── Cryptographic Report Seals Ledger (authenticated read, server write only) ──
+    // ─── Cryptographic Report Seals Ledger (super_admin read only, server write only) ──
     match /report_seals/{sealId} {
-      allow read: if isAuth(); // Authenticated read for tamper verification
+      allow read: if isSuperAdmin(); // Verification routes through server API (/api/reports/verify/:sealId)
       allow write: if false; // Server-only via Admin SDK
     }
 

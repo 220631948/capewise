@@ -3,6 +3,9 @@
  * FILE: scripts/billing-rules.test.ts
  * PURPOSE:
  *   Test suite for Task 7: Firestore security rules assertions for billing collections.
+ * CHANGE NOTES:
+ *   - 2026-12-11: Updated /report_seals read assertion to expect `isSuperAdmin()`
+ *     (direct client SDK reads removed; verification routes through server API).
  * ============================================================
  */
 import { test } from 'node:test';
@@ -42,7 +45,7 @@ test('firestore.rules contains server-only /transactions collection', () => {
   );
 });
 
-test('firestore.rules restricts /report_seals collection to authenticated read and server-only write', () => {
+test('firestore.rules restricts /report_seals collection to super_admin read and server-only write', () => {
   const rulesContent = fs.readFileSync(path.resolve('firestore.rules'), 'utf-8');
   const sealMatch = rulesContent.match(/match\s+\/report_seals\/\{sealId\}\s*\{([\s\S]*?)\}/);
 
@@ -53,8 +56,8 @@ test('firestore.rules restricts /report_seals collection to authenticated read a
 
   assert.match(
     sealMatch[1],
-    /allow read:\s*if\s+isAuth\(\);/,
-    'firestore.rules must restrict /report_seals read to authenticated users (isAuth())'
+    /allow read:\s*if\s+isSuperAdmin\(\);/,
+    'firestore.rules must restrict /report_seals read to super_admin (isSuperAdmin())'
   );
 
   assert.match(

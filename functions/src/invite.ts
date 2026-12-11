@@ -2,49 +2,11 @@
  * ============================================================
  * FILE: functions/src/invite.ts
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's functions layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: functions/src/invite.ts
- * PURPOSE:
  *   Callable Cloud Function `validateInviteCode` that lets an
  *   authenticated user redeem a tenant invitation code. It validates
  *   the code, atomically claims it, and provisions the user's
- *   tenantId + role both as Auth custom claims and in the
- *   `user_profiles` Firestore document.
+ *   tenantId + role both as Auth custom claims (preserving existing
+ *   claims) and in Firestore.
  *
  * RESPONSIBILITIES:
  *   - Enforce authentication (rejects unauthenticated callers)
@@ -53,8 +15,9 @@
  *     exists, active flag, expiry timestamp, maxClaims ceiling, and
  *     per-user uniqueness via the claimedBy array
  *   - Atomically increment claimsCount and arrayUnion the uid on success
- *   - Set custom claims (tenantId, role defaulting to standard_user)
- *     and sync the user's `user_profiles/{uid}` document
+ *   - Fetch existing Auth custom claims and merge tenantId + role
+ *     so existing claims (`isSuperAdmin`, `plan`, etc.) are preserved
+ *   - Sync `users/{uid}`, `user_profiles/{uid}`, and `layer_preferences/{uid}`
  *   - Map every failure to a typed HttpsError code
  *
  * ARCHITECTURE ROLE:
@@ -65,13 +28,14 @@
  *
  * KEY ELEMENTS:
  *   - validateInviteCode — exported onCall v2 function
+ *   - mergeInviteCustomClaims — testable helper merging existing claims
  *   - `tenant_invites` collection (read + claim counters)
  *   - `user_profiles` collection (role/tenantId sync)
- *   - admin.auth().setCustomUserClaims (JWT claims)
+ *   - admin.auth().getUser + setCustomUserClaims (JWT claims)
  *
  * DEPENDENCIES:
  *   - firebase-functions/v2/https (`onCall`, `HttpsError`)
- *   - firebase-admin (Firestore, FieldValue increment/arrayUnion, Auth)
+ *   - firebase-admin (Firestore, FieldValue, Auth)
  *
  * DATA FLOW:
  *   Input:
@@ -79,9 +43,12 @@
  *   Output:
  *     { success, tenantId, role, message } on success; typed HttpsError
  *     on any validation/claim failure; `tenant_invites`, Auth claims,
- *     and `user_profiles` are mutated on success.
+ *     `users`, `user_profiles`, and `layer_preferences` are mutated.
  *
  * CHANGE NOTES:
+ *   - 2026-12-11 (Claims merge): Read `admin.auth().getUser(callerUid)` and
+ *     merge `user.customClaims ?? {}` before `setCustomUserClaims` so
+ *     pre-existing `isSuperAdmin`/`plan` claims are never stripped.
  *   - Role originates from the invite document and defaults to
  *     standard_user — a user never chooses their own role here.
  *   - Custom claims are set server-side so clients cannot escalate.
@@ -97,13 +64,42 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import * as admin from 'firebase-admin';
 
-if (!admin.apps.length) {
-  admin.initializeApp();
+function ensureAdminApp() {
+  if (!admin.apps.length) {
+    admin.initializeApp();
+  }
 }
 
-const db = admin.firestore();
+export interface InviteClaimsDeps {
+  getUser: (uid: string) => Promise<{ customClaims?: Record<string, unknown> }>;
+  setCustomUserClaims: (uid: string, claims: Record<string, unknown>) => Promise<void>;
+}
+
+/**
+ * Merges tenantId and role into a user's existing Firebase Auth custom claims
+ * so pre-existing claims such as `isSuperAdmin` or `plan` are preserved.
+ */
+export async function mergeInviteCustomClaims(
+  deps: InviteClaimsDeps,
+  uid: string,
+  tenantId: string,
+  role?: string
+): Promise<Record<string, unknown>> {
+  const existingUser = await deps.getUser(uid);
+  const existingClaims = existingUser.customClaims ?? {};
+  const mergedClaims: Record<string, unknown> = {
+    ...existingClaims,
+    tenantId,
+    role: role || 'standard_user',
+  };
+  await deps.setCustomUserClaims(uid, mergedClaims);
+  return mergedClaims;
+}
 
 export const validateInviteCode = onCall(async (request) => {
+  ensureAdminApp();
+  const db = admin.firestore();
+
   // Check auth
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be logged in to claim an invitation code.');
@@ -272,11 +268,16 @@ export const validateInviteCode = onCall(async (request) => {
 
     const { tenantId, role } = result;
 
-    // Assign tenantId & role to user JWT custom claims securely
-    await admin.auth().setCustomUserClaims(callerUid, {
+    // Merge tenantId & role into existing custom claims so privileged/plan claims are preserved
+    await mergeInviteCustomClaims(
+      {
+        getUser: (uid) => admin.auth().getUser(uid),
+        setCustomUserClaims: (uid, claims) => admin.auth().setCustomUserClaims(uid, claims),
+      },
+      callerUid,
       tenantId,
-      role: role || 'standard_user'
-    });
+      role
+    );
 
     return {
       success: true,
