@@ -257,6 +257,31 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
   }, []);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOffline = () => {
+      setServices((prev) =>
+        prev.map((s) => ({
+          ...s,
+          status: 'offline',
+          lastChecked: new Date(),
+          errorMessage: 'Browser offline',
+        })),
+      );
+    };
+    const handleOnline = () => {
+      if (hasConsumers) {
+        void checkAllServices();
+      }
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [checkAllServices, hasConsumers]);
+
+  useEffect(() => {
     // Nothing on this route reads connection state, so nothing is probed. The effect
     // re-runs when a consumer mounts, which is what arms the check on /sources and /app/*.
     if (!hasConsumers) return;

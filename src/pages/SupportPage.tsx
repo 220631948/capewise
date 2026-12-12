@@ -121,7 +121,7 @@ export const SupportPage: React.FC = () => {
   });
 
   return (
-    <div className="min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
       <nav className="mb-8 flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider">
         <Link
           to="/"
@@ -133,7 +133,7 @@ export const SupportPage: React.FC = () => {
         <span className="text-surface-200">Support</span>
       </nav>
 
-      <main id="main-content" tabIndex={-1} className="max-w-3xl mx-auto space-y-8">
+      <div className="max-w-3xl mx-auto space-y-8">
         <header className="space-y-3">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-950/60 border border-emerald-800/80 text-emerald-400 text-xs font-semibold tracking-wide uppercase">
             <HelpCircle className="w-4 h-4" />
@@ -187,7 +187,7 @@ export const SupportPage: React.FC = () => {
         <p className="text-xs text-surface-300 font-mono text-center">
           CapeWise Urban Property Intelligence &middot; Support
         </p>
-      </main>
+      </div>
     </div>
   );
 };

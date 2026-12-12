@@ -170,8 +170,8 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           reset-north lives in UnifiedMapControlStack — this is read-only telemetry) */}
       <div
         className={cn(
-          "absolute top-4 flex flex-col gap-2.5 pointer-events-auto max-w-xs transition-[left] duration-300",
-          !isPanelExpanded || isMapFullscreen ? "left-16" : "left-4",
+          "absolute top-[calc(env(safe-area-inset-top,0px)+9.25rem)] sm:top-[calc(env(safe-area-inset-top,0px)+3.75rem)] flex flex-col gap-2 pointer-events-auto max-w-[calc(100vw-5.5rem)] sm:max-w-[260px] transition-[left,top] duration-300",
+          "left-2 sm:left-4",
         )}
       >
         <div
@@ -257,7 +257,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
       {/* Collapsible Active Layers Map Legend (Bottom-Left) */}
       {!showGeoprocessing && (
-        <div className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+7rem)] left-2 sm:left-4 pointer-events-auto max-w-[calc(100vw-1rem)]">
+        <div className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+9.5rem)] sm:bottom-[calc(env(safe-area-inset-bottom,0px)+7rem)] left-2 sm:left-4 pointer-events-auto max-w-[calc(100vw-1rem)]">
           <Suspense fallback={null}>
             <MapLegend activeLayers={activeLayers} />
           </Suspense>
@@ -274,15 +274,12 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
         />
       )}
 
-      {/* Overview Mini-Map (Bottom-Right, above control stack).
-          Hidden while the bottom Table View drawer is open: this block is
-          positioned against MapStatusZone's own container with a +8rem bottom
-          offset, while the drawer docks to the map-canvas area, so its lower
-          edge would peek out from under the drawer. */}
+      {/* Overview Mini-Map (Bottom-Right, offset horizontally left of control stack
+          so zero bounding-box overlap occurs and Minimize mini-map remains >=44x44px). */}
       {!isTableDrawerOpen && (
         <div
-          style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
-          className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+8rem)] right-2 sm:right-4 pointer-events-auto hidden lg:block transition-[right] duration-300"
+          style={{ right: rightOffset ? `calc(7rem + ${rightOffset}px)` : '7rem' }}
+          className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+2rem)] pointer-events-auto hidden lg:block transition-[right] duration-300"
         >
           {isMapReady && (
             <Suspense fallback={null}>
@@ -301,7 +298,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       {/* Unified Map Control Stack (Bottom-Right: camera/nav/layers only — Slice 1) */}
       <div
         style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
-        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] right-2 sm:right-4 pointer-events-auto transition-[right] duration-300"
+        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+2.75rem)] sm:bottom-[calc(env(safe-area-inset-bottom,0px)+2rem)] right-2 sm:right-4 flex flex-col items-end gap-2 pointer-events-auto transition-[right] duration-300"
       >
         <Suspense fallback={null}>
           <UnifiedMapControlStack
@@ -333,6 +330,8 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             mapRef={mapRef}
             activeLayers={activeLayers}
             setActiveLayers={setActiveLayers}
+            rightOffset={0}
+            className="relative bottom-auto right-auto"
           />
         </Suspense>
         {/* Canonical time-series utility trigger (Slice 1: owned by status zone, not Unified stack) */}
@@ -342,7 +341,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           aria-pressed={isTimeSeriesActive}
           aria-label={isTimeSeriesActive ? 'Yr — Close time-series slider' : 'Yr — Open spatial time-series slider'}
           title={isTimeSeriesActive ? 'Hide timeline' : 'Spatial timeline'}
-          className="pointer-events-auto mt-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 text-surface-700 dark:text-surface-300 shadow-xl backdrop-blur-md transition-colors hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+          className="pointer-events-auto flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 text-surface-700 dark:text-surface-300 shadow-xl backdrop-blur-md transition-colors hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring cursor-pointer"
         >
           <span className="text-xs font-mono tabular-nums font-bold" aria-hidden="true" title="Historical Aerial Imagery Year">Yr</span>
         </button>

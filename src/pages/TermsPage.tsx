@@ -62,7 +62,7 @@ export const TermsPage: React.FC = () => {
         <span className="text-surface-200">Terms of Use</span>
       </nav>
 
-      <main id="main-content" tabIndex={-1} className="max-w-3xl mx-auto space-y-8">
+      <div className="max-w-3xl mx-auto space-y-8">
         <header className="space-y-3">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <Scale className="w-4 h-4" />
@@ -173,7 +173,7 @@ export const TermsPage: React.FC = () => {
             </Link>
           </div>
         </section>
-      </main>
+      </div>
     </div>
   );
 };

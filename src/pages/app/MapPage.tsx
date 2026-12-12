@@ -4096,7 +4096,10 @@ export const MapPage = () => {
                 Sits top-left, clear of the top-centre search strip.
                 Non-interactive, so it needs no touch target. */}
               <div
-                className="absolute top-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-2 sm:left-4 z-[var(--z-tool-strip,30)] pointer-events-none flex items-center gap-2 rounded-lg border border-surface-200/70 bg-surface-50/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md max-w-[calc(100vw-9rem)]"
+                className={cn(
+                  "hidden md:flex absolute top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-[var(--z-tool-strip,30)] pointer-events-none items-center gap-2 rounded-lg border border-surface-200/70 bg-surface-50/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md max-w-[240px] lg:max-w-[260px] transition-[left] duration-300",
+                  !isPanelExpanded || isMapFullscreen ? "left-16" : "left-4",
+                )}
               >
                 <MapIcon className="h-3.5 w-3.5 shrink-0 text-primary-500" aria-hidden="true" />
                 <span className="truncate text-[11px] font-semibold tracking-tight text-surface-900">

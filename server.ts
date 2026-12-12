@@ -9567,14 +9567,27 @@ Your answers MUST adhere to the following rules:
         console.error('[SSR_ERROR] Failed to render map shell:', err);
         const indexPath = path.join(distPath, 'index.html');
         if (fs.existsSync(indexPath)) {
-          res.sendFile(indexPath);
+          res.sendFile('index.html', { root: distPath });
         } else {
           res.status(404).send('Not Found');
         }
       }
     });
 
-    // Middleware 3: Other static files (icons, manifest, etc)
+    // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json) with dotfiles
+    // allowed while keeping arbitrary root dotfiles ignored below.
+    app.use('/.well-known', express.static(path.join(distPath, '.well-known'), {
+      dotfiles: 'allow',
+      index: false,
+      fallthrough: true,
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.json')) {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        }
+      },
+    }));
+
+    // Middleware 4: Other static files (icons, manifest, etc)
     app.use(express.static(distPath, { 
       index: false, // Don't automatically serve index.html via middleware
       fallthrough: true 
@@ -9595,7 +9608,7 @@ Your answers MUST adhere to the following rules:
 
       const indexPath = path.join(distPath, 'index.html');
       if (fs.existsSync(indexPath)) {
-        res.sendFile(indexPath);
+        res.sendFile('index.html', { root: distPath });
       } else {
         res.status(404).send('Not Found');
       }

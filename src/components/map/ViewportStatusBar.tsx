@@ -89,7 +89,7 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
           onClick={handleCopyCoordinates}
           aria-label={copied ? "Coordinates copied to clipboard" : `Copy center coordinates ${lat.toFixed(4)}, ${lng.toFixed(4)} to clipboard`}
           title={copied ? "Copied to clipboard" : "Click to copy EPSG:4326 coordinates"}
-          className="flex items-center gap-1.5 px-1.5 py-0.5 rounded hover:bg-surface-200 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring group"
+          className="flex items-center gap-1.5 min-h-[24px] px-1.5 py-0.5 rounded hover:bg-surface-200 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] group"
         >
           {copied ? (
             <>

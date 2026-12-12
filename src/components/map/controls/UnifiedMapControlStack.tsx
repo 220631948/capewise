@@ -469,7 +469,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                 ? 'border-amber-500/40 bg-amber-500/10 text-amber-500 dark:text-amber-300'
                 : 'border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 text-surface-700 dark:text-surface-200 font-medium'
           )}
-          aria-label={`${apiCallsCount} of ${quotaLimit} API requests used. ${quotaExpanded ? 'Hide' : 'Show'} quota details`}
+          aria-label={`${apiCallsCount}/${quotaLimit} API requests used. ${quotaExpanded ? 'Hide' : 'Show'} quota details`}
           title={`API Quota: ${apiCallsCount}/${quotaLimit}`}
         >
           <span className={cn(

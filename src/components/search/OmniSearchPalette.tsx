@@ -962,10 +962,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           type="button"
           onClick={() => setIsOpen(true)}
           aria-label="Search address, erf, AI spatial query, layers"
-          className="flex items-center flex-1 min-w-0 text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="flex items-center flex-1 min-w-0 min-h-[36px] overflow-hidden text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
-          <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 mr-2.5" />
-          <span className="text-xs text-surface-700 select-none truncate pr-28 flex-1 font-medium">
+          <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 mr-2" />
+          <span className="text-xs text-surface-700 select-none truncate pr-2 flex-1 font-medium">
             Search address, erf, AI spatial query, layers
           </span>
         </button>

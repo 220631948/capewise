@@ -280,7 +280,7 @@ export const Map3DPage: React.FC = () => {
         )}
 
         {/* Floating Side Info Panel / Viewpoints Selector */}
-        <div className="absolute top-4 left-4 z-10 flex flex-col gap-3 max-w-sm w-full">
+        <div className="absolute top-4 left-3 sm:left-4 z-10 flex flex-col gap-3 max-w-[calc(100vw-5.25rem)] sm:max-w-sm w-full">
           {/* Main Context Card */}
           <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300">
             <div className="flex items-center gap-2 mb-2">
@@ -292,17 +292,18 @@ export const Map3DPage: React.FC = () => {
             </p>
 
             {/* Mode Selector */}
-            <div className="flex items-center justify-between border-t border-surface-200 dark:border-surface-300 pt-3 mt-1">
+            <div className="flex items-center justify-between gap-2 border-t border-surface-200 dark:border-surface-300 pt-3 mt-1">
               <span className="text-xs font-semibold text-surface-600">Basemap Mode</span>
-              <div className="flex bg-surface-50 dark:bg-surface-100 rounded-lg p-0.5 border border-surface-200 dark:border-surface-300 gap-0.5">
+              <div className="flex bg-surface-50 dark:bg-surface-100 rounded-lg p-0.5 border border-surface-200 dark:border-surface-300 gap-1">
                 {(['HYBRID', 'SATELLITE'] as const).map(mode => (
                   <button
                     key={mode}
+                    type="button"
                     onClick={() => setMapMode(mode)}
-                    className={`text-[10px] uppercase font-bold px-2.5 py-1 rounded-md transition-all ${
-                      mapMode === mode 
-                        ? 'bg-purple-600 text-white' 
-                        : 'text-surface-500 hover:text-surface-900 hover:bg-surface-100 dark:hover:bg-surface-200'
+                    className={`min-h-[32px] text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                      mapMode === mode
+                        ? 'bg-primary-600 text-surface-50 dark:bg-primary-600 dark:text-surface-900'
+                        : 'text-surface-600 hover:text-surface-900 hover:bg-surface-200'
                     }`}
                   >
                     {mode === 'HYBRID' ? 'Hybrid' : 'Satellite'}
@@ -339,51 +340,62 @@ export const Map3DPage: React.FC = () => {
         </div>
 
         {/* Floating Quick Navigation and Status Overlay */}
-        <div className="absolute top-4 right-4 z-10 flex flex-col items-end gap-3">
+        <div className="absolute top-4 right-3 sm:right-4 z-10 flex flex-col items-end gap-3">
           {/* Active Project/Context Banner */}
           {activeProject && (
-            <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-3 border border-surface-200 dark:border-surface-300 max-w-xs text-right">
-              <div className="text-[10px] text-purple-700 dark:text-purple-400 font-bold uppercase tracking-wider">PROJECT INTEL</div>
+            <div className="hidden sm:block bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-3 border border-surface-200 dark:border-surface-300 max-w-xs text-right">
+              <div className="text-[10px] text-primary-600 dark:text-primary-400 font-bold uppercase tracking-wider">PROJECT INTEL</div>
               <h3 className="font-bold text-xs text-surface-900 truncate mt-0.5">{activeProject.title}</h3>
             </div>
           )}
 
           {/* Custom Navigation HUD controls */}
-          <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-2 border border-surface-200 dark:border-surface-300 flex flex-col gap-1 w-10">
+          <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-1.5 border border-surface-200 dark:border-surface-300 flex flex-col gap-1">
             <button
+              type="button"
               onClick={() => handleZoom(0.8)}
               title="Zoom In"
-              className="h-8 w-8 rounded-lg hover:bg-surface-800 flex items-center justify-center text-surface-200 hover:text-white transition-all"
+              aria-label="Zoom In"
+              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <ZoomIn className="h-4 w-4" />
             </button>
             <button
+              type="button"
               onClick={() => handleZoom(1.25)}
               title="Zoom Out"
-              className="h-8 w-8 rounded-lg hover:bg-surface-800 flex items-center justify-center text-surface-200 hover:text-white transition-all border-b border-surface-800 pb-1"
+              aria-label="Zoom Out"
+              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <ZoomOut className="h-4 w-4" />
             </button>
+            <div className="h-px bg-surface-200 dark:bg-surface-300 my-0.5" aria-hidden="true" />
             <button
+              type="button"
               onClick={() => handleRotate(-45)}
               title="Rotate Counter-Clockwise"
-              className="h-8 w-8 rounded-lg hover:bg-surface-800 flex items-center justify-center text-surface-200 hover:text-white transition-all mt-1"
+              aria-label="Rotate Counter-Clockwise"
+              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Compass className="h-4 w-4 -rotate-45" />
             </button>
             <button
+              type="button"
               onClick={() => handleRotate(45)}
               title="Rotate Clockwise"
-              className="h-8 w-8 rounded-lg hover:bg-surface-800 flex items-center justify-center text-surface-200 hover:text-white transition-all"
+              aria-label="Rotate Clockwise"
+              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Compass className="h-4 w-4 rotate-45" />
             </button>
-            <div className="h-px bg-surface-800 my-0.5" />
+            <div className="h-px bg-surface-200 dark:bg-surface-300 my-0.5" aria-hidden="true" />
             <button
+              type="button"
               onClick={() => setIsMapFullscreen(!isMapFullscreen)}
               title={isMapFullscreen ? "Exit Fullscreen Immersive Viewport" : "Enter Fullscreen Immersive Viewport"}
-              className={`h-8 w-8 rounded-lg hover:bg-surface-800 flex items-center justify-center transition-all ${
-                isMapFullscreen ? 'text-amber-400 bg-surface-800' : 'text-surface-200 hover:text-white'
+              aria-label={isMapFullscreen ? "Exit Fullscreen Immersive Viewport" : "Enter Fullscreen Immersive Viewport"}
+              className={`min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                isMapFullscreen ? 'text-state-warning bg-surface-200' : 'text-surface-700 hover:text-surface-900'
               }`}
             >
               {isMapFullscreen ? (
