@@ -150,12 +150,38 @@ export default function AddressPointLayer({
     };
   }, [visible, center, radiusM, activeSuburbs, isInScope]);
 
-  if (!visible || features.length === 0) return null;
-
+  // Hooks must run unconditionally: the early return below would otherwise
+  // skip these and change the hook count between renders (React error #310).
   const geojson: FeatureCollection = useMemo(
     () => ({ type: 'FeatureCollection', features }),
     [features]
   );
+
+  // --- Interaction handlers ---
+  useEffect(() => {
+    const mapInstance = mapRef.current?.getMap();
+    if (!mapInstance) return;
+
+    const handleClick = (e: MapMouseEvent) => {
+      const features = mapInstance.queryRenderedFeatures(e.point, {
+        layers: [ADDRESS_POINT_LAYER_IDS.unclustered],
+      });
+      if (features.length === 0) return;
+      const props = features[0].properties as Partial<CctAddressRecord> & { objectId?: number };
+      const objectId = props.objectId;
+      if (objectId == null) return;
+      const record = features[0].properties as CctAddressRecord;
+      onAddressClick?.(record as CctAddressRecord);
+    };
+
+    mapInstance.on('click', ADDRESS_POINT_LAYER_IDS.unclustered, handleClick);
+
+    return () => {
+      mapInstance.off('click', ADDRESS_POINT_LAYER_IDS.unclustered, handleClick);
+    };
+  }, [mapRef, onAddressClick]);
+
+  if (!visible || features.length === 0) return null;
 
   const fillLayer: LayerProps = {
     id: ADDRESS_POINT_LAYER_IDS.clusters,
@@ -212,30 +238,6 @@ export default function AddressPointLayer({
       'circle-opacity': 0.9,
     },
   };
-
-  // --- Interaction handlers ---
-  useEffect(() => {
-    const mapInstance = mapRef.current?.getMap();
-    if (!mapInstance) return;
-
-    const handleClick = (e: MapMouseEvent) => {
-      const features = mapInstance.queryRenderedFeatures(e.point, {
-        layers: [ADDRESS_POINT_LAYER_IDS.unclustered],
-      });
-      if (features.length === 0) return;
-      const props = features[0].properties as Partial<CctAddressRecord> & { objectId?: number };
-      const objectId = props.objectId;
-      if (objectId == null) return;
-      const record = features[0].properties as CctAddressRecord;
-      onAddressClick?.(record as CctAddressRecord);
-    };
-
-    mapInstance.on('click', ADDRESS_POINT_LAYER_IDS.unclustered, handleClick);
-
-    return () => {
-      mapInstance.off('click', ADDRESS_POINT_LAYER_IDS.unclustered, handleClick);
-    };
-  }, [mapRef, onAddressClick]);
 
   return (
     <Source
