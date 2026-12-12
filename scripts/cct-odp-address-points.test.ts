@@ -3,16 +3,19 @@
  * FILE: scripts/cct-odp-address-points.test.ts
  * PURPOSE:
  *   TDD test suite for CCT Street Address Numbers Tier 3 query
- *   (ODP_SPLIT_6 / layer 1) in cctOpenDataClient.ts.
+ *   (ODP_SPLIT_6 / layer 1) in cctOpenDataClient.ts and registry rights
+ *   parity for address_points (DATA-023) in mapLayerRegistry.ts.
  *   Covers AC-1 (interface shape), AC-2/AC-3 (query + provenance),
  *   Null Island rejection, Western Cape bounds rejection,
- *   live-query field mapping, and service-unavailable fallback.
- * RESPONSIBILITIES: Assert address-record contract and rejection/fallback behaviour.
+ *   live-query field mapping, service-unavailable fallback,
+ *   and layerDataRights / provenance / clustering metadata assertions.
+ * RESPONSIBILITIES: Assert address-record contract, rejection/fallback behaviour, and approved registry rights.
  * ARCHITECTURE ROLE: Runtime regression suite executed by test:quality.
- * KEY ELEMENTS: Mocked globalThis.fetch for deterministic upstream responses.
- * DATA FLOW: (lng, lat) -> /api/proxy -> ODP_SPLIT_6/layer 1 -> CctAddressRecord[].
+ * KEY ELEMENTS: Mocked globalThis.fetch for deterministic upstream responses; mapLayerRegistry rights checks.
+ * DATA FLOW: (lng, lat) -> /api/proxy -> ODP_SPLIT_6/layer 1 -> CctAddressRecord[]; registry id -> layerDataRights.
  * CHANGE NOTES:
  *   - 2026-11-28: Created for AC-1 through AC-4 (Tier 3 street address points).
+ *   - 2026-12-11: Added layerDataRights('address_points') === 'approved', schools === 'unverified', and DATA-023 provenance/clustering assertions (Slice 3A).
  * ============================================================
  */
 import { test, describe, beforeEach, afterEach } from 'node:test';
@@ -21,6 +24,7 @@ import {
   queryCctStreetAddressNumbers,
   type CctAddressRecord,
 } from '../src/source_connectors/cctOpenDataClient';
+import { getLayer, layerDataRights } from '../src/registry/mapLayerRegistry';
 
 const originalFetch = globalThis.fetch as typeof fetch | undefined;
 
@@ -164,5 +168,22 @@ describe('cct-odp-address-points (Tier 3 street address numbers)', () => {
     const result = await queryCctStreetAddressNumbers(18.406, -34.123);
     assert.equal(Array.isArray(result), true);
     assert.equal(result.length, 0);
+  });
+
+  test('DATA-023: address_points carries approved rights while schools remains unverified', () => {
+    assert.equal(layerDataRights('address_points'), 'approved');
+    assert.equal(layerDataRights('street_address_numbers'), 'approved');
+    assert.equal(layerDataRights('odp_address_numbers'), 'approved');
+    assert.equal(layerDataRights('cct_address_numbers'), 'approved');
+    assert.equal(layerDataRights('schools'), 'unverified');
+
+    const layer = getLayer('address_points');
+    assert.ok(layer, 'address_points layer must exist in MAP_LAYER_REGISTRY');
+    assert.equal(layer.licenceDatasetId, 'DATA-023');
+    assert.equal(layer.sourceId, 'cct-odp-street-address-numbers');
+    assert.match(layer.attribution ?? '', /City of Cape Town/);
+    assert.equal(layer.metadata?.epsg, '4326');
+    assert.equal(layer.metadata?.recordCountEstimate, '866,457');
+    assert.deepEqual(layer.metadata?.clustering, { radius: 60, maxZoom: 14 });
   });
 });

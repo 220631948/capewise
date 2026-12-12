@@ -95,6 +95,7 @@
  *   - 2026-12-06 (Beyond Limits Cycle 2): Added licenceDatasetId linking every source-backed layer
  *     to docs/planning/08-licence-registry.json (DATA-019..030) and added live ODP_SPLIT_3 URL to
  *     heritage_protection (DATA-022).
+ *   - 2026-12-11 (Slice 3A): Approved address_points rights ('approved') citing DATA-023.
  *
  * AI AGENT NOTES:
  *   - Add new layers here only; do not edit useVectorLayer or
@@ -704,7 +705,11 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     maxZoom: 22,
     style: { color: '#0e98d9', icon: 'map-pin' },
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/1',
+    // DATA-023: City of Cape Town Open Data Portal (ODP_SPLIT_6/1), city-owned,
+    // permitted-with-attribution, reviewRequired: false (verified 2026-11-28).
+    rights: 'approved',
     licenceDatasetId: 'DATA-023',
+    license: 'City of Cape Town Open Data Terms of Use (capetown.gov.za/General/Terms-of-use-open-data) — city-owned open data permitted with attribution (DATA-023, reviewRequired: false)',
     attribution: 'City of Cape Town — Open Data Portal (live)',
     legend: { type: 'color', items: [{ label: 'Address point', color: '#0e98d9' }] },
     description: 'CCT ODP Street Address Numbers (866,457 points, ODP_SPLIT_6/layer 1). Server-side spatial query + client-side clustering (60px radius, breakout at zoom 14).',
