@@ -180,59 +180,8 @@ export default function SuburbBoundaryLayer({
     };
   }, [visible]);
 
-  if (!visible || geometry.features.length === 0) return null;
-
-  const fillLayer: LayerProps = {
-    id: SUBURB_BOUNDARY_LAYER_IDS.fill,
-    type: 'fill',
-    source: SUBURB_BOUNDARY_LAYER_IDS.source,
-    paint: {
-      ...(tokens.fill ? { 'fill-color': tokens.fill } : {}),
-      'fill-opacity': 0.15,
-    },
-  };
-
-  const lineLayer: LayerProps = {
-    id: SUBURB_BOUNDARY_LAYER_IDS.line,
-    type: 'line',
-    source: SUBURB_BOUNDARY_LAYER_IDS.source,
-    paint: {
-      ...(tokens.line ? { 'line-color': tokens.line } : {}),
-      'line-width': 1.5,
-    },
-  };
-
-  const symbolLayer: LayerProps = {
-    id: SUBURB_BOUNDARY_LAYER_IDS.symbol,
-    type: 'symbol',
-    source: SUBURB_BOUNDARY_LAYER_IDS.source,
-    minzoom: 11,
-    layout: {
-      'text-field': ['coalesce', ['get', 'WARD_NAME'], ['get', 'WARD_CODE'], ''],
-      'text-font': ['Noto Sans Bold'],
-      'text-size': 11,
-      'text-allow-overlap': false,
-    },
-    paint: {
-      ...(tokens.label ? { 'text-color': tokens.label } : {}),
-      ...(tokens.halo ? { 'text-halo-color': tokens.halo } : {}),
-      'text-halo-width': 1.2,
-    },
-  };
-
-  const hoverLayer: LayerProps = {
-    id: SUBURB_BOUNDARY_LAYER_IDS.hover,
-    type: 'line',
-    source: SUBURB_BOUNDARY_LAYER_IDS.source,
-    paint: {
-      'line-color': '#f59e0b', // amber-500 hover highlight
-      'line-width': 4,
-      'line-opacity': 0,
-      'line-dasharray': [4, 2],
-    },
-    filter: ['==', ['get', 'WARD_NAME'], ''],
-  };
-
+  // Hooks must run unconditionally: the early return below would otherwise
+  // skip these and change the hook count between renders (React error #310).
   // --- Interaction handlers (imperative; layers are declarative) ---
   useEffect(() => {
     const mapInstance = mapRef.current?.getMap();
@@ -329,6 +278,59 @@ export default function SuburbBoundaryLayer({
       );
     });
   }, [mapRef, activeSuburbs, isInScope, geometry]);
+
+  if (!visible || geometry.features.length === 0) return null;
+
+  const fillLayer: LayerProps = {
+    id: SUBURB_BOUNDARY_LAYER_IDS.fill,
+    type: 'fill',
+    source: SUBURB_BOUNDARY_LAYER_IDS.source,
+    paint: {
+      ...(tokens.fill ? { 'fill-color': tokens.fill } : {}),
+      'fill-opacity': 0.15,
+    },
+  };
+
+  const lineLayer: LayerProps = {
+    id: SUBURB_BOUNDARY_LAYER_IDS.line,
+    type: 'line',
+    source: SUBURB_BOUNDARY_LAYER_IDS.source,
+    paint: {
+      ...(tokens.line ? { 'line-color': tokens.line } : {}),
+      'line-width': 1.5,
+    },
+  };
+
+  const symbolLayer: LayerProps = {
+    id: SUBURB_BOUNDARY_LAYER_IDS.symbol,
+    type: 'symbol',
+    source: SUBURB_BOUNDARY_LAYER_IDS.source,
+    minzoom: 11,
+    layout: {
+      'text-field': ['coalesce', ['get', 'WARD_NAME'], ['get', 'WARD_CODE'], ''],
+      'text-font': ['Noto Sans Bold'],
+      'text-size': 11,
+      'text-allow-overlap': false,
+    },
+    paint: {
+      ...(tokens.label ? { 'text-color': tokens.label } : {}),
+      ...(tokens.halo ? { 'text-halo-color': tokens.halo } : {}),
+      'text-halo-width': 1.2,
+    },
+  };
+
+  const hoverLayer: LayerProps = {
+    id: SUBURB_BOUNDARY_LAYER_IDS.hover,
+    type: 'line',
+    source: SUBURB_BOUNDARY_LAYER_IDS.source,
+    paint: {
+      'line-color': '#f59e0b', // amber-500 hover highlight
+      'line-width': 4,
+      'line-opacity': 0,
+      'line-dasharray': [4, 2],
+    },
+    filter: ['==', ['get', 'WARD_NAME'], ''],
+  };
 
   return (
     <Source id={SUBURB_BOUNDARY_LAYER_IDS.source} type="geojson" data={geometry}>
