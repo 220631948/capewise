@@ -232,6 +232,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     site. Identity is taken only from the verified token and the handler never
  *     reads req.body, so a bodyless POST succeeds here (it throws for
  *     property-leads, which destructures) — both behaviors are pinned by tests.
+ *   - 2026-12-11 (Slice 1B): Mounted registerSuburbRoutes(app) from
+ *     src/server/routes/suburbRoutes.ts so GET /api/suburbs and
+ *     GET /api/suburbs/choropleth are live before the /api 404 catch-all and
+ *     SPA fallback.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -435,6 +439,7 @@ import {
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
+import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -5884,6 +5889,7 @@ Your answers MUST adhere to the following rules:
   app.use(createAccessibilityRouter(undefined, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
   app.use(createNdviRouter());
+  registerSuburbRoutes(app);
 
   app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
     const db = getDb();
