@@ -56,6 +56,7 @@
  *   - 2026-10-28 (B3): reverted the neutral-* pin to auto-flipping surface-* chrome
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized telemetry trigger button and panel container to neutral-900/95 to prevent dark-mode white inversion.
+ *   - 2026-12-11: Subscribed to maps diagnostics via subscribeMapsDiagnostics with unmount-safe guard on exclusive-expand handler.
  *   - 2026-11-07 (Workstream 3): Applied Refined Spatial Studio aesthetic (adaptive glassmorphic shell bg-surface-50/90 dark:bg-surface-900/90, text-[10px] uppercase micro-labels, tabular-nums font-mono text-xs font-semibold spatial metrics, min-44px touch targets with focus-ring, full token safety eliminating raw text-white).
  *
  * AI AGENT NOTES:
@@ -76,7 +77,7 @@ import {
   Activity,
   X
 } from 'lucide-react';
-import { getHttpLogs, MapsDiagnostics, HttpDiagnosticLog, MapsDiagnosticEvent } from '../../utils/mapsDiagnostics';
+import { getHttpLogs, MapsDiagnostics, subscribeMapsDiagnostics, HttpDiagnosticLog, MapsDiagnosticEvent } from '../../utils/mapsDiagnostics';
 import { useAuth } from '../../contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { db } from '../../lib/firebase';
@@ -326,12 +327,13 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
     };
 
     const handleExclusive = (e: any) => {
+      if (!isMounted) return;
       if (e.detail?.source && e.detail.source !== 'diagnostics-overlay') {
         setIsOpen(false);
       }
     };
 
-    window.addEventListener('maps-diagnostic-update', handleUpdate);
+    const unsubscribeDiagnostics = subscribeMapsDiagnostics(handleUpdate);
     window.addEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
     const interval = isOpen ? setInterval(updateMetrics, 2000) : null;
 
@@ -339,7 +341,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       isMounted = false;
       clearTimeout(initialTimer);
       if (updateTimer) clearTimeout(updateTimer);
-      window.removeEventListener('maps-diagnostic-update', handleUpdate);
+      unsubscribeDiagnostics();
       window.removeEventListener('capewise:hud:exclusive-expand', handleExclusive as EventListener);
       if (interval) clearInterval(interval);
     };

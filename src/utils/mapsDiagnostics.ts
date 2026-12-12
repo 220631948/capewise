@@ -19,6 +19,7 @@
  * KEY ELEMENTS:
  *   - MapsDiagnosticEvent, HttpDiagnosticLog interfaces
  *   - MapsDiagnostics class (getEvents, addEvent, clearEvents)
+ *   - subscribeMapsDiagnostics(), cancelPendingDiagnosticDispatch()
  *   - wrappedDiagnosticFetch(), initializeMapsDiagnosticMonitor()
  *
  * DEPENDENCIES:
@@ -40,7 +41,9 @@
  *     patch with circular-safe serializer and used originalConsoleError to avoid infinite loops.
  *   - 2026-09-04 Zero-console: Routed benign Firestore offline notifications to console.info
  *     so offline test environments do not trigger false-positive Lighthouse console error audits.
- *   - 2026-09-06: Stabilized React side-effects and main-thread bootup: deferred
+ *   - 2026-12-11: Added subscribeMapsDiagnostics with active-subscription lifecycle
+ *     guard and deterministic timer/idle-callback cancellation helpers so subscribers
+ *     cannot receive early or post-unmount notifications.
  *     monitoring setup and event dispatching via requestIdleCallback (fallback
  *     setTimeout 2000ms), added reentrancy guard (__isHandlingError) to console.error
  *     patch to eliminate recursive updates, suppressed Algolia missing-index errors,
@@ -144,12 +147,64 @@ export const wrappedDiagnosticFetch = async (input: RequestInfo | URL, init?: Re
 // Store this wrapper in globalThis.__mapsDiagnosticsFetch
 (globalThis as any).__mapsDiagnosticsFetch = wrappedDiagnosticFetch;
 
-let dispatchDebounceTimer: any = null;
+let dispatchDebounceTimer: ReturnType<typeof setTimeout> | number | null = null;
+let dispatchUsesIdleCallback = false;
+let initScheduleHandle: ReturnType<typeof setTimeout> | number | null = null;
+let initUsesIdleCallback = false;
+
+export function cancelPendingDiagnosticDispatch(): void {
+  if (typeof window === 'undefined') {
+    dispatchDebounceTimer = null;
+    return;
+  }
+  if (dispatchDebounceTimer !== null) {
+    if (dispatchUsesIdleCallback && typeof window.cancelIdleCallback === 'function') {
+      window.cancelIdleCallback(dispatchDebounceTimer as number);
+    } else {
+      clearTimeout(dispatchDebounceTimer as ReturnType<typeof setTimeout>);
+    }
+    dispatchDebounceTimer = null;
+  }
+}
+
+export function subscribeMapsDiagnostics(listener: (detail?: unknown) => void): () => void {
+  if (typeof window === 'undefined') {
+    return () => {};
+  }
+  let active = true;
+  const handler = (event: Event) => {
+    if (!active) return;
+    listener((event as CustomEvent).detail);
+  };
+  window.addEventListener('maps-diagnostic-update', handler);
+  return () => {
+    active = false;
+    window.removeEventListener('maps-diagnostic-update', handler);
+  };
+}
+
+export function resetMapsDiagnosticMonitorForTests(): void {
+  cancelPendingDiagnosticDispatch();
+  if (typeof window !== 'undefined' && initScheduleHandle !== null) {
+    if (initUsesIdleCallback && typeof window.cancelIdleCallback === 'function') {
+      window.cancelIdleCallback(initScheduleHandle as number);
+    } else {
+      clearTimeout(initScheduleHandle as ReturnType<typeof setTimeout>);
+    }
+    initScheduleHandle = null;
+  }
+  if (typeof window !== 'undefined') {
+    delete (window as any).__mapsDiagnosticsInitialized;
+  }
+}
+
 function scheduleDiagnosticDispatch(detail?: any) {
   if (typeof window === 'undefined') return;
-  if (dispatchDebounceTimer) return;
-  
-  const schedule = typeof window.requestIdleCallback === 'function'
+  if (dispatchDebounceTimer !== null) return;
+
+  const useIdle = typeof window.requestIdleCallback === 'function';
+  dispatchUsesIdleCallback = useIdle;
+  const schedule = useIdle
     ? (cb: () => void) => window.requestIdleCallback(cb, { timeout: 2000 })
     : (cb: () => void) => setTimeout(cb, 150);
 
@@ -209,11 +264,14 @@ export function initializeMapsDiagnosticMonitor() {
   if ((window as any).__mapsDiagnosticsInitialized) return;
   (window as any).__mapsDiagnosticsInitialized = true;
 
-  const scheduleInit = typeof window.requestIdleCallback === 'function'
+  const useIdle = typeof window.requestIdleCallback === 'function';
+  initUsesIdleCallback = useIdle;
+  const scheduleInit = useIdle
     ? (cb: () => void) => window.requestIdleCallback(cb, { timeout: 2000 })
     : (cb: () => void) => setTimeout(cb, 200);
 
-  scheduleInit(() => {
+  initScheduleHandle = scheduleInit(() => {
+    initScheduleHandle = null;
     // Log initial starting sequence
     MapsDiagnostics.addEvent({
       type: 'info',

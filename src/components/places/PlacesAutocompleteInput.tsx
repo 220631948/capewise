@@ -23,7 +23,7 @@
  *   - handleSelect: /api/maps/places/:placeId lookup
  *
  * DEPENDENCIES:
- *   - use-debounce hook
+ *   - @/hooks/useDebouncedValue
  *   - GooglePlaceResult type (../../hooks/useGooglePlaces)
  *   - lucide-react icons, cn utility
  *
@@ -37,12 +37,13 @@
  *   - Suggestions fetched only when debounced query length >= 3
  *   - Uses app proxy endpoints, not direct Google APIs
  *   - Added aria-label on input for WCAG form field labeling compliance.
+ *   - 2026-12-11: Replaced render-phase use-debounce with effect-driven useDebouncedValue.
  *   - 2026-09-21 (P0-2): formatSg26Code(erf) without address-as-allotment misuse.
  * ============================================================
  */
 import React, { useState, useEffect, useRef } from 'react';
 import { MapPin, Search, Loader2, X, Building } from 'lucide-react';
-import { useDebounce } from 'use-debounce';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { cn } from '@/lib/utils';
 import { GooglePlaceResult } from '@/hooks/useGooglePlaces';
 import { formatSg26Code } from '@/types/domain';
@@ -61,7 +62,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
   sessionToken
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [debouncedSearch] = useDebounce(searchTerm, 300);
+  const debouncedSearch = useDebouncedValue(searchTerm, 300);
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);

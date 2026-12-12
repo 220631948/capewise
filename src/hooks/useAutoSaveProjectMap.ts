@@ -22,7 +22,7 @@
  *
  * DEPENDENCIES:
  *   - react (useEffect, useRef)
- *   - use-debounce (useDebounce)
+ *   - ./useDebouncedValue (useDebouncedValue)
  *   - @/contexts/WorkspaceContext (activeProject, updateProject)
  *
  * DATA FLOW:
@@ -32,6 +32,7 @@
  *     updateProject(activeProject.id, { mapState }) after debounce + diff
  *
  * CHANGE NOTES:
+ *   - 2026-12-11: Replaced render-phase use-debounce with effect-driven useDebouncedValue to eliminate React 19 unmounted-fiber state update warnings.
  *   - Skips the first render to avoid overwriting restored state
  *   - Debug logging is emitted on every change check
  *
@@ -40,7 +41,7 @@
  * ============================================================
  */
 import { useEffect, useRef } from 'react';
-import { useDebounce } from 'use-debounce';
+import { useDebouncedValue } from './useDebouncedValue';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 
 export interface MapState {
@@ -54,7 +55,7 @@ export interface MapState {
 
 export function useAutoSaveProjectMap(currentMapState: MapState) {
   const { activeProject, updateProject } = useWorkspace();
-  const [debouncedMapState] = useDebounce(currentMapState, 2000); // 2-second debounce
+  const debouncedMapState = useDebouncedValue(currentMapState, 2000); // 2-second debounce
   const isFirstRender = useRef(true);
   const lastSavedStateRef = useRef<MapState | null>(null);
 

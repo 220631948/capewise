@@ -19,6 +19,7 @@
  *   - Strict POPIA zero-PII presentation
  *
  * CHANGE NOTES:
+ *   - 2026-12-11: Guard verifiedAt formatting against Invalid Date, prevent failed inflight cache responses from populating verification state, and strip internal ADR-0022 / PBI-042 markers from UI copy.
  *   - 2026-11-07: Added id/name attributes to seal query and file upload inputs to satisfy accessibility standards.
  * ============================================================
  */
@@ -41,6 +42,13 @@ import {
 } from 'lucide-react';
 import type { SanitizedPublicVerification } from '@/services/reports/ReportVerificationService';
 
+export function formatVerificationTimestamp(verifiedAt?: string | null): string | null {
+  if (!verifiedAt || !Number.isFinite(Date.parse(verifiedAt))) {
+    return null;
+  }
+  return new Date(verifiedAt).toLocaleString();
+}
+
 export const VerifyReportPage: React.FC = () => {
   const { sealId: routeSealId } = useParams<{ sealId?: string }>();
   const navigate = useNavigate();
@@ -62,7 +70,7 @@ export const VerifyReportPage: React.FC = () => {
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileVerificationStatus, setFileVerificationStatus] = useState<'idle' | 'match' | 'tampered'>('idle');
 
-  const inflightFetchCache = useRef<Map<string, Promise<SanitizedPublicVerification>>>(new Map());
+  const inflightFetchCache = useRef<Map<string, Promise<SanitizedPublicVerification | null>>>(new Map());
 
   const fetchVerification = useCallback(async (identifier: string, artifactSha?: string) => {
     if (!identifier || identifier.trim().length < 6) return;
@@ -73,7 +81,10 @@ export const VerifyReportPage: React.FC = () => {
     const existing = inflightFetchCache.current.get(key);
     if (existing) {
       try {
-        setVerification(await existing);
+        const cached = await existing;
+        if (cached) {
+          setVerification(cached);
+        }
       } catch {
         // error already handled by the original caller
       }
@@ -83,7 +94,7 @@ export const VerifyReportPage: React.FC = () => {
     setLoading(true);
     setError(null);
 
-    const promise = (async () => {
+    const promise = (async (): Promise<SanitizedPublicVerification | null> => {
       try {
         const url = artifactSha
           ? `/api/reports/verify/${encodeURIComponent(identifier.trim())}?artifactSha256=${encodeURIComponent(artifactSha)}`
@@ -96,11 +107,11 @@ export const VerifyReportPage: React.FC = () => {
           if (res.status === 404) {
             setError(data.attestationText || 'Digest or shortcode not registered in CapeWise cryptographic registry.');
             setVerification(null);
-            return data;
+            return null;
           } else {
             setError(data.error || 'Verification request failed. Please check the identifier.');
             setVerification(null);
-            return data;
+            return null;
           }
         }
 
@@ -199,6 +210,8 @@ export const VerifyReportPage: React.FC = () => {
       setFileComputing(false);
     }
   };
+
+  const verifiedTimestampLabel = formatVerificationTimestamp(verification?.verifiedAt);
 
   return (
     <div className="min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -313,10 +326,14 @@ export const VerifyReportPage: React.FC = () => {
                   </div>
                   <p className="text-xs text-surface-400 pt-0.5">
                     {verification.status === 'verified' && verification.artifactVerified === true
-                      ? `PDF bytes matched the sealed record digest at ${new Date(verification.verifiedAt).toLocaleString()}`
+                      ? verifiedTimestampLabel
+                        ? `PDF bytes matched the sealed record digest at ${verifiedTimestampLabel}`
+                        : 'PDF bytes matched the sealed record digest'
                       : verification.status === 'verified'
                       ? 'Metadata registered in CapeWise trust ledger; PDF bytes were not compared.'
-                      : `Evaluation against CapeWise immutable trust ledger at ${new Date(verification.verifiedAt).toLocaleString()}`}
+                      : verifiedTimestampLabel
+                      ? `Evaluation against CapeWise immutable trust ledger at ${verifiedTimestampLabel}`
+                      : 'Evaluation against CapeWise immutable trust ledger'}
                   </p>
                 </div>
               </div>
@@ -330,12 +347,12 @@ export const VerifyReportPage: React.FC = () => {
               </div>
             </div>
 
-            {/* ADR-0022 Regulatory Scheme Currency Warning */}
+            {/* Regulatory Scheme Currency Warning */}
             {verification.statutoryCurrency && !verification.statutoryCurrency.schemeCurrent && (
               <div className="bg-amber-950/40 border border-amber-800/80 rounded-xl p-4 flex items-start gap-3 text-amber-300">
                 <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                 <div className="text-xs space-y-1">
-                  <span className="font-semibold text-amber-200">ADR-0022 Statutory Scheme Amendment Notice</span>
+                  <span className="font-semibold text-amber-200">Statutory Scheme Amendment Notice</span>
                   <p>{verification.statutoryCurrency.advisoryNotice}</p>
                 </div>
               </div>
@@ -374,7 +391,7 @@ export const VerifyReportPage: React.FC = () => {
             <div className="space-y-3">
               <h3 className="text-sm font-semibold text-surface-300 uppercase tracking-wider flex items-center gap-2">
                 <Scale className="w-4 h-4 text-emerald-400" />
-                Decoupled Statutory & Authenticity Claims (PBI-042)
+                Decoupled Statutory & Authenticity Claims
               </h3>
               
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

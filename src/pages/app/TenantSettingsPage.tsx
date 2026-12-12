@@ -41,6 +41,7 @@
  *   - 2026-09-04 UI/UX: toggles use Switch primitive (focus ring, no gray-300);
  *     selects meet 44px with focus-ring token; logo hint minimum 11px.
  *   - 2026-09-04 UI/UX: brand-icon section heading uses span (not unassociated label).
+ *   - 2026-12-11: Subscribed to maps diagnostics via subscribeMapsDiagnostics and guarded async tenant loadData state updates against unmount.
  *   - 2026-09-20 Privacy & Analytics tab: GA4 consent Switch seeded from
  *     ga4AnalyticsHelper.getAnalyticsConsent(); onCheckedChange persists via
  *     setAnalyticsConsent (granted/denied union); status badge + POPIA
@@ -74,7 +75,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Switch';
-import { MapsDiagnostics, MapsDiagnosticEvent } from '@/utils/mapsDiagnostics';
+import { MapsDiagnostics, subscribeMapsDiagnostics, MapsDiagnosticEvent } from '@/utils/mapsDiagnostics';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
@@ -135,28 +136,34 @@ export const TenantSettingsPage: React.FC = () => {
   const [mapsEvents, setMapsEvents] = useState<MapsDiagnosticEvent[]>([]);
 
   useEffect(() => {
+    let isMounted = true;
     async function loadData() {
       if (profile?.tenantId) {
         try {
           const t = await getTenant(profile.tenantId);
+          if (!isMounted) return;
           setTenant(t);
           setOrgName(t?.name || '');
         } catch (e: any) {
           console.error("Error loading tenant", e);
         }
       }
-      setLoading(false);
+      if (isMounted) {
+        setLoading(false);
+      }
     }
     loadData();
     
     // Load map diagnostics
     setMapsEvents(MapsDiagnostics.getEvents());
-    const handleDiagnosticsUpdate = () => {
-      setMapsEvents(MapsDiagnostics.getEvents());
-    };
-    window.addEventListener('maps-diagnostic-update', handleDiagnosticsUpdate);
+    const unsubscribeDiagnostics = subscribeMapsDiagnostics(() => {
+      if (isMounted) {
+        setMapsEvents(MapsDiagnostics.getEvents());
+      }
+    });
     return () => {
-      window.removeEventListener('maps-diagnostic-update', handleDiagnosticsUpdate);
+      isMounted = false;
+      unsubscribeDiagnostics();
     };
   }, [profile?.tenantId]);
 
