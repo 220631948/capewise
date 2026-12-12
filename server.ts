@@ -1242,6 +1242,10 @@ async function startServer() {
     }
   });
 
+  // Health Check — registered unconditionally before the dev/prod branch so
+  // /api/health answers in production (dist) as well as dev (Vite middleware).
+  registerHealthRoute(app, { getAdminApp: () => adminApp });
+
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
   //
@@ -9611,11 +9615,9 @@ Your answers MUST adhere to the following rules:
       appType: "spa",
     });
 
-    // Health Check - registered before Vite SPA middleware so /api/health
-    // is not swallowed by the SPA fallback (see git history: was registered
-    // after vite.middlewares, causing 404 on /api/health in dev mode).
-    registerHealthRoute(app, { getAdminApp: () => adminApp });
-
+    // /api/health is already registered above startServer's dev/prod branch,
+    // so it matches before vite.middlewares and is not swallowed by the SPA
+    // fallback in dev mode.
     app.use(vite.middlewares);
   } else {
     // Production: Serve static assets from 'dist'
