@@ -3,7 +3,7 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-10-27 (§Testing reality corrected: the `test:security` CI-gate claim was false and CI has had no runner allocated since 2026-10-07; real lanes are test:quality/test:authz/test:domain/test:unit/test:all)
+LAST-VERIFIED: 2026-12-05 (CI executes and gates merges again: validate runs quality/authz/domain/unit/rules/compliance; runner prerequisites are python3-gdal, Temurin 21, firebase-tools)
 CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/git-and-ci.md during instruction-system refactor; fact corrections applied
   - 2026-11-29: Tracked-file caveat corrected — the negation ladder does NOT re-include
     `.claude/settings.json` (it is ignored at `.gitignore:146-149` and untracked); the
@@ -45,7 +45,7 @@ Node 22, and checks out with:
 | Action | Version (verified 2026-10-02) |
 | ------ | ----------------------------- |
 | `actions/checkout` | `@v4` |
-| `actions/setup-node` | `@v4` (Node 22) |
+| `actions/setup-node` | `@v6` (Node 22) |
 | `gitleaks/gitleaks-action` | `@v2` |
 
 Steps that must be green in `validate`:
@@ -56,6 +56,11 @@ Steps that must be green in `validate`:
 | TypeScript | `npx tsc --noEmit` | Must emit zero errors |
 | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
 | Quality regression | `npm run test:quality` | Runs `src/services/planning/capewise-quality.regression.test.ts`, pinning FY band outputs and planning quality baselines |
+| Authorization | `npm run test:authz` | Claims-first role/tenancy matrix |
+| Domain | `npm run test:domain` | Field survey + domain suites; `scripts/field/*.py` needs `osgeo`, so the job installs `python3-gdal` first |
+| Unit | `npm run test:unit` | Component/service unit suites |
+| Firestore rules | `npm run test:rules` | Emulator harness; needs the `firebase-tools` CLI and a JDK >= 21 (the CLI refuses older runtimes) |
+| Compliance | `npm run compliance:check` | Mechanical preconditions only; human-assessed items stay MANUAL_REQUIRED |
 
 **Composite action note:** `.github/actions/run-gates/action.yml` bundles eslint + tsc so
 gate definitions cannot drift, but `ci.yml` currently inlines those two steps instead of
@@ -86,11 +91,14 @@ gated anything. The previous line on this page asserted that CI gated on the
 defect class AGENTS.md §11 records as the standing cautionary case, and it survived because
 the phantom-script guard scanned only six files.
 
-CI reality (re-verified 2026-10-27): `.github/workflows/ci.yml` *defines* a `validate` job
-running ESLint, `tsc --noEmit`, build and `test:quality`, but no runner has been allocated
-to this repository since 2026-10-07, so the job cannot execute and the required status
-context can never report. CI is documentation, not enforcement. `npm run gates` is the only
-check set that actually executes, and it must be run locally before any push.
+CI reality (re-verified 2026-12-05): `.github/workflows/ci.yml` executes on trunk pushes and
+pull requests. `validate` runs ESLint, `tsc --noEmit`, build, `test:quality`, `test:authz`,
+`test:domain`, `test:unit`, `test:rules`, `compliance:check`, then the conflict-marker,
+doc-link, governance and security gates. The runner image lacks three host prerequisites, so
+the workflow installs them: `python3-gdal` (field suite `osgeo` imports), Temurin JDK 21
+(`firebase-tools` refuses older Java), and the global `firebase-tools` CLI (the emulator
+harness shells out to it; `package.json` carries only the client SDK). `npm run gates` remains
+the local check set, but it is no longer the only enforcement.
 
 ## Local gate
 
