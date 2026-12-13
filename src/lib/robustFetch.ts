@@ -137,10 +137,12 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
     try {
       const response = await fetch(url, options);
 
-      // Retry on 429 (Too Many Requests), 503 (Service Unavailable).
-      // Retry 500 at most once: deterministic upstream failures (dead
-      // municipal services) must not consume the full backoff ladder.
-      if (response.status === 429 || response.status === 503 || response.status === 500) {
+      // Retry on 503 (Service Unavailable). Retry 500 at most once:
+      // deterministic upstream failures (dead municipal services) must not
+      // consume the full backoff ladder. 429 is NOT retried: it is the
+      // server-side proxy rate limiter saying no, and every retry consumes
+      // another limiter token inside the same window and 429s again.
+      if (response.status === 503 || response.status === 500) {
         if (response.status === 500) serverErrorRetries++;
         const shouldRetry = response.status !== 500 || serverErrorRetries <= 1;
         if (shouldRetry && i < MAX_RETRIES - 1) {

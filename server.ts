@@ -463,7 +463,11 @@ const geminiLimiter = rateLimit({
 
 const proxyLimiter = rateLimit({
   windowMs: 1 * 60 * 1000, // 1 minute
-  max: 60, // 60 requests per minute
+  // One all-layer viewport settle issues ~130 distinct POSTs (count + objectId
+  // chunks per active layer), so 60/min guaranteed 429s for normal use. The
+  // SSRF allowlist/DNS guard remains the security control; this limiter only
+  // shapes load, and 300/min still bounds it.
+  max: 300, // 300 requests per minute
   message: { code: "RATE_LIMITED", message: "Too many proxy requests, try again later." },
   validate: {
     trustProxy: false,
