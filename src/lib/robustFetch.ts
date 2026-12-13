@@ -3,7 +3,7 @@
  * FILE: src/lib/robustFetch.ts
  * PURPOSE:
  *   Robust fetch wrapper for the CapeWise client. Retries transient HTTP
- *   status codes (429, 503, 500) with exponential backoff and jitter,
+ *   status codes (503, 500) with exponential backoff and jitter,
  *   enforces AbortSignal-aware delay cancellation and immediate body stream
  *   resource release on retried responses, and logs request diagnostics to
  *   a Firestore diagnostics collection for observability.
@@ -40,7 +40,9 @@
  *     Firestore diagnostics doc on failure
  *
  * CHANGE NOTES:
- *   - Retries only 429, 503, 500 by default
+ *   - Retries only 503 and 500 by default. 429 is returned immediately: it is
+ *     the local /api/proxy limiter saying no, and each retry would consume
+ *     another limiter token inside the same window and 429 again.
  *   - Status 500 is retried at most ONCE: upstream outages (e.g. ArcGIS
  *     "Service not started") are deterministic, so repeated 500 retries
  *     only add latency and console noise during municipal API downtime.
