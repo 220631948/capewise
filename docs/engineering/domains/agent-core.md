@@ -142,9 +142,10 @@ s3.amazonaws.com
 ```
 
 The proxy also enforces HTTPS-only URLs, rejects URLs carrying embedded credentials, resolves
-hostnames via DNS to block private/loopback/link-local/CGNAT IPs, sets a 10s timeout
-(`AbortSignal.timeout(10000)`), disables redirect following (`redirect: 'manual'`), and is
-rate-limited by `proxyLimiter` (60 requests/minute). Adding a host in one place and not the other
+hostnames via DNS to block private/loopback/link-local/CGNAT IPs, gives each of its three fetch
+attempts a fresh 10s timeout (`AbortController` + `setTimeout`), disables redirect following
+(`redirect: 'manual'`), and is rate-limited by `proxyLimiter` (300 requests/minute) — a cache-hit
+GET is served before the limiter and spends no token. Adding a host in one place and not the other
 produces a tool that looks configured but fails at runtime.
 
 ### 2. Direct server-side egress

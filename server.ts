@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-13 (proxy hardening): the GET cache lookup now runs before
+ *     proxyLimiter so a cache hit costs no token; the upstream timeout is per
+ *     attempt (10s each) and a client disconnect aborts the in-flight fetch
+ *     instead of burning the remaining retries.
  *   - 2026-11-09 SECURITY/CSP: Added Content-Security-Policy, X-Content-Type-Options,
  *     X-Frame-Options, Referrer-Policy, and Permissions-Policy headers in startServer();
  *     hardened /api/proxy (exact 20-host Set, HTTPS-only, DNS private-IP block,
@@ -975,20 +979,29 @@ async function startServer() {
   const PROXY_CACHE_MAX = 300;
   const PROXY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
-  app.all('/api/proxy', proxyLimiter, async (req, res) => {
+  // A cached GET must not cost a limiter token: the limiter is per-IP and this
+  // proxy is public, so token spend belongs to requests that reach upstream.
+  app.all('/api/proxy', (req, res, next) => {
+    if (req.method !== 'GET') return next();
+    const url = (req.query.url || req.body.url) as string;
+    const cached = url ? proxyLruCache.get(url) : undefined;
+    if (cached && Date.now() < cached.expiresAt) {
+      res.setHeader('content-type', cached.contentType);
+      res.setHeader('x-capewise-cache', 'HIT');
+      return res.send(cached.body);
+    }
+    next();
+  }, proxyLimiter, async (req, res) => {
     const url = (req.query.url || req.body.url) as string;
     console.log(`[PROXY] Requesting: ${url}`);
     if (!url) return res.status(400).json({ error: "Missing url parameter" });
 
-    // Cache hit check for GET requests only
-    if (req.method === 'GET') {
-      const cached = proxyLruCache.get(url);
-      if (cached && Date.now() < cached.expiresAt) {
-        res.setHeader('content-type', cached.contentType);
-        res.setHeader('x-capewise-cache', 'HIT');
-        return res.send(cached.body);
-      }
-    }
+    // A closed tab must stop upstream work; otherwise the proxy keeps spending
+    // its per-IP budget on a response nobody will read.
+    const clientAbort = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) clientAbort.abort();
+    });
 
     try {
       const parsedUrl = new URL(url);
@@ -1056,8 +1069,6 @@ async function startServer() {
           'Accept': 'application/json, text/plain, */*',
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
         },
-        // Hard timeout
-        signal: AbortSignal.timeout(10000),
         // Do not follow redirects
         redirect: 'manual',
       };
@@ -1094,26 +1105,41 @@ async function startServer() {
       }
 
       let response: any;
+      // Kept until the body is read: the per-attempt timeout must cover the
+      // whole response, not just the headers.
+      let responseTimeout: ReturnType<typeof setTimeout> | undefined;
       const attempts = 3;
       let delayMs = 1000;
       for (let attempt = 1; attempt <= attempts; attempt++) {
+        // Fresh 10s timeout per attempt: a signal created once before the loop
+        // would already be spent by the time retry 2 starts.
+        const attemptAbort = new AbortController();
+        const abortAttempt = () => attemptAbort.abort();
+        const timeout = setTimeout(abortAttempt, 10000);
+        clientAbort.signal.addEventListener('abort', abortAttempt, { once: true });
         try {
-          response = await fetch(url, fetchOptions);
+          response = await fetch(url, { ...fetchOptions, signal: attemptAbort.signal });
           // If 503 (Service Unavailable) or 502, retry with exponential backoff
           if ((response.status === 503 || response.status === 502) && attempt < attempts) {
             console.warn(`[PROXY] Upstream status ${response.status} for ${url}. Retrying attempt ${attempt}/${attempts} in ${delayMs}ms...`);
+            clearTimeout(timeout);
             await new Promise(resolve => setTimeout(resolve, delayMs));
             delayMs *= 2;
             continue;
           }
+          responseTimeout = timeout;
           break;
         } catch (fetchErr: any) {
+          clearTimeout(timeout);
+          if (clientAbort.signal.aborted) return;
           if (attempt === attempts) throw fetchErr;
           console.warn(`[PROXY] Fetch connection error for ${url}. Retrying attempt ${attempt}/${attempts} in ${delayMs}ms...`);
           await new Promise(resolve => setTimeout(resolve, delayMs));
           delayMs *= 2;
         }
       }
+
+      if (clientAbort.signal.aborted) return;
       
       // Handle redirects manually (we set redirect: 'manual')
       if (response.status >= 300 && response.status < 400) {
@@ -1128,7 +1154,12 @@ async function startServer() {
       });
 
       const responseContentType = response.headers.get('content-type') || '';
-      const responseText = await response.text();
+      let responseText: string;
+      try {
+        responseText = await response.text();
+      } finally {
+        clearTimeout(responseTimeout);
+      }
 
       if (!response.ok) {
         console.warn(`[PROXY] Upstream status ${response.status} for ${url}`);
@@ -1179,6 +1210,7 @@ async function startServer() {
         res.send(responseText);
       }
     } catch (err: any) {
+      if (clientAbort.signal.aborted) return;
       console.warn("[PROXY_WARN] Upstream fetch unavailable:", err.message, url);
       // The upstream host/driver detail stays in the server log above; a
       // degraded 200 must not relay it to the client.
