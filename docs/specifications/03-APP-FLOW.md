@@ -110,7 +110,7 @@ Only entry points that exist in code are listed.
 | E-1 | Public landing | Any host root `/` | `LandingPage` (the only eagerly imported screen) | `App.tsx:69,207` |
 | E-2 | Direct URL to any route | Client-side routing after SPA fallback | That route, subject to its guards | `firebase.json` rewrites `** → /index.html` |
 | E-3 | Sign-in / sign-up | `/sign-in`, `/sign-up` | Form; on success `Navigate` to `state.from` | `RequireAuth.tsx:87-91`, `SignInPage.tsx:120` |
-| E-4 | URL aliases | `/signin`, `/signup`, `/admin-*` (5) | `<Navigate>` redirects | `App.tsx:209,211,292-296` |
+| E-4 | URL aliases | `/login`, `/signin`, `/signup`, `/admin-*` (5) | `<Navigate>` redirects | `App.tsx:209,211,292-296` |
 | E-5 | Public org self-provisioning | `/register-tenant` → `POST /api/register-tenant` | Claims minted, custom-token sign-in | `RegisterTenantPage.tsx:80`, `server.ts:5825` |
 | E-6 | Invite code (Express path) | `/auth/onboard` → `POST /api/invite/validate` | Tenant attached, claims rewritten | `OnboardPage.tsx:350-402`, `server.ts:7086` |
 | E-7 | Invite code (Callable path) | `InviteTokenField` → `validateInviteCode` | Profile updated, claims minted | `OnboardPage.tsx:72-174`, `functions/src/invite.ts:106-190` |

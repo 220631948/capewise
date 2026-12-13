@@ -264,8 +264,9 @@ imperatively by its own component, matching the existing CoCT sources that ship
 `mapLibreSource: null` and `mapLibreLayers: []`. The registry entry at
 `src/registry/mapLayerRegistry.ts:279-298` declares
 `metadata.isRenderable: false, metadata.isQueryable: true` — the exact queryable-only
-pattern this section prescribes; `metadata.isRenderable` is a documentation field and is
-not consulted by `SourceManager.tsx:96-127`, which reads the top-level source fields.
+pattern this section prescribes; `metadata.isRenderable` is enforced by
+`getAllVectorLayerConfigs()`, which drops such layers from the generic vector path, while
+`SourceManager.tsx:96-127` reads the top-level source fields instead.
 Discoverability by legend, persistence and toggle comes from the registry id
 (`coct-suburb-boundaries`) plus the `activeLayers` array, both of which already flow.
 

@@ -35,6 +35,9 @@
  *     GeoJSON FeatureCollection with merged overrides + OSINT provenance
  *
  * CHANGE NOTES:
+ *   - 2026-12-13: upstream-outage retry matches only the EGISViewer/Token
+ *     Required markers; the loose '499'/'500' substrings re-ran whole loads
+ *     for numeric ids and URLs that were not outages.
  *   - Starts with an eslint-disable directive (preserved by tooling)
  *   - Aborts in-flight requests on new loads and unmount
  *   - Verified point overrides add 'line-<id>' and 'ghost-<id>' extra features
@@ -504,11 +507,11 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
       }
       inFlightRef.current = false;
       safeSetState(() => setLoading(false));
+      // Precise outage markers only: a loose '500' substring also matched
+      // numeric ids and URLs, re-running a whole layer load 3x for nothing.
       const isUpstreamOutage = err instanceof Error && (
         err.message.includes('EGISViewer unavailable') ||
-        err.message.includes('Token Required') ||
-        err.message.includes('499') ||
-        err.message.includes('500')
+        err.message.includes('Token Required')
       );
       if (isUpstreamOutage && retryAttemptsRef.current < 3) {
         retryAttemptsRef.current += 1;

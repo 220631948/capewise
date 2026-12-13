@@ -53,6 +53,9 @@
  *     map layout components.
  *
  * CHANGE NOTES:
+ *   - 2026-12-13: getAllVectorLayerConfigs() excludes layers whose metadata
+ *     says isRenderable:false; suburb_boundaries is drawn by its dedicated
+ *     component and was being fetched a second time per moveend.
  *   - Canonical id for cadastre is 'erf_boundaries' (alias
  *     'wcgp-cadastre-vector'); for zoning 'zoning_dms' (alias
  *     'wcgp-zoning' / 'wcgp-zoning-raster') — old ids still resolve
@@ -1627,7 +1630,12 @@ export function getVectorLayerConfig(id: string): VectorLayerConfig | undefined 
 
 /** All vector-queryable configs (mirrors old VECTOR_LAYERS semantics). */
 export function getAllVectorLayerConfigs(): VectorLayerConfig[] {
-  return MAP_LAYER_REGISTRY.filter(l => !!l.url).map(toVectorLayerConfig);
+  // Layers the registry marks isRenderable:false have a dedicated component
+  // (e.g. suburb_boundaries is drawn by SuburbBoundaryLayer). Rendering them
+  // here too doubled the fetch per moveend and drew the geometry twice.
+  return MAP_LAYER_REGISTRY
+    .filter(l => !!l.url && l.metadata?.isRenderable !== false)
+    .map(toVectorLayerConfig);
 }
 
 // Backward compat: old import path `import { VECTOR_LAYERS } from '@/hooks/useVectorLayer'`
