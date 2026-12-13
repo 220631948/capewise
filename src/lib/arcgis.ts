@@ -43,6 +43,8 @@
  *   - 2026-09-07: Added progressive onBatch callback and 2,500 viewport limit to eliminate 60s freeze on metro cadastre.
  *   - 2026-09-07: Bounded viewport queries to 500 features per chunk for optimal throughput (~1s initial render, 3-4s total).
  *   - 2026-09-09: Added safeParseJson and Accept headers in proxiedFetch to eliminate SyntaxError crashes on upstream HTML error responses.
+ *   - 2026-12-13: 429 from /api/proxy stops the whole chunk/pagination loop
+ *     instead of retrying; retries only burn more limiter tokens.
  *
  * AI AGENT NOTES:
  *   - Geometry repair assumes South African extent (lon 16-33, lat -35..-22)
@@ -157,8 +159,11 @@ export async function fetchArcGISLayerAsGeoJSON(
     // Query by IDs chunked
     const idsToFetch = objectIds.slice(0, effectiveMaxFeatures);
     
-    // Batch processing with slightly more efficient loop
-    for (let i = 0; i < idsToFetch.length; i += maxRecordCount) {
+    // Batch processing with slightly more efficient loop. A 429 stops all
+    // remaining chunks: the proxy limiter window is exhausted, so each further
+    // POST would only burn another token and 429 again.
+    let rateLimited = false;
+    for (let i = 0; i < idsToFetch.length && !rateLimited; i += maxRecordCount) {
       const chunkIds = idsToFetch.slice(i, i + maxRecordCount);
       let retryCount = 0;
       let success = false;
@@ -179,9 +184,12 @@ export async function fetchArcGISLayerAsGeoJSON(
              signal
            });
            if (!req.ok) {
-             // 404 = layer gone; 429 = proxy rate limited — neither is worth
-             // retrying (a 429 retry burns another limiter token and 429s again).
-             if (req.status === 404 || req.status === 429) {
+             // 404 = layer gone; 429 = proxy rate limited — neither is retried.
+             if (req.status === 429) {
+                rateLimited = true;
+                break;
+             }
+             if (req.status === 404) {
                 break;
              }
              throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
