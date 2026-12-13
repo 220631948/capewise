@@ -59,6 +59,8 @@ export const ADDRESS_POINT_LAYER_IDS = {
 
 const CLUSTER_RADIUS = 60; // px
 const CLUSTER_MAX_ZOOM = 14;
+/** Wait for the viewport to settle before querying (useVectorLayer precedent). */
+const QUERY_DEBOUNCE_MS = 500;
 
 export interface AddressPointLayerProps {
   visible: boolean;
@@ -114,7 +116,12 @@ export default function AddressPointLayer({
     isInScope,
   } = useGeographicScope();
 
-  // Fetch address points around the center when visible/center/radius changes
+  // Fetch address points around the center when visible/center/radius changes.
+  // Depend on the two primitives, not the `center` array: MapPage passes a new
+  // array literal every render, which re-fired this effect per frame and caused
+  // the /api/proxy 429 storm. Settle for QUERY_DEBOUNCE_MS and abort the
+  // in-flight query when the viewport moves again.
+  const [centerLng, centerLat] = center;
   useEffect(() => {
     if (!visible) {
       setFeatures([]);
@@ -122,33 +129,37 @@ export default function AddressPointLayer({
       setError(null);
       return;
     }
-    const [lng, lat] = center;
     let cancelled = false;
-    setIsLoading(true);
-    setError(null);
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setIsLoading(true);
+      setError(null);
 
-    queryCctStreetAddressNumbers(lng, lat, radiusM)
-      .then((records) => {
-        if (cancelled) return;
-        // Scope filter: only include addresses in the active geographic scope
-        // (if scope is empty = citywide, include all)
-        const scoped = activeSuburbs.size === 0
-          ? records
-          : records.filter((r) => r.ofcSbrbName && isInScope(r.ofcSbrbName));
-        const fs = scoped.map(addressRecordToFeature);
-        setFeatures(fs);
-        setIsLoading(false);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : 'Address point query failed');
-        setIsLoading(false);
-      });
+      queryCctStreetAddressNumbers(centerLng, centerLat, radiusM, controller.signal)
+        .then((records) => {
+          if (cancelled) return;
+          // Scope filter: only include addresses in the active geographic scope
+          // (if scope is empty = citywide, include all)
+          const scoped = activeSuburbs.size === 0
+            ? records
+            : records.filter((r) => r.ofcSbrbName && isInScope(r.ofcSbrbName));
+          const fs = scoped.map(addressRecordToFeature);
+          setFeatures(fs);
+          setIsLoading(false);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setError(err instanceof Error ? err.message : 'Address point query failed');
+          setIsLoading(false);
+        });
+    }, QUERY_DEBOUNCE_MS);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, [visible, center, radiusM, activeSuburbs, isInScope]);
+  }, [visible, centerLng, centerLat, radiusM, activeSuburbs, isInScope]);
 
   // Hooks must run unconditionally: the early return below would otherwise
   // skip these and change the hook count between renders (React error #310).

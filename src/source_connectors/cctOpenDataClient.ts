@@ -606,6 +606,7 @@ export async function queryCctStreetAddressNumbers(
   lng: number,
   lat: number,
   radiusM?: number,
+  signal?: AbortSignal,
 ): Promise<CctAddressRecord[]> {
   // Null Island and invalid WGS84 are rejected up front (ADR-002/ADR-0024).
   if (!isValidWgs84(lng, lat)) {
@@ -626,7 +627,7 @@ export async function queryCctStreetAddressNumbers(
   }
 
   try {
-    const data = await proxiedFetch(url);
+    const data = await proxiedFetch(url, { signal });
     const features = data?.features ?? [];
     return features.map((f: any) => {
       const g = f?.geometry;
