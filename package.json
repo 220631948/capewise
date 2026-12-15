@@ -161,7 +161,7 @@
   "overrides": {
     "protobufjs": "^7.6.5",
     "nanoid": "^5.1.16",
-    "websocket-driver": "^0.7.5",
+    "websocket-driver": "^0.8.3",
     "brace-expansion": "^5.0.9",
     "minimatch@<4.0.0": {
       "brace-expansion": "^1.1.12"
