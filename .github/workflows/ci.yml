@@ -40,6 +40,15 @@
 #   - Quality regression step delegates to npm run test:quality
 #   - 2026-11-04: conflict-marker step added to validate. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
+#   - 2026-12-17: Firestore-emulator JDK raised 21 -> 25. The "Install Firebase
+#     CLI" step installs firebase-tools unpinned, so its Java requirement moves
+#     independently of this repo; it now refuses Java < 25 and failed "Run
+#     Firestore Rules Tests" on every PR, which also skipped the required
+#     "CI & Security Checks" gate job downstream. This is the same drift class
+#     that previously forced 17 -> 21. Adoptium publishes 25 as the current LTS
+#     (available_lts_releases includes 25). Deliberately NOT done: pinning
+#     firebase-tools to a fixed version, which would stop this recurring but is a
+#     separate owner decision about how the CLI is tracked.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
@@ -124,7 +133,15 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          # firebase-tools is installed unpinned below, so its Java floor moves
+          # without any commit on our side. It now requires JDK 25:
+          #   "firebase-tools no longer supports Java version before 25"
+          # which failed "Run Firestore Rules Tests" on every PR (e.g. job
+          # 154101649793, 2026-12-17) after trunk was still green on 2026-12-13.
+          # 25 is the current LTS and is published by Adoptium (verified against
+          # https://api.adoptium.net/v3/info/available_releases: available_lts_releases
+          # includes 25, most_recent_lts is 25).
+          java-version: '25'
 
       - name: Install Firebase CLI
         run: npm install -g firebase-tools
