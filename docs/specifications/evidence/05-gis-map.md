@@ -295,7 +295,7 @@ Parallel offline ladder: `useErfSearch` → `searchOfflineCadastre` (IndexedDB, 
 3. FACT Alias `flood_zones` is declared by two different layers — `mapLayerRegistry.ts:988` (flood-risk) and `:1124` (planning_floodlines); `LAYER_ALIASES` `:1281-1283` is a `fromEntries` fold, so last wins; runtime probe returns `planning_floodlines`.
 4. FACT Three registry URLs are duplicated across two ids each — runtime `DUPLICATE_URLS` = `ODP_SPLIT_1/15` (libraries/odp_libraries), `ODP_SPLIT_2/13` (health_care/odp_health), `ODP_SPLIT_2/3` (parks/odp_parks).
 5. FACT `parks` is declared `geometryType: 'Point'` (`:640`) while `odp_parks` declares `'Polygon'` (`:845`) against the same endpoint (`:647`, `:853`).
-6. FACT `ALL_SOURCES` has 21 entries while its own header states "(20 entries)" — `src/sources/index.ts:12` vs `:74-97`.
+6. FACT `ALL_SOURCES` has 21 entries (`src/sources/index.ts:74-97`); entry count asserted by `scripts/all-sources-parity.test.ts`, wired into `test:quality`.
 7. FACT `WcgpCadastreSource.mapLibreSource.minzoom` is 10 (`src/sources/WcgpSources.ts:78`) while the same file's header claims "minzoom 12" (`:13-14`).
 8. FACT `WcgpAdminBoundariesSource` layer paints `raster-opacity: 0.85` (`WcgpSources.ts:240`) while registry `wcgp-admin-boundaries` sets `defaultOpacity: 1` (`mapLayerRegistry.ts:297`).
 9. FACT Five sources are declared offline/failed and are never mounted: `deeds-registration`, `property24`, `wcgp-zoning-raster`, `flood-risk`, `compliance-risk` (`src/sources/{DataSources,RiskSources,WcgpSources}.ts`, confirmed by `SourceManager.tsx:100` short-circuit on `status==='offline' || health==='offline'`).
@@ -456,7 +456,7 @@ Parallel offline ladder: `useErfSearch` → `searchOfflineCadastre` (IndexedDB, 
 |4|same doc: "`toEPSG3857` is the sanctioned way to reach planar metres"|No `src/` caller at all (`docs/ai/spatial-compliance-matrix.md:37` independently says "Has NO external callers").|
 |5|`AGENTS.md §4` "all five preference-sync effects debounce at 2000 ms"|"Five" is incomplete: `EnvironmentalContext.tsx:97-105` is a sixth 2000 ms writer of the same `opacities` field.|
 |6|`AGENTS.md §4` matrix lists `viewState/mapTheme/baseMap/defaultViews/opacities` only|Also persisted: localStorage session (`useMapSessionPersistence`), IndexedDB + `capewise_layer_prefs_*` mirrors, and `layerPanelOpenGroups` (`LayerPanel.tsx:542`).|
-|7|`src/sources/index.ts:12` "(20 entries)"|21 (runtime probe).|
+|7|`src/sources/index.ts:12` (no hardcoded entry count — asserted by `scripts/all-sources-parity.test.ts`)|21 (runtime probe).|
 |8|`WcgpSources.ts:13-14` "minzoom 12, maxzoom 20"|`minzoom: 10` (`:78`).|
 |9|`GoogleMapsSource.ts:13-14` "four raster tile endpoints (mt0..mt3.google.com)"|one proxied endpoint (`:88`).|
 |10|`robustFetch.ts:7,43` "enforces an AbortSignal-aware timeout"|no timeout code in the file.|

@@ -84,7 +84,7 @@ Matching is `hostname === domain || hostname.endsWith('.' + domain)` (`server.ts
 
 ### 2.3 `src/sources/**` catalog (9 files) — complete source-descriptor inventory
 
-Registered in `ALL_SOURCES` (`src/sources/index.ts:74-97`) — **21 entries**, not the "20 entries" its own header claims (`src/sources/index.ts:12`):
+Registered in `ALL_SOURCES` (`src/sources/index.ts:74-97`) — **21 entries** (count asserted by `scripts/all-sources-parity.test.ts`, wired into `test:quality`):
 
 | id | label | category | status | health | renderable | queryable | transport actually wired |
 |---|---|---|---|---|---|---|---|
@@ -409,7 +409,7 @@ Card → wiring status (17 entries, in file order):
 
 | # | Documented | Reality (evidence) |
 |---|---|---|
-| 1 | `src/sources/index.ts:12` "ALL_SOURCES: MapSourceContract[] (20 entries)" | 21 entries (`:74-97`) |
+| 1 | `src/sources/index.ts:12` "ALL_SOURCES: MapSourceContract[]" (entry count asserted by parity test) | 21 entries (`:74-97`) |
 | 2 | `src/sources/OdpAmenitySources.ts:68-69` "TCT Road Centerline … excluded - needs vector tiles, too big for proxied GeoJSON" | `odp_road_centerline` **is** registered (`:148-166`, `index.ts:83`) with that exact URL (`:91-92`) |
 | 3 | `src/sources/OdpAmenitySources.ts:17` "Mark all three sources…"; `:72` "capped at 3 amenities" | 8 amenity sources registered |
 | 4 | `src/sources/WcgpSources.ts:38` "External: maptiles.westerncape.gov.za (PBF cadastre)" | That host appears nowhere else in the repo; tiles come from `/api/tiles/properties/...` and `/api/tiles/wcg-provincial-cadastre/...` (`:76,130`) |
