@@ -245,4 +245,65 @@ describe('BL-01 — live /api/gemini scrub is enforced', () => {
     const spatial = routeBlock(readRepoFile('server.ts'), "app.post('/api/spatial-analyze'");
     assert.match(spatial, /userPrompt must be <= 4000 chars/);
   });
+
+  // A first version of this cap used `else if (action === 'chat' || ...)`,
+  // which the `else if (action === 'chat')` branch above it already consumed -
+  // so the cap was dead code for chat. The prompt cap MUST be a separate `if`.
+  it('the prompt cap is reachable for chat, not swallowed by the chat branch', () => {
+    const gemini = routeBlock(readRepoFile('server.ts'), "app.post('/api/gemini'");
+    // Locate the cap by the error it returns, not by position: the same
+    // `action === 'chat' || action === 'insights'` condition also appears in the
+    // pre-existing auth gate and the model dispatch, where `else if` is correct.
+    const capAt = gemini.indexOf('Prompt must be a string <= 8000 chars.');
+    assert.ok(capAt >= 0, 'the prompt cap is missing entirely');
+    const beforeCap = gemini.slice(Math.max(0, capAt - 400), capAt);
+    const lastIf = Math.max(
+      beforeCap.lastIndexOf('if ('),
+      beforeCap.lastIndexOf('if(')
+    );
+    assert.ok(lastIf >= 0, 'no `if` found before the prompt cap');
+    assert.ok(
+      !beforeCap.slice(lastIf).includes('else if'),
+      'the prompt cap is still chained to the chat branch and is unreachable for action=chat'
+    );
+  });
+});
+
+describe('BL-01 follow-up — the field that actually carries the owner', () => {
+  // The original scrub lists deleted ownerName/ownerType/ownershipCategory/
+  // idNumber, none of which exist on ErfRecord. The real field is `owner`
+  // (src/types/spatial.ts). Because the insights prompt is built by
+  // JSON.stringify()ing the scrubbed object into free text, a server-side key
+  // scrubber cannot rescue it - the field must be removed before serialisation.
+  it('the real ErfRecord PII field `owner` is scrubbed server-side', () => {
+    const cleaned: any = scrubObject({
+      erfNumber: '12345',
+      owner: 'Jan van der Merwe',
+      suburb: 'Sea Point',
+    });
+    assert.equal(cleaned.owner, undefined);
+    // non-PII context survives
+    assert.equal(cleaned.erfNumber, '12345');
+    assert.equal(cleaned.suburb, 'Sea Point');
+  });
+
+  it('the client scrubber deletes `owner` so the stringified prompt cannot carry it', async () => {
+    const mod: any = await import('../src/services/geminiService.ts');
+    const parcel = {
+      erfNumber: '12345',
+      owner: 'Jan van der Merwe',
+      ownerName: 'legacy field',
+      idNumber: '8001015009087',
+      suburb: 'Sea Point',
+      zoning: 'SR1',
+    };
+    const cleaned = mod.geminiService.scrubParcelData(parcel);
+    assert.equal(cleaned.owner, undefined, 'scrubParcelData leaves `owner` in place');
+    assert.equal(cleaned.ownerName, undefined);
+    assert.equal(cleaned.idNumber, undefined);
+    // this is the shape the insights route actually sends
+    const serialised = JSON.stringify(cleaned);
+    assert.ok(!serialised.includes('Jan van der Merwe'), 'owner name survives into the prompt string');
+    assert.ok(!serialised.includes('8001015009087'), 'id number survives into the prompt string');
+  });
 });
