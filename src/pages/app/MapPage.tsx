@@ -74,6 +74,7 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - Chrome-only unslop: tokenized the static cadastral fallback, removed decorative motion, and hardened nearby focus/reduced-motion states.
  *   - 2026-11-13 (Phase 4): passes getSelectionFeatures (collectAllVectorFeatures over
  *     imported layers + drawings) into MapToolsZone for the selection workbench.
  *   - 2026-11-06 (refactor slice E, duplicate collapse): the planning-overlay loader
@@ -4181,7 +4182,7 @@ export const MapPage = () => {
                       CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
                     </p>
                     {/* Static SVG Cape Town cadastral preview */}
-                    <div className="relative w-full h-[240px] rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-950 overflow-hidden mb-6">
+                    <div className="relative w-full h-[240px] rounded-xl border border-surface-200 dark:border-surface-800 bg-primary-950 overflow-hidden mb-6">
                       <svg
                         className="w-full h-full"
                         viewBox="0 0 400 240"
@@ -4191,16 +4192,16 @@ export const MapPage = () => {
                       >
                         <defs>
                           <linearGradient id="capeGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                            <stop offset="0%" stopColor="#0e98d9" stopOpacity="0.15" />
-                            <stop offset="100%" stopColor="#0e98d9" stopOpacity="0.05" />
+                            <stop offset="0%" stopColor="var(--color-primary-300)" stopOpacity="0.15" />
+                            <stop offset="100%" stopColor="var(--color-primary-300)" stopOpacity="0.05" />
                           </linearGradient>
                         </defs>
                         {/* Ocean */}
                         <rect width="400" height="240" fill="url(#capeGradient)" />
                         {/* Table Mountain silhouette */}
-                        <path d="M 0 200 Q 60 120 120 160 Q 180 100 240 160 Q 300 100 360 160 L 400 200 Z" fill="#334155" />
+                        <path d="M 0 200 Q 60 120 120 160 Q 180 100 240 160 Q 300 100 360 160 L 400 200 Z" fill="var(--color-primary-800)" />
                         {/* Cadastral parcels */}
-                        <g stroke="#0e98d9" strokeWidth="1" fill="none" opacity="0.6">
+                        <g stroke="var(--color-primary-300)" strokeWidth="1" fill="none" opacity="0.6">
                           <rect x="40" y="130" width="50" height="40" />
                           <rect x="110" y="140" width="50" height="35" />
                           <rect x="180" y="125" width="50" height="45" />
@@ -4211,8 +4212,8 @@ export const MapPage = () => {
                           <rect x="300" y="180" width="50" height="35" />
                         </g>
                         {/* Center marker */}
-                        <circle cx="200" cy="160" r="3" fill="#ffffff" />
-                        <text x="200" y="175" font-family="monospace" font-size="10" fill="#0e98d9" text-anchor="middle">18.4241° E · 33.9249° S</text>
+                        <circle cx="200" cy="160" r="3" fill="var(--color-primary-50)" />
+                        <text x="200" y="175" font-family="monospace" font-size="10" fill="var(--color-primary-300)" text-anchor="middle">18.4241° E · 33.9249° S</text>
                       </svg>
                     </div>
                     <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
@@ -4241,7 +4242,7 @@ export const MapPage = () => {
                   {!canMountMap ? (
                     <div role="status" aria-live="polite" className="flex h-full w-full items-center justify-center bg-surface-100 dark:bg-surface-200">
                       <span className="sr-only">Loading interactive map</span>
-                      <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                      <div className="h-8 w-8 animate-spin motion-reduce:animate-none rounded-full border-2 border-primary-500 border-t-transparent" />
                     </div>
                   ) : mapViewportLoadError ? (
                     <div role="alert" className="absolute inset-0 z-[var(--z-status,10)] flex flex-col items-center justify-center gap-3 bg-surface-100 p-6 text-center dark:bg-surface-200">
@@ -4257,13 +4258,13 @@ export const MapPage = () => {
                   ) : !mapViewportBundle || !Viewport ? (
                     <div role="status" aria-live="polite" className="absolute inset-0 flex items-center justify-center bg-surface-100 dark:bg-surface-200">
                       <span className="sr-only">Loading interactive map</span>
-                      <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                      <div className="h-8 w-8 animate-spin motion-reduce:animate-none rounded-full border-2 border-primary-500 border-t-transparent" />
                     </div>
                   ) : (
                     <Suspense fallback={
                       <div role="status" aria-live="polite" className="absolute inset-0 flex items-center justify-center bg-surface-100 dark:bg-surface-200">
                         <span className="sr-only">Loading interactive map</span>
-                        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                        <div className="h-8 w-8 animate-spin motion-reduce:animate-none rounded-full border-2 border-primary-500 border-t-transparent" />
                       </div>
                     }>
                       <Viewport
@@ -5944,7 +5945,7 @@ export const MapPage = () => {
                       role="status"
                       aria-live="polite"
                       aria-label="Loading spatial diagnostics"
-                      className="absolute bottom-1.5 left-4 z-[var(--z-status,10)] h-7 w-32 max-w-max rounded-lg bg-surface-100 dark:bg-surface-200 animate-pulse"
+                      className="absolute bottom-1.5 left-4 z-[var(--z-status,10)] h-7 w-32 max-w-max rounded-lg bg-surface-100 dark:bg-surface-200 animate-pulse motion-reduce:animate-none"
                     />
                   }
                 >
@@ -6060,7 +6061,7 @@ export const MapPage = () => {
                     role="status"
                     aria-live="polite"
                     aria-label="Loading context rail"
-                    className="absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)] w-full md:w-80 md:rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse pointer-events-none"
+                    className="absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)] w-full md:w-80 md:rounded-2xl bg-surface-100 dark:bg-surface-200 animate-pulse motion-reduce:animate-none pointer-events-none"
                   />
                 }
               >
@@ -6110,7 +6111,7 @@ export const MapPage = () => {
         <div className="absolute top-0 left-0 right-0 z-[var(--z-drawer,50)] pointer-events-none">
           <AnimatePresence>
             {isMapLoading && (
-              <div className="h-0.5 bg-state-warning/30 overflow-hidden animate-pulse">
+              <div className="h-0.5 bg-state-warning/30 overflow-hidden animate-pulse motion-reduce:animate-none">
                 <div className="h-full w-1/3 bg-state-warning" />
               </div>
             )}
@@ -6168,9 +6169,9 @@ export const MapPage = () => {
                 className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-rose-900/10 flex items-center gap-3 pointer-events-auto"
               >
                 <div className="flex gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.2s]"></span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse [animation-delay:0.4s]"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse motion-reduce:animate-none"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse motion-reduce:animate-none [animation-delay:0.2s]"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse motion-reduce:animate-none [animation-delay:0.4s]"></span>
                 </div>
                 <span>Querying Cadastre Source...</span>
               </motion.div>
@@ -6437,7 +6438,7 @@ export const MapPage = () => {
             
             <button
               onClick={() => handleCenterHere(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Compass className="h-4 w-4 text-violet-400" />
               <span>Center Here</span>
@@ -6445,7 +6446,7 @@ export const MapPage = () => {
 
             <button
               onClick={() => handleCopyCoordinates(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Copy className="h-4 w-4 text-surface-400" />
               <span>Copy Coordinates</span>
@@ -6453,7 +6454,7 @@ export const MapPage = () => {
 
             <button
               onClick={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <FileText className="h-4 w-4 text-blue-400" />
               <span>Create New Annotation</span>
@@ -6476,9 +6477,9 @@ export const MapPage = () => {
                 setContextMenu(null);
                 setToastMsg("Center set — adjust distance in Buffer Tools.");
               }}
-              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-900 text-surface-200 flex items-center gap-2"
+              className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-900 text-surface-200 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              <Disc3 className="h-4 w-4 text-pink-400 animate-spin" />
+              <Disc3 className="h-4 w-4 text-primary-300" />
               <span>Start Radius Search</span>
             </button>
           </motion.div>
@@ -6505,7 +6506,7 @@ export const MapPage = () => {
         <div
           role="status"
           aria-live="polite"
-          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-amber-500/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
+          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-amber-500/50 rounded-2xl px-4 py-3 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
         >
           <div className="p-1 rounded-lg bg-state-warning/10 text-state-warning dark:text-state-warning shrink-0">
             <AlertTriangle className="w-4 h-4" />
@@ -6525,14 +6526,14 @@ export const MapPage = () => {
                 setCctServerOffline(false);
                 window.dispatchEvent(new CustomEvent('capewise:spatial:retry'));
               }}
-              className="px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors"
+              className="px-2.5 py-1 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning border border-state-warning/30 text-[11px] font-bold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Retry
             </button>
             <button
               type="button"
               onClick={() => setCctServerOffline(false)}
-              className="p-1 text-surface-400 hover:text-white rounded-lg cursor-pointer"
+              className="p-1 text-surface-400 hover:text-surface-900 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Dismiss offline warning"
             >
               <X className="w-3.5 h-3.5" />
@@ -6542,7 +6543,7 @@ export const MapPage = () => {
       )}
 
       {/* Bottom Status Bar */}
-      <Suspense fallback={<div className="h-8 bg-surface-100 dark:bg-surface-200 w-full animate-pulse" />}>
+      <Suspense fallback={<div className="h-8 bg-surface-100 dark:bg-surface-200 w-full animate-pulse motion-reduce:animate-none" />}>
         <ViewportStatusBar
           zoom={viewState.zoom}
           lat={viewState.latitude}
