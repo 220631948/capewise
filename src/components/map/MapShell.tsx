@@ -28,6 +28,7 @@
  * DATA FLOW:
  *   Input: none. Output: static JSX markup for server renderToString.
  * CHANGE NOTES:
+ *   - Chrome-only unslop: loading skeletons now honour reduced-motion preferences.
  *   - 2026-10-30: Created for SSR implementation. Provides paint-ready
  *     HTML shell for /app/map before client JS hydration.
  * AI AGENT NOTES:
@@ -57,7 +58,7 @@ function MapShell(): React.ReactNode {
           "flex-shrink-0"
         )}
       >
-        <div className="p-4 text-xs text-surface-400 animate-pulse">
+        <div className="p-4 text-xs text-surface-400 animate-pulse motion-reduce:animate-none">
           Loading spatial intelligence rail…
         </div>
       </aside>
@@ -71,7 +72,7 @@ function MapShell(): React.ReactNode {
           aria-label="Map canvas placeholder"
         >
           <div className="absolute inset-0 flex flex-col items-center justify-center text-surface-500 dark:text-surface-600">
-            <div className="animate-pulse h-8 w-8 rounded-full border-2 border-primary-500 border-t-transparent mb-3" />
+            <div className="animate-pulse motion-reduce:animate-none h-8 w-8 rounded-full border-2 border-primary-500 border-t-transparent mb-3" />
             <p className="text-xs font-mono">Initializing GIS canvas…</p>
           </div>
         </div>
@@ -80,12 +81,12 @@ function MapShell(): React.ReactNode {
         <div
           className="absolute top-3 left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] pointer-events-none max-w-[calc(100vw-1rem)]"
         >
-          <div className="h-10 w-48 rounded-full bg-surface-100 dark:bg-surface-200 animate-pulse" />
+          <div className="h-10 w-48 rounded-full bg-surface-100 dark:bg-surface-200 animate-pulse motion-reduce:animate-none" />
         </div>
 
         {/* Bottom status bar skeleton */}
         <div
-          className="absolute bottom-2 left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] h-8 rounded-full bg-surface-100 dark:bg-surface-200 animate-pulse w-40"
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 z-[var(--z-tool-strip,30)] h-8 rounded-full bg-surface-100 dark:bg-surface-200 animate-pulse motion-reduce:animate-none w-40"
         />
       </main>
 

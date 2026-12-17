@@ -34,6 +34,7 @@
  *     Layer ordering/visibility updates applied to the map.
  *
  * CHANGE NOTES:
+ *   - Chrome-only unslop: 4px row rhythm, canonical focus rings, named transitions, and reduced-motion loading states.
  *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (glassmorphic sticky search header, tabular-nums formatting, removed dark:bg-surface-100 inversion, cleaned prohibited text-white and border-black tokens).
  *   - 2026-10-28: Standardized group helper text to text-surface-700 to ensure automatic dark mode contrast flip (>=4.5:1).
  *   - Reordering updates z-order; capabilities gate per-layer tooling.
@@ -196,7 +197,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
               </span>
           )}
           {layerStatus[id]?.loading && (
-            <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
+            <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none text-surface-400 shrink-0" />
           )}
           {layerStatus[id]?.error && (
             <span className="text-[10px] text-rose-500 shrink-0" title={layerStatus[id]?.error || "Error"}>⚠️</span>
@@ -215,7 +216,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         value={layerOpacities[id] ?? 1}
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => { e.stopPropagation(); onOpacityChange(id, parseFloat(e.target.value)); }}
-        className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
+        className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-opacity duration-200 ease-in-out"
         title="Adjust opacity"
         aria-label={`Adjust opacity for ${name}`}
       />
@@ -736,7 +737,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               <div
                 key={layer.id}
                 className={cn(
-                  "flex items-center gap-3 p-1.5 rounded-md transition-all duration-300 ease-in-out border border-transparent cursor-pointer hover:translate-x-0.5",
+                  "flex items-center gap-3 p-2 rounded-md transition-colors duration-200 ease-in-out border border-transparent cursor-pointer",
                   isActive
                     ? "bg-surface-50 text-surface-900 border-surface-200/50"
                     : "hover:bg-surface-50 text-surface-700",
@@ -749,7 +750,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                   title={isActive ? "Hide layer" : "Show layer"}
                   aria-label={isActive ? "Hide layer" : "Show layer"}
                   className={cn(
-                    "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-all duration-300 ease-in-out transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isActive
                       ? layer.color
                       : "text-surface-300 hover:text-surface-500",
@@ -777,7 +778,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                        </span>
                     )}
                     {isActive && layerStatus[layer.id]?.loading && (
-                      <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
+                      <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none text-surface-400 shrink-0" />
                     )}
                     {isActive && layerStatus[layer.id]?.error && (
                       <span className="text-[10px] text-rose-500 shrink-0" title={layerStatus[layer.id]?.error || "Error"}>⚠️</span>
@@ -837,7 +838,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                           pending.forEach((opacity, layerId) => opacityCallbackRef.current(layerId, opacity));
                         });
                       }}
-                      className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
+                      className="w-12 h-1 bg-surface-200 rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-opacity duration-200 ease-in-out"
                       title="Adjust opacity"
                       aria-label={`Adjust opacity for ${layer.id}`}
                     />
@@ -877,7 +878,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   return (
     <div
       className={cn(
-        "w-full bg-surface-50 flex flex-col h-full z-10 transition-all",
+        "w-full bg-surface-50 flex flex-col h-full z-10",
         className,
       )}
     >
@@ -928,7 +929,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             placeholder="Search layers..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-8 py-2 min-h-[44px] bg-surface-50 dark:bg-surface-800 border border-surface-200/70 dark:border-surface-700/60 rounded-xl text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-all font-medium placeholder:text-surface-400 text-surface-900 dark:text-surface-100"
+            className="w-full pl-8 pr-8 py-2 min-h-[44px] bg-surface-50 dark:bg-surface-800 border border-surface-200/70 dark:border-surface-700/60 rounded-xl text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:border-primary-500 transition-[color,background-color,border-color,box-shadow] font-medium placeholder:text-surface-400 text-surface-900 dark:text-surface-100"
             aria-label="Search layers"
           />
           {searchTerm && (
@@ -1138,7 +1139,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                         aria-checked={showHillshade}
                         aria-label="Terrain hillshade"
                         onClick={() => setShowHillshade(!showHillshade)}
-                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", showHillshade ? "bg-primary-500" : "bg-surface-300")}
+                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring", showHillshade ? "bg-primary-500" : "bg-surface-300")}
                       >
                         <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", showHillshade ? "translate-x-4" : "translate-x-0")} />
                       </button>
@@ -1150,7 +1151,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                         aria-checked={is3DMap}
                         aria-label="3D map mode"
                         onClick={() => setIs3DMap(!is3DMap)}
-                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", is3DMap ? "bg-primary-500" : "bg-surface-300")}
+                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring", is3DMap ? "bg-primary-500" : "bg-surface-300")}
                       >
                         <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", is3DMap ? "translate-x-4" : "translate-x-0")} />
                       </button>
@@ -1169,7 +1170,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                              key={t.id}
                              onClick={() => setMapTheme(t.id)}
                              className={cn(
-                                "flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-all border",
+                                "flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                                 mapTheme === t.id ? "bg-surface-800 text-surface-100 border-surface-800 shadow-sm" : "bg-surface-50 text-surface-600 border-surface-200 hover:bg-surface-100"
                              )}
                           >
@@ -1187,7 +1188,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                         aria-checked={historicalYear !== null}
                         aria-label="Historical imagery"
                         onClick={() => setHistoricalYear(historicalYear ? null : 2020)}
-                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors", historicalYear ? "bg-primary-500" : "bg-surface-300")}
+                        className={cn("w-9 h-5 rounded-full flex items-center px-0.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring", historicalYear ? "bg-primary-500" : "bg-surface-300")}
                       >
                         <div className={cn("w-4 h-4 rounded-full bg-surface-50 shadow-sm transition-transform", historicalYear ? "translate-x-4" : "translate-x-0")} />
                       </button>
@@ -1204,7 +1205,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                           step="1" 
                           value={historicalYear}
                           onChange={(e) => setHistoricalYear(parseInt(e.target.value, 10))}
-                          className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
+                          className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         />
                         <div className="flex justify-between mt-1 text-[10px] text-surface-500 font-medium font-mono">
                           <span>1984</span>
@@ -1222,7 +1223,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
         {/* Featured: CapeWise Planning Intelligence Suite Overlays */}
         {renderLayerGroup(
           "Planning Intelligence Overlays",
-          <Sparkles className="h-3.5 w-3.5 text-primary-500 animate-pulse" />,
+          <Sparkles className="h-3.5 w-3.5 text-primary-500" />,
           "15-minute accessibility isochrones, statutory catchment floodlines, and municipal C3 maintenance hotspots.",
           [
             { id: "planning_isochrones", name: "15-Minute City Isochrones", color: "text-emerald-500" },
@@ -1337,8 +1338,8 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
               </div>
 
               {isImporting && (
-                <div className="flex items-center gap-2 text-[10px] text-primary-600 dark:text-primary-400 animate-pulse font-medium">
-                  <Loader2 className="w-3 h-3 animate-spin" /> Processing geometry...
+                <div className="flex items-center gap-2 text-[10px] text-primary-600 dark:text-primary-400 animate-pulse motion-reduce:animate-none font-medium">
+                  <Loader2 className="w-3 h-3 animate-spin motion-reduce:animate-none" /> Processing geometry...
                 </div>
               )}
             </div>
