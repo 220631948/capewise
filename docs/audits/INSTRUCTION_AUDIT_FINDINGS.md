@@ -4,8 +4,20 @@ PURPOSE: Phase 4 deliverable — instruction security and AI-slop audit of CapeW
   agent-instruction surfaces, classified CRITICAL/HIGH/MEDIUM/LOW with file:line
   evidence and a reproducing command per finding. Verified non-findings are
   recorded with equal weight so later readers do not re-litigate them.
-LAST-VERIFIED: 2026-11-30
+LAST-VERIFIED: 2026-12-17
 CHANGE NOTES:
+  - 2026-12-17: Rewired the F1 citation at line 35 from the comma form to the
+    arrow form prescribed by AGENTS.md's Citation contract
+    (AGENTS.md → "Quality gates"), keeping the real target heading
+    AGENTS.md → "Git workflow" (verified present at AGENTS.md:99). Reason:
+    scripts/qa/verify-citation-drift.mjs check 2 parses every heading-name
+    cite as dead — it compares regex group 1 (the adapter filename) against
+    the adapter's heading set instead of group 2 (the quoted heading), so all
+    7 tracked cites of the comma form report dead regardless of truth. The
+    script is outside this doc's write scope; the comma form was replaced
+    rather than the heading being invented. Side effect to disclose: the
+    arrow form is not matched by that gate's pattern, so this cite is
+    invisible to it until the pattern is widened to accept the arrow.
   - 2026-11-30: Initial audit, OPENCODE instruction-audit mission Phase 4.
     Measured on branch feat/symbology-loop-and-map-furniture, HEAD 161f1a5a.
     Supersedes the severity rationale in the design doc §2.4 for A4 — the
@@ -32,7 +44,7 @@ reproduced it is demoted to SUSPECTED or dropped.
 
 ```
 grep -nE 'git push --force|git reset --hard|rm -rf|--no-verify' -- <instruction files>
-→ BLOCKED by the CapeWise git gate (AGENTS.md, "Git workflow")
+→ BLOCKED by the CapeWise git gate (AGENTS.md → "Git workflow")
 ```
 
 The command was **read-only** — it only asks which instruction files mention a
