@@ -254,6 +254,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { scrubObject } from './src/server/middleware/llmPayloadScrubber.ts';
 import {
   checkTenantQuota,
   recordTenantQuotaCall,
@@ -1841,6 +1842,20 @@ async function startServer() {
 
   app.post('/api/gemini', geminiLimiter, async (req, res) => {
     const { action, payload } = req.body;
+
+    // VQ-001: authoritative server-side PII scrub. Runs BEFORE any value from
+    // the request can reach the Gemini SDK, for every action including the
+    // public parseQuery. Mirrors createGeminiHandler() in
+    // src/server/routes/geminiRoutes.ts — the two must not drift.
+    // Fail closed: if scrubbing throws we do NOT forward the payload.
+    if (payload && typeof payload === 'object') {
+      try {
+        scrubObject(payload);
+      } catch {
+        return res.status(500).json({ error: 'Payload could not be sanitised; request rejected.' });
+      }
+    }
+
     const apiKey = process.env.GEMINI_API_KEY;
 
     // Quota-burn & Prompt injection guardrails (TD-1)
@@ -1851,6 +1866,12 @@ async function startServer() {
     } else if (action === 'chat') {
       if (!payload?.message || typeof payload.message !== 'string' || payload.message.length > 4000) {
         return res.status(400).json({ error: 'Message required as string <= 4000 chars.' });
+      }
+    } else if (action === 'chat' || action === 'insights') {
+      // The prompt itself was previously uncapped, unlike message above.
+      if (payload?.prompt !== undefined &&
+          (typeof payload.prompt !== 'string' || payload.prompt.length > 8000)) {
+        return res.status(400).json({ error: 'Prompt must be a string <= 8000 chars.' });
       }
     }
 
@@ -2399,6 +2420,10 @@ Return JSON only.`;
 
     if (!userPrompt || typeof userPrompt !== 'string' || userPrompt.trim() === '') {
       return res.status(400).json({ error: "Invalid payload: userPrompt is required as a non-empty string" });
+    }
+
+    if (userPrompt.length > 4000) {
+      return res.status(400).json({ error: "Invalid payload: userPrompt must be <= 4000 chars." });
     }
 
     if (boundingBox && (!Array.isArray(boundingBox) || boundingBox.some(n => typeof n !== 'number'))) {
