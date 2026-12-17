@@ -54,9 +54,9 @@ import { getSuburbList } from '../../services/suburbRegistryService.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
 
 /** public/data/suburb-choropleth.geojson, written by `npm run data:suburbs`. */
-// Use __dirname directly for CommonJS compatibility (server builds as CJS)
+// ESM-safe: import.meta.dirname works under tsx dev and CJS builds alike
 const CHOROPLETH_PATH = resolve(
-  __dirname,
+  import.meta.dirname,
   '../../../public/data/suburb-choropleth.geojson',
 );
 
