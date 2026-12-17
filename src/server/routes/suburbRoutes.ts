@@ -54,11 +54,7 @@ import { getSuburbList } from '../../services/suburbRegistryService.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
 
 /** public/data/suburb-choropleth.geojson, written by `npm run data:suburbs`. */
-// Use __dirname directly for CommonJS compatibility (server builds as CJS)
-const CHOROPLETH_PATH = resolve(
-  __dirname,
-  '../../../public/data/suburb-choropleth.geojson',
-);
+const CHOROPLETH_PATH = resolve(process.cwd(), 'public/data/suburb-choropleth.geojson');
 
 const CHOROPLETH_METRICS = ['medianValueZar', 'zarPerSqm', 'propertyCount', 'valueChangePct'] as const;
 type ChoroplethMetric = (typeof CHOROPLETH_METRICS)[number];
