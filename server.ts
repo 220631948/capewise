@@ -1867,8 +1867,11 @@ async function startServer() {
       if (!payload?.message || typeof payload.message !== 'string' || payload.message.length > 4000) {
         return res.status(400).json({ error: 'Message required as string <= 4000 chars.' });
       }
-    } else if (action === 'chat' || action === 'insights') {
-      // The prompt itself was previously uncapped, unlike message above.
+    }
+    // The prompt itself was previously uncapped for chat/insights, unlike
+    // message above. Real chat clients send `prompt`, not `message`, so this
+    // branch must not be consumed by the chat check above.
+    if (action === 'chat' || action === 'insights') {
       if (payload?.prompt !== undefined &&
           (typeof payload.prompt !== 'string' || payload.prompt.length > 8000)) {
         return res.status(400).json({ error: 'Prompt must be a string <= 8000 chars.' });

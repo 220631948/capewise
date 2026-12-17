@@ -48,7 +48,14 @@
  */
 
 // Fields that must never be sent to LLMs (POPIA / tenant isolation)
+// NOTE: 'owner' is the field that actually exists on ErfRecord
+// (src/types/spatial.ts) and the one the previous list missed - a review found
+// that the four ownerName/ownerType/ownershipCategory/idNumber names deleted by
+// the client scrubber do not exist on that type, so the real owner name was
+// passing through. The legacy names are kept deliberately: they cost nothing and
+// cover other parcel-shaped payloads.
 const SCRUB_KEYS = new Set([
+  'owner',
   'ownerName',
   'ownerType',
   'ownershipCategory',
