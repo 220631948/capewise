@@ -254,6 +254,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { MAP_ROLE_ORDER, MAP_ROLE_TOKENS, mapRoleCssVar } from './src/config/mapStyleTokens.ts';
 import {
   checkTenantQuota,
   recordTenantQuotaCall,
@@ -2372,13 +2373,17 @@ Return JSON only.`;
         ? "AI Quota Exceeded. The free tier of the Gemini API has a limit of 20 requests per minute. Please try again in 1 minute."
         : (isUnavailableError ? "The AI model is currently experiencing high demand. Please try again later." : err.message);
         
-      res.status(statusCode).json({ 
+      // No raw err.message in the response: on a provider failure it carries the
+      // upstream error JSON verbatim (verified against production, which returned
+      // the full Google API_KEY_INVALID body duplicated in error and details).
+      // The client reads only text/fallback/error/isQuotaExceeded/isUnavailable,
+      // so nothing breaks; the detail belongs in the server log above.
+      res.status(statusCode).json({
         text: null,
         fallback: true,
         error: errorMessage,
         isQuotaExceeded: isQuotaError,
         isUnavailable: isUnavailableError,
-        details: err.message 
       });
     }
   });
@@ -4069,16 +4074,19 @@ Your answers MUST adhere to the following rules:
   app.post('/api/context/earth-observation', createEarthObservationPostHandler(contextRouteDeps));
 
   app.get('/api/map/style-config', (req, res) => {
-    const tenantId = req.query.tenantId as string;
-    // Return custom style tokens
+    // Token bindings, not hex values. src/index.css stays the single source of
+    // truth for colour; this route previously returned raw Tailwind hexes that
+    // no token in index.css defines, and read a `tenantId` query it never used
+    // (no per-tenant theming is wired, so that read was dead and misleading).
+    const theme = req.query.theme === 'light' ? 'light' : 'dark';
     res.json({
-      theme: 'dark-intelligence',
-      palette: {
-        parcels: '#3b82f6',
-        boundaries: '#6b7280',
-        selection: '#f59e0b',
-        poi: '#10b981'
-      }
+      theme,
+      palette: Object.fromEntries(
+        MAP_ROLE_ORDER.map((role) => [
+          role,
+          { token: MAP_ROLE_TOKENS[role], cssVar: mapRoleCssVar(role) },
+        ])
+      ),
     });
   });
 
