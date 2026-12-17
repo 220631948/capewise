@@ -9,8 +9,10 @@
  *
  * RESPONSIBILITIES:
  *   - Import all source descriptors from the sibling catalog modules
- *   - Export ALL_SOURCES: MapSourceContract[] (20 entries) for
- *     registry/layer iteration
+ *   - Export ALL_SOURCES: MapSourceContract[] for
+ *     registry/layer iteration (entry count is asserted, not stated here -
+ *     see scripts/all-sources-parity.test.ts, which fails when this header
+ *     and the registry disagree)
  *   - Export getSourceById(id) and getSourcesByCategory(category)
  *     lookup helpers
  *
