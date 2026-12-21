@@ -40,6 +40,8 @@
 #   - Quality regression step delegates to npm run test:quality
 #   - 2026-11-04: conflict-marker step added to validate. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
+#   - 2026-12-21: pin firebase-tools@15 in Install Firebase CLI; firebase-tools@16
+#     dropped Java < 25 support while this job pins Temurin JDK 21.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
@@ -126,8 +128,9 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # Pin to v15 to match Temurin JDK 21 above; firebase-tools@16 requires Java 25+.
       - name: Install Firebase CLI
-        run: npm install -g firebase-tools
+        run: npm install -g firebase-tools@15
 
       - name: Run Firestore Rules Tests
         run: npm run test:rules
