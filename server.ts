@@ -395,6 +395,10 @@ import {
   type AuthGuardDeps,
 } from './src/server/authGuard.ts';
 import {
+  createForcePasswordResetHandler,
+  createImpersonateHandler,
+} from './src/server/routes/adminTargetHandlers.ts';
+import {
   AuditLogService,
   FirestoreAuditLogStore,
   AuditAuthorizationError,
@@ -3672,38 +3676,14 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
-    const db = getDb();
-    if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const { identity } = (req as AuthedRequest).auth;
-    const isSuper = identity.isSuperAdmin;
-    const callerTenantId = identity.tenantId ?? null;
-
-    const { uid } = req.body;
-    if (!uid) return res.status(400).json({ error: "Missing required parameter: uid" });
-
-    try {
-      // Retrieve target user and verify tenant scoping
-      const targetUserRecord = await adminApp.auth().getUser(uid);
-      const targetClaims = targetUserRecord.customClaims || {};
-      const targetTenantId = targetClaims.tenantId;
-
-      if (!isSuper && callerTenantId !== targetTenantId) {
-        return res.status(403).json({ error: "Forbidden: Cannot reset password for a user in a different tenant" });
-      }
-
-      // Revoke refresh tokens to force re-auth
-      await adminApp.auth().revokeRefreshTokens(uid);
-      
-      const resetLink = await adminApp.auth().generatePasswordResetLink(targetUserRecord.email as string);
-
-      res.json({ success: true, resetLink, message: "Refresh tokens revoked and reset link generated" });
-    } catch (err: any) {
-      console.error('Password Reset Error', err);
-      sendSafeError(res, err);
-    }
+  const forcePasswordResetHandler = createForcePasswordResetHandler({
+    isInitialized: () => Boolean(adminApp && getDb()),
+    getUser: (uid) => adminApp!.auth().getUser(uid),
+    revokeRefreshTokens: (uid) => adminApp!.auth().revokeRefreshTokens(uid),
+    generatePasswordResetLink: (email) => adminApp!.auth().generatePasswordResetLink(email),
   });
+
+  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
 
   app.post('/api/property/context/enrich', requireAuth(), async (req, res) => {
     const db = getDb();
@@ -9836,81 +9816,21 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  const impersonateHandler = async (req: express.Request, res: express.Response) => {
-     const db = getDb();
-     if (!adminApp || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-     const { targetUid } = req.body;
-
-     if (!targetUid) {
-        return res.status(400).json({error: "Missing targetUid or authorization header"});
-     }
-
-     // Bearer verify + identity resolution handled by requireAuth (Phase 2) at
-     // both route registrations; role/tenant checks stay in this handler.
-     try {
-        const { decodedToken, identity } = (req as AuthedRequest).auth;
-        const adminUid = decodedToken.uid;
-
-        // Claims-first identity. Email is deliberately not consulted: a
-        // re-registered address must never inherit platform privilege.
-        const { role, tenantId: adminTenantId, isSuperAdmin: isSuper } = identity;
-        const isTenantAdmin = role === 'tenant_admin' || role === 'owner';
-
-        if (!isSuper && !isTenantAdmin) {
-          console.warn(`[IMPERSONATION] Rejected request from uid: ${adminUid}, role: ${role}`);
-          return res.status(403).json({error: `Only administrators can impersonate. Detected role: ${role}`});
-        }
-
-       // Auto-provisioning creates new Auth accounts, so it is reserved for
-       // platform admins. A tenant admin may only impersonate an account that
-       // already exists inside their own tenant, checked just below.
-       let targetUser: any = null;
-       if (isSuper) {
-         try {
-           targetUser = await verifyOrProvisionUser(targetUid);
-         } catch (verifyErr: any) {
-           console.warn(`[IMPERSONATION] verifyOrProvisionUser warning for '${targetUid}':`, verifyErr.message);
-         }
-       }
-
-       if (!targetUser) {
-         try {
-           targetUser = await adminApp.auth().getUser(targetUid);
-         } catch (err: any) {
-           return res.status(404).json({ success: false, error: `User account '${targetUid}' does not exist or could not be provisioned. Impersonation aborted.` });
-         }
-       }
-       const targetClaims = targetUser.customClaims || {};
-       const targetTenantId = targetClaims.tenantId;
-
-        if (isTenantAdmin) {
-           if (!adminTenantId || adminTenantId !== targetTenantId) {
-              return res.status(403).json({error: "Cannot impersonate a user from a different tenant"});
-           }
-        }
-
-       await db.collection('impersonation_logs').add({
-          adminUid,
-          targetUid: targetUser.uid,
-          timestamp: FieldValue.serverTimestamp()
-       });
-
-       // Generate custom token
-       const extraClaims = {
-          impersonatedBy: adminUid,
-          impersonatorRole: role,
-          tenantId: targetTenantId,
-          role: targetClaims.role || 'user'
-       };
-       
-       const customToken = await adminApp.auth().createCustomToken(targetUser.uid, extraClaims);
-       
-       res.json({ customToken });
-     } catch (err: any) {
-       console.error("[IMPERSONATION_ERROR]", err);
-       sendSafeError(res, err);
-     }
-  };
+  const impersonateHandler = createImpersonateHandler({
+    isInitialized: () => Boolean(adminApp && getDb()),
+    verifyOrProvisionUser: (targetUid) => verifyOrProvisionUser(targetUid),
+    getUser: (uid) => adminApp!.auth().getUser(uid),
+    logImpersonation: async ({ adminUid, targetUid }) => {
+      const db = getDb()!;
+      await db.collection('impersonation_logs').add({
+        adminUid,
+        targetUid,
+        timestamp: FieldValue.serverTimestamp(),
+      });
+    },
+    createCustomToken: (uid, claims) => adminApp!.auth().createCustomToken(uid, claims),
+    forbiddenRoleError: (role) => `Only administrators can impersonate. Detected role: ${role}`,
+  });
 
   app.post('/api/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
   app.post('/api/auth/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
