@@ -360,6 +360,7 @@ import {
   handleArtifactVerification,
   type ReportVerificationDeps,
 } from './src/services/reports/ReportVerificationService.ts';
+import { createAutoProvisionWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { handleOpportunityEvaluationRequest } from './src/services/permitwise/OpportunityScoringService.ts';
 import { PermitwiseJobService } from './src/services/permitwise/PermitwiseJobService.ts';
 import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/permitwise/dossierSealMapping.ts';
@@ -512,6 +513,13 @@ const registerTenantLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
   message: { success: false, error: "Too many tenant registrations, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const autoProvisionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -6041,7 +6049,15 @@ Your answers MUST adhere to the following rules:
         isSuperAdmin: false
       };
 
-      await db.collection('users').doc(uid).set(firestoreUser);
+      await Promise.all([
+        db.collection('users').doc(uid).set(firestoreUser, { merge: true }),
+        db.collection('user_profiles').doc(uid).set({
+          uid,
+          role: 'tenant_admin',
+          tenantId,
+          tenantName,
+        }, { merge: true }),
+      ]);
       
       // We must generate a new custom token for the user to sign in with,
       // so they can immediately get the new claims in the client without needing to re-login manually
@@ -6053,6 +6069,16 @@ Your answers MUST adhere to the following rules:
       sendSafeError(res, err);
     }
   });
+
+  app.post(
+    '/api/workspace/auto-provision',
+    requireAuth(),
+    autoProvisionLimiter,
+    createAutoProvisionWorkspaceHandler({
+      getDb,
+      getAdminApp: () => adminApp,
+    }),
+  );
 
   app.get('/api/workspaces', requireAuth(), async (req, res) => {
     // Bearer verify handled by requireAuth (Phase 2); the previous dev-mode

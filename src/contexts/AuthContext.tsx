@@ -77,7 +77,7 @@
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
-import { User, onIdTokenChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
+import { User, onIdTokenChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithCustomToken } from 'firebase/auth';
 import { auth, signInWithGoogle as firebaseSignInWithGoogle, signOutUser, ensureUserDocuments, getCachedGoogleAccessToken } from '@/lib/firebase';
 import { useAppStore } from '@/store/appStore';
 import { doc, getDoc } from 'firebase/firestore';
@@ -92,6 +92,7 @@ interface AuthContextType {
   user: User | null;
   claims: Record<string, any> | null;
   loading: boolean;
+  isProvisioningWorkspace?: boolean;
   isAuthReady: boolean;
   googleAccessToken: string | null;
   signInWithGoogle: () => Promise<User>;
@@ -181,6 +182,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   userRef.current = user;
   const [claims, setClaims] = useState<Record<string, any> | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isProvisioningWorkspace, setIsProvisioningWorkspace] = useState(false);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
 
@@ -457,23 +459,94 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     return () => clearInterval(intervalId);
   }, [user, isAuthReady, googleAccessToken, useAppStore]);
 
-  const signInWithGoogle = useCallback(async () => {
-    const resultUser = await firebaseSignInWithGoogle();
-    setGoogleAccessToken(getCachedGoogleAccessToken());
-    return resultUser;
-  }, []);
-
-  const signUpWithEmail = useCallback(async (email: string, pass: string) => {
-    const result = await createUserWithEmailAndPassword(auth, email, pass);
-    if (result.user) {
-      justSignedUpUidRef.current = result.user.uid;
-      try {
-        await ensureUserDocuments(result.user);
-      } catch (err) {
-        console.error('[AuthContext] User document sync failed on sign-up:', err);
+  const provisionPersonalWorkspace = useCallback(async (firebaseUser: User) => {
+    try {
+      const tokenResult = await firebaseUser.getIdTokenResult();
+      const existingClaims = tokenResult?.claims || {};
+      if (
+        existingClaims.tenantId ||
+        existingClaims.superadmin === true ||
+        existingClaims.role === 'super_admin'
+      ) {
+        return;
       }
+
+      const idToken = await firebaseUser.getIdToken();
+      const response = await fetch('/api/workspace/auto-provision', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+
+      if (!response.ok) {
+        console.warn('[AuthContext] Personal workspace auto-provisioning returned status:', response.status);
+        return;
+      }
+
+      const data = await response.json();
+      if (data?.customToken) {
+        await signInWithCustomToken(auth, data.customToken);
+        const refreshedUser = auth.currentUser || firebaseUser;
+        const refreshedResult = await refreshedUser.getIdTokenResult(true);
+        const refreshedClaims = refreshedResult?.claims || null;
+        if (refreshedClaims && (refreshedClaims.role || refreshedClaims.tenantId)) {
+          (refreshedUser as any).tenantId = refreshedClaims.tenantId || null;
+          (refreshedUser as any).role = refreshedClaims.role || null;
+          (refreshedUser as any).superadmin = refreshedClaims.superadmin || false;
+          try {
+            localStorage.setItem('capewise_last_token_refresh', Date.now().toString());
+            localStorage.setItem('capewise_cached_claims', JSON.stringify(refreshedClaims));
+          } catch {
+            // Storage unavailable; non-fatal.
+          }
+          if (isMountedRef.current) {
+            setClaims(refreshedClaims);
+            setUser(refreshedUser);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[AuthContext] Personal workspace auto-provisioning failed:', err);
     }
   }, []);
+
+  const signInWithGoogle = useCallback(async () => {
+    setIsProvisioningWorkspace(true);
+    try {
+      const resultUser = await firebaseSignInWithGoogle();
+      setGoogleAccessToken(getCachedGoogleAccessToken());
+      if (resultUser) {
+        await provisionPersonalWorkspace(resultUser);
+      }
+      return auth.currentUser || resultUser;
+    } finally {
+      if (isMountedRef.current) {
+        setIsProvisioningWorkspace(false);
+      }
+    }
+  }, [provisionPersonalWorkspace]);
+
+  const signUpWithEmail = useCallback(async (email: string, pass: string) => {
+    setIsProvisioningWorkspace(true);
+    try {
+      const result = await createUserWithEmailAndPassword(auth, email, pass);
+      if (result.user) {
+        justSignedUpUidRef.current = result.user.uid;
+        try {
+          await ensureUserDocuments(result.user);
+        } catch (err) {
+          console.error('[AuthContext] User document sync failed on sign-up:', err);
+        }
+        await provisionPersonalWorkspace(result.user);
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsProvisioningWorkspace(false);
+      }
+    }
+  }, [provisionPersonalWorkspace]);
   
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
     const result = await signInWithEmailAndPassword(auth, email, pass);
@@ -586,6 +659,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     user,
     claims,
     loading,
+    isProvisioningWorkspace,
     isAuthReady,
     googleAccessToken,
     signInWithGoogle,
@@ -597,7 +671,7 @@ const isProtectedRoute = typeof window !== 'undefined' && window.location.pathna
     role,
     refreshCustomClaims,
     logPermissionDeniedError,
-  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, refreshCustomClaims, logPermissionDeniedError]);
+  }), [user, claims, loading, isProvisioningWorkspace, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, refreshCustomClaims, logPermissionDeniedError]);
 
   return (
     <AuthContext.Provider value={value}>

@@ -70,6 +70,7 @@ const WebGLBackground = lazy(() =>
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { resolveInternalReturnDestination } from '@/utils/returnPath';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SignInPage = () => {
@@ -78,7 +79,7 @@ export const SignInPage = () => {
     description:
       'Sign in to your CapeWise workspace to open the spatial property intelligence terminal for the City of Cape Town.',
   });
-  const { signInWithGoogle, user } = useAuth();
+  const { signInWithGoogle, user, isProvisioningWorkspace } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
@@ -130,17 +131,10 @@ export const SignInPage = () => {
       : '';
 
   useEffect(() => {
-    if (user) {
-      const from = location.state?.from;
-      const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
-      const isInternalPath = pathname.startsWith('/') && !pathname.startsWith('//') && !pathname.includes('\\');
-      navigate(isInternalPath ? {
-        pathname,
-        search: typeof from.search === 'string' ? from.search : '',
-        hash: typeof from.hash === 'string' ? from.hash : '',
-      } : '/app/map', { replace: true });
+    if (user && !isProvisioningWorkspace) {
+      navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
     }
-  }, [user, navigate, location]);
+  }, [user, isProvisioningWorkspace, navigate, location]);
 
   const getAuthErrorMessage = (error: unknown) => {
     const code = getAuthErrorCode(error);
@@ -415,7 +409,7 @@ export const SignInPage = () => {
           <CardFooter className="flex flex-col gap-5 bg-surface-50/[0.02] p-8 pt-6 border-t border-surface-700/40">
              <div className="text-center w-full">
               <p className="text-xs text-surface-200 font-light">
-                New to CapeWise? <Link to="/sign-up" className="text-primary-400 hover:text-primary-300 font-medium transition-colors">Create an account</Link>
+                New to CapeWise? <Link to="/sign-up" state={location.state} className="text-primary-400 hover:text-primary-300 font-medium transition-colors">Create an account</Link>
               </p>
             </div>
             <div className="flex w-full items-center justify-between gap-4">
@@ -423,7 +417,7 @@ export const SignInPage = () => {
                 <Link to="/app/map">Guest Entry</Link>
               </Button>
               <Button variant="ghost" className="text-primary-400 hover:text-primary-300 bg-primary-500/10 hover:bg-primary-500/20 border border-primary-500/20 min-h-[44px] text-xs font-bold uppercase tracking-widest px-4 rounded-lg transition-all" asChild>
-                <Link to="/register-tenant">Organization</Link>
+                <Link to="/register-tenant" state={location.state}>Organization</Link>
               </Button>
             </div>
             <div className="flex items-center justify-center gap-1.5 text-xs text-surface-200 uppercase tracking-[0.4em] font-mono font-bold mt-2">

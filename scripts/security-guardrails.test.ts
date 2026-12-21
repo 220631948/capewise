@@ -587,6 +587,7 @@ test('no credential literals are embedded in shipped client code', () => {
   // Legitimate custom-token sign-in (impersonation, onboarding, registration)
   // is a server-issued, authorization-checked flow and stays allowed.
   const allowedCustomTokenConsumers = [
+    'src/contexts/AuthContext.tsx',
     'src/contexts/ImpersonationContext.tsx',
     'src/pages/auth/OnboardPage.tsx',
     'src/pages/RegisterTenantPage.tsx',

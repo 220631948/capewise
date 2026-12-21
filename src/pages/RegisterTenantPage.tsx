@@ -48,7 +48,7 @@
  */
 
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router';
+import { useNavigate, useLocation, Link } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { signInWithCustomToken } from 'firebase/auth';
@@ -56,19 +56,21 @@ import { Building2, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Button } from '@/components/ui/Button';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
+import { resolveInternalReturnDestination } from '@/utils/returnPath';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const RegisterTenantPage: React.FC = () => {
   useRouteMeta({
-    title: 'Register an organisation — CapeWise GIS',
+    title: 'Create a workspace — CapeWise GIS',
     description:
-      'Provision a CapeWise tenant workspace with role-based memberships for your property, planning or valuation team.',
+      'Create a shared CapeWise workspace with role-based memberships for your property, planning or valuation team.',
   });
   const [tenantName, setTenantName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,7 +108,7 @@ export const RegisterTenantPage: React.FC = () => {
         await signInWithCustomToken(auth, data.customToken);
       }
 
-      navigate('/app/map');
+      navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Failed to register tenant.');
@@ -128,16 +130,16 @@ export const RegisterTenantPage: React.FC = () => {
           <div className="w-16 h-16 bg-primary-500/10 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-primary-500/30">
             <Building2 className="w-8 h-8 text-primary-400" />
           </div>
-          <h1 className="text-xl font-bold text-white mb-3 tracking-tight font-display">Organization Registration</h1>
+          <h1 className="text-xl font-bold text-white mb-3 tracking-tight font-display">Create a Team Workspace</h1>
           <p className="text-surface-300 mb-8 text-sm leading-relaxed font-light">
-            Please create an account or sign in to establish your organization's spatial workspace.
+            Create an account or sign in to set up a shared workspace for your team.
           </p>
           <div className="flex flex-col gap-3">
             <Button asChild className="w-full bg-primary-600 hover:bg-primary-500 text-white font-bold h-12 rounded-xl border-0 shadow-lg shadow-primary-600/25">
-              <Link to="/sign-up">Create Account</Link>
+              <Link to="/sign-up" state={{ from: location.state?.from || location }}>Create Account</Link>
             </Button>
             <Button variant="ghost" asChild className="w-full h-12 rounded-xl text-surface-300 hover:text-white hover:bg-surface-800">
-              <Link to="/sign-in">Sign In Instead</Link>
+              <Link to="/sign-in" state={{ from: location.state?.from || location }}>Sign In Instead</Link>
             </Button>
           </div>
           <p className="mt-6 text-[10px] text-surface-200 uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
@@ -162,16 +164,16 @@ export const RegisterTenantPage: React.FC = () => {
           </div>
           
           <div className="text-center">
-             <h1 className="text-3xl font-bold text-white mb-2 tracking-tight font-display">Provision Tenant</h1>
+             <h1 className="text-3xl font-bold text-white mb-2 tracking-tight font-display">Create Workspace</h1>
              <p className="text-surface-300 text-sm font-light">
-               Establish an isolated workspace for spatial data operations.
+               Set up a shared workspace for your property or valuation team.
              </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="space-y-2">
               <label htmlFor="tenantName" className="block text-[10px] uppercase font-semibold tracking-widest text-primary-400/90 ml-1 font-mono">
-                Organization Designation
+                Workspace Name
               </label>
               <input
                 id="tenantName"
@@ -183,7 +185,7 @@ export const RegisterTenantPage: React.FC = () => {
                 value={tenantName}
                 onChange={(e) => setTenantName(e.target.value)}
                 placeholder="e.g. Cape Real Estate Hub"
-                aria-label="Organization Designation"
+                aria-label="Workspace Name"
                 className="w-full bg-surface-950/80 border border-surface-700 text-white placeholder:text-surface-500 min-h-[50px] rounded-xl px-4 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all font-mono text-sm"
               />
             </div>
@@ -191,8 +193,8 @@ export const RegisterTenantPage: React.FC = () => {
             <div className="bg-primary-950/20 border border-primary-500/20 rounded-xl p-4 flex gap-4">
               <ShieldCheck className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" />
               <div className="text-[10px] text-surface-200 leading-relaxed font-mono">
-                <p className="font-bold mb-1 uppercase tracking-wider text-primary-400">Enterprise Isolation</p>
-                <p>Strict data segregation enabled. Vector sources and layers are secured via RBAC and Firewalls.</p>
+                <p className="font-bold mb-1 uppercase tracking-wider text-primary-400">Workspace Privacy</p>
+                <p>Your team&apos;s projects, layers, and saved maps are isolated to this workspace with role-based access.</p>
               </div>
             </div>
 
@@ -212,7 +214,7 @@ export const RegisterTenantPage: React.FC = () => {
                 <Loader2 className="w-5 h-5 animate-spin" />
               ) : (
                 <>
-                  Initialize System
+                  Create Workspace
                   <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                 </>
               )}
