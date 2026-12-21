@@ -59,7 +59,7 @@ import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { motion } from 'motion/react';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
-import { ShieldCheck, UserPlus, Building2 } from 'lucide-react';
+import { ShieldCheck, UserPlus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -94,8 +94,19 @@ export const SignUpPage = () => {
 
   useEffect(() => {
     if (user) {
-      const from = location.state?.from?.pathname || '/app/map';
-      navigate(from, { replace: true });
+      const from = location.state?.from;
+      const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
+      const isInternalPath = pathname.startsWith('/') && !pathname.startsWith('//') && !pathname.includes('\\');
+      navigate(
+        isInternalPath
+          ? {
+              pathname,
+              search: typeof from.search === 'string' ? from.search : '',
+              hash: typeof from.hash === 'string' ? from.hash : '',
+            }
+          : '/app/map',
+        { replace: true }
+      );
     }
   }, [user, navigate, location]);
 
@@ -155,7 +166,7 @@ export const SignUpPage = () => {
   };
 
   return (
-    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-rose-500/30">
+    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-state-error/30">
       <WebGLBackground className="opacity-40" />
       <motion.div 
          initial={{ opacity: 0, y: 20, scale: 0.98 }}
@@ -229,7 +240,7 @@ export const SignUpPage = () => {
                     required 
                   />
                 </div>
-                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4" />{error}</div>}
+                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4" />{error}</div>}
               </div>
               <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 text-white min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading}>
                 {isLoading ? 'Verifying...' : 'Complete Registration'}
@@ -253,7 +264,7 @@ export const SignUpPage = () => {
               disabled={isLoading || isGoogleLoading}
             >
               <div className="flex items-center justify-center gap-3 font-semibold">
-                <svg className="h-5 w-5" viewBox="0 0 24 24">
+                <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
                   <path
                     d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
                     fill="#4285F4"
@@ -278,24 +289,12 @@ export const SignUpPage = () => {
           <CardFooter className="flex flex-col gap-6 bg-surface-50/[0.02] p-10 pt-8 border-t border-white/5">
             <div className="flex w-full items-center justify-between gap-4">
               <Button variant="ghost" className="text-surface-300 hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
-                <Link to="/sign-in">Existing Account</Link>
+                <Link to="/sign-in" state={location.state}>Existing Account</Link>
               </Button>
               <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.3em] font-mono font-bold">
-                <ShieldCheck className="h-3 w-3 text-emerald-500/50" />
+                <ShieldCheck className="h-3 w-3 text-state-success/50" />
                 <span>Verified Endpoints</span>
               </div>
-            </div>
-            
-            <div className="w-full">
-              <Link 
-                to="/register-tenant" 
-                className="flex flex-col items-center justify-center gap-2 w-full p-6 rounded-3xl border border-dashed border-white/10 text-white/60 hover:text-white hover:border-white/20 hover:bg-white/5 transition-all group"
-              >
-                <div className="p-2 bg-white/5 rounded-xl group-hover:scale-110 transition-transform">
-                  <Building2 className="h-5 w-5 text-primary-400" />
-                </div>
-                <span className="text-[10px] font-bold uppercase tracking-[0.2em] font-mono">Register Organization</span>
-              </Link>
             </div>
           </CardFooter>
         </Card>

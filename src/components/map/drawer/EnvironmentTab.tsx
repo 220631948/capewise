@@ -96,15 +96,19 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   const [wildfireAssessment, setWildfireAssessment] = useState<EnvironmentalRiskResult | null>(null);
   const [isWildfireLoading, setIsWildfireLoading] = useState(false);
 
+  const featureCenter = feature?.center;
+  const centroidLng = (feature as any)?.centroidLng as number | undefined;
+  const centroidLat = (feature as any)?.centroidLat as number | undefined;
+
   useEffect(() => {
     let isMounted = true;
     const fetchWildfire = async () => {
-      const coords: [number, number] | null = feature?.center
-        ? (Array.isArray(feature.center)
-            ? [feature.center[0], feature.center[1]]
-            : [feature.center.lng, feature.center.lat])
-        : (feature as any)?.centroidLng && (feature as any)?.centroidLat
-        ? [(feature as any).centroidLng, (feature as any).centroidLat]
+      const coords: [number, number] | null = featureCenter
+        ? (Array.isArray(featureCenter)
+            ? [featureCenter[0], featureCenter[1]]
+            : [featureCenter.lng, featureCenter.lat])
+        : centroidLng && centroidLat
+        ? [centroidLng, centroidLat]
         : null;
 
       if (!coords || !sg26Code) return;
@@ -130,7 +134,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
 
     fetchWildfire();
     return () => { isMounted = false; };
-  }, [sg26Code, feature?.center]);
+  }, [sg26Code, featureCenter, centroidLng, centroidLat]);
 
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
