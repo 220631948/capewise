@@ -17,10 +17,11 @@
 #
 # KEY ELEMENTS:
 #   - jobs.validate (Lint, Typecheck & Build)
+#   - jobs.functions-build (Functions Build — parallel with validate)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, actions/setup-node@v4 (Node 22)
+#   - actions/checkout@v4, actions/setup-node@v6 (Node 22)
 #   - npm pinned to 11.14.1 in the install step: runner-bundled npm 10.9.9 cannot
 #     resolve this lockfile (`npm ci` fails EUSAGE, Missing: esbuild@0.18.20)
 #   - gitleaks/gitleaks-action@v2
@@ -29,17 +30,20 @@
 #   Input:
 #    every push/PR commit
 #   Output:
-#     Per-job check runs; gate succeeds only if validate succeeds
+#     Per-job check runs; gate succeeds only if validate and functions-build succeed
 #
 # CHANGE NOTES:
 #   - Do not rename jobs.gate: the ruleset requires the literal
 #     "CI & Security Checks" context string
 #   - Gate has no if:always on purpose: skipped is not success,
-#     so a failed validate keeps the merge blocked
+#     so a failed validate or functions-build keeps the merge blocked
 #   - Concurrency cancels superseded runs per workflow+ref
-#   - Quality regression step delegates to npm run test:quality
+#   - Test execution delegates to npm run test:discover (scripts/qa/run-discovered-tests.mjs)
 #   - 2026-11-04: conflict-marker step added to validate. Markers compile, so no
 #     existing step could see the debris merge 0a781224 left on a default branch.
+#   - 2026-12-21: automated test discovery (`test:discover`), wired `docs:specs`,
+#     `docs:mermaid`, and `security:env-names`, and added parallel `functions-build`
+#     job gated by `jobs.gate`.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (22 + npm@11.14.1)
@@ -97,24 +101,15 @@ jobs:
       - name: Run Production Build
         run: npm run build
 
-      - name: Run Quality Regression Tests
-        run: npm run test:quality
-
-      - name: Run Authorization Tests
-        run: npm run test:authz
-
       # scripts/field/*.py build the GeoPackage with osgeo. The runner image has
       # the binaries but not the Python bindings, so the field suite failed in
-      # before() and every case was cancelled. Install the bindings rather than
-      # skipping the suite: its CRS/coordinate-order assertions are the point.
+      # before() and every case was cancelled. Install the bindings before
+      # running the discovered test suite so its CRS/coordinate-order assertions run.
       - name: Install GDAL Python bindings
         run: sudo apt-get update && sudo apt-get install -y python3-gdal
 
-      - name: Run Domain Tests
-        run: npm run test:domain
-
-      - name: Run Unit Tests
-        run: npm run test:unit
+      - name: Run Discovered Test Suite
+        run: npm run test:discover
 
       # The harness shells out to `firebase emulators:exec`, which is the CLI,
       # not the client SDK already in package.json. Local runs used a global
@@ -148,6 +143,15 @@ jobs:
       - name: Verify documentation links
         run: node scripts/qa/verify-doc-links.mjs
 
+      - name: Verify specification suite
+        run: npm run docs:specs
+
+      - name: Verify Mermaid diagrams
+        run: npm run docs:mermaid
+
+      - name: Verify VITE_ secret names
+        run: npm run security:env-names
+
       # Governance-leak containment (AGENTS.md §18.10): internal markers such as
       # `AGENTS.md §5` must not reach rendered JSX, product copy, generated PDF text or
       # client-facing error strings. This is NOT a secret scan and NOT a link check — no
@@ -163,11 +167,32 @@ jobs:
       - name: Security gate (working tree)
         run: bash scripts/quality/security-gate.sh --dir .
 
+  functions-build:
+    name: Functions Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Install functions dependencies
+        run: npm --prefix functions ci
+
+      - name: Build functions
+        run: npm --prefix functions run build
+
   gate:
     name: CI & Security Checks
-    needs: [validate]
+    needs: [validate, functions-build]
     runs-on: ubuntu-latest
 
     steps:
       - name: Confirm validation passed
-        run: 'echo "validate result: ${{ needs.validate.result }}"'
+        run: 'echo "validate result: ${{ needs.validate.result }}, functions-build result: ${{ needs.functions-build.result }}"'

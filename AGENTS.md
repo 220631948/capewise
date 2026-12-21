@@ -19,8 +19,11 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run build` — `vite build` + esbuild server bundle → `dist/`
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
 - `npm run lint` — `eslint src/ && tsc --noEmit`
-- `npm run test:quality` — quality regression suite (CI `validate` job)
+- `npm run test:discover` — deterministic CI test discovery runner (`scripts/qa/run-discovered-tests.mjs`; runs all CI-safe tracked `src/**/*.test.{ts,tsx}` and `scripts/**/*.test.{ts,mjs}` suites in CI `validate` job; `--list` prints discovered and excluded files)
+- `npm run test:quality` — focused quality regression suite
 - `npm run test:all` — quality + authz + domain + unit suites
+- `npm run docs:specs`, `npm run docs:mermaid`, `npm run security:env-names` — specification suite, Mermaid diagram, and `VITE_` secret-name QA gates (CI `validate` job)
+- `npm --prefix functions ci && npm --prefix functions run build` — deterministic install and TypeScript build for `functions/` (CI `functions-build` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
@@ -110,11 +113,15 @@ Run before push/merge; paste output tails.
 ```bash
 npx tsc --noEmit
 npx eslint "src/" --quiet
-npm run test:quality
+npm run test:discover
+npm --prefix functions ci && npm --prefix functions run build
 npm run security:scan
 npm run security:gate
+npm run security:env-names
 npm run compliance:check
 npm run docs:links
+npm run docs:specs
+npm run docs:mermaid
 npm run governance:gate -- --dir .
 ```
 

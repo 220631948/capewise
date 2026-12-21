@@ -3057,7 +3057,7 @@ Your answers MUST adhere to the following rules:
       return res.json({ success: true, id: entry.id });
     } catch (err: any) {
       console.error('[AUDIT_LOG_ROUTE] Failed to persist audit entry:', err);
-      return res.status(500).json({ error: err.message || 'Failed to record audit log' });
+      return sendSafeError(res, err, { message: 'Failed to record audit log' });
     }
   });
 
