@@ -44,8 +44,8 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Tabs } from '@/components/ui/Tabs';
 import { cn } from '@/lib/utils';
-import { DrawerTabBar, normalizeDrawerTab } from '@/components/map/drawer';
-import type { CanonicalDrawerTab, DrawerTab } from '@/components/map/drawer/types';
+import { DrawerTabBar } from './DrawerTabBar';
+import { normalizeDrawerTab, type CanonicalDrawerTab, type DrawerTab } from './types';
 
 export interface DrawerShellProps {
   /** Whether the drawer is open (parent controls conditional render). */

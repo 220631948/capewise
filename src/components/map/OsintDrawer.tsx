@@ -42,6 +42,7 @@ import React, { useState } from 'react';
 import { X, ExternalLink, ShieldCheck, Crosshair, FileText, Download } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/utils';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
@@ -80,9 +81,15 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
           <ShieldCheck className={cn("h-4 w-4", isVerified ? "text-state-success" : "text-surface-400")} />
           OSINT: {layerName}
         </h2>
-        <Button variant="ghost" size="icon" onClick={onClose} className="h-8 w-8 text-surface-500 hover:text-surface-900 -mr-2">
-          <X className="h-4 w-4" />
-        </Button>
+        <IconButton
+          type="button"
+          variant="ghost"
+          size="sm"
+          icon={X}
+          label={`Close OSINT ${layerName} drawer`}
+          onClick={onClose}
+          className="text-surface-500 hover:text-surface-900 -mr-2"
+        />
       </div>
 
       <Tabs

@@ -237,12 +237,15 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
     }
   };
 
+  const checkServicesHealthRef = useRef(checkServicesHealth);
+  checkServicesHealthRef.current = checkServicesHealth;
+
   // Services health check only when expanded and on the services tab
   useEffect(() => {
     if (!isOpen || activeTab !== 'services') return;
-    checkServicesHealth();
+    checkServicesHealthRef.current();
     const interval = setInterval(() => {
-      if (isMountedRef.current) checkServicesHealth();
+      if (isMountedRef.current) checkServicesHealthRef.current();
     }, 30000);
     return () => clearInterval(interval);
   }, [isOpen, activeTab]);

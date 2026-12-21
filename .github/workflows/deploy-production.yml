@@ -82,7 +82,7 @@ jobs:
         run: npm install -g npm@11.14.1 && npm ci
 
       - name: Static lint analysis
-        run: npx eslint "src/" --quiet
+        run: npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
 
       - name: TypeScript typecheck
         run: npx tsc --noEmit

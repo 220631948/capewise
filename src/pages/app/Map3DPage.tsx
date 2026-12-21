@@ -45,7 +45,7 @@
  * ============================================================
  */
 import React, { useState } from 'react';
-import Map, { NavigationControl } from 'react-map-gl/maplibre';
+import Map from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/utils/maplibreConfig';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -54,6 +54,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { isWebGL2Available } from '@/utils/webgl';
 import { useProfile } from '@/contexts/useProfile';
 import { SpatialDiagnosticsOverlay } from '@/components/map/SpatialDiagnosticsOverlay';
+import { ViewportHudShell, ViewportHudSlot, ViewportHudBottomSheet } from '@/components/ui/ViewportHudShell';
 
 interface Viewpoint {
   name: string;
@@ -119,6 +120,16 @@ export const Map3DPage: React.FC = () => {
   const { isMapFullscreen, setIsMapFullscreen } = useTheme();
   const { isSuperAdmin, browseMode, setBrowseMode } = useProfile();
 
+  // High-performance 3D Camera State
+  const [camera, setCamera] = useState({
+    center: { lat: -33.9249, lng: 18.4241 }, // Cape Town City Bowl
+    tilt: 55,
+    heading: 0,
+    range: 1500
+  });
+
+  const [mapMode, setMapMode] = useState<'HYBRID' | 'SATELLITE'>('HYBRID');
+
   if (isSuperAdmin && browseMode !== 'general') {
     return (
       <div id="superadmin-map3d-restriction" className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto w-full h-full">
@@ -158,16 +169,6 @@ export const Map3DPage: React.FC = () => {
       </div>
     );
   }
-
-  // High-performance 3D Camera State
-  const [camera, setCamera] = useState({
-    center: { lat: -33.9249, lng: 18.4241 }, // Cape Town City Bowl
-    tilt: 55,
-    heading: 0,
-    range: 1500
-  });
-
-  const [mapMode, setMapMode] = useState<'HYBRID' | 'SATELLITE'>('HYBRID');
 
   const handleSelectViewpoint = (vp: Viewpoint) => {
     setCamera({
@@ -274,166 +275,173 @@ export const Map3DPage: React.FC = () => {
                 heading: e.viewState.bearing,
               }));
             }}
-          >
-            <NavigationControl position="bottom-right" visualizePitch={true} />
-          </Map>
+          />
         )}
 
-        {/* Floating Side Info Panel / Viewpoints Selector */}
-        <div className="absolute top-4 left-3 sm:left-4 z-10 flex flex-col gap-3 max-w-[calc(100vw-5.25rem)] sm:max-w-sm w-full">
-          {/* Main Context Card */}
-          <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300">
-            <div className="flex items-center gap-2 mb-2">
-              <Globe className="h-5 w-5 text-primary-400" />
-              <h2 className="font-bold text-md tracking-tight">Cape Town 3D Explorer</h2>
-            </div>
-            <p className="text-xs text-surface-500 leading-relaxed mb-3">
-              Photorealistic 3D representation of terrain, topography, and property structures in the Western Cape.
-            </p>
+        <ViewportHudShell ariaLabel="3D Explorer HUD controls">
+          {/* Collapsible mobile bottom-sheet (<640px, collapsed by default) / top-left desktop slot */}
+          <ViewportHudBottomSheet
+            title="Cape Town 3D Explorer"
+            summary={`${mapMode === 'HYBRID' ? 'Hybrid' : 'Satellite'} · ${CAPE_TOWN_VIEWPOINTS.length} Hotspots`}
+            icon={<Globe className="h-4 w-4 text-primary-500" />}
+            desktopZone="top-left"
+            defaultMobileOpen={false}
+          >
+            {/* Main Context Card */}
+            <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300">
+              <div className="flex items-center gap-2 mb-2">
+                <Globe className="h-5 w-5 text-primary-500" aria-hidden="true" />
+                <h2 className="font-bold text-md tracking-tight">Cape Town 3D Explorer</h2>
+              </div>
+              <p className="text-xs text-surface-500 leading-relaxed mb-3">
+                Photorealistic 3D representation of terrain, topography, and property structures in the Western Cape.
+              </p>
 
-            {/* Mode Selector */}
-            <div className="flex items-center justify-between gap-2 border-t border-surface-200 dark:border-surface-300 pt-3 mt-1">
-              <span className="text-xs font-semibold text-surface-600">Basemap Mode</span>
-              <div className="flex bg-surface-50 dark:bg-surface-100 rounded-lg p-0.5 border border-surface-200 dark:border-surface-300 gap-1">
-                {(['HYBRID', 'SATELLITE'] as const).map(mode => (
+              {/* Mode Selector */}
+              <div className="flex items-center justify-between gap-2 border-t border-surface-200 dark:border-surface-300 pt-3 mt-1">
+                <span className="text-xs font-semibold text-surface-600">Basemap Mode</span>
+                <div className="flex bg-surface-50 dark:bg-surface-100 rounded-lg p-0.5 border border-surface-200 dark:border-surface-300 gap-1">
+                  {(['HYBRID', 'SATELLITE'] as const).map(mode => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setMapMode(mode)}
+                      className={`min-h-[44px] sm:min-h-[36px] text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                        mapMode === mode
+                          ? 'bg-primary-600 text-surface-50 dark:bg-primary-600 dark:text-surface-900'
+                          : 'text-surface-600 hover:text-surface-900 hover:bg-surface-200'
+                      }`}
+                    >
+                      {mode === 'HYBRID' ? 'Hybrid' : 'Satellite'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Viewpoints List */}
+            <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300 flex flex-col gap-2">
+              <div className="flex items-center gap-1.5 mb-1">
+                <Compass className="h-4 w-4 text-state-success" aria-hidden="true" />
+                <span className="text-xs font-bold text-surface-600">Geospatial Key Hotspots</span>
+              </div>
+              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                {CAPE_TOWN_VIEWPOINTS.map((vp) => (
                   <button
-                    key={mode}
+                    key={vp.name}
                     type="button"
-                    onClick={() => setMapMode(mode)}
-                    className={`min-h-[32px] text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                      mapMode === mode
-                        ? 'bg-primary-600 text-surface-50 dark:bg-primary-600 dark:text-surface-900'
-                        : 'text-surface-600 hover:text-surface-900 hover:bg-surface-200'
-                    }`}
+                    onClick={() => handleSelectViewpoint(vp)}
+                    className="w-full min-h-[44px] text-left p-2.5 rounded-xl bg-surface-50/50 dark:bg-surface-100/50 hover:bg-surface-100 dark:hover:bg-surface-200 border border-surface-200 dark:border-surface-300 transition-colors flex flex-col justify-center gap-0.5 group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
-                    {mode === 'HYBRID' ? 'Hybrid' : 'Satellite'}
+                    <div className="flex justify-between items-center w-full">
+                      <span className="text-xs font-semibold text-surface-900 group-hover:text-primary-600 transition-colors">
+                        {vp.name}
+                      </span>
+                      <Navigation className="h-3 w-3 text-surface-500 rotate-45 transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" aria-hidden="true" />
+                    </div>
+                    <span className="text-[10px] text-surface-500 line-clamp-1">{vp.description}</span>
                   </button>
                 ))}
               </div>
             </div>
-          </div>
+          </ViewportHudBottomSheet>
 
-          {/* Quick Viewpoints List */}
-          <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300 flex flex-col gap-2">
-            <div className="flex items-center gap-1.5 mb-1">
-              <Compass className="h-4 w-4 text-state-success" />
-              <span className="text-xs font-bold text-surface-600">Geospatial Key Hotspots</span>
+          {/* Single Right-Side Navigation & Status Stack */}
+          <ViewportHudSlot zone="top-right" className="gap-3" dataOverlayId="map3d-controls">
+            {/* Active Project/Context Banner */}
+            {activeProject && (
+              <div className="hidden sm:block bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-3 border border-surface-200 dark:border-surface-300 max-w-xs text-right">
+                <div className="text-[10px] text-primary-600 dark:text-primary-400 font-bold uppercase tracking-wider">PROJECT INTEL</div>
+                <h3 className="font-bold text-xs text-surface-900 truncate mt-0.5">{activeProject.title}</h3>
+              </div>
+            )}
+
+            {/* Custom Navigation HUD controls */}
+            <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-1.5 border border-surface-200 dark:border-surface-300 flex flex-col gap-1">
+              <button
+                type="button"
+                onClick={() => handleZoom(0.8)}
+                title="Zoom In"
+                aria-label="Zoom In"
+                className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <ZoomIn className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleZoom(1.25)}
+                title="Zoom Out"
+                aria-label="Zoom Out"
+                className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <ZoomOut className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <div className="h-px bg-surface-200 dark:bg-surface-300 my-0.5" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => handleRotate(-45)}
+                title="Rotate Counter-Clockwise"
+                aria-label="Rotate Counter-Clockwise"
+                className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <Compass className="h-4 w-4 -rotate-45" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRotate(45)}
+                title="Rotate Clockwise"
+                aria-label="Rotate Clockwise"
+                className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <Compass className="h-4 w-4 rotate-45" aria-hidden="true" />
+              </button>
+              <div className="h-px bg-surface-200 dark:bg-surface-300 my-0.5" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => setIsMapFullscreen(!isMapFullscreen)}
+                title={isMapFullscreen ? "Exit Fullscreen Immersive Viewport" : "Enter Fullscreen Immersive Viewport"}
+                aria-label={isMapFullscreen ? "Exit Fullscreen Immersive Viewport" : "Enter Fullscreen Immersive Viewport"}
+                className={`min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                  isMapFullscreen ? 'text-state-warning bg-surface-200' : 'text-surface-700 hover:text-surface-900'
+                }`}
+              >
+                {isMapFullscreen ? (
+                  <Minimize2 className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Maximize2 className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
             </div>
-            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-              {CAPE_TOWN_VIEWPOINTS.map((vp) => (
-                <button
-                  key={vp.name}
-                  onClick={() => handleSelectViewpoint(vp)}
-                  className="w-full text-left p-2 rounded-xl bg-surface-50/50 dark:bg-surface-100/50 hover:bg-surface-100 dark:hover:bg-surface-200 border border-surface-200 dark:border-surface-300 transition-all flex flex-col gap-0.5 group"
-                >
-                  <div className="flex justify-between items-center w-full">
-                    <span className="text-xs font-semibold text-surface-900 group-hover:text-primary-400 transition-colors">
-                      {vp.name}
-                    </span>
-                    <Navigation className="h-3 w-3 text-surface-500 rotate-45 transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                  </div>
-                  <span className="text-[10px] text-surface-500 line-clamp-1">{vp.description}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
 
-        {/* Floating Quick Navigation and Status Overlay */}
-        <div className="absolute top-4 right-3 sm:right-4 z-10 flex flex-col items-end gap-3">
-          {/* Active Project/Context Banner */}
-          {activeProject && (
-            <div className="hidden sm:block bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-3 border border-surface-200 dark:border-surface-300 max-w-xs text-right">
-              <div className="text-[10px] text-primary-600 dark:text-primary-400 font-bold uppercase tracking-wider">PROJECT INTEL</div>
-              <h3 className="font-bold text-xs text-surface-900 truncate mt-0.5">{activeProject.title}</h3>
-            </div>
-          )}
+            {/* HUD Telemetry Stats - Gated for developers */}
+            {(isSuperAdmin || (typeof window !== 'undefined' && (window as any).__capewise_dev_mode)) && (
+              <div className="bg-surface-900/90 text-[10px] font-mono p-2.5 rounded-xl border border-surface-800 text-surface-400 flex flex-col gap-1 w-44 backdrop-blur-sm shadow-md">
+                <div className="flex justify-between">
+                  <span>LAT:</span>
+                  <span className="text-surface-200 font-bold">{camera.center.lat.toFixed(5)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>LNG:</span>
+                  <span className="text-surface-200 font-bold">{camera.center.lng.toFixed(5)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>HEADING:</span>
+                  <span className="text-surface-200 font-bold">{Math.round(camera.heading)}°</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>TILT:</span>
+                  <span className="text-surface-200 font-bold">{Math.round(camera.tilt)}°</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>RANGE:</span>
+                  <span className="text-surface-200 font-bold">{Math.round(camera.range)}m</span>
+                </div>
+              </div>
+            )}
+          </ViewportHudSlot>
+        </ViewportHudShell>
 
-          {/* Custom Navigation HUD controls */}
-          <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-xl rounded-2xl p-1.5 border border-surface-200 dark:border-surface-300 flex flex-col gap-1">
-            <button
-              type="button"
-              onClick={() => handleZoom(0.8)}
-              title="Zoom In"
-              aria-label="Zoom In"
-              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              <ZoomIn className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleZoom(1.25)}
-              title="Zoom Out"
-              aria-label="Zoom Out"
-              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              <ZoomOut className="h-4 w-4" />
-            </button>
-            <div className="h-px bg-surface-200 dark:bg-surface-300 my-0.5" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={() => handleRotate(-45)}
-              title="Rotate Counter-Clockwise"
-              aria-label="Rotate Counter-Clockwise"
-              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              <Compass className="h-4 w-4 -rotate-45" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleRotate(45)}
-              title="Rotate Clockwise"
-              aria-label="Rotate Clockwise"
-              className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              <Compass className="h-4 w-4 rotate-45" />
-            </button>
-            <div className="h-px bg-surface-200 dark:bg-surface-300 my-0.5" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={() => setIsMapFullscreen(!isMapFullscreen)}
-              title={isMapFullscreen ? "Exit Fullscreen Immersive Viewport" : "Enter Fullscreen Immersive Viewport"}
-              aria-label={isMapFullscreen ? "Exit Fullscreen Immersive Viewport" : "Enter Fullscreen Immersive Viewport"}
-              className={`min-h-[44px] min-w-[44px] rounded-lg hover:bg-surface-200 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                isMapFullscreen ? 'text-state-warning bg-surface-200' : 'text-surface-700 hover:text-surface-900'
-              }`}
-            >
-              {isMapFullscreen ? (
-                <Minimize2 className="h-4 w-4" />
-              ) : (
-                <Maximize2 className="h-4 w-4" />
-              )}
-            </button>
-          </div>
-
-          {/* HUD Telemetry Stats - Gated for developers */}
-          {(isSuperAdmin || (typeof window !== 'undefined' && (window as any).__capewise_dev_mode)) && (
-            <div className="bg-surface-900/90 text-[10px] font-mono p-2.5 rounded-xl border border-surface-800 text-surface-400 flex flex-col gap-1 w-44 backdrop-blur-sm shadow-md">
-              <div className="flex justify-between">
-                <span>LAT:</span>
-                <span className="text-surface-200 font-bold">{camera.center.lat.toFixed(5)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>LNG:</span>
-                <span className="text-surface-200 font-bold">{camera.center.lng.toFixed(5)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>HEADING:</span>
-                <span className="text-surface-200 font-bold">{Math.round(camera.heading)}°</span>
-              </div>
-              <div className="flex justify-between">
-                <span>TILT:</span>
-                <span className="text-surface-200 font-bold">{Math.round(camera.tilt)}°</span>
-              </div>
-              <div className="flex justify-between">
-                <span>RANGE:</span>
-                <span className="text-surface-200 font-bold">{Math.round(camera.range)}m</span>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
+        <SpatialDiagnosticsOverlay className="hidden sm:block absolute bottom-[var(--hud-bottom-inset)] left-[var(--hud-side-inset)] z-20" />
 
       </div>
     </div>
