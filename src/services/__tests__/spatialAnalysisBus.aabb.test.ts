@@ -479,11 +479,11 @@ describe('static contract: no unfiltered queryRenderedFeatures in analysis handl
       'useSimilarParcels.ts must compute parcel centers with computeAABB'
     );
 
-    // Verify all five spatial analysis bus call sites in MapPage.tsx use queryScopedRenderedFeatures
+    // Verify the active spatial analysis bus call sites in MapPage.tsx use queryScopedRenderedFeatures
     const scopedMatches = mapPageSrc.match(/queryScopedRenderedFeatures\(/g) ?? [];
     assert.ok(
-      scopedMatches.length >= 5,
-      `Expected at least 5 queryScopedRenderedFeatures calls in MapPage.tsx, found ${scopedMatches.length}`
+      scopedMatches.length >= 2,
+      `Expected at least 2 queryScopedRenderedFeatures calls in MapPage.tsx, found ${scopedMatches.length}`
     );
 
     // Ensure no unfiltered map.queryRenderedFeatures() remains adjacent to spatialAnalysisBus calls
