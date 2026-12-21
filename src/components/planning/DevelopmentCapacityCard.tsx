@@ -41,10 +41,11 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Building, TrendingUp, Layers, AlertTriangle, ChevronDown, MapPin, Layers as LayersIcon } from 'lucide-react';
+import { Building, TrendingUp, Layers, AlertTriangle, ChevronDown, ChevronUp, MapPin, Layers as LayersIcon } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/Card';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { useGeographicScope } from '@/hooks/useGeographicScope';
 import { calculateCapacityFromDemoStore } from '@/services/planning/developmentCapacityAnalysisService';
 
@@ -88,9 +89,15 @@ export const SuburbCapacityRow: React.FC<SuburbCapacityRowProps> = ({
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <Button variant="ghost" size="sm" onClick={onToggle} className="min-h-[36px] min-w-[36px] p-1">
-            {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronDown className="h-4 w-4 rotate-180" />}
-          </Button>
+          <IconButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            icon={isExpanded ? ChevronDown : ChevronUp}
+            label={isExpanded ? `Collapse ${suburb} development capacity details` : `Expand ${suburb} development capacity details`}
+            aria-expanded={isExpanded}
+            onClick={onToggle}
+          />
         </div>
       </div>
 
