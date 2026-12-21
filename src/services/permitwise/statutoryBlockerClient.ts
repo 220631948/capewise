@@ -244,7 +244,7 @@ export async function fetchStatutoryBlockers(
     clearTimeout(timer);
   }
 
-  let body: any = null;
+  let body: any;
   try {
     body = await response.json();
   } catch {

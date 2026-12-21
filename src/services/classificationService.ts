@@ -197,7 +197,7 @@ function jenksNaturalBreaks(data: number[], classCount: number): number[] {
       let s1 = 0.0;
       let s2 = 0.0;
       let w = 0.0;
-      let i4 = 0;
+      let i4: number;
 
       for (let m = 1; m <= l; m++) {
         i4 = l - m + 1;

@@ -3483,7 +3483,7 @@ export const MapPage = () => {
     }
     checkProximityToCriticalUtilities(feature);
     calculateLiveMeasurement(feature);
-    let newDrawingId: string | null = null;
+    let newDrawingId: string | null;
     try {
       newDrawingId = await createDrawing({
         title: 'New Drawing',
@@ -3707,7 +3707,7 @@ export const MapPage = () => {
   const handleCreateAnnotationAt = async (lng: number, lat: number) => {
     const title = `Erf Annotation Node (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
     const geom = { type: 'Point', coordinates: [lng, lat] };
-    let newDrawingId: string | null = null;
+    let newDrawingId: string | null;
     try {
       newDrawingId = await createDrawing({
         title,

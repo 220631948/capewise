@@ -156,7 +156,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       const order: UdzProjectType[] = ['refurbishment', 'new_erection', 'low_cost_residential'];
       const idx = order.indexOf(projectType);
       if (idx === -1) return;
-      let next = idx;
+      let next: number;
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % order.length;
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
         next = (idx - 1 + order.length) % order.length;
