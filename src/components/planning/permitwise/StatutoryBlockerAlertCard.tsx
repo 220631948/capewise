@@ -123,26 +123,26 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
     switch (verdict) {
       case 'AUTHORITATIVE_FATAL_BLOCKER':
         return {
-          container: 'border-rose-500/50 bg-rose-500/10 dark:bg-rose-950/30 text-rose-900 dark:text-rose-100',
-          badgeBg: 'bg-rose-600 text-white dark:bg-rose-700',
+          container: 'border-state-error/50 bg-state-error/10 dark:bg-state-error-bg text-state-error',
+          badgeBg: 'bg-state-error-solid text-white dark:bg-state-error-solid',
           badgeText: 'Authoritative Fatal Statutory Blocker',
-          icon: <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />,
+          icon: <ShieldAlert className="w-4 h-4 text-state-error shrink-0" />,
           summaryText: `Fatal statutory blocker identified from authoritative municipal records. Development is prohibited; score deterministically capped at ${scoreCap ?? 25}/100.`,
         };
       case 'PROVISIONAL_SCENARIO_CAP':
         return {
-          container: 'border-amber-500/50 bg-amber-500/10 dark:bg-amber-950/30 text-amber-900 dark:text-amber-100',
-          badgeBg: 'bg-amber-600 text-white dark:bg-amber-700',
+          container: 'border-state-warning/50 bg-state-warning/10 dark:bg-state-warning-bg text-state-warning',
+          badgeBg: 'bg-state-warning-solid text-white dark:bg-state-warning-solid',
           badgeText: 'Provisional Scenario Constraint',
-          icon: <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />,
+          icon: <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />,
           summaryText: `Possible fatal constraint indicated by scenario or unverified fixture. Score provisionally capped at ${scoreCap ?? 25}/100 pending cadastral verification.`,
         };
       case 'CONDITIONAL_CLEARANCE_REQUIRED':
         return {
-          container: 'border-sky-500/50 bg-sky-500/10 dark:bg-sky-950/30 text-sky-900 dark:text-sky-100',
-          badgeBg: 'bg-sky-600 text-white dark:bg-sky-700',
+          container: 'border-primary-500/50 bg-primary-500/10 dark:bg-primary-950/30 text-primary-900 dark:text-primary-100',
+          badgeBg: 'bg-primary-600 text-white dark:bg-primary-700',
           badgeText: 'Conditional Statutory Clearance Required',
-          icon: <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />,
+          icon: <Info className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" />,
           summaryText: 'Development triggers statutory procedural gates (e.g. NHRA §34 heritage permit, coastal buffer, or steep slope review) prior to municipal plan submission.',
         };
       case 'INSUFFICIENT_EVIDENCE':
@@ -213,8 +213,8 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
 
       {/* Warning on Missing Core GIS Evidence */}
       {hasUnverifiedCoreLayers && verdict !== 'INSUFFICIENT_EVIDENCE' && (
-        <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-200 flex items-start gap-1.5">
-          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+        <div className="p-2 rounded-lg bg-state-warning/10 border border-state-warning/30 text-[11px] text-state-warning flex items-start gap-1.5">
+          <AlertTriangle className="w-3.5 h-3.5 text-state-warning shrink-0 mt-0.5" />
           <span>
             <strong>Data Gap Warning:</strong> One or more core GIS screening layers were unverified. Findings reflect partial screening only.
           </span>
@@ -239,17 +239,17 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold flex items-center gap-1.5 text-surface-900 dark:text-surface-100">
                         {finding.severity === 'FATAL_BLOCKER' ? (
-                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500 inline-block" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-state-error inline-block" />
                         ) : (
-                          <span className="w-1.5 h-1.5 rounded-full bg-sky-500 inline-block" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-primary-500 inline-block" />
                         )}
                         {finding.name}
                       </span>
                       <span
                         className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
                           finding.severity === 'FATAL_BLOCKER'
-                            ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
-                            : 'bg-sky-500/20 text-sky-700 dark:text-sky-300'
+                            ? 'bg-state-error/20 text-state-error'
+                            : 'bg-primary-500/20 text-primary-700 dark:text-primary-300'
                         }`}
                       >
                         {finding.severity === 'FATAL_BLOCKER' ? 'Fatal Blocker' : 'Conditional Gate'}

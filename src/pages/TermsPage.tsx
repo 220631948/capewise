@@ -80,14 +80,14 @@ export const TermsPage: React.FC = () => {
         <div
           role="note"
           aria-label="Pre-Launch Draft Notice"
-          className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-950/30 p-4 text-sm text-amber-200"
+          className="flex items-start gap-3 rounded-xl border border-state-warning/40 bg-state-warning/30 p-4 text-sm text-state-warning"
         >
-          <AlertTriangle className="w-5 h-5 shrink-0 text-amber-400 mt-0.5" />
+          <AlertTriangle className="w-5 h-5 shrink-0 text-state-warning mt-0.5" />
           <div className="space-y-1">
-            <p className="font-semibold text-amber-100">
+            <p className="font-semibold text-state-warning">
               Pre-Launch Draft (Not Legal Advice — Pending Legal Review)
             </p>
-            <p className="text-xs leading-relaxed text-amber-200/90">
+            <p className="text-xs leading-relaxed text-state-warning/90">
               CapeWise is currently operating in pre-launch evaluation. Formal corporate registration
               particulars, billing terms, and commercial SLA schedules will be finalised before paid
               subscriptions launch.
