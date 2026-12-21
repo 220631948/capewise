@@ -48,6 +48,7 @@ import {
 } from 'recharts';
 import { motion } from 'motion/react';
 import { Activity } from 'lucide-react';
+import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 
 interface TenantUsageData {
   tenantId: string;
@@ -79,7 +80,16 @@ export const TenantUsageChart: React.FC = () => {
         </div>
       </div>
 
-      <div className="h-64 w-full">
+      <AccessibleChartContainer
+        label="Tenant usage telemetry bar chart"
+        summary={`Compares API interactions and active users across ${data.length} tenants over the last 7 days.`}
+        tableData={{
+          caption: 'Tenant usage telemetry (last 7 days)',
+          headers: ['Tenant', 'API Interactions', 'Active Users'],
+          rows: data.map((row) => [row.tenantId, row.apiCalls, row.activeUsers]),
+        }}
+        className="h-64 w-full"
+      >
         <ResponsiveContainer width="100%" height={256} minWidth={100} minHeight={200}>
           <BarChart data={data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#3f3f46" opacity={0.3} />
@@ -104,7 +114,7 @@ export const TenantUsageChart: React.FC = () => {
             <Bar dataKey="activeUsers" name="Active Users" fill="#10b981" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
-      </div>
+      </AccessibleChartContainer>
     </motion.div>
   );
 };
