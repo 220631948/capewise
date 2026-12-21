@@ -62,9 +62,9 @@ describe('cadastreExportService DXF & Live PDF Snapshot Tests', () => {
     const badParcel: CadastreExportRecord = {
       ...SAMPLE_PARCELS[0],
       id: 'bad-null-island',
-      coordinates: undefined,
       center: { lng: 0, lat: 0 },
     };
+    delete badParcel.coordinates;
     assert.throws(
       () => buildCadastreDxfContent([badParcel], { crs: 'lo19', mode: 'selected' }),
       /Null Island \[0, 0\]/i,
