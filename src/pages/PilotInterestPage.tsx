@@ -30,12 +30,13 @@
  *
  * DEPENDENCIES:
  *   - react (useState)
- *   - react-router (Link)
+ *   - react-router (Link, useSearchParams)
  *   - lucide-react (Mail, MapPin, CheckCircle2, AlertTriangle, ArrowRight)
  *   - @/hooks/useRouteMeta
  *
  * DATA FLOW:
- *   Input: user-entered email, intent, erf number, suburb and note.
+ *   Input: optional query params (intent, erf, source) plus user-entered email,
+ *     intent, erf number, suburb and note.
  *   Output: POST /api/leads/interest (rate-limited, guest-reachable); on success
  *     renders a confirmation that names the reply channel (email) and nothing else.
  *
@@ -44,6 +45,8 @@
  *     PricingSection CTA repoint. The R199 entry price stays real and visible on
  *     the landing page; this page is what "request" actually means until the PSP
  *     is live.
+ *   - 2026-12-21: Added query parameter pre-fill for intent, erf, and sanitized
+ *     source so in-app upgrade prompts land on /pilot with context preserved.
  *
  * AI AGENT NOTES:
  *   - Keep the copy free of invented response times, staffed-hours or SLA claims
@@ -57,7 +60,7 @@
  */
 
 import React, { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { Mail, MapPin, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -81,6 +84,21 @@ const INTENTS = [
 
 type Status = 'idle' | 'submitting' | 'success' | 'error';
 
+const VALID_INTENT_IDS = new Set<string>(INTENTS.map((option) => option.id));
+
+function resolveInitialIntent(rawIntent: string | null): string {
+  const candidate = rawIntent?.trim() ?? '';
+  return VALID_INTENT_IDS.has(candidate) ? candidate : 'single_dossier';
+}
+
+function sanitizeLeadSource(rawSource: string | null): string {
+  const cleaned = (rawSource ?? '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 64);
+  return cleaned || 'pilot_page';
+}
+
 export const PilotInterestPage: React.FC = () => {
   useRouteMeta({
     title: 'Request a dossier — CapeWise GIS',
@@ -88,9 +106,12 @@ export const PilotInterestPage: React.FC = () => {
       'Request a single-parcel statutory feasibility dossier or ask about a dedicated CapeWise tenant workspace. Confirmed by email.',
   });
 
+  const [searchParams] = useSearchParams();
+  const leadSource = sanitizeLeadSource(searchParams.get('source'));
+
   const [email, setEmail] = useState('');
-  const [intent, setIntent] = useState<string>('single_dossier');
-  const [erfNumber, setErfNumber] = useState('');
+  const [intent, setIntent] = useState<string>(() => resolveInitialIntent(searchParams.get('intent')));
+  const [erfNumber, setErfNumber] = useState<string>(() => (searchParams.get('erf') ?? '').trim());
   const [suburb, setSuburb] = useState('');
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<Status>('idle');
@@ -115,7 +136,7 @@ export const PilotInterestPage: React.FC = () => {
           erfNumber: erfNumber.trim(),
           suburb: suburb.trim(),
           note: note.trim(),
-          source: 'pilot_page',
+          source: leadSource,
         }),
       });
 
