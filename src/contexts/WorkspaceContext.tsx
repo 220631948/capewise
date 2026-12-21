@@ -88,14 +88,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
   }, [user, activeTenantId, setActiveTenantId]);
 
+  const userUid = user?.uid;
+
   // Reset init guard on user change
   useEffect(() => {
     initAttemptedRef.current = false;
-  }, [user?.uid]);
+  }, [userUid]);
 
   // Select active project or assign default local workspace
   useEffect(() => {
-    if (!user || projectsLoading) return;
+    if (!userUid || projectsLoading) return;
 
     if (projects.length === 0) {
       const storedId = localStorage.getItem('workspace_active_project_id') || 'proj-default-workspace';
@@ -112,7 +114,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
-  }, [user?.uid, projectsLoading, projects, activeProjectId]);
+  }, [userUid, projectsLoading, projects, activeProjectId]);
 
   const defaultFallbackProject: SavedProject = useMemo(() => ({
     id: activeProjectId || 'proj-default-workspace',

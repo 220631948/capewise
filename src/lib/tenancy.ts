@@ -54,6 +54,7 @@ export interface Tenant {
   maxUsers: number;
   currentUsers: number;
   status: 'active' | 'suspended';
+  workspaceType?: 'personal' | 'organization';
   // Optional commercial metadata (ADM-011). Both fields are absent-by-default:
   // they render only when a tenant document actually carries them, and no
   // fallback, placeholder, or inferred value is ever synthesised for them.
@@ -115,9 +116,9 @@ export const getTenantRoles = async (tenantId: string) => {
     const analystPerms = ['read_map', 'import_geojson', 'create_annotations', 'verify_data', 'export_data'];
     const viewerPerms = ['read_map', 'export_data'];
     return [
-      { id: 'owner', name: 'Owner', description: 'Full workspace control', permissions: ownerPerms, permissionsMask: calculatePermissionsMask(ownerPerms), color: 'bg-rose-100 text-rose-700 border-rose-200', isSystem: true },
+      { id: 'owner', name: 'Owner', description: 'Full workspace control', permissions: ownerPerms, permissionsMask: calculatePermissionsMask(ownerPerms), color: 'bg-state-error-bg text-state-error border-state-error-border', isSystem: true },
       { id: 'analyst', name: 'Analyst', description: 'Can import data, create annotations', permissions: analystPerms, permissionsMask: calculatePermissionsMask(analystPerms), color: 'bg-primary-100 text-primary-700 border-primary-200', isSystem: true },
-      { id: 'viewer', name: 'Viewer', description: 'Read-only access', permissions: viewerPerms, permissionsMask: calculatePermissionsMask(viewerPerms), color: 'bg-emerald-100 text-emerald-700 border-emerald-200', isSystem: true }
+      { id: 'viewer', name: 'Viewer', description: 'Read-only access', permissions: viewerPerms, permissionsMask: calculatePermissionsMask(viewerPerms), color: 'bg-state-success-bg text-state-success border-state-success-border', isSystem: true }
     ] as TenantRole[];
   }
   return snap.docs.map(d => ({ id: d.id, ...d.data() })) as TenantRole[];

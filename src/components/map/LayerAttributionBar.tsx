@@ -73,6 +73,7 @@ import {
 } from 'lucide-react';
 import type { ProvenanceType, GeospatialLayerSource } from '@/types/geospatialProvider';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/utils';
 import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 
@@ -110,7 +111,7 @@ const PROVENANCE_LABELS: Record<ProvenanceType, { label: string; badgeClass: str
   },
   derived_layer: {
     label: 'AI / SPATIAL DERIVED',
-    badgeClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30'
+    badgeClass: 'bg-state-warning/10 text-state-warning border-state-warning/30'
   }
 };
 
@@ -143,7 +144,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
         {/* Compact Header Bar */}
         <div className="flex items-center justify-between px-3 py-1.5 gap-2 border-b border-surface-800">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-state-success"></span>
             <span className="font-semibold text-surface-100 flex items-center gap-1.5 truncate">
               <Layers className="w-3.5 h-3.5 text-primary-400" />
               <span>{activeLayers.length} Active Spatial {activeLayers.length === 1 ? 'Layer' : 'Layers'}</span>
@@ -159,17 +160,20 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
               className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-800 hover:bg-surface-700 text-[10px] text-surface-200 hover:text-white transition-colors border border-surface-700/80"
               title="View statutory data provenance and legal licenses"
             >
-              <ShieldCheck className="w-3 h-3 text-emerald-400" />
+              <ShieldCheck className="w-3 h-3 text-state-success" />
               <span className="hidden sm:inline font-medium">Provenance</span>
             </button>
-            <button
-              onClick={() => setIsExpanded(!isExpanded)}
-              className="p-1 rounded hover:bg-surface-800 text-surface-300 hover:text-surface-100 transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring"
+            <IconButton
+              type="button"
+              size="sm"
+              variant="ghost"
+              icon={isExpanded ? ChevronDown : ChevronUp}
+              label={isExpanded ? 'Collapse attribution details' : 'Expand attribution details'}
               title={isExpanded ? 'Collapse attribution details' : 'Expand attribution details'}
               aria-expanded={isExpanded}
-            >
-              {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-            </button>
+              onClick={() => setIsExpanded(!isExpanded)}
+              className="hover:bg-surface-800 text-surface-300 hover:text-surface-100"
+            />
           </div>
         </div>
 
@@ -211,7 +215,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     e.stopPropagation();
                     onRemoveLayer(layer.id);
                   }}
-                  className="p-0.5 rounded hover:bg-surface-700/80 text-surface-400 hover:text-red-400 transition-colors ml-0.5"
+                  className="p-0.5 rounded hover:bg-surface-700/80 text-surface-400 hover:text-state-error transition-colors ml-0.5"
                   title={`Remove ${layer.title} layer`}
                   aria-label={`Remove ${layer.title} layer`}
                 >
@@ -235,7 +239,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h4 className="font-semibold text-surface-100 text-xs flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-state-success" />
                     <span>{selectedLayer.title}</span>
                   </h4>
                   <p className="text-[11px] text-surface-400 mt-0.5">
@@ -246,7 +250,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-6 px-2 text-[10px] text-red-400 hover:text-red-300 hover:bg-red-500/10"
+                    className="h-6 px-2 text-[10px] text-state-error hover:text-state-error hover:bg-state-error/10"
                     onClick={() => onRemoveLayer(selectedLayer.id)}
                   >
                     Remove Layer
