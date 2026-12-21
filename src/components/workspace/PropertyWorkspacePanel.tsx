@@ -82,6 +82,7 @@ import {
 } from 'lucide-react';
 import { Button, Badge } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { IconButton } from '@/components/ui/IconButton';
 import { useToast } from '@/components/ui/useToast';
 
 interface PropertyWorkspacePanelProps {
@@ -2038,7 +2039,13 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                             <span className="text-[8px] text-surface-400 truncate block">by: {att.ownerEmail.split('@')[0]}</span>
                           </div>
                         </div>
-                        <button 
+                        <IconButton
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          icon={Trash2}
+                          label={`Unlink file ${att.fileName}`}
+                          title="Unlink file reference"
                           onClick={() => {
                             setConfirmDialog({
                               open: true,
@@ -2049,11 +2056,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                               onConfirm: () => { removePickerAttachment(att.id); },
                             });
                           }}
-                          className="p-1 text-surface-400 hover:text-state-error transition-colors shrink-0"
-                          title="Unlink file reference"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
+                          className="text-surface-400 hover:text-state-error shrink-0"
+                        />
                       </div>
                     );
                   })}
@@ -2285,8 +2289,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                         <button
                           key={colorObj.name}
                           type="button"
+                          aria-label={`Select ${colorObj.name} card color`}
+                          aria-pressed={newNoteColor === colorObj.name}
                           onClick={() => setNewNoteColor(colorObj.name)}
-                          className={`w-4 h-4 rounded-full border ${colorObj.class} ${
+                          className={`w-4 h-4 rounded-full border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${colorObj.class} ${
                             newNoteColor === colorObj.name ? 'ring-2 ring-state-success' : ''
                           }`}
                         />
@@ -2365,21 +2371,27 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                               <span className="truncate max-w-[70%]" title={note.userEmail}>
                                 By: {note.userEmail ? note.userEmail.split('@')[0] : 'Analyst'}
                               </span>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  onClick={() => handlePushExistingNoteToKeep(note.title, note.content)}
-                                  className="p-1 hover:bg-black/5 text-surface-400 hover:text-state-warning rounded transition-colors"
+                              <div className="flex items-center gap-1 shrink-0">
+                                <IconButton
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  icon={StickyNote}
+                                  label={`Export note "${note.title}" to Google Keep`}
                                   title="Export Note to Google Keep"
-                                >
-                                  <StickyNote className="w-3 h-3" />
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteNote(note.id)}
-                                  className="p-1 hover:bg-black/5 text-surface-400 hover:text-state-error rounded transition-colors"
+                                  onClick={() => handlePushExistingNoteToKeep(note.title, note.content)}
+                                  className="hover:bg-surface-900/5 text-surface-400 hover:text-state-warning"
+                                />
+                                <IconButton
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  icon={Trash2}
+                                  label={`Delete note "${note.title}"`}
                                   title="Delete Note"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </button>
+                                  onClick={() => handleDeleteNote(note.id)}
+                                  className="hover:bg-surface-900/5 text-surface-400 hover:text-state-error"
+                                />
                               </div>
                             </div>
                           </div>

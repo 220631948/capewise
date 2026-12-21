@@ -115,7 +115,8 @@ import { useToast } from '@/components/ui/useToast';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
-import type { ExportMode, ExportFormat } from '@/components/export/ExportChoiceDialog';
+import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
+import { convertGeoJsonToDxf } from '@/utils/geoExport';
 import {
   exportDealsCsv,
   exportDealsGeoJson,
@@ -635,7 +636,11 @@ export default function DealsPage() {
     });
   };
 
-  const handleDealExportConfirm = async (mode: ExportMode, format: ExportFormat): Promise<void> => {
+  const handleDealExportConfirm = async (
+    mode: ExportMode,
+    format: ExportFormat,
+    options?: ExportConfirmOptions,
+  ): Promise<void> => {
     let rows = mode === 'full' ? enrichedDeals : filteredDeals;
     if (mode === 'selected') {
       rows = enrichedDeals.filter(d => selectedDealIds.has(d.id));
@@ -649,6 +654,34 @@ export default function DealsPage() {
       let filename = '';
       if (format === 'csv') filename = exportDealsCsv(rows as unknown as never, mode);
       else if (format === 'geojson') filename = exportDealsGeoJson(rows as unknown as never, mode, { tenantId });
+      else if (format === 'dxf') {
+        const crs = options?.dxfCrs ?? 'lo19';
+        const features = rows
+          .filter((d) => Array.isArray(d.coordinates) && d.coordinates.length === 2)
+          .map((d) => ({
+            type: 'Feature' as const,
+            id: d.id,
+            geometry: { type: 'Point' as const, coordinates: d.coordinates as [number, number] },
+            properties: {
+              dxfLayer: 'ERF_BOUNDARY',
+              erfNumber: d.parcelId,
+              title: d.projectName,
+            },
+          }));
+        const dxfText = convertGeoJsonToDxf({ type: 'FeatureCollection', features }, { crs, title: `CapeWise Deals DXF (${mode})` });
+        const dateStr = new Date().toISOString().slice(0, 10);
+        const suffix = mode === 'full' ? '' : `_${mode}`;
+        filename = `capewise_deals_${dateStr}${suffix}.dxf`;
+        const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
       else if (format === 'json') filename = exportDealsJson(rows as unknown as never, mode);
       else if (format === 'pdf') {
         // Deals has no GIS PDF; fallback to JSON for pdf request
