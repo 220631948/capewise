@@ -296,13 +296,13 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
       {toast && (
         <div 
           id="impersonation-toast"
-          className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3.5 bg-red-950/95 border border-red-500/30 text-red-100 text-sm font-semibold rounded-lg shadow-2xl animate-bounce max-w-sm"
+          className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3.5 bg-state-error/95 border border-state-error/30 text-state-error text-sm font-semibold rounded-lg shadow-2xl animate-bounce max-w-sm"
         >
-          <AlertTriangle className="h-5 w-5 text-red-500 shrink-0" />
+          <AlertTriangle className="h-5 w-5 text-state-error shrink-0" />
           <span className="flex-1">{toast.message}</span>
           <button 
             onClick={() => setToast(null)}
-            className="text-red-400 hover:text-red-200 transition-colors cursor-pointer text-lg font-bold p-1 leading-none"
+            className="text-state-error hover:text-state-error transition-colors cursor-pointer text-lg font-bold p-1 leading-none"
           >
             &times;
           </button>

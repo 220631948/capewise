@@ -664,7 +664,6 @@ export const ImportPage = () => {
                 )}
               </div>
             </div>
-
             {/* Progress Bar */}
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs text-surface-600">
@@ -727,7 +726,6 @@ export const ImportPage = () => {
                 </Link>
               </div>
             )}
-
             {/* Per-Row Enrichment Results Table */}
             {jobResult.enrichedRows.length > 0 && (
               <div className="space-y-3">
