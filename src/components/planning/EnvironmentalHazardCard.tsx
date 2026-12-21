@@ -65,9 +65,9 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
     HAZARD_INTERSECTS: {
       badgeText: '🌊 Environmental Hazard Intersects',
       badgeClass:
-        'bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300 border-red-200 dark:border-red-800',
+        'bg-state-error-bg text-state-error border-state-error-border',
       icon: ShieldAlert,
-      iconColor: 'text-red-600 dark:text-red-400',
+      iconColor: 'text-state-error',
       title: 'Statutory Hazard Intersection Detected',
       description:
         'Erf intersects a promulgated environmental hazard zone. Building development restrictions, finished floor elevation rules, or hard blocker caps apply.',
@@ -75,9 +75,9 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
     BUFFER_PROXIMITY: {
       badgeText: '⚠️ Near Hazard Zone (100m Buffer)',
       badgeClass:
-        'bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-300 border-amber-200 dark:border-amber-800',
+        'bg-state-warning-bg text-state-warning border-state-warning-border',
       icon: AlertTriangle,
-      iconColor: 'text-amber-600 dark:text-amber-400',
+      iconColor: 'text-state-warning',
       title: '100m Metric Proximity Advisory',
       description:
         'Parcel boundary is situated within 100 meters of a mapped flood or coastal zone. Heightened stormwater attenuation review and freeboard advisories apply.',
@@ -164,7 +164,7 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
             </div>
 
             {primaryHazard.developmentRestricted && (
-              <span className="rounded bg-red-100 dark:bg-red-900/60 px-2 py-0.5 text-[11px] font-semibold text-red-800 dark:text-red-200">
+              <span className="rounded bg-state-error-bg px-2 py-0.5 text-[11px] font-semibold text-state-error">
                 Development Restricted
               </span>
             )}

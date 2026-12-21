@@ -122,6 +122,10 @@ const pairs = [
   ['Light Mode: Muted text (surface-600 on surface-50)', light['600'], light['50'], 4.5],
   ['Light Mode: Tertiary meta (surface-500 on surface-50)', light['500'], light['50'], 4.5],
   ['Light Mode: Action link (primary-600 on surface-50)', primaryLight, light['50'], 4.5],
+  ['Light Mode: Success text on subtle bg (state-success on state-success-bg)', rootTokens['state-success'], rootTokens['state-success-bg'], 4.5],
+  ['Light Mode: Warning text on subtle bg (state-warning on state-warning-bg)', rootTokens['state-warning'], rootTokens['state-warning-bg'], 4.5],
+  ['Light Mode: Error text on subtle bg (state-error on state-error-bg)', rootTokens['state-error'], rootTokens['state-error-bg'], 4.5],
+  ['Light Mode: Info text on subtle bg (state-info on state-info-bg)', rootTokens['state-info'], rootTokens['state-info-bg'], 4.5],
   ['Dark Mode: Body text (surface-50 on surface-900)', light['50'], light['900'], 4.5],
   ['Dark Mode: Secondary text (surface-100 on surface-900)', light['100'], light['900'], 4.5],
   ['Dark Mode: Muted text (surface-200 on surface-900)', light['200'], light['900'], 4.5],
@@ -166,10 +170,14 @@ function walk(dir, list = []) {
 }
 
 const EXEMPT = /token-exempt-file:\s*(.+)/;
-const UTILITY = '(?:bg|text|border|ring|divide|from|to|via|fill|stroke)';
+const UTILITY =
+  '(?:bg|text|border(?:-[tblrxyse])?|ring(?:-offset)?|divide(?:-[xy])?|from|to|via|fill|stroke|outline|decoration|accent|caret|shadow|placeholder)';
+const RAW_NEUTRAL_PALETTES = 'slate|gray|zinc|neutral|stone';
+const RAW_CHROMATIC_PALETTES =
+  'red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|violet|purple|fuchsia|pink|rose';
 const findings = {
   forbiddenPalette: [],
-  neutralPalette: [],
+  rawChromaticPalette: [],
   invalidShade: [],
   rawHex: [],
   overflowRisk: [],
@@ -254,11 +262,15 @@ for (const filePath of files) {
 
   const content = stripComments(raw);
 
-  for (const m of content.matchAll(new RegExp(`\\b${UTILITY}-(slate|zinc)-\\d{2,3}\\b`, 'g'))) {
+  for (const m of content.matchAll(
+    new RegExp(`(?<![a-zA-Z0-9_-])${UTILITY}-(${RAW_NEUTRAL_PALETTES})-\\d{2,3}\\b`, 'g')
+  )) {
     findings.forbiddenPalette.push(`${rel}: ${m[0]}`);
   }
-  for (const m of content.matchAll(new RegExp(`\\b${UTILITY}-neutral-\\d{2,3}\\b`, 'g'))) {
-    findings.neutralPalette.push(`${rel}: ${m[0]}`);
+  for (const m of content.matchAll(
+    new RegExp(`(?<![a-zA-Z0-9_-])${UTILITY}-(${RAW_CHROMATIC_PALETTES})-\\d{2,3}\\b`, 'g')
+  )) {
+    findings.rawChromaticPalette.push(`${rel}: ${m[0]}`);
   }
   for (const m of content.matchAll(/\b(?:bg|text|border)-surface-(150|250|350|450|550|650|750|850)\b/g)) {
     findings.invalidShade.push(`${rel}: ${m[0]}`);
@@ -298,8 +310,8 @@ function report(title, list, { fail, show = 5 } = {}) {
 }
 
 let gatesFailed = 0;
-gatesFailed += report('Forbidden palette (slate/zinc)', findings.forbiddenPalette);
-gatesFailed += report('Off-contract neutral-* palette', findings.neutralPalette);
+gatesFailed += report('Forbidden neutral palette (slate/gray/zinc/neutral/stone)', findings.forbiddenPalette);
+gatesFailed += report('Off-contract raw chromatic palette (emerald/amber/rose/red/cyan/blue/sky/purple/orange/teal/violet/yellow/lime/pink/green/fuchsia)', findings.rawChromaticPalette);
 gatesFailed += report('Nonexistent surface shade', findings.invalidShade);
 gatesFailed += report('Raw hex arbitrary value', findings.rawHex);
 gatesFailed += report('Unguarded w-screen', findings.overflowRisk);

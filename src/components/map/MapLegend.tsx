@@ -427,7 +427,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               onClick={() => setPersistedOpen(false)}
               aria-label="Close Map Legend"
               title="Close Map Legend"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-rose-600 dark:hover:text-rose-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-state-error transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -535,7 +535,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                       })}
                     </div>
                     {item.demo && (
-                      <p className="text-[11px] leading-relaxed text-amber-600 dark:text-amber-400 pl-4">
+                      <p className="text-[11px] leading-relaxed text-state-warning pl-4">
                         {item.demo}
                       </p>
                     )}

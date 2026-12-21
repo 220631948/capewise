@@ -74,11 +74,11 @@ export const EarthEngineStatusBanner: React.FC<{ className?: string }> = ({ clas
   }
 
   return (
-    <div className={`p-4 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-3 ${className}`}>
-      <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+    <div className={`p-4 bg-state-warning-bg border border-state-warning-border rounded-lg flex items-start gap-3 ${className}`}>
+      <AlertTriangle className="h-5 w-5 text-state-warning shrink-0 mt-0.5" />
       <div>
-        <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800 mb-1">Dataset Status</h4>
-        <p className="text-xs text-amber-900 leading-relaxed font-medium">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-state-warning mb-1">Dataset Status</h4>
+        <p className="text-xs text-state-warning leading-relaxed font-medium">
           Environmental layers are derived from satellite and remote-sensing analysis. 
           These layers are analytical and do not replace official cadastral, zoning, or planning records.
         </p>

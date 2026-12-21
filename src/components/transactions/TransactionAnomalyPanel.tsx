@@ -49,18 +49,18 @@ interface Props {
 export const TransactionAnomalyPanel: React.FC<Props> = ({ anomaly, className }) => {
   const getSeverityStyles = (severity: AnomalySeverity) => {
     switch (severity) {
-      case 'Critical': return 'bg-red-50 text-red-700 border-red-200';
-      case 'High': return 'bg-orange-50 text-orange-700 border-orange-200';
-      case 'Medium': return 'bg-amber-50 text-amber-700 border-amber-200';
-      case 'Low': return 'bg-yellow-50 text-yellow-700 border-yellow-200';
+      case 'Critical': return 'bg-state-error-bg text-state-error border-state-error-border';
+      case 'High': return 'bg-state-warning-bg text-state-warning border-state-warning-border';
+      case 'Medium': return 'bg-state-warning-bg text-state-warning border-state-warning-border';
+      case 'Low': return 'bg-state-warning-bg text-state-warning border-state-warning-border';
     }
   };
 
   const getSeverityIcon = (severity: AnomalySeverity) => {
     if (severity === 'Critical' || severity === 'High') {
-      return <AlertOctagon className="w-5 h-5 text-red-500" />;
+      return <AlertOctagon className="w-5 h-5 text-state-error" />;
     }
-    return <ActivitySquare className="w-5 h-5 text-amber-500" />;
+    return <ActivitySquare className="w-5 h-5 text-state-warning" />;
   };
 
   return (
@@ -92,7 +92,7 @@ export const TransactionAnomalyPanel: React.FC<Props> = ({ anomaly, className })
         {anomaly.reasons.map((r) => (
           <div key={r.code} className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded p-2.5 flex items-start gap-2 shadow-sm">
             <div className="mt-0.5">
-              <div className="h-2 w-2 rounded-full bg-amber-400" />
+              <div className="h-2 w-2 rounded-full bg-state-warning" />
             </div>
             <div>
               <p className="text-xs font-semibold text-surface-800 dark:text-surface-100">{r.code.replace(/_/g, ' ')}</p>

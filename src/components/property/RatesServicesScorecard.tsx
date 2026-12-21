@@ -238,7 +238,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       {/* Assessment Year selection headers */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-surface-900/40 p-3.5 border border-surface-900 rounded-2xl select-none">
         <div className="flex items-center gap-2.5">
-          <div className="p-1.5 bg-cyan-950/40 border border-cyan-900/50 rounded-lg text-cyan-400">
+          <div className="p-1.5 bg-primary-950/40 border border-primary-900/50 rounded-lg text-primary-400">
             <CalendarCheck className="w-3.5 h-3.5" />
           </div>
           <div className="text-left">
@@ -255,7 +255,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               className={cn(
                 "flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
                 selectedYear === yr
-                  ? "bg-cyan-500 text-surface-900 dark:text-surface-50 font-bold shadow-sm"
+                  ? "bg-primary-500 text-surface-900 dark:text-surface-50 font-bold shadow-sm"
                   : "text-surface-400 hover:text-surface-200 hover:bg-surface-800/40"
               )}
             >
@@ -273,7 +273,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             <div 
               key={item.id} 
               className={cn(
-                "p-4.5 border rounded-2xl flex flex-col justify-between transition-all duration-300 bg-surface-900/70 shadow-lg hover:translate-y-[-2px] hover:shadow-cyan-950/10",
+                "p-4.5 border rounded-2xl flex flex-col justify-between transition-all duration-300 bg-surface-900/70 shadow-lg hover:translate-y-[-2px] hover:shadow-primary-950/10",
                 item.bgColor
               )}
             >

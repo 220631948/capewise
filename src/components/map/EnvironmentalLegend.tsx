@@ -58,7 +58,7 @@ export const EnvironmentalLegend: React.FC = () => {
                 <span>Low Veg</span>
                 <span>High Veg</span>
              </div>
-             <div className="h-1.5 w-full bg-gradient-to-r from-stone-300 via-emerald-400 to-emerald-800 rounded" />
+             <div className="h-1.5 w-full bg-gradient-to-r from-surface-300 via-state-success to-state-success rounded" />
            </div>
          )}
          {activeLayers.includes('ee_lst') && (
@@ -67,13 +67,13 @@ export const EnvironmentalLegend: React.FC = () => {
                 <span>Cool</span>
                 <span>Hot</span>
              </div>
-             <div className="h-1.5 w-full bg-gradient-to-r from-blue-400 via-amber-300 to-rose-700 rounded" />
+             <div className="h-1.5 w-full bg-gradient-to-r from-primary-400 via-state-warning to-state-error rounded" />
            </div>
          )}
          {activeLayers.includes('ee_water') && (
            <div>
              <div className="flex items-center gap-2 mb-1">
-                <div className="h-2 w-3 bg-blue-500 rounded-sm" />
+                <div className="h-2 w-3 bg-primary-500 rounded-sm" />
                 <span className="text-[10px] text-surface-600 dark:text-surface-300">Surface Water Found</span>
              </div>
            </div>

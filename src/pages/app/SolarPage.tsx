@@ -42,7 +42,7 @@ export function SolarPage() {
         <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 border-b border-surface-200 dark:border-surface-700">
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-600">
+              <span className="p-1.5 rounded-lg bg-state-warning/10 text-state-warning">
                 <Sun className="h-5 w-5" aria-hidden="true" />
               </span>
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-50">
@@ -59,13 +59,13 @@ export function SolarPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-700 border-emerald-200">
+            <Badge variant="outline" className="text-xs bg-state-success-bg text-state-success border-state-success-border">
               Public Screening — Free
             </Badge>
             <Badge variant="outline" className="text-xs bg-primary-50 text-primary-700 border-primary-200">
               Authenticated Sites — Session-Scoped
             </Badge>
-            <Badge variant="outline" className="text-xs bg-amber-50 text-amber-700 border-amber-200">
+            <Badge variant="outline" className="text-xs bg-state-warning-bg text-state-warning border-state-warning-border">
               Professional Insights — Paid Tier
             </Badge>
           </div>
@@ -76,7 +76,7 @@ export function SolarPage() {
           <TabsList className="grid w-full grid-cols-3 bg-surface-50 dark:bg-surface-900 rounded-xl p-1 border border-surface-200 dark:border-surface-700">
             <TabsTrigger value="screen" className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
-                <span className="h-3 w-3 rounded-full bg-amber-500 text-white flex items-center justify-center text-[10px]">S</span>
+                <span className="h-3 w-3 rounded-full bg-state-warning-solid text-white flex items-center justify-center text-[10px]">S</span>
                 Screen
               </span>
             </TabsTrigger>
@@ -88,7 +88,7 @@ export function SolarPage() {
             </TabsTrigger>
             <TabsTrigger value="insights" className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
-                <span className="h-3 w-3 rounded-full bg-amber-500 text-white flex items-center justify-center text-[10px]">I</span>
+                <span className="h-3 w-3 rounded-full bg-state-warning-solid text-white flex items-center justify-center text-[10px]">I</span>
                 Insights
               </span>
             </TabsTrigger>

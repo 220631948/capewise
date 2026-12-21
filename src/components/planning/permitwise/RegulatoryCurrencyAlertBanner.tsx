@@ -107,23 +107,23 @@ export const RegulatoryCurrencyAlertBanner: React.FC<RegulatoryCurrencyAlertBann
   if (report.isCurrent) {
     return (
       <div
-        className={`rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 text-emerald-950 ${className}`}
+        className={`rounded-xl border border-state-success-border bg-state-success/50 p-3.5 text-state-success ${className}`}
         data-testid="regulatory-currency-current"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
+            <ShieldCheck className="w-5 h-5 text-state-success shrink-0" />
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-semibold text-xs text-emerald-900">Statutorily Current</span>
-                <span className="text-[11px] text-emerald-700">· {report.currentSchemeVersion}</span>
+                <span className="font-semibold text-xs text-state-success">Statutorily Current</span>
+                <span className="text-[11px] text-state-success">· {report.currentSchemeVersion}</span>
               </div>
-              <p className="text-[11px] text-emerald-800 mt-0.5">
+              <p className="text-[11px] text-state-success mt-0.5">
                 Evaluated against the active City of Cape Town Development Management Scheme.
               </p>
             </div>
           </div>
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-state-success-bg text-state-success border border-state-success-border">
             VERIFIED
           </span>
         </div>
@@ -134,32 +134,32 @@ export const RegulatoryCurrencyAlertBanner: React.FC<RegulatoryCurrencyAlertBann
   // Case 3: Amendment Detected (Needs Reassessment)
   return (
     <div
-      className={`rounded-xl border border-amber-300 bg-amber-50/60 p-4 shadow-sm text-surface-900 dark:text-surface-50 ${className}`}
+      className={`rounded-xl border border-state-warning-border bg-state-warning/60 p-4 shadow-sm text-surface-900 dark:text-surface-50 ${className}`}
       data-testid="regulatory-currency-amended"
     >
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="p-2 rounded-lg bg-amber-100 text-amber-800 shrink-0 mt-0.5">
+          <div className="p-2 rounded-lg bg-state-warning-bg text-state-warning shrink-0 mt-0.5">
             <AlertTriangle className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-bold text-sm text-amber-950">By-Law Updated Since Assessment</span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-200 text-amber-900">
+              <span className="font-bold text-sm text-state-warning">By-Law Updated Since Assessment</span>
+              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-warning-bg text-state-warning">
                 ACTION REQUIRED
               </span>
             </div>
-            <p className="text-xs text-amber-900 mt-1 leading-relaxed">
+            <p className="text-xs text-state-warning mt-1 leading-relaxed">
               {report.amendmentTitle || 'A municipal by-law amendment has been promulgated'} (
-              <span className="font-medium text-amber-950">{report.currentSchemeVersion}</span>).
+              <span className="font-medium text-state-warning">{report.currentSchemeVersion}</span>).
             </p>
             {report.summaryOfChanges && (
-              <div className="mt-1.5 flex items-start gap-1.5 text-xs text-amber-800">
-                <Info className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+              <div className="mt-1.5 flex items-start gap-1.5 text-xs text-state-warning">
+                <Info className="w-3.5 h-3.5 text-state-warning shrink-0 mt-0.5" />
                 <span>{report.summaryOfChanges}</span>
               </div>
             )}
-            {errorMsg && <p className="text-xs text-red-600 font-medium mt-2">{errorMsg}</p>}
+            {errorMsg && <p className="text-xs text-state-error font-medium mt-2">{errorMsg}</p>}
           </div>
         </div>
 
@@ -169,7 +169,7 @@ export const RegulatoryCurrencyAlertBanner: React.FC<RegulatoryCurrencyAlertBann
               type="button"
               disabled={reassessing}
               onClick={handleReassess}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-sm transition-colors disabled:opacity-50"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-state-success-solid hover:bg-state-success-solid/90 text-white font-semibold text-xs shadow-sm transition-colors disabled:opacity-50"
             >
               <RotateCcw className={`w-3.5 h-3.5 ${reassessing ? 'animate-spin' : ''}`} />
               <span>{reassessing ? 'Enqueuing Reassessment...' : `Reassess Dossier (R${report.discountedPriceZar})`}</span>

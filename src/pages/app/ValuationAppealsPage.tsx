@@ -409,8 +409,8 @@ export const ValuationAppealsPage: React.FC = () => {
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                   analysis.appealViability === 'HIGH'
-                    ? 'bg-state-error/15 text-red-800 dark:text-red-300'
-                    : 'bg-state-warning/15 text-amber-800 dark:text-amber-300'
+                    ? 'bg-state-error/15 text-state-error'
+                    : 'bg-state-warning/15 text-state-warning'
                 }`}
               >
                 {analysis.appealViability} VIABILITY
@@ -445,7 +445,7 @@ export const ValuationAppealsPage: React.FC = () => {
           <div className="rounded-2xl border border-surface-200 dark:border-surface-700 bg-surface-100/60 dark:bg-surface-800/60 p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs text-surface-600 dark:text-surface-300">
               <span>GV2025 Current Roll</span>
-              <span className="font-semibold text-red-700 dark:text-red-300">+{analysis.percentageChange}% Spike</span>
+              <span className="font-semibold text-state-error">+{analysis.percentageChange}% Spike</span>
             </div>
             <div className="mt-2 text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-50">
               R {analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}
@@ -640,13 +640,13 @@ export const ValuationAppealsPage: React.FC = () => {
                   <div className="space-y-1.5 text-xs text-surface-700 dark:text-surface-200">
                     <div className="flex justify-between">
                       <span className="text-surface-600 dark:text-surface-300">Certified GV2025 Monthly Rates:</span>
-                      <span className="font-semibold text-red-700 dark:text-red-300">
+                      <span className="font-semibold text-state-error">
                         R {analysis.currentRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo
                       </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-surface-600 dark:text-surface-300">Proposed Value Monthly Rates:</span>
-                      <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                      <span className="font-semibold text-state-success">
                         R {proposedRates.monthlyRatesZar.toLocaleString('en-ZA')} / mo
                       </span>
                     </div>

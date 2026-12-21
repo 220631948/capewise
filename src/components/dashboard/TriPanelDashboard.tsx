@@ -94,7 +94,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       title: 'Evidence Coverage',
       value: '94.8%',
       subtitle: '100% provenance verified',
-      icon: <ShieldCheck className="w-5 h-5 text-emerald-500" />,
+      icon: <ShieldCheck className="w-5 h-5 text-state-success" />,
       status: 'optimal'
     },
     {
@@ -108,14 +108,14 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       title: 'Active Agent Runs',
       value: '3 active',
       subtitle: 'Deterministic tool sandbox',
-      icon: <Bot className="w-5 h-5 text-purple-500" />,
+      icon: <Bot className="w-5 h-5 text-primary-500" />,
       status: 'running'
     },
     {
       title: 'Cadastre Freshness',
       value: 'CoCT GV2025',
       subtitle: 'Sliding-tier rates synced',
-      icon: <Layers className="w-5 h-5 text-cyan-500" />,
+      icon: <Layers className="w-5 h-5 text-primary-500" />,
       status: 'optimal'
     }
   ];
@@ -178,13 +178,13 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
             <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 dark:text-surface-300 flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-primary-500" /> System Health & Quality KPIs
             </h2>
-            <span className="text-amber-800 bg-amber-50 border border-amber-300 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
+            <span className="text-state-warning bg-state-warning-bg border border-state-warning-border text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
           </div>
-          <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-emerald-500"></span> All engines operational
+          <span className="text-[11px] font-mono text-state-success font-semibold flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-state-success"></span> All engines operational
           </span>
         </div>
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+        <div className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs leading-relaxed text-state-warning">
           <span><strong>DEMO — static seed illustrations.</strong> KPI values below are curated static seeds for layout preview, not live system metrics.</span>
         </div>
 
@@ -209,9 +209,9 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 dark:text-surface-300 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-500" /> Needs Attention ({workQueueItems.length})
+              <AlertTriangle className="w-4 h-4 text-state-warning" /> Needs Attention ({workQueueItems.length})
             </h2>
-            <span className="text-amber-800 bg-amber-50 border border-amber-300 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
+            <span className="text-state-warning bg-state-warning-bg border border-state-warning-border text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
           </div>
         </div>
 
@@ -225,8 +225,8 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                 <div className="flex items-center gap-2">
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
                     item.urgency === 'HIGH' 
-                      ? 'bg-red-500/10 text-red-700 dark:text-red-300 border border-red-500/30'
-                      : 'bg-amber-500/10 text-amber-800 dark:text-amber-200 border border-amber-500/30'
+                      ? 'bg-state-error/10 text-state-error border border-state-error/30'
+                      : 'bg-state-warning/10 text-state-warning border border-state-warning/30'
                   }`}>
                     {item.urgency} PRIORITY
                   </span>
@@ -281,7 +281,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                     <span className="text-[10px] uppercase font-bold tracking-wider text-surface-600 dark:text-surface-300 bg-surface-100 dark:bg-surface-800 px-2 py-0.5 rounded border border-surface-200 dark:border-surface-700">
                       {proj.privacy}
                     </span>
-                    <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                    <span className="text-[11px] font-medium text-state-success flex items-center gap-1">
                       <ShieldCheck className="w-3.5 h-3.5" /> Verified
                     </span>
                   </div>

@@ -165,13 +165,13 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
             transition={{ duration: 0.2 }}
             className={`
               absolute z-50 left-12 top-1/2 -translate-y-1/2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium shadow-lg border whitespace-nowrap
-              ${toast.type === 'success' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'}
+              ${toast.type === 'success' ? 'bg-state-success-bg text-state-success border-state-success-border' : 'bg-state-error-bg text-state-error border-state-error-border'}
             `}
           >
             {toast.type === 'success' ? (
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="h-3.5 w-3.5 text-state-success shrink-0" />
             ) : (
-              <XCircle className="h-3.5 w-3.5 text-rose-600 shrink-0" />
+              <XCircle className="h-3.5 w-3.5 text-state-error shrink-0" />
             )}
             <span>{toast.message}</span>
           </motion.div>

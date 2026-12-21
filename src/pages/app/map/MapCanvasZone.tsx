@@ -187,7 +187,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
           {!webglAvailable ? (
             <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-900 p-6 z-10 text-surface-900 dark:text-surface-50">
               <div className="text-center max-w-md bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 p-8 rounded-2xl shadow-2xl">
-                <div className="h-12 w-12 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/20 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
                   <AlertTriangle className="h-5 w-5" />
                 </div>
                 <h3 className="text-sm font-bold text-surface-900 dark:text-surface-50 mb-2">
@@ -314,9 +314,9 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
                   className="absolute inset-0 pointer-events-none flex items-center justify-center z-20"
                 >
                   <div className="relative flex items-center justify-center">
-                    <div className="absolute w-8 h-0.5 bg-rose-500 shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
-                    <div className="absolute h-8 w-0.5 bg-rose-500 shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
-                    <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-rose-500 bg-surface-50/50 dark:bg-surface-900/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
+                    <div className="absolute w-8 h-0.5 bg-state-error shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
+                    <div className="absolute h-8 w-0.5 bg-state-error shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
+                    <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-state-error bg-surface-50/50 dark:bg-surface-900/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
 
                     <div
                       className={cn(
@@ -327,7 +327,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
                       )}
                     >
                       <div className="flex items-center gap-1">
-                        <span className="text-rose-600 dark:text-rose-400 font-semibold uppercase tracking-wider text-[11px]">
+                        <span className="text-state-error font-semibold uppercase tracking-wider text-[11px]">
                           Lat:
                         </span>
                         <span className="font-bold text-surface-900 dark:text-surface-50 tracking-tight">
@@ -335,7 +335,7 @@ export const MapCanvasZone: React.FC<MapCanvasZoneProps> = ({
                         </span>
                       </div>
                       <div className="flex items-center gap-1 border-t border-surface-200/80 dark:border-surface-700/80 pt-0.5 mt-0.5 w-full justify-center">
-                        <span className="text-rose-600 dark:text-rose-400 font-semibold uppercase tracking-wider text-[11px]">
+                        <span className="text-state-error font-semibold uppercase tracking-wider text-[11px]">
                           Lng:
                         </span>
                         <span className="font-bold text-surface-900 dark:text-surface-50 tracking-tight">

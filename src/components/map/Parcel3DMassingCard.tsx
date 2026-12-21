@@ -348,7 +348,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
           {/* Street Setback */}
           <div className="flex items-center justify-between p-2 rounded-lg bg-surface-100/70 dark:bg-surface-800/70 border border-surface-200/60 dark:border-surface-700/60">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-blue-500" />
+              <span className="w-2 h-2 rounded-full bg-primary-500" />
               <span className="font-medium text-surface-800 dark:text-surface-100">Street Building Line</span>
             </div>
             <span className="font-mono font-bold text-surface-900 dark:text-surface-50 px-2 py-0.5 rounded bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-600">

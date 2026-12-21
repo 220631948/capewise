@@ -111,13 +111,13 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
     <div data-overlay-id="spatial-command-bar" className="w-full flex flex-col gap-2">
       <div className={cn(
         "relative z-30 shadow-2xl rounded-full overflow-hidden border bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-xl w-full max-w-2xl mx-auto flex items-center p-1.5 transition-all focus-within:ring-2 focus-within:ring-primary-500/50", 
-        error ? "border-rose-300 ring-rose-100" : "border-surface-200/50 dark:border-surface-700/50",
+        error ? "border-state-error-border ring-state-error" : "border-surface-200/50 dark:border-surface-700/50",
         shake && "animate-shake",
         className
       )}>
          <div className="pl-3 pr-2 flex items-center gap-2 pointer-events-none text-primary-500">
            {isProcessing ? <Loader2 className="w-5 h-5 animate-spin" /> : 
-            error ? <AlertCircle className="w-5 h-5 text-rose-500" /> : <Sparkles className="w-5 h-5" />}
+            error ? <AlertCircle className="w-5 h-5 text-state-error" /> : <Sparkles className="w-5 h-5" />}
          </div>
          <form onSubmit={handleSubmit} className="flex-1 flex gap-2">
            <Input 

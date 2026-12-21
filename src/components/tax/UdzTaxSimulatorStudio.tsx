@@ -142,7 +142,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       const order: UdzProjectType[] = ['refurbishment', 'new_erection', 'low_cost_residential'];
       const idx = order.indexOf(projectType);
       if (idx === -1) return;
-      let next = idx;
+      let next: number;
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % order.length;
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + order.length) % order.length;
       else if (e.key === 'Home') next = 0;
@@ -227,14 +227,14 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       {eligibility && (
         <div className={`p-4 rounded-xl border transition-all ${
           eligibility.isEligible
-            ? 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/60'
-            : 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/60'
+            ? 'bg-state-success/70 dark:bg-state-success-bg border-state-success-border'
+            : 'bg-state-warning/70 dark:bg-state-warning-bg border-state-warning-border'
         }`}>
           <div className="flex items-start gap-3">
             <div className={`p-2 rounded-lg mt-0.5 ${
               eligibility.isEligible
-                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
-                : 'bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300'
+                ? 'bg-state-success-bg text-state-success'
+                : 'bg-state-warning-bg text-state-warning'
             }`}>
               {eligibility.isEligible ? (
                 <ShieldCheck className="w-5 h-5" />
@@ -246,8 +246,8 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               <div className="flex items-center gap-2 flex-wrap">
                 <span className={`text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
                   eligibility.isEligible
-                    ? 'bg-emerald-600 text-surface-50'
-                    : 'bg-amber-600 text-surface-50'
+                    ? 'bg-state-success-solid text-surface-50'
+                    : 'bg-state-warning-solid text-surface-50'
                 }`}>
                   {eligibility.isEligible ? 'Eligible for Section 13quat' : 'Outside UDZ Boundary'}
                 </span>
@@ -601,11 +601,11 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
           </div>
 
           <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-state-success flex items-center gap-1">
               <Percent className="w-3 h-3" />
               Total Tax Savings
             </span>
-            <p className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 mt-1 whitespace-nowrap tabular-nums">
+            <p className="text-base font-extrabold text-state-success mt-1 whitespace-nowrap tabular-nums">
               {formatZar(amortization.totalTaxSavingsZar)}
             </p>
             <span className="text-[10px] text-surface-500">
@@ -627,11 +627,11 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
           </div>
 
           <div className="bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400 flex items-center gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 flex items-center gap-1">
               <Clock className="w-3 h-3" />
               NPV of Tax Savings
             </span>
-            <p className="text-base font-extrabold text-purple-600 dark:text-purple-400 mt-1 whitespace-nowrap tabular-nums">
+            <p className="text-base font-extrabold text-primary-600 dark:text-primary-400 mt-1 whitespace-nowrap tabular-nums">
               {formatZar(amortization.npvTaxSavingsZar)}
             </p>
             <span className="text-[10px] text-surface-500">
@@ -642,10 +642,10 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       </div>
 
       {/* Statutory Land Cost Warning Banner (§13quat(1)) */}
-      <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs flex items-start gap-2.5">
-        <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+      <div className="p-3.5 rounded-xl bg-state-warning/10 border border-state-warning/20 text-xs flex items-start gap-2.5">
+        <Info className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
         <div className="text-surface-700 dark:text-surface-300 leading-relaxed">
-          <strong className="text-amber-900 dark:text-amber-200">Statutory Land Cost Exclusion (Section 13quat(1)):</strong>{' '}
+          <strong className="text-state-warning">Statutory Land Cost Exclusion (Section 13quat(1)):</strong>{' '}
           Section 13quat accelerated allowances apply solely to the cost of erecting, extending, or refurbishing a building.
           The cost of acquiring the underlying land is <em>strictly non-qualifying</em> and cannot be amortized for tax write-offs.
         </div>
@@ -669,9 +669,9 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 <th className="py-2.5 px-4">Period</th>
                 <th className="py-2.5 px-3 text-right">Allowance %</th>
                 <th className="py-2.5 px-4 text-right">Tax Write-Off</th>
-                <th className="py-2.5 px-4 text-right text-emerald-600 dark:text-emerald-400">Cash Tax Savings</th>
+                <th className="py-2.5 px-4 text-right text-state-success">Cash Tax Savings</th>
                 <th className="py-2.5 px-4 text-right">Cumulative Savings</th>
-                <th className="py-2.5 px-4 text-right text-purple-600 dark:text-purple-400">NPV Present Value</th>
+                <th className="py-2.5 px-4 text-right text-primary-600 dark:text-primary-400">NPV Present Value</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-200/60 dark:divide-surface-800">
@@ -696,13 +696,13 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   <td className="py-2 px-4 text-right font-medium text-surface-800 dark:text-surface-200">
                     {formatZar(row.writeOffZar)}
                   </td>
-                  <td className="py-2 px-4 text-right font-bold text-emerald-600 dark:text-emerald-400">
+                  <td className="py-2 px-4 text-right font-bold text-state-success">
                     {formatZar(row.taxSavingsZar)}
                   </td>
                   <td className="py-2 px-4 text-right text-surface-600 dark:text-surface-400">
                     {formatZar(row.cumulativeTaxSavingsZar)}
                   </td>
-                  <td className="py-2 px-4 text-right font-medium text-purple-600 dark:text-purple-400">
+                  <td className="py-2 px-4 text-right font-medium text-primary-600 dark:text-primary-400">
                     {formatZar(row.discountedSavingsZar)}
                   </td>
                 </tr>
@@ -716,7 +716,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
       <div className="bg-surface-50 dark:bg-surface-900/60 rounded-xl border border-surface-200 dark:border-surface-800 p-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <CheckCircle2 className="w-4 h-4 text-state-success" />
             <span className="text-xs font-bold text-surface-900 dark:text-surface-100">
               SARS Statutory Compliance Requirements (Section 13quat Verification)
             </span>
@@ -745,7 +745,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   {req.description}
                 </p>
                 {req.mandatoryForClaim && (
-                  <span className="inline-block mt-2 text-[9px] font-bold uppercase text-amber-600 dark:text-amber-400">
+                  <span className="inline-block mt-2 text-[9px] font-bold uppercase text-state-warning">
                     * Mandatory for annual tax submission
                   </span>
                 )}

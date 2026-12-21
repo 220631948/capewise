@@ -133,13 +133,13 @@ export const RBACDiagnosticView: React.FC = () => {
       <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md">
         <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
           <div className="flex items-center gap-2">
-            <Users className="w-4.5 h-4.5 text-blue-500" />
+            <Users className="w-4.5 h-4.5 text-primary-500" />
             <h2 className="font-semibold text-sm text-surface-900 dark:text-white">Active Sessions & Impersonation States</h2>
           </div>
           {isImpersonating && (
             <button 
               onClick={stopImpersonation}
-              className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold tracking-wider uppercase text-rose-600 bg-rose-50 border border-rose-200 rounded-md hover:bg-rose-100 transition-colors"
+              className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold tracking-wider uppercase text-state-error bg-state-error-bg border border-state-error-border rounded-md hover:bg-state-error/15 transition-colors"
             >
               <StopCircle className="w-3.5 h-3.5" /> Stop Session
             </button>
@@ -150,7 +150,7 @@ export const RBACDiagnosticView: React.FC = () => {
           {loadingSessions ? (
             <p className="text-xs text-surface-400">Loading sessions...</p>
           ) : sessionError ? (
-            <div data-testid="audit-log-error" className="p-3 rounded-lg border border-red-200 dark:border-red-900/30 bg-red-50/50 dark:bg-red-900/10 text-xs text-red-600 dark:text-red-400">
+            <div data-testid="audit-log-error" className="p-3 rounded-lg border border-state-error-border bg-state-error/50 dark:bg-state-error-bg text-xs text-state-error">
               {sessionError}
             </div>
           ) : activeSessions.length === 0 && !isImpersonating ? (
@@ -168,8 +168,8 @@ export const RBACDiagnosticView: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-surface-100 dark:divide-surface-900">
                   {isImpersonating && (
-                    <tr className="bg-emerald-50/50 dark:bg-emerald-900/10">
-                      <td className="py-3 px-3 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                    <tr className="bg-state-success/50 dark:bg-state-success-bg">
+                      <td className="py-3 px-3 font-mono text-[11px] font-bold text-state-success">
                         {impersonatingAdminUid || 'You'}
                       </td>
                       <td className="py-3 px-3 font-mono text-[11px]">
@@ -177,12 +177,12 @@ export const RBACDiagnosticView: React.FC = () => {
                       </td>
                       <td className="py-3 px-3">
                         <span className="flex items-center gap-1 text-[10px]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                          <span className="w-1.5 h-1.5 rounded-full bg-state-success animate-pulse"></span>
                           Now
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right">
-                        <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase border bg-emerald-100 text-emerald-700 border-emerald-200">
+                        <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase border bg-state-success-bg text-state-success border-state-success-border">
                           Active (Current)
                         </span>
                       </td>
@@ -220,10 +220,10 @@ export const RBACDiagnosticView: React.FC = () => {
       <div className="p-5 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-900 shadow-md">
         <div className="flex items-center justify-between pb-4 border-b border-surface-200 dark:border-surface-900">
           <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4.5 h-4.5 text-amber-500" />
+            <ShieldAlert className="w-4.5 h-4.5 text-state-warning" />
             <h2 className="font-semibold text-sm text-surface-900 dark:text-white">RBAC Diagnostic Logs & Failures</h2>
           </div>
-          <span className="text-[9px] font-mono bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 px-2 py-0.5 rounded text-amber-600 dark:text-amber-400 uppercase tracking-widest font-bold">
+          <span className="text-[9px] font-mono bg-state-warning-bg border border-state-warning-border px-2 py-0.5 rounded text-state-warning uppercase tracking-widest font-bold">
             events-tracker
           </span>
         </div>
@@ -236,13 +236,13 @@ export const RBACDiagnosticView: React.FC = () => {
           ) : (
             <div className="space-y-3">
               {logs.map(log => (
-                <div key={log.id} className="p-3 rounded-lg border border-red-200 dark:border-red-900/30 bg-red-50/50 dark:bg-red-900/10 flex gap-3">
+                <div key={log.id} className="p-3 rounded-lg border border-state-error-border bg-state-error/50 dark:bg-state-error-bg flex gap-3">
                   <div className="shrink-0 mt-0.5">
-                    <FileWarning className="w-4 h-4 text-red-500 dark:text-red-400" />
+                    <FileWarning className="w-4 h-4 text-state-error" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex justify-between items-start mb-1">
-                      <span className="text-[11px] font-mono font-bold text-red-700 dark:text-red-400 uppercase tracking-wide">
+                      <span className="text-[11px] font-mono font-bold text-state-error uppercase tracking-wide">
                         [HTTP {log.status}] {log.method}
                       </span>
                       <span className="text-[10px] text-surface-400 flex items-center gap-1">
@@ -253,7 +253,7 @@ export const RBACDiagnosticView: React.FC = () => {
                     <p className="text-xs font-medium text-surface-900 dark:text-surface-200 truncate mb-1" title={log.url}>
                       {log.url}
                     </p>
-                    <p className="text-[11px] text-red-600 dark:text-red-300 italic font-mono bg-surface-50 dark:bg-surface-900 p-1.5 rounded border border-red-100 dark:border-red-900/20 max-w-full overflow-hidden text-ellipsis whitespace-nowrap">
+                    <p className="text-[11px] text-state-error italic font-mono bg-surface-50 dark:bg-surface-900 p-1.5 rounded border border-state-error-border max-w-full overflow-hidden text-ellipsis whitespace-nowrap">
                       {log.error || "Unknown authentication/authorization error"}
                     </p>
                   </div>

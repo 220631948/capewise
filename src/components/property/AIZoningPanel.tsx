@@ -191,14 +191,14 @@ isGR ? `- **Institution / Care facility / Retirement village**
   };
 
   return (
-    <Card className="shadow-none border border-emerald-500/20 bg-emerald-50/10 overflow-hidden relative">
+    <Card className="shadow-none border border-state-success/20 bg-state-success/10 overflow-hidden relative">
       <div className="absolute top-0 right-0 p-4">
-        <div className="w-16 h-16 bg-emerald-500/5 rounded-full blur-2xl pointer-events-none" />
+        <div className="w-16 h-16 bg-state-success/5 rounded-full blur-2xl pointer-events-none" />
       </div>
 
-      <div className="p-4 border-b border-emerald-500/20 bg-emerald-500/5 flex items-center justify-between">
-        <div className="flex items-center gap-2 text-sm font-semibold text-emerald-800">
-          <Sparkles className="h-4.5 w-4.5 shrink-0 text-emerald-600 animate-pulse" />
+      <div className="p-4 border-b border-state-success/20 bg-state-success/5 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-sm font-semibold text-state-success">
+          <Sparkles className="h-4.5 w-4.5 shrink-0 text-state-success animate-pulse" />
           <span>CapeTown DMS AI Zoning Analyser</span>
         </div>
         {insight && !isLoading && (
@@ -207,11 +207,11 @@ isGR ? `- **Institution / Care facility / Retirement village**
               variant="ghost"
               size="sm"
               onClick={handleCopy}
-              className="text-xs text-emerald-700 hover:text-emerald-900 flex items-center gap-1.5 h-8 px-2.5"
+              className="text-xs text-state-success hover:text-state-success flex items-center gap-1.5 h-8 px-2.5"
             >
               {copied ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  <Check className="h-3.5 w-3.5 text-state-success" />
                   <span>Copied!</span>
                 </>
               ) : (
@@ -225,7 +225,7 @@ isGR ? `- **Institution / Care facility / Retirement village**
               variant="outline"
               size="sm"
               onClick={fetchAIZoningExplanation}
-              className="text-xs border-emerald-500/20 text-emerald-800 hover:bg-emerald-500/10 h-8 px-3"
+              className="text-xs border-state-success/20 text-state-success hover:bg-state-success/10 h-8 px-3"
             >
               Re-analyse
             </Button>
@@ -236,15 +236,15 @@ isGR ? `- **Institution / Care facility / Retirement village**
       <div className="p-6">
         {isLoading ? (
           <div className="flex flex-col items-center justify-center py-10 gap-3">
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-state-success border-t-transparent" />
             <div className="flex flex-col items-center gap-1">
-              <span className="text-xs font-semibold text-emerald-800 font-mono animate-pulse">Running CCT-DMS Policy Query...</span>
-              <span className="text-[10px] text-emerald-600/70">Consulting statutory land use registers and overlay guidelines</span>
+              <span className="text-xs font-semibold text-state-success font-mono animate-pulse">Running CCT-DMS Policy Query...</span>
+              <span className="text-[10px] text-state-success/70">Consulting statutory land use registers and overlay guidelines</span>
             </div>
           </div>
         ) : error ? (
-          <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-4 flex gap-3 text-xs items-start">
-            <AlertCircle className="h-4.5 w-4.5 text-rose-500 shrink-0 mt-0.5" />
+          <div className="bg-state-error-bg border border-state-error-border text-state-error rounded-lg p-4 flex gap-3 text-xs items-start">
+            <AlertCircle className="h-4.5 w-4.5 text-state-error shrink-0 mt-0.5" />
             <div className="flex-1">
               <p className="font-bold">Analysis Suspended</p>
               <p className="opacity-90 mt-1">{error}</p>
@@ -252,23 +252,23 @@ isGR ? `- **Institution / Care facility / Retirement village**
                 variant="outline"
                 size="sm"
                 onClick={fetchAIZoningExplanation}
-                className="mt-3 border-rose-300 text-rose-800 hover:bg-rose-100/50 h-7 text-[10px] uppercase font-bold"
+                className="mt-3 border-state-error-border text-state-error hover:bg-state-error/50 h-7 text-[10px] uppercase font-bold"
               >
                 Retry Request
               </Button>
             </div>
           </div>
         ) : insight ? (
-          <div className="prose prose-sm max-w-none text-surface-700 dark:text-surface-200 prose-headings:text-emerald-950 prose-a:text-emerald-600 font-sans leading-relaxed">
+          <div className="prose prose-sm max-w-none text-surface-700 dark:text-surface-200 prose-headings:text-state-success prose-a:text-state-success font-sans leading-relaxed">
             <ReactMarkdown>{insight}</ReactMarkdown>
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center text-center py-6">
-            <MessageSquare className="h-8 w-8 text-emerald-400 mb-2" />
-            <p className="text-xs text-emerald-800/70 font-medium">Ready to explain the statutory DMS development rights.</p>
+            <MessageSquare className="h-8 w-8 text-state-success mb-2" />
+            <p className="text-xs text-state-success/70 font-medium">Ready to explain the statutory DMS development rights.</p>
             <Button
               onClick={fetchAIZoningExplanation}
-              className="mt-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-8 text-xs"
+              className="mt-3 bg-state-success-solid hover:bg-state-success-solid/90 text-white font-bold h-8 text-xs"
             >
               Generate AI Zoning Synthesis
             </Button>

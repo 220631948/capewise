@@ -54,7 +54,7 @@ export const ForecastPanel: React.FC<Props> = ({ forecast, className }) => {
   };
 
   const TrendIcon = forecast.trendDirection === 'Increasing' ? TrendingUp : forecast.trendDirection === 'Decreasing' ? TrendingDown : Minus;
-  const trendColor = forecast.trendDirection === 'Increasing' ? 'text-emerald-600' : forecast.trendDirection === 'Decreasing' ? 'text-rose-600' : 'text-surface-500';
+  const trendColor = forecast.trendDirection === 'Increasing' ? 'text-state-success' : forecast.trendDirection === 'Decreasing' ? 'text-state-error' : 'text-surface-500';
 
   return (
     <div className={cn("bg-surface-50 dark:bg-surface-900 p-4 rounded-lg border border-surface-200 dark:border-surface-700 mt-4", className)}>

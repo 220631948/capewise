@@ -67,11 +67,11 @@ export const ConnectionDashboard: React.FC = () => {
                <div key={service.id} className="p-4 flex items-center justify-between hover:bg-surface-100 dark:hover:bg-surface-800/60 transition-colors">
                   <div className="flex items-center gap-4">
                      {service.status === 'operational' ? (
-                        <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+                        <CheckCircle2 className="h-5 w-5 text-state-success" />
                      ) : service.status === 'offline' ? (
-                        <XCircle className="h-5 w-5 text-rose-500" />
+                        <XCircle className="h-5 w-5 text-state-error" />
                      ) : (
-                        <RefreshCw className="h-5 w-5 text-amber-500 animate-spin" />
+                        <RefreshCw className="h-5 w-5 text-state-warning animate-spin" />
                      )}
                      <div>
                         <p className="text-sm font-medium text-surface-900 dark:text-surface-50">
@@ -85,9 +85,9 @@ export const ConnectionDashboard: React.FC = () => {
                   <div className="text-right flex flex-col items-end gap-1">
                      <span className={cn(
                         "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full inline-flex",
-                        service.status === 'operational' ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" :
-                        service.status === 'offline' ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300" :
-                        "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                        service.status === 'operational' ? "bg-state-success-bg text-state-success" :
+                        service.status === 'offline' ? "bg-state-error-bg text-state-error" :
+                        "bg-state-warning-bg text-state-warning"
                      )}>
                         {service.status === 'offline' && service.errorMessage ? `OFFLINE (${service.errorMessage})` : service.status}
                      </span>

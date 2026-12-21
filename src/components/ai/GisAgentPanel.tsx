@@ -268,17 +268,17 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
               <p className="text-xs font-semibold text-surface-900 dark:text-surface-50 mb-2 line-clamp-2">{report.query}</p>
               
               {report.status === 'complete' && report.result && (
-                <div className="mt-3 p-3 bg-emerald-50 rounded border border-emerald-100 space-y-3">
-                  <div className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-700">
+                <div className="mt-3 p-3 bg-state-success-bg rounded border border-state-success-border space-y-3">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold text-state-success">
                     <CheckCircle2 className="w-3.5 h-3.5" /> Spatial Briefing Synthesized
                   </div>
-                  <p className="text-[11px] text-emerald-800 leading-relaxed font-sans whitespace-pre-line">
+                  <p className="text-[11px] text-state-success leading-relaxed font-sans whitespace-pre-line">
                     {report.result}
                   </p>
 
                   {/* Dynamic Action Trigger Banner */}
                   {report.actionType && report.actionType !== 'none' && (
-                    <div className="pt-2.5 border-t border-emerald-200">
+                    <div className="pt-2.5 border-t border-state-success-border">
                       <div className="flex items-start gap-1.5 p-2 bg-primary-50 border border-primary-100 rounded-lg">
                         <Sparkles className="w-4 h-4 text-primary-600 mt-0.5 shrink-0" />
                         <div className="space-y-1">
@@ -310,9 +310,9 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({ className, onClose
               )}
 
               {report.status === 'error' && (
-                <div className="mt-3 p-2 bg-rose-50 rounded border border-rose-100 flex items-center gap-2">
-                  <AlertTriangle className="w-3 h-3 text-rose-600" />
-                  <p className="text-[10px] text-rose-700">{report.error || 'System Failure'}</p>
+                <div className="mt-3 p-2 bg-state-error-bg rounded border border-state-error-border flex items-center gap-2">
+                  <AlertTriangle className="w-3 h-3 text-state-error" />
+                  <p className="text-[10px] text-state-error">{report.error || 'System Failure'}</p>
                 </div>
               )}
 

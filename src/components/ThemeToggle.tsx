@@ -117,7 +117,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
           className={cn(
             "min-h-[36px] min-w-[36px] p-1.5 rounded-md flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             theme === 'dark'
-              ? "bg-surface-50 dark:bg-surface-900 text-amber-400 shadow-xs font-semibold"
+              ? "bg-surface-50 dark:bg-surface-900 text-state-warning shadow-xs font-semibold"
               : "text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-50 hover:bg-surface-50/50 dark:hover:bg-surface-900/50"
           )}
         >
@@ -156,7 +156,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
       )}
     >
       {isDarkEffective ? (
-        <Sun className="h-4 w-4 text-amber-400 group-hover:text-amber-300 transition-transform group-hover:rotate-45 group-active:scale-110 duration-200" />
+        <Sun className="h-4 w-4 text-state-warning group-hover:text-state-warning transition-transform group-hover:rotate-45 group-active:scale-110 duration-200" />
       ) : (
         <Moon className="h-4 w-4 text-surface-600 dark:text-surface-300 group-hover:text-surface-900 dark:group-hover:text-surface-50 transition-transform group-hover:-rotate-12 group-active:scale-110 duration-200" />
       )}

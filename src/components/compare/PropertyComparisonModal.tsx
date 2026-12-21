@@ -136,7 +136,7 @@ export const PropertyComparisonModal: React.FC = () => {
                     <button 
                       onClick={() => removeFromCompare(item.id)}
                       aria-label="Remove property from comparison"
-                      className="p-1.5 bg-surface-50/80 dark:bg-surface-900/80 hover:bg-red-50 hover:text-red-600 text-surface-400 rounded-lg shadow-sm backdrop-blur-sm transition-all border border-surface-200 dark:border-surface-700"
+                      className="p-1.5 bg-surface-50/80 dark:bg-surface-900/80 hover:bg-state-error/15 hover:text-state-error text-surface-400 rounded-lg shadow-sm backdrop-blur-sm transition-all border border-surface-200 dark:border-surface-700"
                     >
                       <X className="w-4 h-4" />
                     </button>

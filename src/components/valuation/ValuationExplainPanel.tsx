@@ -174,9 +174,9 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
     const category = avmResult.confidenceCategory;
     if (score == null || !category) return null;
     const styles: Record<string, string> = {
-      High: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20 dark:text-emerald-300',
-      Moderate: 'bg-amber-500/10 text-amber-700 border-amber-500/20 dark:text-amber-300',
-      Low: 'bg-rose-500/10 text-rose-700 border-rose-500/20 dark:text-rose-300',
+      High: 'bg-state-success/10 text-state-success border-state-success/20',
+      Moderate: 'bg-state-warning/10 text-state-warning border-state-warning/20',
+      Low: 'bg-state-error/10 text-state-error border-state-error/20',
     };
     const Icon = category === 'High' ? ShieldCheck : category === 'Moderate' ? Shield : ShieldAlert;
     return (
@@ -226,7 +226,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
           </p>
         </div>
         {isDemo && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] font-bold uppercase tracking-widest text-amber-700 dark:text-amber-300">
+          <span className="inline-flex items-center gap-1 rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-1 text-[10px] font-bold uppercase tracking-widest text-state-warning">
             <AlertTriangle className="h-3 w-3" aria-hidden />
             Demo fixture
           </span>
@@ -245,10 +245,10 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
       <section aria-label="Comparable sales AVM engine" className="rounded-xl border border-surface-200 bg-surface-50 p-4 dark:border-surface-800 dark:bg-surface-900">
         <div className="flex items-center justify-between">
           <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-surface-700 dark:text-surface-200">
-            <TrendingUp className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+            <TrendingUp className="h-3.5 w-3.5 text-state-success" aria-hidden />
             AVM — Comparable Sales Model
           </h4>
-          <span className={cn('text-[11px] font-mono font-semibold', avmResult.valuationMethod === 'Comparable Sales Model' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400')}>
+          <span className={cn('text-[11px] font-mono font-semibold', avmResult.valuationMethod === 'Comparable Sales Model' ? 'text-state-success' : 'text-state-warning')}>
             {avmResult.valuationMethod}
           </span>
         </div>
@@ -286,7 +286,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
                   <td className="px-3 py-2 text-right font-mono text-surface-600 dark:text-surface-400">{s.distanceMeter}</td>
                   <td className="px-3 py-2 font-mono text-surface-600 dark:text-surface-400">{s.date}</td>
                   <td className="px-3 py-2">
-                    <span className={cn('rounded-full border px-1.5 py-0.5 text-[10px] font-bold', isFixtureDemoSales ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300' : 'border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300')}>
+                    <span className={cn('rounded-full border px-1.5 py-0.5 text-[10px] font-bold', isFixtureDemoSales ? 'border-state-warning/30 bg-state-warning/10 text-state-warning' : 'border-state-success/20 bg-state-success/10 text-state-success')}>
                       {isFixtureDemoSales ? 'DEMO' : 'Source-backed'}
                     </span>
                   </td>
@@ -296,7 +296,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
           </table>
         </div>
         {isFixtureDemoSales && (
-          <p className="mt-2 flex items-center gap-1.5 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
+          <p className="mt-2 flex items-center gap-1.5 text-[11px] leading-relaxed text-state-warning">
             <Info className="h-3.5 w-3.5 shrink-0" aria-hidden />
             Demo comparables are deterministic and labelled DEMO. Replace with live deeds sales for scored confidence.
           </p>
@@ -324,7 +324,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
             <Banknote className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden />
             CoCT Statutory Rates — FY{coctMatrix.band.id.slice(0, 4)} · {coctMatrix.band.tier}
           </h4>
-          <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-bold', isCommercial ? 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300')}>
+          <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-bold', isCommercial ? 'border-primary-500/30 bg-primary-500/10 text-primary-700 dark:text-primary-300' : 'border-state-warning/30 bg-state-warning/10 text-state-warning')}>
             {isCommercial ? 'Business rate' : 'Residential rate'}
           </span>
         </div>
@@ -335,7 +335,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
             monthlyPropertyRatesZar = (taxableValuation × rateFactor) / 12
           </code>
           <button type="button" onClick={handleCopyFormula} aria-label="Copy CoCT formula" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-primary-500/20 bg-surface-50 text-primary-700 hover:bg-surface-100 dark:hover:bg-surface-800 dark:bg-surface-800 dark:text-primary-300">
-            {copiedFormula ? <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
+            {copiedFormula ? <Check className="h-3.5 w-3.5 text-state-success" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
           </button>
         </div>
         <p className="mt-1.5 text-[11px] font-mono leading-relaxed text-surface-500">
