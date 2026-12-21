@@ -39,6 +39,11 @@
  *     Watchlist CRUD and read-marking writes; map navigation; toasts
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Guarded watchlist deletion with destructive ConfirmDialog and
+ *     5-second deferred soft-delete backed by an Undo ToastAction; flushes
+ *     uncancelled pending deletes on unmount.
+ *   - 2026-12-21: Added one-click Cape Town starter watchlist templates to the
+ *     zero-watchlists empty state that prefill the create form.
  *   - 2026-11-06: Added alertsEnabled toggle per watchlist; optimistic create
  *     / toggle / delete with rollback and destructive toasts on failure.
  *   - Map navigation passes queryErfNumber in router state
@@ -50,23 +55,129 @@
  *     destructive (variant: 'destructive') so a failed mutation is obvious.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useWatchlists } from '@/hooks/useWatchlists';
 import { Bell, Search, Plus, Trash2, Activity, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { ToastAction } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
 
-export const WatchlistsPage = () => {
-  const { watchlists, matchLogs, isLoading, createWatchlist, deleteWatchlist, updateWatchlist, markMatchLogRead } = useWatchlists();
+const UNDO_DELETE_DELAY_MS = 5000;
+
+interface PendingDeleteEntry {
+  timer: ReturnType<typeof setTimeout>;
+  item: { id: string; name: string };
+  dismissToast: () => void;
+}
+
+export interface WatchlistsPageProps {
+  watchlistsHook?: typeof useWatchlists;
+  deleteDelayMs?: number;
+}
+
+export const STARTER_WATCHLIST_TEMPLATES = [
+  {
+    label: 'Camps Bay SR1 Homes',
+    description: 'CAMPS BAY · SR1 · R5M–R15M',
+    values: {
+      name: 'Camps Bay SR1 Homes',
+      minPrice: '5000000',
+      maxPrice: '15000000',
+      allotmentArea: 'CAMPS BAY',
+      zoning: 'SR1',
+      alertsEnabled: true,
+    },
+  },
+  {
+    label: 'Sea Point GR4 Development',
+    description: 'SEA POINT · GR4 · R3M+',
+    values: {
+      name: 'Sea Point GR4 Development',
+      minPrice: '3000000',
+      maxPrice: '',
+      allotmentArea: 'SEA POINT',
+      zoning: 'GR4',
+      alertsEnabled: true,
+    },
+  },
+  {
+    label: 'Claremont Family Parcels',
+    description: 'CLAREMONT · SR1 · R2.5M–R6M',
+    values: {
+      name: 'Claremont Family Parcels',
+      minPrice: '2500000',
+      maxPrice: '6000000',
+      allotmentArea: 'CLAREMONT',
+      zoning: 'SR1',
+      alertsEnabled: true,
+    },
+  },
+] as const;
+
+export const WatchlistsPage = ({
+  watchlistsHook = useWatchlists,
+  deleteDelayMs = UNDO_DELETE_DELAY_MS,
+}: WatchlistsPageProps = {}) => {
+  const { watchlists, matchLogs, isLoading, createWatchlist, deleteWatchlist, updateWatchlist, markMatchLogRead } = watchlistsHook();
   const { toast } = useToast();
   const [isCreating, setIsCreating] = useState(false);
   const [newWatchlist, setNewWatchlist] = useState({ name: '', minPrice: '', maxPrice: '', allotmentArea: '', zoning: '', alertsEnabled: true });
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(() => new Set());
+  const pendingTimersRef = useRef<Map<string, PendingDeleteEntry>>(new Map());
+  const deleteWatchlistRef = useRef(deleteWatchlist);
+  const isMountedRef = useRef(true);
   const navigate = useNavigate();
+
+  deleteWatchlistRef.current = deleteWatchlist;
+
+  const commitDelete = async (wl: { id: string; name: string }) => {
+    try {
+      await deleteWatchlistRef.current(wl.id);
+      if (isMountedRef.current) {
+        setPendingDeleteIds((prev) => {
+          if (!prev.has(wl.id)) return prev;
+          const next = new Set(prev);
+          next.delete(wl.id);
+          return next;
+        });
+      }
+    } catch (err: unknown) {
+      if (isMountedRef.current) {
+        setPendingDeleteIds((prev) => {
+          if (!prev.has(wl.id)) return prev;
+          const next = new Set(prev);
+          next.delete(wl.id);
+          return next;
+        });
+      }
+      const msg = err instanceof Error ? err.message : 'Failed to delete watchlist.';
+      toast({ title: 'Failed to delete watchlist', description: msg, variant: 'destructive' });
+    }
+  };
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const timers = pendingTimersRef.current;
+    return () => {
+      isMountedRef.current = false;
+      timers.forEach((entry, id) => {
+        clearTimeout(entry.timer);
+        timers.delete(id);
+        entry.dismissToast();
+        void deleteWatchlistRef.current(id).catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : 'Failed to delete watchlist.';
+          toast({ title: 'Failed to delete watchlist', description: msg, variant: 'destructive' });
+        });
+      });
+    };
+  }, [toast]);
 
   const handleCreate = async () => {
     if (!newWatchlist.name) return;
@@ -101,15 +212,57 @@ export const WatchlistsPage = () => {
     navigate('/app/map', { state: { queryErfNumber: erfNumber } });
   };
 
-  const handleDelete = async (wl: { id: string; name: string }) => {
-    try {
-      await deleteWatchlist(wl.id);
-      toast({ title: 'Watchlist deleted', description: `"${wl.name}" has been removed.` });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to delete watchlist.';
-      toast({ title: 'Failed to delete watchlist', description: msg, variant: 'destructive' });
-    }
+  const handleUndoDelete = (id: string) => {
+    const entry = pendingTimersRef.current.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    pendingTimersRef.current.delete(id);
+    setPendingDeleteIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    entry.dismissToast();
   };
+
+  const handleConfirmDelete = (wl: { id: string; name: string }) => {
+    const existing = pendingTimersRef.current.get(wl.id);
+    if (existing) {
+      clearTimeout(existing.timer);
+      existing.dismissToast();
+      pendingTimersRef.current.delete(wl.id);
+    }
+
+    setPendingDeleteIds((prev) => {
+      const next = new Set(prev);
+      next.add(wl.id);
+      return next;
+    });
+
+    const toastHandle = toast({
+      title: 'Watchlist deleted',
+      description: `"${wl.name}" has been removed.`,
+      duration: deleteDelayMs,
+      action: (
+        <ToastAction altText="Undo watchlist deletion" onClick={() => handleUndoDelete(wl.id)}>
+          Undo
+        </ToastAction>
+      ),
+    });
+
+    const timer = setTimeout(() => {
+      pendingTimersRef.current.delete(wl.id);
+      void commitDelete(wl);
+    }, deleteDelayMs);
+
+    pendingTimersRef.current.set(wl.id, {
+      timer,
+      item: wl,
+      dismissToast: toastHandle.dismiss,
+    });
+  };
+
+  const visibleWatchlists = watchlists.filter((wl) => !pendingDeleteIds.has(wl.id));
 
   if (isLoading) {
     return (
@@ -128,7 +281,7 @@ export const WatchlistsPage = () => {
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-surface-900 flex items-center gap-2">
-               <Bell className="h-6 w-6 text-rose-500" /> Watchlists & Alerts
+               <Bell className="h-6 w-6 text-state-error" /> Watchlists & Alerts
             </h1>
             <p className="text-sm text-surface-600 mt-1">Receive notifications when properties matching your criteria hit the market or update.</p>
           </div>
@@ -138,7 +291,7 @@ export const WatchlistsPage = () => {
         </div>
 
         {isCreating && (
-          <Card className="p-6 border-rose-200 shadow-sm animate-in fade-in zoom-in-95">
+          <Card className="p-6 border-state-error-border shadow-sm animate-in fade-in zoom-in-95">
             <h2 className="text-sm font-semibold text-surface-900 mb-4">Create New Watchlist</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
@@ -204,7 +357,7 @@ export const WatchlistsPage = () => {
                </div>
             </div>
             <div className="mt-6 flex gap-3">
-               <Button onClick={handleCreate} disabled={!newWatchlist.name} className="bg-rose-600 hover:bg-rose-700">Save Watchlist</Button>
+               <Button onClick={handleCreate} disabled={!newWatchlist.name} className="bg-state-error-solid hover:bg-state-error-solid/90">Save Watchlist</Button>
                <Button variant="outline" onClick={() => setIsCreating(false)}>Cancel</Button>
             </div>
           </Card>
@@ -213,34 +366,60 @@ export const WatchlistsPage = () => {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="space-y-6">
              <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">Your Watchlists</h2>
-             {watchlists.length === 0 ? (
-               <div className="text-center py-8 bg-surface-50 border border-surface-200 rounded-lg">
-                  <Bell className="h-8 w-8 text-surface-300 mx-auto mb-2" />
-                  <p className="text-sm text-surface-500">No watchlists configured yet.</p>
+             {visibleWatchlists.length === 0 ? (
+               <div className="text-center py-6 px-4 bg-surface-50 border border-surface-200 rounded-lg space-y-4">
+                  <div>
+                    <Bell className="h-8 w-8 text-surface-400 mx-auto mb-2" aria-hidden="true" />
+                    <p className="text-sm text-surface-600">No watchlists configured yet.</p>
+                  </div>
+                  <div className="space-y-2 text-left">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-surface-600 text-center">
+                      Start from a template
+                    </p>
+                    {STARTER_WATCHLIST_TEMPLATES.map((template) => (
+                      <button
+                        key={template.label}
+                        type="button"
+                        onClick={() => {
+                          setNewWatchlist({ ...template.values });
+                          setIsCreating(true);
+                        }}
+                        className="w-full min-h-[44px] flex flex-col items-start gap-0.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 px-3 py-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-surface-900">
+                          <Plus className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500" aria-hidden="true" />
+                          {template.label}
+                        </span>
+                        <span className="text-xs text-surface-600">
+                          {template.description}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                </div>
              ) : (
                <div className="space-y-4">
-                 {watchlists.map(wl => (
+                 {visibleWatchlists.map(wl => (
                    <div key={wl.id} className="p-4 bg-surface-50 border border-surface-200 rounded-lg shadow-sm space-y-2">
                      <div className="flex justify-between items-start">
                        <div className="flex items-center gap-2">
                          <h3 className="font-semibold text-surface-900">{wl.name}</h3>
                          {wl.alertsEnabled && (
-                           <span className="text-xs bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded border border-emerald-200">ALERTS ON</span>
+                           <span className="text-xs bg-state-success-bg text-state-success px-2 py-0.5 rounded border border-state-success-border">ALERTS ON</span>
                          )}
                        </div>
                        <div className="flex items-center gap-1">
                          <button 
                            onClick={() => handleToggleAlerts(wl)}
                            aria-label={wl.alertsEnabled ? `Disable alerts for ${wl.name}` : `Enable alerts for ${wl.name}`}
-                           className="p-1 text-surface-400 hover:text-rose-600 transition-colors cursor-pointer rounded"
+                           className="p-1 text-surface-400 hover:text-state-error transition-colors cursor-pointer rounded"
                          >
-                           {wl.alertsEnabled ? <Bell className="h-4 w-4 text-rose-600" /> : <Bell className="h-4 w-4" />}
+                           {wl.alertsEnabled ? <Bell className="h-4 w-4 text-state-error" /> : <Bell className="h-4 w-4" />}
                          </button>
                          <button 
-                           onClick={() => handleDelete(wl)} 
+                           onClick={() => setPendingDelete({ id: wl.id, name: wl.name })} 
                            aria-label={`Delete watchlist ${wl.name}`}
-                           className="text-surface-400 hover:text-rose-600 transition-colors cursor-pointer"
+                           className="text-surface-400 hover:text-state-error transition-colors cursor-pointer"
                          >
                            <Trash2 className="h-4 w-4" />
                          </button>
@@ -276,11 +455,11 @@ export const WatchlistsPage = () => {
                    return (
                      <div key={log.id} className={cn(
                        "p-4 border rounded-lg flex items-center justify-between transition-colors",
-                       !log.read ? "bg-rose-50 border-rose-200" : "bg-surface-50 border-surface-200"
+                       !log.read ? "bg-state-error-bg border-state-error-border" : "bg-surface-50 border-surface-200"
                      )}>
                         <div>
                           <div className="flex items-center gap-2 mb-1">
-                             <div className={cn("h-2 w-2 rounded-full", !log.read ? "bg-rose-500" : "bg-surface-300")} />
+                             <div className={cn("h-2 w-2 rounded-full", !log.read ? "bg-state-error" : "bg-surface-300")} />
                              <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
                           </div>
                           <h3 className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
@@ -297,6 +476,27 @@ export const WatchlistsPage = () => {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+        title="Delete Watchlist"
+        description={
+          pendingDelete
+            ? `Are you sure you want to delete "${pendingDelete.name}"? You will have 5 seconds to undo.`
+            : 'Are you sure you want to delete this watchlist?'
+        }
+        confirmText="Delete"
+        cancelText="Cancel"
+        variant="destructive"
+        onConfirm={() => {
+          if (pendingDelete) {
+            handleConfirmDelete(pendingDelete);
+          }
+        }}
+      />
     </div>
   );
 };

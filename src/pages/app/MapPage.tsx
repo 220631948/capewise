@@ -256,6 +256,9 @@
  *     activation (drawToolsActivated latch) or while user_drawings is visible;
  *     pending mode flushed in handleDrawReady via applyDrawModeToControl so
  *     tools/lasso/box/radius activate identically on the deferred chunk.
+ *   - 2026-12-21 perf: replaced unfiltered map.queryRenderedFeatures() calls across all five
+ *     buffer/radius analysis handlers with queryScopedRenderedFeatures scoped to projected
+ *     query bounds and active analysis layers.
  *   - 2026-09-14 a11y (LR touch-target audit): collapse button min-h/min-w
  *     44px + header py-1; collapsed rail buttons p-3 (44px targets);
  *     floating GIS controls gap-6 (24px target spacing); top-7 offset
@@ -355,8 +358,11 @@ import { type DrawMode } from "@/components/map/DrawToolbar";
 import { useAddressValidation } from "@/hooks/useAddressValidation";
 
 import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
-import { useAnnotations } from "@/hooks/useAnnotations";
-import { useSavedMaps } from "@/hooks/useSavedMaps";
+import { useAnnotations, type Annotation } from "@/hooks/useAnnotations";
+import { useSavedMaps, type SavedMap } from "@/hooks/useSavedMaps";
+import { RailBookmarksPanel } from "@/components/map/rail/RailBookmarksPanel";
+import { RailProjectsPanel } from "@/components/map/rail/RailProjectsPanel";
+import { extractBookmarkTarget, extractGeometryAnchor } from "@/components/map/rail/savedWorkGeometry";
 import { getLiveErfRecord, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
 
 import { useProfile } from "@/contexts/useProfile";
@@ -374,7 +380,7 @@ import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
 import { sectionalTitleStore } from "@/services/property/SectionalTitleStore";
 import { useEntitlement } from "@/hooks/useEntitlement";
-import { useBookmarks } from "@/hooks/useBookmarks";
+import { useBookmarks, type Bookmark as BookmarkItem } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityPanel";
@@ -419,7 +425,7 @@ const SectionalUnitsLayer = lazy(() =>
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 
 
-import { X, AlertTriangle, ShieldAlert, Compass, Copy, FileText, Disc3, Bookmark, Map as MapIcon } from "lucide-react";
+import { X, AlertTriangle, ShieldAlert, Compass, Copy, FileText, Disc3, Map as MapIcon } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
 import bbox from '@turf/bbox';
@@ -452,12 +458,12 @@ const turf = {
   difference,
 };
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/Button";
 import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
-import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures } from "@/services/spatialAnalysisBus";
+import { queryNearbyFeatures, getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures, computeRadiusBBox } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat } from "@/types/domain";
 import { getViewportBBox } from "@/utils/getViewportBBox";
-import { isFeatureInBBox } from "@/utils/spatialFilter";
+import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
+import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
 import { useSpatialSelection } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
 import { buildSaveViewViewport, extractSaveViewExtras, isLegacyCameraOnlySave, legacySaveReason } from "@/components/map/workspace/saveViewPayload";
@@ -1073,10 +1079,41 @@ export const MapPage = () => {
   }, [throttledCoords.latitude, throttledCoords.longitude, viewState.zoom]);
 
   // 3. Database Subscriptions & Fetching Hooks
-  const { drawings, createDrawing, updateDrawing, deleteDrawing, fetchDrawings } = useDrawings(activeProject?.id);
-  const { annotations, createAnnotation, updateAnnotation, deleteAnnotation } = useAnnotations(activeProject?.id);
-  const { savedMaps } = useSavedMaps(activeProject?.id);
-  const { bookmarks, createBookmark } = useBookmarks(activeProject?.id);
+  const {
+    drawings,
+    isLoading: isLoadingDrawings,
+    error: drawingsError,
+    createDrawing,
+    updateDrawing,
+    deleteDrawing,
+    fetchDrawings,
+  } = useDrawings(activeProject?.id);
+  const {
+    annotations,
+    isLoading: isLoadingAnnotations,
+    error: annotationsError,
+    createAnnotation,
+    updateAnnotation,
+    deleteAnnotation,
+    fetchAnnotations,
+  } = useAnnotations(activeProject?.id);
+  const {
+    savedMaps,
+    isLoading: isLoadingSavedMaps,
+    error: savedMapsError,
+    fetchSavedMaps,
+    updateSavedMap,
+    deleteSavedMap,
+  } = useSavedMaps(activeProject?.id);
+  const {
+    bookmarks,
+    isLoading: isLoadingBookmarks,
+    error: bookmarksError,
+    fetchBookmarks,
+    createBookmark,
+    updateBookmark,
+    deleteBookmark,
+  } = useBookmarks(activeProject?.id);
   const { validateAddress } = useAddressValidation();
 
   // 4. Client-side Spatial Bounding Box (BBOX) Optimizations to prevent map lag and database streaming bloat
@@ -2409,8 +2446,9 @@ export const MapPage = () => {
       
       setTimeout(() => {
         const map = mapRef.current?.getMap();
-        if (map) {
-          const features = map.queryRenderedFeatures();
+        if (map && bufGeojson) {
+          const queryBBox = computeAABB(bufGeojson) ?? computeRadiusBBox([lng, lat], targetRadius);
+          const features = queryScopedRenderedFeatures(map, { bbox: queryBBox });
           const results = queryFeaturesInPolygon(bufGeojson, features);
           setBufferResults(results);
         }
@@ -2514,9 +2552,9 @@ export const MapPage = () => {
         setTimeout(() => {
           const map = mapRef.current?.getMap();
           if (map && buffered) {
-            const features = map.queryRenderedFeatures();
             const targetPolygon = (buffered.type === 'FeatureCollection' ? buffered.features[0] : buffered) as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
             if (targetPolygon) {
+              const features = queryScopedRenderedFeatures(map, { bbox: computeAABB(targetPolygon) });
               const { grouped } = queryIntersectingFeatures(targetPolygon, features);
               setBufferResults(grouped);
             }
@@ -2589,6 +2627,260 @@ export const MapPage = () => {
       setIsSavingBuffer(false);
     }
   }, [bufferFeature, selectedErf, createDrawing, activeProject?.id, activeLayers, toast]);
+
+  const restoreSavedMap = useCallback(
+    (sm: SavedMap, options?: { isCancelled?: () => boolean; announce?: boolean }) => {
+      setViewState({
+        longitude: sm.viewport.longitude,
+        latitude: sm.viewport.latitude,
+        zoom: sm.viewport.zoom,
+        pitch: sm.viewport.pitch || 0,
+        bearing: sm.viewport.bearing || 0,
+      });
+      mapRef.current?.flyTo({
+        center: [sm.viewport.longitude, sm.viewport.latitude],
+        zoom: sm.viewport.zoom,
+        pitch: sm.viewport.pitch || 0,
+        bearing: sm.viewport.bearing || 0,
+        duration: 1200,
+        essential: true,
+      });
+      if (sm.visibleLayers && sm.visibleLayers.length > 0) {
+        setActiveLayers(sm.visibleLayers);
+      } else {
+        console.info(`[SavedView] ${legacySaveReason(sm)}`);
+      }
+      try {
+        const extras = extractSaveViewExtras(sm as unknown as { viewport?: Record<string, unknown>; activeFilters?: Record<string, unknown> });
+        if (extras.baseMap) setBaseMap(extras.baseMap as any);
+        if (extras.mapTheme) setMapTheme(extras.mapTheme);
+        if (extras.layerOpacities) setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
+        if (isLegacyCameraOnlySave(sm as unknown as { visibleLayers?: unknown })) {
+          console.info(`[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`);
+        }
+      } catch (err) {
+        void err;
+      }
+      // Restore workspace context: selected parcel + compare tray
+      if (sm.selectedParcelId) {
+        (async () => {
+          const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
+          const { db } = await import('@/lib/firebase');
+          try {
+            const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
+            const snap = await getDocs(q);
+            if (options?.isCancelled?.()) return;
+            if (!snap.empty) {
+              setSelectedErf(snap.docs[0].data() as ErfRecord);
+            } else {
+              const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
+              if (match) setSelectedErf(match as unknown as ErfRecord);
+            }
+          } catch {
+            // ignore lookup errors
+          }
+        })();
+      }
+      if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
+        sm.compareTrayIds.slice(0, 4).forEach(cid => {
+          if (!compareItems.find(ci => ci.id === cid)) {
+            addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
+          }
+        });
+      }
+      if (options?.announce) {
+        toast({
+          title: 'Saved map restored',
+          description: `Restored "${sm.title}" viewport and layers.`,
+        });
+      }
+    },
+    [setViewState, setActiveLayers, setBaseMap, setMapTheme, setLayerOpacities, setSelectedErf, compareItems, addToCompare, toast],
+  );
+
+  const handleFocusBookmark = useCallback(
+    (bookmark: BookmarkItem) => {
+      const target = extractBookmarkTarget(bookmark);
+      if (!target) {
+        toast({
+          title: 'No coordinates available',
+          description: `"${bookmark.label}" does not contain a saved map extent.`,
+          variant: 'destructive',
+        });
+        return;
+      }
+      const nextZoom = target.zoom ?? 16;
+      setViewState((prev) => ({
+        ...prev,
+        longitude: target.center[0],
+        latitude: target.center[1],
+        zoom: nextZoom,
+      }));
+      mapRef.current?.flyTo({
+        center: target.center,
+        zoom: nextZoom,
+        duration: 1200,
+        essential: true,
+      });
+    },
+    [setViewState, toast],
+  );
+
+  const handleRenameBookmark = useCallback(
+    async (id: string, nextLabel: string) => {
+      try {
+        await updateBookmark(id, { label: nextLabel });
+        toast({ title: 'Bookmark renamed', description: `Renamed bookmark to "${nextLabel}".` });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to rename bookmark.';
+        toast({ title: 'Rename failed', description: msg, variant: 'destructive' });
+      }
+    },
+    [updateBookmark, toast],
+  );
+
+  const handleDeleteBookmark = useCallback(
+    async (id: string) => {
+      try {
+        await deleteBookmark(id);
+        toast({ title: 'Bookmark deleted', description: 'Removed bookmark from your workspace.' });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to delete bookmark.';
+        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
+      }
+    },
+    [deleteBookmark, toast],
+  );
+
+  const handleRenameSavedMap = useCallback(
+    async (id: string, nextTitle: string) => {
+      try {
+        await updateSavedMap(id, { title: nextTitle });
+        toast({ title: 'Saved map renamed', description: `Renamed saved map to "${nextTitle}".` });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to rename saved map.';
+        toast({ title: 'Rename failed', description: msg, variant: 'destructive' });
+      }
+    },
+    [updateSavedMap, toast],
+  );
+
+  const handleDeleteSavedMap = useCallback(
+    async (id: string) => {
+      try {
+        await deleteSavedMap(id);
+        toast({ title: 'Saved map deleted', description: 'Removed saved map from your workspace.' });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to delete saved map.';
+        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
+      }
+    },
+    [deleteSavedMap, toast],
+  );
+
+  const handleFocusDrawing = useCallback(
+    (drawing: Drawing) => {
+      const center = extractGeometryAnchor(drawing.geometry);
+      if (!center) {
+        toast({
+          title: 'Cannot focus drawing',
+          description: `"${drawing.title || 'Drawing'}" has no valid map geometry.`,
+          variant: 'destructive',
+        });
+        return;
+      }
+      setViewState((prev) => ({
+        ...prev,
+        longitude: center[0],
+        latitude: center[1],
+        zoom: Math.max(prev.zoom, 16),
+      }));
+      mapRef.current?.flyTo({
+        center,
+        zoom: 16,
+        duration: 1200,
+        essential: true,
+      });
+    },
+    [setViewState, toast],
+  );
+
+  const handleDeleteRailDrawing = useCallback(
+    async (id: string) => {
+      try {
+        await deleteDrawing(id);
+        drawRef.current?.delete(id);
+        setSelectedDrawingId((prev) => (prev === id ? null : prev));
+        toast({ title: 'Drawing deleted', description: 'Removed drawing from the active project.' });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to delete drawing.';
+        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
+      }
+    },
+    [deleteDrawing, toast],
+  );
+
+  const handleFocusAnnotation = useCallback(
+    (annotation: Annotation) => {
+      let center = extractGeometryAnchor(annotation.geometry);
+      if (!center && annotation.targetType === 'drawing' && annotation.targetId) {
+        const targetDrawing = drawings.find((d) => d.id === annotation.targetId);
+        if (targetDrawing) {
+          center = extractGeometryAnchor(targetDrawing.geometry);
+        }
+      }
+      if (center) {
+        setViewState((prev) => ({
+          ...prev,
+          longitude: center[0],
+          latitude: center[1],
+          zoom: Math.max(prev.zoom, 16),
+        }));
+        mapRef.current?.flyTo({
+          center,
+          zoom: 16,
+          duration: 1200,
+          essential: true,
+        });
+        return;
+      }
+      const parcelLookupId = annotation.parcelId || annotation.targetId;
+      if (parcelLookupId) {
+        const matched = CADASTRE_PARCELS_STORE.find(
+          (p) => p.id === parcelLookupId || p.erfNumber === parcelLookupId,
+        );
+        if (matched?.center) {
+          setSelectedErf(matched as unknown as ErfRecord);
+          setDrawerOpen(true);
+          mapRef.current?.flyTo({
+            center: [matched.center.lng, matched.center.lat],
+            zoom: 17,
+            duration: 1200,
+            essential: true,
+          });
+          return;
+        }
+      }
+      toast({
+        title: 'No geometry attached',
+        description: `"${annotation.title || 'Annotation'}" is not anchored to a map coordinate.`,
+      });
+    },
+    [drawings, setViewState, setSelectedErf, setDrawerOpen, toast],
+  );
+
+  const handleDeleteAnnotation = useCallback(
+    async (id: string) => {
+      try {
+        await deleteAnnotation(id);
+        toast({ title: 'Annotation deleted', description: 'Removed annotation from the active project.' });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to delete annotation.';
+        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
+      }
+    },
+    [deleteAnnotation, toast],
+  );
 
   // Focus ERF handling from Search, Planning Studio, or Saved Map
   useEffect(() => {
@@ -2666,56 +2958,7 @@ export const MapPage = () => {
         handledSavedMapIdRef.current = stateA.savedMapId;
         const sm = savedMaps.find((m) => m.id === stateA.savedMapId);
         if (sm) {
-          setViewState({
-            longitude: sm.viewport.longitude,
-            latitude: sm.viewport.latitude,
-            zoom: sm.viewport.zoom,
-            pitch: sm.viewport.pitch || 0,
-            bearing: sm.viewport.bearing || 0,
-          });
-          if (sm.visibleLayers && sm.visibleLayers.length > 0) {
-            setActiveLayers(sm.visibleLayers);
-          } else {
-            console.info(`[SavedView] ${legacySaveReason(sm)}`);
-          }
-          try {
-            const extras = extractSaveViewExtras(sm as unknown as { viewport?: Record<string, unknown>; activeFilters?: Record<string, unknown> });
-            if (extras.baseMap) setBaseMap(extras.baseMap as any);
-            if (extras.mapTheme) setMapTheme(extras.mapTheme);
-            if (extras.layerOpacities) setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
-            if (isLegacyCameraOnlySave(sm as unknown as { visibleLayers?: unknown })) {
-              console.info(`[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`);
-            }
-          } catch (err) {
-            void err;
-          }
-          // Restore workspace context: selected parcel + compare tray
-          if (sm.selectedParcelId) {
-            (async () => {
-              const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
-              const { db } = await import('@/lib/firebase');
-              try {
-                const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
-                const snap = await getDocs(q);
-                if (cancelled) return;
-                if (!snap.empty) {
-                  setSelectedErf(snap.docs[0].data() as ErfRecord);
-                } else {
-                  const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
-                  if (match) setSelectedErf(match as unknown as ErfRecord);
-                }
-              } catch {
-                // ignore lookup errors
-              }
-            })();
-          }
-          if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
-            sm.compareTrayIds.slice(0, 4).forEach(cid => {
-              if (!compareItems.find(ci => ci.id === cid)) {
-                addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
-              }
-            });
-          }
+          restoreSavedMap(sm, { isCancelled: () => cancelled });
         }
       }
     } else if (stateA?.focusErf) {
@@ -3020,7 +3263,9 @@ export const MapPage = () => {
       setTimeout(() => {
         const map = mapRef.current?.getMap();
         if (map) {
-          const features = map.queryRenderedFeatures();
+          const features = queryScopedRenderedFeatures(map, {
+            bbox: computeRadiusBBox([lng, lat], analysisRadius),
+          });
           const results = queryNearbyFeatures([lng, lat], analysisRadius, features);
           setRadiusResults(results);
         }
@@ -3458,7 +3703,9 @@ export const MapPage = () => {
     setTimeout(() => {
       const map = mapRef.current?.getMap();
       if (map) {
-        const features = map.queryRenderedFeatures();
+        const features = queryScopedRenderedFeatures(map, {
+          bbox: computeRadiusBBox([lng, lat], analysisRadius),
+        });
         const results = queryNearbyFeatures([lng, lat], analysisRadius, features);
         setRadiusResults(results);
       }
@@ -3994,20 +4241,39 @@ export const MapPage = () => {
               </div>
             }
             bookmarksContent={
-              <div className="p-4 bg-surface-50 dark:bg-surface-100 space-y-3">
-                <p className="text-xs text-surface-600 dark:text-surface-400">
-                  Save current parcel views, extents, and spatial analysis snapshots to your project bookmarks.
-                </p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setBookmarkDialogOpen(true)}
-                  className="w-full text-xs font-semibold cursor-pointer"
-                >
-                  <Bookmark className="w-3.5 h-3.5 mr-1.5" />
-                  Add New Bookmark
-                </Button>
-              </div>
+              <RailBookmarksPanel
+                bookmarks={bookmarks}
+                savedMaps={savedMaps}
+                isLoadingBookmarks={isLoadingBookmarks}
+                isLoadingSavedMaps={isLoadingSavedMaps}
+                bookmarksError={bookmarksError}
+                savedMapsError={savedMapsError}
+                onAddBookmark={() => setBookmarkDialogOpen(true)}
+                onFocusBookmark={handleFocusBookmark}
+                onRenameBookmark={handleRenameBookmark}
+                onDeleteBookmark={handleDeleteBookmark}
+                onRestoreSavedMap={(sm) => restoreSavedMap(sm, { announce: true })}
+                onRenameSavedMap={handleRenameSavedMap}
+                onDeleteSavedMap={handleDeleteSavedMap}
+                onRetryBookmarks={fetchBookmarks}
+                onRetrySavedMaps={fetchSavedMaps}
+              />
+            }
+            projectsContent={
+              <RailProjectsPanel
+                drawings={drawings}
+                annotations={annotations}
+                isLoadingDrawings={isLoadingDrawings}
+                isLoadingAnnotations={isLoadingAnnotations}
+                drawingsError={drawingsError}
+                annotationsError={annotationsError}
+                onFocusDrawing={handleFocusDrawing}
+                onDeleteDrawing={handleDeleteRailDrawing}
+                onFocusAnnotation={handleFocusAnnotation}
+                onDeleteAnnotation={handleDeleteAnnotation}
+                onRetryDrawings={fetchDrawings}
+                onRetryAnnotations={fetchAnnotations}
+              />
             }
             layerPanelContent={
               <MapWorkspacePanels
@@ -6402,7 +6668,9 @@ export const MapPage = () => {
                   // (center, radius, features) — mirror the canonical call
                   // sites; previously passed (map, center, radius), which
                   // could never typecheck or run correctly.
-                  const features = map.queryRenderedFeatures();
+                  const features = queryScopedRenderedFeatures(map, {
+                    bbox: computeRadiusBBox(analysisCenter, newRadius),
+                  });
                   const nearby = queryNearbyFeatures(analysisCenter, newRadius, features);
                   setRadiusResults(nearby);
                 }

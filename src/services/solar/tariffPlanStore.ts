@@ -266,7 +266,7 @@ export function reconcileTariffVat(
     return {
       exVat: exVatRate,
       calculatedInclVat,
-      publishedInclVat: undefined,
+      publishedInclVat: publishedInclVatRate,
       discrepancyFlagged: false,
     };
   }

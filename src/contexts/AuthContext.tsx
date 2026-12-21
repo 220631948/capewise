@@ -572,7 +572,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }, 30 * 1000); // 30 seconds
 
     return () => clearInterval(intervalId);
-  }, [user, isAuthReady, googleAccessToken, useAppStore]);
+  }, [user, isAuthReady, googleAccessToken]);
 
   const signInWithGoogle = useCallback(async () => {
     await initializeAuthListener();
@@ -728,7 +728,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     role,
     refreshCustomClaims,
     logPermissionDeniedError,
-  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, refreshCustomClaims, logPermissionDeniedError]);
+  }), [user, claims, loading, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
 
   return (
     <AuthContext.Provider value={value}>
@@ -743,4 +743,8 @@ export const useAuth = () => {
     throw new Error('useAuth must be used within an AuthProvider');
   }
   return context;
+};
+
+export const useOptionalAuth = () => {
+  return useContext(AuthContext);
 };

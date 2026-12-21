@@ -122,10 +122,11 @@ import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
-import type { ExportMode, ExportFormat } from '@/components/export/ExportChoiceDialog';
+import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
 import {
   exportCadastreCsv,
   exportCadastreGeoJson,
+  exportCadastreDxf,
   exportCadastreJson,
   generateCadastreGisPdf,
   CADASTRE_CSV_HEADERS,
@@ -178,6 +179,7 @@ interface CadastreDataTableModalProps {
   onSelectParcel?: (parcel: CadastreParcelRecord) => void;
   selectedIds?: Set<string>;
   onSelectionChange?: (ids: Set<string>) => void;
+  onCaptureMapSnapshot?: () => string | null;
   isLoading?: boolean;
   error?: string | null;
 }
@@ -302,6 +304,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   onSelectParcel,
   selectedIds,
   onSelectionChange,
+  onCaptureMapSnapshot,
   isLoading = false,
   error = null,
 }) => {
@@ -631,7 +634,13 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   const handleExportPdf = async (): Promise<void> => {
     try {
       setIsExportBusy(true);
-      const filename = await generateCadastreGisPdf(exportTargets as unknown as never, { mode: selectedFiltered.length > 0 ? 'selected' : 'filtered', tenantId, datasetLabel: 'Cadastre & Valuation (GV2025)' });
+      const mapSnapshotDataUrl = onCaptureMapSnapshot?.() ?? null;
+      const filename = await generateCadastreGisPdf(exportTargets as unknown as never, {
+        mode: selectedFiltered.length > 0 ? 'selected' : 'filtered',
+        tenantId,
+        datasetLabel: 'Cadastre & Valuation (GV2025)',
+        mapSnapshotDataUrl,
+      });
       toast({ title: 'PDF dossier exported', description: filename });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -641,7 +650,11 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
     }
   };
 
-  const handleExportChoiceConfirm = async (mode: ExportMode, format: ExportFormat): Promise<void> => {
+  const handleExportChoiceConfirm = async (
+    mode: ExportMode,
+    format: ExportFormat,
+    options?: ExportConfirmOptions,
+  ): Promise<void> => {
     const byMode = mode === 'full' ? rawData : mode === 'filtered' ? sortedData : selectedFull;
     if (byMode.length === 0) {
       toast({ title: 'Nothing to export', description: `No records for ${mode} scope.`, variant: 'destructive' });
@@ -652,8 +665,23 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
       let filename = '';
       if (format === 'csv') filename = exportCadastreCsv(byMode as unknown as never, mode);
       else if (format === 'geojson') filename = exportCadastreGeoJson(byMode as unknown as never, { mode, selectedIds: effectiveSelectedIds, tenantId });
+      else if (format === 'dxf') {
+        const crs = options?.dxfCrs ?? 'lo19';
+        filename = exportCadastreDxf(byMode as unknown as never, { mode, crs, tenantId });
+        toast({ title: 'DXF exported', description: `${filename} — ${byMode.length} parcels · ${mode} · ${crs.toUpperCase()}.` });
+        setIsExportDialogOpen(false);
+        return;
+      }
       else if (format === 'json') filename = exportCadastreJson(byMode as unknown as never, mode, { tenantId, selectedIds: effectiveSelectedIds });
-      else if (format === 'pdf') filename = await generateCadastreGisPdf(byMode as unknown as never, { mode, tenantId, datasetLabel: 'Cadastre & Valuation GIS Dossier (GV2025)' });
+      else if (format === 'pdf') {
+        const mapSnapshotDataUrl = onCaptureMapSnapshot?.() ?? null;
+        filename = await generateCadastreGisPdf(byMode as unknown as never, {
+          mode,
+          tenantId,
+          datasetLabel: 'Cadastre & Valuation GIS Dossier (GV2025)',
+          mapSnapshotDataUrl,
+        });
+      }
       toast({ title: `${format.toUpperCase()} exported`, description: `${filename} — ${byMode.length} parcels · ${mode} · EPSG:4326.` });
       setIsExportDialogOpen(false);
     } catch (e) {
@@ -700,7 +728,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               <h2 id="cadastre-spreadsheet-title" className="text-base sm:text-lg font-bold text-white font-display flex flex-wrap items-center gap-2">
                 Cadastral Parcel & Valuation Spreadsheet
                 <span className="text-xs font-mono font-normal text-surface-400 bg-surface-800 px-2 py-0.5 rounded-full border border-surface-700">{filteredData.length} of {rawData.length} parcels</span>
-                {sortedData.length > 500 && <span className="text-[11px] font-mono font-normal text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">Scroll windowing active (no virtualization under 500)</span>}
+                {sortedData.length > 500 && <span className="text-[11px] font-mono font-normal text-state-warning bg-state-warning/10 border border-state-warning/20 px-2 py-0.5 rounded-full">Scroll windowing active (no virtualization under 500)</span>}
               </h2>
               <p className="text-xs text-surface-400 font-sans">Official City of Cape Town Cadastre (GV2025 Roll) · Hartebeesthoek94 / EPSG:4326 · MAP → TABLE → DETAIL → DEAL → EXPORT</p>
             </div>
@@ -779,9 +807,9 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
               )}
               <div className="flex items-center gap-2 text-xs font-mono text-surface-300">
                 <span className="hidden sm:inline-flex items-center gap-1.5 bg-surface-900 px-3 py-1.5 rounded-xl border border-surface-800"><span className="text-surface-400 font-sans">Total Roll:</span><span className="font-bold text-white">R {totalValuation.toLocaleString()}</span></span>
-                <span className="hidden sm:inline-flex items-center gap-1.5 bg-surface-900 px-3 py-1.5 rounded-xl border border-surface-800"><span className="text-surface-400 font-sans">Extent:</span><span className="font-bold text-emerald-400">{(totalExtent/10000).toFixed(2)} Ha</span></span>
+                <span className="hidden sm:inline-flex items-center gap-1.5 bg-surface-900 px-3 py-1.5 rounded-xl border border-surface-800"><span className="text-surface-400 font-sans">Extent:</span><span className="font-bold text-state-success">{(totalExtent/10000).toFixed(2)} Ha</span></span>
               </div>
-              {debouncedSearch !== searchInput && <span className="text-[11px] text-amber-400 font-mono hidden sm:inline">Typing… debounced 250ms</span>}
+              {debouncedSearch !== searchInput && <span className="text-[11px] text-state-warning font-mono hidden sm:inline">Typing… debounced 250ms</span>}
             </div>
           </div>
           {showPerColumnFilters && (
@@ -815,7 +843,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                     }
                     setIsDealModalOpen(true);
                   }}
-                  className="min-h-[44px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                  className="min-h-[44px] px-3 py-1.5 rounded-lg bg-state-success-solid hover:bg-state-success-solid/90 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-state-success"
                 >
                   <Building2 className="h-3.5 w-3.5" aria-hidden />
                   {selectedFiltered.length > 1 ? `+ Create Deal (${selectedFiltered.length} Parcels)` : '+ Create Deal'}
@@ -869,7 +897,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                 {isLoading ? (
                   <tr><td colSpan={orderedVisibleColumns.length + 2} className="py-16 text-center"><Loader2 className="h-8 w-8 mx-auto mb-2 animate-spin text-primary-400" aria-hidden /><p className="font-semibold text-surface-300">Loading parcels…</p><p className="text-xs text-surface-500 mt-1">Fetching WCG cadastre & GV2025 valuation roll.</p></td></tr>
                 ) : error ? (
-                  <tr><td colSpan={orderedVisibleColumns.length + 2} className="py-16 text-center"><AlertTriangle className="h-8 w-8 mx-auto mb-2 text-amber-400" aria-hidden /><p className="font-semibold text-surface-300">Failed to load parcels</p><p className="text-xs text-surface-500 mt-1 max-w-md mx-auto">{error}</p><button type="button" onClick={()=>window.location.reload()} className="mt-3 rounded-lg bg-surface-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-surface-700 min-h-[44px]">Retry</button></td></tr>
+                  <tr><td colSpan={orderedVisibleColumns.length + 2} className="py-16 text-center"><AlertTriangle className="h-8 w-8 mx-auto mb-2 text-state-warning" aria-hidden /><p className="font-semibold text-surface-300">Failed to load parcels</p><p className="text-xs text-surface-500 mt-1 max-w-md mx-auto">{error}</p><button type="button" onClick={()=>window.location.reload()} className="mt-3 rounded-lg bg-surface-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-surface-700 min-h-[44px]">Retry</button></td></tr>
                 ) : sortedData.length===0 ? (
                   <tr><td colSpan={orderedVisibleColumns.length + 2} className="py-16 text-center text-surface-400"><Building2 className="h-8 w-8 mx-auto mb-2 text-surface-600 opacity-50" aria-hidden /><p className="font-semibold text-surface-300">No cadastral parcels matched your filter criteria.</p><p className="text-xs text-surface-500 mt-1">Try clearing search, toggling selected-only, or changing zoning/category filters. Global search debounced 250ms.</p><div className="mt-3 flex justify-center gap-2"><button type="button" onClick={()=>{setSearchInput(''); setDebouncedSearch(''); clearPerColumnFilters(); setSelectedZoningCategory('ALL'); setShowSelectedOnly(false);}} className="rounded-lg bg-surface-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-surface-700 min-h-[44px]">Clear all filters</button></div></td></tr>
                 ) : (
@@ -899,7 +927,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                           {orderedVisibleColumns.includes('erfNumber') && <td className="py-2.5 px-3 font-mono font-bold text-surface-100 sticky left-[88px] z-[var(--z-status,10)] bg-inherit border-r border-surface-700 shadow-[2px_0_4px_rgba(0,0,0,0.15)]"><span className="bg-surface-800 px-2 py-0.5 rounded border border-surface-700/60">{parcel.erfNumber}</span></td>}
                           {orderedVisibleColumns.includes('address') && <td className="py-2.5 px-3"><div className="font-medium text-surface-100 truncate max-w-[220px]">{parcel.address}</div><div className="text-[11px] text-surface-400 font-mono truncate max-w-[220px]">{parcel.suburb}, {parcel.municipality}</div></td>}
                           {orderedVisibleColumns.includes('allotmentArea') && <td className="py-2.5 px-3 font-mono text-xs text-surface-300">{parcel.allotmentArea}</td>}
-                          {orderedVisibleColumns.includes('zoning') && <td className="py-2.5 px-3 font-mono"><span className={cn('px-2 py-0.5 rounded text-[11px] font-bold border', isRes && 'bg-amber-500/10 text-amber-400 border-amber-500/30', isBus && 'bg-sky-500/10 text-sky-400 border-sky-500/30', isOS && 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30', !isRes && !isBus && !isOS && 'bg-surface-800 text-surface-300 border-surface-700')}>{parcel.zoningCode}</span><span className="text-[11px] text-surface-400 font-sans ml-2 truncate max-w-[140px] inline-block align-middle">{parcel.zoningDescription}</span></td>}
+                          {orderedVisibleColumns.includes('zoning') && <td className="py-2.5 px-3 font-mono"><span className={cn('px-2 py-0.5 rounded text-[11px] font-bold border', isRes && 'bg-zoning-residential/10 text-zoning-residential border-zoning-residential/30', isBus && 'bg-zoning-commercial/10 text-zoning-commercial border-zoning-commercial/30', isOS && 'bg-zoning-open-space/10 text-zoning-open-space border-zoning-open-space/30', !isRes && !isBus && !isOS && 'bg-surface-800 text-surface-300 border-surface-700')}>{parcel.zoningCode}</span><span className="text-[11px] text-surface-400 font-sans ml-2 truncate max-w-[140px] inline-block align-middle">{parcel.zoningDescription}</span></td>}
                           {orderedVisibleColumns.includes('extent') && <td className="py-2.5 px-3 text-right font-mono text-surface-200">{parcel.extentM2.toLocaleString()} m² <span className="text-surface-500">· {(parcel.extentM2/4046.86).toFixed(2)} ac</span></td>}
                           {orderedVisibleColumns.includes('valuation') && <td className="py-2.5 px-3 text-right font-mono font-bold text-white">R {parcel.valuationZar.toLocaleString()}</td>}
                           {orderedVisibleColumns.includes('rates') && <td className="py-2.5 px-3 text-right font-mono text-primary-400 font-semibold">R {(parcel.monthlyRatesZar||0).toLocaleString()} / mo</td>}
@@ -930,7 +958,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
 
         <div className="px-6 py-3 border-t border-surface-800 bg-surface-900/80 flex flex-col gap-2 shrink-0">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs text-surface-400"><ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" aria-hidden /><span className="leading-snug">Statutory Verification: City of Cape Town General Valuation (GV2025) & WCG Cadastre Database · MAP → TABLE (selectedIds highlight) → DETAIL drawer → DEAL pipeline → EXPORT · Column reorder via @dnd-kit drag</span></div>
+            <div className="flex items-center gap-2 text-xs text-surface-400"><ShieldCheck className="h-4 w-4 text-state-success shrink-0" aria-hidden /><span className="leading-snug">Statutory Verification: City of Cape Town General Valuation (GV2025) & WCG Cadastre Database · MAP → TABLE (selectedIds highlight) → DETAIL drawer → DEAL pipeline → EXPORT · Column reorder via @dnd-kit drag</span></div>
             <button
               type="button"
               onClick={() => setIsExportDialogOpen(true)}
