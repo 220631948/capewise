@@ -23,7 +23,7 @@
  *   - Additive evidence minting upon QA approval
  *
  * DEPENDENCIES:
- *   - express, adm-zip, crypto, child_process, fs, path
+ *   - express, adm-zip, crypto, child_process (async execFile), fs.promises, path, util
  *   - ../../db/surveyOperations (createFieldImportBatch, insertFieldInspections, etc.)
  *   - ../authGuard (AuthedRequest)
  *
@@ -38,7 +38,8 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { execFileSync } from 'child_process';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import AdmZip from 'adm-zip';
 import {
   createFieldImportBatch,
@@ -51,6 +52,10 @@ import {
 } from '../../db/surveyOperations.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 
+const execFileAsync = promisify(execFile);
+const EXTRACTOR_TIMEOUT_MS = 30_000;
+const EXTRACTOR_MAX_BUFFER_BYTES = 10 * 1024 * 1024;
+
 const ROOT_DIR = process.cwd();
 const EXTRACTOR_SCRIPT = path.join(ROOT_DIR, 'scripts', 'field', 'extract_survey_gpkg.py');
 const UPLOADS_DIR = path.join(ROOT_DIR, 'uploads', 'survey');
@@ -58,6 +63,27 @@ const UPLOADS_DIR = path.join(ROOT_DIR, 'uploads', 'survey');
 // Ensure uploads directory exists
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
+
+function readZipEntryAsync(entry: AdmZip.IZipEntry): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    try {
+      entry.getDataAsync((data, err) => {
+        if (err) {
+          const errorObj: unknown = err;
+          reject(errorObj instanceof Error ? errorObj : new Error(String(err)));
+          return;
+        }
+        if (!Buffer.isBuffer(data) || data.length === 0) {
+          reject(new Error(`Failed to decompress ZIP entry: ${entry.entryName}`));
+          return;
+        }
+        resolve(data);
+      });
+    } catch (err) {
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
+  });
 }
 
 function sanitizeIdentifier(id: string): string {
@@ -143,7 +169,7 @@ export function createSurveyRouter(
     const tempBatchDir = path.join('/tmp', `capewise_import_${batchId}`);
 
     try {
-      fs.mkdirSync(tempBatchDir, { recursive: true });
+      await fs.promises.mkdir(tempBatchDir, { recursive: true });
 
       // A. Unpack ZIP archive in memory
       let zip: AdmZip;
@@ -161,7 +187,7 @@ export function createSurveyRouter(
         });
       }
 
-      const manifestContent = manifestEntry.getData().toString('utf8');
+      const manifestContent = (await readZipEntryAsync(manifestEntry)).toString('utf8');
       let manifest: any;
       try {
         manifest = JSON.parse(manifestContent);
@@ -177,7 +203,7 @@ export function createSurveyRouter(
         });
       }
 
-      const gpkgData = gpkgEntry.getData();
+      const gpkgData = await readZipEntryAsync(gpkgEntry);
 
       // D. Verify SHA-256 Checksum against manifest
       const computedGpkgSha = crypto.createHash('sha256').update(gpkgData).digest('hex');
@@ -193,13 +219,17 @@ export function createSurveyRouter(
 
       // E. Write GeoPackage to temp directory for inspection
       const tempGpkgPath = path.join(tempBatchDir, 'survey_data.gpkg');
-      fs.writeFileSync(tempGpkgPath, gpkgData);
+      await fs.promises.writeFile(tempGpkgPath, gpkgData);
 
       // F. Run Python extractor to safely inspect SQLite / OGR layers
-      const extractOutput = execFileSync(
+      const { stdout: extractOutput } = await execFileAsync(
         'python3',
         [EXTRACTOR_SCRIPT, tempGpkgPath],
-        { encoding: 'utf8' }
+        {
+          encoding: 'utf8',
+          timeout: EXTRACTOR_TIMEOUT_MS,
+          maxBuffer: EXTRACTOR_MAX_BUFFER_BYTES,
+        }
       );
 
       const parsedGpkg = JSON.parse(extractOutput);
@@ -257,7 +287,7 @@ export function createSurveyRouter(
       // H. Process & Sanitize Photos (POPIA compliance)
       const validatedPhotos: InspectionPhotoInput[] = [];
       const tenantPhotoDir = path.join(UPLOADS_DIR, tenantId);
-      fs.mkdirSync(tenantPhotoDir, { recursive: true });
+      await fs.promises.mkdir(tenantPhotoDir, { recursive: true });
 
       for (const photo of rawPhotos) {
         let photoEntry = zip.getEntry(photo.file_path) || zip.getEntry(`DCIM/${path.basename(photo.file_path)}`);
@@ -270,7 +300,7 @@ export function createSurveyRouter(
         let destPath = '';
 
         if (photoEntry) {
-          const photoBytes = photoEntry.getData();
+          const photoBytes = await readZipEntryAsync(photoEntry);
           photoSha = crypto.createHash('sha256').update(photoBytes).digest('hex');
           let safePhotoId: string;
           try {
@@ -280,9 +310,9 @@ export function createSurveyRouter(
           }
           const photoFileName = `${safePhotoId}.jpg`;
           destPath = path.join(tenantPhotoDir, photoFileName);
-          
+
           // Write photo to persistent tenant storage
-          fs.writeFileSync(destPath, photoBytes);
+          await fs.promises.writeFile(destPath, photoBytes);
         }
 
         const safePhotoRecordId = photo.id && /^[a-zA-Z0-9_-]+$/.test(photo.id) ? photo.id : crypto.randomUUID();
@@ -334,9 +364,7 @@ export function createSurveyRouter(
     } finally {
       // Clean up temporary files
       try {
-        if (fs.existsSync(tempBatchDir)) {
-          fs.rmSync(tempBatchDir, { recursive: true, force: true });
-        }
+        await fs.promises.rm(tempBatchDir, { recursive: true, force: true });
       } catch (cleanErr) {
         console.warn('[SURVEY-API] Failed to clean temp dir:', cleanErr);
       }
