@@ -5,13 +5,13 @@
  *   Active ESLint flat config (ESLint 9, typescript-eslint flat API) for the
  *   CapeWise platform. Enforces React hooks rules, zero-unused-imports,
  *   blocks raw Firestore writes and unsafe payloads, and registers lint
- *   rules across src, server.ts, server/, bin/, scripts/learning/,
+ *   rules across src, server.ts, bin/, scripts/learning/,
  *   functions/src/, and firestore.rules.
  *
  * RESPONSIBILITIES:
  *   - Composes @eslint/js recommended + typescript-eslint recommended for src TS/TSX.
  *   - Enforces react-hooks/rules-of-hooks and react-hooks/exhaustive-deps as errors on src.
- *   - Configures node-targeted lint rules and environment globals for server.ts, server/, bin/,
+ *   - Configures node-targeted lint rules and environment globals for server.ts, bin/,
  *     scripts/learning/, and functions/src/.
  *   - Registers the custom-rules plugin (./eslint-rules/index.cjs) and eslint-plugin-unused-imports.
  *   - Errors on unused-imports/no-unused-imports and custom Firestore payload/ID rules.
@@ -21,7 +21,7 @@
  *
  * ARCHITECTURE ROLE:
  *   Consumed by ESLint 9. Run as
- *   npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules
+ *   npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules
  *   as an automated gate before builds and test suites.
  *
  * KEY ELEMENTS:
@@ -36,7 +36,7 @@
  *
  * DATA FLOW:
  *   Input:
- *     src files ({ts,tsx}), server.ts, server/ TS files, bin files ({ts,js}),
+ *     src files ({ts,tsx}), server.ts, bin files ({ts,js}),
  *     scripts/learning/ TS files, functions/src/ TS files, and firestore.rules
  *   Output:
  *     Lint diagnostics; failures gate CI/build quality checks.
@@ -131,28 +131,6 @@ export default defineConfig(
       'no-empty': 'off',
       'prefer-const': 'off',
       'no-control-regex': 'off',
-    },
-  },
-  {
-    extends: [js.configs.recommended, ...tseslint.configs.recommended],
-    files: ['server/**/*.ts'],
-    languageOptions: {
-      ecmaVersion: 2022,
-      globals: {
-        ...globals.node,
-      },
-    },
-    plugins: {
-      'unused-imports': unusedImports,
-    },
-    rules: {
-      'no-unused-vars': 'off',
-      '@typescript-eslint/no-unused-vars': 'off',
-      'unused-imports/no-unused-imports': 'error',
-      'unused-imports/no-unused-vars': 'off',
-      'no-undefined': 'off',
-      '@typescript-eslint/no-explicit-any': 'warn',
-      'no-unsafe-optional-chaining': 'error',
     },
   },
   {
