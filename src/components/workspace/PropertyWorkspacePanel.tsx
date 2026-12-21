@@ -189,9 +189,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     }
   };
 
+  const fetchDbDataRef = React.useRef(fetchDbData);
+  fetchDbDataRef.current = fetchDbData;
+
   useEffect(() => {
     if (parcel) {
-      fetchDbData();
+      fetchDbDataRef.current();
     }
   }, [parcel]);
 
@@ -404,11 +407,14 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   const [selectedChatSpaceId, setSelectedChatSpaceId] = useState('');
   const [chatMessageText, setChatMessageText] = useState('');
 
+  const fetchContactsRef = React.useRef<() => Promise<void>>(async () => {});
+  const fetchChatSpacesRef = React.useRef<() => Promise<void>>(async () => {});
+
   // Load Contacts and Chat spaces initially if token exists
   useEffect(() => {
     if (googleAccessToken) {
-      fetchContacts();
-      fetchChatSpaces();
+      fetchContactsRef.current();
+      fetchChatSpacesRef.current();
     }
   }, [googleAccessToken]);
 
@@ -463,6 +469,8 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
       setIsSearchingChat(false);
     }
   };
+  fetchContactsRef.current = fetchContacts;
+  fetchChatSpacesRef.current = fetchChatSpaces;
 
   const handleSendChatMessage = async () => {
     const actionId = 'chat';
