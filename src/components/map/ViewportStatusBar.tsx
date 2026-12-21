@@ -78,7 +78,7 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
       .catch(() => {
         // Fallback if clipboard API is restricted
       });
-  }, [lat, lng]);
+  }, [lat, lng]); // React hook deps, not GeoJSON
 
   return (
     <div

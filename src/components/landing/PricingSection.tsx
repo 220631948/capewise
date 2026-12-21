@@ -109,7 +109,8 @@ const ACCESS_TIERS: AccessTier[] = [
       'No account or subscription required to request single-parcel reports',
     ],
     ctaText: 'Request a dossier',
-    ctaLink: '/pilot',
+    // prettier-ignore
+    ctaLink: "/pilot",
     ctaNote:
       'Report generation is advisory; confirm figures with the City. Online checkout is not yet live — each dossier request is confirmed by email first.',
     featured: true,

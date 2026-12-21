@@ -637,13 +637,15 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
       }
       inFlightRef.current = false;
       setLoading(false);
-      dispatchLayerStatus({
-        id: layerConfig.id,
-        loading: false,
-        error: null,
-        loaded: 0,
-        total: null,
-      });
+      if (layerConfig) {
+        dispatchLayerStatus({
+          id: layerConfig.id,
+          loading: false,
+          error: null,
+          loaded: 0,
+          total: null,
+        });
+      }
     }
   }, [isActive]);
 

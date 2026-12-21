@@ -18,7 +18,11 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run dev` — `tsx server.ts`; Vite middleware mounted inside Express (no separate dev server). HMR port follows `PORT`/`CLIENT_PORT`.
 - `npm run build` — `vite build` + esbuild server bundle → `dist/`
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
+- `npm run format` — `prettier --write .` (format tracked source files)
+- `npm run format:check` — `prettier --check .` (CI formatting gate)
 - `npm run lint` — `eslint src/ && tsc --noEmit`
+- `npm run typecheck:strict` — `tsc --noEmit -p tsconfig.strict.json` (strict TypeScript gate for `server/` and migrated `src/` modules)
+- `npm run compliance:check` — `bash scripts/quality/compliance-check.sh --strict` (fail-closed compliance precondition gate)
 - `npm run test:quality` — quality regression suite (CI `validate` job)
 - `npm run test:all` — quality + authz + domain + unit suites
 - `npm run security:scan` — gitleaks (whole history)
@@ -108,7 +112,9 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 Run before push/merge; paste output tails.
 
 ```bash
+npm run format:check
 npx tsc --noEmit
+npm run typecheck:strict
 npx eslint "src/" --quiet
 npm run test:quality
 npm run security:scan

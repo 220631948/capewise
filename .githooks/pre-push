@@ -41,5 +41,12 @@ if ! npx tsc --noEmit; then
   exit 1
 fi
 
+# 4. Run Strict TypeScript Check
+echo "📘 [Pre-Push Gate] Running strict TypeScript compilation check..."
+if ! npm run typecheck:strict; then
+  echo "❌ [Pre-Push Gate Error] Strict TypeScript errors found! Push aborted."
+  exit 1
+fi
+
 echo "✅ [Pre-Push Gate] All pre-push checks passed cleanly."
 exit 0

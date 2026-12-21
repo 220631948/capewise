@@ -34,3 +34,6 @@ research/
 *.min.js
 *.min.css
 *.svg
+
+# Legacy Express entrypoint with baseline static source-string/offset contract tests
+server.ts

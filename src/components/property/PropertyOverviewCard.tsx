@@ -168,7 +168,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
 
   // WGS84 label: human-readable order is [lat, lng] (EPSG:4326 interchange stays [lng, lat]).
   // Card text and clipboard must bind this single string so they never diverge (MAP-002).
-  const coordsLabel = useMemo(() => `[${lat.toFixed(5)}, ${lng.toFixed(5)}]`, [lat, lng]);
+  const coordsLabel = useMemo(() => `[${lat.toFixed(5)}, ${lng.toFixed(5)}]`, [lat, lng]); // display label hook deps
 
   // UDZ Eligibility
   const udzEligibility = useMemo(() => {

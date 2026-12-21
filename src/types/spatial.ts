@@ -307,7 +307,7 @@ export interface ComparablePropertySale {
 
 export interface SpatialValidationResult {
   isValid: boolean;
-  errorReason?: string;
+  errorReason?: string | null;
   geometryType?: unknown;
   coordinateCount?: number;
   hasSelfIntersection: boolean;

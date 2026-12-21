@@ -1,0 +1,6 @@
+# FILE: .git-blame-ignore-revs
+# Configure git locally with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# One-time baseline Prettier format across tracked source files
+e2a81ba7b9052ad69283664c242dce08a1597489

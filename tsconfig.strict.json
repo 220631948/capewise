@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true
+  },
+  "include": [
+    "server/**/*",
+    "src/config/**/*",
+    "src/contracts/**/*",
+    "src/data/**/*",
+    "src/fixtures/**/*",
+    "src/functions/**/*",
+    "src/types/**/*",
+    "src/workers/**/*"
+  ]
+}

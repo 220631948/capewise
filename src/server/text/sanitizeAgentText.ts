@@ -41,7 +41,8 @@
 export function sanitizeAgentText(value: string, max = 2000): string {
   // Intentional: pdf-lib cannot render these C0 controls; regex is the original byte contract.
   // eslint-disable-next-line no-control-regex
+  const controlChars = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
   return String(value || '')
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(controlChars, '')
     .slice(0, max);
 }

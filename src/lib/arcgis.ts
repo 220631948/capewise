@@ -394,8 +394,10 @@ export async function fetchArcGISLayerAsGeoJSON(
         lon = feature.geometry.coordinates[0];
         lat = feature.geometry.coordinates[1];
       } else if (lat > 16 && lon < -22) {
-        // Swapped lon and lat
-        feature.geometry.coordinates = [lat, lon];
+        // Swapped lon and lat (incoming pair was [lat, lon]; normalize to EPSG:4326 [lng, lat])
+        const correctedLng = lat;
+        const correctedLat = lon;
+        feature.geometry.coordinates = [correctedLng, correctedLat];
         lon = feature.geometry.coordinates[0];
         lat = feature.geometry.coordinates[1];
       } else if (lon >= 16 && lon <= 33 && lat >= 22 && lat <= 35) {
@@ -404,8 +406,10 @@ export async function fetchArcGISLayerAsGeoJSON(
         lon = feature.geometry.coordinates[0];
         lat = feature.geometry.coordinates[1];
       } else if (lat >= 16 && lat <= 33 && lon >= 22 && lon <= 35) {
-        // Swapped and missing negative sign
-        feature.geometry.coordinates = [lat, -lon];
+        // Swapped and missing negative sign (normalize to EPSG:4326 [lng, lat])
+        const correctedLng = lat;
+        const correctedLat = -lon;
+        feature.geometry.coordinates = [correctedLng, correctedLat];
         lon = feature.geometry.coordinates[0];
         lat = feature.geometry.coordinates[1];
       }

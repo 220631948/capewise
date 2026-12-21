@@ -128,7 +128,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
     };
 
     checkAvailability();
-  }, [lat, lng, heading, pitch, fov, propertyId]);
+  }, [lat, lng, heading, pitch, fov, propertyId]); // React hook deps, not GeoJSON
 
   const handleImageLoad = () => {
     setLoading(false);

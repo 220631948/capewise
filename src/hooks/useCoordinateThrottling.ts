@@ -65,7 +65,7 @@ export function useCoordinateThrottling(
       prevCoordsRef.current = newCoords;
       setCoords(newCoords);
     }
-  }, [lat, lng, threshold]);
+  }, [lat, lng, threshold]); // React hook deps, not GeoJSON
 
   return coords;
 }

@@ -88,11 +88,17 @@ jobs:
       - name: Install dependencies
         run: npm install -g npm@11.14.1 && npm ci
 
+      - name: Check formatting
+        run: npm run format:check
+
       - name: Run ESLint
         run: npx eslint "src/" --quiet
 
       - name: Run TypeScript typecheck
         run: npx tsc --noEmit
+
+      - name: Run Strict TypeScript typecheck
+        run: npm run typecheck:strict
 
       - name: Run Production Build
         run: npm run build
@@ -133,7 +139,7 @@ jobs:
         run: npm run test:rules
 
       - name: Run Compliance Check
-        run: npm run compliance:check
+        run: npm run compliance:check -- --strict
 
       # Conflict-marker integrity. Markers inside comments still compile, so ESLint, tsc,
       # the build and the quality suite all pass while the repository carries merge debris —

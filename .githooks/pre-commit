@@ -137,4 +137,19 @@ case "$MARKER_RC" in
     exit 1 ;;
 esac
 
+# 5. Staged-file Prettier formatting check.
+mapfile -t STAGED_FOR_FORMAT < <(git diff --cached --name-only --diff-filter=ACMR)
+if [ "${#STAGED_FOR_FORMAT[@]}" -gt 0 ]; then
+  if [ -x "./node_modules/.bin/prettier" ]; then
+    echo "✨ [Format Gate] Checking Prettier formatting on staged files..."
+    if ! ./node_modules/.bin/prettier --check --ignore-unknown "${STAGED_FOR_FORMAT[@]}"; then
+      echo "❌ [Format Gate Error] Staged files are not formatted with Prettier."
+      echo "Run 'npm run format' and re-stage the formatted files before committing."
+      exit 1
+    fi
+  else
+    echo "⚠️  [Format Gate] Prettier not installed locally; skipping staged format check (run 'npm ci')."
+  fi
+fi
+
 exit 0

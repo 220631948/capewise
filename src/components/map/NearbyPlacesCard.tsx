@@ -156,7 +156,7 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
     };
 
     fetchPlaces();
-  }, [lat, lng, isValidCoord, activeCategory, radius]);
+  }, [lat, lng, isValidCoord, activeCategory, radius]); // React hook deps, not GeoJSON
 
   const filteredPlaces =
     activeCategory === 'all'

@@ -157,10 +157,18 @@ export function createAuthorizedSpatialServer(
       }
       governor.recordExecution(10);
 
-      const results = searchCCTParcels(erfNumber);
+      const results = await searchCCTParcels(erfNumber);
+      const features: Array<{ properties?: Record<string, unknown> }> = Array.isArray(
+        results?.features
+      )
+        ? results.features
+        : [];
       const filtered = suburb
-        ? results.filter((p) => p.suburb?.toLowerCase().includes(suburb.toLowerCase()))
-        : results;
+        ? features.filter((p) => {
+            const town = String(p.properties?.Town_name ?? p.properties?.suburb ?? '');
+            return town.toLowerCase().includes(suburb.toLowerCase());
+          })
+        : features;
 
       if (filtered.length === 0) {
         return {
@@ -212,9 +220,9 @@ export function createAuthorizedSpatialServer(
       governor.recordExecution(15);
 
       const hit = CADASTRE_PARCELS_STORE.find((p) => {
-        if (!p.centroid) return false;
-        const dLng = Math.abs(p.centroid[0] - longitude);
-        const dLat = Math.abs(p.centroid[1] - latitude);
+        if (!p.center) return false;
+        const dLng = Math.abs(p.center.lng - longitude);
+        const dLat = Math.abs(p.center.lat - latitude);
         return dLng < 0.001 && dLat < 0.001;
       });
 
@@ -248,7 +256,7 @@ export function createAuthorizedSpatialServer(
       }
       governor.recordExecution(10);
 
-      const bulk = calculateStatutoryBulk(zoningCode, extentM2);
+      const bulk = calculateStatutoryBulk({ zoningCode, parcelAreaM2: extentM2 });
       return {
         content: [
           {
@@ -285,9 +293,9 @@ export function createAuthorizedSpatialServer(
       }
       governor.recordExecution(25);
 
-      const bufferFeature = SpatialComputationService.createParametricBuffer(
+      const bufferFeature = SpatialComputationService.calculateBuffer(
         [longitude, latitude],
-        radiusMeters
+        radiusMeters / 1000
       );
 
       return {
@@ -352,8 +360,8 @@ export function createAuthorizedSpatialServer(
       }
       governor.recordExecution(50);
 
-      const parcels = searchCCTParcels(erfNumber);
-      const parcel = parcels[0] ?? null;
+      const parcels = await searchCCTParcels(erfNumber);
+      const parcel = Array.isArray(parcels?.features) ? (parcels.features[0] ?? null) : null;
 
       return {
         content: [

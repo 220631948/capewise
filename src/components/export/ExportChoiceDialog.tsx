@@ -410,11 +410,9 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               </p>
             </details>
             <ul className="mt-2.5 grid gap-1 text-[11px] leading-snug text-surface-600 list-disc pl-4">
+              {/* prettier-ignore */}
               <li>
-                <span className="font-semibold text-surface-700">CSV</span>: BOM UTF-8, RFC4180
-                quoted strings, ZAR as integers, lng/lat EPSG:4326; FY2025 band rates include the
-                applicable rebate. Standard factors: {COCT_FY2025_STANDARD_FACTORS.residential}{' '}
-                residential / {COCT_FY2025_STANDARD_FACTORS.commercial} commercial.
+                <span className="font-semibold text-surface-700">CSV</span>: BOM UTF-8, RFC4180 quoted strings, ZAR as integers, lng/lat EPSG:4326; FY2025 band rates include the applicable rebate. Standard factors: {COCT_FY2025_STANDARD_FACTORS.residential} residential / {COCT_FY2025_STANDARD_FACTORS.commercial} commercial.
               </li>
               <li>
                 <span className="font-semibold text-surface-700">GeoJSON</span>: FeatureCollection,

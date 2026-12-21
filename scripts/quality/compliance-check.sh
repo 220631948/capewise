@@ -49,7 +49,11 @@ while [[ $# -gt 0 ]]; do
       sed -n '2,30p' "$0"
       exit 0
       ;;
-    *) shift ;;
+    *)
+      echo "Error: unrecognized flag: $1" >&2
+      echo "Usage: bash scripts/quality/compliance-check.sh [--strict] [--skip-docs] [--json]" >&2
+      exit 2
+      ;;
   esac
 done
 
@@ -115,7 +119,7 @@ else
 fi
 
 LAT_FIRST=$(grep -rn '\[lat,' "$SRC" --include='*.ts' --include='*.tsx' 2>/dev/null \
-  | grep -v '//\|test\|spec\|fixture\|display\|label' || true)
+  | grep -vE '//|:[0-9]+:[[:space:]]*\*|test|spec|fixture|display|label' || true)
 if [[ -z "$LAT_FIRST" ]]; then
   pass "No non-comment [lat, lng] literals found in src/"
 else
@@ -162,10 +166,18 @@ else
       blocked "scripts/qa/$gate.mjs is required for this section and was not found"
       continue
     fi
-    if node "$p" >/dev/null 2>&1; then
+    gate_output=""
+    if gate_output=$(node "$p" 2>&1); then
       pass "$gate passed"
     else
       fail "$gate reported a failure — run: node scripts/qa/$gate.mjs"
+      if [[ -n "$gate_output" ]]; then
+        if [[ "$JSON" == true ]]; then
+          printf '%s\n' "$gate_output" | sed 's/^/    /' >&2
+        else
+          printf '%s\n' "$gate_output" | sed 's/^/    /'
+        fi
+      fi
     fi
   done
 fi

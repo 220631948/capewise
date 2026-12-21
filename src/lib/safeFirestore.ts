@@ -119,7 +119,7 @@ export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
-) {
+): never {
   const errMsg = error instanceof Error ? error.message : String(error);
   const currentUser = getEffectiveUser();
 

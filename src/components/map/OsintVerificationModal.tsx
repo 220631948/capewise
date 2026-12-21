@@ -71,7 +71,7 @@ export const OsintVerificationModal: React.FC<OsintVerificationModalProps> = ({
   const initialLat = featureInfo?.feature?.geometry?.coordinates?.[1] || 0;
   const initialLng = featureInfo?.feature?.geometry?.coordinates?.[0] || 0;
 
-  const [lat, setLat] = useState<string>(initialLat.toString());
+  const [lat, setLat] = useState<string>(initialLat.toString()); // React useState tuple, not GeoJSON
   const [lng, setLng] = useState<string>(initialLng.toString());
   const [reason, setReason] = useState('');
 
