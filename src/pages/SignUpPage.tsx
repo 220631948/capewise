@@ -248,7 +248,7 @@ export const SignUpPage = () => {
   };
 
   return (
-    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-rose-500/30">
+    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-state-error/30">
       <WebGLBackground className="opacity-40" />
       <motion.div 
          initial={{ opacity: 0, y: 20, scale: 0.98 }}
@@ -322,7 +322,7 @@ export const SignUpPage = () => {
                     required 
                   />
                 </div>
-                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-rose-400 mt-2 flex items-center gap-2 bg-rose-500/10 p-3 rounded-xl border border-rose-500/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
+                {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
               </div>
               {provisioningFailed && (auth.currentUser || user) ? (
                 <Button
@@ -357,7 +357,7 @@ export const SignUpPage = () => {
               disabled={isLoading || isGoogleLoading}
             >
               <div className="flex items-center justify-center gap-3 font-semibold">
-                <svg className="h-5 w-5" viewBox="0 0 24 24">
+                <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
                   <path
                     d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
                     fill="#4285F4"
@@ -385,7 +385,7 @@ export const SignUpPage = () => {
                 <Link to="/sign-in" state={location.state}>Existing Account</Link>
               </Button>
               <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.3em] font-mono font-bold">
-                <ShieldCheck className="h-3 w-3 text-emerald-500/50" />
+                <ShieldCheck className="h-3 w-3 text-state-success/50" />
                 <span>Verified Endpoints</span>
               </div>
             </div>
