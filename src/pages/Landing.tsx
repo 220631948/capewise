@@ -334,8 +334,9 @@ export const LandingPage: React.FC = () => {
       {/* ── 6. Unpinned Commercial Conversion Sections (Acts V–VI) ──────────── */}
       <div
         id="commercial-sections"
+        tabIndex={-1}
         ref={unpinnedContainerRef}
-        className="relative z-10 border-t border-surface-50/10 bg-surface-950"
+        className="relative z-10 border-t border-surface-50/10 bg-surface-950 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
       >
         <SectionBoundary label="App workstations and screens">
           <div className="px-4 sm:px-6 py-2">
