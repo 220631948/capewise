@@ -453,6 +453,7 @@ import {
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
+import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 
 const impersonateLimiter = rateLimit({
@@ -6026,31 +6027,43 @@ Your answers MUST adhere to the following rules:
       // Create Tenant
       await db.collection('tenants').doc(tenantId).set({
         id: tenantId,
+        tenantId,
         name: tenantName,
-        status: "active"
+        ownerId: uid,
+        workspaceType: 'organization',
+        maxUsers: 50,
+        currentUsers: 1,
+        status: "active",
+        createdAt: new Date().toISOString(),
       });
 
       // Set custom claims
       const claims: any = { role: 'tenant_admin', tenantId };
       await adminApp.auth().setCustomUserClaims(uid, claims);
 
-      // Save to Firestore
+      // Save to Firestore (users + user_profiles)
       const firestoreUser = {
         uid: uid,
         email: email,
         role: 'tenant_admin',
         tenantId: tenantId,
+        workspaceType: 'organization',
         isSuperAdmin: false
       };
 
       await Promise.all([
         db.collection('users').doc(uid).set(firestoreUser, { merge: true }),
-        db.collection('user_profiles').doc(uid).set({
-          uid,
-          role: 'tenant_admin',
-          tenantId,
-          tenantName,
-        }, { merge: true }),
+        db.collection('user_profiles').doc(uid).set(
+          {
+            uid,
+            role: 'tenant_admin',
+            tenantId,
+            tenantName,
+            workspaceType: 'organization',
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true },
+        ),
       ]);
       
       // We must generate a new custom token for the user to sign in with,
@@ -6063,6 +6076,16 @@ Your answers MUST adhere to the following rules:
       sendSafeError(res, err);
     }
   });
+
+  app.post(
+    '/api/provision-personal-workspace',
+    requireAuth(),
+    registerTenantLimiter,
+    createProvisionPersonalWorkspaceHandler({
+      getDb,
+      getAdminApp: () => adminApp,
+    }),
+  );
 
   app.post(
     '/api/workspace/auto-provision',
