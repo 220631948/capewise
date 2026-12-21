@@ -108,7 +108,7 @@ export function useScenarioEngine(): ScenarioEngineState {
     return () => {
       cancelled = true;
     };
-  }, [tenantId, db]);
+  }, [tenantId]);
 
   const setActiveScenario = useCallback((scenario: Scenario | null) => {
     setActiveScenarioState(scenario);
@@ -151,7 +151,7 @@ export function useScenarioEngine(): ScenarioEngineState {
       await setDoc(ref, scenario);
       setScenarios((prev) => [...prev, scenario]);
     },
-    [uid, tenantId, db]
+    [uid, tenantId]
   );
 
   const updateScenario = useCallback(
@@ -168,7 +168,7 @@ export function useScenarioEngine(): ScenarioEngineState {
         );
       }
     },
-    [uid, tenantId, db, activeScenario]
+    [uid, tenantId, activeScenario]
   );
 
   const deleteScenario = useCallback(
@@ -183,7 +183,7 @@ export function useScenarioEngine(): ScenarioEngineState {
         setParcelModifications([]);
       }
     },
-    [tenantId, db, activeScenario]
+    [tenantId, activeScenario]
   );
 
   const addParcelModification = useCallback((modification: ScenarioParcelModification) => {

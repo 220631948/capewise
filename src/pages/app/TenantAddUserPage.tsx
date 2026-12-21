@@ -172,7 +172,7 @@ export const TenantAddUserPage: React.FC = () => {
           )}
 
           {error && (
-            <div className="bg-rose-50 text-rose-700 p-4 rounded-lg text-sm border border-rose-200">
+            <div className="bg-state-error-bg text-state-error p-4 rounded-lg text-sm border border-state-error-border">
               {error}
             </div>
           )}
@@ -245,9 +245,9 @@ export const TenantAddUserPage: React.FC = () => {
         </form>
       </div>
 
-      <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg flex items-start gap-3">
-        <Info className="w-5 h-5 text-blue-600 mt-0.5 shrink-0" />
-        <div className="text-sm text-blue-800">
+      <div className="p-4 bg-primary-50 border border-primary-200 rounded-lg flex items-start gap-3">
+        <Info className="w-5 h-5 text-primary-600 mt-0.5 shrink-0" />
+        <div className="text-sm text-primary-800">
           <p className="font-medium">About User Invitations</p>
           <p className="mt-1">When you invite a user, they will have access immediately upon signing in with the matching email address. You can change their role at any time from the Team page.</p>
         </div>

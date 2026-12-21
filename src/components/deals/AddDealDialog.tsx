@@ -442,14 +442,14 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                 Estimated Valuation (ZAR)
               </label>
               <div className="relative">
-                <DollarSign className="w-3.5 h-3.5 text-emerald-400 absolute left-2.5 top-2.5" />
+                <DollarSign className="w-3.5 h-3.5 text-state-success absolute left-2.5 top-2.5" />
                 <Input
                   id="modal-deal-value"
                   type="number"
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
                   placeholder="e.g. 1450000"
-                  className="bg-surface-900 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono text-emerald-400 font-bold"
+                  className="bg-surface-900 border-surface-700 text-surface-100 text-xs pl-8 h-9 font-mono text-state-success font-bold"
                 />
               </div>
             </div>
@@ -480,12 +480,12 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
               </div>
               <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 text-[11px]">
                 <span>Zoning Tariff Scheme:</span>
-                <span className={cn("px-1.5 py-0.5 rounded font-semibold", liveUnderwriting.isCommercial ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20" : "bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20")}>
+                <span className={cn("px-1.5 py-0.5 rounded font-semibold", liveUnderwriting.isCommercial ? "bg-zoning-commercial/10 text-zoning-commercial border border-zoning-commercial/20" : "bg-zoning-residential/10 text-zoning-residential border border-zoning-residential/20")}>
                   {liveUnderwriting.isCommercial ? "Commercial / Business" : "Residential SR/GR"} ({((liveUnderwriting.rateFactor || 0) * 100).toFixed(2)}%)
                 </span>
               </div>
               {liveUnderwriting.rebateDeduction > 0 && (
-                <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 text-[11px]">
+                <div className="flex items-center justify-between text-state-success text-[11px]">
                   <span>Statutory Rebate Deduction:</span>
                   <span>- R {liveUnderwriting.rebateDeduction.toLocaleString()}</span>
                 </div>
@@ -496,7 +496,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
               </div>
               <div className="flex items-center justify-between pt-1.5 border-t border-surface-200 dark:border-surface-800 font-bold">
                 <span className="text-surface-700 dark:text-surface-200">Total Est. Municipal Overhead:</span>
-                <span className="text-emerald-600 dark:text-emerald-400 text-sm">R {liveUnderwriting.totalMonthlyUtilityEstimateZar.toLocaleString()} / mo</span>
+                <span className="text-state-success text-sm">R {liveUnderwriting.totalMonthlyUtilityEstimateZar.toLocaleString()} / mo</span>
               </div>
             </div>
           )}
@@ -541,7 +541,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                   </div>
                   <div>
                     <span className="text-surface-400 dark:text-surface-500 block">Zoning Code & FAR:</span>
-                    <span className="font-semibold text-sky-600 dark:text-sky-300">
+                    <span className="font-semibold text-primary-600 dark:text-primary-300">
                       {initialData?.zoningEnvelope?.zoningCode || 'GR4'} · FAR {initialData?.zoningEnvelope?.floorFactor ?? 1.5}
                     </span>
                   </div>
@@ -566,8 +566,8 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = ({
                   </div>
                 )}
 
-                <div className="p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[10px] text-amber-700 dark:text-amber-300 flex items-start gap-1.5">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-500" />
+                <div className="p-2 rounded bg-state-warning/10 border border-state-warning/20 text-[10px] text-state-warning flex items-start gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-state-warning" />
                   <span>
                     Saving this deal will freeze these spatial findings, statutory rates, and due-diligence items into an audit-proof investment dossier on the CRM board.
                   </span>

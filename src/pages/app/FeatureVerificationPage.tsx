@@ -391,7 +391,7 @@ export const FeatureVerificationPage: React.FC = () => {
               Admin diagnostics for Multi-Tenant Workspace isolation, RBAC shields, impersonation audit, AI OSINT checks, and predictive models.
             </p>
             {/* TRACK R7 copy-only: lab-gated admin diagnostics; interactive checks run live, audit/predictive fixtures are DEMO samples. */}
-            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-amber-300/60 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-200">
+            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-state-warning/60 bg-state-warning/10 px-3 py-2 text-[11px] font-semibold text-state-warning">
               ADMIN LAB — DEMO fixtures inside. Interactive isolation checks run live; audit ledger and forecast charts are simulated samples.
             </p>
           </div>
@@ -467,7 +467,7 @@ export const FeatureVerificationPage: React.FC = () => {
                       </p>
                     </div>
                   </div>
-                  <span className="text-[10px] uppercase font-mono tracking-wider bg-current-status px-2 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <span className="text-[10px] uppercase font-mono tracking-wider bg-current-status px-2 py-1 rounded bg-state-success-bg text-state-success border border-state-success-border">
                     Active Tenant
                   </span>
                 </div>
@@ -512,10 +512,10 @@ export const FeatureVerificationPage: React.FC = () => {
                   <motion.div 
                     initial={{ scale: 0.95, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
-                    className={`p-4 rounded-xl text-xs font-mono border ${tenantTestOutput.status === 'success' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'}`}
+                    className={`p-4 rounded-xl text-xs font-mono border ${tenantTestOutput.status === 'success' ? 'bg-state-success-bg text-state-success border-state-success-border' : 'bg-state-error-bg text-state-error border-state-error-border'}`}
                   >
                     <div className="flex gap-2 items-start">
-                      <CheckCircle2 className={`w-4 h-4 shrink-0 ${tenantTestOutput.status === 'success' ? 'text-emerald-600' : 'text-rose-600'}`} />
+                      <CheckCircle2 className={`w-4 h-4 shrink-0 ${tenantTestOutput.status === 'success' ? 'text-state-success' : 'text-state-error'}`} />
                       <p className="leading-relaxed">{tenantTestOutput.message}</p>
                     </div>
                   </motion.div>
@@ -579,7 +579,7 @@ export const FeatureVerificationPage: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-surface-900 p-4 rounded-xl text-white font-mono text-xs border border-primary-500/25">
                   <div className="space-y-1">
                     <p className="text-primary-400 text-[10px] tracking-widest uppercase font-bold">BIT REPRESENTATION</p>
-                    <div className="flex gap-2 items-center text-base font-bold py-1 text-cyan-400">
+                    <div className="flex gap-2 items-center text-base font-bold py-1 text-primary-400">
                       <Binary className="w-5 h-5 opacity-60 text-primary-400" />
                       <span>0b{currentMaskValue.toString(2).padStart(8, '0')}</span>
                     </div>
@@ -588,7 +588,7 @@ export const FeatureVerificationPage: React.FC = () => {
                   <div className="flex flex-col justify-between items-start pt-2 md:pt-0">
                     <p className="text-primary-400 text-[10px] tracking-widest uppercase font-bold">Z-TRUST ROLE MASK</p>
                     {compiledToken ? (
-                      <span className="bg-surface-800 text-emerald-400 px-2 py-1 rounded select-all block text-[10px] mt-1 break-all tracking-wider border border-emerald-500/10">
+                      <span className="bg-surface-800 text-state-success px-2 py-1 rounded select-all block text-[10px] mt-1 break-all tracking-wider border border-state-success/10">
                         {compiledToken}
                       </span>
                     ) : (
@@ -646,7 +646,7 @@ export const FeatureVerificationPage: React.FC = () => {
                           </div>
                           <span className="text-[10px] text-surface-600 block mt-1">Action: &quot;{log.action}&quot; ({log.time})</span>
                         </div>
-                        <span className="bg-emerald-50 text-emerald-700 py-1 px-2.5 rounded-full border border-emerald-200 text-[10px] font-bold self-start sm:self-center">
+                        <span className="bg-state-success-bg text-state-success py-1 px-2.5 rounded-full border border-state-success-border text-[10px] font-bold self-start sm:self-center">
                           {log.status}
                         </span>
                       </div>
@@ -733,10 +733,10 @@ export const FeatureVerificationPage: React.FC = () => {
                     className="p-5 bg-primary-950 text-primary-100 rounded-xl font-mono text-xs border border-primary-500/20 space-y-3"
                   >
                     <div className="flex items-center justify-between border-b border-primary-500/20 pb-2">
-                      <span className="text-[10px] text-cyan-400 font-extrabold tracking-widest uppercase">
+                      <span className="text-[10px] text-primary-400 font-extrabold tracking-widest uppercase">
                         AI GEOGRAPHIC PARSER OUTCOME
                       </span>
-                      <span className="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                      <span className="text-[10px] text-state-success font-bold bg-state-success/10 px-2 py-0.5 rounded border border-state-success/20">
                         CONFIDENCE: {(osintResponse.confidenceScore * 100)}%
                       </span>
                     </div>
@@ -880,9 +880,9 @@ export const FeatureVerificationPage: React.FC = () => {
                 </div>
 
                 <div className="space-y-2">
-                  <div className="p-3 bg-emerald-50 text-emerald-800 rounded-xl text-xs flex justify-between items-center border border-emerald-200 font-mono">
+                  <div className="p-3 bg-state-success-bg text-state-success rounded-xl text-xs flex justify-between items-center border border-state-success-border font-mono">
                     <span className="font-bold flex items-center gap-2">
-                      <Lock className="w-4 h-4 text-emerald-600" /> Organization Data Sovereignty Lock
+                      <Lock className="w-4 h-4 text-state-success" /> Organization Data Sovereignty Lock
                     </span>
                     <span className="font-extrabold uppercase text-[10px] tracking-widest">
                       ENABLED
@@ -946,7 +946,7 @@ export const FeatureVerificationPage: React.FC = () => {
                     <span className="text-surface-600 capitalize text-[11px] font-bold">
                       {key.replace(/_/g, ' ')}
                     </span>
-                    <span className={`text-[10px] font-bold uppercase tracking-widest ${status === 'success' ? 'text-emerald-700' : 'text-surface-600'}`}>
+                    <span className={`text-[10px] font-bold uppercase tracking-widest ${status === 'success' ? 'text-state-success' : 'text-surface-600'}`}>
                       {status === 'success' ? '● Sync Match' : status === 'pending' ? 'Syncing...' : '● Standby'}
                     </span>
                   </div>
@@ -966,8 +966,8 @@ export const FeatureVerificationPage: React.FC = () => {
           {/* Interactive Console Screen */}
           <div className="bg-surface-900 text-surface-100 rounded-2xl shadow-2xl p-6 space-y-4 border border-primary-500/25 max-h-96 flex flex-col relative overflow-hidden">
             <div className="flex items-center justify-between border-b border-primary-500/25 pb-2 shrink-0">
-               <span className="flex items-center gap-2 text-[10px] text-cyan-400 font-extrabold tracking-widest uppercase">
-                 <Terminal className="w-4 h-4 text-cyan-400 animate-pulse" /> COMPLIANCE ASSURE LOGS
+               <span className="flex items-center gap-2 text-[10px] text-primary-400 font-extrabold tracking-widest uppercase">
+                 <Terminal className="w-4 h-4 text-primary-400 animate-pulse" /> COMPLIANCE ASSURE LOGS
                </span>
                <span className="w-2 h-2 rounded-full bg-state-success" />
             </div>
