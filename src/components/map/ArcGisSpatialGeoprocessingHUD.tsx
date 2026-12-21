@@ -851,11 +851,13 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                     intersectedParcels.map(p => {
                       const isChecked = selectedParcelIds.includes(p.id);
                       return (
-                        <div
+                        <button
                           key={p.id}
+                          type="button"
+                          aria-pressed={isChecked}
                           onClick={() => toggleParcelSelection(p.id)}
                           className={cn(
-                            "min-h-[44px] p-2.5 rounded-xl border transition-colors cursor-pointer flex items-center justify-between text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                            "w-full min-h-[44px] p-2.5 rounded-xl border transition-colors cursor-pointer flex items-center justify-between text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                             isChecked 
                               ? "bg-surface-100 dark:bg-surface-800 border-primary-500/50 text-surface-900 dark:text-surface-100" 
                               : "bg-surface-50/60 dark:bg-surface-900/60 border-surface-200/60 dark:border-surface-700/60 text-surface-500 opacity-70"
@@ -865,7 +867,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                             <div className={cn(
                               "w-4 h-4 rounded border flex items-center justify-center shrink-0",
                               isChecked ? "bg-primary-600 border-primary-500 text-surface-50" : "border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800"
-                            )}>
+                            )} aria-hidden="true">
                               {isChecked && <Check className="w-3 h-3" />}
                             </div>
                             <div className="truncate">
@@ -881,7 +883,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                           <div className="text-right tabular-nums font-mono font-bold text-state-success dark:text-state-success text-xs shrink-0 ml-2">
                             {formatZar(p.valuationZar)}
                           </div>
-                        </div>
+                        </button>
                       );
                     })
                   )}

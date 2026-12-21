@@ -69,9 +69,8 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
     filteredCurated.map(item => (
       <article
         key={item.id}
-        onClick={() => handleInspect(item)}
         className={cn(
-          'group p-4 rounded-xl border transition-[color,background-color,border-color,opacity,transform] cursor-pointer flex flex-col justify-between relative',
+          'group p-4 rounded-xl border transition-[color,background-color,border-color,opacity,transform] flex flex-col justify-between relative focus-within:ring-2 focus-within:ring-focus-ring',
           inspectingDataset?.id === item.id
             ? 'bg-surface-800/90 border-primary-500 shadow-md ring-1 ring-primary-500/30'
             : 'bg-surface-50/60 dark:bg-surface-100/60 border-surface-800 hover:border-surface-700 hover:bg-surface-800/40'
@@ -86,7 +85,13 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
                 aria-hidden="true"
               />
               <h3 className="font-bold text-sm text-white font-display group-hover:text-primary-400 transition-colors">
-                {item.title}
+                <button
+                  type="button"
+                  onClick={() => handleInspect(item)}
+                  className="text-left cursor-pointer after:absolute after:inset-0 focus-visible:outline-none"
+                >
+                  {item.title}
+                </button>
               </h3>
             </div>
             <span className="shrink-0 text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
@@ -115,8 +120,7 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
 
         {/* Card Action Toolbar */}
         <div
-          className="pt-3 border-t border-surface-800/60 flex items-center justify-between gap-2"
-          onClick={e => e.stopPropagation()}
+          className="relative z-10 pt-3 border-t border-surface-800/60 flex items-center justify-between gap-2"
         >
           <span className="text-[10px] text-surface-500 truncate max-w-[150px]">
             {item.attribution.split('—')[0]}

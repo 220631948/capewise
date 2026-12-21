@@ -99,6 +99,7 @@ export default tseslint.config(
       'custom-rules/no-raw-firestore-writes': 'error',
       'custom-rules/no-undefined-firestore-payload': 'warn',
       'custom-rules/require-explicit-null-for-ids': 'warn',
+      'custom-rules/no-clickable-non-semantic': 'error',
     },
   },
   {

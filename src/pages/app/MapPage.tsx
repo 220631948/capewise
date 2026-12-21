@@ -6125,6 +6125,7 @@ export const MapPage = () => {
             <>
               {/* Mobile Backdrop */}
               <motion.div 
+                aria-hidden="true"
                 initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
                 onClick={() => setFilterPanelOpen(false)}
                 className="fixed inset-0 bg-surface-900/20 z-[var(--z-dock,40)] md:hidden backdrop-blur-sm"

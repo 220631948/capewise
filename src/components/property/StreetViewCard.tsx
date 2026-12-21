@@ -67,17 +67,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
   return (
     <div className={cn("group relative overflow-hidden rounded-xl border border-surface-200 bg-surface-50 shadow-sm transition-all hover:shadow-md", className)}>
       <div
-        role="button"
-        tabIndex={0}
-        aria-label="Activate interactive street view"
-        className="relative aspect-[3/2] w-full bg-surface-200 cursor-pointer overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-        onClick={() => setIsInteractive(true)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setIsInteractive(true);
-          }
-        }}
+        className="relative aspect-[3/2] w-full bg-surface-200 overflow-hidden"
       >
         <AnimatePresence mode="wait">
           {error ? (
@@ -117,22 +107,27 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         {/* Overlays */}
         {!error && !isInteractive && (
           <>
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
-            
-            <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-               <div className="bg-surface-900/80 backdrop-blur-md rounded-full px-4 py-2 flex items-center gap-2 text-white text-xs font-semibold shadow-lg border border-white/10">
-                 <MousePointerClick className="w-4 h-4" />
+            <button
+              type="button"
+              aria-label="Activate interactive street view"
+              onClick={() => setIsInteractive(true)}
+              className="absolute inset-0 z-10 flex items-center justify-center bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+            >
+               <span className="bg-surface-900/80 backdrop-blur-md rounded-full px-4 py-2 flex items-center gap-2 text-white text-xs font-semibold shadow-lg border border-white/10">
+                 <MousePointerClick className="w-4 h-4" aria-hidden="true" />
                  Enter Interactive Mode
-               </div>
-            </div>
+               </span>
+            </button>
             
-            <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between opacity-0 transition-all translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 text-white z-10 p-2">
+            <div className="absolute bottom-3 left-3 flex items-center justify-between opacity-0 transition-all translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 text-white z-20 p-2">
                  <button 
-                   onClick={(e) => { e.stopPropagation(); handleOpenGoogleMaps(); }}
-                   className="rounded-full bg-surface-50/90 p-1.5 text-surface-900 transition-colors hover:bg-surface-50 focus:outline-none"
+                   type="button"
+                   onClick={handleOpenGoogleMaps}
+                   aria-label="Open in Google Maps"
+                   className="rounded-full bg-surface-50/90 p-1.5 text-surface-900 transition-colors hover:bg-surface-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                    title="Open in Google Maps"
                  >
-                   <ExternalLink className="h-3.5 w-3.5" />
+                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                  </button>
             </div>
           </>

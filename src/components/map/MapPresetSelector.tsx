@@ -132,6 +132,17 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
   const tenantId = profile?.tenantId || null;
   const userId = auth.currentUser?.uid || 'anonymous';
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
+
   // Load custom user map presets from Firestore
   const loadCustomPresets = async () => {
     if (!auth.currentUser || !tenantId) return;
@@ -242,10 +253,8 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
       {isOpen && (
         <>
           <div
-            role="button"
-            tabIndex={-1}
-            aria-label="Close presets dropdown"
-            className="fixed inset-0 z-[var(--z-dock,40)] focus:outline-none"
+            aria-hidden="true"
+            className="fixed inset-0 z-[var(--z-dock,40)]"
             onClick={() => setIsOpen(false)}
           />
           <div className="absolute right-0 bottom-full mb-3 w-80 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 rounded-xl shadow-2xl p-4 z-[var(--z-drawer,50)] text-surface-900 dark:text-surface-100 flex flex-col gap-3 font-sans">

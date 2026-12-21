@@ -180,12 +180,15 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
               return (
                 <li
                   key={idx}
-                  onClick={() => handleSelect(suggestion)}
-                  className="px-4 py-2.5 hover:bg-surface-100 cursor-pointer flex items-start gap-3 transition-colors border-b border-surface-100 last:border-b-0"
-                  role="button"
+                  className="border-b border-surface-100 last:border-b-0"
                 >
+                  <button
+                    type="button"
+                    onClick={() => handleSelect(suggestion)}
+                    className="w-full px-4 py-2.5 hover:bg-surface-100 cursor-pointer flex items-start gap-3 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+                  >
                   <div className="mt-0.5 shrink-0 bg-primary-50 p-1.5 rounded text-primary-600">
-                     {erfNum ? <Building className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
+                     {erfNum ? <Building className="w-4 h-4" aria-hidden="true" /> : <MapPin className="w-4 h-4" aria-hidden="true" />}
                   </div>
                   <div className="flex flex-col min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -216,6 +219,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
                       </span>
                     )}
                   </div>
+                  </button>
                 </li>
               );
             })}

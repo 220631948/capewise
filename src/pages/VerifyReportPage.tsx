@@ -463,8 +463,7 @@ export const VerifyReportPage: React.FC = () => {
               <div
                 onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
                 onDrop={handleFileDrop}
-                className="border-2 border-dashed border-surface-700 hover:border-emerald-500 rounded-xl p-6 text-center transition-colors bg-surface-950/40 cursor-pointer"
-                onClick={() => document.getElementById('file-upload-input')?.click()}
+                className="relative border-2 border-dashed border-surface-700 hover:border-emerald-500 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-focus-ring rounded-xl transition-colors bg-surface-950/40"
               >
                 <input
                   id="file-upload-input"
@@ -472,15 +471,20 @@ export const VerifyReportPage: React.FC = () => {
                   type="file"
                   accept="application/pdf"
                   onChange={handleFileSelect}
-                  className="hidden"
+                  className="sr-only"
                 />
-                <UploadCloud className="w-8 h-8 text-surface-300 mx-auto mb-2" />
-                <span className="text-xs font-medium text-surface-200 block">
-                  {fileComputing ? 'Computing cryptographic SHA-256...' : fileName ? fileName : 'Click to select or drag PDF file here'}
-                </span>
-                <span className="text-xs text-surface-300 block pt-1">
-                  Files are hashed privately in your browser and never transmitted unencrypted.
-                </span>
+                <label
+                  htmlFor="file-upload-input"
+                  className="block p-6 text-center cursor-pointer"
+                >
+                  <UploadCloud className="w-8 h-8 text-surface-300 mx-auto mb-2" aria-hidden="true" />
+                  <span className="text-xs font-medium text-surface-200 block">
+                    {fileComputing ? 'Computing cryptographic SHA-256...' : fileName ? fileName : 'Click to select or drag PDF file here'}
+                  </span>
+                  <span className="text-xs text-surface-300 block pt-1">
+                    Files are hashed privately in your browser and never transmitted unencrypted.
+                  </span>
+                </label>
               </div>
 
               {computedFileSha && (
