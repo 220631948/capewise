@@ -7,7 +7,7 @@
  *   for the parcel inspection drawer.
  *
  * RESPONSIBILITIES:
- *   - Zone A: Property identity header (Address, Erf, SG26 code, suburb, municipality)
+ *   - Zone A: Property identity header (Address, Erf, SG26 code, quick DXF boundary export, suburb, municipality)
  *   - Zone B: Key metrics grid with confidence tier provenance badges:
  *     * Area (m²) (COMPUTED/VERIFIED)
  *     * Zoning & Category (VERIFIED/COMPUTED)
@@ -76,6 +76,7 @@ import {
   Plus,
   Scale,
   FileDown,
+  Compass,
 } from 'lucide-react';
 import { ErfRecord } from '@/hooks/useErfSearch';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
@@ -86,6 +87,7 @@ import { SpatialComputationService } from '@/services/SpatialComputationService'
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
+import { convertGeoJsonToDxf } from '@/utils/geoExport';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/components/ui/useToast';
 
@@ -175,7 +177,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
     } catch {
       return null;
     }
-  }, [lng, lat, feature.geometry]);
+  }, [lng, lat, feature]);
 
   // === Visual Zone B: Key Metrics ===
 
@@ -275,6 +277,79 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
     }
   }, [sg26Code]);
 
+  const parcelPolygonGeometry = useMemo(() => {
+    if (
+      feature.geometry &&
+      (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')
+    ) {
+      return feature.geometry;
+    }
+    const rawCoords = featAny.coordinates;
+    if (Array.isArray(rawCoords) && rawCoords.length > 0 && Array.isArray(rawCoords[0])) {
+      return {
+        type: 'Polygon' as const,
+        coordinates: rawCoords as number[][][],
+      };
+    }
+    return null;
+  }, [feature.geometry, featAny.coordinates]);
+
+  const handleQuickExportDxf = useCallback(() => {
+    if (!parcelPolygonGeometry) return;
+    try {
+      const dxfContent = convertGeoJsonToDxf(
+        {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              id: feature.id,
+              geometry: parcelPolygonGeometry,
+              properties: {
+                dxfLayer: 'ERF_BOUNDARY',
+                erfNumber,
+                sg26Code,
+                areaSqm: areaSqm ?? undefined,
+                suburb,
+                zoningCode: zoning,
+              },
+            },
+          ],
+        },
+        {
+          crs: 'lo19',
+          defaultLayer: 'ERF_BOUNDARY',
+          includeLabels: true,
+          title: `CapeWise ERF ${erfNumber} CAD Boundary (Lo19 Metres)`,
+        },
+      );
+      const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const filename = `erf_${safeErf}_lo19.dxf`;
+      const blob = new Blob([dxfContent], { type: 'application/dxf;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast({
+        title: 'DXF boundary exported',
+        description: `${filename} downloaded in Hartebeesthoek94 Lo19 metres.`,
+        variant: 'default',
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to serialize parcel boundary to DXF.';
+      toast({
+        title: 'DXF export blocked',
+        description: message,
+        variant: 'warning',
+      });
+    }
+  }, [parcelPolygonGeometry, feature.id, erfNumber, sg26Code, areaSqm, suburb, zoning, toast]);
+
   return (
     <section
       aria-label="Property Overview Summary"
@@ -363,22 +438,36 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             )}
           </div>
 
-          {/* SG26 Code with 1-click copy */}
-          <button
-            type="button"
-            onClick={handleCopySg26}
-            aria-label="Copy Surveyor-General 26-character code"
-            className="inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-surface-100 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
-            title={`Surveyor-General Key: ${sg26Code} (Click to copy)`}
-          >
-            <span className="text-surface-400 font-sans">SG:</span>
-            <span className="truncate max-w-[140px] sm:max-w-[200px]">{sg26Code}</span>
-            {copiedSg26 ? (
-              <Check className="h-3 w-3 text-state-success shrink-0" aria-hidden="true" />
-            ) : (
-              <Copy className="h-3 w-3 text-surface-400 shrink-0" aria-hidden="true" />
+          {/* SG26 Code with 1-click copy + quick DXF boundary export */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleCopySg26}
+              aria-label="Copy Surveyor-General 26-character code"
+              className="inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-surface-100 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
+              title={`Surveyor-General Key: ${sg26Code} (Click to copy)`}
+            >
+              <span className="text-surface-400 font-sans">SG:</span>
+              <span className="truncate max-w-[140px] sm:max-w-[200px]">{sg26Code}</span>
+              {copiedSg26 ? (
+                <Check className="h-3 w-3 text-state-success shrink-0" aria-hidden="true" />
+              ) : (
+                <Copy className="h-3 w-3 text-surface-400 shrink-0" aria-hidden="true" />
+              )}
+            </button>
+            {parcelPolygonGeometry && (
+              <button
+                type="button"
+                onClick={handleQuickExportDxf}
+                aria-label={`Export ERF ${erfNumber} boundary as AutoCAD DXF in Lo19 metres`}
+                title="Download AutoCAD DXF boundary (Hartebeesthoek94 Lo19 metres)"
+                className="min-h-[44px] inline-flex items-center gap-1 rounded-md border border-primary-500/40 bg-primary-500/10 px-2.5 py-1 text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:bg-primary-500/20 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
+              >
+                <Compass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Export DXF</span>
+              </button>
             )}
-          </button>
+          </div>
         </div>
 
         <div>

@@ -32,4 +32,10 @@
  */
 
 export { ExportChoiceDialog } from './ExportChoiceDialog';
-export type { ExportMode, ExportFormat, ExportChoiceDialogProps } from './ExportChoiceDialog';
+export type {
+  ExportMode,
+  ExportFormat,
+  DxfCoordinateMode,
+  ExportConfirmOptions,
+  ExportChoiceDialogProps,
+} from './ExportChoiceDialog';

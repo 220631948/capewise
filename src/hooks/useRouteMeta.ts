@@ -95,5 +95,5 @@ export function useRouteTitleFallback(fallbackTitle: string, routeKey: string): 
     if (activeRouteMetaCount === 0 && routeMetaClaimSeq === claimSeqAtRender) {
       document.title = fallbackTitle;
     }
-  }, [fallbackTitle, routeKey]);
+  }, [fallbackTitle, routeKey, claimSeqAtRender]);
 }

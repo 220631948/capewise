@@ -129,7 +129,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         ? Number(raw)
         : null;
     return typeof num === 'number' && Number.isFinite(num) && num > 0 ? Math.round(num) : null;
-  }, [feature, feature.properties, propConstructionYear]);
+  }, [feature, propConstructionYear]);
 
   const [constructionYear, setConstructionYear] = useState<number | null>(initialYear);
 
@@ -164,13 +164,16 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   }, [feature]);
 
 
+  const featureRef = React.useRef(feature);
+  featureRef.current = feature;
+
   // Load baseline potential score on mount or feature change
   useEffect(() => {
     let isMounted = true;
     setIsLoadingPotential(true);
     setPotentialError(null);
 
-    ParcelPotentialService.evaluateParcelPotential(feature)
+    ParcelPotentialService.evaluateParcelPotential(featureRef.current)
       .then(profile => {
         if (isMounted) {
           setPotentialProfile(profile);

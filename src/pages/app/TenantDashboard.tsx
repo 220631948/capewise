@@ -146,8 +146,11 @@ export const TenantDashboard: React.FC = () => {
     }
   };
 
+  const loadDataRef = React.useRef(loadData);
+  loadDataRef.current = loadData;
+
   useEffect(() => {
-    loadData();
+    loadDataRef.current();
   }, [profile]);
 
   const filteredTeam = users.filter(u =>

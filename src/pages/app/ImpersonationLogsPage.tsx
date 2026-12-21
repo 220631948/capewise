@@ -53,7 +53,7 @@ export const ImpersonationLogsPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const { isSuperAdmin } = useAuth();
 
-  const fetchLogs = async () => {
+  const fetchLogs = React.useCallback(async () => {
     if (!isSuperAdmin()) {
       setLoading(false);
       return;
@@ -76,11 +76,11 @@ export const ImpersonationLogsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [isSuperAdmin]);
 
   useEffect(() => {
     fetchLogs();
-  }, []);
+  }, [fetchLogs]);
 
   const filteredLogs = logs.filter(l => 
     l.adminUid?.toLowerCase().includes(search.toLowerCase()) ||
