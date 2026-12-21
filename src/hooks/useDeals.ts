@@ -91,6 +91,20 @@ export type Deal = DealRecord;
 /** Canonical 10-stage pipeline — strict union, not string. */
 export type { DealStage, DealRecord } from '@/types/domain';
 
+export type DealMutationOperation = 'create' | 'update' | 'updateStage' | 'delete';
+
+export class DealMutationError extends Error {
+  public readonly operation: DealMutationOperation;
+  public readonly cause?: unknown;
+
+  constructor(operation: DealMutationOperation, message: string, cause?: unknown) {
+    super(message);
+    this.name = 'DealMutationError';
+    this.operation = operation;
+    this.cause = cause;
+  }
+}
+
 export function useDeals() {
   const { user } = useAuth();
   const { activeProject } = useWorkspace();
@@ -102,45 +116,50 @@ export function useDeals() {
     setIsLoading(true);
     setError(null);
     try {
-      let firestoreList: DealRecord[] = [];
       if (user) {
-        try {
-          const q = query(
-            collection(db, 'deals'),
-            where('ownerUid', '==', user.uid)
-          );
-          const snap = await getDocs(q);
-          firestoreList = snap.docs.map(d => {
-            const raw = { id: d.id, ...d.data() } as DealRecord & { stage: string };
-            const stage = normalizeDealStage(String(raw.stage));
-            return { ...raw, stage } as DealRecord;
-          });
-        } catch (err: any) {
-          if (!err?.message?.includes('permissions') && err?.code !== 'permission-denied') {
-            console.warn('Firestore deals query failed; falling back to local storage:', err);
-          }
+        const q = query(
+          collection(db, 'deals'),
+          where('ownerUid', '==', user.uid)
+        );
+        const snap = await getDocs(q);
+        const firestoreList = snap.docs.map(d => {
+          const raw = { id: d.id, ...d.data() } as DealRecord & { stage: string };
+          const stage = normalizeDealStage(String(raw.stage));
+          return { ...raw, stage } as DealRecord;
+        });
+
+        const localList = getSessionDeals().map(d => ({
+          ...d,
+          stage: normalizeDealStage(String(d.stage)),
+        }));
+
+        // Combine and deduplicate by id (firestore wins on match)
+        const combinedMap = new Map<string, DealRecord>();
+        for (const d of localList) {
+          combinedMap.set(d.id, d);
         }
+        for (const d of firestoreList) {
+          combinedMap.set(d.id, d);
+        }
+
+        setDeals(Array.from(combinedMap.values()) as Deal[]);
+        return;
       }
-      
+
+      // Guest / unauthenticated session fallback
       const localList = getSessionDeals().map(d => ({
         ...d,
         stage: normalizeDealStage(String(d.stage)),
       }));
-
-      // Combine and deduplicate by id (firestore wins on match)
-      const combinedMap = new Map<string, DealRecord>();
-      for (const d of localList) {
-        combinedMap.set(d.id, d);
-      }
-      for (const d of firestoreList) {
-        combinedMap.set(d.id, d);
-      }
-
-      setDeals(Array.from(combinedMap.values()) as Deal[]);
-    } catch (err: any) {
+      setDeals(localList as Deal[]);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to load deals. Please check your connection and retry.';
       console.warn('Error loading deals:', err);
-      setError('Failed to load deals. Please check your connection and retry.');
-      setDeals(getSessionDeals() as Deal[]);
+      setError(message);
+      setDeals([]);
     } finally {
       setIsLoading(false);
     }
@@ -163,15 +182,22 @@ export function useDeals() {
       updatedAt: new Date().toISOString(),
     } as DealRecord;
 
-    try {
-      if (user) {
+    if (user) {
+      try {
         await setDoc(doc(db, 'deals', id), newDeal);
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Failed to create deal in Firestore.';
+        throw new DealMutationError('create', message, err);
       }
-    } catch (err: any) {
-      console.warn('Firestore write failed, preserving in session storage:', err);
+      setDeals(prev => [newDeal, ...prev.filter(d => d.id !== id)]);
+      await fetchDeals();
+      return id;
     }
 
-    // Always preserve in session deals so it immediately appears in UI and survives offline
+    // Guest / unauthenticated offline session persistence
     const currentSession = getSessionDeals();
     saveSessionDeals([newDeal, ...currentSession.filter(d => d.id !== id)]);
     await fetchDeals();
@@ -185,9 +211,15 @@ export function useDeals() {
     if (user) {
       try {
         await updateDoc(doc(db, 'deals', id), { stage: normalized, updatedAt: now });
-      } catch (err: any) {
-        console.warn('Firestore stage update failed, applying locally:', err);
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Failed to update deal stage.';
+        throw new DealMutationError('updateStage', message, err);
       }
+      setDeals(prev => prev.map(d => d.id === id ? { ...d, stage: normalized, updatedAt: now } : d));
+      return;
     }
 
     const currentSession = getSessionDeals();
@@ -209,9 +241,15 @@ export function useDeals() {
     if (user) {
       try {
         await updateDoc(doc(db, 'deals', id), { ...normalizedUpdates, updatedAt: now });
-      } catch (err: any) {
-        console.warn('Firestore update failed, applying locally:', err);
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Failed to update deal.';
+        throw new DealMutationError('update', message, err);
       }
+      setDeals(prev => prev.map(d => d.id === id ? { ...d, ...normalizedUpdates, updatedAt: now } : d));
+      return;
     }
 
     const currentSession = getSessionDeals();
@@ -228,9 +266,15 @@ export function useDeals() {
     if (user) {
       try {
         await deleteDoc(doc(db, 'deals', id));
-      } catch (err: any) {
-        console.warn('Firestore delete failed:', err);
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Failed to delete deal.';
+        throw new DealMutationError('delete', message, err);
       }
+      setDeals(prev => prev.filter(d => d.id !== id));
+      return;
     }
 
     const currentSession = getSessionDeals();

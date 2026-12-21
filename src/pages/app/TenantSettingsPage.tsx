@@ -51,7 +51,7 @@
  *   - validate org name before saving; error surfaced via errorMsg state
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useProfile } from '@/contexts/useProfile';
 import { getTenant, updateTenant } from '@/lib/tenancy';
 import { 
@@ -74,6 +74,7 @@ import {
   CreditCard
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ui/ErrorState';
 import { Switch } from '@/components/ui/Switch';
 import { MapsDiagnostics, subscribeMapsDiagnostics, MapsDiagnosticEvent } from '@/utils/mapsDiagnostics';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -128,47 +129,59 @@ export const TenantSettingsPage: React.FC = () => {
   // Success alert
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const { toast } = useToast();
   const [keyToRevoke, setKeyToRevoke] = useState<ApiKey | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const isMountedRef = useRef(true);
 
   // Maps Ingress Diagnostics state
   const [mapsEvents, setMapsEvents] = useState<MapsDiagnosticEvent[]>([]);
 
-  useEffect(() => {
-    let isMounted = true;
-    async function loadData() {
-      if (profile?.tenantId) {
-        try {
-          const t = await getTenant(profile.tenantId);
-          if (!isMounted) return;
-          setTenant(t);
-          setOrgName(t?.name || '');
-        } catch (e: any) {
-          console.error("Error loading tenant", e);
-        }
-      }
-      if (isMounted) {
-        setLoading(false);
+  const loadTenantData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    if (profile?.tenantId) {
+      try {
+        const t = await getTenant(profile.tenantId);
+        if (!isMountedRef.current) return;
+        setTenant(t);
+        setOrgName(t?.name || '');
+      } catch (e: unknown) {
+        console.error("Error loading tenant", e);
+        if (!isMountedRef.current) return;
+        const message =
+          e instanceof Error && e.message
+            ? e.message
+            : 'Unable to load organization settings. Please retry.';
+        setTenant(null);
+        setLoadError(message);
       }
     }
-    loadData();
-    
+    if (isMountedRef.current) {
+      setLoading(false);
+    }
+  }, [profile?.tenantId]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    void loadTenantData();
+
     // Load map diagnostics
     setMapsEvents(MapsDiagnostics.getEvents());
     const unsubscribeDiagnostics = subscribeMapsDiagnostics(() => {
-      if (isMounted) {
+      if (isMountedRef.current) {
         setMapsEvents(MapsDiagnostics.getEvents());
       }
     });
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
       unsubscribeDiagnostics();
     };
-  }, [profile?.tenantId]);
+  }, [loadTenantData]);
 
   const handleSave = async () => {
-    if (!profile?.tenantId) return;
+    if (!profile?.tenantId || loadError) return;
     if (!orgName.trim()) {
       setErrorMsg('Organization Name is required.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -205,7 +218,7 @@ export const TenantSettingsPage: React.FC = () => {
 
   const handleCreateApiKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newKeyName.trim()) return;
+    if (!newKeyName.trim() || loadError) return;
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -327,6 +340,14 @@ export const TenantSettingsPage: React.FC = () => {
       </div>
 
       {/* Visual Feedback Alerts */}
+      {loadError && (
+        <ErrorState
+          title="Failed to load organization settings"
+          error={loadError}
+          onRetry={() => { void loadTenantData(); }}
+        />
+      )}
+
       {successMsg && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
           <Check className="w-5 h-5 text-emerald-600 shrink-0" />
@@ -821,7 +842,7 @@ export const TenantSettingsPage: React.FC = () => {
                     aria-label="New API token name"
                     className="flex-1 px-3.5 py-2 bg-surface-50 border border-surface-200 rounded-xl text-xs focus:ring-1 focus:ring-primary-500 outline-none"
                   />
-                  <Button type="submit" size="sm" className="bg-primary-600 hover:bg-primary-700 text-white shrink-0 text-xs font-bold leading-relaxed px-4">
+                  <Button type="submit" size="sm" disabled={saving || Boolean(loadError)} className="bg-primary-600 hover:bg-primary-700 text-white shrink-0 text-xs font-bold leading-relaxed px-4">
                     Create Token
                   </Button>
                 </form>
@@ -1014,7 +1035,7 @@ export const TenantSettingsPage: React.FC = () => {
               type="button"
               variant="outline"
               onClick={resetChanges}
-              disabled={saving}
+              disabled={saving || Boolean(loadError)}
               className="text-xs font-bold cursor-pointer hover:bg-surface-200"
             >
               Cancel
@@ -1022,7 +1043,7 @@ export const TenantSettingsPage: React.FC = () => {
             <Button
               type="button"
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || Boolean(loadError)}
               className="bg-primary-600 text-white hover:bg-primary-700 text-xs font-semibold tracking-wide shadow-lg shadow-primary-600/20 cursor-pointer"
             >
               {saving ? (

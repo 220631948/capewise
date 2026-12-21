@@ -358,6 +358,7 @@ import { type DrawMode } from "@/components/map/DrawToolbar";
 import { useAddressValidation } from "@/hooks/useAddressValidation";
 
 import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { useAnnotations } from "@/hooks/useAnnotations";
 import { useSavedMaps } from "@/hooks/useSavedMaps";
 import { getLiveErfRecord, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
@@ -3312,41 +3313,57 @@ export const MapPage = () => {
     return () => window.removeEventListener('keydown', h);
   }, [spatialSelection.mode, spatialSelection.selectedCount, spatialSelection.clear, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf]);
 
+  const { execute: executeDeleteDrawing, isPending: isDeletingDrawing } = useAsyncAction(
+    async (drawingId: string) => {
+      await deleteDrawing(drawingId);
+      drawRef.current?.delete(drawingId);
+      setSelectedDrawingId(null);
+      setConfirmDialog(prev => ({ ...prev, open: false }));
+    },
+    {
+      errorTitle: 'Failed to Delete Drawing',
+    },
+  );
+
   const handleDeleteDrawing = async () => {
-    if (selectedDrawingId) {
+    if (selectedDrawingId && !isDeletingDrawing) {
+      const targetDrawingId = selectedDrawingId;
       setConfirmDialog({
         open: true,
         title: 'Delete Drawing',
         description: 'Are you sure you want to delete this drawing? This action cannot be undone.',
         onConfirm: async () => {
-          await deleteDrawing(selectedDrawingId);
-          drawRef.current?.delete(selectedDrawingId);
-          setSelectedDrawingId(null);
+          await executeDeleteDrawing(targetDrawingId);
         },
       });
     }
   };
 
-  const handleSaveDrawingProps = async () => {
-    if (selectedDrawingId && editingDrawing) {
-      await updateDrawing(selectedDrawingId, {
-        title: editingDrawing.title,
-        style: editingDrawing.style,
-        projectId: editingDrawing.projectId,
-        imageUrl: editingDrawing.imageUrl,
-      });
-      // Update properties in MapboxDraw for immediate visual feedback
-      drawRef.current?.setFeatureProperty(
-        selectedDrawingId,
-        "user_title",
-        editingDrawing.title,
-      );
-      Object.entries(editingDrawing.style).forEach(([k, v]) => {
-        drawRef.current?.setFeatureProperty(selectedDrawingId, `user_${k}`, v);
-      });
-      setShowStyleEditor(false);
-    }
-  };
+  const { execute: handleSaveDrawingProps } = useAsyncAction(
+    async () => {
+      if (selectedDrawingId && editingDrawing) {
+        await updateDrawing(selectedDrawingId, {
+          title: editingDrawing.title,
+          style: editingDrawing.style,
+          projectId: editingDrawing.projectId,
+          imageUrl: editingDrawing.imageUrl,
+        });
+        // Update properties in MapboxDraw for immediate visual feedback
+        drawRef.current?.setFeatureProperty(
+          selectedDrawingId,
+          "user_title",
+          editingDrawing.title,
+        );
+        Object.entries(editingDrawing.style).forEach(([k, v]) => {
+          drawRef.current?.setFeatureProperty(selectedDrawingId, `user_${k}`, v);
+        });
+        setShowStyleEditor(false);
+      }
+    },
+    {
+      errorTitle: 'Failed to Save Drawing',
+    },
+  );
 
   const handleSaveAnnotation = async (data: any) => {
     if (selectedDrawingId || selectedErf) {
@@ -6562,11 +6579,14 @@ export const MapPage = () => {
       </Suspense>
       <ConfirmDialog
         open={confirmDialog.open}
-        onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
+        onOpenChange={(open) => {
+          if (!isDeletingDrawing) setConfirmDialog(prev => ({ ...prev, open }));
+        }}
         title={confirmDialog.title}
         description={confirmDialog.description}
         confirmText="Delete"
         variant="destructive"
+        isLoading={isDeletingDrawing}
         onConfirm={confirmDialog.onConfirm}
       />
       </div>
