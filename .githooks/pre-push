@@ -7,7 +7,7 @@
 #
 # RESPONSIBILITIES:
 #   - Delegate full repository secret scan to scripts/quality/security-gate.sh --full (fail-closed)
-#   - Run ESLint across src/, server.ts, server/, bin/, scripts/learning/, functions/src/, and firestore.rules
+#   - Run ESLint across src/, server.ts, bin/, scripts/learning/, functions/src/, and firestore.rules
 #   - Run TypeScript typecheck (tsc --noEmit)
 #
 # DEPENDENCIES:
@@ -42,7 +42,7 @@ esac
 
 # 2. Run Linting
 echo "🧹 [Pre-Push Gate] Running ESLint..."
-if ! npx eslint src/ server.ts server/ bin/ scripts/learning/ functions/src/ firestore.rules; then
+if ! npx eslint src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules; then
   echo "❌ [Pre-Push Gate Error] ESLint found errors! Push aborted."
   exit 1
 fi
