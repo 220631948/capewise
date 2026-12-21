@@ -174,6 +174,9 @@
  *   - 2026-09-05 map-visibility: opening Suitability Studio / MarketChat /
  *     GisAgent dispatches capewise:hud:exclusive-expand so transient HUDs
  *     yield; task panels themselves never auto-close (one-way yield).
+ *   - 2026-09-05 type fix: legacy radius onRadiusChange now calls
+ *     queryNearbyFeatures(center, radius, renderedFeatures) like the
+ *     canonical sites (was passed map instance — never typechecked).
  *   - Spatial Intersection: true booleanIntersects / booleanPointInPolygon / pointsWithinPolygon with centroid fallback, handles point/line/polygon, table reflection, empty/error states
  *   - Vector ingestion seam: GeoJSON, API features, imported layers, drawings flow through collectAllVectorFeatures; mock fixtures isolated in src/fixtures/
  *   - P0-1 save wiring: SaveMapDialog receives live activeLayers plus an
@@ -183,8 +186,9 @@
  *   - P0-2 table-to-map sync: table checkbox ids resolve through the seam
  *     id/OBJECTID/ERF_NO index (workspace tableMapSync) into
  *     replaceWithMany/clear so map highlights follow the table
- *   - Legacy radius path removed: all radius/buffer entry routes through
- *     ParametricBufferPanel + ParametricBufferLayers with EPSG:4326 guards
+ *   - P1 legacy buffer hidden (not deleted): RadiusResultsPanel and the
+ *     legacy radius-buffer source are gated off; context-menu radius entry
+ *     routes through ParametricBufferPanel with EPSG:4326 guards
  *   - Router state idempotency: guarded focusErf, savedMapId, and focusDrawing transitions via refs to prevent re-render cascades (React #185)
  *   - 2026-09-03: Added activateLayers and targetCoordinates deep-linking support
  *     in location.state for seamless transitions from Planning Studio (isochrones,
@@ -214,7 +218,7 @@
  *   - 2026-09-04 Lighthouse 100%: Gated SourceManager on isMapReady to eliminate style diff warnings;
  *     aligned button aria-labels with visible text (Open Data, Table View, Search shortcut).
  *   - 2026-09-04 Performance & A11y: Code-split GuidedTour, DrawingStyleEditor, AnnotationEditor,
- *     FilterPanel, SiteMeasurementHUD, RecentActivityPanel, CollaborationPanel;
+ *     FilterPanel, SiteMeasurementHUD, RecentActivityPanel, CollaborationPanel, RadiusResultsPanel;
  *     aligned search button accessible name to eliminate label-content mismatch.
  *   - 2026-09-04 Console zero-error: Conditionally mount ArcGisSpatialGeoprocessingHUD only when
  *     showGeoprocessing is active to eliminate background geodesic buffer re-render loops.
@@ -252,8 +256,6 @@
  *     activation (drawToolsActivated latch) or while user_drawings is visible;
  *     pending mode flushed in handleDrawReady via applyDrawModeToControl so
  *     tools/lasso/box/radius activate identically on the deferred chunk.
- *   - 2026-12-21: Mounted dismissible GuestMapTip inside #app-root-container for
- *     unauthenticated visitors (persisted via capewise_guest_map_tip_dismissed).
  *   - 2026-12-21 perf: replaced unfiltered map.queryRenderedFeatures() calls across all five
  *     buffer/radius analysis handlers with queryScopedRenderedFeatures scoped to projected
  *     query bounds and active analysis layers.
@@ -355,8 +357,11 @@ import { type DrawMode } from "@/components/map/DrawToolbar";
 import { useAddressValidation } from "@/hooks/useAddressValidation";
 
 import { useDrawings, Drawing, DrawingStyle } from "@/hooks/useDrawings";
-import { useAnnotations } from "@/hooks/useAnnotations";
-import { useSavedMaps } from "@/hooks/useSavedMaps";
+import { useAnnotations, type Annotation } from "@/hooks/useAnnotations";
+import { useSavedMaps, type SavedMap } from "@/hooks/useSavedMaps";
+import { RailBookmarksPanel } from "@/components/map/rail/RailBookmarksPanel";
+import { RailProjectsPanel } from "@/components/map/rail/RailProjectsPanel";
+import { extractBookmarkTarget, extractGeometryAnchor } from "@/components/map/rail/savedWorkGeometry";
 import { getLiveErfRecord, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
 
 import { useProfile } from "@/contexts/useProfile";
@@ -374,7 +379,7 @@ import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
 import { sectionalTitleStore } from "@/services/property/SectionalTitleStore";
 import { useEntitlement } from "@/hooks/useEntitlement";
-import { useBookmarks } from "@/hooks/useBookmarks";
+import { useBookmarks, type Bookmark as BookmarkItem } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
 import type { RecentActivity } from "@/components/map/RecentActivityPanel";
@@ -399,7 +404,6 @@ const MAP_VIEWPORT_STYLE: React.CSSProperties = { width: "100%", height: "100%" 
 
 import { useWorkspaceEscape } from "@/hooks/useWorkspaceEscape";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
-import { GuestMapTip } from "@/components/map/GuestMapTip";
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
@@ -430,7 +434,7 @@ const SectionalUnitsLayer = lazy(() =>
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 
 
-import { X, AlertTriangle, ShieldAlert, Compass, Copy, FileText, Disc3, Bookmark, Map as MapIcon } from "lucide-react";
+import { X, AlertTriangle, ShieldAlert, Compass, Copy, FileText, Disc3, Map as MapIcon } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
 import bbox from '@turf/bbox';
@@ -463,7 +467,6 @@ const turf = {
   difference,
 };
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/Button";
 import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
 import { getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures, computeRadiusBBox } from "@/services/spatialAnalysisBus";
 import { assertValidLngLat } from "@/types/domain";
@@ -726,13 +729,12 @@ export const MapPage = () => {
 
   // Cleanup map move timer on unmount
   useEffect(() => {
-    const opacityRafHandle = opacityRafRef;
     return () => {
       if (mapMoveTimerRef.current) {
         clearTimeout(mapMoveTimerRef.current);
       }
-      if (opacityRafHandle.current !== null) {
-        cancelAnimationFrame(opacityRafHandle.current);
+      if (opacityRafRef.current !== null) {
+        cancelAnimationFrame(opacityRafRef.current);
       }
     };
   }, []);
@@ -824,7 +826,7 @@ export const MapPage = () => {
     } finally {
       setIsSuburbsLoading(false);
     }
-  }, [setIsSuburbsLoading, setSuburbs, setSuburbsError]);
+  }, []);
 
   useEffect(() => {
     fetchSuburbs();
@@ -850,7 +852,7 @@ export const MapPage = () => {
       const timer = setTimeout(() => setCanMountMap(true), 800);
       return () => clearTimeout(timer);
     }
-  }, [setCanMountMap]);
+  }, []);
 
 
   useEffect(() => {
@@ -872,12 +874,12 @@ export const MapPage = () => {
       if (!cancelled) setMapViewportLoadError(true);
     });
     return () => { cancelled = true; };
-  }, [canMountMap, mapViewportBundle, mapViewportLoadError, mapViewportRetryCount, setMapViewportBundle, setMapViewportLoadError]);
+  }, [canMountMap, mapViewportBundle, mapViewportLoadError, mapViewportRetryCount]);
 
   const retryMapViewportLoad = useCallback(() => {
     setMapViewportLoadError(false);
     setMapViewportRetryCount((count) => count + 1);
-  }, [setMapViewportLoadError, setMapViewportRetryCount]);
+  }, []);
 
   useEffect(() => {
     const handler = (e: any) => {
@@ -1053,7 +1055,7 @@ export const MapPage = () => {
       window.removeEventListener('capewise:open-gis-agent', handleOpenGisAgent);
       window.removeEventListener('capewise:gis-agent:query', handleGisAgentQuery);
     };
-  }, [isPanelExpanded, setIsOpenDataModalOpen, setIsPanelExpanded, setPendingGisAgentQuery, setShowGisAgent]);
+  }, [isPanelExpanded]);
 
   // Canvas Docking, Mutual Exclusivity & Inert State Preservation between Drawer and MapRightRail
   const drawerScrollTopRef = useRef<number>(0);
@@ -1084,13 +1086,44 @@ export const MapPage = () => {
       }
     }, 400); // 400ms debouncing to restrict recalculation overhead on navigation triggers
     return () => clearTimeout(handler);
-  }, [throttledCoords.latitude, throttledCoords.longitude, viewState.zoom, setViewportBBox]);
+  }, [throttledCoords.latitude, throttledCoords.longitude, viewState.zoom]);
 
   // 3. Database Subscriptions & Fetching Hooks
-  const { drawings, createDrawing, updateDrawing, deleteDrawing, fetchDrawings } = useDrawings(activeProject?.id);
-  const { annotations, createAnnotation, updateAnnotation, deleteAnnotation } = useAnnotations(activeProject?.id);
-  const { savedMaps } = useSavedMaps(activeProject?.id);
-  const { bookmarks, createBookmark } = useBookmarks(activeProject?.id);
+  const {
+    drawings,
+    isLoading: isLoadingDrawings,
+    error: drawingsError,
+    createDrawing,
+    updateDrawing,
+    deleteDrawing,
+    fetchDrawings,
+  } = useDrawings(activeProject?.id);
+  const {
+    annotations,
+    isLoading: isLoadingAnnotations,
+    error: annotationsError,
+    createAnnotation,
+    updateAnnotation,
+    deleteAnnotation,
+    fetchAnnotations,
+  } = useAnnotations(activeProject?.id);
+  const {
+    savedMaps,
+    isLoading: isLoadingSavedMaps,
+    error: savedMapsError,
+    fetchSavedMaps,
+    updateSavedMap,
+    deleteSavedMap,
+  } = useSavedMaps(activeProject?.id);
+  const {
+    bookmarks,
+    isLoading: isLoadingBookmarks,
+    error: bookmarksError,
+    fetchBookmarks,
+    createBookmark,
+    updateBookmark,
+    deleteBookmark,
+  } = useBookmarks(activeProject?.id);
   const { validateAddress } = useAddressValidation();
 
   // 4. Client-side Spatial Bounding Box (BBOX) Optimizations to prevent map lag and database streaming bloat
@@ -1142,7 +1175,7 @@ export const MapPage = () => {
       window.removeEventListener('google-maps-auth-failure', handleMapsFailure);
       window.removeEventListener('cct-server-offline', handleCctOffline);
     };
-  }, [setMapsAuthError]);
+  }, []);
 
   // Slice 1 Stage 1: parcel-selection + property-drawer state extracted to
   // src/pages/app/map/useParcelSelection.ts (commit 2). Handlers, effects and
@@ -1262,7 +1295,7 @@ export const MapPage = () => {
     return () => {
       window.removeEventListener('capewise:3d-envelope-setbacks-toggle', handleSetbacksToggle);
     };
-  }, [setIs3dSetbacksActive]);
+  }, []);
 
   const handleAddCurrentFeatureToAssembly = useCallback(() => {
     if (!selectedErf) return;
@@ -1284,39 +1317,29 @@ export const MapPage = () => {
       return [...prev, newParcel];
     });
     setDrawerOpen(true);
-  }, [selectedErf, setAssembledParcels, setDrawerOpen]);
+  }, [selectedErf]);
 
   const handleRemoveAssembledParcel = useCallback((id: string) => {
     setAssembledParcels((prev) => prev.filter((p) => p.id !== id));
-  }, [setAssembledParcels]);
+  }, []);
 
   const handleClearAssembly = useCallback(() => {
     setAssembledParcels([]);
     setIs3dEnvelopeActive(false);
     setEnvelopeScenario(null);
-  }, [setAssembledParcels, setEnvelopeScenario, setIs3dEnvelopeActive]);
-
-  const selectedErfSyncRef = useRef(selectedErf);
-  selectedErfSyncRef.current = selectedErf;
-  const drawerOpenSyncRef = useRef(drawerOpen);
-  drawerOpenSyncRef.current = drawerOpen;
-  const searchParamsSyncRef = useRef(searchParams);
-  searchParamsSyncRef.current = searchParams;
-  const isPanelExpandedSyncRef = useRef(isPanelExpanded);
-  isPanelExpandedSyncRef.current = isPanelExpanded;
+  }, []);
 
   // Synchronize URL search params (?erf, ?tab) with MapPage state
   useEffect(() => {
     const erfParam = searchParams.get('erf');
     const tabParam = searchParams.get('tab');
     const locationParam = searchParams.get('location');
-    const currentSelectedErf = selectedErfSyncRef.current;
 
     // DEF-013: When a location filter is applied while a parcel is selected,
     // clear the parcel selection — the selected parcel may not be in the
     // filtered area, and showing a stale parcel beside a filtered viewport
     // is misleading.
-    if (locationParam && erfParam && currentSelectedErf && drawerOpenSyncRef.current) {
+    if (locationParam && erfParam && selectedErf && drawerOpen) {
       setSelectedErf(null);
       setDrawerOpen(false);
       setRightDrawerTab('overview');
@@ -1333,9 +1356,9 @@ export const MapPage = () => {
     if (erfParam) {
       const cleanId = erfParam.replace(/^erf\s*/i, '').replace(/^wcgp-/i, '');
       const alreadySelected =
-        currentSelectedErf &&
-        (currentSelectedErf.id === erfParam ||
-          String(currentSelectedErf.erfNumber || '').toLowerCase() === cleanId.toLowerCase());
+        selectedErf &&
+        (selectedErf.id === erfParam ||
+          String(selectedErf.erfNumber || '').toLowerCase() === cleanId.toLowerCase());
 
       if (!alreadySelected) {
         getLiveErfRecordById(cleanId, {
@@ -1386,18 +1409,17 @@ export const MapPage = () => {
       cancelled = true;
       abortController.abort();
     };
-  }, [searchParams, setDrawerOpen, setRightDrawerTab, setSearchParams, setSelectedErf, toast]);
+  }, [searchParams]);
 
   // Synchronize MapPage selection & drawer tab back to URL search params & record activity in telemetry
   useEffect(() => {
-    const currentParams = searchParamsSyncRef.current;
     if (selectedErf && drawerOpen) {
-      const currentErf = currentParams.get('erf');
-      const currentTab = currentParams.get('tab');
+      const currentErf = searchParams.get('erf');
+      const currentTab = searchParams.get('tab');
       const targetErf = selectedErf.erfNumber || selectedErf.id;
       const targetTab = rightDrawerTab || 'overview';
       if (currentErf !== targetErf || currentTab !== targetTab) {
-        const nextParams = new URLSearchParams(currentParams);
+        const nextParams = new URLSearchParams(searchParams);
         nextParams.set('erf', targetErf);
         nextParams.set('tab', targetTab);
         setSearchParams(nextParams, { replace: true });
@@ -1409,35 +1431,35 @@ export const MapPage = () => {
         suburb: selectedErf.suburb,
         zoning: selectedErf.zoning
       });
-    } else if (!drawerOpen && currentParams.has('erf')) {
-      const nextParams = new URLSearchParams(currentParams);
+    } else if (!drawerOpen && searchParams.has('erf')) {
+      const nextParams = new URLSearchParams(searchParams);
       nextParams.delete('erf');
       nextParams.delete('tab');
       setSearchParams(nextParams, { replace: true });
     }
-  }, [selectedErf, drawerOpen, rightDrawerTab, setSearchParams]);
+  }, [selectedErf, drawerOpen, rightDrawerTab]);
 
   // Responsive Layout Mutual Exclusivity: On <1280px viewports, auto-collapse panels
   useEffect(() => {
     if (typeof window !== 'undefined' && window.innerWidth < 1280) {
-      if (drawerOpen && isPanelExpandedSyncRef.current) {
+      if (drawerOpen && isPanelExpanded) {
         setIsPanelExpanded(false);
       }
     }
-  }, [drawerOpen, setIsPanelExpanded]);
+  }, [drawerOpen]);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && window.innerWidth < 1280) {
-      if (isPanelExpanded && drawerOpenSyncRef.current) {
+      if (isPanelExpanded && drawerOpen) {
         setDrawerOpen(false);
       }
     }
-  }, [isPanelExpanded, setDrawerOpen]);
+  }, [isPanelExpanded]);
 
   const handleToggle3dEnvelope = useCallback((active: boolean, scenario: BulkScenario) => {
     setIs3dEnvelopeActive(active);
     setEnvelopeScenario(scenario);
-  }, [setEnvelopeScenario, setIs3dEnvelopeActive]);
+  }, []);
 
   const parcel3dMassingEnvelopeGeoJson = useMemo(() => {
     const isMassingTabActive = drawerOpen && rightDrawerTab === 'massing3d';
@@ -1502,7 +1524,7 @@ export const MapPage = () => {
       const timer = setTimeout(() => setToastMsg(null), 3000);
       return () => clearTimeout(timer);
     }
-  }, [toastMsg, setToastMsg]);
+  }, [toastMsg]);
   
   // OSINT state
   const [osintPending, setOsintPending] = useState<{layerId: string, feature: any} | null>(null);
@@ -1514,7 +1536,7 @@ export const MapPage = () => {
   // Mount only on first open; latched so close/reopen keeps drawer state.
   useEffect(() => {
     if (drawerOpen || osintDrawerInfo) setDrawerMounted(true);
-  }, [drawerOpen, osintDrawerInfo, setDrawerMounted]);
+  }, [drawerOpen, osintDrawerInfo]);
 
   // Zero-padding policy (2026-10-04 Remediation): Panel physically resizes DOM container,
   // triggering map.resize() to center parcels naturally without camera double-padding.
@@ -1554,29 +1576,27 @@ export const MapPage = () => {
       if (canIdle) window.cancelIdleCallback(handle as number);
       else window.clearTimeout(handle as number);
     };
-  }, [isMapReady, setBasemapMounted]);
+  }, [isMapReady]);
 
   // R3: Dynamic Camera Tilt & Perspective Coordination for 3D Massing
-  const selectedErfId = selectedErf?.id;
   useEffect(() => {
     if (!mapRef.current || !isMapReady) return;
-    const currentSelectedErf = selectedErfSyncRef.current;
 
-    if (drawerOpen && rightDrawerTab === 'massing3d' && currentSelectedErf) {
+    if (drawerOpen && rightDrawerTab === 'massing3d' && selectedErf) {
       let centerLng: number | undefined;
       let centerLat: number | undefined;
 
-      if (currentSelectedErf.center) {
-        if (Array.isArray(currentSelectedErf.center)) {
-          centerLng = currentSelectedErf.center[0];
-          centerLat = currentSelectedErf.center[1];
+      if (selectedErf.center) {
+        if (Array.isArray(selectedErf.center)) {
+          centerLng = selectedErf.center[0];
+          centerLat = selectedErf.center[1];
         } else {
-          centerLng = (currentSelectedErf.center as any).lng;
-          centerLat = (currentSelectedErf.center as any).lat;
+          centerLng = (selectedErf.center as any).lng;
+          centerLat = (selectedErf.center as any).lat;
         }
-      } else if (currentSelectedErf.geometry) {
+      } else if (selectedErf.geometry) {
         try {
-          const centroid = turf.centroid(currentSelectedErf.geometry as any);
+          const centroid = turf.centroid(selectedErf.geometry as any);
           centerLng = centroid.geometry.coordinates[0];
           centerLat = centroid.geometry.coordinates[1];
         } catch {
@@ -1612,7 +1632,7 @@ export const MapPage = () => {
         // Safeguard
       }
     }
-  }, [drawerOpen, rightDrawerTab, selectedErfId, isMapReady]);
+  }, [drawerOpen, rightDrawerTab, selectedErf?.id, isMapReady]);
 
   // Synthetic planning overlays (zonation, landUse, heritage, d3ZoningIntensity)
   // are imported from ./map/mapOverlayRegistry to preserve modularity and bundle hygiene (Phase 3.3).
@@ -1737,7 +1757,7 @@ export const MapPage = () => {
       setIsBufferPanelOpen(false);
       setShowBuffer(false);
     }
-  }, [showGeoprocessing, setIsBufferPanelOpen, setIsToolsOpen, setShowBuffer]);
+  }, [showGeoprocessing]);
 
   // Derived center for buffer from last selection or selectedErf
   const selectedParcelCenter = (() => {
@@ -1800,7 +1820,7 @@ export const MapPage = () => {
       }
       return next;
     });
-  }, [setIs3DMap, setViewState]);
+  }, []);
 
   const handleResetNorth = useCallback(() => {
     if (mapRef.current) {
@@ -1812,7 +1832,7 @@ export const MapPage = () => {
       });
       setViewState(vs => ({ ...vs, pitch: 0, bearing: 0 }));
     }
-  }, [setViewState]);
+  }, []);
 
   const handleJumpToLocation = useCallback((center: { lat: number; lng: number }, zoom = 15) => {
     if (mapRef.current) {
@@ -1824,7 +1844,7 @@ export const MapPage = () => {
       });
       setViewState(vs => ({ ...vs, latitude: center.lat, longitude: center.lng, zoom }));
     }
-  }, [setViewState]);
+  }, []);
 
   // Zoom callbacks for UnifiedMapControlStack (replaces MapController internal zoom)
   const handleZoomIn = useCallback(() => {
@@ -1866,16 +1886,6 @@ export const MapPage = () => {
     is3D: is3DMap
   });
 
-  const setActiveLayers = useCallback((updater: React.SetStateAction<string[]>) => {
-    setActiveLayersRaw((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      // Guarantee canonicalized and unique layers to prevent duplicated UI toolbars or repeated data layers
-      const canonicalized = next.map(migrateLegacyLayerId);
-      const unique = Array.from(new Set(canonicalized));
-      return unique;
-    });
-  }, [setActiveLayersRaw]);
-
   useEffect(() => {
     const handleAddCustomSource = (e: any) => {
       const source = e.detail;
@@ -1893,7 +1903,7 @@ export const MapPage = () => {
     
     window.addEventListener('map:add-custom-source', handleAddCustomSource);
     return () => window.removeEventListener('map:add-custom-source', handleAddCustomSource);
-  }, [setActiveLayers, setCustomSources]);
+  }, []);
 
   useEffect(() => {
     const handleCenterOnFeature = (e: any) => {
@@ -1963,7 +1973,7 @@ export const MapPage = () => {
     };
     window.addEventListener('drawing:delete', handleDeleteEvent);
     return () => window.removeEventListener('drawing:delete', handleDeleteEvent);
-  }, [fetchDrawings, setDrawerOpen, setSelectedDrawingId, setSelectedErf]);
+  }, [drawings, deleteDrawing]);
 
   useEffect(() => {
     const handleBufferEvent = async (e: any) => {
@@ -2015,7 +2025,7 @@ export const MapPage = () => {
     };
     window.addEventListener('drawing:buffer', handleBufferEvent);
     return () => window.removeEventListener('drawing:buffer', handleBufferEvent);
-  }, [drawings, createDrawing, toast]);
+  }, [drawings, createDrawing]);
 
   const isLighthouseAudit = useMemo(() => detectLighthouseAudit(typeof navigator !== 'undefined' ? navigator : undefined), []);
 
@@ -2054,7 +2064,18 @@ export const MapPage = () => {
       cancelled = true;
       controller.abort();
     };
-  }, [showSuburbChoropleth, suburbChoroplethMetric, setSuburbChoroplethError, setSuburbChoroplethFeatures, setSuburbChoroplethLoading]);
+  }, [showSuburbChoropleth, suburbChoroplethMetric]);
+
+  
+  const setActiveLayers = useCallback((updater: React.SetStateAction<string[]>) => {
+    setActiveLayersRaw((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      // Guarantee canonicalized and unique layers to prevent duplicated UI toolbars or repeated data layers
+      const canonicalized = next.map(migrateLegacyLayerId);
+      const unique = Array.from(new Set(canonicalized));
+      return unique;
+    });
+  }, []);
 
   const sourceManagerSources: MapSourceContract[] = useMemo(() => {
     const map = new globalThis.Map<string, MapSourceContract>();
@@ -2174,7 +2195,7 @@ export const MapPage = () => {
     setTimeout(() => {
       mapRef.current?.resize();
     }, 150);
-  }, [setSelectedLayerId]);
+  }, []);
 
   const handleToggleLayerPanel = useCallback(() => {
     setLayerPanelOpen(prev => !prev);
@@ -2182,7 +2203,7 @@ export const MapPage = () => {
     setTimeout(() => {
       mapRef.current?.resize();
     }, 100);
-  }, [setLayerPanelOpen]);
+  }, []);
 
   const handleToggleFilterPanel = useCallback(() => {
     setLayerPanelOpen(true);
@@ -2190,7 +2211,7 @@ export const MapPage = () => {
     setTimeout(() => {
       mapRef.current?.resize();
     }, 100);
-  }, [setLayerPanelOpen]);
+  }, []);
 
   // Synchronize MapLibre GL canvas with WorkspacePanelLayout panel expand/collapse/resize events
   useEffect(() => {
@@ -2271,7 +2292,7 @@ export const MapPage = () => {
       }
       initialLockRef.current = true;
     }
-  }, [profile, layerPrefs, location.state, setActiveLayers, setLayerOpacities, setMapTheme, setViewState]);
+  }, [profile, layerPrefs, location.state]);
 
   const handleToggleLayer = useCallback((layerId: string) => {
     setActiveLayers((prev) => {
@@ -2472,7 +2493,7 @@ export const MapPage = () => {
       window.removeEventListener('gis:layers', handleGisLayers);
       window.removeEventListener('map:activate-layer', handleActivateLayer);
     };
-  }, [setActiveLayers, setBufferFeature, setBufferResults, setLayerOpacities, setShowBuffer]);
+  }, []);
 
   useEffect(() => {
     let featureGeometry = null;
@@ -2539,7 +2560,7 @@ export const MapPage = () => {
       setBufferFeature(null);
       setBufferResults([]);
     }
-  }, [showBuffer, selectedErf, selectedDrawingId, drawings, setBufferFeature, setBufferResults, setIsAnalyzingBuffer]);
+  }, [showBuffer, selectedErf, selectedDrawingId, drawings]);
 
   // Auto-clear volatile buffer when selected parcel is cleared
   useEffect(() => {
@@ -2548,7 +2569,7 @@ export const MapPage = () => {
       setBufferFeature(null);
       setBufferResults([]);
     }
-  }, [selectedErf, setBufferFeature, setBufferResults, setShowBuffer]);
+  }, [selectedErf]);
 
   
 
@@ -2595,10 +2616,262 @@ export const MapPage = () => {
     } finally {
       setIsSavingBuffer(false);
     }
-  }, [bufferFeature, selectedErf, createDrawing, activeProject?.id, activeLayers, toast, setActiveLayers, setIsSavingBuffer]);
+  }, [bufferFeature, selectedErf, createDrawing, activeProject?.id, activeLayers, toast]);
 
-  const compareItemsRef = useRef(compareItems);
-  compareItemsRef.current = compareItems;
+  const restoreSavedMap = useCallback(
+    (sm: SavedMap, options?: { isCancelled?: () => boolean; announce?: boolean }) => {
+      setViewState({
+        longitude: sm.viewport.longitude,
+        latitude: sm.viewport.latitude,
+        zoom: sm.viewport.zoom,
+        pitch: sm.viewport.pitch || 0,
+        bearing: sm.viewport.bearing || 0,
+      });
+      mapRef.current?.flyTo({
+        center: [sm.viewport.longitude, sm.viewport.latitude],
+        zoom: sm.viewport.zoom,
+        pitch: sm.viewport.pitch || 0,
+        bearing: sm.viewport.bearing || 0,
+        duration: 1200,
+        essential: true,
+      });
+      if (sm.visibleLayers && sm.visibleLayers.length > 0) {
+        setActiveLayers(sm.visibleLayers);
+      } else {
+        console.info(`[SavedView] ${legacySaveReason(sm)}`);
+      }
+      try {
+        const extras = extractSaveViewExtras(sm as unknown as { viewport?: Record<string, unknown>; activeFilters?: Record<string, unknown> });
+        if (extras.baseMap) setBaseMap(extras.baseMap as any);
+        if (extras.mapTheme) setMapTheme(extras.mapTheme);
+        if (extras.layerOpacities) setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
+        if (isLegacyCameraOnlySave(sm as unknown as { visibleLayers?: unknown })) {
+          console.info(`[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`);
+        }
+      } catch (err) {
+        void err;
+      }
+      // Restore workspace context: selected parcel + compare tray
+      if (sm.selectedParcelId) {
+        (async () => {
+          const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
+          const { db } = await import('@/lib/firebase');
+          try {
+            const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
+            const snap = await getDocs(q);
+            if (options?.isCancelled?.()) return;
+            if (!snap.empty) {
+              setSelectedErf(snap.docs[0].data() as ErfRecord);
+            } else {
+              const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
+              if (match) setSelectedErf(match as unknown as ErfRecord);
+            }
+          } catch {
+            // ignore lookup errors
+          }
+        })();
+      }
+      if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
+        sm.compareTrayIds.slice(0, 4).forEach(cid => {
+          if (!compareItems.find(ci => ci.id === cid)) {
+            addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
+          }
+        });
+      }
+      if (options?.announce) {
+        toast({
+          title: 'Saved map restored',
+          description: `Restored "${sm.title}" viewport and layers.`,
+        });
+      }
+    },
+    [setViewState, setActiveLayers, setBaseMap, setMapTheme, setLayerOpacities, setSelectedErf, compareItems, addToCompare, toast],
+  );
+
+  const handleFocusBookmark = useCallback(
+    (bookmark: BookmarkItem) => {
+      const target = extractBookmarkTarget(bookmark);
+      if (!target) {
+        toast({
+          title: 'No coordinates available',
+          description: `"${bookmark.label}" does not contain a saved map extent.`,
+          variant: 'destructive',
+        });
+        return;
+      }
+      const nextZoom = target.zoom ?? 16;
+      setViewState((prev) => ({
+        ...prev,
+        longitude: target.center[0],
+        latitude: target.center[1],
+        zoom: nextZoom,
+      }));
+      mapRef.current?.flyTo({
+        center: target.center,
+        zoom: nextZoom,
+        duration: 1200,
+        essential: true,
+      });
+    },
+    [setViewState, toast],
+  );
+
+  const handleRenameBookmark = useCallback(
+    async (id: string, nextLabel: string) => {
+      try {
+        await updateBookmark(id, { label: nextLabel });
+        toast({ title: 'Bookmark renamed', description: `Renamed bookmark to "${nextLabel}".` });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to rename bookmark.';
+        toast({ title: 'Rename failed', description: msg, variant: 'destructive' });
+      }
+    },
+    [updateBookmark, toast],
+  );
+
+  const handleDeleteBookmark = useCallback(
+    async (id: string) => {
+      try {
+        await deleteBookmark(id);
+        toast({ title: 'Bookmark deleted', description: 'Removed bookmark from your workspace.' });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to delete bookmark.';
+        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
+      }
+    },
+    [deleteBookmark, toast],
+  );
+
+  const handleRenameSavedMap = useCallback(
+    async (id: string, nextTitle: string) => {
+      try {
+        await updateSavedMap(id, { title: nextTitle });
+        toast({ title: 'Saved map renamed', description: `Renamed saved map to "${nextTitle}".` });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to rename saved map.';
+        toast({ title: 'Rename failed', description: msg, variant: 'destructive' });
+      }
+    },
+    [updateSavedMap, toast],
+  );
+
+  const handleDeleteSavedMap = useCallback(
+    async (id: string) => {
+      try {
+        await deleteSavedMap(id);
+        toast({ title: 'Saved map deleted', description: 'Removed saved map from your workspace.' });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to delete saved map.';
+        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
+      }
+    },
+    [deleteSavedMap, toast],
+  );
+
+  const handleFocusDrawing = useCallback(
+    (drawing: Drawing) => {
+      const center = extractGeometryAnchor(drawing.geometry);
+      if (!center) {
+        toast({
+          title: 'Cannot focus drawing',
+          description: `"${drawing.title || 'Drawing'}" has no valid map geometry.`,
+          variant: 'destructive',
+        });
+        return;
+      }
+      setViewState((prev) => ({
+        ...prev,
+        longitude: center[0],
+        latitude: center[1],
+        zoom: Math.max(prev.zoom, 16),
+      }));
+      mapRef.current?.flyTo({
+        center,
+        zoom: 16,
+        duration: 1200,
+        essential: true,
+      });
+    },
+    [setViewState, toast],
+  );
+
+  const handleDeleteRailDrawing = useCallback(
+    async (id: string) => {
+      try {
+        await deleteDrawing(id);
+        drawRef.current?.delete(id);
+        setSelectedDrawingId((prev) => (prev === id ? null : prev));
+        toast({ title: 'Drawing deleted', description: 'Removed drawing from the active project.' });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to delete drawing.';
+        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
+      }
+    },
+    [deleteDrawing, toast],
+  );
+
+  const handleFocusAnnotation = useCallback(
+    (annotation: Annotation) => {
+      let center = extractGeometryAnchor(annotation.geometry);
+      if (!center && annotation.targetType === 'drawing' && annotation.targetId) {
+        const targetDrawing = drawings.find((d) => d.id === annotation.targetId);
+        if (targetDrawing) {
+          center = extractGeometryAnchor(targetDrawing.geometry);
+        }
+      }
+      if (center) {
+        setViewState((prev) => ({
+          ...prev,
+          longitude: center[0],
+          latitude: center[1],
+          zoom: Math.max(prev.zoom, 16),
+        }));
+        mapRef.current?.flyTo({
+          center,
+          zoom: 16,
+          duration: 1200,
+          essential: true,
+        });
+        return;
+      }
+      const parcelLookupId = annotation.parcelId || annotation.targetId;
+      if (parcelLookupId) {
+        const matched = CADASTRE_PARCELS_STORE.find(
+          (p) => p.id === parcelLookupId || p.erfNumber === parcelLookupId,
+        );
+        if (matched?.center) {
+          setSelectedErf(matched as unknown as ErfRecord);
+          setDrawerOpen(true);
+          mapRef.current?.flyTo({
+            center: [matched.center.lng, matched.center.lat],
+            zoom: 17,
+            duration: 1200,
+            essential: true,
+          });
+          return;
+        }
+      }
+      toast({
+        title: 'No geometry attached',
+        description: `"${annotation.title || 'Annotation'}" is not anchored to a map coordinate.`,
+      });
+    },
+    [drawings, setViewState, setSelectedErf, setDrawerOpen, toast],
+  );
+
+  const handleDeleteAnnotation = useCallback(
+    async (id: string) => {
+      try {
+        await deleteAnnotation(id);
+        toast({ title: 'Annotation deleted', description: 'Removed annotation from the active project.' });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to delete annotation.';
+        toast({ title: 'Delete failed', description: msg, variant: 'destructive' });
+      }
+    },
+    [deleteAnnotation, toast],
+  );
+
   const zoomToErfPolygonRef = useRef<(erf: ErfRecord) => void>(() => {});
 
   // Focus ERF handling from Search, Planning Studio, or Saved Map
@@ -2677,56 +2950,7 @@ export const MapPage = () => {
         handledSavedMapIdRef.current = stateA.savedMapId;
         const sm = savedMaps.find((m) => m.id === stateA.savedMapId);
         if (sm) {
-          setViewState({
-            longitude: sm.viewport.longitude,
-            latitude: sm.viewport.latitude,
-            zoom: sm.viewport.zoom,
-            pitch: sm.viewport.pitch || 0,
-            bearing: sm.viewport.bearing || 0,
-          });
-          if (sm.visibleLayers && sm.visibleLayers.length > 0) {
-            setActiveLayers(sm.visibleLayers);
-          } else {
-            console.info(`[SavedView] ${legacySaveReason(sm)}`);
-          }
-          try {
-            const extras = extractSaveViewExtras(sm as unknown as { viewport?: Record<string, unknown>; activeFilters?: Record<string, unknown> });
-            if (extras.baseMap) setBaseMap(extras.baseMap as any);
-            if (extras.mapTheme) setMapTheme(extras.mapTheme);
-            if (extras.layerOpacities) setLayerOpacities((prev) => ({ ...prev, ...extras.layerOpacities }));
-            if (isLegacyCameraOnlySave(sm as unknown as { visibleLayers?: unknown })) {
-              console.info(`[SavedView] ${legacySaveReason(sm as unknown as { visibleLayers?: unknown })}`);
-            }
-          } catch (err) {
-            void err;
-          }
-          // Restore workspace context: selected parcel + compare tray
-          if (sm.selectedParcelId) {
-            (async () => {
-              const { collection, query, where, limit, getDocs } = await import('firebase/firestore');
-              const { db } = await import('@/lib/firebase');
-              try {
-                const q = query(collection(db, 'erfs'), where('erfNumber', '==', sm.selectedParcelId), limit(1));
-                const snap = await getDocs(q);
-                if (cancelled) return;
-                if (!snap.empty) {
-                  setSelectedErf(snap.docs[0].data() as ErfRecord);
-                } else {
-                  const match = CADASTRE_PARCELS_STORE.find(p => p.erfNumber === sm.selectedParcelId || p.id === sm.selectedParcelId);
-                  if (match) setSelectedErf(match as unknown as ErfRecord);
-                }
-              } catch {
-                // ignore lookup errors
-              }
-            })();
-          }
-          if (sm.compareTrayIds && sm.compareTrayIds.length > 0) {
-            sm.compareTrayIds.slice(0, 4).forEach(cid => {
-              if (!compareItemsRef.current.find(ci => ci.id === cid)) {
-                addToCompare({ id: cid, type: 'parcel', title: cid, projectId: sm.projectId ?? null });
-              }
-            });
-          }
+          restoreSavedMap(sm, { isCancelled: () => cancelled });
         }
       }
     } else if (stateA?.focusErf) {
@@ -2789,7 +3013,7 @@ export const MapPage = () => {
       }
     }
     return () => { cancelled = true; };
-  }, [location.state, savedMaps, addToCompare, setActiveLayers, setDrawerOpen, setLayerOpacities, setMapTheme, setSelectedErf, setShowBuffer, setViewState]);
+  }, [location.state, savedMaps, lastProcessedLocationStateRef]);
 
   // Listen for omni:select-property events from OmniSearchPalette
   useEffect(() => {
@@ -2811,7 +3035,7 @@ export const MapPage = () => {
       window.removeEventListener('omni:focus-erf', handleOmniSelect as EventListener);
       window.removeEventListener('omni:select-property', handleOmniSelect as EventListener);
     };
-  }, [setDrawerOpen, setIsToolsOpen, setSelectedErf, setShowGisAgent, setShowMarketChat]);
+  }, []);
 
   // Sync existing drawings with MapboxDraw
   useEffect(() => {
@@ -2908,7 +3132,7 @@ export const MapPage = () => {
       longitude: lng,
       latitude: lat
     }));
-  }, [setViewState]);
+  }, []);
 
   // Zoom to the browser's reported location. Feeds the userLocation source that
   // was already rendered but never populated, so the locate control now has a
@@ -2934,7 +3158,7 @@ export const MapPage = () => {
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
     );
-  }, [setViewState]);
+  }, []);
 
   const mouseMoveRafRef = useRef<number | null>(null);
   const mousePosRef = useRef<{x: number, y: number} | null>(null);
@@ -2986,7 +3210,7 @@ export const MapPage = () => {
       }
       mouseMoveRafRef.current = null;
     });
-  }, [isHoverInspectActive, drawMode, setHoveredFeature, setHoveredParcel, setMousePos]);
+  }, [isHoverInspectActive, drawMode]);
 
   // Keep refs in sync with state so event-handler callbacks can drop
   // mousePos/hoveredFeature from their dep arrays. These were updated by the
@@ -3014,7 +3238,7 @@ export const MapPage = () => {
     evt.preventDefault();
     const { lng, lat } = evt.lngLat;
     setContextMenu({ x: evt.point.x, y: evt.point.y, lng, lat });
-  }, [setContextMenu]);
+  }, []);
   const handleViewportError = useCallback((err: any) => {
     const msg = err?.error?.message || String(err?.error || '');
     if (msg.includes('openaerialmap.org')) {
@@ -3029,7 +3253,7 @@ export const MapPage = () => {
     } else {
       console.warn('[MapLibre] Handled map event:', msg || err);
     }
-  }, [setActiveLayers, setOamHealth]);
+  }, []);
   const handleViewportClick = useCallback(async (evt: any) => {
     if (contextMenuRef.current) {
       setContextMenu(null);
@@ -3064,7 +3288,7 @@ export const MapPage = () => {
     } finally {
       setIsFetchingFeature(false);
     }
-  }, [drawMode, isBufferPicking, parametricBuffer, setContextMenu, setDrawerOpen, setIsBufferPicking, setIsFetchingFeature, setSelectedErf]);
+  }, []);
 
   // Task-2 perf: DrawControl mounts lazily on first draw-tool activation, i.e.
   // AFTER the click that requested the mode — flush any pending mode (+ its
@@ -3077,7 +3301,7 @@ export const MapPage = () => {
       setActiveLayers((prev) => (prev.includes("user_drawings") ? prev : [...prev, "user_drawings"]));
       applyDrawModeToControl(drawRef.current, pending, () => setIsBufferPanelOpen(true));
     }
-  }, [setActiveLayers, setDrawEpoch, setIsBufferPanelOpen]);
+  }, [setActiveLayers]);
 
   const handleModeChange = useCallback((mode: DrawMode) => {
     setDrawMode(mode);
@@ -3178,7 +3402,7 @@ export const MapPage = () => {
     }
     checkProximityToCriticalUtilities(feature);
     calculateLiveMeasurement(feature);
-    let newDrawingId: string | null;
+    let newDrawingId: string | null = null;
     try {
       newDrawingId = await createDrawing({
         title: "New Drawing",
@@ -3274,19 +3498,16 @@ export const MapPage = () => {
     }
   };
 
-  const handleSelectionModeChangeRef = useRef(handleSelectionModeChange);
-  handleSelectionModeChangeRef.current = handleSelectionModeChange;
-
   // Keyboard shortcuts for selection modes (1-4) when not typing
   React.useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === '1') handleSelectionModeChangeRef.current('single');
-      if (e.key === '2') handleSelectionModeChangeRef.current('multi');
-      if (e.key === '3') handleSelectionModeChangeRef.current('lasso');
-      if (e.key === '4') handleSelectionModeChangeRef.current('box');
+      if (e.key === '1') handleSelectionModeChange('single');
+      if (e.key === '2') handleSelectionModeChange('multi');
+      if (e.key === '3') handleSelectionModeChange('lasso');
+      if (e.key === '4') handleSelectionModeChange('box');
       if (e.key === 'Escape') {
         if (contextMenu) {
           setContextMenu(null);
@@ -3313,7 +3534,7 @@ export const MapPage = () => {
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [spatialSelection, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf, setContextMenu, setDrawerOpen, setPopupInfo, setSelectedErf]);
+  }, [spatialSelection.mode, spatialSelection.selectedCount, spatialSelection.clear, contextMenu, osintDrawerInfo, drawerOpen, popupInfo, selectedErf]);
 
   const handleDeleteDrawing = async () => {
     if (selectedDrawingId) {
@@ -3396,7 +3617,7 @@ export const MapPage = () => {
   const handleCreateAnnotationAt = async (lng: number, lat: number) => {
     const title = `Erf Annotation Node (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
     const geom = { type: "Point", coordinates: [lng, lat] };
-    let newDrawingId: string | null;
+    let newDrawingId: string | null = null;
     try {
       newDrawingId = await createDrawing({
         title,
@@ -3688,7 +3909,7 @@ export const MapPage = () => {
       if (showMarketChat) setShowMarketChat(false);
       if (showGisAgent) setShowGisAgent(false);
     }
-  }, [drawMode, layerPanelOpen, filterPanelOpen, drawerOpen, isBufferPanelOpen, showMarketChat, showGisAgent, setDrawerOpen, setFilterPanelOpen, setIsBufferPanelOpen, setLayerPanelOpen, setShowGisAgent, setShowMarketChat]);
+  }, [drawMode, layerPanelOpen, filterPanelOpen, drawerOpen, isBufferPanelOpen, showMarketChat, showGisAgent]);
 
   // Canvas Docking, Mutual Exclusivity & Inert State Preservation between Drawer and MapRightRail
   useEffect(() => {
@@ -4076,7 +4297,7 @@ export const MapPage = () => {
 
           <div className="text-xs text-surface-500 bg-surface-50 dark:bg-surface-100 p-3.5 rounded-lg border border-surface-200 dark:border-surface-300 text-left font-mono leading-relaxed">
             <span className="font-bold text-surface-900 block mb-1">Administrative Guidelines:</span>
-            To access client-side map visualizers, custom drawing tools, or Cape Town statutory tariff matrices, go to the <b className="text-surface-900">User Directory</b> and trigger an <b className="text-primary-400">Impersonation Session</b> for a tenant administration account.
+            To access client-side map visualizers, custom drawing tools, or Cape Town statutory tariff matrices, go to the <b className="text-surface-900">User Directory</b> and trigger an <b className="text-cyan-400">Impersonation Session</b> for a tenant administration account.
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 pt-2">
@@ -4088,7 +4309,7 @@ export const MapPage = () => {
             </button>
             <button
               onClick={() => navigate('/app/admin-users')}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-surface-800 hover:bg-surface-800 text-surface-300 border border-surface-700 text-xs font-semibold tracking-wide transition-colors cursor-pointer shadow-lg shadow-primary-600/10"
+              className="flex-1 py-2.5 px-4 rounded-xl bg-surface-800 hover:bg-surface-800 text-surface-300 border border-surface-700 text-xs font-semibold tracking-wide transition-colors cursor-pointer shadow-lg shadow-cyan-600/10"
             >
               Control Center Users
             </button>
@@ -4102,7 +4323,6 @@ export const MapPage = () => {
     <MapWorkspaceProvider>
       <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
-      <GuestMapTip />
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
         leftPanelContent={
@@ -4120,20 +4340,39 @@ export const MapPage = () => {
               </div>
             }
             bookmarksContent={
-              <div className="p-4 bg-surface-50 dark:bg-surface-100 space-y-3">
-                <p className="text-xs text-surface-600 dark:text-surface-400">
-                  Save current parcel views, extents, and spatial analysis snapshots to your project bookmarks.
-                </p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setBookmarkDialogOpen(true)}
-                  className="w-full text-xs font-semibold cursor-pointer"
-                >
-                  <Bookmark className="w-3.5 h-3.5 mr-1.5" />
-                  Add New Bookmark
-                </Button>
-              </div>
+              <RailBookmarksPanel
+                bookmarks={bookmarks}
+                savedMaps={savedMaps}
+                isLoadingBookmarks={isLoadingBookmarks}
+                isLoadingSavedMaps={isLoadingSavedMaps}
+                bookmarksError={bookmarksError}
+                savedMapsError={savedMapsError}
+                onAddBookmark={() => setBookmarkDialogOpen(true)}
+                onFocusBookmark={handleFocusBookmark}
+                onRenameBookmark={handleRenameBookmark}
+                onDeleteBookmark={handleDeleteBookmark}
+                onRestoreSavedMap={(sm) => restoreSavedMap(sm, { announce: true })}
+                onRenameSavedMap={handleRenameSavedMap}
+                onDeleteSavedMap={handleDeleteSavedMap}
+                onRetryBookmarks={fetchBookmarks}
+                onRetrySavedMaps={fetchSavedMaps}
+              />
+            }
+            projectsContent={
+              <RailProjectsPanel
+                drawings={drawings}
+                annotations={annotations}
+                isLoadingDrawings={isLoadingDrawings}
+                isLoadingAnnotations={isLoadingAnnotations}
+                drawingsError={drawingsError}
+                annotationsError={annotationsError}
+                onFocusDrawing={handleFocusDrawing}
+                onDeleteDrawing={handleDeleteRailDrawing}
+                onFocusAnnotation={handleFocusAnnotation}
+                onDeleteAnnotation={handleDeleteAnnotation}
+                onRetryDrawings={fetchDrawings}
+                onRetryAnnotations={fetchAnnotations}
+              />
             }
             layerPanelContent={
               <MapWorkspacePanels
@@ -5796,11 +6035,11 @@ export const MapPage = () => {
                 {/* Center plus and circle */}
                 <div className="relative flex items-center justify-center">
                   {/* Horizontal line */}
-                  <div className="absolute w-8 h-0.5 bg-state-error shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
+                  <div className="absolute w-8 h-0.5 bg-rose-500 shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
                   {/* Vertical line */}
-                  <div className="absolute h-8 w-0.5 bg-state-error shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
+                  <div className="absolute h-8 w-0.5 bg-rose-500 shadow-[0_1px_3px_rgba(0,0,0,0.4)] rounded-full" />
                   {/* Center circle */}
-                  <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-state-error bg-surface-50/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
+                  <div className="absolute w-3.5 h-3.5 rounded-full border-2 border-rose-500 bg-surface-50/50 shadow-[0_1px_3px_rgba(0,0,0,0.4)]" />
                   
                   {/* Coordinate Display Badge */}
                   <div className={cn(
@@ -6232,7 +6471,7 @@ export const MapPage = () => {
                 initial={{ y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: -20, opacity: 0 }}
-                className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
+                className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-rose-900/10 flex items-center gap-3 pointer-events-auto"
               >
                 <div className="flex gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
@@ -6248,7 +6487,7 @@ export const MapPage = () => {
                 initial={{ scale: 0.9, y: -10, opacity: 0 }}
                 animate={{ scale: 1, y: 0, opacity: 1 }}
                 exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="bg-state-error/95 backdrop-blur border border-state-error-border shadow-xl rounded-lg p-3 text-xs text-state-error pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-state-error/20"
+                className="bg-red-50/95 backdrop-blur border border-red-200 shadow-xl rounded-lg p-3 text-xs text-red-700 pointer-events-auto flex items-start gap-2.5 max-w-[320px] relative z-[var(--z-drawer,50)] ring-2 ring-red-500/20"
               >
                 <AlertTriangle className="h-5 w-5 text-state-error shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0 pr-4">
@@ -6453,7 +6692,7 @@ export const MapPage = () => {
               onClick={() => handleCenterHere(contextMenu.lng, contextMenu.lat)}
               className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
             >
-              <Compass className="h-4 w-4 text-primary-400" />
+              <Compass className="h-4 w-4 text-violet-400" />
               <span>Center Here</span>
             </button>
 
@@ -6469,7 +6708,7 @@ export const MapPage = () => {
               onClick={() => handleCreateAnnotationAt(contextMenu.lng, contextMenu.lat)}
               className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 text-surface-900 flex items-center gap-2"
             >
-              <FileText className="h-4 w-4 text-primary-400" />
+              <FileText className="h-4 w-4 text-blue-400" />
               <span>Create New Annotation</span>
             </button>
 
@@ -6492,7 +6731,7 @@ export const MapPage = () => {
               }}
               className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-900 text-surface-200 flex items-center gap-2"
             >
-              <Disc3 className="h-4 w-4 text-state-error animate-spin" />
+              <Disc3 className="h-4 w-4 text-pink-400 animate-spin" />
               <span>Start Radius Search</span>
             </button>
           </motion.div>
@@ -6519,7 +6758,7 @@ export const MapPage = () => {
         <div
           role="status"
           aria-live="polite"
-          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-state-warning/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
+          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[var(--z-drawer,50)] bg-surface-50/95 dark:bg-surface-100/95 border border-amber-500/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl backdrop-blur-md text-xs text-surface-900 animate-in fade-in slide-in-from-bottom-2 max-w-xl w-[92%] sm:w-auto"
         >
           <div className="p-1 rounded-lg bg-state-warning/10 text-state-warning dark:text-state-warning shrink-0">
             <AlertTriangle className="w-4 h-4" />

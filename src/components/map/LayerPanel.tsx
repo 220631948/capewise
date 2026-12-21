@@ -96,6 +96,7 @@ import {
   Palette
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/IconButton";
 import { cn } from "@/lib/utils";
 import { AddLayerDialog } from "./AddLayerDialog";
 import { useToast } from "@/components/ui/useToast";
@@ -859,15 +860,16 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
           className,
         )}
       >
-        <Button
+        <IconButton
+          type="button"
           variant="ghost"
-          size="icon"
-          onClick={() => setIsOpen(true)}
+          size="md"
+          icon={ChevronRight}
+          label="Expand layers panel"
           title="Expand layers"
+          onClick={() => setIsOpen(true)}
           className="text-surface-500 hover:text-surface-900"
-        >
-          <ChevronRight className="h-5 w-5" />
-        </Button>
+        />
       </div>
     );
   }
