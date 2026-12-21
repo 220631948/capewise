@@ -43,8 +43,8 @@ import { useCallback, type FC, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
-import { DrawerTabBar } from '@/components/map/drawer';
-import type { CanonicalDrawerTab } from '@/components/map/drawer/types';
+import { DrawerTabBar, type CANONICAL_DRAWER_TABS } from './DrawerTabBar';
+import type { CanonicalDrawerTab } from './types';
 
 export interface DrawerShellProps {
   /** Whether the drawer is open (parent controls conditional render). */
@@ -54,7 +54,7 @@ export interface DrawerShellProps {
   /** Header title text or element. */
   title: React.ReactNode;
   /** Tab definitions rendered by DrawerTabBar. */
-  tabs: typeof import('@/components/map/drawer').CANONICAL_DRAWER_TABS;
+  tabs: typeof CANONICAL_DRAWER_TABS;
   /** Currently active tab id. */
   activeTab: CanonicalDrawerTab;
   /** Tab change handler. */

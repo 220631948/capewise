@@ -97,6 +97,9 @@ jobs:
       - name: Run Production Build
         run: npm run build
 
+      - name: Verify lazy chunk boundaries
+        run: npm run qa:lazy-chunks
+
       - name: Run Quality Regression Tests
         run: npm run test:quality
 

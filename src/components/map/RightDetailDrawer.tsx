@@ -105,27 +105,20 @@ import {
   type DossierProfile,
 } from '@/components/commercial/DossierTierComparisonTable';
 
-// Modular drawer tab components & types
+// Modular drawer shell, types & unified lazy-tab section renderer
+import { DrawerShell } from '@/components/map/drawer/DrawerShell';
+import { CANONICAL_DRAWER_TABS } from '@/components/map/drawer/DrawerTabBar';
 import {
-  DrawerShell,
-  CANONICAL_DRAWER_TABS,
   normalizeDrawerTab,
   type RightDetailDrawerTab,
   type CanonicalDrawerTab,
   type DrawerTabComponentProps,
   type DrawerTab,
-} from '@/components/map/drawer';
+} from '@/components/map/drawer/types';
 import {
   SectionalUnitsTab,
 } from '@/components/map/drawer/SectionalUnitsTab';
-import {
-  OverviewSection,
-  PlanningSection,
-  ValuationSection,
-  EnvironmentSection,
-  DealsSection,
-  ZoningSection,
-} from './drawer/sections';
+import { DrawerTabSection } from './drawer/sections';
 
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
 
@@ -967,15 +960,13 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
               </div>
             </div>
           ) : (
-            /* Mode 1: Single Erf Mode (5 Modular Canonical Categories) */
+            /* Mode 1: Single Erf Mode (Canonical Categories via DRAWER_TAB_REGISTRY) */
             <>
-              {normalizedActiveTab === 'overview' && <OverviewSection tabContext={tabContext} />}
-              {normalizedActiveTab === 'planning' && <PlanningSection tabContext={tabContext} />}
-              {normalizedActiveTab === 'valuation' && <ValuationSection tabContext={tabContext} />}
-              {normalizedActiveTab === 'environment' && <EnvironmentSection tabContext={tabContext} />}
-              {normalizedActiveTab === 'zoning' && <ZoningSection tabContext={tabContext} />}
-              {String(activeTab) === 'scheme-units' && <SectionalUnitsTab {...tabContext} />}
-              {normalizedActiveTab === 'deals' && <DealsSection tabContext={tabContext} />}
+              {String(activeTab) === 'scheme-units' ? (
+                <SectionalUnitsTab {...tabContext} />
+              ) : (
+                <DrawerTabSection tab={normalizedActiveTab} tabContext={tabContext} />
+              )}
             </>
           )}
         </DrawerErrorBoundary>

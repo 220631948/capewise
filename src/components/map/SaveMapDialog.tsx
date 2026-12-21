@@ -62,7 +62,7 @@ import { Button } from '@/components/ui/Button';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { useProjects } from '@/hooks/useProjects';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
-import { recordMapActivity } from './RecentActivityPanel';
+import { recordMapActivity } from './RecentActivityUtils';
 import { useToast } from '@/components/ui/useToast';
 
 interface SaveMapDialogProps {

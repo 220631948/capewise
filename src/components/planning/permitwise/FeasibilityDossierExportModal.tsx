@@ -55,7 +55,6 @@ import {
   FeasibilityDossierPayload,
   DossierProfile,
 } from '@/services/permitwise/FeasibilityDossierService';
-import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
@@ -268,7 +267,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         }
       }
 
-      // Generate institutional vector PDF binary
+      // Dynamically load vector PDF generator (pdf-lib) only on user-triggered export
+      const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
       const pdfBytes = await buildDossierPdfFromPayload(dossier);
 
       // Trigger browser download
