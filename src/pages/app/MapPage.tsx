@@ -302,7 +302,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { recordMapActivity } from "@/components/map/RecentActivityPanel";
+import { recordMapActivity } from "@/components/map/RecentActivityUtils";
 import { getOpenDatasetById, queryOpenDatasetGeoJson } from "@/services/openDataCatalogService";
 
 import {
@@ -383,7 +383,7 @@ import { useEntitlement } from "@/hooks/useEntitlement";
 import { useBookmarks, type Bookmark as BookmarkItem } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
 import { useCoordinateThrottling } from "@/hooks/useCoordinateThrottling";
-import type { RecentActivity } from "@/components/map/RecentActivityPanel";
+import type { RecentActivity } from "@/components/map/RecentActivityUtils";
 
 
 import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";

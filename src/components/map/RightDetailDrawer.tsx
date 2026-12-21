@@ -107,15 +107,15 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 
 // Modular drawer tab components & types
+import { DrawerShell } from './drawer/DrawerShell';
+import { CANONICAL_DRAWER_TABS } from './drawer/DrawerTabBar';
 import {
-  DrawerShell,
-  CANONICAL_DRAWER_TABS,
   normalizeDrawerTab,
   type RightDetailDrawerTab,
   type CanonicalDrawerTab,
   type DrawerTabComponentProps,
   type DrawerTab,
-} from '@/components/map/drawer';
+} from './drawer/types';
 import {
   SectionalUnitsTab,
 } from '@/components/map/drawer/SectionalUnitsTab';
