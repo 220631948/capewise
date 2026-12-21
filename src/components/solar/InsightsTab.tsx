@@ -21,12 +21,16 @@
  *
  * ARCHITECTURE ROLE:
  *   Insights tab of /app/solar. Paid, authenticated, entitlement-gated.
- *   Requires P0-B (seal engine) before sealed reports ship; D-16 gate
- *   (NOAA SPA fixtures + solstice check) before astronomy core consumed.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-21: Removed internal ticket IDs from user-facing paywall copy,
+ *     enabled the Request Entitlement button when non-entitled, and routed
+ *     clicks to /pilot?intent=single_dossier&source=solar_sealed_report.
  * ============================================================
  */
 
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router';
 import { Sun, Zap, FileText, Shield, TrendingUp, Download, Lock, Loader2, Compass } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui';
 import { ProvenanceBadge } from '@/components/ui/SourceBadge';
@@ -42,7 +46,8 @@ interface AssessmentConfig {
 }
 
 export const InsightsTab: React.FC = () => {
-  const [entitled, setEntitled] = useState(false);
+  const navigate = useNavigate();
+  const [entitled] = useState(false);
   const [config, setConfig] = useState<AssessmentConfig>({
     systemKwp: 5,
     batteryKwh: 10,
@@ -70,7 +75,7 @@ export const InsightsTab: React.FC = () => {
 
   const downloadReport = (format: 'plain' | 'sealed') => {
     if (format === 'sealed' && !entitled) {
-      setEntitled(true); // placeholder: entitlement gate (FEAT-COMM-001)
+      navigate('/pilot?intent=single_dossier&source=solar_sealed_report');
       return;
     }
     // GET /api/solar/assessments/:id/report?format=plain|sealed
@@ -84,11 +89,11 @@ export const InsightsTab: React.FC = () => {
           <div className="flex items-start gap-3">
             <Lock className="h-4 w-4 text-state-warning shrink-0 mt-0.5" />
             <div className="flex-1">
-              <p className="text-sm text-surface-800 font-medium">Sealed reports require entitlement (FEAT-COMM-001)</p>
+              <p className="text-sm text-surface-800 font-medium">Sealed reports require entitlement</p>
               <p className="text-xs text-surface-600 mt-1">
-                Plain reports are free. Sealed reports consume one entitlement credit and bind the
-                evidence manifest (bytes) via SHA-256 seal. Entitlement integration pending
-                FEAT-COMM-001 — manual approval in MVP.
+                Plain reports are free. Sealed reports bind the evidence manifest with a SHA-256
+                cryptographic seal for formal submissions. Request entitlement from the Reports tab
+                to arrange access.
               </p>
             </div>
           </div>
@@ -243,7 +248,11 @@ export const InsightsTab: React.FC = () => {
 
       {/* Results / Trends / Reports Tabs */}
       {resultsReady && (
-        <Tabs defaultValue={activeSubTab} className="w-full">
+        <Tabs
+          value={activeSubTab}
+          onValueChange={(value) => setActiveSubTab(value as 'results' | 'trends' | 'reports')}
+          className="w-full"
+        >
           <TabsList className="grid w-full grid-cols-3 bg-surface-50 rounded-xl p-1 border border-surface-200">
             <TabsTrigger value="results" onClick={() => setActiveSubTab('results')} className="text-xs font-medium">
               <TrendingUp className="h-3 w-3 mr-1" /> Results
@@ -418,12 +427,11 @@ export const InsightsTab: React.FC = () => {
                 </CardHeader>
                 <CardContent>
                   <p className="text-xs text-surface-600 mb-3">
-                    Evidence manifest sealed (SHA-256 over source-snapshot bytes, not payload).
-                    Requires P0-B seal engine repair + FEAT-COMM-001 entitlement.
+                    Evidence manifest sealed with SHA-256 over source-snapshot bytes for verifiable
+                    submissions. Request entitlement to arrange sealed report access.
                   </p>
                   <Button
                     onClick={() => downloadReport('sealed')}
-                    disabled={!entitled}
                     className="w-full"
                   >
                     <Lock className="h-4 w-4 mr-2" />
