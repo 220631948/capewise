@@ -28,6 +28,7 @@
 import React, { useState } from 'react';
 import { useReducedMotion } from 'motion/react';
 import { Eye, EyeOff, FastForward } from 'lucide-react';
+import { ViewportHudShell, ViewportHudSlot } from '@/components/ui/ViewportHudShell';
 
 export interface A11yManagerProps {
   activeActLabel?: string;
@@ -73,24 +74,28 @@ export const A11yManager: React.FC<A11yManagerProps> = ({
       </a>
 
       {/* ── Motion Control Toggle ─────────────────────────────────── */}
-      <div
-        className={`fixed top-20 right-4 z-40 flex items-center gap-2 ${className}`}
-      >
-        <button
-          type="button"
-          onClick={toggleMotion}
-          aria-pressed={isMotionReduced}
-          aria-label={isMotionReduced ? 'Enable 3D camera travel' : 'Reduce camera motion'}
-          className="pointer-events-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-50/15 bg-surface-950/80 p-2.5 text-surface-200 shadow-xl backdrop-blur-md transition-colors hover:border-primary-500/50 hover:bg-surface-900 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          title={isMotionReduced ? 'Enable 3D motion' : 'Reduce motion'}
+      <ViewportHudShell positioning="fixed" className="z-30">
+        <ViewportHudSlot
+          zone="top-right"
+          dataOverlayId="landing-motion-toggle"
+          className={`top-[calc(var(--hud-top-inset)+0.75rem)] flex-row items-center gap-2 ${className}`}
         >
-          {isMotionReduced ? (
-            <EyeOff className="h-4 w-4 text-state-warning" aria-hidden="true" />
-          ) : (
-            <Eye className="h-4 w-4 text-primary-300" aria-hidden="true" />
-          )}
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={toggleMotion}
+            aria-pressed={isMotionReduced}
+            aria-label={isMotionReduced ? 'Enable 3D camera travel' : 'Reduce camera motion'}
+            className="pointer-events-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-50/15 bg-surface-950/80 p-2.5 text-surface-200 shadow-xl backdrop-blur-md transition-colors hover:border-primary-500/50 hover:bg-surface-900 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] cursor-pointer"
+            title={isMotionReduced ? 'Enable 3D motion' : 'Reduce motion'}
+          >
+            {isMotionReduced ? (
+              <EyeOff className="h-4 w-4 text-state-warning" aria-hidden="true" />
+            ) : (
+              <Eye className="h-4 w-4 text-primary-300" aria-hidden="true" />
+            )}
+          </button>
+        </ViewportHudSlot>
+      </ViewportHudShell>
     </>
   );
 };
