@@ -9,7 +9,7 @@
  *   produce spatial recommendations.
  *
  * RESPONSIBILITIES:
- *   - Expose a POST-only HTTPS endpoint (firebase-functions v1 style)
+ *   - Expose a POST-only HTTPS endpoint (`firebase-functions/v2/https` `onRequest`)
  *   - Enforce Authorization: Bearer <idToken> via verifyIdToken(token, true)
  *   - Enforce bounded request body size and field string limits
  *   - Ignore any client-supplied userId/tenantId and bind from decoded token
@@ -27,8 +27,9 @@
  *   - `gis_reports` Firestore collection (pending -> processing -> complete|error)
  *
  * DEPENDENCIES:
- *   - firebase-functions (`https.onRequest`)
- *   - firebase-admin (Auth, Firestore, FieldValue.serverTimestamp)
+ *   - firebase-functions/v2/https (`onRequest`)
+ *   - firebase-admin/firestore (`FieldValue.serverTimestamp`)
+ *   - ./admin (`getAdminAuth`, `getAdminDb`)
  *   - @google/genai (`GoogleGenAI`, `ai.models.generateContent`)
  *   - env: GEMINI_API_KEY
  *
@@ -49,7 +50,9 @@
  *     response returns instantly; failures surface only via the doc.
  *   - Model is hardcoded to `gemini-3-flash-preview` and the request
  *     sets an `aistudio-build` User-Agent header.
- *   - Uses the v1 (`functions.https.onRequest`) API rather than v2.
+ *   - 2026-12-21: Migrated from root `firebase-functions` and `firebase-admin`
+ *     namespaces to `firebase-functions/v2/https` (`onRequest`), `firebase-admin/firestore`,
+ *     and `./admin`.
  *
  * AI AGENT NOTES:
  *   - Requires GEMINI_API_KEY at runtime; throws and marks the report
@@ -57,19 +60,14 @@
  *   - Never trust `req.body.userId` or `req.body.tenantId`.
  * ============================================================
  */
-import * as functions from 'firebase-functions';
-import * as admin from 'firebase-admin';
+import { onRequest } from 'firebase-functions/v2/https';
+import { FieldValue } from 'firebase-admin/firestore';
 import { GoogleGenAI } from '@google/genai';
+import { getAdminAuth, getAdminDb } from './admin';
 
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_QUERY_LENGTH = 2000;
 const MAX_PHASE_LENGTH = 64;
-
-function ensureAdminApp() {
-  if (!admin.apps.length) {
-    admin.initializeApp();
-  }
-}
 
 export interface GisAgentRequest {
   method?: string;
@@ -101,12 +99,12 @@ export interface GisAgentDeps {
 }
 
 function getDefaultDeps(): GisAgentDeps {
-  ensureAdminApp();
-  const db = admin.firestore();
+  const db = getAdminDb();
+  const auth = getAdminAuth();
   return {
-    verifyIdToken: (token, checkRevoked) => admin.auth().verifyIdToken(token, checkRevoked),
+    verifyIdToken: (token, checkRevoked) => auth.verifyIdToken(token, checkRevoked),
     createReportDoc: () => db.collection('gis_reports').doc(),
-    serverTimestamp: () => admin.firestore.FieldValue.serverTimestamp(),
+    serverTimestamp: () => FieldValue.serverTimestamp(),
     generateContent: async (prompt: string) => {
       const apiKey = process.env.GEMINI_API_KEY;
       if (!apiKey) {
@@ -296,6 +294,6 @@ export async function handleGisAgentRequest(
   })();
 }
 
-export const gisAgent = functions.https.onRequest(async (req, res) => {
+export const gisAgent = onRequest(async (req, res) => {
   await handleGisAgentRequest(req, res);
 });
