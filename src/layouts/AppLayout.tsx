@@ -122,7 +122,8 @@ import {
   Bell, 
   Wifi,
   WifiOff,
-  MapPin
+  MapPin,
+  HelpCircle
 } from 'lucide-react';
 import { CompareTray } from '@/components/compare/CompareTray';
 import { cn } from '@/lib/utils';
@@ -480,6 +481,10 @@ export const AppLayout = () => {
                 <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                   <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
                   <span>Profile &amp; Settings</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => navigate('/support')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <HelpCircle className="h-4 w-4 shrink-0 text-surface-500 dark:text-surface-400" aria-hidden="true" />
+                  <span>Help &amp; Support</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error dark:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">

@@ -83,7 +83,8 @@ import {
   LayoutGrid,
   LayoutDashboard,
   Library,
-  ChevronDown
+  ChevronDown,
+  HelpCircle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
@@ -215,6 +216,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
 
   const bottomNavItems = [
     { to: '/sources', icon: Database, label: 'Source Catalog' },
+    { to: '/support', icon: HelpCircle, label: 'Help & Support' },
     { to: '/app/profile', icon: User, label: 'Profile Settings' },
   ];
 
@@ -458,8 +460,8 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 key={item.to}
                 to={item.to}
                 className={cn(
-                  "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
-                  isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
+                  "relative flex items-center gap-3 rounded-lg min-h-[44px] py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                  isCollapsed ? "px-0 justify-center min-w-[44px] w-11 mx-auto" : "px-3.5",
                   isActive 
                     ? "bg-surface-100 dark:bg-surface-200 text-surface-900 border-l-2 border-cyan-500 rounded-l-none"
                     : "hover:bg-surface-100/40 dark:hover:bg-surface-200/40 text-surface-600 hover:text-surface-900",
