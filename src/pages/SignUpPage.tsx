@@ -59,7 +59,7 @@ import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { motion } from 'motion/react';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
-import { ShieldCheck, UserPlus, Building2 } from 'lucide-react';
+import { ShieldCheck, UserPlus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveInternalReturnDestination } from '@/utils/returnPath';
 
@@ -284,20 +284,6 @@ export const SignUpPage = () => {
                 <ShieldCheck className="h-3 w-3 text-state-success/50" />
                 <span>Verified Endpoints</span>
               </div>
-            </div>
-            
-            <div className="w-full">
-              <Link 
-                to="/sign-up"
-                state={{ from: { pathname: '/register-tenant', search: '', hash: '' } }}
-                onClick={() => document.getElementById('email')?.focus()}
-                className="flex flex-col items-center justify-center gap-2 w-full p-6 rounded-3xl border border-dashed border-white/10 text-white/60 hover:text-white hover:border-white/20 hover:bg-white/5 transition-all group"
-              >
-                <div className="p-2 bg-white/5 rounded-xl group-hover:scale-110 transition-transform">
-                  <Building2 className="h-5 w-5 text-primary-400" />
-                </div>
-                <span className="text-[10px] font-bold uppercase tracking-[0.2em] font-mono">Create Team Workspace After Sign Up</span>
-              </Link>
             </div>
           </CardFooter>
         </Card>
