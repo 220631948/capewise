@@ -123,10 +123,11 @@ import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
-import type { ExportMode, ExportFormat } from '@/components/export/ExportChoiceDialog';
+import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
 import {
   exportCadastreCsv,
   exportCadastreGeoJson,
+  exportCadastreDxf,
   exportCadastreJson,
   generateCadastreGisPdf,
   CADASTRE_CSV_HEADERS,
@@ -179,6 +180,7 @@ interface CadastreDataTableModalProps {
   onSelectParcel?: (parcel: CadastreParcelRecord) => void;
   selectedIds?: Set<string>;
   onSelectionChange?: (ids: Set<string>) => void;
+  onCaptureMapSnapshot?: () => string | null;
   isLoading?: boolean;
   error?: string | null;
 }
@@ -303,6 +305,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   onSelectParcel,
   selectedIds,
   onSelectionChange,
+  onCaptureMapSnapshot,
   isLoading = false,
   error = null,
 }) => {
@@ -632,7 +635,13 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   const handleExportPdf = async (): Promise<void> => {
     try {
       setIsExportBusy(true);
-      const filename = await generateCadastreGisPdf(exportTargets as unknown as never, { mode: selectedFiltered.length > 0 ? 'selected' : 'filtered', tenantId, datasetLabel: 'Cadastre & Valuation (GV2025)' });
+      const mapSnapshotDataUrl = onCaptureMapSnapshot?.() ?? null;
+      const filename = await generateCadastreGisPdf(exportTargets as unknown as never, {
+        mode: selectedFiltered.length > 0 ? 'selected' : 'filtered',
+        tenantId,
+        datasetLabel: 'Cadastre & Valuation (GV2025)',
+        mapSnapshotDataUrl,
+      });
       toast({ title: 'PDF dossier exported', description: filename });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -642,7 +651,11 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
     }
   };
 
-  const handleExportChoiceConfirm = async (mode: ExportMode, format: ExportFormat): Promise<void> => {
+  const handleExportChoiceConfirm = async (
+    mode: ExportMode,
+    format: ExportFormat,
+    options?: ExportConfirmOptions,
+  ): Promise<void> => {
     const byMode = mode === 'full' ? rawData : mode === 'filtered' ? sortedData : selectedFull;
     if (byMode.length === 0) {
       toast({ title: 'Nothing to export', description: `No records for ${mode} scope.`, variant: 'destructive' });
@@ -653,8 +666,23 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
       let filename = '';
       if (format === 'csv') filename = exportCadastreCsv(byMode as unknown as never, mode);
       else if (format === 'geojson') filename = exportCadastreGeoJson(byMode as unknown as never, { mode, selectedIds: effectiveSelectedIds, tenantId });
+      else if (format === 'dxf') {
+        const crs = options?.dxfCrs ?? 'lo19';
+        filename = exportCadastreDxf(byMode as unknown as never, { mode, crs, tenantId });
+        toast({ title: 'DXF exported', description: `${filename} — ${byMode.length} parcels · ${mode} · ${crs.toUpperCase()}.` });
+        setIsExportDialogOpen(false);
+        return;
+      }
       else if (format === 'json') filename = exportCadastreJson(byMode as unknown as never, mode, { tenantId, selectedIds: effectiveSelectedIds });
-      else if (format === 'pdf') filename = await generateCadastreGisPdf(byMode as unknown as never, { mode, tenantId, datasetLabel: 'Cadastre & Valuation GIS Dossier (GV2025)' });
+      else if (format === 'pdf') {
+        const mapSnapshotDataUrl = onCaptureMapSnapshot?.() ?? null;
+        filename = await generateCadastreGisPdf(byMode as unknown as never, {
+          mode,
+          tenantId,
+          datasetLabel: 'Cadastre & Valuation GIS Dossier (GV2025)',
+          mapSnapshotDataUrl,
+        });
+      }
       toast({ title: `${format.toUpperCase()} exported`, description: `${filename} — ${byMode.length} parcels · ${mode} · EPSG:4326.` });
       setIsExportDialogOpen(false);
     } catch (e) {

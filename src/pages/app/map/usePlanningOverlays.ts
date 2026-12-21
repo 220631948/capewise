@@ -95,7 +95,7 @@ export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePla
     return () => {
       cancelled = true;
     };
-  }, [activeLayers, selectedErf?.id, selectedCenterStr]);
+  }, [activeLayers, selectedErf?.id, selectedErf?.center, selectedCenterStr]);
 
   useEffect(() => {
     let cancelled = false;

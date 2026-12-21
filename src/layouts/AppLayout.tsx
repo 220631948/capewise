@@ -15,6 +15,7 @@
  *   - Mount OmniSearchPalette, CompareTray, and route Outlet
  *   - Consolidate global command search with Cmd/Ctrl + K shortcut integration
  *   - Prevent redundant floating sign-out buttons in the primary header
+ *   - Route 'capewise:open-commercial-checkout' window events to /pilot with context
  *
  * ARCHITECTURE ROLE:
  *   Root authenticated layout wrapping all /app routes; consumes auth, theme,
@@ -37,7 +38,11 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
-*   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
+ *   - 2026-12-21: Guest header CTAs replace the signed-in account dropdown when
+ *     user is null (Sign in -> /sign-in, Create account -> /sign-up with
+ *     state={{ from: location }}), hide the watchlist bell for guests, and pass
+ *     onNavigate to close the mobile drawer on sidebar navigation.
+ *   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
 *     drawer wordmark, and the three auth-gate/panel spinners moved off emerald-*
 *     onto primary-*. These were brand uses that read green only because the brand
 *     token used to be green; they are NOT status signals and must never map to
@@ -116,6 +121,7 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
+import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { 
   Menu, 
   X, 
@@ -143,6 +149,7 @@ import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
+import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
 
 export const AppLayout = () => {
   const { user, isAuthReady } = useAuth();
@@ -201,6 +208,10 @@ export const AppLayout = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileMenuOpen]);
+
+  // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
+  // to the /pilot intake flow while online payment checkout is unavailable.
+  useCommercialCheckoutRouting(navigate);
 
   if (!isAuthReady) {
     return (
@@ -289,6 +300,7 @@ export const AppLayout = () => {
                 <CollapsibleSidebar 
                   isCollapsed={false}
                   onToggle={() => {}}
+                  onNavigate={() => setMobileMenuOpen(false)}
                   className="border-none w-full"
                 />
               </div>
@@ -442,65 +454,86 @@ export const AppLayout = () => {
             {/* Global Light/Dark Theme Switcher */}
             <ThemeToggle />
 
-            {/* Notification alert bells */}
-            <button
-              type="button"
-              onClick={() => navigate('/app/watchlists')}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-surface-600 hover:text-surface-900 p-2.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 relative transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
-              title="Watchlist alerts"
-              aria-label={`Watchlist alerts${unreadCount>0?` — ${unreadCount} unread`:''}`}
-            >
-              <Bell className="h-4 w-4" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-state-success rounded-full border border-surface-50 animate-pulse" />
-              )}
-            </button>
+            {/* Notification alert bells (authenticated users only) */}
+            {user && (
+              <button
+                type="button"
+                onClick={() => navigate('/app/watchlists')}
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-surface-600 hover:text-surface-900 p-2.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 relative transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                title="Watchlist alerts"
+                aria-label={`Watchlist alerts${unreadCount>0?` — ${unreadCount} unread`:''}`}
+              >
+                <Bell className="h-4 w-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-state-success rounded-full border border-surface-50 animate-pulse" />
+                )}
+              </button>
+            )}
 
-            {/* Profiling thumbnail avatar status + account menu (FUNC-002) */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  aria-label="Open account menu"
+            {/* Profiling thumbnail avatar status + account menu (FUNC-002) or Guest auth CTAs */}
+            {!user ? (
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <Link
+                  to="/sign-in"
+                  state={{ from: location }}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 px-3 text-xs sm:text-sm font-semibold text-surface-700 hover:text-surface-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
                 >
-                  {user?.photoURL ? (
-                    <img
-                      src={user.photoURL}
-                      alt={user.displayName || 'User profile'}
-                      className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors"
-                    />
-                  ) : (
-                    <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
-                      {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
-                    </span>
-                  )}
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl p-0">
-                <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800">
-                  <p className="text-xs font-medium text-surface-900 dark:text-surface-100">
-                    {user?.displayName || user?.email || 'User'}
-                  </p>
-                  <p className="text-[10px] text-surface-500 dark:text-surface-400 truncate">
-                    {user?.email || '—'}
-                  </p>
-                </div>
-                <div className="px-4 py-2 text-[11px] font-mono text-surface-400 dark:text-surface-500 border-b border-surface-200/50 dark:border-surface-800/50">
-                  {profile?.role ? profile.role.replace(/_/g, ' ').toLowerCase() : 'standard user'} · {profile?.tenantId ? profile.tenantId : profile ? 'No workspace' : 'Loading…'}
-                </div>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                  <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
-                  <span>Profile &amp; Settings</span>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                  <span className="h-4 w-4 shrink-0 text-state-error">🚪</span>
-                  <span>Sign Out Session</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  Sign in
+                </Link>
+                <Link
+                  to="/sign-up"
+                  state={{ from: location }}
+                  className="hidden sm:inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-600 text-white hover:bg-primary-700 dark:bg-primary-500 dark:text-surface-50 dark:hover:bg-primary-400 px-3.5 text-xs sm:text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
+                >
+                  Create account
+                </Link>
+              </div>
+            ) : (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    aria-label="Open account menu"
+                  >
+                    {user?.photoURL ? (
+                      <img
+                        src={user.photoURL}
+                        alt={user.displayName || 'User profile'}
+                        className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors"
+                      />
+                    ) : (
+                      <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-state-success font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
+                        {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
+                      </span>
+                    )}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl p-0">
+                  <div className="px-4 py-3 border-b border-surface-200 dark:border-surface-800">
+                    <p className="text-xs font-medium text-surface-900 dark:text-surface-100">
+                      {user?.displayName || user?.email || 'User'}
+                    </p>
+                    <p className="text-[10px] text-surface-500 dark:text-surface-400 truncate">
+                      {user?.email || '—'}
+                    </p>
+                  </div>
+                  <div className="px-4 py-2 text-[11px] font-mono text-surface-400 dark:text-surface-500 border-b border-surface-200/50 dark:border-surface-800/50">
+                    {profile?.role ? profile.role.replace(/_/g, ' ').toLowerCase() : 'standard user'} · {profile?.tenantId ? profile.tenantId : profile ? 'No workspace' : 'Loading…'}
+                  </div>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                    <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
+                    <span>Profile &amp; Settings</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                    <span className="h-4 w-4 shrink-0 text-state-error">🚪</span>
+                    <span>Sign Out Session</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
         </header>
 
@@ -508,16 +541,22 @@ export const AppLayout = () => {
         <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
           <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
             <ApiErrorBanner />
-            <Suspense fallback={
-              <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
-                <div className="flex flex-col items-center gap-3">
-                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                  <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
+            <RouteErrorBoundary
+              shellName="app-layout"
+              fallbackRoute="/app/map"
+              fallbackRouteLabel="Return to Map"
+            >
+              <Suspense fallback={
+                <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                    <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
+                  </div>
                 </div>
-              </div>
-            }>
-              <Outlet />
-            </Suspense>
+              }>
+                <Outlet />
+              </Suspense>
+            </RouteErrorBoundary>
           </div>
           
           {/* Spatial compare drawer list slider */}

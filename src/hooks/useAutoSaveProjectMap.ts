@@ -102,5 +102,5 @@ export function useAutoSaveProjectMap(currentMapState: MapState) {
         }).catch(err => console.warn("[AutoSave] Map state auto-save note:", err?.message || err));
       }
     }
-  }, [debouncedMapState, activeProject?.id, updateProject]);
+  }, [debouncedMapState, activeProject, updateProject]);
 }

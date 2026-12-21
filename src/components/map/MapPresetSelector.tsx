@@ -48,7 +48,7 @@
  *   - Guard Firestore writes on auth state.
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { db, auth } from '@/lib/firebase';
 import { collection, getDocs, doc } from 'firebase/firestore';
 import { setDoc } from '@/lib/safeFirestore';
@@ -57,6 +57,7 @@ import { auditService } from '@/services/AuditService';
 import { Sliders, Check, Bookmark, Plus, Loader2, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Input } from '@/components/ui/Input';
 
 export interface MapPreset {
@@ -144,7 +145,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
   }, [isOpen]);
 
   // Load custom user map presets from Firestore
-  const loadCustomPresets = async () => {
+  const loadCustomPresets = useCallback(async () => {
     if (!auth.currentUser || !tenantId) return;
     setLoading(true);
     try {
@@ -167,7 +168,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
     } finally {
       setLoading(false);
     }
-  };
+  }, [tenantId, userId]);
 
   useEffect(() => {
     if (auth.currentUser && tenantId) {
@@ -175,7 +176,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
     } else {
       setCustomPresets([]);
     }
-  }, [tenantId, userId]);
+  }, [tenantId, userId, loadCustomPresets]);
 
   // Save current active layers as a custom map preset
   const handleSavePreset = async (e: React.FormEvent) => {
@@ -349,14 +350,16 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                 onChange={(e) => setNewPresetName(e.target.value)}
                 className="flex-1 min-h-[44px] bg-surface-100/80 dark:bg-surface-800/80 border border-surface-200/70 dark:border-surface-700/60 text-surface-900 dark:text-surface-100 rounded-xl text-xs py-2 px-3 placeholder:text-surface-400 focus:ring-2 focus:ring-focus-ring focus:border-primary-500"
               />
-              <Button
+              <IconButton
                 type="submit"
                 size="sm"
-                className="bg-primary-600 hover:bg-primary-700 text-surface-50 min-h-[44px] min-w-[44px] p-2.5 rounded-xl flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                variant="ghost"
+                icon={isSaving ? Loader2 : Plus}
+                iconClassName={isSaving ? 'animate-spin text-surface-50' : 'text-surface-50'}
+                label={isSaving ? 'Saving map preset' : 'Save map preset'}
+                className="bg-primary-600 hover:bg-primary-700 text-surface-50 hover:text-surface-50 rounded-xl"
                 disabled={isSaving || !newPresetName.trim()}
-              >
-                {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-4 h-4 text-surface-50" />}
-              </Button>
+              />
             </form>
           </div>
         </>

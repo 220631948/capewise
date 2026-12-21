@@ -37,6 +37,7 @@
  */
 import React, { useState } from 'react';
 import { ExternalLink, ImageOff, MousePointerClick } from 'lucide-react';
+import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '../../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import { GoogleStreetViewWrapper } from './DynamicStreetView';
@@ -120,15 +121,16 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             </button>
             
             <div className="absolute bottom-3 left-3 flex items-center justify-between opacity-0 transition-all translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 text-white z-20 p-2">
-                 <button 
+                 <IconButton
                    type="button"
-                   onClick={handleOpenGoogleMaps}
-                   aria-label="Open in Google Maps"
-                   className="rounded-full bg-surface-50/90 p-1.5 text-surface-900 transition-colors hover:bg-surface-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                   size="sm"
+                   variant="surface"
+                   icon={ExternalLink}
+                   label="Open in Google Maps"
                    title="Open in Google Maps"
-                 >
-                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                 </button>
+                   onClick={handleOpenGoogleMaps}
+                   className="rounded-full bg-surface-50/90 text-surface-900 hover:bg-surface-50"
+                 />
             </div>
           </>
         )}
