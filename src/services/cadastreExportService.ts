@@ -293,6 +293,118 @@ export function exportCadastreCsv(
 }
 
 // ---------------------------------------------------------------------------
+// CSV — bulk CSV import enrichment & error reports (UTF-8 BOM, RFC4180)
+// ---------------------------------------------------------------------------
+
+export interface EnrichedImportExportRow {
+  row: number;
+  status: 'matched' | 'ambiguous' | 'failed';
+  field?: string | null;
+  reason?: string | null;
+  originalRow: Record<string, string | number | boolean | null>;
+  erfNumber?: string | null;
+  address?: string | null;
+  suburb?: string | null;
+  zoningCode?: string | null;
+  zoningDescription?: string | null;
+  extentM2?: number | null;
+  valuationZar?: number | null;
+  lng?: number | null;
+  lat?: number | null;
+  geometry?: { type?: string } | null;
+  provenance: string;
+  verificationStatus?: string | null;
+  retrievedAt?: string | null;
+}
+
+export const ENRICHED_IMPORT_CSV_HEADERS = [
+  'Match Status',
+  'Match Reason',
+  'Matched Erf Number',
+  'Matched Street Address',
+  'Matched Suburb',
+  'Zoning Code',
+  'Zoning Description',
+  'Extent (m²)',
+  'Statutory Valuation (ZAR)',
+  'Longitude (EPSG:4326)',
+  'Latitude (EPSG:4326)',
+  'Geometry Type',
+  'Data Provenance',
+  'Verification Status',
+  'Retrieved At',
+] as const;
+
+export function buildEnrichedImportCsvContent(
+  rows: EnrichedImportExportRow[],
+  originalHeaders: string[],
+  opts?: { errorsOnly?: boolean },
+): string {
+  const BOM = '\uFEFF';
+  const filtered = opts?.errorsOnly ? rows.filter((r) => r.status !== 'matched') : rows;
+  const allHeaders = [...originalHeaders, ...ENRICHED_IMPORT_CSV_HEADERS];
+  const headerRow = allHeaders.map(escapeCsvCell).join(',');
+
+  const lines = filtered.map((item) => {
+    const origCells = originalHeaders.map((h) => escapeCsvCell(item.originalRow?.[h] ?? ''));
+    const hasValidCoord =
+      typeof item.lng === 'number' &&
+      typeof item.lat === 'number' &&
+      Number.isFinite(item.lng) &&
+      Number.isFinite(item.lat) &&
+      item.lng >= -180 &&
+      item.lng <= 180 &&
+      item.lat >= -90 &&
+      item.lat <= 90 &&
+      !isNullIsland(item.lng, item.lat);
+
+    // Never fabricate valuation: leave blank when absent from public CoCT registers.
+    const valuationCell =
+      item.valuationZar != null && Number.isFinite(item.valuationZar) && item.valuationZar > 0
+        ? String(Math.round(item.valuationZar))
+        : '';
+
+    const enrichedCells = [
+      escapeCsvCell(item.status),
+      escapeCsvCell(item.reason ?? ''),
+      escapeCsvCell(item.erfNumber ?? ''),
+      escapeCsvCell(item.address ?? ''),
+      escapeCsvCell(item.suburb ?? ''),
+      escapeCsvCell(item.zoningCode ?? ''),
+      escapeCsvCell(item.zoningDescription ?? ''),
+      item.extentM2 != null && Number.isFinite(item.extentM2) ? String(item.extentM2) : '',
+      valuationCell,
+      hasValidCoord ? String(item.lng) : '',
+      hasValidCoord ? String(item.lat) : '',
+      escapeCsvCell(item.geometry?.type ?? ''),
+      escapeCsvCell(item.provenance ?? ''),
+      escapeCsvCell(item.verificationStatus ?? ''),
+      escapeCsvCell(item.retrievedAt ?? ''),
+    ];
+
+    return [...origCells, ...enrichedCells].join(',');
+  });
+
+  return BOM + [headerRow, ...lines].join('\r\n');
+}
+
+export function exportEnrichedImportCsv(
+  rows: EnrichedImportExportRow[],
+  originalHeaders: string[],
+  opts?: { dateStr?: string; errorsOnly?: boolean },
+): string {
+  const filtered = opts?.errorsOnly ? rows.filter((r) => r.status !== 'matched') : rows;
+  if (filtered.length === 0) throw new Error('No rows to export.');
+  const content = buildEnrichedImportCsvContent(rows, originalHeaders, opts);
+  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+  const dateStr = opts?.dateStr ?? isoDate();
+  const suffix = opts?.errorsOnly ? 'errors' : 'enriched';
+  const filename = `capewise_import_${dateStr}_${suffix}.csv`;
+  triggerDownload(blob, filename);
+  return filename;
+}
+
+// ---------------------------------------------------------------------------
 // GeoJSON — cadastre
 // ---------------------------------------------------------------------------
 
