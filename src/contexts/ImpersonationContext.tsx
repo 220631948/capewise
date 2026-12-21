@@ -107,6 +107,8 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
   }, []);
 
   // 30-minute inactivity auto-timeout for active impersonation sessions
+  const stopImpersonationRef = React.useRef<() => Promise<void>>(async () => {});
+
   useEffect(() => {
     if (!isImpersonating) return;
 
@@ -129,7 +131,7 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
           message: 'Impersonation session timed out after 30 minutes of inactivity for security compliance.',
           type: 'error'
         });
-        stopImpersonation().catch((err) => {
+        stopImpersonationRef.current().catch((err) => {
           console.error('[ImpersonationContext] Error during auto-timeout stopImpersonation:', err);
         });
       }
@@ -281,6 +283,7 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
       throw err;
     }
   };
+  stopImpersonationRef.current = stopImpersonation;
 
   return (
     <ImpersonationContext.Provider value={{

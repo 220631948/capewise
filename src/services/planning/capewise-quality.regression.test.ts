@@ -355,6 +355,7 @@ async function main(): Promise<void> {
     const marker = `probe-${Date.now()}`;
     await CommunityMappingService.createSubmission({
       tenantId: 'tenant_probe_b',
+      projectId: null,
       category: 'desired_park_recreation',
       title: marker,
       description: 'Tenant isolation probe, no PII.',
@@ -471,6 +472,7 @@ async function main(): Promise<void> {
     assert.equal(UrbanChangeDetectionService.updateVerification('missing-id', 'confirmed_by_planner', 'tester-uid'), null);
     const created = await CommunityMappingService.createSubmission({
       tenantId: 'tenant_companya',
+      projectId: null,
       category: 'dangerous_pedestrian_crossing',
       title: `lifecycle-${Date.now()}`,
       description: 'Lifecycle probe.',
