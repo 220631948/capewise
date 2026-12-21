@@ -187,9 +187,12 @@ export const SuperAdminUsersPage: React.FC = () => {
     }
   };
 
+  const fetchUsersAndDiagnosticsRef = React.useRef(fetchUsersAndDiagnostics);
+  fetchUsersAndDiagnosticsRef.current = fetchUsersAndDiagnostics;
+
   useEffect(() => {
     if (isAuthReady) {
-      fetchUsersAndDiagnostics();
+      fetchUsersAndDiagnosticsRef.current();
     }
   }, [isAuthReady]);
 
@@ -216,7 +219,7 @@ export const SuperAdminUsersPage: React.FC = () => {
           <button
             onClick={handleSyncAllUserRoles}
             disabled={syncingAll || loading}
-            className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-xs transition-all disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            className="px-3 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-xs transition-all disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             title="Sync all roles between Firebase Auth, SQL database, and Firestore"
             aria-label="Sync All Roles: reconcile Firebase Auth, SQL database, and Firestore"
           >
@@ -238,17 +241,17 @@ export const SuperAdminUsersPage: React.FC = () => {
       </div>
 
       {syncMessage && (
-        <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 text-emerald-800 dark:text-emerald-300 text-xs rounded-lg flex items-center justify-between">
+        <div className="p-3 bg-state-success-bg border border-state-success-border text-state-success text-xs rounded-lg flex items-center justify-between">
           <div className="flex items-center gap-2 font-medium">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
             <span>{syncMessage}</span>
           </div>
-          <button onClick={() => setSyncMessage(null)} className="text-xs text-emerald-600 hover:underline">Dismiss</button>
+          <button onClick={() => setSyncMessage(null)} className="text-xs text-state-success hover:underline">Dismiss</button>
         </div>
       )}
 
       {/* Control Panel */}
-      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 focus-within:border-emerald-500 shadow-xs transition-all">
+      <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 focus-within:border-state-success shadow-xs transition-all">
         <label htmlFor="admin-users-search-input" className="sr-only">Filter platform users by name, email, tenant, or role</label>
         <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
         <input
@@ -350,7 +353,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                       key={`${user.id || user.uid || 'user'}-${index}`} 
                       className={`transition-colors ${
                         hasInconsistency 
-                          ? 'bg-amber-500/5 dark:bg-amber-500/10 hover:bg-amber-500/10 border-l-4 border-l-amber-500' 
+                          ? 'bg-state-warning/5 dark:bg-state-warning/10 hover:bg-state-warning/10 border-l-4 border-l-state-warning' 
                           : 'hover:bg-surface-50 dark:hover:bg-surface-900/10'
                       }`}
                     >
@@ -358,7 +361,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                         <div className="flex items-center gap-2.5">
                           <div className={`w-8 h-8 rounded-full border flex items-center justify-center font-bold shrink-0 uppercase text-xs ${
                             hasInconsistency
-                              ? 'bg-amber-100 dark:bg-amber-900/40 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300'
+                              ? 'bg-state-warning-bg border-state-warning-border text-state-warning'
                               : 'bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-800 text-surface-600 dark:text-surface-400'
                           }`}>
                             {user.fullName?.charAt(0) || user.email?.charAt(0) || 'U'}
@@ -368,7 +371,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                               {user.fullName}
                               {hasInconsistency && (
                                 <span title="Role or identity mismatch detected across stores">
-                                  <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                                  <AlertTriangle className="w-3.5 h-3.5 text-state-warning shrink-0" />
                                 </span>
                               )}
                             </span>
@@ -391,10 +394,10 @@ export const SuperAdminUsersPage: React.FC = () => {
                         <div className="flex flex-col gap-1 items-start">
                           <span className={`px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold inline-block border ${
                             user.role === 'super_admin'
-                              ? "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-100 dark:border-rose-500/20"
+                              ? "bg-state-error-bg dark:bg-state-error/10 text-state-error border-state-error-border dark:border-state-error/20"
                               : user.role === 'tenant_admin'
-                              ? "bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-100 dark:border-amber-500/20"
-                              : "bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-100 dark:border-cyan-500/20"
+                              ? "bg-state-warning-bg dark:bg-state-warning/10 text-state-warning border-state-warning-border dark:border-state-warning/20"
+                              : "bg-primary-50 dark:bg-primary-500/10 text-primary-700 dark:text-primary-400 border-primary-100 dark:border-primary-500/20"
                           }`}>
                             {user.role?.toUpperCase()}
                           </span>
@@ -403,26 +406,26 @@ export const SuperAdminUsersPage: React.FC = () => {
                           {hasInconsistency ? (
                             <div className="flex flex-col gap-0.5 text-[11px] font-mono">
                               {roleMismatch && (
-                                <span className="text-amber-700 dark:text-amber-400 font-bold flex items-center gap-1">
-                                  <AlertTriangle className="w-3 h-3 shrink-0 text-amber-500" />
+                                <span className="text-state-warning font-bold flex items-center gap-1">
+                                  <AlertTriangle className="w-3 h-3 shrink-0 text-state-warning" />
                                   Role Mismatch: Auth({authRole}) vs Firestore({firestoreRole})
                                 </span>
                               )}
                               {missingInSql && (
-                                <span className="text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-1">
+                                <span className="text-state-error font-semibold flex items-center gap-1">
                                   <ShieldAlert className="w-3 h-3 shrink-0" />
                                   Missing in SQL user table
                                 </span>
                               )}
                               {missingInAuth && (
-                                <span className="text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-1">
+                                <span className="text-state-error font-semibold flex items-center gap-1">
                                   <ShieldAlert className="w-3 h-3 shrink-0" />
                                   Missing in Firebase Auth
                                 </span>
                               )}
                             </div>
                           ) : (
-                            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-mono font-medium flex items-center gap-1">
+                            <span className="text-[11px] text-state-success font-mono font-medium flex items-center gap-1">
                               <CheckCircle2 className="w-3 h-3" />
                               Auth & SQL Synced
                             </span>
@@ -437,7 +440,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                             disabled={syncingUid === user.id}
                             className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold rounded-md cursor-pointer transition-all border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
                               hasInconsistency
-                                ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-xs'
+                                ? 'bg-state-warning-solid hover:bg-state-warning-solid/90 text-white border-state-warning shadow-xs'
                                 : 'bg-surface-50 dark:bg-surface-900 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-300 border-surface-200 dark:border-surface-800'
                             }`}
                             title={`Sync roles for ${user.email}: reconcile Auth custom claims, SQL users, and Firestore`}
@@ -454,7 +457,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                             <button
                               onClick={() => startImpersonating(user.id, user.email)}
                               disabled={impingUid === user.id}
-                              className="inline-flex items-center gap-1.5 px-3 py-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-200 dark:hover:border-emerald-900/60 text-[11px] font-semibold text-surface-700 dark:text-surface-300 rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                              className="inline-flex items-center gap-1.5 px-3 py-1 bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[11px] font-semibold text-surface-700 dark:text-surface-300 rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                               title={`Impersonate user ${user.email}`}
                               aria-label={`Impersonate user ${user.email}`}
                             >

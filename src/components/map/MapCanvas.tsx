@@ -431,8 +431,12 @@ export function useStableDrawOrder(
   isBasemapSwitching = false
 ) {
   const timerRef = useRef<number | null>(null);
+  const depsKey = deps
+    .map((d) => (typeof d === 'object' && d !== null ? JSON.stringify(d) : String(d)))
+    .join('|');
 
   useEffect(() => {
+    void depsKey;
     const map = mapRef.current?.getMap?.() ?? mapRef.current;
     if (!map || isBasemapSwitching) return;
 
@@ -473,8 +477,7 @@ export function useStableDrawOrder(
       map.off?.('styledata', debounced);
       map.off?.('idle', debounced);
     };
-     
-  }, [...deps, isBasemapSwitching]);
+  }, [mapRef, depsKey, isBasemapSwitching]);
 }
 
 // Re-export helper so MapPage can gate on basemap switching

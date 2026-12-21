@@ -1,4 +1,3 @@
-/* eslint-disable */
 /**
  * ============================================================
  * FILE: src/hooks/useAnnotations.ts
@@ -37,7 +36,7 @@
  *
  * CHANGE NOTES:
  *   - Uses useSafeFirestoreListener so subscription errors are handled gracefully
- *   - Starts with an eslint-disable directive (preserved by tooling)
+ *   - Removed blanket eslint-disable directive and remediated hook/lint violations
  *
  * AI AGENT NOTES:
  *   - createAnnotation/updateAnnotation await fetchAnnotations (a no-op stub)
@@ -168,7 +167,7 @@ export function useAnnotations(projectId?: string, targetId?: string) {
     [user?.uid, user?.tenantId, projectId, targetId]
   );
 
-  const createAnnotation = useCallback(async (annotation: Omit<Annotation, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'projectId' | 'parcelId'> & { projectId?: string | null, parcelId?: string | null }) => {
+  const createAnnotation = useCallback(async (annotation: Omit<Annotation, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'parcelId'> & { parcelId?: string | null }) => {
     if (!user) throw new Error("Must be logged in.");
     const id = crypto.randomUUID();
      

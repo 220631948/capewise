@@ -167,7 +167,7 @@ export function createDevelopmentPrecedentTool(
           };
         }
         if (err instanceof DevelopmentPrecedentUpstreamError) {
-          throw new Error(`Development precedent register unavailable (${err.reason}): ${err.message}`);
+          throw new Error(`Development precedent register unavailable (${err.reason}): ${err.message}`, { cause: err });
         }
         throw err;
       }

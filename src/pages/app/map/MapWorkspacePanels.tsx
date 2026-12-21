@@ -278,7 +278,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
               onClick={() => setIsOpenDataModalOpen(true)}
               title="Open City of Cape Town & Western Cape Open Data Portal Explorer"
               aria-label="Open Data — Open Data Portal Explorer"
-              className="min-h-[44px] text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 dark:hover:text-emerald-200 flex items-center gap-1.5 cursor-pointer bg-emerald-500/10 dark:bg-emerald-500/20 hover:bg-emerald-500/20 dark:hover:bg-emerald-500/25 px-2.5 py-1.5 rounded-xl border border-emerald-500/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] text-[11px] font-bold text-state-success hover:text-state-success flex items-center gap-1.5 cursor-pointer bg-state-success/10 dark:bg-state-success/20 hover:bg-state-success/20 dark:hover:bg-state-success/25 px-2.5 py-1.5 rounded-xl border border-state-success/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Globe className="w-3.5 h-3.5" />
               <span>Open Data</span>
@@ -419,12 +419,12 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                     className={cn(
                       "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                       crimeCategory === "burglary"
-                        ? "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/40 ring-1 ring-rose-500/30 shadow-xs"
+                        ? "bg-state-error/10 text-state-error border-state-error/40 ring-1 ring-state-error/30 shadow-xs"
                         : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                     )}
                   >
                     <span className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-rose-500" />
+                      <span className="h-2 w-2 rounded-full bg-state-error" />
                       Residential Burglary
                     </span>
                     <span className="font-mono text-[11px] tracking-normal text-state-error tabular-nums">High (hotspot)</span>
@@ -434,12 +434,12 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                     className={cn(
                       "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                       crimeCategory === "contact"
-                        ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/40 ring-1 ring-amber-500/30 shadow-xs"
+                        ? "bg-state-warning/10 text-state-warning border-state-warning/40 ring-1 ring-state-warning/30 shadow-xs"
                         : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                     )}
                   >
                     <span className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-amber-500" />
+                      <span className="h-2 w-2 rounded-full bg-state-warning" />
                       Contact Crimes (SAPS)
                     </span>
                   </button>
@@ -448,12 +448,12 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                     className={cn(
                       "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                       crimeCategory === "theft"
-                        ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/40 ring-1 ring-emerald-500/30 shadow-xs"
+                        ? "bg-state-success/10 text-state-success border-state-success/40 ring-1 ring-state-success/30 shadow-xs"
                         : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                     )}
                   >
                     <span className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                      <span className="h-2 w-2 rounded-full bg-state-success" />
                       Common Theft (SAPS)
                     </span>
                   </button>
@@ -523,9 +523,9 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                   variant="outline"
                   size="sm"
                   onClick={onToggleExportDialog}
-                  className="justify-start rounded-xl min-h-[44px] h-11 px-3.5 bg-surface-50 dark:bg-surface-800/60 border-surface-200/70 dark:border-surface-700/60 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-emerald-600 dark:hover:text-emerald-400 shadow-xs flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="justify-start rounded-xl min-h-[44px] h-11 px-3.5 bg-surface-50 dark:bg-surface-800/60 border-surface-200/70 dark:border-surface-700/60 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-state-success shadow-xs flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
-                  <Download className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <Download className="w-3.5 h-3.5 text-state-success shrink-0" />
                   <span className="truncate">Export Data</span>
                 </Button>
                 <Button
@@ -535,11 +535,11 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                   className={cn(
                     "justify-start rounded-xl min-h-[44px] h-11 px-3.5 border shadow-xs flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     showCollaborationPanel
-                      ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/40 ring-1 ring-rose-500/30"
-                      : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-rose-600 dark:hover:text-rose-400"
+                      ? "bg-state-error/10 text-state-error border-state-error/40 ring-1 ring-state-error/30"
+                      : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-state-error"
                   )}
                 >
-                  <Video className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                  <Video className="w-3.5 h-3.5 text-state-error shrink-0" />
                   <span className="truncate">Spatial Meet</span>
                 </Button>
                 <Button
@@ -579,17 +579,17 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                 className={cn(
                   "w-full text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                   showPriceHeatmap
-                    ? "border-amber-400/60 text-amber-800 dark:text-amber-300 bg-amber-500/10 shadow-xs ring-1 ring-amber-500/30"
+                    ? "border-state-warning/60 text-state-warning bg-state-warning/10 shadow-xs ring-1 ring-state-warning/30"
                     : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                 )}
               >
                 <span className="flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-amber-500 shrink-0" />
+                  <Layers className="w-4 h-4 text-state-warning shrink-0" />
                   <span>Price Valuation Heatmap</span>
                 </span>
                 <span className={cn(
                   "font-mono text-[11px] tracking-normal",
-                  showPriceHeatmap ? "text-amber-800 dark:text-amber-300" : "text-surface-500 dark:text-surface-400"
+                  showPriceHeatmap ? "text-state-warning" : "text-surface-500 dark:text-surface-400"
                 )}>
                   {showPriceHeatmap ? "On" : "Off"}
                 </span>
@@ -666,11 +666,11 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                   className={cn(
                     "flex items-center gap-2 px-3 py-2.5 min-h-[44px] min-w-[44px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     drawMode === "radius"
-                      ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/40 ring-1 ring-amber-500/30 shadow-xs"
+                      ? "bg-state-warning/10 text-state-warning border-state-warning/40 ring-1 ring-state-warning/30 shadow-xs"
                       : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                   )}
                 >
-                  <Target className="w-4 h-4 text-amber-500 shrink-0" />
+                  <Target className="w-4 h-4 text-state-warning shrink-0" />
                   <span>Radius</span>
                 </button>
                 <button
@@ -681,11 +681,11 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                   className={cn(
                     "flex items-center gap-2 px-3 py-2.5 min-h-[44px] min-w-[44px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     drawMode === "point"
-                      ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/40 ring-1 ring-rose-500/30 shadow-xs"
+                      ? "bg-state-error/10 text-state-error border-state-error/40 ring-1 ring-state-error/30 shadow-xs"
                       : "bg-surface-50 dark:bg-surface-800/60 text-surface-700 dark:text-surface-300 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-surface-900 dark:hover:text-surface-100"
                   )}
                 >
-                  <MapPin className="w-4 h-4 text-rose-500 shrink-0" />
+                  <MapPin className="w-4 h-4 text-state-error shrink-0" />
                   <span>Point Note</span>
                 </button>
               </div>

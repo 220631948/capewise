@@ -606,28 +606,25 @@ describe('Map workspace panel memoization and interaction guards', () => {
         setRailOpen = setOpen;
         setCamera = setView;
 
+        const rightRailCameraKey = `${isRightRailOpen ? 1 : 0}:${viewState.longitude}:${viewState.latitude}:${viewState.zoom}:${viewState.pitch}:${viewState.bearing}`;
+
         const viewportCenter = useMemo<[number, number] | undefined>(() => {
-          if (!isRightRailOpen) return undefined;
+          if (!isRightRailOpen || !rightRailCameraKey) return undefined;
           return [mockCamera.center.lng, mockCamera.center.lat];
-        }, [isRightRailOpen, viewState.longitude, viewState.latitude, viewState.zoom]);
+        }, [isRightRailOpen, rightRailCameraKey]);
 
         const viewportStats = useMemo(
           () => ({
-            center: [mockCamera.center.lng, mockCamera.center.lat] as [number | undefined, number | undefined],
+            center: (rightRailCameraKey ? [mockCamera.center.lng, mockCamera.center.lat] : [undefined, undefined]) as [
+              number | undefined,
+              number | undefined,
+            ],
             zoom: mockCamera.zoom,
             visibleBounds: mockCamera.bounds,
             activeLayers,
             message: 'Aggregated stats for current visible bounds based on active map layers.',
           }),
-          [
-            isRightRailOpen,
-            viewState.longitude,
-            viewState.latitude,
-            viewState.zoom,
-            viewState.pitch,
-            viewState.bearing,
-            activeLayers,
-          ]
+          [rightRailCameraKey, activeLayers]
         );
 
         capturedCenters.push(viewportCenter);
