@@ -444,7 +444,7 @@ export const SignInPage = () => {
               </p>
             </div>
             <div className="flex w-full items-center justify-center gap-4">
-              <Button variant="ghost" className="text-surface-200 hover:text-white min-h-[44px] text-xs font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
+              <Button variant="ghost" className="text-surface-200 hover:text-white min-h-[44px] text-xs font-bold uppercase tracking-widest px-4 hover:bg-transparent" asChild>
                 <Link to="/app/map">Guest Entry</Link>
               </Button>
             </div>
