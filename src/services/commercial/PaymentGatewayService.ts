@@ -31,6 +31,11 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Hardened webhook signature verification to fail closed when signing
+ *     secrets are unset (`PAYFAST_PASSPHRASE` / `STRIPE_WEBHOOK_SECRET`), switched
+ *     PayFast and Stripe signature comparisons to `crypto.timingSafeEqual` with byte-length
+ *     guards, decoupled Stripe webhook signing from `STRIPE_SECRET_KEY`, and added a
+ *     5-minute timestamp tolerance check on Stripe webhook signatures.
  *   - 2026-10-30 (B-T1/B-T2 payment fail-closed): added `resolvePaymentProvider` (PayFast only
  *     with BOTH env creds, no defaults; Mock only under explicit MOCK_PAYFAST=true; else null),
  *     `resolvePaymentSecretKey` (one HMAC secret chain across all routes) and
@@ -218,17 +223,20 @@ export class PayFastPaymentProvider implements IPaymentProvider {
   }
 
   async verifyWebhook(_headers: Record<string, any>, rawBody: any): Promise<boolean> {
-    if (!rawBody || typeof rawBody !== 'object') return false;
-    if (!this.config.passphrase) return true;
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return false;
+    if (!this.config.passphrase || !this.config.passphrase.trim()) return false;
     const { signature, ...rest } = rawBody;
-    if (!signature) return false;
+    if (typeof signature !== 'string' || !signature) return false;
     const pfParamString =
       Object.keys(rest)
         .sort()
         .map((k) => `${k}=${encodeURIComponent(String(rest[k]).trim()).replace(/%20/g, '+')}`)
         .join('&') + `&passphrase=${encodeURIComponent(this.config.passphrase.trim())}`;
     const calculatedSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
-    return calculatedSignature === signature;
+    const expectedBuf = Buffer.from(calculatedSignature, 'utf-8');
+    const providedBuf = Buffer.from(signature, 'utf-8');
+    if (expectedBuf.length !== providedBuf.length) return false;
+    return crypto.timingSafeEqual(expectedBuf, providedBuf);
   }
 }
 
@@ -236,8 +244,8 @@ export class PayFastPaymentProvider implements IPaymentProvider {
  * StripePaymentProvider — Stripe checkout session provider for PBI-039 (PBI-R200 commercial wedge).
  *
  * Uses Stripe Checkout to create payment sessions and Stripe webhook signatures (whsec_*) to verify
- * incoming webhook events. Requires STRIPE_SECRET_KEY to be configured; otherwise resolution returns
- * null and money-moving routes fail closed (PSP_NOT_CONFIGURED).
+ * incoming webhook events. Requires STRIPE_SECRET_KEY for checkout sessions and STRIPE_WEBHOOK_SECRET
+ * for webhook verification; otherwise webhook verification fails closed.
  */
 export class StripePaymentProvider implements IPaymentProvider {
   name = 'stripe';
@@ -245,6 +253,7 @@ export class StripePaymentProvider implements IPaymentProvider {
   constructor(
     private config: {
       secretKey: string;
+      webhookSecret?: string;
     }
   ) {}
 
@@ -288,26 +297,43 @@ export class StripePaymentProvider implements IPaymentProvider {
   }
 
   async verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean> {
-    if (!rawBody) return false;
+    if (!rawBody || !headers || typeof headers !== 'object') return false;
+    if (!this.config.webhookSecret || !this.config.webhookSecret.trim()) return false;
     const signature = headers['stripe-signature'];
-    if (!signature) return false;
+    if (typeof signature !== 'string' || !signature) return false;
 
     // Stripe webhook signature format: t=timestamp,v1=hmac,v0=...
     const parts = signature.split(',');
     let timestamp = '';
     let v1 = '';
     for (const part of parts) {
-      const [key, value] = part.split('=');
+      const trimmed = part.trim();
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx === -1) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      const value = trimmed.slice(eqIdx + 1).trim();
       if (key === 't') timestamp = value;
       if (key === 'v1') v1 = value;
     }
-    if (!timestamp || !v1) return false;
+    if (!timestamp || !v1 || !/^\d+$/.test(timestamp)) return false;
+
+    const parsedTimestamp = Number(timestamp);
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    if (!Number.isSafeInteger(parsedTimestamp) || Math.abs(nowSeconds - parsedTimestamp) > 300) {
+      return false;
+    }
 
     const payload = typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody);
     const signedPayload = `${timestamp}.${payload}`;
-    const expectedSignature = crypto.createHmac('sha256', this.config.secretKey).update(signedPayload).digest('hex');
+    const expectedSignature = crypto
+      .createHmac('sha256', this.config.webhookSecret)
+      .update(signedPayload)
+      .digest('hex');
 
-    return expectedSignature === v1;
+    const expectedBuf = Buffer.from(expectedSignature, 'utf-8');
+    const providedBuf = Buffer.from(v1, 'utf-8');
+    if (expectedBuf.length !== providedBuf.length) return false;
+    return crypto.timingSafeEqual(expectedBuf, providedBuf);
   }
 }
 
@@ -336,7 +362,10 @@ export function resolvePaymentProvider(
 
   const stripeSecretKey = env.STRIPE_SECRET_KEY;
   if (stripeSecretKey) {
-    return new StripePaymentProvider({ secretKey: stripeSecretKey });
+    return new StripePaymentProvider({
+      secretKey: stripeSecretKey,
+      webhookSecret: env.STRIPE_WEBHOOK_SECRET,
+    });
   }
 
   if (env.MOCK_PAYFAST === 'true') {
