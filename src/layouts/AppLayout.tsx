@@ -15,6 +15,7 @@
  *   - Mount OmniSearchPalette, CompareTray, and route Outlet
  *   - Consolidate global command search with Cmd/Ctrl + K shortcut integration
  *   - Prevent redundant floating sign-out buttons in the primary header
+ *   - Route 'capewise:open-commercial-checkout' window events to /pilot with context
  *
  * ARCHITECTURE ROLE:
  *   Root authenticated layout wrapping all /app routes; consumes auth, theme,
@@ -145,6 +146,7 @@ import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { useApiErrorStore } from '@/lib/apiError';
+import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
 
 export type OperationalBannerKind = 'offline' | 'profileError' | 'apiError' | null;
 
@@ -218,6 +220,10 @@ export const AppLayout = () => {
       // Storage unavailable (private mode / SSR); collapse stays session-only.
     }
   }, [sidebarCollapsed]);
+
+  // Route in-app commercial checkout events (e.g. SectionalUnitsTab Pro CTA)
+  // to the /pilot intake flow while online payment checkout is unavailable.
+  useCommercialCheckoutRouting(navigate);
 
   if (!isAuthReady) {
     return (

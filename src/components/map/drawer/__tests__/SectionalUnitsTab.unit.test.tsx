@@ -16,8 +16,9 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import React from 'react';
+import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { JSDOM } from 'jsdom';
 import { AuthContext } from '@/contexts/AuthContext';
 import { SectionalUnitsTab } from '../SectionalUnitsTab';
 import type { ErfRecord } from '@/hooks/useErfSearch';
@@ -126,5 +127,64 @@ describe('SectionalUnitsTab', () => {
     );
 
     assert.strictEqual(html, '', 'must render no content without a scheme');
+  });
+
+  it('FREE tier: clicking Upgrade CTA dispatches capewise:open-commercial-checkout with feature and erf', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/map',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevCustomEvent = globalThis.CustomEvent;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const received: unknown[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent).detail);
+    };
+    dom.window.addEventListener('capewise:open-commercial-checkout', listener);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'standard_user' } as any },
+            React.createElement(SectionalUnitsTab, { feature: featureWithScheme() } as any),
+          ),
+        );
+      });
+
+      const upgradeBtn = (Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+        b.textContent?.includes('Upgrade to Pro to view roster'),
+      );
+      assert.ok(upgradeBtn, 'Upgrade to Pro to view roster button must render');
+
+      await act(async () => {
+        upgradeBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+
+      assert.deepStrictEqual(received, [{ feature: 'sectional-units', erf: '1029' }]);
+    } finally {
+      dom.window.removeEventListener('capewise:open-commercial-checkout', listener);
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
   });
 });
