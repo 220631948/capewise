@@ -148,6 +148,11 @@ jobs:
       - name: Verify documentation links
         run: node scripts/qa/verify-doc-links.mjs
 
+      # Dead UI module reachability gate: ensures no unreferenced component or page
+      # accumulates under src/components/ or src/pages/ after future refactors.
+      - name: Verify no dead UI modules
+        run: npm run qa:dead-ui
+
       # Governance-leak containment (AGENTS.md §18.10): internal markers such as
       # `AGENTS.md §5` must not reach rendered JSX, product copy, generated PDF text or
       # client-facing error strings. This is NOT a secret scan and NOT a link check — no
