@@ -443,6 +443,7 @@ import {
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
+import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 
 const impersonateLimiter = rateLimit({
@@ -6054,40 +6055,8 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  app.get('/api/workspaces', requireAuth(), async (req, res) => {
-    // Bearer verify handled by requireAuth (Phase 2); the previous dev-mode
-    // fallback silently accepted invalid tokens, the guard now rejects them.
-    const db = getDb();
-    const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
-
-    try {
-      let dbWorkspaces: any[] = [];
-      if (db) {
-        try {
-          let query = db.collection('tenants').limit(100);
-          // Non-super users only see their own tenant
-          if (!isSuper && callerTenantId) {
-            query = query.where('tenantId', '==', callerTenantId);
-          }
-          const snapshots = await query.get();
-          dbWorkspaces = snapshots.docs.map(doc => {
-            const data = doc.data();
-            return {
-              id: doc.id,
-              name: data.name || doc.id,
-            };
-          });
-        } catch (dbErr) {
-          console.warn("[API Workspaces DB fetch fallback]", (dbErr as any)?.message);
-        }
-      }
-
-      res.json({ success: true, workspaces: dbWorkspaces });
-    } catch (err: any) {
-      console.error("[API Workspaces Error]", err);
-      res.status(500).json({ success: false, error: 'Failed to fetch workspaces', code: 'WORKSPACES_FETCH_FAILED' });
-    }
-  });
+  // Handler lives in src/server/routes/workspacesRoutes.ts; requireAuth() stays inline here.
+  app.get('/api/workspaces', requireAuth(), createWorkspacesHandler({ getDb }));
 
   // =========================================================================
   // CAPEWISE URBAN PLANNING INTELLIGENCE API ROUTES (Features 1-10)
