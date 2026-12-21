@@ -63,7 +63,8 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
   const serializedData = useMemo(() => JSON.stringify(data || []), [data]);
 
   const chartData = useMemo(() => {
-    return (!data || data.length < 2) ? DEFAULT_VALUATION_TRENDS : data;
+    const parsed: ValuationTrend[] = JSON.parse(serializedData);
+    return parsed.length < 2 ? DEFAULT_VALUATION_TRENDS : parsed;
   }, [serializedData]);
 
   // Calculate stats

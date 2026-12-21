@@ -50,7 +50,7 @@ import { registerPlacesRoutes } from './placesRoutes.ts';
 
 const stubDeps = {
   getDb: () => null,
-  adminApp: { auth: () => ({ verifyIdToken: async () => ({ tenantId: undefined, uid: undefined }) }) },
+  adminApp: { auth: () => ({ verifyIdToken: async () => ({}) }) },
 };
 
 let limiterCalls = 0;

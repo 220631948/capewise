@@ -130,7 +130,10 @@ export default function SuburbBoundaryLayer({
 }: SuburbBoundaryLayerProps) {
   const mapRef = useMap();
   const [geometry, setGeometry] = useState<FeatureCollection>(EMPTY_COLLECTION);
-  const tokens = useMemo(() => readMapPaintTokens(), [themeKey]);
+  const tokens = useMemo(() => {
+    void themeKey;
+    return readMapPaintTokens();
+  }, [themeKey]);
   const statusRef = useRef<SuburbBoundaryStatus>('idle');
   const {
     addSuburb,
@@ -143,16 +146,18 @@ export default function SuburbBoundaryLayer({
     statusRef.current = next;
     onStatusChange?.(next, detail);
   };
+  const publishStatusRef = useRef(publishStatus);
+  publishStatusRef.current = publishStatus;
 
   // Fetch all 118 wards when the layer becomes visible. Small enough to load once.
   useEffect(() => {
     if (!visible) {
       setGeometry(EMPTY_COLLECTION);
-      if (statusRef.current !== 'idle') publishStatus('idle');
+      if (statusRef.current !== 'idle') publishStatusRef.current('idle');
       return;
     }
     let cancelled = false;
-    publishStatus('loading');
+    publishStatusRef.current('loading');
     queryAllCctSuburbWardsGeoJson()
       .then((collection) => {
         if (cancelled) return;
@@ -163,16 +168,16 @@ export default function SuburbBoundaryLayer({
         setGeometry({ type: 'FeatureCollection', features } as FeatureCollection);
 
         if (features.length === 0) {
-          publishStatus(truncated ? 'partial' : 'empty', { featureCount: 0, message: truncated ? 'Suburb geometry request exceeded the source transfer limit' : undefined });
+          publishStatusRef.current(truncated ? 'partial' : 'empty', { featureCount: 0, message: truncated ? 'Suburb geometry request exceeded the source transfer limit' : undefined });
           return;
         }
-        publishStatus(truncated ? 'partial' : 'ready', { featureCount: features.length, message: truncated ? 'Suburb geometry request exceeded the source transfer limit' : undefined });
+        publishStatusRef.current(truncated ? 'partial' : 'ready', { featureCount: features.length, message: truncated ? 'Suburb geometry request exceeded the source transfer limit' : undefined });
       })
       .catch((error: unknown) => {
         if (cancelled) return;
         const message = error instanceof Error ? error.message : 'Suburb geometry request failed';
         setGeometry(EMPTY_COLLECTION);
-        publishStatus('error', { message });
+        publishStatusRef.current('error', { message });
       });
 
     return () => {
