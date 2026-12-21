@@ -95,17 +95,21 @@ export interface UseCadastralPmtilesSourceResult {
  */
 export function useCadastralPmtilesSource(): UseCadastralPmtilesSourceResult {
   const [loaded, setLoaded] = useState(false);
+  const [descriptor, setDescriptor] = useState(descriptorCache);
 
   useEffect(() => {
-    fetchCadastralDescriptor().then(() => setLoaded(true));
+    fetchCadastralDescriptor().then((resolved) => {
+      setDescriptor(resolved);
+      setLoaded(true);
+    });
   }, []);
 
   const spec = useMemo(() => {
     const fallbackTiles = resolveApiUrl('/api/tiles/properties/{z}/{x}/{y}.pbf');
-    return buildCadastralSourceSpec(descriptorCache, fallbackTiles);
-  }, [descriptorCache]);
+    return buildCadastralSourceSpec(descriptor, fallbackTiles);
+  }, [descriptor]);
 
-  return { spec, descriptor: descriptorCache, loaded };
+  return { spec, descriptor, loaded };
 }
 
 /** Pure accessor: validate any descriptor payload without React. */

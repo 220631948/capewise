@@ -112,7 +112,7 @@ test('auto-provision creates personal tenant, sets tenant_admin claims, writes u
   const adminApp = {
     auth: () => ({
       async getUser(_uid: string) {
-        return { customClaims: undefined };
+        return {};
       },
       async setCustomUserClaims(_uid: string, claims: Record<string, unknown>) {
         setClaimsCalls += 1;
