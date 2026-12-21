@@ -551,7 +551,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                         </div>
                         <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
                           hurdle.severity === 'HIGH'
-                            ? 'bg-red-100 dark:bg-red-950 text-red-600'
+                            ? 'bg-state-error-bg text-state-error'
                             : hurdle.severity === 'MEDIUM'
                             ? 'bg-state-warning/15 dark:bg-state-warning/20 text-state-warning'
                             : 'bg-state-success/15 dark:bg-state-success/20 text-state-success'

@@ -421,7 +421,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                 <h2 id="open-data-modal-title" className="text-lg sm:text-xl font-bold text-surface-900 font-display">
                   CapeWise Open Geospatial Hub
                 </h2>
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold font-mono bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold font-mono bg-state-success/10 text-state-success border border-state-success/20">
                   EPSG:4326 Boundary
                 </span>
               </div>
@@ -587,7 +587,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       </div>
                       <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
                         <span className="text-[10px] text-surface-500 block font-mono">Projection</span>
-                        <span className="text-xs font-mono font-semibold text-emerald-400">EPSG:4326 (WGS84)</span>
+                        <span className="text-xs font-mono font-semibold text-state-success">EPSG:4326 (WGS84)</span>
                       </div>
                       <div className="p-2.5 rounded-lg bg-surface-900 border border-surface-800">
                         <span className="text-[10px] text-surface-500 block font-mono">Update Cycle</span>
@@ -666,7 +666,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         disabled={activeActionId === inspectingDataset.id}
                         className="min-h-[44px] px-3 py-2 bg-surface-800 hover:bg-surface-700 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-surface-700"
                       >
-                        <TableIcon className="w-4 h-4 text-emerald-400" />
+                        <TableIcon className="w-4 h-4 text-state-success" />
                         Spreadsheet
                       </button>
                     </div>
@@ -677,7 +677,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         onClick={() => handleExportGeoJson(inspectingDataset)}
                         className="min-h-[36px] px-2 py-1 bg-surface-900 hover:bg-surface-800 text-surface-300 text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-surface-800 cursor-pointer"
                       >
-                        <Download className="w-3.5 h-3.5 text-sky-400" />
+                        <Download className="w-3.5 h-3.5 text-primary-400" />
                         Download GeoJSON
                       </button>
                       <button
@@ -685,7 +685,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         onClick={() => handleExportCsv(inspectingDataset)}
                         className="min-h-[36px] px-2 py-1 bg-surface-900 hover:bg-surface-800 text-surface-300 text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-surface-800 cursor-pointer"
                       >
-                        <FileSpreadsheet className="w-3.5 h-3.5 text-amber-400" />
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-state-warning" />
                         Download CSV
                       </button>
                     </div>

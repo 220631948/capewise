@@ -303,9 +303,9 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <span className={cn(
                 'text-[9px] font-mono font-bold px-2 py-0.5 rounded uppercase border',
                 deal.priority === 'High'
-                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                  ? 'bg-state-error/20 text-state-error border-state-error/30'
                   : deal.priority === 'Medium'
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                  ? 'bg-state-warning/20 text-state-warning border-state-warning/30'
                   : 'bg-surface-800 text-surface-300 border-surface-700'
               )}>
                 {deal.priority}
@@ -364,14 +364,14 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
         <div className={cn(
           'px-4 py-2.5 border-b text-xs flex items-center justify-between gap-3',
           isAllVerified
-            ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-300'
-            : 'bg-amber-950/30 border-amber-500/30 text-amber-300'
+            ? 'bg-state-success/30 border-state-success/30 text-state-success'
+            : 'bg-state-warning/30 border-state-warning/30 text-state-warning'
         )}>
           <div className="flex items-center gap-2 min-w-0">
             {isAllVerified ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
             ) : (
-              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
             )}
             <span className="truncate text-[11px]">
               {isAllVerified
@@ -415,7 +415,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               {dueDiligenceList.length > 0 && (
                 <span className={cn(
                   'text-[10px] px-1.5 py-0.2 rounded-full',
-                  isAllVerified ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+                  isAllVerified ? 'bg-state-success/20 text-state-success' : 'bg-state-warning/20 text-state-warning'
                 )}>
                   {dueDiligenceList.length - verifiedCount} open
                 </span>
@@ -432,19 +432,19 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Valuation (ZAR)</span>
-                  <span className="text-base font-bold text-emerald-400 font-mono">
+                  <span className="text-base font-bold text-state-success font-mono">
                     {formatZar(ratesData.valuationZar)}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Net Yield</span>
-                  <span className="text-base font-bold text-amber-400 font-mono">
+                  <span className="text-base font-bold text-state-warning font-mono">
                     {deal.netAnnualYield ?? 8.5}%
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Rates Factor</span>
-                  <span className="text-base font-bold text-sky-400 font-mono">
+                  <span className="text-base font-bold text-primary-400 font-mono">
                     {((ratesData.rateFactor || 0) * 100).toFixed(2)}%
                   </span>
                 </div>
@@ -471,7 +471,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                     <span className="text-surface-100 font-bold">{formatZar(ratesData.taxableValuationZar)}</span>
                   </div>
                   {ratesData.rebateDeductionZar > 0 && (
-                    <div className="flex items-center justify-between text-emerald-400">
+                    <div className="flex items-center justify-between text-state-success">
                       <span>Statutory Rebate Exemption:</span>
                       <span>- {formatZar(ratesData.rebateDeductionZar)}</span>
                     </div>
@@ -496,7 +496,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
                 <div className="pt-2 border-t border-surface-800 flex items-center justify-between font-bold text-sm">
                   <span className="text-surface-200">Total Est. Monthly Municipal Overhead:</span>
-                  <span className="text-emerald-400">{formatZar(ratesData.totalMonthlyOverhead)} / mo</span>
+                  <span className="text-state-success">{formatZar(ratesData.totalMonthlyOverhead)} / mo</span>
                 </div>
               </div>
 
@@ -517,7 +517,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Zoning Scheme</span>
-                  <span className="text-base font-bold text-sky-400 font-mono">{zoningInfo.zoningCode}</span>
+                  <span className="text-base font-bold text-primary-400 font-mono">{zoningInfo.zoningCode}</span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
@@ -596,7 +596,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   <div
                     className={cn(
                       'h-full transition-all duration-300',
-                      isAllVerified ? 'bg-emerald-500' : 'bg-primary-500'
+                      isAllVerified ? 'bg-state-success' : 'bg-primary-500'
                     )}
                     style={{
                       width: `${dueDiligenceList.length > 0 ? (verifiedCount / dueDiligenceList.length) * 100 : 100}%`,
@@ -630,7 +630,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                           aria-label={`Toggle ${item.title}`}
                         >
                           {isVerified ? (
-                            <CheckSquare className="w-4 h-4 text-emerald-400" />
+                            <CheckSquare className="w-4 h-4 text-state-success" />
                           ) : (
                             <Square className="w-4 h-4 text-surface-500" />
                           )}
@@ -649,7 +649,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                             <p className="text-[11px] text-surface-400 leading-normal">{item.notes}</p>
                           )}
                           {item.verifiedAt && (
-                            <div className="text-[10px] font-mono text-emerald-400/80 mt-1">
+                            <div className="text-[10px] font-mono text-state-success/80 mt-1">
                               Verified {item.verifiedAt.slice(0, 10)}
                             </div>
                           )}
