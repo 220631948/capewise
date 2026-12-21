@@ -157,10 +157,9 @@ describe('Public CTA & Auth onboarding routing contracts', () => {
     assert.match(appSrc, /path="\/register-tenant"/);
   });
 
-  it('TenantAuthGuard renders WorkspaceOnboardingModal inline without redirecting to /register-tenant', () => {
+  it('TenantAuthGuard preserves state={{ from: location }} when redirecting unassigned users to /register-tenant', () => {
     const guardSrc = readRepoFile('src/components/TenantAuthGuard.tsx');
-    assert.match(guardSrc, /<WorkspaceOnboardingModal\s*\/>/);
-    assert.doesNotMatch(guardSrc, /<Navigate\s+to="\/register-tenant"/);
+    assert.match(guardSrc, /<Navigate\s+to="\/register-tenant"\s+state=\{\{\s*from:\s*location\s*\}\}\s+replace\s*\/>/);
   });
 
   it('WorkspaceOnboardingModal meets WCAG modal & token guardrails', () => {
