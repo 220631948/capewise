@@ -255,6 +255,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
 import {
+  createMockPaymentCompleteHandler,
+  isMockPaymentCompleteEnabled,
+} from './src/server/routes/billingMockCompleteRoute.ts';
+import {
   checkTenantQuota,
   recordTenantQuotaCall,
   QUOTA_RESPONSES,
@@ -3919,50 +3923,17 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  // 4. Mock payment completion (dev/test offline bypass)
-  app.post("/api/billing/mock-complete", requireAuth({ structuredErrors: true }), async (req: any, res) => {
-    const db = getDb();
-    if (!db) {
-      return res.status(500).json({ error: "Database not initialized" });
-    }
-
-    const {
-      sessionId = `sess_${Date.now()}`,
-      pspReference = `mock_pf_${Date.now()}`,
-      sg26 = 'unknown_sg26',
-      erfNumber = '1234',
-      suburb = 'Cape Town',
-      profile = 'TIER_1_FACTUAL',
-      amountZar = 199,
-    } = req.body || {};
-
-    const uid = req.auth?.identity?.uid || req.auth?.uid;
-    const buyerEmail = req.auth?.identity?.email || req.auth?.email || 'dev-tester@capewise.co.za';
-
-    try {
-      const paymentService = getPaymentGatewayService(db);
-      const result = await paymentService.processWebhookPayment({
-        pspReference,
-        sessionId,
-        amountZar: Number(amountZar),
-        status: 'COMPLETE',
-        buyerEmail,
-        uid,
-        sg26: String(sg26),
-        erfNumber: String(erfNumber),
-        suburb: String(suburb),
-        profile: profile as DossierProfile,
-      });
-
-      return res.json({
-        success: true,
-        entitlementToken: result.entitlementToken,
-        orderId: result.orderId,
-      });
-    } catch (err: any) {
-      return sendSafeError(res, err, { message: "Mock payment completion failed" });
-    }
-  });
+  // 4. Mock payment completion (dev/test offline bypass — non-production mock mode only)
+  if (isMockPaymentCompleteEnabled()) {
+    app.post(
+      "/api/billing/mock-complete",
+      requireAuth({ structuredErrors: true }),
+      createMockPaymentCompleteHandler({
+        getDb,
+        getPaymentGatewayService,
+      })
+    );
+  }
 
   // 3. Query current tenant subscription state
   app.get("/api/billing/subscription", requireAuth(), async (req: any, res) => {
