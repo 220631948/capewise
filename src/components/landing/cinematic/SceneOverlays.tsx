@@ -23,6 +23,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-28: Realigned inspect point card title to h2 (DEFECT-A11Y-001) to eliminate heading hierarchy skip under HeroCopy h1.
+ *   - 2026-12-21: Adjusted mobile top/bottom safe-zone padding and desktop bottom clearance for InteractionHUD and A11yManager.
  * ============================================================
  */
 
@@ -158,7 +159,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
   }, []);
 
   return (
-    <div className={`relative z-10 flex min-h-screen w-full flex-col justify-center px-6 sm:px-10 md:px-14 lg:px-20 ${activePoint ? 'pt-6 pb-28 sm:py-8' : 'pt-12 pb-28 sm:py-16'}`}>
+    <div className={`relative z-10 flex min-h-screen w-full flex-col justify-center px-6 sm:px-10 md:px-14 lg:px-20 ${activePoint ? 'pt-16 pb-16 sm:pt-8 sm:pb-28' : 'pt-16 pb-16 sm:pt-16 sm:pb-28'}`}>
       <AnimatePresence mode="wait">
         {/* ── ACT I: DISCOVER CAPE TOWN (0.00 – 0.20) ────────────────── */}
         {isAct1 && (

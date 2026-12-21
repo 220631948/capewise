@@ -22,6 +22,8 @@
  * CHANGE NOTES:
  *   - 2026-10-28: Hidden "Take Flight" button on mobile viewports (<640px) via hidden sm:inline-flex
  *     to prevent layout collision with hero inspect-point buttons on small touch screens.
+ *   - 2026-12-21: Hidden passive orbit telemetry bar on mobile (<640px) via hidden sm:flex so it
+ *     does not slice across hero stat pills, while preserving the Resume Film pill during exploration.
  * ============================================================
  */
 
@@ -95,7 +97,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 15 }}
             transition={{ duration: 0.4 }}
-            className="pointer-events-auto flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-surface-50/15 bg-surface-950/85 px-4 py-2.5 shadow-2xl backdrop-blur-lg sm:gap-6 sm:rounded-full"
+            className="pointer-events-auto hidden sm:flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-surface-50/15 bg-surface-950/85 px-4 py-2.5 shadow-2xl backdrop-blur-lg sm:gap-6 sm:rounded-full"
           >
             {/* Act & Scene indicator */}
             <div className="flex items-center gap-2.5">

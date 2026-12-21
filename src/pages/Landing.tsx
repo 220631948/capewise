@@ -18,6 +18,7 @@
  *   - 2026-11-09: Gate the cinematic canvas on isWebGL2Available() and wrap it in
  *     MapErrorBoundary. Non-WebGL2 environments keep the static SVG instead of
  *     letting `new maplibregl.Map` throw and take down the landing route.
+ *   - 2026-12-21: Offset fixed top vignette below mobile header and nav row to preserve nav contrast.
  * ============================================================
  */
 
@@ -289,8 +290,8 @@ export const LandingPage: React.FC = () => {
         <div className="absolute inset-y-0 left-0 w-full bg-gradient-to-r from-surface-950/95 via-surface-950/70 to-transparent sm:w-2/3 lg:w-1/2" />
         {/* Bottom vignette */}
         <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-surface-950/90 to-transparent" />
-        {/* Top vignette */}
-        <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-surface-950/70 to-transparent" />
+        {/* Top vignette — starts below sticky header and mobile nav row */}
+        <div className="absolute inset-x-0 top-48 sm:top-36 md:top-20 h-28 bg-gradient-to-b from-surface-950/70 to-transparent" />
       </div>
 
       {/* ── 3. Accessibility & Motion Controls ─────────────────────────────── */}

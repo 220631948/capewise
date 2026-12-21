@@ -22,6 +22,8 @@
  * CHANGE NOTES:
  *   - 2026-10-28: Separated skip link positioning from top-right motion toggle (WCAG 2.4.1)
  *     to prevent bounding-box collision detection.
+ *   - 2026-12-21: Offset motion toggle below sticky header and mobile navigation row on <md viewports
+ *     so it never overlaps the mobile CATALOG link.
  * ============================================================
  */
 
@@ -74,7 +76,7 @@ export const A11yManager: React.FC<A11yManagerProps> = ({
 
       {/* ── Motion Control Toggle ─────────────────────────────────── */}
       <div
-        className={`fixed top-20 right-4 z-40 flex items-center gap-2 ${className}`}
+        className={`fixed top-[12.5rem] right-4 sm:top-36 md:top-24 z-40 flex items-center gap-2 ${className}`}
       >
         <button
           type="button"

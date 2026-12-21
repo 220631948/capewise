@@ -22,7 +22,7 @@
  *   - SuperAdmin barrier screen
  *
  * DEPENDENCIES:
- *   - react-map-gl/maplibre (Map, NavigationControl)
+ *   - react-map-gl/maplibre (Map)
  *   - @/contexts/WorkspaceContext, ThemeContext, useProfile
  *   - @/utils/webgl (isWebGL2Available)
  *   - lucide-react icons
@@ -39,17 +39,18 @@
  *   - 2026-09-14 landing perf: imports @/utils/maplibreConfig so worker URL
  *     + pmtiles protocol init in this lazy route chunk (entry is config-free).
  *   - 2026-10-26: Replaced surface-950 with neutral tokens to prevent dark mode white inversion and enforce WCAG contrast.
+ *   - 2026-12-21: Collapsed mobile explorer/hotspot cards into a bottom sheet (<640px) and removed duplicate native NavigationControl.
  *
  * AI AGENT NOTES:
  *   - Uses MapLibre GL map instance; no Google Maps dependency.
  * ============================================================
  */
 import React, { useState } from 'react';
-import Map, { NavigationControl } from 'react-map-gl/maplibre';
+import Map from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/utils/maplibreConfig';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
-import { Globe, Compass, Navigation, ZoomIn, ZoomOut, AlertTriangle, Maximize2, Minimize2, ShieldAlert } from 'lucide-react';
+import { Globe, Compass, Navigation, ZoomIn, ZoomOut, AlertTriangle, Maximize2, Minimize2, ShieldAlert, ChevronUp, ChevronDown } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { isWebGL2Available } from '@/utils/webgl';
 import { useProfile } from '@/contexts/useProfile';
@@ -168,6 +169,7 @@ export const Map3DPage: React.FC = () => {
   });
 
   const [mapMode, setMapMode] = useState<'HYBRID' | 'SATELLITE'>('HYBRID');
+  const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
 
   const handleSelectViewpoint = (vp: Viewpoint) => {
     setCamera({
@@ -176,6 +178,7 @@ export const Map3DPage: React.FC = () => {
       heading: vp.heading,
       range: vp.range
     });
+    setIsMobileSheetOpen(false);
   };
 
   const handleZoom = (factor: number) => {
@@ -274,17 +277,15 @@ export const Map3DPage: React.FC = () => {
                 heading: e.viewState.bearing,
               }));
             }}
-          >
-            <NavigationControl position="bottom-right" visualizePitch={true} />
-          </Map>
+          />
         )}
 
-        {/* Floating Side Info Panel / Viewpoints Selector */}
-        <div className="absolute top-4 left-3 sm:left-4 z-10 flex flex-col gap-3 max-w-[calc(100vw-5.25rem)] sm:max-w-sm w-full">
+        {/* Desktop Floating Side Info Panel / Viewpoints Selector (>= sm) */}
+        <div className="hidden sm:flex absolute top-4 left-4 z-10 flex-col gap-3 max-w-sm w-full">
           {/* Main Context Card */}
           <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300">
             <div className="flex items-center gap-2 mb-2">
-              <Globe className="h-5 w-5 text-purple-400" />
+              <Globe className="h-5 w-5 text-purple-400" aria-hidden="true" />
               <h2 className="font-bold text-md tracking-tight">Cape Town 3D Explorer</h2>
             </div>
             <p className="text-xs text-surface-500 leading-relaxed mb-3">
@@ -300,6 +301,7 @@ export const Map3DPage: React.FC = () => {
                     key={mode}
                     type="button"
                     onClick={() => setMapMode(mode)}
+                    aria-pressed={mapMode === mode}
                     className={`min-h-[32px] text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       mapMode === mode
                         ? 'bg-primary-600 text-surface-50 dark:bg-primary-600 dark:text-surface-900'
@@ -316,21 +318,22 @@ export const Map3DPage: React.FC = () => {
           {/* Quick Viewpoints List */}
           <div className="bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl rounded-2xl p-4 border border-surface-200 dark:border-surface-300 flex flex-col gap-2">
             <div className="flex items-center gap-1.5 mb-1">
-              <Compass className="h-4 w-4 text-emerald-400" />
+              <Compass className="h-4 w-4 text-emerald-400" aria-hidden="true" />
               <span className="text-xs font-bold text-surface-600">Geospatial Key Hotspots</span>
             </div>
             <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
               {CAPE_TOWN_VIEWPOINTS.map((vp) => (
                 <button
                   key={vp.name}
+                  type="button"
                   onClick={() => handleSelectViewpoint(vp)}
-                  className="w-full text-left p-2 rounded-xl bg-surface-50/50 dark:bg-surface-100/50 hover:bg-surface-100 dark:hover:bg-surface-200 border border-surface-200 dark:border-surface-300 transition-all flex flex-col gap-0.5 group"
+                  className="w-full min-h-[44px] text-left p-2 rounded-xl bg-surface-50/50 dark:bg-surface-100/50 hover:bg-surface-100 dark:hover:bg-surface-200 border border-surface-200 dark:border-surface-300 transition-all flex flex-col justify-center gap-0.5 group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <div className="flex justify-between items-center w-full">
                     <span className="text-xs font-semibold text-surface-900 group-hover:text-purple-400 transition-colors">
                       {vp.name}
                     </span>
-                    <Navigation className="h-3 w-3 text-surface-500 rotate-45 transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                    <Navigation className="h-3 w-3 text-surface-500 rotate-45 transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" aria-hidden="true" />
                   </div>
                   <span className="text-[10px] text-surface-500 line-clamp-1">{vp.description}</span>
                 </button>
@@ -338,6 +341,105 @@ export const Map3DPage: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* Mobile Collapsible Bottom Sheet (< sm) */}
+        {!isMobileSheetOpen ? (
+          <div className="sm:hidden absolute inset-x-3 bottom-3 z-20 flex justify-center pointer-events-none">
+            <button
+              type="button"
+              onClick={() => setIsMobileSheetOpen(true)}
+              aria-expanded={false}
+              aria-controls="map3d-mobile-sheet"
+              className="pointer-events-auto w-full min-h-[44px] flex items-center justify-between gap-3 rounded-2xl bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl px-4 py-2.5 border border-surface-200 dark:border-surface-300 cursor-pointer transition-colors hover:bg-surface-100 dark:hover:bg-surface-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Globe className="h-4 w-4 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                <span className="text-xs font-bold tracking-tight truncate">3D Explorer &amp; Hotspots</span>
+              </span>
+              <span className="flex items-center gap-2 shrink-0">
+                <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-primary-600/10 text-primary-700 dark:text-primary-300 border border-primary-500/20">
+                  {mapMode === 'HYBRID' ? 'Hybrid' : 'Satellite'}
+                </span>
+                <ChevronUp className="h-4 w-4 text-surface-600" aria-hidden="true" />
+              </span>
+            </button>
+          </div>
+        ) : (
+          <div
+            id="map3d-mobile-sheet"
+            role="region"
+            aria-label="Cape Town 3D Explorer controls"
+            className="sm:hidden absolute inset-x-3 bottom-3 z-30 max-h-[70vh] overflow-y-auto rounded-2xl bg-surface-50/95 dark:bg-surface-100/95 text-surface-900 backdrop-blur-md shadow-2xl border border-surface-200 dark:border-surface-300 p-4 flex flex-col gap-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Globe className="h-5 w-5 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                <h2 className="font-bold text-sm tracking-tight truncate">Cape Town 3D Explorer</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMobileSheetOpen(false)}
+                aria-expanded={true}
+                aria-controls="map3d-mobile-sheet"
+                aria-label="Collapse 3D explorer drawer"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-surface-600 hover:text-surface-900 hover:bg-surface-200 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <ChevronDown className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="text-xs text-surface-500 leading-relaxed">
+              Photorealistic 3D representation of terrain, topography, and property structures in the Western Cape.
+            </p>
+
+            {/* Mobile Basemap Mode Selector */}
+            <div className="flex items-center justify-between gap-2 border-t border-surface-200 dark:border-surface-300 pt-3">
+              <span className="text-xs font-semibold text-surface-600">Basemap Mode</span>
+              <div className="flex bg-surface-50 dark:bg-surface-100 rounded-lg p-0.5 border border-surface-200 dark:border-surface-300 gap-1">
+                {(['HYBRID', 'SATELLITE'] as const).map(mode => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setMapMode(mode)}
+                    aria-pressed={mapMode === mode}
+                    className={`min-h-[44px] text-[10px] uppercase font-bold px-3 py-1.5 rounded-md transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                      mapMode === mode
+                        ? 'bg-primary-600 text-surface-50 dark:bg-primary-600 dark:text-surface-900'
+                        : 'text-surface-600 hover:text-surface-900 hover:bg-surface-200'
+                    }`}
+                  >
+                    {mode === 'HYBRID' ? 'Hybrid' : 'Satellite'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Mobile Quick Viewpoints List */}
+            <div className="border-t border-surface-200 dark:border-surface-300 pt-3 flex flex-col gap-2">
+              <div className="flex items-center gap-1.5">
+                <Compass className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+                <span className="text-xs font-bold text-surface-600">Geospatial Key Hotspots</span>
+              </div>
+              <div className="space-y-1.5">
+                {CAPE_TOWN_VIEWPOINTS.map((vp) => (
+                  <button
+                    key={vp.name}
+                    type="button"
+                    onClick={() => handleSelectViewpoint(vp)}
+                    className="w-full min-h-[44px] text-left px-3 py-2 rounded-xl bg-surface-50/50 dark:bg-surface-100/50 hover:bg-surface-100 dark:hover:bg-surface-200 border border-surface-200 dark:border-surface-300 transition-all flex flex-col justify-center gap-0.5 group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <div className="flex justify-between items-center w-full">
+                      <span className="text-xs font-semibold text-surface-900 group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors">
+                        {vp.name}
+                      </span>
+                      <Navigation className="h-3 w-3 text-surface-500 rotate-45 transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" aria-hidden="true" />
+                    </div>
+                    <span className="text-[10px] text-surface-500 line-clamp-1">{vp.description}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Floating Quick Navigation and Status Overlay */}
         <div className="absolute top-4 right-3 sm:right-4 z-10 flex flex-col items-end gap-3">
@@ -433,7 +535,7 @@ export const Map3DPage: React.FC = () => {
           )}
         </div>
 
-        <SpatialDiagnosticsOverlay className="absolute bottom-1.5 left-4 z-20" />
+        <SpatialDiagnosticsOverlay className="absolute bottom-16 sm:bottom-1.5 left-4 z-20" />
 
       </div>
     </div>
