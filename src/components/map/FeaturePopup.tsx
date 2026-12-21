@@ -57,6 +57,7 @@ import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCh
 import { useProfile } from '@/contexts/useProfile';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 
 const ValuationTrendMiniChart = lazy(() => import('./ValuationTrendMiniChart'));
 
@@ -687,15 +688,12 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
       </div>
 
       {/* Full Interactive Google Street View Window Modal */}
-      {showStreetViewModal && (
-        <div 
-          className="fixed inset-0 z-modal flex items-center justify-center bg-surface-900/80 backdrop-blur-md p-4 sm:p-6 pointer-events-auto"
-          onClick={() => setShowStreetViewModal(false)}
+      <Dialog open={showStreetViewModal} onOpenChange={setShowStreetViewModal}>
+        <DialogContent
+          hideCloseButton
+          overlayClassName="z-modal bg-surface-900/80 backdrop-blur-md"
+          className="max-w-4xl w-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-2xl overflow-hidden shadow-2xl flex flex-col text-surface-900 dark:text-surface-100 p-0 gap-0 pointer-events-auto"
         >
-          <div 
-            className="relative max-w-4xl w-full bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-700 rounded-2xl overflow-hidden shadow-2xl flex flex-col text-surface-900 dark:text-surface-100"
-            onClick={(e) => e.stopPropagation()}
-          >
             {/* Modal Header */}
             <div className="bg-surface-50 dark:bg-surface-900 border-b border-surface-200 dark:border-surface-700 p-3.5 sm:p-4 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
@@ -703,16 +701,18 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                   <Camera className="w-5 h-5 text-sky-600 dark:text-sky-400" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-surface-900 dark:text-surface-100 text-sm sm:text-base flex items-center gap-2">
+                  <DialogTitle className="font-bold text-surface-900 dark:text-surface-100 text-sm sm:text-base flex items-center gap-2">
                     Google Street View — ERF {erfNo}
                     <span className="text-xs font-normal text-surface-500">({suburb})</span>
-                  </h3>
-                  <p className="text-xs text-surface-500 tabular-nums font-mono mt-0.5">
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-surface-500 tabular-nums font-mono mt-0.5">
                     Parcel Position: Lat {popupInfo.lngLat[1].toFixed(6)}, Lng {popupInfo.lngLat[0].toFixed(6)}
-                  </p>
+                  </DialogDescription>
                 </div>
               </div>
               <button 
+                type="button"
+                aria-label="Close Street View Window"
                 onClick={() => setShowStreetViewModal(false)}
                 className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 text-surface-600 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 title="Close Street View Window"
@@ -802,9 +802,8 @@ export const FeaturePopup: React.FC<FeaturePopupProps> = ({
                 </a>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </Popup>
   );
 };

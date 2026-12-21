@@ -60,6 +60,7 @@ import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
 import { CommercialSnapshotCheckoutModal } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import {
@@ -67,7 +68,6 @@ import {
   SAMPLE_SEA_POINT_PDF_HREF,
 } from '@/components/commercial/DossierTierComparisonTable';
 import {
-  X,
   Printer,
   ShieldCheck,
   Download,
@@ -294,32 +294,25 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const isAuthenticated = Boolean(auth.currentUser);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-        {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-surface-200 dark:border-surface-800 flex items-center justify-between bg-surface-100 dark:bg-surface-800/80">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-primary-600 text-white flex items-center justify-center shadow-sm">
-              <FileText className="w-4 h-4" />
+    <>
+      <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+        <DialogContent className="bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-800 rounded-2xl max-w-2xl max-h-[90vh] p-0 gap-0 flex flex-col overflow-hidden">
+          {/* Modal Header */}
+          <DialogHeader className="px-6 py-4 pr-14 border-b border-surface-200 dark:border-surface-800 bg-surface-100 dark:bg-surface-800/80 text-left space-y-0">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-primary-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                <FileText className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div>
+                <DialogTitle className="text-sm font-bold text-surface-900 dark:text-surface-100">
+                  Statutory Feasibility Dossier
+                </DialogTitle>
+                <DialogDescription className="text-[11px] text-surface-500 font-mono">
+                  {dossier ? dossier.dossierId : 'Generating report snapshot…'}
+                </DialogDescription>
+              </div>
             </div>
-            <div>
-              <h3 className="text-sm font-bold text-surface-900 dark:text-surface-100">
-                Statutory Feasibility Dossier
-              </h3>
-              <p className="text-[11px] text-surface-500 font-mono">
-                {dossier ? dossier.dossierId : 'Generating report snapshot…'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close export modal"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-surface-500 hover:text-surface-700 hover:bg-surface-200 transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+          </DialogHeader>
 
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs text-surface-700 dark:text-surface-300">
@@ -827,7 +820,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             )}
           </div>
         </div>
-      </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Commercial Pay-Per-Dossier Guest Checkout Modal */}
       {isCommercialCheckoutOpen && dossier && (
@@ -849,6 +843,6 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
           }}
         />
       )}
-    </div>
+    </>
   );
 };

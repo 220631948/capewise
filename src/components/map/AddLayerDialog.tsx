@@ -50,6 +50,7 @@ import React, { useState, useRef } from 'react';
 import { useOGCAutoDetection } from '../../hooks/useOGCAutoDetection';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/Dialog';
 import { useTenantData } from '../../hooks/useTenantData';
 import { useProfile } from '../../contexts/useProfile';
 import { FolderUp, Link as LinkIcon, X, CheckCircle2, AlertTriangle } from 'lucide-react';
@@ -130,36 +131,18 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
     }
   };
 
-  const onCloseRef = React.useRef(onClose);
-  onCloseRef.current = onClose;
-
-  // Keyboard accessibility: Escape key dismisses open dialog
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[var(--z-dialog,100)] animate-in fade-in duration-200">
-      <div className="bg-surface-50 rounded-2xl shadow-2xl max-w-sm w-full p-6 text-surface-900 border-none relative overflow-hidden">
-        <div className="flex items-start justify-between mb-1">
-          <h2 className="text-xl font-bold tracking-tight">Add Map Layer</h2>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            aria-label="Close Add Layer Dialog"
-            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 -mr-2 -mt-2"
-          >
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-        <p className="text-[11px] text-surface-500 mb-4 font-medium leading-relaxed">Import data via URL or upload a GeoJSON file.</p>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        overlayClassName="z-[var(--z-dialog,100)]"
+        className="z-[var(--z-dialog,100)] max-w-sm rounded-2xl p-6 gap-0 border-none overflow-hidden"
+      >
+        <DialogHeader className="text-left pr-10 mb-4 space-y-1">
+          <DialogTitle className="text-xl font-bold tracking-tight">Add Map Layer</DialogTitle>
+          <DialogDescription className="text-[11px] text-surface-500 font-medium leading-relaxed">
+            Import data via URL or upload a GeoJSON file.
+          </DialogDescription>
+        </DialogHeader>
         
         <div role="tablist" aria-label="Add layer methods" className="flex bg-surface-100 p-1 rounded-xl mb-6">
           <button 
@@ -323,8 +306,8 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
         <div className="mt-6 flex justify-center">
           <Button variant="ghost" onClick={onClose} className="h-9 text-surface-400 font-bold hover:text-surface-900 hover:bg-transparent text-[10px]">Close</Button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };
 

@@ -43,7 +43,7 @@
  * Shows whether Firebase AI Logic SDK (PATH A) or the Gemini proxy
  * (PATH B) is currently selected.  Designed to embed in any AI panel.
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Cpu, Cloud, Zap, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { AiProvider } from '@/lib/firebaseAi';
@@ -80,11 +80,32 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [onDeviceCapable, setOnDeviceCapable] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const meta = firebaseAi.getMetadata();
     setOnDeviceCapable(meta.onDeviceCapable);
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
 
   const current = PROVIDERS.find((p) => p.value === provider) ?? PROVIDERS[0];
   const isFirebaseAi = provider === 'firebase-ai';
@@ -125,17 +146,9 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
   if (!interactive) return badge;
 
   return (
-    <div className="relative inline-block">
+    <div ref={containerRef} className="relative inline-block">
       {badge}
       {open && (
-        <>
-          {/* Backdrop */}
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => setOpen(false)}
-            aria-hidden
-          />
-          {/* Dropdown */}
           <ul
             role="listbox"
             aria-label="Select AI provider"
@@ -169,7 +182,6 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
               </li>
             ))}
           </ul>
-        </>
       )}
     </div>
   );

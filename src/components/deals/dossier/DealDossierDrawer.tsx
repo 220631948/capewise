@@ -57,7 +57,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { useReactToPrint } from 'react-to-print';
 import type { DealRecord, DealStage } from '@/types/domain';
@@ -65,6 +65,7 @@ import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain'
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
+import { useAccessibleModal } from '@/hooks/useAccessibleModal';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
 import {
@@ -128,16 +129,11 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     documentTitle: deal ? `CapeWise_IC_Memo_${deal.parcelId}_${deal.projectName.replace(/\s+/g, '_')}` : 'CapeWise_IC_Memo',
   });
 
-  // Handle escape key to close drawer
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const { dialogProps: drawerDialogProps } = useAccessibleModal({
+    isOpen: Boolean(isOpen && deal),
+    onClose,
+    ariaLabelledBy: 'deal-dossier-title',
+  });
 
   const dossier = deal?.evidenceDossier;
 
@@ -276,9 +272,6 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 overflow-hidden flex justify-end"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="deal-dossier-title"
     >
       {/* Backdrop */}
       <div
@@ -288,7 +281,10 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       />
 
       {/* Drawer Container */}
-      <div className="relative w-full max-w-2xl bg-surface-900 border-l border-surface-800 shadow-2xl flex flex-col h-full z-10 animate-in slide-in-from-right duration-200">
+      <div
+        {...drawerDialogProps}
+        className="relative w-full max-w-2xl bg-surface-900 border-l border-surface-800 shadow-2xl flex flex-col h-full z-10 animate-in slide-in-from-right duration-200"
+      >
         {/* Drawer Header */}
         <div className="p-4 sm:p-5 border-b border-surface-800 bg-surface-900/60 flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">

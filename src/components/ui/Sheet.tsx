@@ -72,12 +72,14 @@ SheetOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 interface SheetContentProps extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
   side?: 'top' | 'bottom' | 'left' | 'right';
+  hideCloseButton?: boolean;
+  overlayClassName?: string;
 }
 
 export const SheetContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   SheetContentProps
->(({ className, children, side = 'right', ...props }, ref) => {
+>(({ className, children, side = 'right', hideCloseButton = false, overlayClassName, ...props }, ref) => {
   const sideClasses = {
     top: "inset-x-0 top-0 border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
     bottom: "inset-x-0 bottom-0 border-t data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
@@ -87,7 +89,7 @@ export const SheetContent = React.forwardRef<
 
   return (
     <SheetPortal>
-      <SheetOverlay />
+      <SheetOverlay className={overlayClassName} />
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
@@ -98,13 +100,15 @@ export const SheetContent = React.forwardRef<
         {...props}
       >
         {children}
-        <DialogPrimitive.Close asChild>
-          <IconButton
-            icon={X}
-            label="Close panel"
-            className="absolute right-4 top-4 data-[state=open]:bg-surface-100 dark:data-[state=open]:bg-surface-800 data-[state=open]:text-surface-500"
-          />
-        </DialogPrimitive.Close>
+        {!hideCloseButton && (
+          <DialogPrimitive.Close asChild>
+            <IconButton
+              icon={X}
+              label="Close panel"
+              className="absolute right-4 top-4 data-[state=open]:bg-surface-100 dark:data-[state=open]:bg-surface-800 data-[state=open]:text-surface-500"
+            />
+          </DialogPrimitive.Close>
+        )}
       </DialogPrimitive.Content>
     </SheetPortal>
   );

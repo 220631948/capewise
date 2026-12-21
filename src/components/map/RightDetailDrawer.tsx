@@ -68,6 +68,7 @@ import { useDeals } from '@/hooks/useDeals';
 import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useAnnotations, type Annotation } from '@/hooks/useAnnotations';
+import { useAccessibleModal } from '@/hooks/useAccessibleModal';
 import { AnnotationEditor } from '@/components/annotations/AnnotationEditor';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
 import { useProjects } from '@/hooks/useProjects';
@@ -255,6 +256,14 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [editingNote, setEditingNote] = useState<Annotation | null>(null);
+  const { dialogProps: noteEditorDialogProps } = useAccessibleModal({
+    isOpen: Boolean(isEditingNote && feature),
+    onClose: () => {
+      setIsEditingNote(false);
+      setEditingNote(null);
+    },
+    ariaLabel: 'Edit parcel annotation',
+  });
   const [isAddDealOpen, setIsAddDealOpen] = useState(false);
   const [isCommercialModalOpen, setIsCommercialModalOpen] = useState(false);
   const [commercialInitialProfile, setCommercialInitialProfile] =
@@ -982,23 +991,35 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
       {/* Note Editor Overlay Modal */}
       {isEditingNote && feature && (
-        <div className="fixed inset-0 z-[var(--z-drawer)] flex items-center justify-center bg-surface-900/40 backdrop-blur-xs p-4">
-          <AnnotationEditor
-            targetType="parcel"
-            targetId={String(feature.id)}
-            initialTitle={editingNote?.title}
-            initialBody={editingNote?.body}
-            initialImageUrl={editingNote?.imageUrl}
-            projectId={editingNote?.projectId ?? null}
-            sourceRefs={editingNote?.sourceRefs}
-            initialGeometry={editingNote?.geometry || feature.geometry}
-            initialStyle={editingNote?.style}
-            onSave={handleSaveNote}
-            onClose={() => {
-              setIsEditingNote(false);
-              setEditingNote(null);
-            }}
-          />
+        <div
+          className="fixed inset-0 z-[var(--z-drawer)] flex items-center justify-center bg-surface-900/40 backdrop-blur-xs p-4"
+          onClick={() => {
+            setIsEditingNote(false);
+            setEditingNote(null);
+          }}
+        >
+          <div
+            {...noteEditorDialogProps}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg"
+          >
+            <AnnotationEditor
+              targetType="parcel"
+              targetId={String(feature.id)}
+              initialTitle={editingNote?.title}
+              initialBody={editingNote?.body}
+              initialImageUrl={editingNote?.imageUrl}
+              projectId={editingNote?.projectId ?? null}
+              sourceRefs={editingNote?.sourceRefs}
+              initialGeometry={editingNote?.geometry || feature.geometry}
+              initialStyle={editingNote?.style}
+              onSave={handleSaveNote}
+              onClose={() => {
+                setIsEditingNote(false);
+                setEditingNote(null);
+              }}
+            />
+          </div>
         </div>
       )}
 

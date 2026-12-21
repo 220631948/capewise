@@ -368,6 +368,7 @@ import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useLayerPreferences } from "@/contexts/useLayerPreferences";
 import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
+import { useAccessibleModal } from "@/hooks/useAccessibleModal";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { useCompareState } from "@/contexts/CompareContext";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
@@ -654,6 +655,13 @@ export const MapPage = () => {
     selectedLayerId, setSelectedLayerId,
     filterPanelOpen, setFilterPanelOpen,
   } = useMapViewportState(initialSession);
+
+  const { dialogProps: mobileFilterSheetProps } = useAccessibleModal({
+    isOpen: filterPanelOpen,
+    isModal: typeof window !== "undefined" ? window.innerWidth < 768 : false,
+    onClose: () => setFilterPanelOpen(false),
+    ariaLabel: "Spatial filters",
+  });
 
   const viewStateRef = useRef(viewState);
   useEffect(() => {
@@ -6153,6 +6161,7 @@ export const MapPage = () => {
 
               {/* Mobile Bottom Sheet */}
               <motion.div
+                {...mobileFilterSheetProps}
                 initial={{ y: "100%" }}
                 animate={{ y: 0 }}
                 exit={{ y: "100%" }}

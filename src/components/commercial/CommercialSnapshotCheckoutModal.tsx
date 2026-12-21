@@ -67,6 +67,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import {
   DOSSIER_TIERS,
@@ -74,7 +75,6 @@ import {
   type DossierProfile,
 } from '@/components/commercial/DossierTierComparisonTable';
 import {
-  X,
   Check,
   AlertCircle,
   ShieldCheck,
@@ -365,38 +365,17 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   if (!isOpen) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Commercial Checkout"
-      className="fixed inset-0 z-modal flex items-center justify-center"
-    >
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-surface-900/80 backdrop-blur-sm"
-        onClick={handleClose}
-        aria-hidden="true"
-      />
-
-      {/* Modal panel */}
-      <div
-        className="relative w-full max-w-2xl max-h-[90vh] mx-4 flex flex-col overflow-hidden bg-surface-100 border border-surface-300 rounded-xl shadow-2xl"
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) handleClose(); }}>
+      <DialogContent
+        overlayClassName="z-modal bg-surface-900/80"
+        className="z-modal max-w-2xl max-h-[90vh] p-0 gap-0 flex flex-col overflow-hidden bg-surface-100 border-surface-300 rounded-xl"
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-surface-200">
-          <h2 className="text-lg font-semibold text-surface-900">
+        <DialogHeader className="p-4 pr-14 border-b border-surface-200 text-left space-y-0">
+          <DialogTitle className="text-lg font-semibold text-surface-900">
             Commercial Checkout
-          </h2>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleClose}
-            aria-label="Close checkout modal"
-            className="min-h-[44px] min-w-[44px]"
-          >
-            <X className="w-4 h-4" />
-          </Button>
-        </div>
+          </DialogTitle>
+        </DialogHeader>
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -632,7 +611,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             Payments processed through secure gateway. Entitlement tokens expire after 24 hours.
           </p>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

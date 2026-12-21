@@ -264,7 +264,7 @@ export const LandingPage: React.FC = () => {
     <div className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-primary-500/30">
       {/* ── 1. Single Persistent Background WebGL Map Canvas ───────────────── */}
       {isReducedMotion || !webglAvailable ? (
-        <div className="fixed! inset-0 z-0 h-screen w-screen overflow-hidden opacity-40">
+        <div className="pointer-events-none fixed! inset-0 z-0 h-screen w-screen overflow-hidden opacity-40" aria-hidden="true">
           <ReducedMotionFallback />
         </div>
       ) : canvasMountReady ? (

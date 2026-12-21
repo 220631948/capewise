@@ -54,8 +54,9 @@
  */
 
 import React, { useState } from 'react';
-import { UserPlus, X, Loader2, Key } from 'lucide-react';
+import { UserPlus, Loader2, Key } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/Dialog';
 
 interface CreateUserModalProps {
   onClose: () => void;
@@ -113,17 +114,14 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
-      <div className="bg-surface-50 rounded-2xl shadow-xl w-full max-w-md border border-surface-200 overflow-hidden font-sans">
-        <div className="flex justify-between items-center px-5 py-4 border-b border-surface-200">
-          <div className="flex items-center gap-2">
-            <UserPlus className="w-5 h-5 text-emerald-600" />
-            <h2 className="text-lg font-bold text-surface-900">Create New Workspace User</h2>
-          </div>
-          <button onClick={onClose} aria-label="Close dialog" className="text-surface-400 hover:text-surface-600">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-md p-0 overflow-hidden font-sans rounded-2xl gap-0">
+        <DialogHeader className="px-5 py-4 pr-14 border-b border-surface-200 text-left">
+          <DialogTitle className="flex items-center gap-2 text-lg font-bold text-surface-900">
+            <UserPlus className="w-5 h-5 text-emerald-600" aria-hidden="true" />
+            Create New Workspace User
+          </DialogTitle>
+        </DialogHeader>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           {error && (
@@ -217,7 +215,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

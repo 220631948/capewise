@@ -154,7 +154,28 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   const [fetchedTenants, setFetchedTenants] = useState<Array<{ id: string; name: string; desc?: string }>>([]);
   const [switchError, setSwitchError] = useState<TenantSwitchFailure | null>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen]);
 
   /** Escape closes the listbox; arrow keys move focus between tenant options. */
   const handleListboxKeyDown = (event: React.KeyboardEvent) => {
@@ -391,7 +412,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   }
 
   return (
-    <div className="relative w-full px-1" onKeyDown={handleListboxKeyDown}>
+    <div ref={containerRef} className="relative w-full px-1" onKeyDown={handleListboxKeyDown}>
       {/* ADM-003: a workspace switch that did not take effect must stay visible.
           A toast is transient and dismissible; this card states which partition is
           authoritative now and offers the retry, so the operator is never left
@@ -469,11 +490,6 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
 
       <AnimatePresence>
         {isOpen && (
-          <>
-            {/* Click backdrop */}
-            <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
-
-            {/* Dropdown Card */}
             <motion.div
               ref={listboxRef}
               initial={{ opacity: 0, y: 4, scale: 0.98 }}
@@ -551,7 +567,6 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                 })}
               </div>
             </motion.div>
-          </>
         )}
       </AnimatePresence>
     </div>

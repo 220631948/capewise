@@ -48,7 +48,7 @@
  *   - Guard Firestore writes on auth state.
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { db, auth } from '@/lib/firebase';
 import { collection, getDocs, doc } from 'firebase/firestore';
 import { setDoc } from '@/lib/safeFirestore';
@@ -124,6 +124,27 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
 }) => {
   const { profile } = useProfile();
   const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen]);
   const [customPresets, setCustomPresets] = useState<MapPreset[]>([]);
   const [newPresetName, setNewPresetName] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -224,7 +245,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
   };
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       <Button
         variant="outline"
         size="sm"
@@ -240,14 +261,6 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
       </Button>
 
       {isOpen && (
-        <>
-          <div
-            role="button"
-            tabIndex={-1}
-            aria-label="Close presets dropdown"
-            className="fixed inset-0 z-[var(--z-dock,40)] focus:outline-none"
-            onClick={() => setIsOpen(false)}
-          />
           <div className="absolute right-0 bottom-full mb-3 w-80 bg-surface-50/95 dark:bg-surface-900/95 backdrop-blur-md border border-surface-200/70 dark:border-surface-700/60 rounded-xl shadow-2xl p-4 z-[var(--z-drawer,50)] text-surface-900 dark:text-surface-100 flex flex-col gap-3 font-sans">
             <div className="flex items-center justify-between border-b border-surface-200/70 dark:border-surface-700/60 pb-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-mono">
@@ -350,7 +363,6 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
               </Button>
             </form>
           </div>
-        </>
       )}
     </div>
   );

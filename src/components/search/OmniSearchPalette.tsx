@@ -116,6 +116,7 @@ import { VECTOR_LAYERS, VectorLayerConfig } from '@/hooks/useVectorLayer';
 import { geminiService, SpatialQueryFilters } from '@/services/geminiService';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { useErfSearch } from '@/hooks/useErfSearch';
+import { useAccessibleModal } from '@/hooks/useAccessibleModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
@@ -254,19 +255,25 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     }
   }, []);
 
+  const { dialogProps: paletteDialogProps } = useAccessibleModal({
+    isOpen,
+    onClose: () => setIsOpen(false),
+    ariaLabel: 'Global search command palette',
+    containerRef: paletteRef,
+    initialFocusRef: inputRef,
+  });
+
   // Global Cmd+K / Ctrl+K keyboard shortcut — single listener (no duplication)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
         setIsOpen(prev => !prev);
-      } else if (e.key === 'Escape' && isOpen) {
-        setIsOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
+  }, []);
 
   // Focus input when palette opens
   useEffect(() => {
@@ -986,7 +993,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
             onClick={() => setIsOpen(false)}
           >
             <div
-              ref={paletteRef}
+              {...paletteDialogProps}
               data-overlay-id="omni-search"
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-2xl bg-surface-50 border border-surface-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
@@ -1029,7 +1036,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     ? "Filter map layers & stylers by name"
                     : "Search addresses, erf plots, places, or layers"
                 }
-                className="flex-1 bg-transparent border-none outline-none text-sm sm:text-base text-surface-900 placeholder-surface-400 focus:ring-0 font-medium"
+                className="flex-1 bg-transparent border-none rounded-lg px-2 py-1 text-sm sm:text-base text-surface-900 placeholder-surface-400 font-medium focus:outline-2 focus:outline-offset-2 focus:outline-[var(--focus-ring)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               />
               {totalSearching || isAiProcessing ? (
                 <Loader2 className="w-4 h-4 text-primary-500 animate-spin shrink-0" />
