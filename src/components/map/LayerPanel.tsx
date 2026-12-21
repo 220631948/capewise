@@ -342,9 +342,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
   const { importGeoJSON, isImporting } = useTenantData();
   const { verifiedLocations } = useVerifiedLocations();
   const { user } = useAuth();
-  const { loadSymbology, saveSymbology } = user
-    ? useLayerSymbology(user.uid)
-    : { loadSymbology: async () => null, saveSymbology: async () => {} };
+  const { loadSymbology, saveSymbology } = useLayerSymbology(user?.uid);
 
   // Symbology panel state. Configs live in the shared store so the map renderer
   // receives them; this component is only the editor. fields/sampleValues are

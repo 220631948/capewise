@@ -35,6 +35,10 @@
  *     Navigation links; browseMode toggle; context-based rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Locked sidebar items (and /app/profile in bottomNavItems) now
+ *     route guests to /sign-in with state={{ from: { pathname: item.to, search: '', hash: '' } }}
+ *     instead of rendering disabled buttons; added optional onNavigate callback to
+ *     close mobile drawers and passed return location state from footer Sign In.
  *   - 2026-11-12: Brand text "CAPEWISE GIS SYSTEM PORTAL"→"CapeWise / Cape Town property intelligence".
  *   - Begins with a 'use client'; directive (must stay line 1).
  *   - 2026-10-28 (B3): reverted the interim neutral-900/800 dark pin to the auto-flipping
@@ -96,6 +100,7 @@ import { Button } from '@/components/ui/Button';
 interface CollapsibleSidebarProps {
   isCollapsed: boolean;
   onToggle: () => void;
+  onNavigate?: () => void;
   className?: string;
   fluid?: boolean;
 }
@@ -103,6 +108,7 @@ interface CollapsibleSidebarProps {
 export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
   isCollapsed,
   onToggle,
+  onNavigate,
   className,
   fluid = false,
 }) => {
@@ -215,10 +221,17 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
   }
 
   const bottomNavItems = [
-    { to: '/sources', icon: Database, label: 'Source Catalog' },
-    { to: '/support', icon: HelpCircle, label: 'Help & Support' },
-    { to: '/app/profile', icon: User, label: 'Profile Settings' },
+    { to: '/sources', icon: Database, label: 'Source Catalog', public: true },
+    { to: '/support', icon: HelpCircle, label: 'Help & Support', public: true },
+    { to: '/app/profile', icon: User, label: 'Profile Settings', public: false },
   ];
+
+  const handleLockedItemClick = (targetPath: string) => {
+    navigate('/sign-in', {
+      state: { from: { pathname: targetPath, search: '', hash: '' } },
+    });
+    onNavigate?.();
+  };
 
   return (
     <motion.aside
@@ -360,25 +373,21 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                       return (
                         <React.Fragment key={item.to}>
                           {isLocked ? (
-                            // Locked (sign-in-required) item: render a disabled, non-interactive
-                            // element instead of a NavLink. Using to="#" caused React Router to
-                            // resolve "#" against the current path, so locked items still navigated.
+                            // Locked (sign-in-required) item: route guests to /sign-in
+                            // with return-path state so they land on the requested view after auth.
                             <button
                               key={item.to}
                               type="button"
-                              disabled
-                              aria-disabled="true"
-                              title="Sign in required"
+                              onClick={() => handleLockedItemClick(item.to)}
+                              title={`Sign in to access ${item.label}`}
+                              aria-label={`${item.label} — sign in required`}
                               className={cn(
-                                "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
+                                "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                                 isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
-                                "cursor-not-allowed opacity-40 bg-transparent text-surface-400"
+                                "cursor-pointer hover:bg-surface-100/60 dark:hover:bg-surface-200/60 text-surface-600 hover:text-surface-900"
                               )}
                             >
-                              <item.icon className={cn(
-                                "h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors",
-                                "text-surface-400"
-                              )} />
+                              <item.icon className="h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors text-surface-500 group-hover:text-surface-900" />
                               <AnimatePresence initial={false}>
                                 {!isCollapsed && (
                                   <motion.span
@@ -392,12 +401,13 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                                   </motion.span>
                                 )}
                               </AnimatePresence>
-                              <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-[var(--z-status,10)]" />
+                              <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-[var(--z-status,10)]" aria-hidden="true" />
                             </button>
                           ) : (
                             <NavLink
                               key={item.to}
                               to={item.to}
+                              onClick={() => onNavigate?.()}
                               className={cn(
                                 "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",
                                 isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
@@ -454,11 +464,47 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
         {/* Bottom utility links catalog */}
         <div className="flex flex-col gap-0.5 mb-1.5">
           {bottomNavItems.map((item) => {
+            const isLocked = !user && !item.public;
             const isActive = location.pathname === item.to;
+
+            if (isLocked) {
+              return (
+                <button
+                  key={item.to}
+                  type="button"
+                  onClick={() => handleLockedItemClick(item.to)}
+                  title={`Sign in to access ${item.label}`}
+                  aria-label={`${item.label} — sign in required`}
+                  className={cn(
+                    "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    isCollapsed ? "px-0 justify-center h-10 w-10 mx-auto" : "px-3.5",
+                    "cursor-pointer hover:bg-surface-100/60 dark:hover:bg-surface-200/60 text-surface-600 hover:text-surface-900"
+                  )}
+                >
+                  <item.icon className="h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors text-surface-500 group-hover:text-surface-900" />
+                  <AnimatePresence initial={false}>
+                    {!isCollapsed && (
+                      <motion.span
+                        initial={{ opacity: 0, width: 0 }}
+                        animate={{ opacity: 1, width: 'auto' }}
+                        exit={{ opacity: 0, width: 0 }}
+                        transition={{ duration: 0.12 }}
+                        className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs"
+                      >
+                        {item.label}
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                  <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-[var(--z-status,10)]" aria-hidden="true" />
+                </button>
+              );
+            }
+
             return (
               <NavLink
                 key={item.to}
                 to={item.to}
+                onClick={() => onNavigate?.()}
                 className={cn(
                   "relative flex items-center gap-3 rounded-lg min-h-[44px] py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                   isCollapsed ? "px-0 justify-center min-w-[44px] w-11 mx-auto" : "px-3.5",
@@ -509,11 +555,19 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
             // Signed out: Sign In action instead of the green 'U' avatar (CAPE-019)
             <Button
               type="button"
-              onClick={() => navigate('/sign-in')}
-              className="w-8 h-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-xs font-semibold shrink-0 flex items-center justify-center hover:bg-surface-200 dark:hover:bg-surface-300"
+              onClick={() => {
+                navigate('/sign-in', { state: { from: location } });
+                onNavigate?.();
+              }}
+              variant="secondary"
               size="sm"
+              className={cn(
+                "shrink-0 text-xs font-semibold cursor-pointer",
+                isCollapsed ? "w-10 h-10 px-0 rounded-full" : "px-3"
+              )}
+              aria-label="Sign in"
             >
-              Sign In
+              {isCollapsed ? <User className="h-4 w-4" aria-hidden="true" /> : 'Sign In'}
             </Button>
           ) : (
             user?.photoURL ? (

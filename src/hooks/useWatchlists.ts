@@ -130,7 +130,7 @@ export function useWatchlists() {
     return () => {
       unsubs.forEach(fn => fn());
     };
-  }, [user?.uid]);
+  }, [user]);
 
   const createWatchlist = async (name: string, filters: WatchlistFilters, alertsEnabled = false): Promise<string> => {
     if (!user) throw new Error('Not authenticated');

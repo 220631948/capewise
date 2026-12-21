@@ -454,7 +454,11 @@ export const SupportPage: React.FC = () => {
                     onChange={(e) => {
                       setEmail(e.target.value);
                       if (fieldErrors.email && isValidSupportEmail(e.target.value)) {
-                        setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                        setFieldErrors((prev) => {
+                          const next = { ...prev };
+                          delete next.email;
+                          return next;
+                        });
                       }
                     }}
                     placeholder="you@example.com"
@@ -558,7 +562,11 @@ export const SupportPage: React.FC = () => {
                   onChange={(e) => {
                     setMessage(e.target.value);
                     if (fieldErrors.message && e.target.value.trim().length > 0) {
-                      setFieldErrors((prev) => ({ ...prev, message: undefined }));
+                      setFieldErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.message;
+                        return next;
+                      });
                     }
                   }}
                   placeholder="Describe your question, the parcel discrepancy you observed, or your compliance request."
