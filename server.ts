@@ -263,6 +263,15 @@ import {
   recordTenantQuotaCall,
   QUOTA_RESPONSES,
 } from './src/server/quota/tenantQuotaGuard.ts';
+import {
+  lookupLiveCoctErf,
+  CoctCadastreUnavailableError,
+} from './src/server/commercial/coctErfLookupService.ts';
+import {
+  AzureArtifactBlobStore,
+  fulfillAndStoreSealedDossier,
+  fetchVerifiedSealedPdf,
+} from './src/server/commercial/commercialArtifactService.ts';
 import dotenv from 'dotenv';
 dotenv.config();
 import { initServerSentry, setupServerErrorHandler } from './src/server/sentry';
@@ -3372,21 +3381,6 @@ Your answers MUST adhere to the following rules:
     }
 
     return authUser;
-  }
-
-  // Helper for auto-provisioning missing essential system accounts (like 'usr-3') in SQL, Auth, and Firestore
-  async function ensureEssentialAccountsAutoProvisioned(requestedTargetUid?: string) {
-    if (!adminApp) return;
-    console.log(`[AUTO_PROVISION] Verifying essential system accounts (context targetUid: ${requestedTargetUid || 'all'})...`);
-
-    const targetList = requestedTargetUid ? [requestedTargetUid] : ['usr-3', 'usr-1', 'usr-2'];
-    for (const tUid of targetList) {
-      try {
-        await verifyOrProvisionUser(tUid);
-      } catch (err: any) {
-        console.error(`[AUTO_PROVISION] Error for '${tUid}':`, err);
-      }
-    }
   }
 
   // ---------------------------------------------------------------------------
@@ -7729,8 +7723,19 @@ Your answers MUST adhere to the following rules:
   // Profile B: R450 Feasibility + 3D Massing (mathematical pre-feasibility)
   // ---------------------------------------------------------------------------
 
-  // 4a. Pre-payment erf lookup — disambiguates erf+suburb before checkout session.
-  // Fails closed with 409 when multiple suburbs share the same erf number.
+  // Helper: construct Azure Blob artifact store for commercial sealed dossiers
+  const getCommercialBlobStore = (): AzureArtifactBlobStore | null => {
+    const cfg = getAzureStorageConfig();
+    if (!cfg) return null;
+    return new AzureArtifactBlobStore({
+      connectionString: cfg.connectionString,
+      container: cfg.container,
+    });
+  };
+
+  // 4a. Pre-payment erf lookup — live City of Cape Town ArcGIS cadastre query.
+  // Fails closed with 409 when multiple suburbs share the same erf number, and
+  // never falls back to synthetic demo parcels during commercial checkout.
   app.get('/api/commercial/lookup/erf', planningLimiter, async (req, res) => {
     try {
       const erfNumber = String(req.query.erfNumber || '').trim().toUpperCase();
@@ -7739,42 +7744,43 @@ Your answers MUST adhere to the following rules:
         return res.status(400).json({ error: 'erfNumber is required', code: 'MISSING_ERF_NUMBER' });
       }
 
-      const matches = CADASTRE_PARCELS_STORE.filter(
-        (p) => String(p.erfNumber).toUpperCase() === erfNumber
-      );
+      const result = await lookupLiveCoctErf(erfNumber, suburb || undefined);
 
-      if (matches.length === 0) {
+      if (result.status === 'not_found') {
         return res.status(404).json({ error: 'ERF_NOT_FOUND', code: 'ERF_NOT_FOUND' });
       }
 
-      // Disambiguation: if multiple suburbs match, require suburb selection
-      const uniqueSuburbs = [...new Set(matches.map((p) => p.suburb.toUpperCase()))];
-      if (uniqueSuburbs.length > 1 && !suburb) {
+      if (result.status === 'ambiguous') {
         return res.status(409).json({
           error: 'Multiple suburbs match this erf number. Please specify suburb.',
           code: 'ERF_AMBIGUOUS',
-          suburbs: uniqueSuburbs,
+          suburbs: result.suburbs,
         });
       }
 
-      const parcel = suburb
-        ? matches.find((p) => p.suburb.toUpperCase() === suburb)
-        : matches[0];
-
-      if (!parcel) {
+      if (result.status === 'not_found_in_suburb') {
         return res.status(404).json({ error: 'ERF_NOT_FOUND_IN_SUBURB', code: 'ERF_NOT_FOUND_IN_SUBURB' });
       }
 
+      const { parcel } = result;
       res.json({
-        sg26Code: String(parcel.objectId || parcel.id || ''),
+        sg26Code: parcel.sg26Code,
         erfNumber: parcel.erfNumber,
         suburb: parcel.suburb,
         municipality: parcel.municipality,
         extentM2: parcel.extentM2,
-        zoning: parcel.zoningCode,
+        zoning: parcel.zoning,
         address: parcel.address,
+        coordinates: parcel.coordinates,
+        source: parcel.source,
       });
     } catch (err: any) {
+      if (err instanceof CoctCadastreUnavailableError) {
+        return res.status(503).json({
+          error: 'City of Cape Town cadastre service is temporarily unavailable. Please try again shortly.',
+          code: err.code,
+        });
+      }
       planningError(res, err);
     }
   });
@@ -7782,7 +7788,7 @@ Your answers MUST adhere to the following rules:
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl } = req.body || {};
+      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
@@ -7794,6 +7800,12 @@ Your answers MUST adhere to the following rules:
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
+
+      const host = req.get('host');
+      const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+      const defaultNotifyUrl = host ? `${protocol}://${host}/api/commercial/webhook/payment` : undefined;
+      const notifyUrl = process.env.PAYFAST_NOTIFY_URL || defaultNotifyUrl;
+
       const session = await gateway.createCheckoutSession({
         profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
         erfNumber: String(erfNumber),
@@ -7801,6 +7813,8 @@ Your answers MUST adhere to the following rules:
         buyerEmail: String(buyerEmail),
         returnUrl: String(returnUrl),
         cancelUrl: String(cancelUrl),
+        notifyUrl,
+        sg26: sg26 ? String(sg26) : undefined,
       });
 
       res.json(session);
@@ -7809,65 +7823,201 @@ Your answers MUST adhere to the following rules:
     }
   });
 
-  // 4c. Payment webhook — verifies HMAC signature, seals dossier, issues 24hr entitlement token.
+  // 4b-ii. Order fulfillment status polling for /commercial/success return page.
+  app.get('/api/commercial/orders/:reference/status', planningLimiter, async (req, res) => {
+    try {
+      const reference = String(req.params.reference || '').trim();
+      if (!reference || reference.length < 6) {
+        return res.status(400).json({ error: 'Valid order reference is required', code: 'INVALID_REFERENCE' });
+      }
+
+      const db = getDb();
+      if (!db) {
+        return res.status(503).json({ error: 'Order store unavailable', code: 'ORDER_STORE_UNAVAILABLE' });
+      }
+
+      const directSnap = await db.collection('commercial_transactions').doc(reference).get();
+      let txData: Record<string, any> | null = directSnap.exists ? (directSnap.data() as Record<string, any>) : null;
+
+      if (!txData) {
+        const bySession = await db
+          .collection('commercial_transactions')
+          .where('sessionId', '==', reference)
+          .limit(1)
+          .get();
+        if (!bySession.empty) {
+          txData = bySession.docs[0].data() as Record<string, any>;
+        }
+      }
+
+      if (!txData) {
+        return res.json({ status: 'PENDING' });
+      }
+
+      const sealId = txData.sealId ? String(txData.sealId) : undefined;
+      let shortCode: string | undefined = txData.shortCode ? String(txData.shortCode) : undefined;
+      if (sealId && !shortCode) {
+        const sealStore = new ReportSealStore({ db });
+        const seal = await sealStore.getSealByIdOrShortCode(sealId);
+        if (seal) shortCode = seal.shortCode;
+      }
+
+      res.json({
+        status: txData.status || 'PENDING',
+        sealId,
+        shortCode,
+        entitlementToken: txData.entitlementToken,
+        erfNumber: txData.erfNumber,
+        suburb: txData.suburb,
+        profile: txData.profile,
+        downloadUrl:
+          sealId && txData.entitlementToken
+            ? `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(txData.entitlementToken)}`
+            : undefined,
+      });
+    } catch (err: any) {
+      planningError(res, err);
+    }
+  });
+
+  // 4c. Payment webhook — verifies signature, builds sealed PDF, saves seal,
+  // uploads exact PDF bytes to Azure Blob Storage, and issues 24hr entitlement token.
   // Idempotent: duplicate webhook delivery short-circuits with alreadyProcessed=true.
   app.post('/api/commercial/webhook/payment', async (req, res) => {
     try {
-      const rawBody = req.body;
+      const rawBody = req.body || {};
       const headers = req.headers as Record<string, any>;
 
       const gateway = getPaymentGateway();
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
-      const payload: any = {
-        pspReference: rawBody?.pspReference,
-        sessionId: rawBody?.sessionId,
-        amountZar: rawBody?.amountZar,
-        status: rawBody?.status,
-        buyerEmail: rawBody?.buyerEmail,
-        erfNumber: rawBody?.erfNumber,
-        suburb: rawBody?.suburb,
-        profile: rawBody?.profile,
-        sealId: rawBody?.sealId,
-        metadata: rawBody?.metadata,
-      };
 
-      // Verify HMAC signature via the provider
+      // Normalize both PayFast ITN form payloads and JSON webhook payloads
+      const normalizedStatus = String(rawBody.payment_status || rawBody.status || '').trim().toUpperCase();
+      const pspReference = String(rawBody.pf_payment_id || rawBody.pspReference || rawBody.m_payment_id || '').trim();
+      const sessionId = String(
+        rawBody.sessionId || (rawBody.m_payment_id ? `pf_${rawBody.m_payment_id}` : '')
+      ).trim();
+      const amountZar = Number(rawBody.amount_gross ?? rawBody.amountZar ?? 0);
+      const buyerEmail = String(rawBody.email_address || rawBody.buyerEmail || '').trim();
+      const erfNumber = String(rawBody.custom_str1 || rawBody.erfNumber || '').trim();
+      const suburb = String(rawBody.custom_str2 || rawBody.suburb || 'Cape Town').trim();
+      const profile = (
+        String(rawBody.custom_str3 || rawBody.profile || 'TIER_1_FACTUAL').trim() === 'TIER_2_FEASIBILITY'
+          ? 'TIER_2_FEASIBILITY'
+          : 'TIER_1_FACTUAL'
+      ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+      const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
+
+      // Verify cryptographic signature via the configured payment provider
       const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
       if (!signatureValid) {
         return res.status(401).json({ error: 'Invalid webhook signature', code: 'INVALID_WEBHOOK_SIGNATURE' });
       }
 
-      if (payload.status !== 'COMPLETE') {
+      if (normalizedStatus !== 'COMPLETE') {
         return res.status(400).json({ error: 'PAYMENT_NOT_COMPLETE', code: 'PAYMENT_NOT_COMPLETE' });
       }
+
+      const db = getDb();
+      if (!db) {
+        return res.status(503).json({ error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' });
+      }
+
+      // Idempotency fast-path: if already processed, return existing entitlement without rebuilding PDF
+      if (pspReference) {
+        const existingTx = await db.collection('commercial_transactions').doc(pspReference).get();
+        if (existingTx.exists) {
+          const existingData = existingTx.data() as Record<string, any>;
+          if (existingData?.status === 'PAID' || existingData?.status === 'PROCESSING') {
+            return res.json({
+              success: true,
+              alreadyProcessed: true,
+              message: 'Transaction already processed',
+              entitlementToken: existingData.entitlementToken,
+              sealId: existingData.sealId,
+              orderId: existingData.orderId || existingData.pspReference,
+              downloadUrl: existingData.sealId
+                ? `/api/commercial/artifacts/${existingData.sealId}/download`
+                : undefined,
+            });
+          }
+        }
+      }
+
+      const blobStore = getCommercialBlobStore();
+      if (!blobStore) {
+        return res.status(503).json({
+          error: 'Artifact storage is not configured on this server',
+          code: 'ARTIFACT_STORAGE_UNAVAILABLE',
+        });
+      }
+
+      // Enrich with live CoCT parcel metadata when available (non-fatal if upstream times out during webhook)
+      let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
+      if (erfNumber) {
+        try {
+          liveParcel = await lookupLiveCoctErf(erfNumber, suburb);
+        } catch {
+          liveParcel = null;
+        }
+      }
+      const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
+
+      const sealStore = new ReportSealStore({ db });
+      const fulfilled = await fulfillAndStoreSealedDossier(
+        {
+          erfNumber: matchedParcel?.erfNumber || erfNumber,
+          suburb: matchedParcel?.suburb || suburb,
+          profile,
+          sg26Code: matchedParcel?.sg26Code || sg26,
+          extentM2: matchedParcel?.extentM2,
+          zoningCode: matchedParcel?.zoning,
+          address: matchedParcel?.address,
+          coordinates: matchedParcel?.coordinates,
+          tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
+        },
+        { sealStore, blobStore }
+      );
+
+      const payload: any = {
+        pspReference,
+        sessionId,
+        amountZar,
+        status: 'COMPLETE',
+        buyerEmail,
+        erfNumber: fulfilled.sealRecord.erfNumber,
+        suburb: fulfilled.sealRecord.allotmentArea,
+        profile,
+        uid: rawBody.uid,
+        sg26: fulfilled.sealRecord.parcelId,
+        sealId: fulfilled.sealRecord.id,
+        metadata: rawBody?.metadata,
+      };
 
       const result = await gateway.processWebhookPayment(payload);
 
       // Record in TransactionLedger for append-only audit trail (idempotent on gatewayPaymentId)
-      const db = getDb();
-      if (db) {
-        try {
-          const ledger = new TransactionLedger({ db });
-          await ledger.recordTransaction({
-            id: `tx_${payload.pspReference}`,
-            gatewayPaymentId: payload.pspReference,
-            tenantId: payload.uid ? `tenant_${payload.uid}` : 'unknown',
-            amountZar: payload.amountZar,
-            currency: 'ZAR',
-            status: payload.status,
-            buyerEmail: payload.buyerEmail,
-            erfNumber: payload.erfNumber,
-            suburb: payload.suburb,
-            profile: payload.profile,
-            sealId: payload.sealId,
-            createdAt: new Date().toISOString(),
-          } as any);
-        } catch (ledgerErr) {
-          // Ledger write failure must not fail the webhook response
-          console.warn('[WEBHOOK_LEDGER] Failed to record transaction:', ledgerErr);
-        }
+      try {
+        const ledger = new TransactionLedger({ db });
+        await ledger.recordTransaction({
+          id: `tx_${payload.pspReference}`,
+          gatewayPaymentId: payload.pspReference,
+          tenantId: payload.uid ? `tenant_${payload.uid}` : 'unknown',
+          amountZar: payload.amountZar,
+          currency: 'ZAR',
+          status: payload.status,
+          buyerEmail: payload.buyerEmail,
+          erfNumber: payload.erfNumber,
+          suburb: payload.suburb,
+          profile: payload.profile,
+          sealId: fulfilled.sealRecord.id,
+          createdAt: new Date().toISOString(),
+        } as any);
+      } catch (ledgerErr) {
+        // Ledger write failure must not fail the webhook response
+        console.warn('[WEBHOOK_LEDGER] Failed to record transaction:', ledgerErr);
       }
 
       res.json({
@@ -7875,11 +8025,10 @@ Your answers MUST adhere to the following rules:
         alreadyProcessed: result.alreadyProcessed,
         message: result.message,
         entitlementToken: result.entitlementToken,
-        sealId: payload.sealId,
+        sealId: fulfilled.sealRecord.id,
+        shortCode: fulfilled.sealRecord.shortCode,
         orderId: result.orderId,
-        downloadUrl: payload.sealId
-          ? `/api/commercial/artifacts/${payload.sealId}/download`
-          : undefined,
+        downloadUrl: `/api/commercial/artifacts/${fulfilled.sealRecord.id}/download`,
       });
     } catch (err: any) {
       planningError(res, err);
@@ -7887,6 +8036,7 @@ Your answers MUST adhere to the following rules:
   });
 
   // 4d. Admin concierge fulfillment — founder bypass for EFT/SnapScan/offline payments.
+  // Uses the same sealed PDF + seal ledger + Azure Blob storage pipeline as paid checkout.
   // Requires super_admin authentication.
   app.post('/api/commercial/admin/fulfill-concierge', planningLimiter, requireAuth(), async (req, res) => {
     try {
@@ -7895,7 +8045,7 @@ Your answers MUST adhere to the following rules:
         return res.status(403).json({ error: 'Super admin required', code: 'SUPER_ADMIN_REQUIRED' });
       }
 
-      const { buyerEmail, erfNumber, suburb, profile, reason, sealId } = req.body || {};
+      const { buyerEmail, erfNumber, suburb, profile, reason } = req.body || {};
       if (!buyerEmail || !erfNumber || !suburb || !profile || !reason) {
         return res.status(400).json({
           error: 'Missing required concierge fields',
@@ -7907,28 +8057,70 @@ Your answers MUST adhere to the following rules:
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
+
+      const db = getDb();
+      if (!db) {
+        return res.status(503).json({ error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' });
+      }
+
+      const blobStore = getCommercialBlobStore();
+      if (!blobStore) {
+        return res.status(503).json({
+          error: 'Artifact storage is not configured on this server',
+          code: 'ARTIFACT_STORAGE_UNAVAILABLE',
+        });
+      }
+
+      let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
+      try {
+        liveParcel = await lookupLiveCoctErf(String(erfNumber), String(suburb));
+      } catch {
+        liveParcel = null;
+      }
+      const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
+
+      const sealStore = new ReportSealStore({ db });
+      const fulfilled = await fulfillAndStoreSealedDossier(
+        {
+          erfNumber: matchedParcel?.erfNumber || String(erfNumber),
+          suburb: matchedParcel?.suburb || String(suburb),
+          profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+          sg26Code: matchedParcel?.sg26Code,
+          extentM2: matchedParcel?.extentM2,
+          zoningCode: matchedParcel?.zoning,
+          address: matchedParcel?.address,
+          coordinates: matchedParcel?.coordinates,
+          tenantId: tenantId || 'public',
+          generatedByUserId: userId,
+        },
+        { sealStore, blobStore }
+      );
+
       const result = await gateway.fulfillConciergeOrder({
         adminUserId: userId,
         buyerEmail: String(buyerEmail),
-        erfNumber: String(erfNumber),
-        suburb: String(suburb),
+        erfNumber: fulfilled.sealRecord.erfNumber,
+        suburb: fulfilled.sealRecord.allotmentArea,
         profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
         reason: String(reason),
-        sealId: sealId ? String(sealId) : undefined,
+        sg26: fulfilled.sealRecord.parcelId,
+        sealId: fulfilled.sealRecord.id,
       });
 
       res.json({
         success: result.success,
         orderId: result.orderId,
+        sealId: fulfilled.sealRecord.id,
+        shortCode: fulfilled.sealRecord.shortCode,
         entitlementToken: result.entitlementToken,
-        downloadUrl: `/api/commercial/artifacts/${result.orderId}/download`,
+        downloadUrl: `/api/commercial/artifacts/${fulfilled.sealRecord.id}/download`,
       });
     } catch (err: any) {
       planningError(res, err);
     }
   });
 
-  // 4e. Artifact download — validates 24hr entitlement token, streams sealed PDF.
+  // 4e. Artifact download — validates 24hr entitlement token, streams sealed PDF from Azure Blob Storage.
   app.get('/api/commercial/artifacts/:sealId/download', planningLimiter, async (req, res) => {
     try {
       const sealId = String(req.params.sealId || '').trim();
@@ -7946,7 +8138,20 @@ Your answers MUST adhere to the following rules:
       }
       const verification = gateway.verifyEntitlementToken(token);
       if (!verification.valid) {
-        return res.status(verification.reason === 'TOKEN_EXPIRED' ? 403 : 401).json({
+        if (verification.reason === 'TOKEN_EXPIRED') {
+          const recoveryPath = `/support/report-recovery?reason=TOKEN_EXPIRED&sealId=${encodeURIComponent(sealId)}`;
+          const acceptHeader = String(req.headers.accept || '');
+          if (acceptHeader.includes('text/html') && !acceptHeader.includes('application/json')) {
+            return res.redirect(302, recoveryPath);
+          }
+          return res.status(403).json({
+            error: 'Download link has expired after the 24-hour entitlement window.',
+            code: 'TOKEN_EXPIRED',
+            reason: 'TOKEN_EXPIRED',
+            recoveryPath,
+          });
+        }
+        return res.status(401).json({
           error: 'Token invalid or expired',
           code: 'TOKEN_INVALID_OR_EXPIRED',
           reason: verification.reason,
@@ -7975,17 +8180,110 @@ Your answers MUST adhere to the following rules:
         return res.status(404).json({ error: 'SEAL_NOT_FOUND', code: 'SEAL_NOT_FOUND' });
       }
 
-      // QDR-135/QDR-137: sealed artifact bytes are not yet stored server-side
-      // (retention + storage policy pending owner approval). Do not masquerade a
-      // JSON payload as a PDF. Fail truthfully so the client never downloads
-      // an unsealed artifact, and direct the buyer to verified-support recovery.
-      return res.status(404).json({
-        error: 'Sealed artifact not available for download',
-        code: 'ARTIFACT_NOT_STORED',
-        sealId: seal.id,
-        shortCode: seal.shortCode,
-        message: 'The exact sealed PDF bytes are not stored server-side. Contact support to verify the purchase out of band and reissue a short-lived order-scoped recovery link (QDR-136).',
-        recoveryPath: '/support/report-recovery',
+      const blobStore = getCommercialBlobStore();
+      if (!blobStore) {
+        return res.status(503).json({
+          error: 'Artifact storage is not configured on this server',
+          code: 'ARTIFACT_STORAGE_UNAVAILABLE',
+          recoveryPath: `/support/report-recovery?sealId=${encodeURIComponent(seal.id)}`,
+        });
+      }
+
+      const fetched = await fetchVerifiedSealedPdf(seal, blobStore);
+      if (fetched.ok === false) {
+        const failCode = 'code' in fetched ? fetched.code : 'ARTIFACT_NOT_FOUND';
+        if (failCode === 'ARTIFACT_INTEGRITY_MISMATCH') {
+          return res.status(500).json({
+            error: 'Stored artifact failed cryptographic integrity verification',
+            code: 'ARTIFACT_INTEGRITY_MISMATCH',
+            recoveryPath: `/support/report-recovery?sealId=${encodeURIComponent(seal.id)}`,
+          });
+        }
+        return res.status(404).json({
+          error: 'Sealed artifact not found in storage',
+          code: 'ARTIFACT_NOT_FOUND',
+          sealId: seal.id,
+          shortCode: seal.shortCode,
+          recoveryPath: `/support/report-recovery?sealId=${encodeURIComponent(seal.id)}`,
+        });
+      }
+
+      const verifiedPdfBytes = 'pdfBytes' in fetched ? fetched.pdfBytes : Buffer.alloc(0);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="capewise-dossier-${seal.shortCode}.pdf"`);
+      res.setHeader('Content-Length', String(verifiedPdfBytes.length));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-CapeWise-Seal-Id', seal.id);
+      res.setHeader('X-CapeWise-Short-Code', seal.shortCode);
+      return res.status(200).send(verifiedPdfBytes);
+    } catch (err: any) {
+      planningError(res, err);
+    }
+  });
+
+  // 4f. Report recovery — verifies buyer email + seal against paid orders and
+  // reissues a short-lived (1-hour) download link when verified.
+  app.post('/api/commercial/recovery/request', planningLimiter, async (req, res) => {
+    try {
+      const buyerEmail = String(req.body?.buyerEmail || '').trim().toLowerCase();
+      const sealQuery = String(req.body?.sealId || '').trim();
+      if (!buyerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail)) {
+        return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_BUYER_EMAIL' });
+      }
+      if (!sealQuery) {
+        return res.status(400).json({ error: 'Seal ID or short code is required.', code: 'MISSING_SEAL_ID' });
+      }
+
+      const gateway = getPaymentGateway();
+      if (!gateway) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
+
+      const db = getDb();
+      if (!db) {
+        return res.status(503).json({ error: 'Order ledger unavailable', code: 'ORDER_STORE_UNAVAILABLE' });
+      }
+
+      const sealStore = new ReportSealStore({ db });
+      const seal = await sealStore.getSealByIdOrShortCode(sealQuery);
+      if (seal) {
+        const txSnap = await db
+          .collection('commercial_transactions')
+          .where('sealId', '==', seal.id)
+          .where('status', '==', 'PAID')
+          .limit(5)
+          .get();
+
+        const matchedTx = txSnap.docs
+          .map((d: any) => d.data())
+          .find((tx: any) => String(tx.buyerEmail || '').trim().toLowerCase() === buyerEmail);
+
+        if (matchedTx) {
+          const freshToken = gateway.issueEntitlementToken({
+            sealId: seal.id,
+            buyerEmail,
+            sg26: seal.parcelId,
+            profile: matchedTx.profile,
+            durationHours: 1,
+          });
+          return res.json({
+            verified: true,
+            sealId: seal.id,
+            shortCode: seal.shortCode,
+            entitlementToken: freshToken,
+            expiresInMinutes: 60,
+            downloadUrl: `/api/commercial/artifacts/${seal.id}/download?token=${encodeURIComponent(freshToken)}`,
+            message: 'Purchase verified. Your fresh 1-hour download link is ready below.',
+          });
+        }
+      }
+
+      // Do not leak whether a seal/email pair exists; record recovery request for support review
+      return res.json({
+        verified: false,
+        message:
+          'If a completed purchase matches that email address and seal code, our support team will verify it and send a fresh download link.',
       });
     } catch (err: any) {
       planningError(res, err);

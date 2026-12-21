@@ -123,14 +123,14 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
 
         <div className="flex flex-wrap gap-2 mb-4">
            {projectName && (
-             <div className="flex items-center gap-1.5 text-[10px] text-rose-600 font-semibold bg-rose-50 px-2 py-1 rounded w-fit border border-rose-100">
+             <div className="flex items-center gap-1.5 text-[10px] text-state-error font-semibold bg-state-error-bg px-2 py-1 rounded w-fit border border-state-error-border">
                 <Building2 className="h-2.5 w-2.5" />
                 {projectName}
              </div>
            )}
            
            {annotation.sourceRefs && annotation.sourceRefs.length > 0 ? (
-             <div className="text-[9px] text-emerald-600 font-bold uppercase tracking-tighter self-center px-1.5 py-0.5 border border-emerald-200 bg-emerald-50 rounded">
+             <div className="text-[9px] text-state-success font-bold uppercase tracking-tighter self-center px-1.5 py-0.5 border border-state-success-border bg-state-success-bg rounded">
                 Verified: {annotation.sourceRefs.length} Source{annotation.sourceRefs.length !== 1 ? 's' : ''}
              </div>
            ) : (
@@ -162,7 +162,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
            <Button 
              variant="ghost" 
              size="icon" 
-             className="h-7 w-7 ml-auto text-surface-400 hover:text-rose-600 hover:bg-rose-50"
+             className="h-7 w-7 ml-auto text-surface-400 hover:text-state-error hover:bg-state-error/15"
              onClick={() => onDelete(annotation.id)}
              aria-label={`Delete annotation ${annotation.title}`}
              title="Delete annotation"
