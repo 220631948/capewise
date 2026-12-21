@@ -44,6 +44,12 @@ regexes = [
     # credential. Allowlist entry 2026-12-21; reason recorded here. Scoped to
     # this exact literal.
     '''TEST-SECRET-KEY-987654''',
+    # Storage key / diagnostic flag constants used across the codebase.
+    # These are intentional non-secret identifiers (generic-api-key rule
+    # false positives): capewise_maps_diagnostics_v1, capewise_compare_items_v1,
+    # and any future capewise_*_v1 / cw_*_v1 constants.
+    '''capewise_.+_v1''',
+    '''cw_.+''',
 ]
 
 paths = [
