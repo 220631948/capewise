@@ -8,7 +8,7 @@
  *   the deferred-chunk inventory is readable in one place.
  *
  * RESPONSIBILITIES:
- *   - One lazy() boundary per deferred map surface (48 components)
+ *   - One lazy() boundary per deferred map surface (47 components)
  *   - deferredMapChrome: the four PERF-005 chrome overlays, exported as the
  *     observable seam for src/pages/app/__tests__/MapPageEagerImports.test.tsx
  *
@@ -18,7 +18,7 @@
  *   MapPage is unchanged.
  *
  * KEY ELEMENTS:
- *   - 48 export const <Name> = lazy(() => import(...))
+ *   - 47 export const <Name> = lazy(() => import(...))
  *   - deferredMapChrome { MapLegend, ParcelHoverTooltip, SpatialDiagnosticsOverlay, MapRightRail }
  *
  * DEPENDENCIES:
@@ -74,7 +74,6 @@ export const AnnotationEditor = lazy(() => import("@/components/annotations/Anno
 export const FilterPanel = lazy(() => import("@/components/map/FilterPanel").then(m => ({ default: m.FilterPanel })));
 export const RecentActivityPanel = lazy(() => import("@/components/map/RecentActivityPanel").then(m => ({ default: m.RecentActivityPanel })));
 export const CollaborationPanel = lazy(() => import("@/components/map/CollaborationPanel").then(m => ({ default: m.CollaborationPanel })));
-export const RadiusResultsPanel = lazy(() => import("@/components/map/RadiusResultsPanel").then(m => ({ default: m.RadiusResultsPanel })));
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 export const FeaturePopup = lazy(() => import("@/components/map/FeaturePopup").then(m => ({ default: m.FeaturePopup })));
 export const DrawControl = lazy(() => import("@/components/map/DrawControl").then(m => ({ default: m.DrawControl })));

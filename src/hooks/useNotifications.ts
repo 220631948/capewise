@@ -46,15 +46,17 @@ export function useNotifications() {
   const { user } = useAuth();
   const [unreadCount, setUnreadCount] = useState(0);
 
+  const userUid = user?.uid;
+
   useEffect(() => {
-    if (!user) {
+    if (!userUid) {
       setUnreadCount(0);
       return;
     }
 
     const q = query(
       collection(db, 'match_logs'),
-      where('ownerUid', '==', user.uid),
+      where('ownerUid', '==', userUid),
       where('read', '==', false)
     );
 
@@ -63,7 +65,7 @@ export function useNotifications() {
     }, (_err) => {
       setUnreadCount(0);
     });
-  }, [user?.uid]);
+  }, [userUid]);
 
   return { unreadCount };
 }
