@@ -84,7 +84,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { isAdminEmail } from '@/lib/adminEmails';
 import { normalizeRole } from '@/lib/roles';
-import { clearAllMapLocalState } from '@/hooks/useMapSessionPersistence';
+import { clearAllMapLocalState } from '@/utils/mapLocalStateCleanup';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
 import { sectionalTitleStore } from '@/services/property/SectionalTitleStore';
 

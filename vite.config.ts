@@ -17,7 +17,10 @@
  *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, supercluster, vt-pbf
  *       vendor-charts: recharts, d3, @react-spring
  *       vendor-firebase: firebase, @firebase/*
- *       vendor-ui    : @radix-ui, framer-motion, motion, lucide-react, styling utils
+ *       vendor-radix : @radix-ui/*
+ *       vendor-framer-motion: framer-motion
+ *       vendor-motion: motion
+ *       vendor-icons : lucide-react
  *       vendor-algolia: algoliasearch, react-instantsearch
  *   - Injects GOOGLE_MAPS_PLATFORM_KEY at build time via define.
  *   - Alias `@` -> ./src and pins react / react-dom to node_modules copies.
@@ -165,17 +168,21 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-algolia';
   }
-  // ── UI primitives & icons (Radix, Lucide, styling, motion) ────────────────
-  if (
-    id.includes('/@radix-ui/') ||
-    id.includes('/framer-motion/') ||
-    id.includes('/node_modules/motion/') ||
-    id.includes('/lucide-react/') ||
-    id.includes('/class-variance-authority/') ||
-    id.includes('/clsx/') ||
-    id.includes('/tailwind-merge/')
-  ) {
-    return 'vendor-ui';
+  // ── UI primitives, animations & icons (granular vendor chunks) ────────────
+  // Keep clsx, tailwind-merge, and class-variance-authority in lightweight
+  // shared code (default Vite chunking) so landing routes only preload what
+  // they actually import.
+  if (id.includes('/@radix-ui/')) {
+    return 'vendor-radix';
+  }
+  if (id.includes('/framer-motion/')) {
+    return 'vendor-framer-motion';
+  }
+  if (id.includes('/node_modules/motion/')) {
+    return 'vendor-motion';
+  }
+  if (id.includes('/lucide-react/')) {
+    return 'vendor-icons';
   }
   // ── PDF generation (vendor-pdf) ────────────────────────────────────────────
   if (
@@ -216,6 +223,11 @@ export default defineConfig(({mode}) => {
           // group; every other module id still routes through manualChunks().
           codeSplitting: {
             groups: [
+              {
+                name: 'vendor-react',
+                test: /\/node_modules\/(?:react|react-dom|react-router|react-router-dom|react-is|scheduler|use-sync-external-store|prop-types)(?:\/|$)/,
+                priority: 10,
+              },
               { name: 'vendor-turf', test: /\/@turf\//, priority: 10 },
               { name: 'vendor-pdf', test: /\/pdf-lib\//, priority: 10 },
               { name: manualChunks },

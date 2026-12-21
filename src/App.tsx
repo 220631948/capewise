@@ -202,10 +202,9 @@ import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { Toaster } from '@/components/ui/Toaster';
 import { WorkspaceProvider } from '@/contexts/WorkspaceContext';
-import { initializeMapsDiagnosticMonitor } from '@/utils/mapsDiagnostics';
-// P7b (2026-09-05): do NOT statically import '@/utils/firestoreDiagnostics' here —
-// it pulls firebase/auth+firestore into the public landing chunk. It is loaded
-// dynamically below only for /app routes.
+// P7b (2026-09-05): do NOT statically import '@/utils/firestoreDiagnostics' or
+// '@/utils/mapsDiagnostics' here — keep /app-only diagnostics out of the public
+// landing chunk. Both are loaded dynamically below only for /app routes.
 
 import { useProfile } from '@/contexts/useProfile';
 
@@ -248,12 +247,14 @@ export default function App() {
     // network cost (2026-09-05 perf workstream).
     if (!window.location.pathname.startsWith('/app')) return;
 
-    // Initialize diagnostic monitor for Google Maps Platform
-    try {
-      initializeMapsDiagnosticMonitor();
-    } catch (e) {
-      console.error("Failed to initialize maps diagnostic monitor:", e);
-    }
+    // Initialize diagnostic monitor for Google Maps Platform (/app-only dynamic import)
+    void import('@/utils/mapsDiagnostics')
+      .then(({ initializeMapsDiagnosticMonitor }) => {
+        initializeMapsDiagnosticMonitor();
+      })
+      .catch((e) => {
+        console.error("Failed to initialize maps diagnostic monitor:", e);
+      });
     // Firestore diagnostics: /app-only dynamic import (keeps vendor-firebase
     // out of the public landing chunk graph).
     void import('@/utils/firestoreDiagnostics').catch(() => { /* dev-only tool */ });
