@@ -19,7 +19,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run build` — `vite build` + esbuild server bundle → `dist/`
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
 - `npm run lint` — `eslint src/ && tsc --noEmit`
-- `npm run test:quality` — quality regression suite (CI `validate` job)
+- `npm run test:quality` — quality regression suite (CI `tests` job)
 - `npm run test:all` — quality + authz + domain + unit suites
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
