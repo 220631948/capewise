@@ -76,7 +76,8 @@
  * ============================================================
  */
 
-import React from "react";
+import React, { lazy, Suspense, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
 import { Check, ArrowRight } from "lucide-react";
@@ -85,6 +86,13 @@ import {
   SpatialSectionHeader,
   GeoBadge,
 } from "@/components/landing/spatial/SpatialPrimitives";
+import { useAuth } from "@/contexts/AuthContext";
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import("@/components/commercial/CommercialSnapshotCheckoutModal").then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 interface AccessTier {
   id: string;
@@ -93,7 +101,8 @@ interface AccessTier {
   description: string;
   features: string[];
   ctaText: string;
-  ctaLink: string;
+  ctaLink?: string;
+  opensCheckoutModal?: boolean;
   ctaNote?: string;
   featured: boolean;
 }
@@ -104,17 +113,17 @@ const ACCESS_TIERS: AccessTier[] = [
     name: "Explore & Instant Reports",
     tag: "Guest · Pay-per-dossier",
     description:
-      "Open the Cape Town map in your browser and request a statutory feasibility dossier for a single parcel.",
+      "Enter any City of Cape Town erf number, pay online with PayFast, and download a cryptographically sealed PDF dossier immediately.",
     features: [
-      "Cadastral and zoning layers for the City of Cape Town with FY2025 rates scorecard",
-      "Statutory feasibility dossier from R199 per parcel — issued on request while online payment is being onboarded",
-      "SHA-256 content fingerprint on report data",
-      "No account or subscription required to request single-parcel reports",
+      "Live City of Cape Town cadastral and zoning lookup with suburb disambiguation",
+      "Instant statutory feasibility dossier from R199 per parcel via PayFast checkout",
+      "SHA-256 cryptographic seal verifiable publicly at /verify",
+      "No account or subscription required for single-parcel reports",
     ],
-    ctaText: "Request a dossier",
-    ctaLink: "/pilot",
+    ctaText: "Buy instant dossier",
+    opensCheckoutModal: true,
     ctaNote:
-      "Report generation is advisory; confirm figures with the City. Online checkout is not yet live — each dossier request is confirmed by email first.",
+      "Report generation is advisory; confirm statutory figures with the City of Cape Town. Download links remain valid for 24 hours.",
     featured: true,
   },
   {
@@ -130,7 +139,7 @@ const ACCESS_TIERS: AccessTier[] = [
       "Bulk parcel screening, 500m urban catchment analysis & site assemblage",
     ],
     ctaText: "Create a workspace",
-    ctaLink: "/register-tenant",
+    ctaLink: "/sign-up",
     ctaNote: "Free self-service pilot onboarding for property firms.",
     featured: false,
   },
@@ -155,6 +164,8 @@ const ACCESS_TIERS: AccessTier[] = [
 
 export const PricingSection: React.FC = () => {
   const reduceMotion = useReducedMotion();
+  const { user } = useAuth();
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
 
   return (
     <section
@@ -171,7 +182,7 @@ export const PricingSection: React.FC = () => {
               <span className="text-primary-400">fit your firm.</span>
             </>
           }
-          subtitle="Explore Cape Town freely as a guest, request a single-parcel statutory feasibility dossier (from R199), or provision a dedicated tenant workspace with team collaboration and tamper-evident exports."
+          subtitle="Explore Cape Town freely as a guest, purchase a single-parcel statutory feasibility dossier (from R199) with instant PDF delivery, or provision a dedicated tenant workspace with team collaboration."
         >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />
@@ -197,7 +208,7 @@ export const PricingSection: React.FC = () => {
                 {/* Name + tag + description */}
                 <div className="mb-6">
                   <div className="mb-1 flex flex-wrap items-center gap-2">
-                    <h3 className="font-display text-xl font-bold text-white">
+                    <h3 className="font-display text-xl font-bold text-surface-50">
                       {tier.name}
                     </h3>
                     <span className="rounded border border-surface-700 bg-surface-800 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-surface-400">
@@ -226,17 +237,32 @@ export const PricingSection: React.FC = () => {
 
               {/* CTA */}
               <div>
-                <Link
-                  to={tier.ctaLink}
-                  className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                    tier.featured
-                      ? "bg-primary-600 text-white shadow-lg shadow-primary-600/20 hover:bg-primary-500"
-                      : "border border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700 hover:text-white"
-                  }`}
-                >
-                  {tier.ctaText}
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
+                {tier.opensCheckoutModal ? (
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutOpen(true)}
+                    className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                      tier.featured
+                        ? "bg-primary-600 text-surface-50 shadow-lg shadow-primary-600/20 hover:bg-primary-500"
+                        : "border border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700 hover:text-surface-50"
+                    }`}
+                  >
+                    {tier.ctaText}
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <Link
+                    to={tier.ctaLink || "/sign-in"}
+                    className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                      tier.featured
+                        ? "bg-primary-600 text-surface-50 shadow-lg shadow-primary-600/20 hover:bg-primary-500"
+                        : "border border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700 hover:text-surface-50"
+                    }`}
+                  >
+                    {tier.ctaText}
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                )}
                 {tier.ctaNote && (
                   <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-300">
                     {tier.ctaNote}
@@ -254,6 +280,34 @@ export const PricingSection: React.FC = () => {
           <GeoBadge label="SHA-256 report fingerprint" variant="tier" />
         </div>
       </div>
+
+      {checkoutOpen &&
+        (typeof document !== "undefined"
+          ? createPortal(
+              <Suspense fallback={null}>
+                <CommercialSnapshotCheckoutModal
+                  isOpen={checkoutOpen}
+                  onClose={() => setCheckoutOpen(false)}
+                  user={user}
+                  erfNumber=""
+                  suburb=""
+                  initialProfile="TIER_1_FACTUAL"
+                />
+              </Suspense>,
+              document.body
+            )
+          : (
+              <Suspense fallback={null}>
+                <CommercialSnapshotCheckoutModal
+                  isOpen={checkoutOpen}
+                  onClose={() => setCheckoutOpen(false)}
+                  user={user}
+                  erfNumber=""
+                  suburb=""
+                  initialProfile="TIER_1_FACTUAL"
+                />
+              </Suspense>
+            ))}
     </section>
   );
 };

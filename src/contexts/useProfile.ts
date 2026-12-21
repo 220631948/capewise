@@ -113,7 +113,7 @@ export interface ProfileContextValue {
 
 export const ProfileContext = createContext<ProfileContextValue | null>(null);
 
-function useProfileInternal(): ProfileContextValue {
+function useProfileInternal(enabled = true): ProfileContextValue {
   const { user, claims, isAuthReady, refreshCustomClaims } = useAuth();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [snapshotClaims, setSnapshotClaims] = useState<ProfileClaimSnapshot | null>(null);
@@ -127,6 +127,7 @@ function useProfileInternal(): ProfileContextValue {
   const claimSyncControllerRef = useRef<ProfileClaimSyncController | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = createProfileClaimSyncController({
       refreshCustomClaims: async () => {
         if (refreshCustomClaimsRef.current) {
@@ -142,10 +143,16 @@ function useProfileInternal(): ProfileContextValue {
         claimSyncControllerRef.current = null;
       }
     };
-  }, []);
+  }, [enabled]);
+
+  const userUid = user?.uid;
+  const userEmail = user?.email ?? null;
+  const userDisplayName = user?.displayName ?? null;
+  const userTenantId = (user as any)?.tenantId;
 
   useEffect(() => {
-    if (!user) {
+    if (!enabled) return;
+    if (!userUid) {
       setProfile(null);
       setSnapshotClaims(null);
       setLoading(false);
@@ -156,12 +163,12 @@ function useProfileInternal(): ProfileContextValue {
     setError(null);
     setSnapshotClaims(null);
 
-    const emailIsAdmin = IS_DEV_EMULATOR_MODE && (isAdminEmail(user.email) || user.email === 'admin@companya.com');
+    const emailIsAdmin = IS_DEV_EMULATOR_MODE && (isAdminEmail(userEmail) || userEmail === 'admin@companya.com');
     const fallbackProfile: UserProfile = {
-      uid: user.uid,
-      fullName: user.displayName || user.email?.split('@')[0] || 'User Profile',
-      role: emailIsAdmin ? (user.email === 'admin@companya.com' ? 'tenant_admin' : 'super_admin') : undefined,
-      tenantId: (user as any).tenantId,
+      uid: userUid,
+      fullName: userDisplayName || userEmail?.split('@')[0] || 'User Profile',
+      role: emailIsAdmin ? (userEmail === 'admin@companya.com' ? 'tenant_admin' : 'super_admin') : undefined,
+      tenantId: userTenantId,
       defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
       defaultZoom: 14,
       defaultBasemap: 'hybrid',
@@ -178,7 +185,7 @@ function useProfileInternal(): ProfileContextValue {
       }
     }, 2500);
     
-    const profileRef = doc(db, 'user_profiles', user.uid);
+    const profileRef = doc(db, 'user_profiles', userUid);
     const unsubscribe = onSnapshot(profileRef, (snap) => {
       resolved = true;
       clearTimeout(timeoutId);
@@ -215,17 +222,17 @@ function useProfileInternal(): ProfileContextValue {
       clearTimeout(timeoutId);
       unsubscribe();
     };
-  }, [user?.uid]);
+  }, [enabled, userUid, userEmail, userDisplayName, userTenantId]);
 
   useEffect(() => {
     const controller = claimSyncControllerRef.current;
     if (!controller) return;
-    if (!user?.uid || !isAuthReady || !snapshotClaims) {
+    if (!enabled || !userUid || !isAuthReady || !snapshotClaims) {
       controller.reset();
       return;
     }
-    controller.sync(user.uid, snapshotClaims);
-  }, [user?.uid, isAuthReady, snapshotClaims, claims]);
+    controller.sync(userUid, snapshotClaims);
+  }, [enabled, userUid, isAuthReady, snapshotClaims, claims]);
 
   const updateProfile = useCallback(async (updates: Partial<UserProfile>) => {
     if (!user) throw new Error("Must be logged in to update profile");
@@ -254,13 +261,17 @@ function useProfileInternal(): ProfileContextValue {
 
   const attemptedRolePromotionRef = useRef<string | null>(null);
 
+  const profileRole = profile?.role;
+  const hasProfile = Boolean(profile);
+
   useEffect(() => {
+    if (!enabled) return;
     if (
       user &&
       IS_DEV_EMULATOR_MODE &&
       emailIsAdmin &&
-      profile &&
-      profile.role !== 'super_admin' &&
+      hasProfile &&
+      profileRole !== 'super_admin' &&
       attemptedRolePromotionRef.current !== user.uid
     ) {
       attemptedRolePromotionRef.current = user.uid;
@@ -268,7 +279,7 @@ function useProfileInternal(): ProfileContextValue {
         console.warn("Could not automatically update role to super_admin in Firestore:", err);
       });
     }
-  }, [user, emailIsAdmin, profile?.role, updateProfile]);
+  }, [enabled, user, emailIsAdmin, hasProfile, profileRole, updateProfile]);
 
   const [browseMode, setBrowseModeState] = useState<'admin' | 'general'>(() => {
     if (typeof window !== 'undefined') {
@@ -283,12 +294,13 @@ function useProfileInternal(): ProfileContextValue {
   // React state without persisting it — a hard refresh then reverted the shell
   // to the 'admin' default. One effect covers both paths.
   useEffect(() => {
+    if (!enabled) return;
     try {
       localStorage.setItem('capewise_browse_mode', browseMode);
     } catch {
       // Storage unavailable (private mode / SSR); VIEW MODE stays session-only.
     }
-  }, [browseMode]);
+  }, [enabled, browseMode]);
 
   const setBrowseMode = useCallback((value: React.SetStateAction<'admin' | 'general'>) => {
     setBrowseModeState(value);
@@ -350,6 +362,6 @@ export const ProfileProvider: React.FC<{ children: React.ReactNode }> = ({ child
  */
 export function useProfile(): ProfileContextValue {
   const context = useContext(ProfileContext);
-  if (context) return context;
-  return useProfileInternal();
+  const fallback = useProfileInternal(!context);
+  return context ?? fallback;
 }
