@@ -58,6 +58,11 @@
 #     scope complexity
 #   - Retry limits enforced by the reconciliation workflow,
 #     not here (single-responsibility)
+#   - 2026-12-21: hardened against shell injection and output
+#     delimiter spoofing — replaced static EOF heredocs on
+#     $GITHUB_OUTPUT with randomized per-step delimiters and
+#     moved all steps.pr_meta.outputs.* references in run blocks
+#     to step-level env bindings.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -142,16 +147,18 @@ jobs:
           echo "base_ref=$BASE_REF" >> "$GITHUB_OUTPUT"
           echo "mergeable=$MERGEABLE" >> "$GITHUB_OUTPUT"
           echo "labels=$LABELS" >> "$GITHUB_OUTPUT"
-          echo "pr_json<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$PR_JSON" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
+          PR_JSON_EOF="EOF_$(openssl rand -hex 16)"
+          echo "pr_json<<${PR_JSON_EOF}" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$PR_JSON" >> "$GITHUB_OUTPUT"
+          echo "${PR_JSON_EOF}" >> "$GITHUB_OUTPUT"
           echo "skip=false" >> "$GITHUB_OUTPUT"
 
           # Changed file paths for security classification
           CHANGED_FILES=$(echo "$PR_JSON" | jq -r '[.files[].path] | join("\n")')
-          echo "changed_files<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$CHANGED_FILES" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
+          CHANGED_FILES_EOF="EOF_$(openssl rand -hex 16)"
+          echo "changed_files<<${CHANGED_FILES_EOF}" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$CHANGED_FILES" >> "$GITHUB_OUTPUT"
+          echo "${CHANGED_FILES_EOF}" >> "$GITHUB_OUTPUT"
 
       - name: Check skip condition
         if: steps.pr_meta.outputs.skip == 'true'
@@ -163,17 +170,20 @@ jobs:
       - name: Gate — PR must be open
         if: steps.pr_meta.outputs.skip != 'true'
         shell: bash
+        env:
+          PR_STATE: ${{ steps.pr_meta.outputs.state }}
         run: |
-          if [[ "${{ steps.pr_meta.outputs.state }}" != "OPEN" ]]; then
-            echo "PR is not open (state: ${{ steps.pr_meta.outputs.state }}). Skipping."
+          if [[ "$PR_STATE" != "OPEN" ]]; then
+            echo "PR is not open (state: $PR_STATE). Skipping."
             exit 0
           fi
 
       - name: Gate — auto-merge label must be present
         if: steps.pr_meta.outputs.skip != 'true'
         shell: bash
+        env:
+          LABELS: ${{ steps.pr_meta.outputs.labels }}
         run: |
-          LABELS="${{ steps.pr_meta.outputs.labels }}"
           if ! echo "$LABELS" | grep -q "auto-merge"; then
             echo "Label 'auto-merge' not present. This PR is not managed by auto-merge workflow."
             exit 0
@@ -183,8 +193,9 @@ jobs:
       - name: Gate — blocking labels must not be present
         if: steps.pr_meta.outputs.skip != 'true'
         shell: bash
+        env:
+          LABELS: ${{ steps.pr_meta.outputs.labels }}
         run: |
-          LABELS="${{ steps.pr_meta.outputs.labels }}"
           if echo "$LABELS" | grep -q "do-not-merge"; then
             echo "::warning::Label 'do-not-merge' present. Aborting auto-merge."
             exit 0
@@ -198,8 +209,9 @@ jobs:
       - name: Gate — base branch must be master or main
         if: steps.pr_meta.outputs.skip != 'true'
         shell: bash
+        env:
+          BASE: ${{ steps.pr_meta.outputs.base_ref }}
         run: |
-          BASE="${{ steps.pr_meta.outputs.base_ref }}"
           if [[ "$BASE" != "master" && "$BASE" != "main" ]]; then
             echo "::warning::Base branch is '$BASE', not master/main. Skipping auto-merge."
             exit 0
@@ -213,8 +225,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          CHANGED_FILES: ${{ steps.pr_meta.outputs.changed_files }}
         run: |
-          CHANGED_FILES="${{ steps.pr_meta.outputs.changed_files }}"
           HIGH_RISK=false
           RISK_REASON=""
 
@@ -305,8 +317,10 @@ jobs:
           steps.pr_meta.outputs.skip != 'true' &&
           steps.security_gate.outputs.high_risk != 'true'
         shell: bash
+        env:
+          IS_DRAFT: ${{ steps.pr_meta.outputs.is_draft }}
         run: |
-          if [[ "${{ steps.pr_meta.outputs.is_draft }}" == "true" ]]; then
+          if [[ "$IS_DRAFT" == "true" ]]; then
             echo "PR is still draft (promotion may have just been triggered). Waiting for ready_for_review event."
             exit 0
           fi

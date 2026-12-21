@@ -1,3 +1,15 @@
+# ============================================================
+# FILE: .github/workflows/auto-merge-rebase.yml
+# PURPOSE:
+#   Rebase and squash-merge non-draft pull requests carrying
+#   the `auto-merge` / `auto-update` labels via automerge-action.
+#
+# CHANGE NOTES:
+#   - 2026-12-21: added FILE header and scoped top-level
+#     permissions to read-only; write permissions are granted
+#     only on jobs.auto-rebase-merge.
+# ============================================================
+
 name: Auto Rebase and Merge
 
 on:
@@ -7,14 +19,18 @@ on:
     types: [created]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  pull-requests: read
   checks: read
 
 jobs:
   auto-rebase-merge:
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4

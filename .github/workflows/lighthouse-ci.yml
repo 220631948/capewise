@@ -57,6 +57,9 @@
 #     to 3000 when PORT is unset, so the readiness probe polled a port nothing
 #     ever bound. Artifact names use the filesystem-safe URL segment because
 #     upload-artifact rejects the "/" in matrix.url.
+#   - 2026-12-21: removed unused top-level `checks: write` and
+#     `pull-requests: write` permissions to enforce least-privilege read-only
+#     workflow defaults.
 #
 # AI AGENT NOTES:
 #   - Keep Node version in sync with ci.yml (22).
@@ -80,8 +83,6 @@ on:
 permissions:
   contents: read
   actions: read
-  checks: write
-  pull-requests: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

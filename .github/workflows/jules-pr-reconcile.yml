@@ -47,6 +47,8 @@
 #     bash -e, so a 403 on /rulesets (the job token has no `administration`
 #     scope) aborted the reconcile job instead of printing its warning row. Each
 #     read is now best-effort and degrades to "unknown".
+#   - 2026-12-21: replaced static EOF heredoc delimiter on $GITHUB_OUTPUT
+#     with a randomized per-step delimiter to prevent output injection.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata, does not
@@ -111,9 +113,10 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
 
           # Store for downstream steps
-          echo "open_prs<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$OPEN_PRS" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
+          OPEN_PRS_EOF="EOF_$(openssl rand -hex 16)"
+          echo "open_prs<<${OPEN_PRS_EOF}" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$OPEN_PRS" >> "$GITHUB_OUTPUT"
+          echo "${OPEN_PRS_EOF}" >> "$GITHUB_OUTPUT"
           echo "pr_count=$PR_COUNT" >> "$GITHUB_OUTPUT"
 
       - name: Process auto-merge labeled PRs

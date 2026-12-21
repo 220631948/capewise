@@ -27,6 +27,8 @@
 # CHANGE NOTES:
 #   - No concurrency cancel: a release must never be interrupted
 #   - Tag existence check keeps reruns idempotent-ish (fails loud)
+#   - 2026-12-21: hardened against shell injection — bound inputs.version
+#     via step-level env variables instead of direct run interpolation.
 #
 # AI AGENT NOTES:
 #   - Never trigger releases from push events; dispatch only
@@ -57,16 +59,18 @@ jobs:
 
       - name: Validate semver input
         shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          [[ "${{ inputs.version }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
             || { echo "Version must look like v2.4.0"; exit 1; }
 
       - name: Create tag and publish release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.version }}
         run: |
-          TAG="${{ inputs.version }}"
           git tag -a "$TAG" -m "Release $TAG"
           git push origin "$TAG"
           gh release create "$TAG" --generate-notes

@@ -42,6 +42,13 @@
 #   - Skips PRs with merge conflicts (needs manual resolution)
 #   - Only rebases PRs targeting master or main
 #
+# CHANGE NOTES:
+#   - 2026-12-21: hardened top-level permissions to read-only
+#     (write permissions remain scoped to jobs.rebase-and-automerge),
+#     replaced direct steps.pr_meta.outputs.* interpolations in run
+#     blocks with step-level env bindings, and fixed pull_request
+#     activity type typo (`synchronized` -> `synchronize`).
+#
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it checks out code and runs git
 #     rebase, which is a mutation of the PR branch
@@ -55,7 +62,7 @@ on:
   pull_request:
     types:
       - opened
-      - synchronized
+      - synchronize
       - reopened
       - ready_for_review
   schedule:
@@ -68,8 +75,8 @@ on:
         required: false
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -139,17 +146,20 @@ jobs:
       - name: Gate — PR must be open
         if: steps.pr_meta.outputs.skip != 'true'
         shell: bash
+        env:
+          PR_STATE: ${{ steps.pr_meta.outputs.state }}
         run: |
-          if [[ "${{ steps.pr_meta.outputs.state }}" != "OPEN" ]]; then
-            echo "PR is not open (state: ${{ steps.pr_meta.outputs.state }}). Skipping."
+          if [[ "$PR_STATE" != "OPEN" ]]; then
+            echo "PR is not open (state: $PR_STATE). Skipping."
             exit 0
           fi
 
       - name: Gate — blocking labels must not be present
         if: steps.pr_meta.outputs.skip != 'true'
         shell: bash
+        env:
+          LABELS: ${{ steps.pr_meta.outputs.labels }}
         run: |
-          LABELS="${{ steps.pr_meta.outputs.labels }}"
           if echo "$LABELS" | grep -q "do-not-merge"; then
             echo "Label 'do-not-merge' present. Skipping auto-rebase-and-merge."
             exit 0
@@ -163,8 +173,9 @@ jobs:
       - name: Gate — base branch must be master or main
         if: steps.pr_meta.outputs.skip != 'true'
         shell: bash
+        env:
+          BASE: ${{ steps.pr_meta.outputs.base_ref }}
         run: |
-          BASE="${{ steps.pr_meta.outputs.base_ref }}"
           if [[ "$BASE" != "master" && "$BASE" != "main" ]]; then
             echo "Base branch is '$BASE', not master/main. Skipping."
             exit 0
