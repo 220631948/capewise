@@ -107,12 +107,12 @@ export function useLayerSymbology(uid?: string | null): UseLayerSymbologyReturn 
         setLoading(false);
       }
     },
-    [user, uid]
+    [user, uid, db]
   );
 
   const saveSymbology = useCallback(
     async (layerId: string, config: LayerSymbologyConfig): Promise<void> => {
-      if (!user || !uid) throw new Error('Must be logged in to save symbology');
+      if (!user || !uid) return;
       const localStorageKey = `${LOCALSTORAGE_PREFIX}${uid}_${layerId}`;
 
       // Write to local cache immediately (optimistic)
@@ -146,7 +146,7 @@ export function useLayerSymbology(uid?: string | null): UseLayerSymbologyReturn 
         setLoading(false);
       }
     },
-    [user, uid]
+    [user, uid, db]
   );
 
   // Clear error when uid changes

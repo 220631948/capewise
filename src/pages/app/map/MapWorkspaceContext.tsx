@@ -431,6 +431,10 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
   );
 };
 
+export const useOptionalMapWorkspace = (): MapWorkspaceContextValue | null => {
+  return useContext(MapWorkspaceContext);
+};
+
 export const useMapWorkspace = (): MapWorkspaceContextValue => {
   const context = useContext(MapWorkspaceContext);
   if (!context) {
