@@ -31,6 +31,7 @@
  *     rendered public header/footer with routed child content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Restored visible compact CapeWise wordmark beside the icon on mobile (<sm) and replaced the two-row wrapped mobile nav strip with a single-row compact header and collapsible 44x44px mobile navigation menu.
  *   - Upgraded header and footer contrast for WCAG 2.2 AA (5.85:1)
  *   - Added direct links to Live Map and Registration
  *   - ADD-ONLY mobile nav (<md) mirroring desktop destinations; >=44px targets + focus-visible ring
@@ -57,17 +58,23 @@
  * ============================================================
  */
 
-import React from 'react';
-import { Outlet, Link } from 'react-router';
-import { MapPin } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Outlet, Link, useLocation } from 'react-router';
+import { MapPin, Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
+  const location = useLocation();
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
   
   return (
     <div className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30">
@@ -77,29 +84,32 @@ export const PublicLayout: React.FC = () => {
       >
         Skip to main content
       </a>
-      <header className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/80 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-            <div className="w-10 h-10 bg-primary-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
-              <MapPin className="h-6 w-6" />
+      <header className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/90 backdrop-blur-xl">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-3">
+          <Link to="/" className="flex min-h-[44px] items-center gap-2.5 sm:gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 bg-primary-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20">
+              <MapPin className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
             </div>
-            <div className="font-bold text-white leading-none tracking-tighter text-lg sr-only sm:not-sr-only sm:block font-display">
-              CapeWise GIS
-              <span className="ml-2 inline-flex items-center rounded-full border border-primary-500/30 bg-primary-500/10 px-2 py-0.5 align-middle text-[10px] font-mono font-bold uppercase tracking-widest text-primary-400">Beta</span>
-              <br/><span className="text-surface-200 font-light text-[11px] uppercase tracking-[0.2em]">Urban Property Intelligence</span>
+            <div className="font-bold text-white leading-none tracking-tighter text-base sm:text-lg font-display">
+              <span className="inline-flex items-center">
+                CapeWise
+                <span className="hidden sm:inline">&nbsp;GIS</span>
+                <span className="ml-2 hidden sm:inline-flex items-center rounded-full border border-primary-500/30 bg-primary-500/10 px-2 py-0.5 align-middle text-[10px] font-mono font-bold uppercase tracking-widest text-primary-400">Beta</span>
+              </span>
+              <span className="hidden sm:block text-surface-200 font-light text-[11px] uppercase tracking-[0.2em] mt-0.5">Urban Property Intelligence</span>
             </div>
           </Link>
           <nav aria-label="Primary" className="hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
-            {/* min-h-[36px] satisfies WCAG 2.2 SC 2.5.8 target size */}
-            <Link to="/app/map" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
-            <Link to="/rates" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Rates Calculator</Link>
-            <Link to="/sources" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
-            <Link to="/verify" className="inline-flex min-h-[36px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Verify Report</Link>
+            {/* min-h-[44px] satisfies WCAG 2.2 touch target sizing */}
+            <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
+            <Link to="/rates" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Rates Calculator</Link>
+            <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
+            <Link to="/verify" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Verify Report</Link>
           </nav>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
             {user ? (
-              <div className="flex items-center gap-3">
-                <Button asChild className="rounded-full bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold px-6 shadow-xl border-0">
+              <div className="flex items-center gap-2 sm:gap-3">
+                <Button asChild className="min-h-[44px] rounded-full bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold px-4 sm:px-6 shadow-xl border-0 text-xs">
                   <Link to="/app/map">Workbench</Link>
                 </Button>
                 <Button 
@@ -111,63 +121,102 @@ export const PublicLayout: React.FC = () => {
                     }
                   }}
                   variant="outline" 
-                  className="rounded-full border border-surface-700 text-surface-200 hover:bg-surface-800 hover:text-white font-semibold px-4 shadow-xl"
+                  className="hidden sm:inline-flex min-h-[44px] rounded-full border border-surface-700 text-surface-200 hover:bg-surface-800 hover:text-white font-semibold px-4 shadow-xl text-xs"
                 >
                   Sign Out
                 </Button>
               </div>
             ) : (
               <>
-                <Button variant="ghost" asChild className="hidden sm:inline-flex text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
+                <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
                   <Link to="/sign-in">Sign In</Link>
                 </Button>
-                <Button asChild className="bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold rounded-full px-6 shadow-lg shadow-primary-600/20 border-0 text-xs">
+                <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-surface-50 dark:text-surface-50 font-bold rounded-full px-4 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs">
                   <Link to="/register-tenant">Get Started</Link>
                 </Button>
               </>
             )}
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+              aria-expanded={mobileNavOpen}
+              aria-controls="public-mobile-nav"
+              aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              className="md:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-surface-700 bg-surface-900 text-surface-100 hover:bg-surface-800 hover:text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              {mobileNavOpen ? (
+                <X className="h-5 w-5" aria-hidden="true" />
+              ) : (
+                <Menu className="h-5 w-5" aria-hidden="true" />
+              )}
+            </button>
           </div>
         </div>
+
+        {/* Collapsible mobile nav (<md): keeps header single-row above the fold while preserving >=44px targets */}
+        {mobileNavOpen && (
+          <nav
+            id="public-mobile-nav"
+            aria-label="Mobile"
+            className="md:hidden border-t border-surface-800 bg-surface-950/95 backdrop-blur-xl"
+          >
+            <div className="max-w-7xl mx-auto px-4 py-2 flex flex-col gap-1 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
+              <Link
+                to="/app/map"
+                onClick={() => setMobileNavOpen(false)}
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Live Map
+              </Link>
+              <Link
+                to="/rates"
+                onClick={() => setMobileNavOpen(false)}
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Rates Calculator
+              </Link>
+              <Link
+                to="/sources"
+                onClick={() => setMobileNavOpen(false)}
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Catalog
+              </Link>
+              <Link
+                to="/verify"
+                onClick={() => setMobileNavOpen(false)}
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Verify Report
+              </Link>
+              {!user ? (
+                <Link
+                  to="/sign-in"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  Sign In
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setMobileNavOpen(false);
+                    try {
+                      await logout();
+                    } catch (err) {
+                      console.error("Logout failed:", err);
+                    }
+                  }}
+                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg text-left hover:bg-surface-900 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  Sign Out
+                </button>
+              )}
+            </div>
+          </nav>
+        )}
       </header>
-      {/* ADD-ONLY mobile nav (<md): same destinations as desktop, >=44px targets, focus-visible ring. */}
-      <nav aria-label="Mobile" className="md:hidden border-b border-surface-800 bg-surface-950/95 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-6 py-2 flex flex-wrap items-center gap-2 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
-          <Link
-            to="/app/map"
-            className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          >
-            Live Map
-          </Link>
-          <Link
-            to="/rates"
-            className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          >
-            Rates Calculator
-          </Link>
-          <Link
-            to="/sources"
-            className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          >
-            Catalog
-          </Link>
-          <Link
-            to="/verify"
-            className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-          >
-            Verify Report
-          </Link>
-          {/* The header's Sign In button is `hidden sm:inline-flex`, so without this link a visitor on a
-              narrow phone had no route to an existing account at all. */}
-          {!user && (
-            <Link
-              to="/sign-in"
-              className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              Sign In
-            </Link>
-          )}
-        </div>
-      </nav>
       
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col pb-8 md:pb-0">
         <Outlet />

@@ -35,6 +35,9 @@
  *           messaging and appropriate actions (sign in, retry, dismiss)
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Converted from fixed top overlay to in-flow coordinated
+ *     operational banner rendered in AppLayout's single operational banner slot
+ *     below ImpersonationBanner; fixed useCallback hook order before early return.
  *   - Created for Days 8-15 UI state completion (Unauthorized, Forbidden,
  *     Partial failure)
  * ============================================================
@@ -47,27 +50,28 @@ import { useApiErrorStore } from '@/lib/apiError';
 export const ApiErrorBanner: React.FC = () => {
   const error = useApiErrorStore((s) => s.error);
   const clearApiError = useApiErrorStore((s) => s.clearApiError);
+  const dismiss = React.useCallback(() => clearApiError(), [clearApiError]);
 
   if (!error) return null;
 
   const isAuthError = error.isAuthError;   // 401 -> Unauthorized
   const isAuthzError = error.isAuthzError; // 403 -> Forbidden
 
-  const dismiss = React.useCallback(() => clearApiError(), [clearApiError]);
-
   if (isAuthError) {
     return (
       <div
         role="alert"
         aria-live="polite"
-        className="fixed top-4 left-1/2 -translate-x-1/2 z-[var(--z-toast,90)] max-w-md w-full rounded-xl border border-state-error/40 bg-state-error/10 px-4 py-3 flex items-start gap-3 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-top-2"
+        className="w-full shrink-0 z-40 border-b border-state-error/40 bg-surface-50 dark:bg-surface-100 px-4 sm:px-6 py-2 flex items-center justify-between gap-3"
       >
-        <ShieldAlert className="shrink-0 w-5 h-5 text-state-error" aria-hidden="true" />
-        <div className="flex flex-col min-w-0">
-          <h3 className="font-semibold text-state-error">Session expired</h3>
-          <p className="text-[11px] text-surface-500 leading-relaxed">
-            Your session has expired or is not authenticated. Please sign in again to continue.
-          </p>
+        <div className="flex items-center gap-3 min-w-0">
+          <ShieldAlert className="shrink-0 w-4 h-4 text-state-error" aria-hidden="true" />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 min-w-0">
+            <span className="text-xs font-semibold text-state-error shrink-0">Session expired</span>
+            <p className="text-xs text-surface-600 truncate">
+              Your session has expired or is not authenticated. Please sign in again to continue.
+            </p>
+          </div>
         </div>
         <div className="ml-auto shrink-0 flex items-center gap-1.5">
           <Button
@@ -77,7 +81,7 @@ export const ApiErrorBanner: React.FC = () => {
               dismiss();
               window.location.href = '/sign-in';
             }}
-            className="text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
+            className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
           >
             Sign in
           </Button>
@@ -85,9 +89,10 @@ export const ApiErrorBanner: React.FC = () => {
             size="sm"
             variant="ghost"
             onClick={dismiss}
-            className="text-xs text-surface-500 hover:text-surface-700"
+            aria-label="Dismiss session expired banner"
+            className="min-h-[44px] min-w-[44px] text-xs text-surface-600 hover:text-surface-900"
           >
-            <X className="h-3 w-3" aria-hidden="true" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </Button>
         </div>
       </div>
@@ -99,18 +104,26 @@ export const ApiErrorBanner: React.FC = () => {
       <div
         role="alert"
         aria-live="polite"
-        className="fixed top-4 left-1/2 -translate-x-1/2 z-[var(--z-toast,90)] max-w-md w-full rounded-xl border border-state-error/40 bg-state-error/10 px-4 py-3 flex items-start gap-3 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-top-2"
+        className="w-full shrink-0 z-40 border-b border-state-error/40 bg-surface-50 dark:bg-surface-100 px-4 sm:px-6 py-2 flex items-center justify-between gap-3"
       >
-        <AlertTriangle className="shrink-0 w-5 h-5 text-state-error" aria-hidden="true" />
-        <div className="flex flex-col min-w-0">
-          <h3 className="font-semibold text-state-error">Not authorized</h3>
-          <p className="text-[11px] text-surface-500 leading-relaxed">
-            You don't have permission to perform this action. Contact your tenant admin if you believe this is an error.
-          </p>
+        <div className="flex items-center gap-3 min-w-0">
+          <AlertTriangle className="shrink-0 w-4 h-4 text-state-error" aria-hidden="true" />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 min-w-0">
+            <span className="text-xs font-semibold text-state-error shrink-0">Not authorized</span>
+            <p className="text-xs text-surface-600 truncate">
+              You don&apos;t have permission to perform this action. Contact your tenant admin if you believe this is an error.
+            </p>
+          </div>
         </div>
         <div className="ml-auto shrink-0 flex items-center gap-1.5">
-          <Button size="sm" variant="ghost" onClick={dismiss} className="text-xs text-surface-500 hover:text-surface-700">
-            <X className="h-3 w-3" aria-hidden="true" />
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={dismiss}
+            aria-label="Dismiss authorization error banner"
+            className="min-h-[44px] min-w-[44px] text-xs text-surface-600 hover:text-surface-900"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
           </Button>
         </div>
       </div>
@@ -122,14 +135,16 @@ export const ApiErrorBanner: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-4 left-1/2 -translate-x-1/2 z-[var(--z-toast,90)] max-w-md w-full rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3 flex items-start gap-3 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-top-2"
+      className="w-full shrink-0 z-40 border-b border-state-warning/40 bg-surface-50 dark:bg-surface-100 px-4 sm:px-6 py-2 flex items-center justify-between gap-3"
     >
-      <AlertTriangle className="shrink-0 w-5 h-5 text-state-warning" aria-hidden="true" />
-      <div className="flex flex-col min-w-0">
-        <h3 className="font-semibold text-state-warning">Some data unavailable</h3>
-        <p className="text-[11px] text-surface-500 leading-relaxed">
-          Part of this page could not load. The rest of the app remains usable — try again or check your connection.
-        </p>
+      <div className="flex items-center gap-3 min-w-0">
+        <AlertTriangle className="shrink-0 w-4 h-4 text-state-warning" aria-hidden="true" />
+        <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 min-w-0">
+          <span className="text-xs font-semibold text-state-warning shrink-0">Some data unavailable</span>
+          <p className="text-xs text-surface-600 truncate">
+            Part of this page could not load. The rest of the app remains usable — try again or check your connection.
+          </p>
+        </div>
       </div>
       <div className="ml-auto shrink-0 flex items-center gap-1.5">
         <Button
@@ -139,7 +154,7 @@ export const ApiErrorBanner: React.FC = () => {
             dismiss();
             window.location.reload();
           }}
-          className="text-xs text-state-warning border-state-warning/40 hover:bg-state-warning/10"
+          className="min-h-[44px] text-xs text-state-warning border-state-warning/40 hover:bg-state-warning/10"
         >
           Retry
         </Button>
@@ -147,9 +162,10 @@ export const ApiErrorBanner: React.FC = () => {
           size="sm"
           variant="ghost"
           onClick={dismiss}
-          className="text-xs text-surface-500 hover:text-surface-700"
+          aria-label="Dismiss partial failure banner"
+          className="min-h-[44px] min-w-[44px] text-xs text-surface-600 hover:text-surface-900"
         >
-          <X className="h-3 w-3" aria-hidden="true" />
+          <X className="h-4 w-4" aria-hidden="true" />
         </Button>
       </div>
     </div>

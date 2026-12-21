@@ -36,6 +36,7 @@
  *     Banner UI; `stopImpersonation()` on the end button.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Removed continuous animate-pulse and animate-ping animations from static banner icons while keeping Loader2 animate-spin during stop action.
  *   - `id="impersonation-notification-bar"` and
  *     `id="end-impersonation-btn"` are used by tests/E2E selectors.
  *
@@ -78,13 +79,13 @@ export const ImpersonationBanner = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-col sm:flex-row items-center justify-between gap-2.5">
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center justify-center bg-black/20 rounded-lg p-1.5 shrink-0 border border-white/20 shadow-inner">
-            <ShieldAlert className="w-5 h-5 text-amber-200 animate-pulse" />
+            <ShieldAlert className="w-5 h-5 text-amber-200" aria-hidden="true" />
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-xs min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="bg-amber-950/60 text-amber-200 border border-amber-400/30 px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 shrink-0">
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-ping" />
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
                 Impersonating Session
               </span>
               {isReadOnly && (

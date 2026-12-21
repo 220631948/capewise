@@ -35,6 +35,7 @@
  *     Navigation links; browseMode toggle; context-based rendering.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21: Aligned sidebar brand header on primary-600 MapPin icon and CapeWise GIS label to match AppLayout; removed animate-spin-slow from Admin Suite Globe icon.
  *   - 2026-11-12: Brand text "CAPEWISE GIS SYSTEM PORTAL"→"CapeWise / Cape Town property intelligence".
  *   - Begins with a 'use client'; directive (must stay line 1).
  *   - 2026-10-28 (B3): reverted the interim neutral-900/800 dark pin to the auto-flipping
@@ -62,11 +63,12 @@
  * ============================================================
  */
 import React, { useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router';
+import { NavLink, Link, useLocation, useNavigate } from 'react-router';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   type LucideIcon,
   Map, 
+  MapPin,
   Globe, 
   LineChart, 
   FolderKanban, 
@@ -233,10 +235,13 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
     >
       {/* Brand Header */}
       <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0 bg-surface-50/50 dark:bg-surface-100/50">
-        <div className="flex items-center gap-3 overflow-hidden">
-          <div className="w-8 h-8 rounded-md bg-emerald-600 flex items-center justify-center text-white shrink-0 relative overflow-hidden group">
-            <div className="absolute inset-0 bg-gradient-to-tr from-emerald-600 to-cyan-500 opacity-80 group-hover:scale-110 transition-transform duration-300" />
-            <Building2 className="h-4.5 w-4.5 z-[var(--z-status,10)] text-emerald-50" />
+        <Link
+          to="/app/map"
+          aria-label="CapeWise GIS — go to map"
+          className="flex min-h-[44px] items-center gap-3 overflow-hidden rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
+          <div className="w-8 h-8 rounded-lg bg-primary-600 flex items-center justify-center text-white shrink-0 shadow-sm">
+            <MapPin className="h-4.5 w-4.5" aria-hidden="true" />
           </div>
           
           <AnimatePresence initial={false}>
@@ -248,8 +253,8 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 transition={{ duration: 0.15 }}
                 className="flex flex-col font-display leading-tight shrink-0"
               >
-                <span className="font-bold text-xs tracking-wider text-surface-900">
-                  CapeWise
+                <span className="font-bold text-sm tracking-tight text-surface-900">
+                  CapeWise GIS
                 </span>
                 <span className="font-mono text-[9px] tracking-widest text-surface-500 mt-0.5">
                   Cape Town property intelligence
@@ -257,7 +262,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
               </motion.div>
             )}
           </AnimatePresence>
-        </div>
+        </Link>
 
         {/* Toggle Collapse Button Desktop */}
         <button
@@ -298,7 +303,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
               )}
               title={browseMode === 'admin' ? "Browse as general user" : "Return to Admin suite"}
             >
-              <Globe className={cn("w-3.5 h-3.5 shrink-0", browseMode === 'general' ? "animate-spin-slow" : "")} />
+              <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {!isCollapsed && (
                 <span className="truncate">
                   {browseMode === 'admin' ? 'Browse General Map' : 'Go to Admin Suite'}

@@ -37,7 +37,8 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
-*   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
+ *   - 2026-12-21: Consolidated header chrome and banner priority: single CapeWise GIS brand mark per viewport, merged duplicate connectivity pills into one status pill with EPSG:4326 on lg+, coordinated operational banners (offline > profileError > apiError) beneath ImpersonationBanner, and removed continuous animate-pulse/animate-bounce from static chrome.
+ *   - 2026-11-29 (Wave 3 sweep case 3): the CAPEWISE wordmark, the CAPEWISE PORTAL
 *     drawer wordmark, and the three auth-gate/panel spinners moved off emerald-*
 *     onto primary-*. These were brand uses that read green only because the brand
 *     token used to be green; they are NOT status signals and must never map to
@@ -127,7 +128,6 @@ import {
 import { CompareTray } from '@/components/compare/CompareTray';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
-import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useNotifications } from '@/hooks/useNotifications';
 import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
@@ -140,9 +140,24 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { useTheme } from '@/contexts/ThemeContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
 import { signOutUser } from '@/lib/firebase';
-import { useToast } from '@/components/ui/useToast';import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
+import { useToast } from '@/components/ui/useToast';
+import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
+import { useApiErrorStore } from '@/lib/apiError';
+
+export type OperationalBannerKind = 'offline' | 'profileError' | 'apiError' | null;
+
+export function selectOperationalBanner(params: {
+  isOnline: boolean;
+  hasProfileError: boolean;
+  hasApiError: boolean;
+}): OperationalBannerKind {
+  if (!params.isOnline) return 'offline';
+  if (params.hasProfileError) return 'profileError';
+  if (params.hasApiError) return 'apiError';
+  return null;
+}
 
 export const AppLayout = () => {
   const { user, isAuthReady } = useAuth();
@@ -160,13 +175,13 @@ export const AppLayout = () => {
     () => typeof window !== 'undefined' &&
       localStorage.getItem('capewise_sidebar_collapsed') === 'true'
   );
-  const { isImpersonating, stopImpersonation } = useImpersonation();
   const isOnline = useNetworkStatus();
   const { unreadCount } = useNotifications();
   const { isMapFullscreen } = useTheme();
   const { services, checkAllServices } = useConnectionHealth();
   const { profile, error: profileError } = useProfile();
   const { toast } = useToast();
+  const apiError = useApiErrorStore((s) => s.error);
 
   const handleSignOut = async () => {
     try {
@@ -179,7 +194,20 @@ export const AppLayout = () => {
 
   const isAnyOffline = services.some(s => s.status === 'offline');
   const isAnyDegraded = services.some(s => s.status === 'degraded');
-  const isAnyChecking = services.some(s => s.status === 'checking');
+  const isCachedSync = isAnyOffline || isAnyDegraded;
+
+  const handleConnectivityCheck = () => {
+    checkAllServices();
+    toast({
+      title: !isOnline ? "Offline" : isCachedSync ? "Cached sync" : "Live sync",
+      description: !isOnline
+        ? "Working offline — geospatial providers unreachable."
+        : isCachedSync
+          ? "Some geospatial services degraded / cached."
+          : "All geospatial services online.",
+      variant: !isOnline ? "destructive" : "default",
+    });
+  };
 
   // CAPE-001: persist the collapse state on every change so a hard refresh
   // keeps the user's choice. Storage failure degrades to session-only.
@@ -205,21 +233,14 @@ export const AppLayout = () => {
     );
   }
 
-  let connectionStatusLabel = 'Systems normal';
-  let statusColorDot = 'bg-emerald-500';
-  if (isAnyOffline) {
-    connectionStatusLabel = 'Gateway disrupted';
-    statusColorDot = 'bg-rose-500 animate-pulse';
-  } else if (isAnyDegraded) {
-    connectionStatusLabel = 'Degraded performance';
-    statusColorDot = 'bg-amber-500 animate-pulse';
-  } else if (isAnyChecking) {
-    connectionStatusLabel = 'Syncing gateways';
-    statusColorDot = 'bg-sky-400 animate-pulse';
-  }
-
   const isMapRoute = location.pathname.includes('/map') || location.pathname.includes('/map3d');
   const showFullscreenElements = isMapFullscreen && isMapRoute;
+  const showDesktopSidebar = !showFullscreenElements && !isMapRoute;
+  const activeOperationalBanner = selectOperationalBanner({
+    isOnline,
+    hasProfileError: Boolean(profileError),
+    hasApiError: Boolean(apiError),
+  });
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-emerald-500/20 selection:text-emerald-800 dark:selection:text-emerald-300 transition-colors duration-200">
@@ -233,7 +254,7 @@ export const AppLayout = () => {
       </a>
 
       {/* 1. Large Screen Collapsible Sidebar Navigator */}
-      {!showFullscreenElements && !isMapRoute && (
+      {showDesktopSidebar && (
         <CollapsibleSidebar 
           isCollapsed={sidebarCollapsed}
           onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
@@ -287,35 +308,44 @@ export const AppLayout = () => {
       {/* 2. Primary Portal Frame Body */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
         
-        {/* Connection status strip bar */}
-        {!isOnline && (
+        {/* Non-dismissible impersonation banner always stays visible when active */}
+        <ImpersonationBanner />
+
+        {/* At most one operational banner beneath ImpersonationBanner: offline -> profileError -> apiError */}
+        {activeOperationalBanner === 'offline' && (
           <div
             role="alert"
             aria-live="assertive"
-            className="bg-state-error text-surface-50 px-4 py-1.5 text-meta font-mono tracking-[0.06em] flex items-center justify-center shrink-0 w-full z-40 animate-pulse border-b border-state-error"
+            className="bg-state-error text-surface-50 px-4 py-1.5 text-meta font-mono tracking-[0.06em] flex items-center justify-center shrink-0 w-full z-40 border-b border-state-error"
           >
-            <WifiOff className="w-3.5 h-3.5 mr-2" aria-hidden="true" />
+            <WifiOff className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
             Working Offline. Map layers and data tables are retrieved from local session cache.
           </div>
         )}
 
-        <ImpersonationBanner />
-
-        {/* Workspace Restructure/Restriction Recovery Banner */}
-        {profileError && (
-          <div className="bg-amber-950/40 backdrop-blur border-b border-amber-500/20 px-6 py-2.5 flex items-center justify-between z-50 animate-fade-in text-xs font-medium text-amber-300">
-            <span className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
-              Oops! Restricted workspace partition access detected: {profileError.replace(/"/g, '')}. We are safely retrying to synchronize.
+        {activeOperationalBanner === 'profileError' && profileError && (
+          <div
+            role="alert"
+            aria-live="polite"
+            className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-300 dark:border-amber-500/30 px-4 sm:px-6 py-2 flex items-center justify-between gap-3 z-40 text-xs font-medium text-amber-950 dark:text-amber-200 shrink-0"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-600 dark:bg-amber-400 shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                Restricted workspace partition access detected: {profileError.replace(/"/g, '')}. Retrying to synchronize.
+              </span>
             </span>
             <button 
+              type="button"
               onClick={() => window.location.reload()} 
-              className="text-[10px] bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 rounded py-1 px-2.5 uppercase tracking-wider font-bold text-amber-200 transition-all cursor-pointer"
+              className="min-h-[44px] shrink-0 text-xs bg-amber-100 hover:bg-amber-200 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-400/50 dark:border-amber-400/30 rounded px-3 uppercase tracking-wider font-bold text-amber-950 dark:text-amber-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Re-sync Session
             </button>
           </div>
         )}
+
+        {activeOperationalBanner === 'apiError' && <ApiErrorBanner />}
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
         <header className={cn(
@@ -324,17 +354,22 @@ export const AppLayout = () => {
             ? "hidden"
             : "flex h-14 sm:h-16"
         )}>
-          {/* Brand mark aligned with PublicLayout (same primary-600 logo, same primary color) */}
-          <Link
-            to="/app/map"
-            className="flex items-center gap-3 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            aria-label="CapeWise GIS — go to map"
-          >
-            <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20 rotate-3">
-              <MapPin className="h-5 w-5" />
-            </div>
-            <span className="font-display font-bold text-surface-900 tracking-tight text-sm shrink-0 hidden sm:inline">CapeWise GIS</span>
-          </Link>
+          {/* Single brand mark: visible on mobile when drawer is closed, and on desktop only when CollapsibleSidebar is not mounted */}
+          {!mobileMenuOpen && (
+            <Link
+              to="/app/map"
+              className={cn(
+                "min-h-[44px] items-center gap-2.5 rounded-lg px-1 hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0",
+                showDesktopSidebar ? "flex md:hidden" : "flex"
+              )}
+              aria-label="CapeWise GIS — go to map"
+            >
+              <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-sm">
+                <MapPin className="h-4.5 w-4.5" aria-hidden="true" />
+              </div>
+              <span className="font-display font-bold text-surface-900 tracking-tight text-sm shrink-0">CapeWise GIS</span>
+            </Link>
+          )}
 
           {/* Smart Analytical Search Box Container with Omni-Search Palette */}
           <div className="flex-1 flex min-w-0 items-center justify-between sm:justify-start max-w-xl gap-2 sm:gap-3">
@@ -363,67 +398,39 @@ export const AppLayout = () => {
 
           {/* Top-Right action items list */}
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            {/* Current CRS projections details */}
-            <button
-              type="button"
-              onClick={() => {
-                    checkAllServices();
-                    toast({
-                      title: !isOnline ? "Offline" : isAnyOffline ? "Cached sync" : "Live sync",
-                      description: !isOnline ? "Working offline — geospatial providers unreachable." : isAnyOffline ? "Some geospatial services degraded / cached." : "All geospatial services online.",
-                      variant: !isOnline ? "destructive" : isAnyOffline ? "default" : "default"
-                    });
-                  }}
-              className="hidden lg:flex items-center gap-2 bg-surface-100 hover:bg-surface-200 border border-surface-200 rounded-full py-1 px-3 text-meta font-mono text-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              title="Click to re-ping gateways"
-            >
-              <span className={cn("h-1.5 w-1.5 rounded-full", statusColorDot)} />
-              <span>{connectionStatusLabel}</span>
-              <span className="text-surface-600" aria-hidden="true">|</span>
-              <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
-            </button>
-
-            {/* Connectivity Health Indicator Badge */}
+            {/* Unified Connectivity Health & Projection Pill */}
             <button
               type="button"
               className={cn(
-              "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
-              !isOnline 
-                ? "bg-rose-50 text-rose-700 border-rose-200 shadow-[0_0_12px_rgba(239,68,68,0.15)] hover:bg-rose-100"
-                : isAnyOffline
-                  ? "bg-amber-50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-700/50 hover:bg-amber-100"
-                  : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-            )}
-              onClick={() => {
-                    checkAllServices();
-                    toast({
-                      title: !isOnline ? "Offline" : isAnyOffline ? "Cached sync" : "Live sync",
-                      description: !isOnline ? "Working offline — geospatial providers unreachable." : isAnyOffline ? "Some geospatial services degraded / cached." : "All geospatial services online.",
-                      variant: !isOnline ? "destructive" : isAnyOffline ? "default" : "default"
-                    });
-                  }}
-              title="Connection status with geospatial providers"
-              aria-label={!isOnline ? "Working offline" : isAnyOffline ? "Geospatial services degraded / cached" : "Live sync"}
+                "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 py-1 text-meta font-semibold border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
+                !isOnline
+                  ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-200 dark:border-rose-800 hover:bg-rose-100 dark:hover:bg-rose-950/70"
+                  : isCachedSync
+                    ? "bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-700/50 hover:bg-amber-100 dark:hover:bg-amber-950/70"
+                    : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/50 hover:bg-emerald-100 dark:hover:bg-emerald-950/70"
+              )}
+              onClick={handleConnectivityCheck}
+              title="Click to re-check geospatial gateways"
+              aria-label={!isOnline ? "Working offline — click to re-check gateways" : isCachedSync ? "Cached sync — click to re-check gateways" : "Live sync — click to re-check gateways"}
             >
               {!isOnline ? (
                 <>
-                  <WifiOff className="h-3 w-3 text-rose-500 animate-bounce" />
-                  <span className="hidden sm:inline">Offline</span>
-                  <span className="sm:hidden sr-only">Offline</span>
+                  <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Offline</span>
                 </>
-              ) : isAnyOffline ? (
+              ) : isCachedSync ? (
                 <>
-                  <Wifi className="h-3 w-3 text-amber-500" />
-                  <span className="hidden sm:inline">Cached sync</span>
-                  <span className="sm:hidden sr-only">Cached</span>
+                  <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Cached sync</span>
                 </>
               ) : (
                 <>
-                  <Wifi className="h-3 w-3 text-emerald-500" />
-                  <span className="hidden sm:inline">Live sync</span>
-                  <span className="sm:hidden sr-only">Live</span>
+                  <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Live sync</span>
                 </>
               )}
+              <span className="hidden lg:inline opacity-60" aria-hidden="true">|</span>
+              <span className="hidden lg:inline font-mono" title="WGS84 Geographic Coordinate System">EPSG:4326</span>
             </button>
 
             {/* Global Light/Dark Theme Switcher */}
@@ -439,7 +446,7 @@ export const AppLayout = () => {
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-emerald-500 rounded-full border border-surface-50 animate-pulse" />
+                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 bg-emerald-500 rounded-full border border-surface-50" aria-hidden="true" />
               )}
             </button>
 
@@ -494,7 +501,6 @@ export const AppLayout = () => {
         {/* Dynamic Outlet Route Layout rendering */}
         <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
           <div className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col">
-            <ApiErrorBanner />
             <Suspense fallback={
               <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
                 <div className="flex flex-col items-center gap-3">
