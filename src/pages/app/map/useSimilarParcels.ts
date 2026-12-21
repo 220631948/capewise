@@ -28,6 +28,9 @@
  *   Output: { similarParcelsState, handleFindSimilar }.
  *
  * CHANGE NOTES:
+ *   - 2026-12-21 perf: scoped rendered-feature query to active parcel/zoning
+ *     layers via queryScopedRenderedFeatures and replaced per-feature turf.bbox
+ *     with WeakMap-cached computeAABB.
  *   - 2026-11-17: Extracted verbatim from MapPage.tsx (M2). Turf helpers are
  *     the same named imports MapPage used; only the local `turf` namespace is
  *     reconstructed here so the callback body is unchanged.
@@ -45,6 +48,8 @@ import bbox from '@turf/bbox';
 import { point, featureCollection } from '@turf/helpers';
 import distance from '@turf/distance';
 import destination from '@turf/destination';
+import { computeAABB } from '@/utils/spatialFilter';
+import { queryScopedRenderedFeatures } from '@/utils/scopedViewportQuery';
 
 const turf = { bbox, point, distance, destination, featureCollection };
 
@@ -92,7 +97,7 @@ export function useSimilarParcels(mapRef: RefObject<any>) {
 
     if (map) {
       try {
-        const rendered = map.queryRenderedFeatures();
+        const rendered = queryScopedRenderedFeatures(map, { mode: 'parcel-zoning' });
         foundFeatures = rendered.filter(f => {
           if (!f.geometry || (f.geometry.type !== 'Polygon' && f.geometry.type !== 'MultiPolygon')) return false;
           const props = f.properties || {};
@@ -141,9 +146,11 @@ export function useSimilarParcels(mapRef: RefObject<any>) {
       let centerLng = anchorLng;
       let centerLat = anchorLat;
       try {
-        const bbox = turf.bbox(f.geometry);
-        centerLng = (bbox[0] + bbox[2]) / 2;
-        centerLat = (bbox[1] + bbox[3]) / 2;
+        const aabb = computeAABB(f.geometry);
+        if (aabb) {
+          centerLng = (aabb[0] + aabb[2]) / 2;
+          centerLat = (aabb[1] + aabb[3]) / 2;
+        }
       } catch { /* use anchor */ }
 
       const distMeters = Math.round(turf.distance(anchorPoint, turf.point([centerLng, centerLat]), { units: 'meters' }));
@@ -235,6 +242,6 @@ export function useSimilarParcels(mapRef: RefObject<any>) {
         console.warn('fitBounds error on similar parcels:', err);
       }
     }
-  }, []);
+  }, [mapRef]);
   return { similarParcelsState, setSimilarParcelsState, handleFindSimilar };
 }

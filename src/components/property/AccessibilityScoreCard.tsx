@@ -53,7 +53,7 @@ export const AccessibilityScoreCard: React.FC<AccessibilityScoreCardProps> = ({
   return (
     <Card className="p-4 border-surface-200">
       <div className="flex items-center gap-2 mb-3">
-        <Accessibility className="w-4 h-4 text-emerald-500" />
+        <Accessibility className="w-4 h-4 text-state-success" />
         <h4 className="text-sm font-semibold text-surface-900">Accessibility Score</h4>
       </div>
       

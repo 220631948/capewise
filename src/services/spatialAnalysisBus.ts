@@ -64,6 +64,10 @@
  *   - Non-Point geometries in nearby queries reduced to centroid for distance
  *   - A feature is dropped (not thrown) when geometry is malformed
  *   - Buffer creation enforces steps=64, EPSG:4326, Null-Island, range, radius guards
+ *   - 2026-12-21 perf: added WeakMap-cached numeric AABB pre-filtering
+ *     (via computeAABB) and latitude-scaled padded radius bounding boxes to
+ *     queryNearbyFeatures, queryFeaturesInPolygon, and queryIntersectingFeatures
+ *     so disjoint features are rejected before invoking Turf predicates.
  *   - 2026-09-16 perf: replaced `import * as turf from '@turf/turf'` barrel
  *     with modular @turf/* imports + `turf` shim (zero call-site changes).
  *
@@ -99,6 +103,7 @@ const turf = {
 import { isValidLngLat as domainIsValidLngLat, isNullIsland } from '@/types/domain';
 import type { LngLatTuple } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { computeAABB } from '@/utils/spatialFilter';
 
 export interface SpatialQueryResult {
   category: string;
@@ -160,6 +165,68 @@ export function formatDistance(meters: number, unit: BufferUnit = 'meters'): str
   return `${v.toFixed(2)} mi`;
 }
 
+const METERS_PER_DEG_LAT_CONSERVATIVE = 111000;
+const RADIUS_BBOX_PAD_FACTOR = 1.05;
+const RADIUS_BBOX_PAD_EPSILON_DEG = 1e-5;
+
+/**
+ * Computes a padded, latitude-scaled EPSG:4326 bounding box [minLng, minLat, maxLng, maxLat]
+ * enclosing a radial circle around `center` for `radiusInMeters`.
+ * Padded slightly (5% + 1e-5 deg) for Haversine and spherical projection safety so
+ * boundary features are never falsely rejected. Returns null if the box would cross ±180° longitude.
+ */
+export function computeRadiusBBox(
+  center: [number, number],
+  radiusInMeters: number
+): [number, number, number, number] | null {
+  const [lng, lat] = center;
+  if (!Number.isFinite(lng) || !Number.isFinite(lat) || !Number.isFinite(radiusInMeters) || radiusInMeters <= 0) {
+    return null;
+  }
+  const latDelta = (radiusInMeters / METERS_PER_DEG_LAT_CONSERVATIVE) * RADIUS_BBOX_PAD_FACTOR + RADIUS_BBOX_PAD_EPSILON_DEG;
+  const maxAbsLat = Math.min(89.9, Math.abs(lat) + latDelta);
+  const cosLat = Math.max(0.01, Math.cos((maxAbsLat * Math.PI) / 180));
+  const lngDelta = (radiusInMeters / (METERS_PER_DEG_LAT_CONSERVATIVE * cosLat)) * RADIUS_BBOX_PAD_FACTOR + RADIUS_BBOX_PAD_EPSILON_DEG;
+
+  const minLng = lng - lngDelta;
+  const maxLng = lng + lngDelta;
+  if (minLng < -180 || maxLng > 180) {
+    return null;
+  }
+
+  return [
+    minLng,
+    Math.max(-90, lat - latDelta),
+    maxLng,
+    Math.min(90, lat + latDelta),
+  ];
+}
+
+function isBBoxDisjoint(
+  a: [number, number, number, number],
+  b: [number, number, number, number]
+): boolean {
+  return a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3];
+}
+
+function isGeometryDisjointFromBBox(
+  geom: GeoJSON.Geometry,
+  queryBox: [number, number, number, number]
+): boolean {
+  if (geom.type === 'Point') {
+    const coords = geom.coordinates;
+    if (Array.isArray(coords) && coords.length >= 2 && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
+      const lng = coords[0];
+      const lat = coords[1];
+      return lng < queryBox[0] || lng > queryBox[2] || lat < queryBox[1] || lat > queryBox[3];
+    }
+    return false;
+  }
+  const featBox = computeAABB(geom);
+  if (!featBox) return false;
+  return isBBoxDisjoint(featBox, queryBox);
+}
+
 /**
  * Queries local map features within a radius of a center point.
  * Uses centroid for non-Point geometries for distance measure.
@@ -177,13 +244,17 @@ export function queryNearbyFeatures(
 
   const centerPoint = turf.point(center);
   const radiusInKm = radiusInMeters / 1000;
+  const queryBox = computeRadiusBBox(center, radiusInMeters);
 
   const categories: Record<string, unknown[]> = {};
 
   (allFeatures as Array<GeoJSON.Feature & { layer?: { id: string }; properties?: Record<string, unknown> }>).forEach((feature) => {
     try {
       if (!feature.geometry) return;
-      const geomType = (feature.geometry as GeoJSON.Geometry).type;
+      const geom = feature.geometry as GeoJSON.Geometry;
+      if (queryBox && isGeometryDisjointFromBBox(geom, queryBox)) return;
+
+      const geomType = geom.type;
       let featurePoint: GeoJSON.Feature<GeoJSON.Point>;
       if (geomType === 'Point') {
         featurePoint = feature as unknown as GeoJSON.Feature<GeoJSON.Point>;
@@ -220,11 +291,15 @@ export function queryFeaturesInPolygon(
   const polygonFeature: GeoJSON.Feature = (polygon as GeoJSON.Feature).type === 'Feature'
     ? polygon as GeoJSON.Feature
     : turf.feature(polygon as GeoJSON.Geometry);
+  const queryBox = computeAABB(polygonFeature.geometry);
 
   (allFeatures as Array<GeoJSON.Feature & { layer?: { id: string }; properties?: Record<string, unknown> }>).forEach((feature) => {
     try {
       if (!feature.geometry) return;
-      const geomType = (feature.geometry as GeoJSON.Geometry).type;
+      const geom = feature.geometry as GeoJSON.Geometry;
+      if (queryBox && isGeometryDisjointFromBBox(geom, queryBox)) return;
+
+      const geomType = geom.type;
       let featurePoint: GeoJSON.Feature<GeoJSON.Point>;
       if (geomType === 'Point') {
         featurePoint = feature as unknown as GeoJSON.Feature<GeoJSON.Point>;
@@ -278,10 +353,14 @@ export function queryIntersectingFeatures(
     // ignore topology check failure
   }
 
+  const queryBox = computeAABB(polygonFeature.geometry);
+
   (allFeatures as Array<GeoJSON.Feature & { layer?: { id: string }; properties?: Record<string, unknown> }>).forEach((feature) => {
     try {
       if (!feature.geometry) return;
       const geom = feature.geometry as GeoJSON.Geometry;
+      if (queryBox && isGeometryDisjointFromBBox(geom, queryBox)) return;
+
       const geomType = geom.type;
       let intersects = false;
 
