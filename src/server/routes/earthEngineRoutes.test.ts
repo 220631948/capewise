@@ -294,7 +294,7 @@ test('tiles converts an upstream failure into a 500 naming the EE status', async
 
   const res = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
   assert.equal(res.status, 500);
-  assert.deepEqual(await res.json(), { error: 'EE API returned HTTP 404' });
+  assert.deepEqual(await res.json(), { error: 'EE API returned HTTP 404', code: 'INTERNAL_ERROR' });
 });
 
 test('tile path shape routes and the layer param is extracted', async () => {
