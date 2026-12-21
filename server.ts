@@ -6019,7 +6019,7 @@ Your answers MUST adhere to the following rules:
       const uid = decodedToken.uid;
       const email = decodedToken.email || '';
 
-      const tenantId = 'tenant_' + Math.random().toString(36).substr(2, 9);
+      const tenantId = 'tenant_' + Math.random().toString(36).slice(2, 11);
       
       // Create Tenant
       await db.collection('tenants').doc(tenantId).set({

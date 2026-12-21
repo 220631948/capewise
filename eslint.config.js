@@ -22,7 +22,7 @@
  *   as an automated gate before builds and test suites.
  *
  * KEY ELEMENTS:
- *   - default export: tseslint.config array of flat config blocks
+ *   - default export: defineConfig array of flat config blocks with globalIgnores(['dist'])
  *   - src client block: globals.browser, reactHooks, custom-rules, unused-imports
  *   - node server/bin block: globals.node, unused-imports
  *   - node scripts/learning block: globals.node, unused-imports
@@ -51,6 +51,7 @@
  * ============================================================
  */
 
+import { defineConfig, globalIgnores } from 'eslint/config';
 import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
@@ -59,14 +60,14 @@ import firebaseRulesPlugin from '@firebase/eslint-plugin-security-rules';
 import unusedImports from 'eslint-plugin-unused-imports';
 import reactHooks from 'eslint-plugin-react-hooks';
 
-export default tseslint.config(
-  { ignores: ['dist'] },
+export default defineConfig(
+  globalIgnores(['dist']),
   firebaseRulesPlugin.configs['flat/recommended'],
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['src/**/*.{ts,tsx}'],
     languageOptions: {
-      ecmaVersion: 2020,
+      ecmaVersion: 2022,
       globals: globals.browser,
     },
     plugins: {
