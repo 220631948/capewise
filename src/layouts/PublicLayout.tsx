@@ -57,7 +57,7 @@
  * ============================================================
  */
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Outlet, Link } from 'react-router';
 import { MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -68,16 +68,60 @@ export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
+  const headerRef = useRef<HTMLElement | null>(null);
+  const mobileNavRef = useRef<HTMLElement | null>(null);
+  const [headerChromeHeight, setHeaderChromeHeight] = useState<number | null>(null);
+
+  useEffect(() => {
+    const updateHeight = () => {
+      const headerHeight = headerRef.current?.getBoundingClientRect().height ?? 0;
+      const mobileNavHeight = mobileNavRef.current?.getBoundingClientRect().height ?? 0;
+      const combined = Math.ceil(headerHeight + mobileNavHeight);
+      if (combined > 0) {
+        setHeaderChromeHeight((prev) => (prev === combined ? prev : combined));
+      }
+    };
+
+    updateHeight();
+
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', updateHeight);
+      return () => window.removeEventListener('resize', updateHeight);
+    }
+
+    const observer = new ResizeObserver(updateHeight);
+    if (headerRef.current) observer.observe(headerRef.current);
+    if (mobileNavRef.current) observer.observe(mobileNavRef.current);
+    window.addEventListener('resize', updateHeight);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateHeight);
+    };
+  }, [user]);
+
+  const hudInsetStyle =
+    headerChromeHeight !== null
+      ? ({
+          '--hud-top-inset': `calc(env(safe-area-inset-top, 0px) + ${headerChromeHeight}px)`,
+        } as React.CSSProperties)
+      : undefined;
 
   return (
-    <div className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30">
+    <div
+      style={hudInsetStyle}
+      className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30"
+    >
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-white focus:shadow-lg"
       >
         Skip to main content
       </a>
-      <header className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/80 backdrop-blur-xl">
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/80 backdrop-blur-xl"
+      >
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
           <Link
             to="/"
@@ -172,8 +216,9 @@ export const PublicLayout: React.FC = () => {
       </header>
       {/* ADD-ONLY mobile nav (<md): same destinations as desktop, >=44px targets, focus-visible ring. */}
       <nav
+        ref={mobileNavRef}
         aria-label="Mobile"
-        className="md:hidden border-b border-surface-800 bg-surface-950/95 backdrop-blur-xl"
+        className="relative z-40 md:hidden border-b border-surface-800 bg-surface-950/95 backdrop-blur-xl"
       >
         <div className="max-w-7xl mx-auto px-6 py-2 flex flex-wrap items-center gap-2 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
           <Link

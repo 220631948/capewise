@@ -130,7 +130,7 @@ export const ParcelIntelligenceDashboard: React.FC<ParcelIntelligenceDashboardPr
         )}
 
         {floodHazardArea && (
-          <div className="col-span-2 md:col-span-4 bg-yellow-900/30 border border-yellow-700/50 text-yellow-300 p-3 rounded-lg flex items-center text-sm">
+          <div className="col-span-2 md:col-span-4 bg-state-warning/30 border border-state-warning/50 text-state-warning p-3 rounded-lg flex items-center text-sm">
             <AlertTriangle className="w-5 h-5 mr-3" />
             <span>
               This property is located within a designated flood hazard area. Further investigation

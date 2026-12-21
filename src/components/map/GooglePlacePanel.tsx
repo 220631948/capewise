@@ -143,7 +143,7 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
         <div className="grid grid-cols-2 gap-4">
           <div className="bg-surface-50 p-4 rounded-xl border border-surface-200">
             <div className="text-xs font-bold text-surface-400 uppercase tracking-wider mb-2 flex items-center gap-2">
-              <Star className="w-3 h-3 text-amber-500 fill-amber-500" /> Rating
+              <Star className="w-3 h-3 text-state-warning fill-state-warning" /> Rating
             </div>
             <div className="flex items-center gap-2">
               <span className="text-2xl font-bold text-surface-900">{place.rating || 'N/A'}</span>
@@ -190,7 +190,7 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
               <Progress value={85} className="h-1.5 bg-primary-100" />
             </div>
             <p className="text-[11px] text-surface-500 flex items-start gap-2">
-              <span className="text-emerald-500 text-lg leading-none">•</span>
+              <span className="text-state-success text-lg leading-none">•</span>
               This {place.primaryType?.replace(/_/g, ' ')} acts as a significant anchor point for
               local footfall and resident amenity value.
             </p>
@@ -224,8 +224,8 @@ export const GooglePlacePanel: React.FC<GooglePlacePanelProps> = ({ placeId }) =
               <span
                 className={
                   place.businessStatus === 'OPERATIONAL'
-                    ? 'text-emerald-600 font-medium'
-                    : 'text-red-500'
+                    ? 'text-state-success font-medium'
+                    : 'text-state-error'
                 }
               >
                 {place.businessStatus === 'OPERATIONAL' ? 'Open' : 'Closed'}

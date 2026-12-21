@@ -73,25 +73,25 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
     if (val >= 0.6)
       return {
         label: 'Dense Canopy / Lush Garden',
-        color: 'text-emerald-600 dark:text-emerald-400',
-        bg: 'bg-emerald-500/10 border-emerald-500/20',
+        color: 'text-state-success',
+        bg: 'bg-state-success/10 border-state-success/20',
       };
     if (val >= 0.3)
       return {
         label: 'Moderate Greenery / Lawn',
-        color: 'text-lime-600 dark:text-lime-400',
-        bg: 'bg-lime-500/10 border-lime-500/20',
+        color: 'text-layer-landuse',
+        bg: 'bg-layer-landuse/10 border-layer-landuse/20',
       };
     if (val >= 0.1)
       return {
         label: 'Sparse Fynbos / Shrubland',
-        color: 'text-amber-600 dark:text-amber-400',
-        bg: 'bg-amber-500/10 border-amber-500/20',
+        color: 'text-state-warning',
+        bg: 'bg-state-warning/10 border-state-warning/20',
       };
     return {
       label: 'Built Surface / Bare Ground',
-      color: 'text-stone-600 dark:text-stone-400',
-      bg: 'bg-stone-500/10 border-stone-500/20',
+      color: 'text-surface-600 dark:text-surface-400',
+      bg: 'bg-surface-500/10 border-surface-500/20',
     };
   };
 
@@ -108,7 +108,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       {/* Header */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+          <div className="h-8 w-8 rounded-lg bg-state-success/10 text-state-success flex items-center justify-center shrink-0">
             <Trees className="h-4.5 w-4.5" />
           </div>
           <div>
@@ -121,7 +121,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
           </div>
         </div>
 
-        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 shrink-0">
+        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-state-success/10 text-state-success border border-state-success/20 shrink-0">
           STAC L2A
         </span>
       </div>
@@ -130,7 +130,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       <div className={cn('p-3 rounded-xl border flex items-center justify-between', vegInfo.bg)}>
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-lg bg-surface-50/80 dark:bg-surface-900/80 flex items-center justify-center shrink-0">
-            <Satellite className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+            <Satellite className="h-5 w-5 text-state-success" />
           </div>
           <div>
             <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
@@ -174,12 +174,12 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
         <Button
           variant={isLayerActive ? 'secondary' : 'outline'}
           size="sm"
-          className="w-full min-h-[44px] text-xs font-semibold cursor-pointer border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10"
+          className="w-full min-h-[44px] text-xs font-semibold cursor-pointer border-state-success/30 text-state-success hover:bg-state-success/10"
           onClick={onToggleLayer}
         >
           {isLayerActive ? (
             <>
-              <Check className="h-3.5 w-3.5 mr-1.5 text-emerald-600" />
+              <Check className="h-3.5 w-3.5 mr-1.5 text-state-success" />
               NDVI Dynamic Tile Layer Active
             </>
           ) : (

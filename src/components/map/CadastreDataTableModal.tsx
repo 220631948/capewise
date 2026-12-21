@@ -879,7 +879,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                   {filteredData.length} of {rawData.length} parcels
                 </span>
                 {sortedData.length > 500 && (
-                  <span className="text-[11px] font-mono font-normal text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">
+                  <span className="text-[11px] font-mono font-normal text-state-warning bg-state-warning/10 border border-state-warning/20 px-2 py-0.5 rounded-full">
                     Scroll windowing active (no virtualization under 500)
                   </span>
                 )}
@@ -1125,13 +1125,13 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                 </span>
                 <span className="hidden sm:inline-flex items-center gap-1.5 bg-surface-900 px-3 py-1.5 rounded-xl border border-surface-800">
                   <span className="text-surface-400 font-sans">Extent:</span>
-                  <span className="font-bold text-emerald-400">
+                  <span className="font-bold text-state-success">
                     {(totalExtent / 10000).toFixed(2)} Ha
                   </span>
                 </span>
               </div>
               {debouncedSearch !== searchInput && (
-                <span className="text-[11px] text-amber-400 font-mono hidden sm:inline">
+                <span className="text-[11px] text-state-warning font-mono hidden sm:inline">
                   Typing… debounced 250ms
                 </span>
               )}
@@ -1250,7 +1250,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                     }
                     setIsDealModalOpen(true);
                   }}
-                  className="min-h-[44px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                  className="min-h-[44px] px-3 py-1.5 rounded-lg bg-state-success-solid hover:bg-state-success-solid/90 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-state-success"
                 >
                   <Building2 className="h-3.5 w-3.5" aria-hidden />
                   {selectedFiltered.length > 1
@@ -1359,7 +1359,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                     <tr>
                       <td colSpan={orderedVisibleColumns.length + 2} className="py-16 text-center">
                         <AlertTriangle
-                          className="h-8 w-8 mx-auto mb-2 text-amber-400"
+                          className="h-8 w-8 mx-auto mb-2 text-state-warning"
                           aria-hidden
                         />
                         <p className="font-semibold text-surface-300">Failed to load parcels</p>
@@ -1514,10 +1514,12 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
                                 <span
                                   className={cn(
                                     'px-2 py-0.5 rounded text-[11px] font-bold border',
-                                    isRes && 'bg-amber-500/10 text-amber-400 border-amber-500/30',
-                                    isBus && 'bg-sky-500/10 text-sky-400 border-sky-500/30',
+                                    isRes &&
+                                      'bg-zoning-residential/10 text-zoning-residential border-zoning-residential/30',
+                                    isBus &&
+                                      'bg-zoning-commercial/10 text-zoning-commercial border-zoning-commercial/30',
                                     isOS &&
-                                      'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
+                                      'bg-zoning-open-space/10 text-zoning-open-space border-zoning-open-space/30',
                                     !isRes &&
                                       !isBus &&
                                       !isOS &&
@@ -1619,7 +1621,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
         <div className="px-6 py-3 border-t border-surface-800 bg-surface-900/80 flex flex-col gap-2 shrink-0">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs text-surface-400">
-              <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" aria-hidden />
+              <ShieldCheck className="h-4 w-4 text-state-success shrink-0" aria-hidden />
               <span className="leading-snug">
                 Statutory Verification: City of Cape Town General Valuation (GV2025) & WCG Cadastre
                 Database · MAP → TABLE (selectedIds highlight) → DETAIL drawer → DEAL pipeline →

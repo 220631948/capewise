@@ -54,7 +54,7 @@ export const AreaIndexPage = () => {
               <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2">
                 <MapIcon className="w-6 h-6 text-primary-600" />
                 Areas & Precincts
-                <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                <span className="rounded border border-state-warning-border bg-state-warning-bg px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-state-warning">
                   DEMO
                 </span>
               </h1>

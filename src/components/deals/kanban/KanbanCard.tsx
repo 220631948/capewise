@@ -175,9 +175,9 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
             className={cn(
               'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded shrink-0 uppercase border min-h-[20px] flex items-center',
               deal.priority === 'High'
-                ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                ? 'bg-state-error/20 text-state-error border-state-error/30'
                 : deal.priority === 'Medium'
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                  ? 'bg-state-warning/20 text-state-warning border-state-warning/30'
                   : 'bg-surface-700 text-surface-300 border-surface-600'
             )}
           >
@@ -190,10 +190,10 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
           <span className="truncate">{deal.address || 'Cape Town Metro'}</span>
         </div>
         <div className="flex items-baseline justify-between mb-2 gap-2">
-          <div className="font-mono text-sm font-bold text-emerald-400">
+          <div className="font-mono text-sm font-bold text-state-success">
             {formatZar(deal.value)}
           </div>
-          <div className="text-[10px] font-mono text-amber-300 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded shrink-0">
+          <div className="text-[10px] font-mono text-state-warning font-bold bg-state-warning/10 px-1.5 py-0.5 rounded shrink-0">
             {deal.netAnnualYield}% Yield
           </div>
         </div>
@@ -207,7 +207,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
           </div>
           <div>
             <span className="text-surface-500 block">FAR / Zoning:</span>
-            <span className="text-sky-300 font-semibold">
+            <span className="text-primary-300 font-semibold">
               {deal.floorFactor} FAR ({deal.zoning})
             </span>
           </div>
@@ -242,8 +242,8 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
                     deal.evidenceDossier.dueDiligenceChecklist.filter(
                       (i) => i.status === 'verified'
                     ).length === deal.evidenceDossier.dueDiligenceChecklist.length
-                      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                      : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                      ? 'bg-state-success/10 text-state-success border-state-success/20'
+                      : 'bg-state-warning/10 text-state-warning border-state-warning/20'
                   )}
                 >
                   DD:{' '}

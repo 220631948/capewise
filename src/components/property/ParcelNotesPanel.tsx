@@ -173,13 +173,13 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
           <MessageSquare className="h-3.5 w-3.5 text-primary-600" aria-hidden />
           Notes & Activity
           {isDemo && (
-            <span className="ml-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300 flex items-center gap-1">
+            <span className="ml-1 rounded-full border border-state-warning/30 bg-state-warning/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-state-warning flex items-center gap-1">
               <AlertTriangle className="h-3 w-3" aria-hidden /> Demo fixture
             </span>
           )}
         </h4>
         {relatedDeal ? (
-          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+          <span className="inline-flex items-center gap-1 rounded-full border border-state-success/20 bg-state-success/10 px-2 py-0.5 text-[11px] font-mono font-semibold text-state-success">
             <Activity className="h-3 w-3" aria-hidden />
             {relatedDeal.activityCount ?? 0} notes ·{' '}
             {relatedDeal.lastActivity
@@ -251,7 +251,7 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
       </div>
 
       {error && (
-        <p className="flex items-center gap-1.5 text-xs text-rose-600 dark:text-rose-400">
+        <p className="flex items-center gap-1.5 text-xs text-state-error">
           <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
           {error}
         </p>

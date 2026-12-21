@@ -90,7 +90,7 @@ export const WebGLBackground = ({ className }: WebGLBackgroundProps) => {
     >
       <div
         style={{ transform: 'translate3d(0, 0, 0)' }}
-        className="absolute top-[10%] left-[-10%] w-[70vw] h-[70vw] rounded-full bg-cyan-900/30 blur-[120px] mix-blend-screen pointer-events-none"
+        className="absolute top-[10%] left-[-10%] w-[70vw] h-[70vw] rounded-full bg-primary-900/30 blur-[120px] mix-blend-screen pointer-events-none"
       />
       <div
         style={{ transform: 'translate3d(0, 0, 0)' }}
@@ -98,7 +98,7 @@ export const WebGLBackground = ({ className }: WebGLBackgroundProps) => {
       />
       <div
         style={{ transform: 'translate3d(0, 0, 0)' }}
-        className="absolute top-[80%] left-[20%] w-[50vw] h-[50vw] rounded-full bg-violet-900/20 blur-[100px] mix-blend-screen opacity-30 pointer-events-none"
+        className="absolute top-[80%] left-[20%] w-[50vw] h-[50vw] rounded-full bg-primary-900/20 blur-[100px] mix-blend-screen opacity-30 pointer-events-none"
       />
 
       {/* High frequency grid texture */}

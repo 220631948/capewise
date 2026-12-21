@@ -163,13 +163,13 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
       {/* HUD Header */}
       <div className="flex items-center justify-between border-b border-surface-200/70 dark:border-surface-700/60 pb-3 mb-3">
         <div className="flex items-center gap-2">
-          <div className="p-2 bg-emerald-500/10 border border-emerald-500/30 rounded-xl">
-            <Ruler className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+          <div className="p-2 bg-state-success/10 border border-state-success/30 rounded-xl">
+            <Ruler className="w-4 h-4 text-state-success" />
           </div>
           <div>
             <h4 className="text-xs font-bold text-surface-900 dark:text-surface-100 flex items-center gap-1.5 leading-tight">
               Site Dimension Calculator
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono font-medium bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono font-medium bg-state-success/20 text-state-success border border-state-success/30">
                 LIVE GIS
               </span>
             </h4>
@@ -288,10 +288,10 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           {lengthMeters !== undefined && (
             <div className="flex items-center justify-between text-xs py-1">
               <span className="text-surface-600 dark:text-surface-400 font-medium flex items-center gap-1.5">
-                <Route className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <Route className="w-3.5 h-3.5 text-state-success" />
                 {activeMode === 'line' ? 'Total Line Distance:' : 'Perimeter Length:'}
               </span>
-              <span className="tabular-nums font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="tabular-nums font-mono text-xs font-semibold text-state-success">
                 {formatLength(lengthMeters)}
               </span>
             </div>
@@ -314,10 +314,10 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           {areaSqm !== undefined && selectedErfArea && selectedErfArea > 0 && (
             <div className="flex items-center justify-between text-xs py-1 border-t border-surface-200/70 dark:border-surface-700/60">
               <span className="text-surface-600 dark:text-surface-400 font-medium flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <Layers className="w-3.5 h-3.5 text-state-warning" />
                 Erf Coverage Ratio:
               </span>
-              <span className="tabular-nums font-mono text-xs font-semibold text-amber-600 dark:text-amber-400">
+              <span className="tabular-nums font-mono text-xs font-semibold text-state-warning">
                 {((areaSqm / selectedErfArea) * 100).toFixed(1)}%
               </span>
             </div>
@@ -346,7 +346,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className="flex-1 min-h-[44px] px-3 flex items-center justify-center gap-1.5 bg-surface-100 dark:bg-surface-800 hover:bg-surface-200 dark:hover:bg-surface-700 disabled:opacity-40 text-xs text-surface-700 dark:text-surface-200 font-semibold rounded-xl border border-surface-200 dark:border-surface-700 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           {copied ? (
-            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <Check className="w-3.5 h-3.5 text-state-success" />
           ) : (
             <Copy className="w-3.5 h-3.5 text-surface-400" />
           )}

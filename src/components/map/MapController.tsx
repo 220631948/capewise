@@ -184,7 +184,7 @@ export const MapController: React.FC<MapControllerProps> = ({
             aria-label="Controls - Expand Map Controller Engine"
             aria-describedby="tooltip-ctrl-expand"
           >
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span className="w-2 h-2 rounded-full bg-state-success" />
             <span className="font-mono text-[10px] uppercase text-primary-400">Controls</span>
           </button>
           <span id="tooltip-ctrl-expand" role="tooltip" className="sr-only">
@@ -245,7 +245,11 @@ export const MapController: React.FC<MapControllerProps> = ({
               <span
                 className={cn(
                   'relative inline-flex rounded-full h-2 w-2',
-                  isExceeded ? 'bg-rose-500' : isNearingLimit ? 'bg-amber-500' : 'bg-emerald-500'
+                  isExceeded
+                    ? 'bg-state-error'
+                    : isNearingLimit
+                      ? 'bg-state-warning'
+                      : 'bg-state-success'
                 )}
               ></span>
               <span className="text-[10px] text-surface-400 font-medium font-mono">
@@ -277,7 +281,11 @@ export const MapController: React.FC<MapControllerProps> = ({
             <div
               className={cn(
                 'h-full rounded-full transition-[width] duration-300',
-                isExceeded ? 'bg-rose-500' : isNearingLimit ? 'bg-amber-500' : 'bg-primary-500'
+                isExceeded
+                  ? 'bg-state-error'
+                  : isNearingLimit
+                    ? 'bg-state-warning'
+                    : 'bg-primary-500'
               )}
               style={{ width: `${Math.min((apiCallsCount / quotaLimit) * 100, 100)}%` }}
             />
@@ -285,13 +293,13 @@ export const MapController: React.FC<MapControllerProps> = ({
 
           {/* warning notices */}
           {isExceeded ? (
-            <div className="flex items-center gap-1.5 text-[11px] text-rose-400 font-medium mt-1">
-              <ShieldAlert className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+            <div className="flex items-center gap-1.5 text-[11px] text-state-error font-medium mt-1">
+              <ShieldAlert className="w-3.5 h-3.5 text-state-error shrink-0" />
               <span>Daily limits reached — routing to local fallback cache</span>
             </div>
           ) : isNearingLimit ? (
-            <div className="flex items-center gap-1.5 text-[11px] text-amber-500 font-medium mt-1">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+            <div className="flex items-center gap-1.5 text-[11px] text-state-warning font-medium mt-1">
+              <AlertTriangle className="w-3.5 h-3.5 text-state-warning shrink-0" />
               <span>Warning: Approaching 80% limit thresholds.</span>
             </div>
           ) : (
@@ -380,7 +388,7 @@ export const MapController: React.FC<MapControllerProps> = ({
             <Car
               className={cn(
                 'w-3.5 h-3.5',
-                activeLayers.includes('google-traffic') ? 'text-emerald-400' : 'text-surface-400'
+                activeLayers.includes('google-traffic') ? 'text-state-success' : 'text-surface-400'
               )}
             />
             <span className="text-xs leading-none">Traffic</span>
@@ -417,13 +425,16 @@ export const MapController: React.FC<MapControllerProps> = ({
               className={cn(
                 'flex items-center gap-1.5 border-surface-800 font-medium shrink-0 cursor-pointer min-h-[44px] sm:min-h-[36px]',
                 showCrosshair
-                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-400 hover:bg-rose-500/20'
+                  ? 'bg-state-error/10 border-state-error/30 text-state-error hover:bg-state-error/20'
                   : 'bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900'
               )}
               title="Toggle Crosshair Overlay"
             >
               <Target
-                className={cn('w-3.5 h-3.5', showCrosshair ? 'text-rose-400' : 'text-surface-400')}
+                className={cn(
+                  'w-3.5 h-3.5',
+                  showCrosshair ? 'text-state-error' : 'text-surface-400'
+                )}
               />
               <span className="text-xs leading-none">Crosshair</span>
             </Button>
@@ -439,13 +450,13 @@ export const MapController: React.FC<MapControllerProps> = ({
               className={cn(
                 'flex items-center gap-1.5 border-surface-800 font-medium shrink-0 transition-colors cursor-pointer min-h-[44px] sm:min-h-[36px]',
                 Math.abs(bearing) > 0.5 || pitch > 0.5
-                  ? 'bg-rose-500/10 border-rose-500/40 text-rose-400 hover:bg-rose-500/20'
+                  ? 'bg-state-error/10 border-state-error/40 text-state-error hover:bg-state-error/20'
                   : 'bg-surface-50 dark:bg-surface-100 border-surface-200 dark:border-surface-300 text-surface-600 hover:text-surface-900'
               )}
               title={`Reset Orientation to North (Current: ${Math.round(((bearing % 360) + 360) % 360)}°, Pitch: ${Math.round(pitch)}°)`}
             >
               <Compass
-                className="w-3.5 h-3.5 text-rose-400 transition-transform duration-200"
+                className="w-3.5 h-3.5 text-state-error transition-transform duration-200"
                 style={{ transform: `rotate(${-bearing}deg)` }}
               />
               <span className="text-xs leading-none font-mono">

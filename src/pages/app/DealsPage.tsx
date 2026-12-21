@@ -164,10 +164,10 @@ export const PIPELINE_STAGES: PipelineStageConfig[] = [
     id: 'lead',
     label: 'Discovery / Sourcing',
     badge: 'Sourcing',
-    color: 'text-sky-400',
-    border: 'border-sky-500/30',
-    bg: 'bg-sky-500/10',
-    text: 'text-sky-300',
+    color: 'text-primary-400',
+    border: 'border-primary-500/30',
+    bg: 'bg-primary-500/10',
+    text: 'text-primary-300',
   },
   {
     id: 'qualified',
@@ -182,73 +182,73 @@ export const PIPELINE_STAGES: PipelineStageConfig[] = [
     id: 'site_analysis',
     label: 'Site & Zoning Rights',
     badge: 'DMS Rights',
-    color: 'text-cyan-400',
-    border: 'border-cyan-500/30',
-    bg: 'bg-cyan-500/10',
-    text: 'text-cyan-300',
+    color: 'text-primary-400',
+    border: 'border-primary-500/30',
+    bg: 'bg-primary-500/10',
+    text: 'text-primary-300',
   },
   {
     id: 'due_diligence',
     label: 'Due Diligence & Audit',
     badge: 'Audit / OSINT',
-    color: 'text-purple-400',
-    border: 'border-purple-500/30',
-    bg: 'bg-purple-500/10',
-    text: 'text-purple-300',
+    color: 'text-primary-400',
+    border: 'border-primary-500/30',
+    bg: 'bg-primary-500/10',
+    text: 'text-primary-300',
   },
   {
     id: 'valuation',
     label: 'Valuation & Fiscal Review',
     badge: 'GV2025 Roll',
-    color: 'text-amber-400',
-    border: 'border-amber-500/30',
-    bg: 'bg-amber-500/10',
-    text: 'text-amber-300',
+    color: 'text-state-warning',
+    border: 'border-state-warning/30',
+    bg: 'bg-state-warning/10',
+    text: 'text-state-warning',
   },
   {
     id: 'negotiation',
     label: 'Commercial Negotiation',
     badge: 'Negotiating',
-    color: 'text-orange-400',
-    border: 'border-orange-500/30',
-    bg: 'bg-orange-500/10',
-    text: 'text-orange-300',
+    color: 'text-state-warning',
+    border: 'border-state-warning/30',
+    bg: 'bg-state-warning/10',
+    text: 'text-state-warning',
   },
   {
     id: 'offer',
     label: 'Offer / LOI Execution',
     badge: 'Offer / LOI',
-    color: 'text-pink-400',
-    border: 'border-pink-500/30',
-    bg: 'bg-pink-500/10',
-    text: 'text-pink-300',
+    color: 'text-state-error',
+    border: 'border-state-error/30',
+    bg: 'bg-state-error/10',
+    text: 'text-state-error',
   },
   {
     id: 'under_contract',
     label: 'Under Contract / Escrow',
     badge: 'In Escrow',
-    color: 'text-teal-400',
-    border: 'border-teal-500/30',
-    bg: 'bg-teal-500/10',
-    text: 'text-teal-300',
+    color: 'text-state-success',
+    border: 'border-state-success/30',
+    bg: 'bg-state-success/10',
+    text: 'text-state-success',
   },
   {
     id: 'closed',
     label: 'Closed Won / Registered',
     badge: 'Closed Won',
-    color: 'text-emerald-400',
-    border: 'border-emerald-500/30',
-    bg: 'bg-emerald-500/15',
-    text: 'text-emerald-300',
+    color: 'text-state-success',
+    border: 'border-state-success/30',
+    bg: 'bg-state-success/15',
+    text: 'text-state-success',
   },
   {
     id: 'lost',
     label: 'Closed Lost / Archived',
     badge: 'Closed Lost',
-    color: 'text-rose-400',
-    border: 'border-rose-500/30',
-    bg: 'bg-rose-500/10',
-    text: 'text-rose-300',
+    color: 'text-state-error',
+    border: 'border-state-error/30',
+    bg: 'bg-state-error/10',
+    text: 'text-state-error',
   },
 ];
 
@@ -1004,9 +1004,9 @@ export default function DealsPage() {
           <div
             role="status"
             aria-label="Demo fixtures active"
-            className="flex items-start gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-900 dark:text-amber-200"
+            className="flex items-start gap-2 rounded-2xl border border-state-warning/30 bg-state-warning/10 p-4 text-xs leading-relaxed text-state-warning"
           >
-            <span className="inline-flex shrink-0 items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-amber-700 dark:text-amber-300">
+            <span className="inline-flex shrink-0 items-center rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-state-warning">
               Demo
             </span>
             <p className="font-mono">
@@ -1025,12 +1025,12 @@ export default function DealsPage() {
           <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs">
             <div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2">
               <span>Total Pipeline Value</span>
-              <DollarSign className="h-4 w-4 text-emerald-400" aria-hidden />
+              <DollarSign className="h-4 w-4 text-state-success" aria-hidden />
             </div>
             <div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">
               {formatZar(totalPipelineValue)}
             </div>
-            <div className="text-[11px] text-emerald-400 mt-1 font-mono flex items-center gap-1">
+            <div className="text-[11px] text-state-success mt-1 font-mono flex items-center gap-1">
               <Sparkles className="h-3 w-3" aria-hidden /> Indexed to GV2025 Roll
             </div>
           </div>
@@ -1050,25 +1050,25 @@ export default function DealsPage() {
           <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs">
             <div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2">
               <span>Average Acquisition Extent</span>
-              <TrendingUp className="h-4 w-4 text-purple-400" aria-hidden />
+              <TrendingUp className="h-4 w-4 text-primary-400" aria-hidden />
             </div>
             <div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">
               {formatZar(avgDealValue)}
             </div>
-            <div className="text-[11px] text-purple-400 mt-1 font-mono flex items-center gap-1">
+            <div className="text-[11px] text-primary-400 mt-1 font-mono flex items-center gap-1">
               <ShieldCheck className="h-3 w-3" aria-hidden /> 100% Provenance Audit Trail
             </div>
           </div>
           <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs">
             <div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2">
               <span>Average Projected Yield</span>
-              <Percent className="h-4 w-4 text-amber-400" aria-hidden />
+              <Percent className="h-4 w-4 text-state-warning" aria-hidden />
             </div>
             <div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">
               {avgYield}%{' '}
               <span className="text-xs sm:text-sm font-normal text-surface-700">Net Return</span>
             </div>
-            <div className="text-[11px] text-amber-400 mt-1 font-mono">
+            <div className="text-[11px] text-state-warning mt-1 font-mono">
               Net of CoCT Rates & Services
             </div>
           </div>
@@ -1360,7 +1360,7 @@ export default function DealsPage() {
                   <button
                     type="button"
                     onClick={handleBatchAdvance}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-state-success-solid hover:bg-state-success-solid/90 text-white font-mono text-xs font-semibold px-3 py-1.5 transition-all cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     Advance ({selectedDealIds.size}) →
                   </button>
@@ -1376,7 +1376,7 @@ export default function DealsPage() {
                     onClick={() => setIsExportOpen(true)}
                     className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-surface-100 hover:bg-surface-300 text-surface-700 hover:text-surface-900 border border-surface-300 font-mono text-xs px-3 py-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
-                    <Download className="h-3.5 w-3.5 text-emerald-400" aria-hidden /> Export (
+                    <Download className="h-3.5 w-3.5 text-state-success" aria-hidden /> Export (
                     {selectedDealIds.size})
                   </button>
                   <button
@@ -1782,9 +1782,9 @@ export default function DealsPage() {
                                   className={cn(
                                     'text-[10px] font-mono font-bold px-1.5 py-0.5 rounded uppercase border',
                                     deal.priority === 'High'
-                                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                                      ? 'bg-state-error/20 text-state-error border-state-error/30'
                                       : deal.priority === 'Medium'
-                                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                                        ? 'bg-state-warning/20 text-state-warning border-state-warning/30'
                                         : 'bg-surface-200 text-surface-700 border-surface-400'
                                   )}
                                 >
@@ -1796,7 +1796,7 @@ export default function DealsPage() {
                               <td
                                 className={cn(
                                   rowPadding,
-                                  'font-mono font-bold text-emerald-400',
+                                  'font-mono font-bold text-state-success',
                                   fontSize
                                 )}
                               >
@@ -1804,7 +1804,9 @@ export default function DealsPage() {
                               </td>
                             )}
                             {visibleColumns.rates && (
-                              <td className={cn(rowPadding, 'font-mono text-sky-400', fontSize)}>
+                              <td
+                                className={cn(rowPadding, 'font-mono text-primary-400', fontSize)}
+                              >
                                 {formatZar(deal.monthlyRatesZar)}/mo
                               </td>
                             )}
@@ -1812,7 +1814,7 @@ export default function DealsPage() {
                               <td
                                 className={cn(
                                   rowPadding,
-                                  'font-mono text-amber-400 font-semibold',
+                                  'font-mono text-state-warning font-semibold',
                                   fontSize
                                 )}
                               >
@@ -1856,7 +1858,7 @@ export default function DealsPage() {
                                     onClick={() =>
                                       handleUpdateStage(deal.id, deal.stage as DealStage, 'next')
                                     }
-                                    className="text-[11px] text-emerald-400 hover:text-emerald-300 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                    className="text-[11px] text-state-success hover:text-state-success font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                                   >
                                     Advance →
                                   </button>

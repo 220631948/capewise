@@ -266,7 +266,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void; onAdd: (source: any
             )}
 
             {ogcError && (
-              <div className="text-[10px] text-rose-600 bg-rose-50 dark:bg-rose-950/40 p-3 rounded-lg border border-rose-100 dark:border-rose-900 font-medium animate-in shake-in-1">
+              <div className="text-[10px] text-state-error bg-state-error-bg p-3 rounded-lg border border-state-error-border font-medium animate-in shake-in-1">
                 {ogcError}
               </div>
             )}
@@ -291,7 +291,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void; onAdd: (source: any
                 <button
                   onClick={() => setUploadFile(null)}
                   aria-label="Remove selected file"
-                  className="absolute top-2 right-2 p-1 bg-surface-50 dark:bg-surface-700 rounded-full text-surface-400 hover:text-rose-500 shadow-sm border border-surface-100 dark:border-surface-600"
+                  className="absolute top-2 right-2 p-1 bg-surface-50 dark:bg-surface-700 rounded-full text-surface-400 hover:text-state-error shadow-sm border border-surface-100 dark:border-surface-600"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -343,12 +343,12 @@ export const AddLayerDialog: React.FC<{ onClose: () => void; onAdd: (source: any
               </Button>
             ) : (
               validationResults && (
-                <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4 text-xs animate-in slide-in-from-bottom-2">
+                <div className="bg-state-success-bg border border-state-success-border rounded-xl p-4 text-xs animate-in slide-in-from-bottom-2">
                   <div className="flex items-center gap-2 mb-3">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-                    <span className="font-bold text-emerald-900">Upload Successful</span>
+                    <CheckCircle2 className="w-5 h-5 text-state-success" />
+                    <span className="font-bold text-state-success">Upload Successful</span>
                   </div>
-                  <div className="space-y-1.5 text-emerald-800">
+                  <div className="space-y-1.5 text-state-success">
                     <p>
                       <strong>{validationResults.valid}</strong> / {validationResults.total}{' '}
                       features fully schema compliant.
@@ -356,9 +356,10 @@ export const AddLayerDialog: React.FC<{ onClose: () => void; onAdd: (source: any
                     {(validationResults.missingErfNumber > 0 ||
                       validationResults.missingMunicipality > 0 ||
                       validationResults.missingZoning > 0) && (
-                      <div className="mt-2 pt-2 border-t border-emerald-200/50">
-                        <p className="font-semibold text-emerald-900 mb-1 flex items-center gap-1">
-                          <AlertTriangle className="w-3 h-3 text-amber-500" /> Missing Properties:
+                      <div className="mt-2 pt-2 border-t border-state-success/50">
+                        <p className="font-semibold text-state-success mb-1 flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3 text-state-warning" /> Missing
+                          Properties:
                         </p>
                         <ul className="list-disc list-inside opacity-90 pl-1 space-y-0.5">
                           {validationResults.missingErfNumber > 0 && (
@@ -379,13 +380,13 @@ export const AddLayerDialog: React.FC<{ onClose: () => void; onAdd: (source: any
             )}
 
             {uploadError && (
-              <div className="text-[10px] text-rose-600 bg-rose-50 p-3 rounded-lg border border-rose-100 font-medium animate-in shake-in-1">
+              <div className="text-[10px] text-state-error bg-state-error-bg p-3 rounded-lg border border-state-error-border font-medium animate-in shake-in-1">
                 {uploadError}
               </div>
             )}
 
             {!profile?.tenantId && (
-              <div className="text-[10px] text-amber-600 bg-amber-50 p-3 rounded-lg border border-amber-100 font-medium">
+              <div className="text-[10px] text-state-warning bg-state-warning-bg p-3 rounded-lg border border-state-warning-border font-medium">
                 You must be logged in to a tenant organization to upload layers.
               </div>
             )}

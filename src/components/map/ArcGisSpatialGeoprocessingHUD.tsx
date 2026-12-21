@@ -872,7 +872,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                     </div>
                     <div className="text-surface-600 dark:text-surface-300">
                       Transit:{' '}
-                      <span className="font-bold text-sky-600 dark:text-sky-400">
+                      <span className="font-bold text-primary-600 dark:text-primary-400">
                         {amenityMatrix.transitIndex}/100
                       </span>
                     </div>
@@ -909,7 +909,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                             className={cn(
                               'p-2 rounded-xl border',
                               cat.category === 'school'
-                                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30'
+                                ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/30'
                                 : cat.category === 'hospital'
                                   ? 'bg-state-error/10 text-state-error dark:text-state-error border-state-error/30'
                                   : cat.category === 'police'

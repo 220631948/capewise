@@ -97,11 +97,11 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({
 
   const categories = useMemo(() => {
     const groups: Record<string, { label: string; icon: any; color: string; count: number }> = {
-      transit: { label: 'Transit', icon: Bus, color: 'text-blue-500', count: 0 },
+      transit: { label: 'Transit', icon: Bus, color: 'text-primary-500', count: 0 },
       school: { label: 'Education', icon: GraduationCap, color: 'text-primary-500', count: 0 },
-      health: { label: 'Health', icon: Hospital, color: 'text-rose-500', count: 0 },
-      retail: { label: 'Retail', icon: ShoppingBag, color: 'text-amber-500', count: 0 },
-      food: { label: 'Dining', icon: Utensils, color: 'text-emerald-500', count: 0 },
+      health: { label: 'Health', icon: Hospital, color: 'text-state-error', count: 0 },
+      retail: { label: 'Retail', icon: ShoppingBag, color: 'text-state-warning', count: 0 },
+      food: { label: 'Dining', icon: Utensils, color: 'text-state-success', count: 0 },
       other: { label: 'Other', icon: MapPin, color: 'text-surface-400', count: 0 },
     };
 
@@ -225,7 +225,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({
                   {place.displayName?.text}
                 </p>
                 {place.rating && (
-                  <div className="flex items-center gap-0.5 text-amber-500 font-bold text-[10px] shrink-0 bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded">
+                  <div className="flex items-center gap-0.5 text-state-warning font-bold text-[10px] shrink-0 bg-state-warning-bg px-1.5 py-0.5 rounded">
                     <Star className="w-2.5 h-2.5 fill-current" />
                     {place.rating.toFixed(1)}
                   </div>

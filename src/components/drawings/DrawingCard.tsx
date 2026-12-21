@@ -120,14 +120,14 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
 
           <div className="space-y-2 mb-4">
             {projectName && (
-              <div className="flex items-center gap-1.5 text-[10px] text-rose-600 font-semibold bg-rose-50 px-2 py-1 rounded w-fit border border-rose-100">
+              <div className="flex items-center gap-1.5 text-[10px] text-state-error font-semibold bg-state-error-bg px-2 py-1 rounded w-fit border border-state-error-border">
                 <FolderOpen className="h-2.5 w-2.5" />
                 {projectName}
               </div>
             )}
 
             {drawing.sourceRefs.length > 0 ? (
-              <div className="text-[9px] text-emerald-600 font-bold uppercase tracking-tighter">
+              <div className="text-[9px] text-state-success font-bold uppercase tracking-tighter">
                 {drawing.sourceRefs.length} Verified Sources Linked
               </div>
             ) : (
@@ -159,7 +159,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 text-surface-400 hover:text-rose-600 hover:bg-rose-50"
+              className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error/15"
               onClick={() => onDelete(drawing.id)}
               aria-label={`Delete ${drawing.title || 'drawing'}`}
               title="Delete drawing"

@@ -104,7 +104,7 @@ export const AmenitiesSummary: React.FC<AmenitiesSummaryProps> = ({ location }) 
       )}
 
       {error && (
-        <div className="bg-red-50 text-red-600 text-xs p-3 rounded-md flex items-start gap-2">
+        <div className="bg-state-error-bg text-state-error text-xs p-3 rounded-md flex items-start gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           {error}
         </div>

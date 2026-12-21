@@ -85,15 +85,15 @@ export const DataFreshnessPill: React.FC<DataFreshnessPillProps> = ({
       aria-label={`Data freshness status: ${fullLabel}`}
       title={fullLabel}
       className={cn(
-        'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/50 transition-colors',
+        'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-state-success-bg text-state-success border border-state-success/80 dark:border-state-success-border transition-colors',
         className
       )}
     >
       <span className="relative flex h-2 w-2 shrink-0">
-        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-success opacity-75" />
+        <span className="relative inline-flex rounded-full h-2 w-2 bg-state-success" />
       </span>
-      <HardDriveDownload className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+      <HardDriveDownload className="h-3 w-3 shrink-0 text-state-success" />
       {fullLabel}
     </span>
   );

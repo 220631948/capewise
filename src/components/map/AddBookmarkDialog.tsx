@@ -156,7 +156,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({
       <div className="bg-surface-50 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative z-[var(--z-status,10)] animate-in fade-in zoom-in-95 duration-200">
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200 shrink-0">
           <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
-            <Bookmark className="h-5 w-5 text-rose-500" />
+            <Bookmark className="h-5 w-5 text-state-error" />
             Save Bookmark
           </h2>
           <Button
@@ -175,7 +175,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({
           {targetSource ? (
             <DataStatusBanner sourceId={targetSource.id} className="mb-2" />
           ) : activeLayers.length > 0 ? (
-            <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-3 text-xs leading-relaxed font-medium">
+            <div className="bg-state-warning-bg border border-state-warning-border text-state-warning rounded-lg p-3 text-xs leading-relaxed font-medium">
               Environmental context active. Dynamic layer states will be preserved in this bookmark.
             </div>
           ) : (
@@ -187,7 +187,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({
           )}
 
           {currentFeatureId && (
-            <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg p-3 text-xs leading-relaxed flex items-center gap-2">
+            <div className="bg-state-success-bg border border-state-success-border text-state-success rounded-lg p-3 text-xs leading-relaxed flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 shrink-0 px-0" />
               <span>
                 Linking to {targetSource?.label || 'feature'} <strong>{currentFeatureId}</strong>.
@@ -197,7 +197,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({
 
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-surface-900">
-              Bookmark Label <span className="text-red-500">*</span>
+              Bookmark Label <span className="text-state-error">*</span>
             </label>
             <input
               type="text"
@@ -205,7 +205,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="e.g. Interesting parcel, central business district"
-              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-rose-500 bg-surface-50"
+              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50"
             />
           </div>
 
@@ -216,7 +216,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Add your analysis or context"
               rows={3}
-              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-rose-500 bg-surface-50 resize-none"
+              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50 resize-none"
             />
           </div>
 
@@ -227,7 +227,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({
             <select
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
-              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-rose-500 bg-surface-50"
+              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50"
             >
               <option value="">-- No Project --</option>
               {projects.map((p) => (

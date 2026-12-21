@@ -92,19 +92,19 @@ export const LiveCompareColumn = ({ item, getIcon, getProjectName, onRemove }: a
     <div className="w-[300px] sm:w-[350px] shrink-0 flex flex-col gap-6">
       {/* Column Header */}
       <div
-        className={`bg-surface-50 border text-center border-surface-200 rounded-lg p-4 shadow-sm relative group h-[72px] flex flex-col items-center justify-center ${liveData ? 'border-emerald-200 bg-emerald-50/10' : ''}`}
+        className={`bg-surface-50 border text-center border-surface-200 rounded-lg p-4 shadow-sm relative group h-[72px] flex flex-col items-center justify-center ${liveData ? 'border-state-success-border bg-state-success/10' : ''}`}
       >
         <button
           onClick={() => onRemove(item.id)}
           aria-label="Remove from comparison"
-          className="absolute -top-2 -right-2 bg-surface-50 border border-surface-200 rounded-full p-1 text-surface-400 hover:text-rose-600 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
+          className="absolute -top-2 -right-2 bg-surface-50 border border-surface-200 rounded-full p-1 text-surface-400 hover:text-state-error shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
         >
           <X className="w-4 h-4" />
         </button>
         <div className="flex items-center justify-center gap-2 mb-1">
           {getIcon(item.type)}
           <span
-            className={`text-xs font-semibold uppercase tracking-wider ${liveData ? 'text-emerald-700' : 'text-surface-500'}`}
+            className={`text-xs font-semibold uppercase tracking-wider ${liveData ? 'text-state-success' : 'text-surface-500'}`}
           >
             {liveData ? 'LIVE PARCEL' : item.type.replace('-', ' ')}
           </span>

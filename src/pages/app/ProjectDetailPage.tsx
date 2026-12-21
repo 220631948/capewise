@@ -204,7 +204,7 @@ export const ProjectDetailPage: React.FC = () => {
               variant="outline"
               aria-label="Delete project"
               ref={deleteTriggerRef}
-              className="text-xs text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+              className="text-xs text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg"
               onClick={() => setIsDeleteOpen(true)}
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -312,7 +312,7 @@ export const ProjectDetailPage: React.FC = () => {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="text-xs text-surface-400 hover:text-red-600"
+                          className="text-xs text-surface-400 hover:text-state-error"
                         >
                           Unlink
                         </Button>
@@ -364,7 +364,7 @@ export const ProjectDetailPage: React.FC = () => {
                         )}
 
                         <div className="mt-auto pt-1 flex items-center justify-between">
-                          <div className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 rounded">
+                          <div className="flex items-center gap-1 text-[10px] font-bold text-state-success bg-state-success-bg px-1.5 py-0.5 rounded">
                             <BookmarkIcon className="h-3 w-3" /> Saved bookmark
                           </div>
                           <Button

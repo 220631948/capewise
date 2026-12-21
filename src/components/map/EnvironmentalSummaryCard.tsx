@@ -81,22 +81,22 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
                   Vegetation (NDVI)
                 </h4>
               </div>
-              <p className="text-sm font-semibold text-emerald-700">0.42 - Moderate</p>
+              <p className="text-sm font-semibold text-state-success">0.42 - Moderate</p>
               <div className="mt-2 text-[9px] text-surface-400">Source: Sentinel-2</div>
             </Card>
 
             <Card className="p-3 bg-surface-50 border border-surface-200 shadow-none">
               <div className="flex items-center gap-2 mb-2 text-surface-500">
-                <ThermometerSun className="h-4 w-4 text-amber-500" />
+                <ThermometerSun className="h-4 w-4 text-state-warning" />
                 <h4 className="text-[10px] font-bold uppercase tracking-wider">Heat Exposure</h4>
               </div>
-              <p className="text-sm font-semibold text-rose-700">Elevated (LST)</p>
+              <p className="text-sm font-semibold text-state-error">Elevated (LST)</p>
               <div className="mt-2 text-[9px] text-surface-400">Source: Landsat 8</div>
             </Card>
 
             <Card className="p-3 bg-surface-50 border border-surface-200 shadow-none">
               <div className="flex items-center gap-2 mb-2 text-surface-500">
-                <Droplets className="h-4 w-4 text-blue-500" />
+                <Droplets className="h-4 w-4 text-primary-500" />
                 <h4 className="text-[10px] font-bold uppercase tracking-wider">Water Context</h4>
               </div>
               <p className="text-sm font-semibold text-surface-900">Dry Surface</p>

@@ -145,10 +145,10 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
             <motion.div
               initial={{ opacity: 0, y: 5 }}
               animate={{ opacity: 1, y: 0 }}
-              className="p-4 rounded-xl border border-emerald-500/40 bg-emerald-950/20 space-y-3 pt-4"
+              className="p-4 rounded-xl border border-state-success/40 bg-state-success/20 space-y-3 pt-4"
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2 text-emerald-400">
+                <div className="flex items-center gap-2 text-state-success">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <h4 className="font-bold text-xs font-display text-white">
                     Feed Validated: {validatedCustomPayload.recordCount} Features Ingested
@@ -172,7 +172,7 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
                 </div>
                 <div>
                   <span className="text-surface-500 block text-[10px]">Null-Island Rejection</span>
-                  <span className="text-emerald-400 font-bold">PASSED (0 errors)</span>
+                  <span className="text-state-success font-bold">PASSED (0 errors)</span>
                 </div>
               </div>
 
@@ -195,7 +195,7 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
                   }}
                   className="min-h-[38px] px-3.5 py-1.5 bg-surface-800 hover:bg-surface-700 text-surface-200 font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer border border-surface-700"
                 >
-                  <TableIcon className="w-3.5 h-3.5 text-emerald-400" />
+                  <TableIcon className="w-3.5 h-3.5 text-state-success" />
                   Open in Spreadsheet
                 </button>
               </div>

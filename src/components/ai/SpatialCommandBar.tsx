@@ -112,7 +112,7 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
       <div
         className={cn(
           'relative z-30 shadow-2xl rounded-full overflow-hidden border bg-surface-50/90 backdrop-blur-xl w-full max-w-2xl mx-auto flex items-center p-1.5 transition-all focus-within:ring-2 focus-within:ring-primary-500/50',
-          error ? 'border-rose-300 ring-rose-100' : 'border-surface-200/50',
+          error ? 'border-state-error-border ring-state-error' : 'border-surface-200/50',
           shake && 'animate-shake',
           className
         )}
@@ -121,7 +121,7 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
           {isProcessing ? (
             <Loader2 className="w-5 h-5 animate-spin" />
           ) : error ? (
-            <AlertCircle className="w-5 h-5 text-rose-500" />
+            <AlertCircle className="w-5 h-5 text-state-error" />
           ) : (
             <Sparkles className="w-5 h-5" />
           )}

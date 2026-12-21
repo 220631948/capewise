@@ -182,8 +182,8 @@ export const SuperAdminAuditDashboard = () => {
         <Card className="bg-surface-900 border-surface-800 shadow-xl flex flex-col">
           <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center">
-                <ServerCrash className="w-5 h-5 text-rose-400" />
+              <div className="w-10 h-10 rounded-xl bg-state-error/10 border border-state-error/20 flex items-center justify-center">
+                <ServerCrash className="w-5 h-5 text-state-error" />
               </div>
               <div>
                 <CardTitle className="text-white text-base">Key Metrics</CardTitle>
@@ -202,14 +202,14 @@ export const SuperAdminAuditDashboard = () => {
               <span className="text-xs text-surface-400 font-medium font-sans">
                 Active Impersonations
               </span>
-              <span className="text-xl font-bold text-amber-400 font-mono">
+              <span className="text-xl font-bold text-state-warning font-mono">
                 {logs.filter((l) => l.action === 'impersonation_start').length -
                   logs.filter((l) => l.action === 'impersonation_end').length}
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-xs text-surface-400 font-medium font-sans">User Deletions</span>
-              <span className="text-xl font-bold text-rose-400 font-mono">
+              <span className="text-xl font-bold text-state-error font-mono">
                 {logs.filter((l) => l.action === 'user_soft_deleted').length}
               </span>
             </div>
@@ -251,7 +251,7 @@ export const SuperAdminAuditDashboard = () => {
                   <div className="flex flex-col gap-1.5 flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <span
-                        className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm border ${log.action?.includes('delete') ? 'bg-rose-500/10 border-rose-500/20 text-rose-400' : 'bg-primary-500/10 border-primary-500/20 text-primary-400'}`}
+                        className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm border ${log.action?.includes('delete') ? 'bg-state-error/10 border-state-error/20 text-state-error' : 'bg-primary-500/10 border-primary-500/20 text-primary-400'}`}
                       >
                         {log.action}
                       </span>
@@ -275,7 +275,7 @@ export const SuperAdminAuditDashboard = () => {
                       Target ID: {log.targetId || 'N/A'}
                     </span>
                     {log.justification && (
-                      <span className="text-[10px] font-mono text-amber-400/80 bg-amber-950/30 px-2 py-1 rounded truncate">
+                      <span className="text-[10px] font-mono text-state-warning/80 bg-state-warning/30 px-2 py-1 rounded truncate">
                         Note: {log.justification}
                       </span>
                     )}

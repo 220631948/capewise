@@ -147,8 +147,8 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
     >
       {/* Placeholder warning when no archive configured */}
       {!isConfigured && (
-        <div className="flex items-start gap-2 p-2 text-xs text-surface-500 dark:text-surface-400 bg-amber-50/50 dark:bg-amber-900/20 border border-amber-200/50 dark:border-amber-900/50 rounded-md">
-          <CreditCard className="w-3 h-3 text-amber-500 shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2 p-2 text-xs text-surface-500 dark:text-surface-400 bg-state-warning/50 dark:bg-state-warning-bg border border-state-warning/50 dark:border-state-warning-border rounded-md">
+          <CreditCard className="w-3 h-3 text-state-warning shrink-0 mt-0.5" />
           <span className="leading-relaxed">
             PMTiles archive not configured. Add a SAS URL to enable the cadastral parcel layer.
           </span>
@@ -182,7 +182,7 @@ export const PMTilesLayerToggle: React.FC<PMTilesLayerToggleProps> = ({
             className={cn(
               'w-8 h-8 rounded-lg flex items-center justify-center transition-[color,background-color,border-color,opacity,transform] active:scale-95 border cursor-pointer',
               isEnabled
-                ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                ? 'bg-state-success-bg border-state-success-border text-state-success'
                 : 'border-transparent text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-200'
             )}
             title={isEnabled ? 'Hide cadastral parcels' : 'Show cadastral parcels'}

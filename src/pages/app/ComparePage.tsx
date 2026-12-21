@@ -207,11 +207,11 @@ export const ComparePage = () => {
       case 'parcel':
         return <Component className="w-5 h-5 text-primary-500" />;
       case 'area':
-        return <Map className="w-5 h-5 text-emerald-500" />;
+        return <Map className="w-5 h-5 text-state-success" />;
       case 'saved-map':
-        return <LayoutDashboard className="w-5 h-5 text-blue-500" />;
+        return <LayoutDashboard className="w-5 h-5 text-primary-500" />;
       case 'bookmark':
-        return <Bookmark className="w-5 h-5 text-amber-500" />;
+        return <Bookmark className="w-5 h-5 text-state-warning" />;
     }
   };
 
@@ -250,7 +250,7 @@ export const ComparePage = () => {
                 variant="outline"
                 size="sm"
                 onClick={clearCompare}
-                className="text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                className="text-state-error hover:text-state-error hover:bg-state-error/15"
               >
                 <Trash2 className="w-4 h-4 mr-2" /> Clear All
               </Button>
@@ -270,11 +270,11 @@ export const ComparePage = () => {
             <DataStatusBanner status="Data Integrity: Authoritative City of Cape Town and Western Cape Province layers are active. Performance caching enabled for large datasets." />
 
             {hasBookmarks && (
-              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 shadow-sm">
-                <h3 className="text-sm font-semibold text-emerald-800 mb-1">
+              <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 shadow-sm">
+                <h3 className="text-sm font-semibold text-state-success mb-1">
                   Authoritative Data Linkage
                 </h3>
-                <p className="text-sm text-emerald-700">
+                <p className="text-sm text-state-success">
                   Property details in your comparison view are synchronized with authoritative
                   municipal records. Stale mocks have been purged in favor of live source
                   verification.

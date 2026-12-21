@@ -200,14 +200,14 @@ export const HeritagePage: React.FC = () => {
           <div
             className={`p-5 rounded-2xl border flex items-start gap-4 ${
               result.isInsideHpoz
-                ? 'bg-amber-500/10 border-amber-500/30 text-amber-900 dark:text-amber-100'
-                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-900 dark:text-emerald-100'
+                ? 'bg-state-warning/10 border-state-warning/30 text-state-warning'
+                : 'bg-state-success/10 border-state-success/30 text-state-success'
             }`}
           >
             {result.isInsideHpoz ? (
-              <ShieldAlert className="w-6 h-6 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <ShieldAlert className="w-6 h-6 text-state-warning shrink-0 mt-0.5" />
             ) : (
-              <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-6 h-6 text-state-success shrink-0 mt-0.5" />
             )}
             <div className="space-y-1 flex-1">
               <h2 className="text-base font-bold">
@@ -243,11 +243,11 @@ export const HeritagePage: React.FC = () => {
               </span>
               <div className="flex items-center gap-1.5">
                 {result.section34Trigger ? (
-                  <span className="inline-flex items-center gap-1 text-amber-600 font-bold text-sm">
+                  <span className="inline-flex items-center gap-1 text-state-warning font-bold text-sm">
                     <AlertTriangle className="w-4 h-4" /> Triggered (&gt;60 Years)
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-emerald-600 font-bold text-sm">
+                  <span className="inline-flex items-center gap-1 text-state-success font-bold text-sm">
                     <CheckCircle2 className="w-4 h-4" /> Not Triggered
                   </span>
                 )}
@@ -263,11 +263,11 @@ export const HeritagePage: React.FC = () => {
               </span>
               <div className="flex items-center gap-1.5">
                 {result.section38Trigger ? (
-                  <span className="inline-flex items-center gap-1 text-amber-600 font-bold text-sm">
+                  <span className="inline-flex items-center gap-1 text-state-warning font-bold text-sm">
                     <AlertTriangle className="w-4 h-4" /> NID Required (&gt;5000m²)
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-emerald-600 font-bold text-sm">
+                  <span className="inline-flex items-center gap-1 text-state-success font-bold text-sm">
                     <CheckCircle2 className="w-4 h-4" /> No NID Trigger
                   </span>
                 )}

@@ -48,5 +48,12 @@ if ! npm run typecheck:strict; then
   exit 1
 fi
 
+# 5. Run UI Design Token Check
+echo "🎨 [Pre-Push Gate] Running UI design token verification..."
+if ! npm run ui:tokens; then
+  echo "❌ [Pre-Push Gate Error] UI design token check failed! Push aborted."
+  exit 1
+fi
+
 echo "✅ [Pre-Push Gate] All pre-push checks passed cleanly."
 exit 0

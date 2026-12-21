@@ -39,7 +39,7 @@ export const MassingMetricsHUD: React.FC<MassingMetricsHUDProps> = ({
     >
       <div className="flex items-center justify-between pb-3 border-b border-surface-800">
         <div>
-          <span className="text-[10px] font-semibold tracking-wider text-sky-400 uppercase">
+          <span className="text-[10px] font-semibold tracking-wider text-primary-400 uppercase">
             DMS 2015 3D Envelope
           </span>
           <h3 className="text-sm font-bold text-surface-100">{zoningCode}</h3>
@@ -56,7 +56,7 @@ export const MassingMetricsHUD: React.FC<MassingMetricsHUDProps> = ({
       </div>
 
       {isWebGlFallback && (
-        <div className="mt-2 p-2 bg-amber-500/10 border border-amber-500/30 rounded-lg text-[11px] text-amber-300">
+        <div className="mt-2 p-2 bg-state-warning/10 border border-state-warning/30 rounded-lg text-[11px] text-state-warning">
           <span className="flex items-center gap-1.5">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             3D acceleration unavailable. Displaying 2D statutory setback & footprint metrics.
@@ -67,13 +67,15 @@ export const MassingMetricsHUD: React.FC<MassingMetricsHUDProps> = ({
       <div className="grid grid-cols-2 gap-3 my-3">
         <div className="bg-surface-800/60 rounded-lg p-2.5 border border-surface-700/40">
           <span className="text-[10px] text-surface-400 block font-medium">Permissible Bulk</span>
-          <span className="text-base font-bold text-emerald-400">
+          <span className="text-base font-bold text-state-success">
             {maxBulkM2.toLocaleString()} m²
           </span>
         </div>
         <div className="bg-surface-800/60 rounded-lg p-2.5 border border-surface-700/40">
           <span className="text-[10px] text-surface-400 block font-medium">Height Ceiling</span>
-          <span className="text-base font-bold text-sky-400">{maxHeightMeters.toFixed(1)} m</span>
+          <span className="text-base font-bold text-primary-400">
+            {maxHeightMeters.toFixed(1)} m
+          </span>
         </div>
         <div className="bg-surface-800/60 rounded-lg p-2.5 border border-surface-700/40">
           <span className="text-[10px] text-surface-400 block font-medium">Max Storeys</span>
@@ -95,7 +97,7 @@ export const MassingMetricsHUD: React.FC<MassingMetricsHUDProps> = ({
           id="scenario-zoning-select"
           value={zoningCode}
           onChange={(e) => onScenarioChange(e.target.value)}
-          className="w-full bg-surface-800 border border-surface-700 text-xs rounded-lg px-2.5 py-1.5 text-surface-200 focus:outline-none focus:ring-1 focus:ring-sky-500"
+          className="w-full bg-surface-800 border border-surface-700 text-xs rounded-lg px-2.5 py-1.5 text-surface-200 focus:outline-none focus:ring-1 focus:ring-primary-500"
         >
           <option value="Single Residential 1">Single Residential 1 (SR1)</option>
           <option value="General Residential 2">General Residential 2 (GR2)</option>

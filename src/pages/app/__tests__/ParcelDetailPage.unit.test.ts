@@ -104,11 +104,11 @@ function handleCompareToggle(
 function riskBandColor(band: string) {
   switch (band) {
     case 'Low':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      return 'bg-state-success-bg text-state-success border-state-success-border';
     case 'Moderate':
-      return 'bg-amber-50 text-amber-700 border-amber-200';
+      return 'bg-state-warning-bg text-state-warning border-state-warning-border';
     case 'High':
-      return 'bg-rose-50 text-rose-700 border-rose-200';
+      return 'bg-state-error-bg text-state-error border-state-error-border';
     default:
       return 'bg-surface-50 text-surface-700 border-surface-200';
   }
@@ -294,9 +294,18 @@ async function runTests() {
 
   // Test 6: Risk Band Color Utility Mapping
   {
-    assert.strictEqual(riskBandColor('Low'), 'bg-emerald-50 text-emerald-700 border-emerald-200');
-    assert.strictEqual(riskBandColor('Moderate'), 'bg-amber-50 text-amber-700 border-amber-200');
-    assert.strictEqual(riskBandColor('High'), 'bg-rose-50 text-rose-700 border-rose-200');
+    assert.strictEqual(
+      riskBandColor('Low'),
+      'bg-state-success-bg text-state-success border-state-success-border'
+    );
+    assert.strictEqual(
+      riskBandColor('Moderate'),
+      'bg-state-warning-bg text-state-warning border-state-warning-border'
+    );
+    assert.strictEqual(
+      riskBandColor('High'),
+      'bg-state-error-bg text-state-error border-state-error-border'
+    );
     assert.strictEqual(
       riskBandColor('Unknown'),
       'bg-surface-50 text-surface-700 border-surface-200'

@@ -176,13 +176,13 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           reset-north lives in UnifiedMapControlStack — this is read-only telemetry) */}
       <div
         className={cn(
-          'absolute top-[calc(env(safe-area-inset-top,0px)+9.25rem)] sm:top-[calc(env(safe-area-inset-top,0px)+3.75rem)] flex flex-col gap-2 pointer-events-auto max-w-[calc(100vw-5.5rem)] sm:max-w-[260px] transition-[left,top] duration-300',
-          'left-2 sm:left-4'
+          'absolute top-[calc(var(--hud-top-inset)+8.5rem)] sm:top-[calc(var(--hud-top-inset)+4.5rem)] flex flex-col items-start gap-2 pointer-events-auto max-w-[calc(100vw-5.5rem)] sm:max-w-[232px] transition-[left,top] duration-300',
+          'left-[var(--hud-side-inset)]'
         )}
       >
         <div
           data-overlay-id="map-orientation-telemetry"
-          className="flex items-center gap-2.5 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 px-3 py-2 text-surface-900 dark:text-surface-100 shadow-xl backdrop-blur-md"
+          className="flex w-fit items-center gap-2.5 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 px-3 py-2 text-surface-900 dark:text-surface-100 shadow-xl backdrop-blur-md"
           aria-label="Spatial orientation telemetry"
         >
           <Compass
@@ -217,17 +217,17 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
         {/* Live Traffic Overlay Status Pill */}
         {activeLayers.includes('google-traffic') && (
-          <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
+          <div className="flex items-center gap-2 bg-surface-50/85 dark:bg-surface-900/85 border border-state-success/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
             <span className="relative flex h-2.5 w-2.5 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-success opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-state-success"></span>
             </span>
-            <Car className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <Car className="w-4 h-4 text-state-success shrink-0" />
             <div className="flex flex-col min-w-0">
               <span className="text-[11px] font-bold text-surface-900 dark:text-surface-100 leading-none truncate">
                 Google Live Traffic
               </span>
-              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono tabular-nums mt-0.5 truncate">
+              <span className="text-[10px] text-state-success font-mono tabular-nums mt-0.5 truncate">
                 Real-Time Flow Active
               </span>
             </div>
@@ -249,7 +249,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       {/* Fullscreen Telemetry HUD */}
       {isMapFullscreen && (
         <MapStatusHUD
-          className="bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] left-1/2 -translate-x-1/2 max-w-[calc(100vw-5rem)] sm:max-w-none"
+          className="bottom-[var(--hud-bottom-inset)] left-1/2 -translate-x-1/2 max-w-[calc(100vw-5rem)] sm:max-w-none"
           latitude={viewState.latitude}
           longitude={viewState.longitude}
           zoom={viewState.zoom}
@@ -259,7 +259,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
       {/* Collapsible Active Layers Map Legend (Bottom-Left) */}
       {!showGeoprocessing && (
-        <div className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+9.5rem)] sm:bottom-[calc(env(safe-area-inset-bottom,0px)+7rem)] left-2 sm:left-4 pointer-events-auto max-w-[calc(100vw-1rem)]">
+        <div className="absolute bottom-[calc(var(--hud-bottom-inset)+8.75rem)] sm:bottom-[calc(var(--hud-bottom-inset)+6rem)] left-[var(--hud-side-inset)] pointer-events-auto max-w-[calc(100vw-1rem)]">
           <Suspense fallback={null}>
             <MapLegend activeLayers={activeLayers} />
           </Suspense>
@@ -272,7 +272,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           activeLayers={injectedOpenDataLayers}
           onRemoveLayer={onRemoveInjectedLayer}
           onUpdateOpacity={onUpdateInjectedLayerOpacity}
-          className="bottom-[calc(env(safe-area-inset-bottom,0px)+3.5rem)] left-2 sm:left-4 md:left-56 pointer-events-auto max-w-[calc(100vw-1rem)]"
+          className="bottom-[calc(var(--hud-bottom-inset)+2.75rem)] left-[var(--hud-side-inset)] md:left-56 pointer-events-auto max-w-[calc(100vw-1rem)]"
         />
       )}
 
@@ -281,7 +281,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       {!isTableDrawerOpen && (
         <div
           style={{ right: rightOffset ? `calc(7rem + ${rightOffset}px)` : '7rem' }}
-          className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+2rem)] pointer-events-auto hidden lg:block transition-[right] duration-300"
+          className="absolute bottom-[calc(var(--hud-bottom-inset)+1rem)] pointer-events-auto hidden lg:block transition-[right] duration-300"
         >
           {isMapReady && (
             <Suspense fallback={null}>
@@ -299,8 +299,12 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
       {/* Unified Map Control Stack (Bottom-Right: camera/nav/layers only — Slice 1) */}
       <div
-        style={{ right: rightOffset ? `calc(1rem + ${rightOffset}px)` : undefined }}
-        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+2.75rem)] sm:bottom-[calc(env(safe-area-inset-bottom,0px)+2rem)] right-2 sm:right-4 flex flex-col items-end gap-2 pointer-events-auto transition-[right] duration-300"
+        style={{
+          right: rightOffset
+            ? `calc(var(--hud-side-inset) + ${rightOffset}px)`
+            : 'var(--hud-side-inset)',
+        }}
+        className="absolute bottom-[calc(var(--hud-bottom-inset)+2rem)] sm:bottom-[calc(var(--hud-bottom-inset)+1rem)] flex flex-col items-end gap-2 pointer-events-auto transition-[right] duration-300"
       >
         <Suspense fallback={null}>
           <UnifiedMapControlStack

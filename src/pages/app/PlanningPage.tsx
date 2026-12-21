@@ -346,7 +346,7 @@ export const PlanningPage: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-lg font-extrabold tracking-tight">Urban Planning Intelligence</h1>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 uppercase font-mono">
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-state-success/10 text-state-success border border-state-success/20 uppercase font-mono">
                 BOUNDED ADVISORY AGENT
               </span>
             </div>
@@ -562,7 +562,7 @@ export const PlanningPage: React.FC = () => {
                               ? 'Authoritative municipal source'
                               : 'Derived model or community sample — advisory only, not authoritative'
                           }
-                          className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-500/15 px-1.5 py-0.5 rounded"
+                          className="text-[10px] font-bold text-state-success bg-state-success/15 px-1.5 py-0.5 rounded"
                         >
                           {m.confidenceRating}
                         </span>
@@ -740,14 +740,14 @@ export const PlanningPage: React.FC = () => {
                               className={cn(
                                 'text-[10px] font-bold px-2 py-0.5 rounded',
                                 score.tier === 'High Priority'
-                                  ? 'bg-emerald-500/10 text-emerald-600'
-                                  : 'bg-amber-500/10 text-amber-600'
+                                  ? 'bg-state-success/10 text-state-success'
+                                  : 'bg-state-warning/10 text-state-warning'
                               )}
                             >
                               {score.tier}
                             </span>
                           </td>
-                          <td className="px-4 py-3 font-semibold font-mono text-emerald-600">
+                          <td className="px-4 py-3 font-semibold font-mono text-state-success">
                             ~{score.estimatedHousingYieldUnits} units (estimate)
                           </td>
                           <td className="px-4 py-3 text-right">
@@ -832,7 +832,7 @@ export const PlanningPage: React.FC = () => {
 
               <div className="ml-auto text-right">
                 <span className="text-[10px] text-surface-400 block">Model Confidence</span>
-                <span className="text-xs font-bold text-emerald-600 font-mono">
+                <span className="text-xs font-bold text-state-success font-mono">
                   {infraResult.confidenceScore}% Verified
                 </span>
               </div>
@@ -847,7 +847,7 @@ export const PlanningPage: React.FC = () => {
                 <div className="text-xl font-bold text-surface-900 dark:text-surface-100 font-mono mt-1">
                   +{infraResult.projected.waterDailyDemandKilolitres} kL/day
                 </div>
-                <span className="text-[10px] font-semibold text-amber-600 mt-1 block">
+                <span className="text-[10px] font-semibold text-state-warning mt-1 block">
                   +{infraResult.projected.waterBaselineComparisonDeltaPct}% Suburb Baseline
                 </span>
               </div>
@@ -908,8 +908,8 @@ export const PlanningPage: React.FC = () => {
                         className={cn(
                           'text-[10px] font-bold px-2 py-0.5 rounded',
                           b.severity === 'critical'
-                            ? 'bg-rose-500/10 text-rose-600'
-                            : 'bg-amber-500/10 text-amber-600'
+                            ? 'bg-state-error/10 text-state-error'
+                            : 'bg-state-warning/10 text-state-warning'
                         )}
                       >
                         {b.severity.toUpperCase()} BOTTLENECK
@@ -967,7 +967,7 @@ export const PlanningPage: React.FC = () => {
                   <span>Overlay Isochrones on Map</span>
                 </Button>
                 <div className="text-right">
-                  <span className="text-2xl font-black text-emerald-600 font-mono">
+                  <span className="text-2xl font-black text-state-success font-mono">
                     {accessProfile.overallScore}/100
                   </span>
                   <span className="text-[10px] block text-surface-400">
@@ -987,13 +987,13 @@ export const PlanningPage: React.FC = () => {
               </div>
               <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
                 <span className="text-xs text-surface-500">Cycling Range</span>
-                <div className="text-2xl font-bold text-cyan-600 font-mono mt-1">
+                <div className="text-2xl font-bold text-primary-600 font-mono mt-1">
                   {accessProfile.cyclingScore}%
                 </div>
               </div>
               <div className="p-4 rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-50 dark:bg-surface-900">
                 <span className="text-xs text-surface-500">Public Transit Priority</span>
-                <div className="text-2xl font-bold text-emerald-600 font-mono mt-1">
+                <div className="text-2xl font-bold text-state-success font-mono mt-1">
                   {accessProfile.transitScore}%
                 </div>
               </div>
@@ -1078,8 +1078,8 @@ export const PlanningPage: React.FC = () => {
                         className={cn(
                           'text-[10px] font-bold px-2 py-0.5 rounded',
                           c.verificationStatus === 'confirmed_by_planner'
-                            ? 'bg-emerald-500/10 text-emerald-600'
-                            : 'bg-amber-500/10 text-amber-600'
+                            ? 'bg-state-success/10 text-state-success'
+                            : 'bg-state-warning/10 text-state-warning'
                         )}
                       >
                         {c.verificationStatus.replace(/_/g, ' ').toUpperCase()}
@@ -1166,8 +1166,8 @@ export const PlanningPage: React.FC = () => {
                       className={cn(
                         'text-[10px] font-bold px-2 py-0.5 rounded',
                         h.maintenancePriority.includes('Emergency')
-                          ? 'bg-rose-500/10 text-rose-600'
-                          : 'bg-amber-500/10 text-amber-600'
+                          ? 'bg-state-error/10 text-state-error'
+                          : 'bg-state-warning/10 text-state-warning'
                       )}
                     >
                       {h.maintenancePriority.toUpperCase()}
@@ -1178,7 +1178,7 @@ export const PlanningPage: React.FC = () => {
                   </p>
                   <div className="flex items-center justify-between text-[10px] text-surface-400 font-mono pt-2 border-t border-surface-100 dark:border-surface-800">
                     <span>30d Volume: {h.requestCount30Days} logs</span>
-                    <span className="text-rose-600">Velocity: +{h.trendVelocityPct}%</span>
+                    <span className="text-state-error">Velocity: +{h.trendVelocityPct}%</span>
                     <span>Recurrence: {h.recurrenceScore}/100</span>
                   </div>
                 </div>
@@ -1221,12 +1221,12 @@ export const PlanningPage: React.FC = () => {
                       },
                     })
                   }
-                  className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] border-cyan-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring hover:bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 cursor-pointer"
+                  className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] border-primary-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 cursor-pointer"
                 >
                   <MapIcon className="w-3.5 h-3.5" />
                   <span>Inspect Floodlines on Map</span>
                 </Button>
-                <span className="text-xs font-bold px-3 py-1 rounded-full bg-cyan-500/10 text-cyan-600 border border-cyan-500/20 font-mono">
+                <span className="text-xs font-bold px-3 py-1 rounded-full bg-primary-500/10 text-primary-600 border border-primary-500/20 font-mono">
                   RATING: {climateProfile.resilienceRating.toUpperCase()}
                 </span>
               </div>
@@ -1246,8 +1246,8 @@ export const PlanningPage: React.FC = () => {
                       className={cn(
                         'text-[10px] font-bold px-2 py-0.5 rounded',
                         hazard.exposureRating === 'Severe' || hazard.exposureRating === 'Critical'
-                          ? 'bg-rose-500/10 text-rose-600'
-                          : 'bg-emerald-500/10 text-emerald-600'
+                          ? 'bg-state-error/10 text-state-error'
+                          : 'bg-state-success/10 text-state-success'
                       )}
                     >
                       {hazard.exposureRating} Exposure
@@ -1396,8 +1396,8 @@ export const PlanningPage: React.FC = () => {
                         className={cn(
                           'text-[10px] font-bold px-2 py-0.5 rounded',
                           rule.status === 'clear'
-                            ? 'bg-emerald-500/10 text-emerald-600'
-                            : 'bg-amber-500/10 text-amber-600'
+                            ? 'bg-state-success/10 text-state-success'
+                            : 'bg-state-warning/10 text-state-warning'
                         )}
                       >
                         {rule.status.replace(/_/g, ' ').toUpperCase()}
@@ -1591,7 +1591,7 @@ export const PlanningPage: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface-50 dark:bg-surface-900 p-4 rounded-xl border border-surface-200 dark:border-surface-800">
               <div>
                 <h2 className="text-base font-bold text-surface-900 dark:text-surface-100 flex items-center gap-2">
-                  <Percent className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                  <Percent className="w-4 h-4 text-primary-600 dark:text-primary-400" />
                   SARS Section 13quat UDZ Tax Incentive Studio
                 </h2>
                 <p className="text-xs text-surface-500 mt-0.5">
@@ -1607,7 +1607,7 @@ export const PlanningPage: React.FC = () => {
                 }
                 className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] cursor-pointer"
               >
-                <MapIcon className="w-3.5 h-3.5 text-purple-600" />
+                <MapIcon className="w-3.5 h-3.5 text-primary-600" />
                 <span>View UDZ Zones on Map</span>
               </Button>
             </div>

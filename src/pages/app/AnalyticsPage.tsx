@@ -1218,7 +1218,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               <span className="bg-primary-50 text-primary-700 text-xs font-mono py-1 px-2.5 rounded-sm uppercase tracking-wider font-semibold">
                 Intelligence Dashboard
               </span>
-              <span className="text-amber-800 bg-amber-50 border border-amber-300 text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">
+              <span className="text-state-warning bg-state-warning-bg border border-state-warning-border text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">
                 ● SEED DATA — DEMO
               </span>
             </div>
@@ -1230,7 +1230,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               Cape Town Metro.
             </p>
             {/* TRACK R7 copy-only: seed figures are static DEMO illustrations, not live municipal records. Live parcel comps live on parcel dossiers. */}
-            <div className="mt-3 flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mt-3 flex flex-col gap-2 rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs leading-relaxed text-state-warning sm:flex-row sm:items-center sm:justify-between">
               <span>
                 <strong>DEMO — static seed illustrations.</strong> Regional figures below are
                 curated static seeds for layout and chart preview, not live Deeds or GV2025 records.
@@ -1390,12 +1390,12 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       </h3>
                       <p className="text-xs text-surface-600 mt-1 flex items-center gap-1.5">
                         {currentData.metrics.avgValuationTrendYoY > 0 ? (
-                          <span className="text-emerald-700 font-bold flex items-center">
+                          <span className="text-state-success font-bold flex items-center">
                             <ArrowUpRight className="h-3 w-3 inline" /> +
                             {currentData.metrics.avgValuationTrendYoY}%
                           </span>
                         ) : (
-                          <span className="text-rose-700 font-bold flex items-center">
+                          <span className="text-state-error font-bold flex items-center">
                             <ArrowDownRight className="h-3 w-3 inline" />{' '}
                             {currentData.metrics.avgValuationTrendYoY}%
                           </span>
@@ -1420,7 +1420,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         <span className="text-xs font-normal text-surface-600 font-sans">/sqm</span>
                       </h3>
                       <p className="text-xs text-surface-600 mt-1 flex items-center gap-1.5">
-                        <span className="text-emerald-700 font-bold flex items-center">
+                        <span className="text-state-success font-bold flex items-center">
                           <ArrowUpRight className="h-3 w-3 inline" /> +
                           {currentData.metrics.medianSqmTrendYoY}%
                         </span>
@@ -1443,7 +1443,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         Stable
                       </h3>
                       <p className="text-xs text-surface-600 mt-1 flex items-center gap-1.5">
-                        <span className="text-emerald-700 font-semibold bg-emerald-50 px-1 py-0.5 rounded-sm">
+                        <span className="text-state-success font-semibold bg-state-success-bg px-1 py-0.5 rounded-sm">
                           High liquidity
                         </span>
                         <span>Active registrations</span>
@@ -1947,7 +1947,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   <b>GOOGLE_APPLICATION_CREDENTIALS</b> json path or <b>BIGQUERY_PROJECT_ID</b> in
                   your environment variables.
                 </p>
-                <p className="text-[11px] text-emerald-300 bg-emerald-950/40 p-2 rounded border border-emerald-900/50 font-sans mt-2 font-sans font-sans">
+                <p className="text-[11px] text-state-success bg-state-success/40 p-2 rounded border border-state-success/50 font-sans mt-2 font-sans font-sans">
                   ✓ High-fidelity simulation mode is currently running to let you explore real Cape
                   Town OSM point models without any key setup.
                 </p>
@@ -1982,8 +1982,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
 
                 {bqError && (
-                  <div className="p-3 bg-rose-950/50 border border-rose-900 text-rose-300 rounded-lg text-xs leading-relaxed flex items-start gap-2 font-sans">
-                    <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                  <div className="p-3 bg-state-error/50 border border-state-error text-state-error rounded-lg text-xs leading-relaxed flex items-start gap-2 font-sans">
+                    <AlertTriangle className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
                     <span>{bqError}</span>
                   </div>
                 )}
@@ -2133,8 +2133,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             <div className="lg:col-span-4 space-y-4">
               <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
                 <div className="flex items-center gap-2">
-                  <span className="p-1 px-2 border border-emerald-200 bg-emerald-50 text-emerald-700 text-[10px] font-mono rounded font-bold uppercase flex items-center gap-1">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="p-1 px-2 border border-state-success-border bg-state-success-bg text-state-success text-[10px] font-mono rounded font-bold uppercase flex items-center gap-1">
+                    <span className="h-1.5 w-1.5 rounded-full bg-state-success animate-pulse" />
                     Offline Python Engine
                   </span>
                 </div>
@@ -2276,7 +2276,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     </button>
                     <button
                       onClick={() => handleDownloadNotebook(pythonTemplate)}
-                      className="border border-emerald-200 hover:border-emerald-400 text-emerald-700 hover:text-emerald-900 bg-emerald-50/40 hover:bg-emerald-50 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
+                      className="border border-state-success-border hover:border-state-success text-state-success hover:text-state-success bg-state-success/40 hover:bg-state-success/15 rounded-lg py-2.5 px-3 font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition"
                     >
                       <Download className="w-3.5 h-3.5" /> Notebook (.ipynb)
                     </button>
@@ -2310,7 +2310,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   parcel layouts, and saves major Google Maps Platform or Gemini API key quota
                   charges.
                 </p>
-                <div className="text-[10px] text-emerald-300 bg-emerald-950/40 p-2 rounded border border-emerald-900/50 mt-1 font-sans text-left">
+                <div className="text-[10px] text-state-success bg-state-success/40 p-2 rounded border border-state-success/50 mt-1 font-sans text-left">
                   ✓ Configured options populate code templates in real-time.
                 </div>
               </div>
@@ -2342,7 +2342,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       <Terminal className="w-3.5 h-3.5" /> Unix CLI Console
                     </button>
                   </div>
-                  <span className="text-[10px] font-mono border border-surface-800 text-emerald-400 px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
+                  <span className="text-[10px] font-mono border border-surface-800 text-state-success px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
                     Offline Compliant (Pip)
                   </span>
                 </div>
@@ -2352,7 +2352,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-500 bg-surface-900/80 px-2.5 py-1 rounded border border-surface-800">
                       python3
                     </div>
-                    <pre className="w-full max-h-[480px] overflow-y-auto p-4 bg-surface-900/80 text-emerald-400 font-mono text-[11px] rounded-lg border border-surface-800 leading-relaxed text-left whitespace-pre">
+                    <pre className="w-full max-h-[480px] overflow-y-auto p-4 bg-surface-900/80 text-state-success font-mono text-[11px] rounded-lg border border-surface-800 leading-relaxed text-left whitespace-pre">
                       <code>
                         {getGeneratedPythonCode(
                           pythonTemplate,
@@ -2379,11 +2379,12 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       <div className="space-y-1 animate-in fade-in duration-200">
                         {terminalLogs.map((log, idx) => {
                           let color = 'text-surface-300';
-                          if (log.startsWith('[SUCCESS]')) color = 'text-emerald-400 font-bold';
+                          if (log.startsWith('[SUCCESS]')) color = 'text-state-success font-bold';
                           if (log.startsWith('[INFO]')) color = 'text-primary-400';
-                          if (log.startsWith('[STATUS]')) color = 'text-amber-400 animate-pulse';
-                          if (log.startsWith('[WARNING]')) color = 'text-amber-500';
-                          if (log.startsWith('$')) color = 'text-emerald-300 font-semibold';
+                          if (log.startsWith('[STATUS]'))
+                            color = 'text-state-warning animate-pulse';
+                          if (log.startsWith('[WARNING]')) color = 'text-state-warning';
+                          if (log.startsWith('$')) color = 'text-state-success font-semibold';
                           if (log.startsWith('=')) color = 'text-primary-300';
                           return (
                             <div key={`log-line-${idx}`} className={color}>

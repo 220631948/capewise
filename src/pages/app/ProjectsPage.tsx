@@ -163,7 +163,7 @@ export const ProjectsPage = () => {
               <div className="flex justify-between items-start mb-2">
                 <div className="flex items-center gap-2">
                   <FolderKanban className="h-5 w-5 text-surface-400" />
-                  <h2 className="font-semibold text-surface-900 group-hover:text-rose-600 transition-colors line-clamp-1">
+                  <h2 className="font-semibold text-surface-900 group-hover:text-state-error transition-colors line-clamp-1">
                     {project.title}
                   </h2>
                 </div>
@@ -174,12 +174,12 @@ export const ProjectsPage = () => {
 
               {/* Data freshness/source indicator */}
               {project.sourceRefs && project.sourceRefs.length > 0 ? (
-                <div className="mb-4 inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-emerald-50 text-emerald-700 border-emerald-200">
+                <div className="mb-4 inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-success-bg text-state-success border-state-success-border">
                   <ShieldCheck className="h-3 w-3" />
                   {project.sourceRefs.length} Verified Sources
                 </div>
               ) : (
-                <div className="mb-4 inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-amber-50 text-amber-700 border-amber-200">
+                <div className="mb-4 inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-state-warning-bg text-state-warning border-state-warning-border">
                   <ShieldCheck className="h-3 w-3 opacity-50" />
                   No Sources Attached
                 </div>

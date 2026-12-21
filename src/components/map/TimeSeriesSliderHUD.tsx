@@ -508,7 +508,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                     <div className="text-[11px] font-semibold text-surface-500 font-mono">
                       CoCT Avg Sales Index
                     </div>
-                    <div className="tabular-nums font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                    <div className="tabular-nums font-mono text-xs font-semibold text-state-success">
                       R {(benchmark.avgPriceZar / 1000000).toFixed(2)}M
                     </div>
                   </div>
@@ -576,7 +576,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   className={cn(
                     'min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs transition-colors shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     isPlaying
-                      ? 'bg-amber-500 text-surface-900 font-bold'
+                      ? 'bg-state-warning text-surface-900 font-bold'
                       : 'bg-primary-600 text-surface-50 hover:bg-primary-500'
                   )}
                   aria-label={isPlaying ? 'Pause timeline animation' : 'Animate timeline playback'}
@@ -627,7 +627,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 <div className="h-5 w-px bg-surface-200 dark:bg-surface-700 mx-1" />
                 <button
                   onClick={handleReset}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-surface-500 dark:text-surface-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-surface-500 dark:text-surface-400 hover:text-state-success hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title="Reset to All Historical Data"
                   aria-label="Reset to All Historical Data"
                 >

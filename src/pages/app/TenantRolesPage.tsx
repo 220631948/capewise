@@ -111,9 +111,10 @@ export const TenantRolesPage: React.FC = () => {
     const isAdmin = perm.includes('user') || perm.includes('billing') || perm.includes('setting');
 
     let categoryColor = 'bg-surface-50 text-surface-700 border-surface-200';
-    if (isMap) categoryColor = 'bg-sky-50 text-sky-700 border-sky-100';
-    if (isAnalysis) categoryColor = 'bg-emerald-50 text-emerald-700 border-emerald-100';
-    if (isAdmin) categoryColor = 'bg-violet-50 text-violet-700 border-violet-100';
+    if (isMap) categoryColor = 'bg-primary-50 text-primary-700 border-primary-100';
+    if (isAnalysis)
+      categoryColor = 'bg-state-success-bg text-state-success border-state-success-border';
+    if (isAdmin) categoryColor = 'bg-primary-50 text-primary-700 border-primary-100';
 
     return (
       <div
@@ -158,7 +159,7 @@ export const TenantRolesPage: React.FC = () => {
               {profile?.role || 'user'}
             </span>
             {isSuperAdmin && (
-              <span className="text-[10px] bg-red-100 text-red-800 px-1 border border-red-200 rounded uppercase font-extrabold ml-1">
+              <span className="text-[10px] bg-state-error-bg text-state-error px-1 border border-state-error-border rounded uppercase font-extrabold ml-1">
                 Admin Override
               </span>
             )}
@@ -223,7 +224,7 @@ export const TenantRolesPage: React.FC = () => {
                       </button>
                       <button
                         onClick={() => handleDeleteRole(role)}
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 font-bold text-xs cursor-pointer border border-rose-100"
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error font-bold text-xs cursor-pointer border border-state-error-border"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Delete</span>

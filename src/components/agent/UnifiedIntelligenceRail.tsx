@@ -566,7 +566,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
               <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-cyan-500" />
+                <ShieldCheck className="w-4 h-4 text-primary-500" />
                 <span>Captured Evidence ({evidenceList.length})</span>
               </div>
               {expandedSections.evidence ? (

@@ -117,7 +117,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ variant = 'button', cl
           className={cn(
             'min-h-[36px] min-w-[36px] p-1.5 rounded-md flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             theme === 'dark'
-              ? 'bg-surface-50 text-amber-400 shadow-xs font-semibold'
+              ? 'bg-surface-50 text-state-warning shadow-xs font-semibold'
               : 'text-surface-600 hover:text-surface-900 hover:bg-surface-50/50'
           )}
         >
@@ -160,7 +160,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ variant = 'button', cl
       )}
     >
       {isDarkEffective ? (
-        <Sun className="h-4 w-4 text-amber-400 group-hover:text-amber-300 transition-transform group-hover:rotate-45 group-active:scale-110 duration-200" />
+        <Sun className="h-4 w-4 text-state-warning group-hover:text-state-warning transition-transform group-hover:rotate-45 group-active:scale-110 duration-200" />
       ) : (
         <Moon className="h-4 w-4 text-surface-600 group-hover:text-surface-900 transition-transform group-hover:-rotate-12 group-active:scale-110 duration-200" />
       )}

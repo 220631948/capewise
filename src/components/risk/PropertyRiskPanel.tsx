@@ -75,30 +75,30 @@ export function formatRiskSubScoreDisplay(sub: RiskSubScore): FormattedRiskSubSc
       return {
         labelText: sub.label,
         scoreText: `${sub.score}/100`,
-        badgeClass: 'bg-red-50 text-red-700 border-red-200',
-        barClass: 'bg-rose-500',
+        badgeClass: 'bg-state-error-bg text-state-error border-state-error-border',
+        barClass: 'bg-state-error',
       };
     case 'High':
       return {
         labelText: sub.label,
         scoreText: `${sub.score}/100`,
-        badgeClass: 'bg-orange-50 text-orange-700 border-orange-200',
-        barClass: 'bg-rose-500',
+        badgeClass: 'bg-state-warning-bg text-state-warning border-state-warning-border',
+        barClass: 'bg-state-error',
       };
     case 'Moderate':
       return {
         labelText: sub.label,
         scoreText: `${sub.score}/100`,
-        badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
-        barClass: 'bg-amber-500',
+        badgeClass: 'bg-state-warning-bg text-state-warning border-state-warning-border',
+        barClass: 'bg-state-warning',
       };
     case 'Low':
     default:
       return {
         labelText: sub.label,
         scoreText: `${sub.score}/100`,
-        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        barClass: 'bg-emerald-500',
+        badgeClass: 'bg-state-success-bg text-state-success border-state-success-border',
+        barClass: 'bg-state-success',
       };
   }
 }
@@ -112,13 +112,13 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
   const getBandStyles = (band: RiskBand | 'Unknown') => {
     switch (band) {
       case 'Critical':
-        return 'bg-red-50 text-red-700 border-red-200';
+        return 'bg-state-error-bg text-state-error border-state-error-border';
       case 'High':
-        return 'bg-orange-50 text-orange-700 border-orange-200';
+        return 'bg-state-warning-bg text-state-warning border-state-warning-border';
       case 'Moderate':
-        return 'bg-amber-50 text-amber-700 border-amber-200';
+        return 'bg-state-warning-bg text-state-warning border-state-warning-border';
       case 'Low':
-        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        return 'bg-state-success-bg text-state-success border-state-success-border';
       case 'Unknown':
         return 'bg-surface-100 text-surface-700 border-surface-300';
     }
@@ -247,9 +247,9 @@ export const PropertyRiskPanel: React.FC<Props> = ({ risk, className }) => {
       )}
 
       {risk.band === 'High' || risk.band === 'Critical' ? (
-        <div className="mt-3 p-2 bg-red-50/50 border border-red-100 rounded flex gap-2">
-          <AlertTriangle className="w-3.5 h-3.5 text-red-500 mt-0.5 shrink-0" />
-          <p className="text-[10px] text-red-700">
+        <div className="mt-3 p-2 bg-state-error/50 border border-state-error-border rounded flex gap-2">
+          <AlertTriangle className="w-3.5 h-3.5 text-state-error mt-0.5 shrink-0" />
+          <p className="text-[10px] text-state-error">
             This property exhibits elevated risk factors. Comprehensive professional assessment is
             advised before development or transaction.
           </p>

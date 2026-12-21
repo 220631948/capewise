@@ -388,7 +388,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                     )}
                   >
                     <div className="flex items-center gap-2">
-                      <Car className="w-4 h-4 text-emerald-500" />
+                      <Car className="w-4 h-4 text-state-success" />
                       <span>Google Traffic</span>
                     </div>
                     {isTrafficActive && <Check className="w-3.5 h-3.5 text-primary-500" />}
@@ -412,7 +412,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                             className={cn(
                               'min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs font-medium border text-center truncate cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                               activeHeatmap === mode
-                                ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold'
+                                ? 'border-state-warning bg-state-warning/15 text-state-warning font-bold'
                                 : 'border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-600 dark:text-surface-400'
                             )}
                           >
@@ -492,7 +492,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             isExceeded
               ? 'border-state-error/40 bg-state-error/10 text-state-error font-semibold'
               : isNearingLimit
-                ? 'border-amber-500/40 bg-amber-500/10 text-amber-500 dark:text-amber-300'
+                ? 'border-state-warning/40 bg-state-warning/10 text-state-warning'
                 : 'border-surface-200/70 dark:border-surface-700/60 bg-surface-50/85 dark:bg-surface-900/85 text-surface-700 dark:text-surface-200 font-medium'
           )}
           aria-label={`${apiCallsCount}/${quotaLimit} API requests used. ${quotaExpanded ? 'Hide' : 'Show'} quota details`}
@@ -501,7 +501,11 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           <span
             className={cn(
               'w-1.5 h-1.5 rounded-full',
-              isExceeded ? 'bg-state-error' : isNearingLimit ? 'bg-amber-500' : 'bg-emerald-500'
+              isExceeded
+                ? 'bg-state-error'
+                : isNearingLimit
+                  ? 'bg-state-warning'
+                  : 'bg-state-success'
             )}
           />
           <span>
@@ -533,7 +537,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                     isExceeded
                       ? 'bg-state-error'
                       : isNearingLimit
-                        ? 'bg-amber-500'
+                        ? 'bg-state-warning'
                         : 'bg-primary-500'
                   )}
                   style={{ width: `${Math.min((apiCallsCount / quotaLimit) * 100, 100)}%` }}
@@ -545,7 +549,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                   <span>Daily limit reached — fallback cache active</span>
                 </div>
               ) : isNearingLimit ? (
-                <div className="flex items-center gap-1 text-[11px] text-amber-500 font-medium mt-1">
+                <div className="flex items-center gap-1 text-[11px] text-state-warning font-medium mt-1">
                   <AlertTriangle className="w-3 h-3 shrink-0" />
                   <span>Approaching 80% threshold</span>
                 </div>

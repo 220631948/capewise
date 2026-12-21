@@ -25,6 +25,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useReducedMotion } from 'motion/react';
 import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
+import { ViewportHudShell } from '@/components/ui/ViewportHudShell';
 import { SectionDivider } from '@/components/landing/spatial/SpatialPrimitives';
 
 // ── Cinematic Engine Modules ────────────────────────────────────────────────
@@ -305,8 +306,11 @@ export const LandingPage: React.FC = () => {
         <div className="absolute inset-y-0 left-0 w-full bg-gradient-to-r from-surface-950/95 via-surface-950/70 to-transparent sm:w-2/3 lg:w-1/2" />
         {/* Bottom vignette */}
         <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-surface-950/90 to-transparent" />
-        {/* Top vignette */}
-        <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-surface-950/70 to-transparent" />
+        {/* Top vignette — starts below header + mobile nav via --hud-top-inset */}
+        <div
+          style={{ top: 'var(--hud-top-inset)' }}
+          className="absolute inset-x-0 h-28 bg-gradient-to-b from-surface-950/70 to-transparent"
+        />
       </div>
 
       {/* ── 3. Accessibility & Motion Controls ─────────────────────────────── */}
@@ -317,14 +321,16 @@ export const LandingPage: React.FC = () => {
 
       {/* ── 4. Spatial Telemetry & Exploration HUD ──────────────────────────── */}
       {!isReducedMotion && (
-        <InteractionHUD
-          currentPose={currentPose}
-          activeActLabel={activeActLabel}
-          progress={timelineProgress}
-          mode={interactionMode}
-          onTakeFlight={handleTakeFlight}
-          onResumeFilm={handleResumeFilm}
-        />
+        <ViewportHudShell positioning="fixed" className="z-30">
+          <InteractionHUD
+            currentPose={currentPose}
+            activeActLabel={activeActLabel}
+            progress={timelineProgress}
+            mode={interactionMode}
+            onTakeFlight={handleTakeFlight}
+            onResumeFilm={handleResumeFilm}
+          />
+        </ViewportHudShell>
       )}
 
       {/* ── 5. Pinned Cinematic Storyboard (Acts I–IV) ──────────────────────── */}

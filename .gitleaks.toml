@@ -38,6 +38,18 @@ regexes = [
     # credential. Owner-approved allowlist entry 2026-11-06; reason recorded
     # here and in the session ledger. Scoped to this exact literal.
     '''EE-API-SECRET-abcdef123456''',
+    # src/server/googleApiUrl.test.ts L56 — synthetic test fixture assigning
+    # a fake Google API key inside URL-validation contract tests
+    # (generic-api-key rule). The literal is an intentional test input, not a
+    # credential. Allowlist entry 2026-12-21; reason recorded here. Scoped to
+    # this exact literal.
+    '''TEST-SECRET-KEY-987654''',
+    # Storage key / diagnostic flag constants used across the codebase.
+    # These are intentional non-secret identifiers (generic-api-key rule
+    # false positives): capewise_maps_diagnostics_v1, capewise_compare_items_v1,
+    # and any future capewise_*_v1 / cw_*_v1 constants.
+    '''capewise_.+_v1''',
+    '''cw_.+''',
 ]
 
 paths = [

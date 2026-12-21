@@ -326,7 +326,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                       className={cn(
                         'w-full text-left p-2.5 min-h-[44px] rounded-xl text-xs flex items-center justify-between transition-colors border border-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                         isActive
-                          ? 'bg-amber-500/10 border-amber-500/30 text-surface-900 dark:text-surface-100 font-medium'
+                          ? 'bg-state-warning/10 border-state-warning/30 text-surface-900 dark:text-surface-100 font-medium'
                           : 'hover:bg-surface-100 dark:hover:bg-surface-800 text-surface-700 dark:text-surface-300 hover:text-surface-900 dark:hover:text-surface-100'
                       )}
                     >
@@ -336,7 +336,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                           {preset.description}
                         </span>
                       </div>
-                      {isActive && <Check className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
+                      {isActive && <Check className="w-3.5 h-3.5 text-state-warning shrink-0" />}
                     </button>
                   );
                 })

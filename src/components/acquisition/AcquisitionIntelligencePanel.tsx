@@ -140,20 +140,17 @@ export const AcquisitionIntelligencePanel: React.FC<AcquisitionIntelligencePanel
     >
       {/* Mandatory disclaimer — not removable */}
       <div
-        className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-3 text-[11px] text-amber-700 dark:text-amber-400 shadow-sm backdrop-blur-md"
+        className="rounded-xl border border-state-warning/40 bg-state-warning/10 px-3 py-3 text-[11px] text-state-warning shadow-sm backdrop-blur-md"
         role="note"
         aria-label="Acquisition intelligence disclaimer"
       >
         <div className="flex items-start gap-2 mb-1.5">
-          <Zap
-            className="h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400 mt-0.5"
-            aria-hidden="true"
-          />
-          <span className="font-bold text-[10px] uppercase tracking-wider text-amber-600 dark:text-amber-300">
+          <Zap className="h-4 w-4 shrink-0 text-state-warning mt-0.5" aria-hidden="true" />
+          <span className="font-bold text-[10px] uppercase tracking-wider text-state-warning">
             Not investment advice
           </span>
         </div>
-        <p className="text-[10px] leading-relaxed text-amber-600 dark:text-amber-300 max-w-none">
+        <p className="text-[10px] leading-relaxed text-state-warning max-w-none">
           Acquisition Intelligence scores are indicative only, computed from demo/badged property
           data and transparent weights. They are not a valuation, a survey, a zoning certificate, or
           a recommendation to buy, sell, or develop. Verified facts are separated from assumptions;
@@ -362,9 +359,9 @@ export const AcquisitionIntelligencePanel: React.FC<AcquisitionIntelligencePanel
                       className={cn(
                         'rounded border px-1.5 py-0.5',
                         p.confidence === 'High'
-                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          ? 'border-state-success/30 bg-state-success/10 text-state-success'
                           : p.confidence === 'Moderate'
-                            ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                            ? 'border-state-warning/30 bg-state-warning/10 text-state-warning'
                             : 'border-destructive/30 bg-destructive/10 text-destructive dark:text-destructive'
                       )}
                     >
@@ -376,8 +373,8 @@ export const AcquisitionIntelligencePanel: React.FC<AcquisitionIntelligencePanel
                       className={cn(
                         'rounded border px-1.5 py-0.5',
                         p.dataSource === 'verified'
-                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                          : 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                          ? 'border-state-success/30 bg-state-success/10 text-state-success'
+                          : 'border-state-warning/30 bg-state-warning/10 text-state-warning'
                       )}
                     >
                       {p.dataSource}

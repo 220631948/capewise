@@ -343,7 +343,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
         {/* Header */}
         <DialogHeader className="p-5 border-b border-surface-100 bg-surface-50">
           <DialogTitle className="flex items-center gap-2.5">
-            <Download className="h-5 w-5 text-emerald-600" />
+            <Download className="h-5 w-5 text-state-success" />
             <div>
               <span className="font-bold text-surface-900 text-sm">Spatial Data Export</span>
               <span className="block text-[10px] text-surface-500 font-normal">
@@ -356,11 +356,11 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
         {/* Content */}
         <div className="p-6 space-y-5 overflow-y-auto">
           {successMsg && (
-            <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-2xl p-4 flex gap-3 items-start animate-in slide-in-from-top-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+            <div className="bg-state-success-bg border border-state-success-border text-state-success text-xs rounded-2xl p-4 flex gap-3 items-start animate-in slide-in-from-top-2">
+              <CheckCircle2 className="h-4 w-4 text-state-success shrink-0 mt-0.5" />
               <div>
                 <p className="font-bold">System Export Generated</p>
-                <p className="text-[10px] mt-0.5 text-emerald-700">{successMsg}</p>
+                <p className="text-[10px] mt-0.5 text-state-success">{successMsg}</p>
               </div>
             </div>
           )}
@@ -379,8 +379,8 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]',
                   exportScope === 'drawings'
-                    ? 'border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm'
-                    : 'border-surface-200 hover:border-emerald-400'
+                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-sm'
+                    : 'border-surface-200 hover:border-state-success'
                 )}
               >
                 <Layers className="h-5 w-5 text-surface-400" />
@@ -400,8 +400,8 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]',
                   exportScope === 'selected-parcel'
-                    ? 'border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm'
-                    : 'border-surface-200 hover:border-emerald-400'
+                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-sm'
+                    : 'border-surface-200 hover:border-state-success'
                 )}
               >
                 <MapPin className="h-5 w-5 text-surface-400" />
@@ -423,8 +423,8 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'flex items-center gap-3 p-3.5 border rounded-2xl text-left transition-[color,background-color,border-color,opacity,transform]',
                   exportScope === 'active-layers'
-                    ? 'border-emerald-600 bg-emerald-50/20 text-surface-900 shadow-sm'
-                    : 'border-surface-200 hover:border-emerald-400'
+                    ? 'border-state-success bg-state-success/20 text-surface-900 shadow-sm'
+                    : 'border-surface-200 hover:border-state-success'
                 )}
               >
                 <Layers className="h-5 w-5 text-surface-400" />
@@ -452,11 +452,11 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]',
                   exportFormat === 'geojson'
-                    ? 'border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold'
-                    : 'border-surface-200 hover:border-emerald-400 text-surface-500'
+                    ? 'border-state-success bg-state-success/20 text-state-success font-bold'
+                    : 'border-surface-200 hover:border-state-success text-surface-500'
                 )}
               >
-                <FileJson className="h-4 w-4 text-emerald-600 shrink-0" />
+                <FileJson className="h-4 w-4 text-state-success shrink-0" />
                 <span className="text-[10px]">GeoJSON (.geojson)</span>
               </button>
 
@@ -468,11 +468,11 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]',
                   exportFormat === 'kml'
-                    ? 'border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold'
-                    : 'border-surface-200 hover:border-emerald-400 text-surface-500'
+                    ? 'border-state-success bg-state-success/20 text-state-success font-bold'
+                    : 'border-surface-200 hover:border-state-success text-surface-500'
                 )}
               >
-                <FileCode className="h-4 w-4 text-emerald-600 shrink-0" />
+                <FileCode className="h-4 w-4 text-state-success shrink-0" />
                 <span className="text-[10px]">Google KML (.kml)</span>
               </button>
 
@@ -484,11 +484,11 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 className={cn(
                   'flex flex-col items-center justify-center gap-1.5 p-2.5 border rounded-2xl text-center transition-[color,background-color,border-color,opacity,transform]',
                   exportFormat === 'csv'
-                    ? 'border-emerald-600 bg-emerald-50/20 text-emerald-950 font-bold'
-                    : 'border-surface-200 hover:border-emerald-400 text-surface-500'
+                    ? 'border-state-success bg-state-success/20 text-state-success font-bold'
+                    : 'border-surface-200 hover:border-state-success text-surface-500'
                 )}
               >
-                <FileSpreadsheet className="h-4 w-4 text-emerald-600 shrink-0" />
+                <FileSpreadsheet className="h-4 w-4 text-state-success shrink-0" />
                 <span className="text-[10px]">CSV (.csv)</span>
               </button>
             </div>

@@ -159,7 +159,7 @@ export const SG26Autocomplete: React.FC<SG26AutocompleteProps> = ({
           aria-label={copied ? 'SG26 key copied to clipboard' : 'Copy SG26 key'}
           className="absolute right-2 p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center text-surface-500 hover:text-surface-800 dark:hover:text-surface-200 rounded-md hover:bg-surface-200 dark:hover:bg-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
-          {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+          {copied ? <Check className="w-4 h-4 text-state-success" /> : <Copy className="w-4 h-4" />}
         </button>
       </div>
 
@@ -182,7 +182,7 @@ export const SG26Autocomplete: React.FC<SG26AutocompleteProps> = ({
             Allot: {parsed.allotment}
           </span>
 
-          <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 font-mono font-bold">
+          <span className="px-2 py-0.5 rounded bg-state-success-bg text-state-success font-mono font-bold">
             ERF {parsed.erfNumber}
           </span>
 
@@ -192,12 +192,12 @@ export const SG26Autocomplete: React.FC<SG26AutocompleteProps> = ({
 
           <div className="ml-auto flex items-center gap-1.5">
             {parsed.provenance === 'AUTHORITATIVE_SG26' ? (
-              <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-800">
+              <span className="flex items-center gap-1 text-state-success font-medium bg-state-success-bg px-2 py-0.5 rounded border border-state-success-border">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Authoritative SG26
               </span>
             ) : parsed.provenance === 'SYNTHETIC_CANDIDATE' ? (
-              <span className="flex items-center gap-1 text-amber-700 dark:text-amber-400 font-medium bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded border border-amber-300 dark:border-amber-800">
+              <span className="flex items-center gap-1 text-state-warning font-medium bg-state-warning-bg px-2 py-0.5 rounded border border-state-warning-border">
                 <AlertCircle className="w-3.5 h-3.5" />
                 Synthetic Candidate · Non-Statutory
               </span>

@@ -80,7 +80,7 @@ export const MunicipalitySelector: React.FC = () => {
       <div
         className={cn(
           'flex items-center justify-between w-full px-3 py-2 bg-surface-50 border rounded-md cursor-pointer hover:bg-surface-50 transition-colors shadow-sm',
-          isOpen ? 'border-rose-400 ring-2 ring-rose-100' : 'border-surface-200'
+          isOpen ? 'border-state-error ring-2 ring-state-error' : 'border-surface-200'
         )}
         onClick={() => setIsOpen(!isOpen)}
         onKeyDown={(e) => {
@@ -143,7 +143,7 @@ export const MunicipalitySelector: React.FC = () => {
           <ul className="max-h-60 overflow-y-auto py-1" role="listbox">
             {isLoading ? (
               <li className="px-3 py-8 flex flex-col items-center justify-center text-surface-500 gap-2">
-                <Loader2 className="w-5 h-5 animate-spin text-rose-500" />
+                <Loader2 className="w-5 h-5 animate-spin text-state-error" />
                 <span className="text-xs">Fetching municipalities...</span>
               </li>
             ) : filteredMuni.length > 0 ? (
@@ -154,7 +154,8 @@ export const MunicipalitySelector: React.FC = () => {
                   aria-selected={selectedMunicipality === muni}
                   className={cn(
                     'flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-surface-100 transition-colors text-surface-700',
-                    selectedMunicipality === muni && 'bg-rose-50 text-rose-700 font-medium'
+                    selectedMunicipality === muni &&
+                      'bg-state-error-bg text-state-error font-medium'
                   )}
                   onClick={() => {
                     if (selectedMunicipality === muni) {
@@ -167,7 +168,7 @@ export const MunicipalitySelector: React.FC = () => {
                   }}
                 >
                   {muni}
-                  {selectedMunicipality === muni && <Check className="w-4 h-4 text-rose-600" />}
+                  {selectedMunicipality === muni && <Check className="w-4 h-4 text-state-error" />}
                 </li>
               ))
             ) : (

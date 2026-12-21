@@ -229,7 +229,7 @@ const SortableActiveLayerItem = ({
           )}
           {layerStatus[id]?.error && (
             <span
-              className="text-[10px] text-rose-500 shrink-0"
+              className="text-[10px] text-state-error shrink-0"
               title={layerStatus[id]?.error || 'Error'}
             >
               ⚠️
@@ -643,13 +643,13 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       const canonical = getLayer(id);
       if (canonical) {
         const colorByCategory: Record<string, string> = {
-          cadastre: 'text-rose-500',
-          zoning: 'text-primary-500',
-          landuse: 'text-emerald-500',
-          infrastructure: 'text-purple-500',
-          environment: 'text-emerald-600',
-          risk: 'text-amber-500',
-          transport: 'text-orange-500',
+          cadastre: 'text-layer-cadastre',
+          zoning: 'text-layer-zoning',
+          landuse: 'text-layer-landuse',
+          infrastructure: 'text-layer-infrastructure',
+          environment: 'text-layer-environment',
+          risk: 'text-layer-risk',
+          transport: 'text-layer-transport',
         };
         return {
           id,
@@ -664,30 +664,38 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
       // fall through to hardcoded fallback
     }
     const allLayers = [
-      { id: 'erf_boundaries', name: 'City of Cape Town (ERF)', color: 'text-rose-500' },
-      { id: 'general_plans', name: 'General Plans', color: 'text-rose-500' },
-      { id: 'zoning_dms', name: 'Zonal Data (DMS base)', color: 'text-blue-500' },
-      { id: 'land_use_overlay', name: 'Land Use Overlay', color: 'text-emerald-500' },
-      { id: 'infrastructure_overlay', name: 'Infrastructure Grid', color: 'text-purple-500' },
-      { id: 'zoning_overlay', name: 'Zoning Overlays', color: 'text-blue-500' },
-      { id: 'sdf', name: 'Spatial Development Framework', color: 'text-amber-500' },
-      { id: 'contours', name: 'Topographic Contours', color: 'text-emerald-500' },
-      { id: 'flood_zones', name: 'Flood Risk Zones', color: 'text-emerald-500' },
-      { id: 'osm_geofabrik_sa', name: 'OSM Base (South Africa)', color: 'text-emerald-500' },
-      { id: 'wcgp-cadastre-vector', name: 'Western Cape Cadastre', color: 'text-rose-500' },
-      { id: 'wcgp-zoning', name: 'Western Cape Zoning', color: 'text-blue-500' },
-      { id: 'wcgp-topo', name: 'Western Cape Topographic Map', color: 'text-emerald-500' },
+      { id: 'erf_boundaries', name: 'City of Cape Town (ERF)', color: 'text-layer-cadastre' },
+      { id: 'general_plans', name: 'General Plans', color: 'text-layer-cadastre' },
+      { id: 'zoning_dms', name: 'Zonal Data (DMS base)', color: 'text-layer-zoning' },
+      { id: 'land_use_overlay', name: 'Land Use Overlay', color: 'text-layer-landuse' },
+      {
+        id: 'infrastructure_overlay',
+        name: 'Infrastructure Grid',
+        color: 'text-layer-infrastructure',
+      },
+      { id: 'zoning_overlay', name: 'Zoning Overlays', color: 'text-layer-zoning' },
+      { id: 'sdf', name: 'Spatial Development Framework', color: 'text-layer-risk' },
+      { id: 'contours', name: 'Topographic Contours', color: 'text-layer-environment' },
+      { id: 'flood_zones', name: 'Flood Risk Zones', color: 'text-layer-risk' },
+      { id: 'osm_geofabrik_sa', name: 'OSM Base (South Africa)', color: 'text-layer-landuse' },
+      { id: 'wcgp-cadastre-vector', name: 'Western Cape Cadastre', color: 'text-layer-cadastre' },
+      { id: 'wcgp-zoning', name: 'Western Cape Zoning', color: 'text-layer-zoning' },
+      { id: 'wcgp-topo', name: 'Western Cape Topographic Map', color: 'text-layer-environment' },
       { id: 'imported_geojson', name: 'Imported GeoJSON', color: 'text-primary-500' },
-      { id: 'building_heights', name: '3D Building Heights', color: 'text-cyan-500' },
-      { id: 'drone_ortho', name: 'Drone Orthophoto Mosaic', color: 'text-teal-500' },
+      { id: 'building_heights', name: '3D Building Heights', color: 'text-layer-zoning' },
+      { id: 'drone_ortho', name: 'Drone Orthophoto Mosaic', color: 'text-layer-environment' },
       { id: 'shared_annotations', name: 'Shared Annotation Layers', color: 'text-primary-500' },
-      { id: 'schools', name: 'Schools', color: 'text-blue-500' },
-      { id: 'health_care', name: 'Health Care', color: 'text-red-500' },
-      { id: 'train_stations', name: 'Train Stations', color: 'text-orange-500' },
-      { id: 'libraries', name: 'Libraries', color: 'text-violet-500' },
-      { id: 'user_drawings', name: 'My Drawings', color: 'text-purple-500' },
-      { id: 'development_applications', name: 'Development Applications', color: 'text-amber-500' },
-      { id: 'crime_heatmap', name: 'Crime Heatmap', color: 'text-red-500' },
+      { id: 'schools', name: 'Schools', color: 'text-layer-infrastructure' },
+      { id: 'health_care', name: 'Health Care', color: 'text-layer-cadastre' },
+      { id: 'train_stations', name: 'Train Stations', color: 'text-layer-transport' },
+      { id: 'libraries', name: 'Libraries', color: 'text-layer-infrastructure' },
+      { id: 'user_drawings', name: 'My Drawings', color: 'text-layer-infrastructure' },
+      {
+        id: 'development_applications',
+        name: 'Development Applications',
+        color: 'text-layer-risk',
+      },
+      { id: 'crime_heatmap', name: 'Crime Heatmap', color: 'text-layer-risk' },
     ];
     return allLayers.find((l) => l.id === id) || { id, name: id, color: 'text-surface-700' };
   };
@@ -866,7 +874,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                       )}
                       {isActive && layerStatus[layer.id]?.error && (
                         <span
-                          className="text-[10px] text-rose-500 shrink-0"
+                          className="text-[10px] text-state-error shrink-0"
                           title={layerStatus[layer.id]?.error || 'Error'}
                         >
                           ⚠️
@@ -1263,9 +1271,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                     )}
                     title="Topographic terrain map"
                   >
-                    <div className="aspect-video flex items-center justify-center relative bg-emerald-50">
+                    <div className="aspect-video flex items-center justify-center relative bg-state-success-bg">
                       <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/clean-textile.png')] opacity-30"></div>
-                      <LayoutTemplate className="h-4 w-4 text-emerald-600 relative z-10" />
+                      <LayoutTemplate className="h-4 w-4 text-state-success relative z-10" />
                     </div>
                     <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-surface-900 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
                       Terrain
@@ -1384,7 +1392,7 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
                 <div className="mt-4 flex flex-col px-1 pt-3 border-t border-surface-200">
                   <div className="flex items-center justify-between pointer-events-auto">
                     <span className="text-xs font-semibold text-surface-700 flex items-center gap-1.5">
-                      <Globe className="h-3.5 w-3.5 text-blue-500" /> Historical Imagery (EE)
+                      <Globe className="h-3.5 w-3.5 text-primary-500" /> Historical Imagery (EE)
                     </span>
                     <button
                       role="switch"
@@ -1444,17 +1452,17 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             {
               id: 'planning_isochrones',
               name: '15-Minute City Isochrones',
-              color: 'text-emerald-500',
+              color: 'text-layer-transport',
             },
             {
               id: 'planning_floodlines',
               name: 'Catchment Floodlines (1:100yr)',
-              color: 'text-cyan-500',
+              color: 'text-layer-environment',
             },
             {
               id: 'planning_hotspots',
               name: 'C3 Service Request Hotspots',
-              color: 'text-rose-500',
+              color: 'text-layer-risk',
             },
           ]
         )}
@@ -1465,46 +1473,46 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
             {
               id: 'cadastre' as const,
               label: 'Cadastre & Parcels',
-              icon: <MapPin className="h-3.5 w-3.5 text-rose-500" />,
+              icon: <MapPin className="h-3.5 w-3.5 text-layer-cadastre" />,
               helper:
                 'Primary erf / land parcel and statutory general plan datasets (EPSG:4326). Includes land parcels (erf_boundaries).',
             },
             {
               id: 'zoning' as const,
               label: 'Zoning Schemes',
-              icon: <FileStack className="h-3.5 w-3.5 text-primary-500" />,
+              icon: <FileStack className="h-3.5 w-3.5 text-layer-zoning" />,
               helper: 'DMS base zoning (zoning_dms) and overlay controls with thematic fills.',
             },
             {
               id: 'landuse' as const,
               label: 'Land Use Tiers',
-              icon: <Layers className="h-3.5 w-3.5 text-emerald-500" />,
+              icon: <Layers className="h-3.5 w-3.5 text-layer-landuse" />,
               helper:
                 'Single residential, general business, mixed use, POS, private business/property and land-use overlays.',
             },
             {
               id: 'infrastructure' as const,
               label: 'Infrastructure & Amenities',
-              icon: <Building2 className="h-3.5 w-3.5 text-purple-500" />,
+              icon: <Building2 className="h-3.5 w-3.5 text-layer-infrastructure" />,
               helper:
                 'Municipal utility reserves, schools, clinics, libraries, parks and bulk services.',
             },
             {
               id: 'environment' as const,
               label: 'Environment & Topography',
-              icon: <MapIcon className="h-3.5 w-3.5 text-emerald-600" />,
+              icon: <MapIcon className="h-3.5 w-3.5 text-layer-environment" />,
               helper: 'Contours, flood risk, NDVI, EE layers and base topography.',
             },
             {
               id: 'risk' as const,
               label: 'Risk & Compliance',
-              icon: <Globe className="h-3.5 w-3.5 text-amber-500" />,
+              icon: <Globe className="h-3.5 w-3.5 text-layer-risk" />,
               helper: 'Flood hazard, zoning compliance, crime heatmap and solar potential.',
             },
             {
               id: 'transport' as const,
               label: 'Transport & Mobility',
-              icon: <MapPin className="h-3.5 w-3.5 text-orange-500" />,
+              icon: <MapPin className="h-3.5 w-3.5 text-layer-transport" />,
               helper: 'Taxi routes, MyCiTi, train stations and transit corridors.',
             },
           ] as Array<{
@@ -1517,13 +1525,13 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({
           const catLayers = getLayersByCategory(cat.id);
           const layers = catLayers.map((l) => {
             const colorByCat: Record<string, string> = {
-              cadastre: 'text-rose-500',
-              zoning: 'text-primary-500',
-              landuse: 'text-emerald-500',
-              infrastructure: 'text-purple-500',
-              environment: 'text-emerald-600',
-              risk: 'text-amber-500',
-              transport: 'text-orange-500',
+              cadastre: 'text-layer-cadastre',
+              zoning: 'text-layer-zoning',
+              landuse: 'text-layer-landuse',
+              infrastructure: 'text-layer-infrastructure',
+              environment: 'text-layer-environment',
+              risk: 'text-layer-risk',
+              transport: 'text-layer-transport',
             };
             return { id: l.id, name: l.name, color: colorByCat[l.category] ?? 'text-surface-700' };
           });

@@ -106,7 +106,7 @@ export const ElevationPanel: React.FC<ElevationPanelProps> = ({ center }) => {
 
   if (error) {
     return (
-      <Card className="p-3 bg-rose-50 border border-rose-200 flex items-start gap-2 text-rose-700">
+      <Card className="p-3 bg-state-error-bg border border-state-error-border flex items-start gap-2 text-state-error">
         <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
         <div className="flex-1">
           <h4 className="text-xs font-semibold mb-1">Elevation Unavailable</h4>
@@ -119,7 +119,7 @@ export const ElevationPanel: React.FC<ElevationPanelProps> = ({ center }) => {
   if (!data) return null;
 
   return (
-    <Card className="p-3 bg-gradient-to-br from-primary-50 to-blue-50 border border-primary-100 shadow-sm flex items-center justify-between">
+    <Card className="p-3 bg-gradient-to-br from-primary-50 to-primary-50 border border-primary-100 shadow-sm flex items-center justify-between">
       <div className="flex items-center gap-2 text-primary-700">
         <Mountain className="h-4 w-4" />
         <span className="text-sm font-semibold">Elevation</span>

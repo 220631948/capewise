@@ -151,7 +151,7 @@ export const SavedMapsPage = () => {
                 <div className="flex items-center gap-2">
                   <LayoutDashboard className="h-4 w-4 text-surface-400 shrink-0" />
                   <h2
-                    className="font-semibold text-surface-900 group-hover:text-blue-600 transition-colors line-clamp-1 text-base"
+                    className="font-semibold text-surface-900 group-hover:text-primary-600 transition-colors line-clamp-1 text-base"
                     title={map.title}
                   >
                     {map.title}
@@ -198,7 +198,7 @@ export const SavedMapsPage = () => {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="min-h-[44px] text-xs px-2 text-red-500 hover:text-red-700 hover:bg-red-50"
+                    className="min-h-[44px] text-xs px-2 text-state-error hover:text-state-error hover:bg-state-error/15"
                     onClick={() => {
                       setConfirmDialog({
                         open: true,

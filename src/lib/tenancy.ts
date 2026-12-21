@@ -174,7 +174,7 @@ export const getTenantRoles = async (tenantId: string) => {
         description: 'Full workspace control',
         permissions: ownerPerms,
         permissionsMask: calculatePermissionsMask(ownerPerms),
-        color: 'bg-rose-100 text-rose-700 border-rose-200',
+        color: 'bg-state-error-bg text-state-error border-state-error-border',
         isSystem: true,
       },
       {
@@ -192,7 +192,7 @@ export const getTenantRoles = async (tenantId: string) => {
         description: 'Read-only access',
         permissions: viewerPerms,
         permissionsMask: calculatePermissionsMask(viewerPerms),
-        color: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+        color: 'bg-state-success-bg text-state-success border-state-success-border',
         isSystem: true,
       },
     ] as TenantRole[];

@@ -81,7 +81,7 @@ export const EnvironmentalIntelligencePanel: React.FC = () => {
   return (
     <div className="px-3 py-2 border-t border-surface-200">
       <div className="flex items-center gap-2 mb-3">
-        <Globe className="h-4 w-4 text-emerald-600" />
+        <Globe className="h-4 w-4 text-state-success" />
         <h3 className="text-xs font-bold uppercase tracking-wider text-surface-900">
           Environmental Intelligence
         </h3>
@@ -94,7 +94,7 @@ export const EnvironmentalIntelligencePanel: React.FC = () => {
       <div className="space-y-4">
         {categories.map((category) => (
           <div key={category} className="space-y-1">
-            <h4 className="text-[10px] font-semibold text-emerald-100/50 uppercase tracking-widest px-1 mb-1">
+            <h4 className="text-[10px] font-semibold text-state-success/50 uppercase tracking-widest px-1 mb-1">
               {category}
             </h4>
             {EE_LAYERS_CATALOG.filter((l) => l.category === category).map((layer) => {
@@ -107,7 +107,7 @@ export const EnvironmentalIntelligencePanel: React.FC = () => {
                   className={cn(
                     'rounded-md transition-colors border',
                     isActive
-                      ? 'bg-emerald-500/10 border-emerald-500/20'
+                      ? 'bg-state-success/10 border-state-success/20'
                       : 'bg-transparent border-transparent hover:bg-white/5'
                   )}
                 >
@@ -117,12 +117,12 @@ export const EnvironmentalIntelligencePanel: React.FC = () => {
                         type="checkbox"
                         checked={isActive}
                         onChange={() => toggleLayer(layer.id)}
-                        className="rounded text-emerald-500 focus:ring-emerald-500 h-3 w-3 border-white/20 bg-transparent"
+                        className="rounded text-state-success focus:ring-state-success h-3 w-3 border-white/20 bg-transparent"
                       />
                       <span
                         className={cn(
                           'text-xs truncate',
-                          isActive ? 'text-emerald-100 font-medium' : 'text-surface-300'
+                          isActive ? 'text-state-success font-medium' : 'text-surface-300'
                         )}
                       >
                         {layer.name}
@@ -132,7 +132,7 @@ export const EnvironmentalIntelligencePanel: React.FC = () => {
                   {isActive && (
                     <div className="px-6 pb-2 pt-1 space-y-2">
                       <div className="flex items-center gap-2">
-                        <span className="text-[9px] text-emerald-400 w-12 shrink-0">Opacity</span>
+                        <span className="text-[9px] text-state-success w-12 shrink-0">Opacity</span>
                         <input
                           type="range"
                           aria-label={`${layer.name} opacity`}
@@ -141,10 +141,10 @@ export const EnvironmentalIntelligencePanel: React.FC = () => {
                           step="0.1"
                           value={opacity}
                           onChange={(e) => updateOpacity(layer.id, parseFloat(e.target.value))}
-                          className="w-full h-1 bg-emerald-900 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                          className="w-full h-1 bg-state-success-solid rounded-lg appearance-none cursor-pointer accent-state-success"
                         />
                       </div>
-                      <div className="flex items-center justify-between text-[8px] text-emerald-500/60 font-mono">
+                      <div className="flex items-center justify-between text-[8px] text-state-success/60 font-mono">
                         <span>SOURCE: SENTINEL-2/EE</span>
                         <span>LIVE: 2024-04</span>
                       </div>

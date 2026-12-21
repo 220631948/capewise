@@ -156,7 +156,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
     <Card className="w-80 shadow-2xl border-surface-200">
       <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 border-b border-surface-100 bg-surface-50">
         <div className="flex items-center gap-2">
-          <MessageSquare className="h-4 w-4 text-rose-500" />
+          <MessageSquare className="h-4 w-4 text-state-error" />
           <CardTitle className="text-sm font-semibold">
             {initialTitle ? 'Edit Annotation' : 'New Annotation'}
           </CardTitle>
@@ -175,7 +175,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             Target: {targetType.replace('-', ' ')}
           </CardDescription>
           {sourceRefs.length === 0 && (
-            <div className="flex items-center gap-1.5 py-1 px-2 bg-amber-50 rounded border border-amber-100 text-[10px] text-amber-700 font-medium">
+            <div className="flex items-center gap-1.5 py-1 px-2 bg-state-warning-bg rounded border border-state-warning-border text-[10px] text-state-warning font-medium">
               <ShieldAlert className="h-3 w-3" />
               No verified source connected
             </div>
@@ -393,7 +393,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             <Button
               variant="outline"
               size="sm"
-              className="w-full h-8 text-[10px] font-bold uppercase border-rose-200 text-rose-700 hover:bg-rose-50"
+              className="w-full h-8 text-[10px] font-bold uppercase border-state-error-border text-state-error hover:bg-state-error/15"
               onClick={() => {
                 if (window.location.pathname !== '/app/map') {
                   navigate('/app/map', {
@@ -420,7 +420,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
           <Button
             onClick={handleSave}
             disabled={isSaving || !title.trim()}
-            className="w-full h-9 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+            className="w-full h-9 bg-state-error-solid hover:bg-state-error-solid/90 text-white text-xs font-semibold"
           >
             {isSaving ? 'Saving...' : initialTitle ? 'Update Annotation' : 'Save Annotation'}
           </Button>

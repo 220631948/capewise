@@ -172,11 +172,11 @@ export const RadiusResultsPanel: React.FC<RadiusResultsPanelProps> = ({
                 </span>
                 <span className="text-2xl font-bold text-primary-500">{totalFeatures}</span>
               </div>
-              <div className="bg-emerald-500/10 p-3 rounded-xl border border-emerald-500/20">
-                <span className="block text-[10px] font-bold text-emerald-400 uppercase tracking-wider mb-1">
+              <div className="bg-state-success/10 p-3 rounded-xl border border-state-success/20">
+                <span className="block text-[10px] font-bold text-state-success uppercase tracking-wider mb-1">
                   Categories
                 </span>
-                <span className="text-2xl font-bold text-emerald-500">{results.length}</span>
+                <span className="text-2xl font-bold text-state-success">{results.length}</span>
               </div>
             </div>
 

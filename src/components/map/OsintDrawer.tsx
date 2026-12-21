@@ -88,7 +88,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
       <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 shrink-0 bg-surface-50">
         <h2 className="font-semibold text-surface-900 text-sm flex items-center gap-2 capitalize">
           <ShieldCheck
-            className={cn('h-4 w-4', isVerified ? 'text-emerald-500' : 'text-surface-400')}
+            className={cn('h-4 w-4', isVerified ? 'text-state-success' : 'text-surface-400')}
           />
           OSINT: {layerName}
         </h2>
@@ -162,8 +162,8 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
         {activeTab === 'verify' && (
           <div className="space-y-4">
             {isVerified ? (
-              <div className="bg-emerald-50 text-emerald-800 p-3 rounded-md border border-emerald-200 shadow-sm text-sm">
-                <ShieldCheck className="h-5 w-5 mb-2 text-emerald-600" />
+              <div className="bg-state-success-bg text-state-success p-3 rounded-md border border-state-success-border shadow-sm text-sm">
+                <ShieldCheck className="h-5 w-5 mb-2 text-state-success" />
                 <strong>Location Verified</strong>
                 <p className="text-xs mt-1">
                   This feature has been verified by analyst: {props.verifiedBy}
@@ -171,7 +171,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
                 <p className="text-xs mt-1 italic">"{props.verifiedReason}"</p>
               </div>
             ) : (
-              <div className="bg-amber-50 text-amber-800 p-3 rounded-md border border-amber-200 shadow-sm text-sm">
+              <div className="bg-state-warning-bg text-state-warning p-3 rounded-md border border-state-warning-border shadow-sm text-sm">
                 <strong>Pending Verification</strong>
                 <p className="text-xs mt-1">
                   This feature is derived from open data and is pending spatial verification.
@@ -188,7 +188,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
                 href={googleMapsUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center justify-between text-xs font-medium text-blue-600 hover:text-blue-800 border bg-surface-50 px-2 py-1.5 rounded"
+                className="flex items-center justify-between text-xs font-medium text-primary-600 hover:text-primary-800 border bg-surface-50 px-2 py-1.5 rounded"
               >
                 <span>Google Maps</span>
                 <ExternalLink className="h-3 w-3" />
@@ -197,7 +197,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
                 href={osmUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center justify-between text-xs font-medium text-blue-600 hover:text-blue-800 border bg-surface-50 px-2 py-1.5 rounded"
+                className="flex items-center justify-between text-xs font-medium text-primary-600 hover:text-primary-800 border bg-surface-50 px-2 py-1.5 rounded"
               >
                 <span>OpenStreetMap</span>
                 <ExternalLink className="h-3 w-3" />
@@ -242,7 +242,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
                 variant="outline"
                 onClick={() => window.print()}
               >
-                <Download className="h-3 w-3 mr-2 text-rose-500" /> Export PDF Report
+                <Download className="h-3 w-3 mr-2 text-state-error" /> Export PDF Report
               </Button>
             </div>
           </div>

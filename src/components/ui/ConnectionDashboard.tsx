@@ -75,11 +75,11 @@ export const ConnectionDashboard: React.FC = () => {
           >
             <div className="flex items-center gap-4">
               {service.status === 'operational' ? (
-                <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+                <CheckCircle2 className="h-5 w-5 text-state-success" />
               ) : service.status === 'offline' ? (
-                <XCircle className="h-5 w-5 text-rose-500" />
+                <XCircle className="h-5 w-5 text-state-error" />
               ) : (
-                <RefreshCw className="h-5 w-5 text-amber-500 animate-spin" />
+                <RefreshCw className="h-5 w-5 text-state-warning animate-spin" />
               )}
               <div>
                 <p className="text-sm font-medium text-surface-900">{service.name}</p>
@@ -93,10 +93,10 @@ export const ConnectionDashboard: React.FC = () => {
                 className={cn(
                   'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full inline-flex',
                   service.status === 'operational'
-                    ? 'bg-emerald-100 text-emerald-700'
+                    ? 'bg-state-success-bg text-state-success'
                     : service.status === 'offline'
-                      ? 'bg-rose-100 text-rose-700'
-                      : 'bg-amber-100 text-amber-700'
+                      ? 'bg-state-error-bg text-state-error'
+                      : 'bg-state-warning-bg text-state-warning'
                 )}
               >
                 {service.status === 'offline' && service.errorMessage

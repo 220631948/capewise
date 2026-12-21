@@ -204,8 +204,8 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
             </p>
           </div>
         ) : error ? (
-          <div className="p-4 rounded-lg bg-rose-500/10 border border-rose-500/20 text-center">
-            <p className="text-xs text-rose-500 font-medium">{error}</p>
+          <div className="p-4 rounded-lg bg-state-error/10 border border-state-error/20 text-center">
+            <p className="text-xs text-state-error font-medium">{error}</p>
           </div>
         ) : filteredPlaces.length === 0 ? (
           <div className="p-12 border-2 border-dashed border-surface-200 dark:border-surface-800 rounded-xl flex flex-col items-center justify-center text-center">
@@ -235,7 +235,7 @@ export const NearbyPlacesCard: React.FC<NearbyPlacesCardProps> = ({
                           {place.displayName?.text || place.name}
                         </h5>
                         {place.rating && (
-                          <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-600 border border-amber-100 text-[10px] font-bold">
+                          <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-state-warning-bg text-state-warning border border-state-warning-border text-[10px] font-bold">
                             <Star className="h-3 w-3" aria-hidden="true" />
                             {place.rating}
                           </div>

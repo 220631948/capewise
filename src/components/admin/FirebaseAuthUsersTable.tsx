@@ -107,7 +107,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
       </div>
 
       {error ? (
-        <div className="p-4 bg-red-50 text-red-700 text-xs rounded-lg flex items-center gap-2 border border-red-200">
+        <div className="p-4 bg-state-error-bg text-state-error text-xs rounded-lg flex items-center gap-2 border border-state-error-border">
           <AlertTriangle className="w-4 h-4" />
           {error}
         </div>
@@ -144,7 +144,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                   <td className="py-3 px-4">
                     <div className="flex flex-col gap-1 text-[10px]">
                       <span
-                        className={`inline-flex items-center gap-1 w-max px-2 py-0.5 rounded-sm font-bold tracking-wide uppercase border ${user.disabled ? 'bg-red-50 text-red-700 border-red-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}
+                        className={`inline-flex items-center gap-1 w-max px-2 py-0.5 rounded-sm font-bold tracking-wide uppercase border ${user.disabled ? 'bg-state-error-bg text-state-error border-state-error-border' : 'bg-state-success-bg text-state-success border-state-success-border'}`}
                       >
                         {user.disabled ? 'Disabled' : 'Active'}
                       </span>
@@ -163,7 +163,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                   </td>
                   <td className="py-3 px-4">
                     {user.customClaims?.tenantId ? (
-                      <span className="px-2 py-0.5 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800/50 rounded text-[10px] font-mono font-bold">
+                      <span className="px-2 py-0.5 bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-400 border border-primary-200 dark:border-primary-800/50 rounded text-[10px] font-mono font-bold">
                         {user.customClaims.tenantId}
                       </span>
                     ) : (

@@ -179,11 +179,11 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
         <div className="p-6 space-y-4">
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-surface-700">
-              Map Title <span className="text-rose-500">*</span>
+              Map Title <span className="text-state-error">*</span>
             </label>
             <input
               type="text"
-              className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm"
+              className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
               placeholder="e.g. CBD Focus Area Analysis"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -194,7 +194,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-surface-700">Description</label>
             <textarea
-              className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm"
+              className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
               rows={3}
               placeholder="What are you looking at? (Optional)"
               value={description}
@@ -205,7 +205,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
           <div className="space-y-1.5 flex flex-col">
             <label className="text-sm font-medium text-surface-700">Link to Project</label>
             <select
-              className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm bg-surface-50"
+              className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm bg-surface-50"
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
             >

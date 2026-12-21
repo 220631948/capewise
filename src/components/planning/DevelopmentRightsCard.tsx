@@ -253,11 +253,11 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
         <div className="flex items-center gap-1.5">
           {heritage?.verdict === 'INSIDE_MAPPED_HPOZ' || heritage?.status === 'inside' ? (
             <div
-              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-state-warning/30 bg-state-warning/10 text-state-warning text-xs font-semibold"
               title={heritage.provenanceNote}
               data-testid="hpoz-badge-inside"
             >
-              <Landmark className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <Landmark className="w-3.5 h-3.5 text-state-warning shrink-0" />
               <span>HPOZ: {heritage.zoneName} ({heritage.grade})</span>
               <ConfidenceBadge
                 tier={DataConfidenceTier.VERIFIED}
@@ -267,11 +267,11 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
             </div>
           ) : heritage?.verdict === 'WITHIN_50M_BUFFER' || heritage?.status === 'buffer_50m' ? (
             <div
-              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-800 dark:text-blue-200 text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-primary-500/30 bg-primary-500/10 text-primary-800 dark:text-primary-200 text-xs font-semibold"
               title="Within 50m advisory buffer of proclaimed HPOZ"
               data-testid="hpoz-badge-buffer"
             >
-              <Landmark className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <Landmark className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" />
               <span>Near HPOZ (50m Buffer)</span>
               <ConfidenceBadge
                 tier={DataConfidenceTier.COMPUTED}
@@ -355,15 +355,15 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
           <div
             className={`p-2.5 rounded-md text-xs leading-relaxed ${
               heritage.section34.section34Triggered
-                ? 'bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200'
+                ? 'bg-state-warning/10 border border-state-warning/30 text-state-warning'
                 : heritage.section34.source === 'user-entered'
                 ? 'bg-surface-200/50 dark:bg-surface-800/50 border border-surface-300 dark:border-surface-700 text-surface-700 dark:text-surface-300'
-                : 'bg-blue-500/10 border border-blue-500/20 text-blue-900 dark:text-blue-200'
+                : 'bg-primary-500/10 border border-primary-500/20 text-primary-900 dark:text-primary-200'
             }`}
           >
             <div className="flex items-start gap-2">
               {heritage.section34.section34Triggered ? (
-                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
               ) : (
                 <Info className="w-4 h-4 text-primary-500 shrink-0 mt-0.5" />
               )}
@@ -392,15 +392,15 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
         <div className="space-y-3">
           {/* Secondary Dwelling Feasibility Banner */}
           {devRights.secondaryDwelling.permitted ? (
-            <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-emerald-900 dark:text-emerald-200">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <div className="flex items-center gap-2 rounded-lg border border-state-success/30 bg-state-success/10 px-3 py-2 text-state-success">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-state-success" />
               <div className="text-xs font-semibold">
                 <span className="font-bold">Second Dwelling: Permitted</span> (MPBL §35 Primary Right)
               </div>
             </div>
           ) : (
-            <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div className="flex items-center gap-2 rounded-lg border border-state-warning/30 bg-state-warning/10 px-3 py-2 text-state-warning">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-state-warning" />
               <div className="text-xs font-semibold">
                 <span className="font-bold">Second Dwelling: Consent Required</span> (Zoning Scheme Consent)
               </div>

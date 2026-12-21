@@ -73,10 +73,10 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
       <div className="flex justify-between items-start">
         <div className="flex items-center gap-2">
           <Bookmark
-            className={`h-4 w-4 shrink-0 ${liveData ? 'text-emerald-500' : 'text-surface-400'}`}
+            className={`h-4 w-4 shrink-0 ${liveData ? 'text-state-success' : 'text-surface-400'}`}
           />
           <h2
-            className={`font-semibold transition-colors line-clamp-1 text-base ${liveData ? 'text-emerald-800' : 'text-surface-900'}`}
+            className={`font-semibold transition-colors line-clamp-1 text-base ${liveData ? 'text-state-success' : 'text-surface-900'}`}
             title={bookmark.label}
           >
             {bookmark.label}
@@ -84,7 +84,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
           {isUpgrading && <RefreshCw className="h-3 w-3 text-surface-400 animate-spin" />}
         </div>
         <span
-          className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${liveData ? 'bg-emerald-100 text-emerald-700' : 'text-surface-400 bg-surface-100'}`}
+          className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${liveData ? 'bg-state-success-bg text-state-success' : 'text-surface-400 bg-surface-100'}`}
         >
           {liveData ? 'LIVE PARCEL' : bookmark.type}
         </span>
@@ -121,7 +121,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing }: any) => {
             <Button
               asChild
               size="sm"
-              className="h-6 text-[10px] px-2 bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="h-6 text-[10px] px-2 bg-state-success-solid hover:bg-state-success-solid/90 text-white"
             >
               <Link to={`/app/parcel/${liveData.id}`}>Open Parcel</Link>
             </Button>
@@ -204,8 +204,8 @@ export const BookmarksPage = () => {
         />
       </div>
 
-      <div className="max-w-2xl text-[11px] text-emerald-800 bg-emerald-50 p-3 rounded-lg border border-emerald-200 flex items-start gap-2 shadow-sm">
-        <ShieldCheck className="h-4 w-4 text-emerald-500 shrink-0" />
+      <div className="max-w-2xl text-[11px] text-state-success bg-state-success-bg p-3 rounded-lg border border-state-success-border flex items-start gap-2 shadow-sm">
+        <ShieldCheck className="h-4 w-4 text-state-success shrink-0" />
         <span>
           <strong>Authoritative Provenance:</strong> Property records are now linked directly to the
           City of Cape Town and Western Cape Spatial Data Warehouse. Bookmarks automatically
@@ -229,7 +229,7 @@ export const BookmarksPage = () => {
           <p className="text-surface-600 text-balance max-w-sm mb-4">
             {searchQuery ? '' : 'Bookmark a map view or verified feature to find it faster later.'}
           </p>
-          <Link to="/app/map" className="text-rose-700 font-medium text-sm hover:underline">
+          <Link to="/app/map" className="text-state-error font-medium text-sm hover:underline">
             Go to Map Workspace
           </Link>
         </div>

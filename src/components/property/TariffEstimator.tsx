@@ -186,7 +186,7 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
           <Calculator className="w-5 h-5 text-primary-600" />
           <h4 className="font-semibold text-sm">CoCT Municipal Utility Tariff Estimator</h4>
         </div>
-        <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-xs font-semibold border border-amber-300 dark:border-amber-700/60">
+        <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-state-warning-bg text-state-warning text-xs font-semibold border border-state-warning-border">
           <AlertTriangle className="w-3 h-3" />
           <span>ESTIMATE · FY 2024/2025</span>
         </div>
@@ -229,7 +229,7 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
 
         <div className="p-2 bg-surface-100 dark:bg-surface-800 rounded-lg border border-surface-200 dark:border-surface-700">
           <div className="flex items-center gap-1 text-surface-500 mb-0.5">
-            <Droplets className="w-3.5 h-3.5 text-cyan-600" />
+            <Droplets className="w-3.5 h-3.5 text-primary-600" />
             <span>Water & San</span>
           </div>
           <span className="font-bold font-mono">
@@ -239,7 +239,7 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
 
         <div className="p-2 bg-surface-100 dark:bg-surface-800 rounded-lg border border-surface-200 dark:border-surface-700">
           <div className="flex items-center gap-1 text-surface-500 mb-0.5">
-            <Zap className="w-3.5 h-3.5 text-amber-600" />
+            <Zap className="w-3.5 h-3.5 text-state-warning" />
             <span>Electricity</span>
           </div>
           <span className="font-bold font-mono">R {monthlyElectricityZar.toLocaleString()}</span>
@@ -247,7 +247,7 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
 
         <div className="p-2 bg-surface-100 dark:bg-surface-800 rounded-lg border border-surface-200 dark:border-surface-700">
           <div className="flex items-center gap-1 text-surface-500 mb-0.5">
-            <Trash2 className="w-3.5 h-3.5 text-emerald-600" />
+            <Trash2 className="w-3.5 h-3.5 text-state-success" />
             <span>Refuse</span>
           </div>
           <span className="font-bold font-mono">R {monthlyRefuseZar.toLocaleString()}</span>
@@ -259,7 +259,7 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
         <div>
           <div className="flex justify-between mb-1">
             <label className="font-medium">Monthly Water Consumption (kL)</label>
-            <span className="font-mono text-cyan-600 font-semibold">{waterKl} kL / month</span>
+            <span className="font-mono text-primary-600 font-semibold">{waterKl} kL / month</span>
           </div>
           <input
             type="range"
@@ -268,7 +268,7 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
             step={1}
             value={waterKl}
             onChange={(e) => setWaterKl(Number(e.target.value))}
-            className="w-full accent-cyan-600 cursor-pointer min-h-[44px]"
+            className="w-full accent-primary-600 cursor-pointer min-h-[44px]"
             aria-label="Water consumption in kilolitres"
           />
         </div>
@@ -276,7 +276,7 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
         <div>
           <div className="flex justify-between mb-1">
             <label className="font-medium">Monthly Electricity Consumption (kWh)</label>
-            <span className="font-mono text-amber-600 font-semibold">
+            <span className="font-mono text-state-warning font-semibold">
               {electricityKwh} kWh / month
             </span>
           </div>
@@ -287,7 +287,7 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
             step={25}
             value={electricityKwh}
             onChange={(e) => setElectricityKwh(Number(e.target.value))}
-            className="w-full accent-amber-600 cursor-pointer min-h-[44px]"
+            className="w-full accent-state-warning cursor-pointer min-h-[44px]"
             aria-label="Electricity consumption in kilowatt hours"
           />
         </div>
@@ -296,7 +296,7 @@ export const TariffEstimator: React.FC<TariffEstimatorProps> = ({
       {/* Statutory Source Reference Footer */}
       <div className="flex items-center justify-between text-[11px] text-surface-500 pt-1 border-t border-surface-200 dark:border-surface-800">
         <div className="flex items-center gap-1">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+          <ShieldCheck className="w-3.5 h-3.5 text-state-success" />
           <span>{COCT_TARIFF_CONFIG.source}</span>
         </div>
         <span className="font-mono">Rebate: R {rebateZar.toLocaleString()}</span>

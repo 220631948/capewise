@@ -118,7 +118,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-3.5 h-3.5 rounded border border-amber-500 bg-amber-500/20" />
+                <div className="w-3.5 h-3.5 rounded border border-state-warning bg-state-warning/20" />
                 <span className="text-surface-700 dark:text-surface-300">
                   Hover Parcel Inspection
                 </span>

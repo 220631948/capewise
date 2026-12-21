@@ -81,14 +81,14 @@ export const PaiaPage: React.FC = () => {
         <div
           role="note"
           aria-label="Pre-Launch Draft Notice"
-          className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-950/30 p-4 text-sm text-amber-200"
+          className="flex items-start gap-3 rounded-xl border border-state-warning/40 bg-state-warning/30 p-4 text-sm text-state-warning"
         >
-          <AlertTriangle className="w-5 h-5 shrink-0 text-amber-400 mt-0.5" />
+          <AlertTriangle className="w-5 h-5 shrink-0 text-state-warning mt-0.5" />
           <div className="space-y-1">
-            <p className="font-semibold text-amber-100">
+            <p className="font-semibold text-state-warning">
               Pre-Launch Draft (Not Legal Advice — Pending Legal Review)
             </p>
-            <p className="text-xs leading-relaxed text-amber-200/90">
+            <p className="text-xs leading-relaxed text-state-warning/90">
               This manual is a pre-launch transparency draft published prior to formal corporate
               registration finalisation and Information Regulator officer filing. Confirmed
               statutory contact details and formal prescribed forms will be updated here upon
@@ -143,7 +143,7 @@ export const PaiaPage: React.FC = () => {
 
         <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-4">
           <div className="flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+            <ShieldCheck className="w-5 h-5 text-state-success shrink-0 mt-0.5" />
             <div className="space-y-2">
               <h2 className="text-xl font-bold text-surface-50">
                 3. Relationship to Privacy &amp; Terms

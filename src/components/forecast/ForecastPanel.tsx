@@ -65,9 +65,9 @@ export const ForecastPanel: React.FC<Props> = ({ forecast, className }) => {
         : Minus;
   const trendColor =
     forecast.trendDirection === 'Increasing'
-      ? 'text-emerald-600'
+      ? 'text-state-success'
       : forecast.trendDirection === 'Decreasing'
-        ? 'text-rose-600'
+        ? 'text-state-error'
         : 'text-surface-500';
 
   return (
