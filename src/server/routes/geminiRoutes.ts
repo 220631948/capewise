@@ -596,17 +596,24 @@ Return JSON only.`;
       }
       
       const statusCode = isQuotaError ? 429 : (isUnavailableError ? 503 : 200);
-      const errorMessage = isQuotaError 
+      // A generic message for anything that is neither quota nor unavailability.
+      // The previous `: err.message` branch put the upstream provider's raw error
+      // JSON into `error` - verified against production, which returned Google's
+      // full API_KEY_INVALID body there. The detail is logged above; the caller
+      // gets a sentence. firebaseAi.ts already falls back to its own generic
+      // message when `error` is absent, so no client depends on this text.
+      const errorMessage = isQuotaError
         ? "AI Quota Exceeded. The free tier of the Gemini API has a limit of 20 requests per minute. Please try again in 1 minute."
-        : (isUnavailableError ? "The AI model is currently experiencing high demand. Please try again later." : err.message);
-        
-      res.status(statusCode).json({ 
+        : (isUnavailableError ? "The AI model is currently experiencing high demand. Please try again later."
+          : "AI synthesis failed. Please try again shortly. The failure has been logged server-side.");
+
+      // No raw provider detail in `details` either: see the comment above.
+      res.status(statusCode).json({
         text: null,
         fallback: true,
         error: errorMessage,
         isQuotaExceeded: isQuotaError,
         isUnavailable: isUnavailableError,
-        details: err.message 
       });
     }
   };

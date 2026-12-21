@@ -22,6 +22,8 @@ function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 }
 
+const bodyRead = (rel: string) => stripComments(read(rel));
+
 describe('site-hardening — map style tokens', () => {
   it('every declared map token exists in src/index.css', () => {
     const css = read('src/index.css');
@@ -69,27 +71,53 @@ describe('site-hardening — map style tokens', () => {
 });
 
 describe('site-hardening — gemini error path redaction', () => {
-  it('the response no longer carries the raw upstream error message', () => {
+  it('the live route echoes neither err.message nor the upstream body', () => {
     const src = read('server.ts');
     const route = src.slice(src.indexOf("app.post('/api/gemini'"));
     const body = route.slice(0, route.indexOf("app.post('/api/spatial-analyze'"));
+    // Slice the whole tail from where the message is built, so the assertion
+    // covers both the message construction and the response payload.
+    const errorBlock = body.slice(body.indexOf('const errorMessage ='));
     assert.ok(
-      !/details:\s*err\.message/.test(body),
-      'the /api/gemini error path still echoes err.message verbatim to the client'
+      !/details:\s*err\.message/.test(errorBlock),
+      'the /api/gemini error path still echoes err.message in `details`'
     );
+    // The stronger claim: no err.message anywhere in the construction or the
+    // payload. A first version of this fix removed only `details` and left
+    // `error: errorMessage`, which still ended in `: err.message` - so the raw
+    // provider error reached the caller through `error`.
+    assert.ok(
+      !/err\.message/.test(errorBlock),
+      'the /api/gemini error path still references err.message'
+    );
+    assert.match(errorBlock, /AI synthesis failed\./);
     // The documented contract clients actually read must survive.
-    assert.match(body, /text:\s*null/);
-    assert.match(body, /fallback:\s*true/);
-    assert.match(body, /isQuotaExceeded:\s*isQuotaError/);
-    assert.match(body, /isUnavailable:\s*isUnavailableError/);
+    assert.match(errorBlock, /text:\s*null/);
+    assert.match(errorBlock, /fallback:\s*true/);
+    assert.match(errorBlock, /isQuotaExceeded:\s*isQuotaError/);
+    assert.match(errorBlock, /isUnavailable:\s*isUnavailableError/);
     // The detail still reaches the server operator, just not the caller.
-    // server.ts uses double quotes here; accept either so the assertion tests
-    // the behaviour (the log call survives) rather than the quote style.
     assert.match(src, /console\.error\((["'])GEMINI_PROXY_ERROR\1,\s*err\)/);
   });
 
-  it('no client reads a `details` field from the gemini response', () => {
-    const client = read('src/services/geminiService.ts');
-    assert.ok(!/\.details\b/.test(client), 'a client consumer of details appeared; re-check this removal');
+  it('the extracted handler in geminiRoutes.ts is fixed too', () => {
+    const src = read('src/server/routes/geminiRoutes.ts');
+    const handler = src.slice(src.indexOf('export function createGeminiHandler'));
+    const errorBlock = handler.slice(handler.indexOf('const errorMessage ='));
+    assert.ok(
+      !/err\.message/.test(errorBlock),
+      'geminiRoutes.ts still returns err.message; its test mounts this handler, so the leak returns the moment it is wired'
+    );
+    assert.match(errorBlock, /AI synthesis failed\./);
+  });
+
+  it('no client reads a `details` field or depends on the provider error text', () => {
+    for (const f of ['src/services/geminiService.ts', 'src/lib/firebaseAi.ts']) {
+      const client = read(f);
+      assert.ok(!/\.details\b/.test(client), `${f} reads a \`details\` field from the gemini response`);
+    }
+    // firebaseAi falls back to its own generic message when `error` is absent or
+    // generic, so replacing the provider text changes no client behaviour.
+    assert.match(read('src/lib/firebaseAi.ts'), /errObj\.error \|\| `Upstream cloud model failed with status/);
   });
 });
