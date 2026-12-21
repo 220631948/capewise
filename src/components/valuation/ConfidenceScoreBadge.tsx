@@ -51,9 +51,9 @@ export const ConfidenceScoreBadge: React.FC<Props> = ({ score, category }) => {
   if (score === null || category === null) return null;
 
   const bgStyles = {
-    High: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    Moderate: 'bg-amber-50 text-amber-700 border-amber-200',
-    Low: 'bg-red-50 text-red-700 border-red-200'
+    High: 'bg-state-success-bg text-state-success border-state-success-border',
+    Moderate: 'bg-state-warning-bg text-state-warning border-state-warning-border',
+    Low: 'bg-state-error-bg text-state-error border-state-error-border'
   };
 
   const Icons = {

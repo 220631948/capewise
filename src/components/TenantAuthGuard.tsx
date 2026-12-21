@@ -120,7 +120,7 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
     if (location.pathname === '/register-tenant') {
       return <>{children}</>;
     }
-    return <Navigate to="/register-tenant" replace />;
+    return <Navigate to="/register-tenant" state={{ from: location }} replace />;
   }
 
   return <>{children}</>;
