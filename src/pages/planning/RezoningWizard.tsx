@@ -407,11 +407,11 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 </span>
               </div>
               {heightDeparture ? (
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-600">
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
                   <AlertTriangle className="w-4 h-4" /> Departure Required (+{(state.proposedHeightMeters - currentBulk.maxPermissibleHeightMeters).toFixed(1)}m)
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-state-success">
                   <CheckCircle2 className="w-4 h-4" /> Within Permitted Envelope
                 </span>
               )}
@@ -425,11 +425,11 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 </span>
               </div>
               {coverageDeparture ? (
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-600">
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
                   <AlertTriangle className="w-4 h-4" /> Departure Required (+{(state.proposedCoveragePercent - currentBulk.maxCoveragePercent)}%)
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-state-success">
                   <CheckCircle2 className="w-4 h-4" /> Within Permitted Envelope
                 </span>
               )}
@@ -443,11 +443,11 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
                 </span>
               </div>
               {state.commonBoundarySetbackMeters < 3.0 ? (
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-600">
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
                   <AlertTriangle className="w-4 h-4" /> Departure Required (Relaxation to {state.commonBoundarySetbackMeters}m)
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-state-success">
                   <CheckCircle2 className="w-4 h-4" /> Compliant
                 </span>
               )}

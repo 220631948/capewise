@@ -180,7 +180,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
             <FormFieldControl>
               <input
                  type="text"
-                 className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm"
+                 className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
                  placeholder="e.g. CBD Focus Area Analysis"
                  value={title}
                  onChange={e => setTitle(e.target.value)}
@@ -196,7 +196,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
           >
             <FormFieldControl>
               <textarea
-                 className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm"
+                 className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
                  rows={3}
                  placeholder="What are you looking at? (Optional)"
                  value={description}
@@ -212,7 +212,7 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({ isOpen, onClose, v
           >
             <FormFieldControl>
               <select
-                 className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 sm:text-sm bg-surface-50"
+                 className="w-full px-3 py-2 border border-surface-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm bg-surface-50"
                  value={projectId}
                  onChange={e => setProjectId(e.target.value)}
               >

@@ -155,22 +155,22 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
   const getScoreTheme = () => {
     if (evaluation.hasPotentialBlocker) {
       return {
-        badgeBg: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30',
-        barBg: 'bg-rose-500',
+        badgeBg: 'bg-state-error/10 text-state-error border-state-error/30',
+        barBg: 'bg-state-error',
         label: 'Potential constraint — review needed',
       };
     }
     if (evaluation.opportunityScore >= 75) {
       return {
-        badgeBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
-        barBg: 'bg-emerald-500',
+        badgeBg: 'bg-state-success/10 text-state-success border-state-success/30',
+        barBg: 'bg-state-success',
         label: 'High Development Opportunity',
       };
     }
     if (evaluation.opportunityScore >= 50) {
       return {
-        badgeBg: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30',
-        barBg: 'bg-amber-500',
+        badgeBg: 'bg-state-warning/10 text-state-warning border-state-warning/30',
+        barBg: 'bg-state-warning',
         label: 'Moderate Opportunity',
       };
     }
@@ -194,7 +194,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                 <Sparkles className="w-3.5 h-3.5" />
                 Development Opportunity Score
               </span>
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-warning/10 text-state-warning border border-state-warning/20">
                 Unverified Scenario Analysis
               </span>
             </div>
@@ -204,7 +204,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             <p className="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
               Site Extent: {evaluation.siteAreaSqm.toLocaleString()} m² • CoCT DMS 2015 Schedule
             </p>
-            <p className="text-[10px] text-amber-700/90 dark:text-amber-300/90 mt-1 flex items-center gap-1">
+            <p className="text-[10px] text-state-warning/90 dark:text-state-warning/90 mt-1 flex items-center gap-1">
               <Info className="w-3 h-3 shrink-0" />
               Caller/user scenario evaluation; not certified by City of Cape Town.
             </p>
@@ -238,8 +238,8 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
 
       {/* 2. Fatal Blocker Alert Banner (ADR-0025) */}
       {evaluation.hasPotentialBlocker && (
-        <div className="p-3.5 rounded-xl border border-rose-500/40 bg-rose-500/10 dark:bg-rose-950/20 space-y-2">
-          <div className="flex items-center gap-2 text-rose-700 dark:text-rose-400 font-bold text-xs">
+        <div className="p-3.5 rounded-xl border border-state-error/40 bg-state-error/10 dark:bg-state-error-bg space-y-2">
+          <div className="flex items-center gap-2 text-state-error font-bold text-xs">
             <ShieldAlert className="w-4 h-4 shrink-0" />
             <span>Potential constraint reported — score capped at 25</span>
           </div>
@@ -247,10 +247,10 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             This scenario includes a possible constraint. Verify its applicability with the
             responsible authority before relying on the score.
           </p>
-          <ul className="space-y-1 mt-1 text-[11px] text-rose-800 dark:text-rose-300 font-medium">
+          <ul className="space-y-1 mt-1 text-[11px] text-state-error font-medium">
             {evaluation.reportedPotentialBlockers.map((blocker, idx) => (
               <li key={idx} className="flex items-start gap-1.5">
-                <span className="text-rose-500 font-bold">•</span>
+                <span className="text-state-error font-bold">•</span>
                 <span>{blocker}</span>
               </li>
             ))}

@@ -140,7 +140,7 @@ const SortableTaskItem = ({
       case 'in_progress':
         return <Badge variant="default" className="bg-primary-100 text-primary-700 hover:bg-primary-100 border-none px-2 py-0">In Progress</Badge>;
       case 'done':
-        return <Badge variant="success" className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 border-none px-2 py-0">Done</Badge>;
+        return <Badge variant="success" className="bg-state-success-bg text-state-success hover:bg-state-success/15 border-none px-2 py-0">Done</Badge>;
       default:
         return null;
     }
@@ -148,9 +148,9 @@ const SortableTaskItem = ({
 
   const getPriorityBadge = () => {
     const colors = {
-      high: "bg-rose-50 text-rose-600 border-rose-100",
-      medium: "bg-amber-50 text-amber-600 border-amber-100",
-      low: "bg-blue-50 text-blue-600 border-blue-100"
+      high: "bg-state-error-bg text-state-error border-state-error-border",
+      medium: "bg-state-warning-bg text-state-warning border-state-warning-border",
+      low: "bg-primary-50 text-primary-600 border-primary-100"
     };
     return (
       <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 border capitalize font-normal", colors[task.priority || 'medium'])}>
@@ -166,8 +166,8 @@ const SortableTaskItem = ({
     const isOverdue = !isDone && date < new Date() && date.toDateString() !== new Date().toDateString();
     
     return (
-      <div className={cn("flex items-center gap-1 text-[10px]", isOverdue ? "text-rose-500 font-medium" : "text-surface-400")}>
-        {isOverdue && <AlertTriangle className="w-3 h-3 text-rose-500" />}
+      <div className={cn("flex items-center gap-1 text-[10px]", isOverdue ? "text-state-error font-medium" : "text-surface-400")}>
+        {isOverdue && <AlertTriangle className="w-3 h-3 text-state-error" />}
         <Calendar className="w-3 h-3" />
         {date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
       </div>
@@ -272,7 +272,7 @@ const SortableTaskItem = ({
            whileTap={{ scale: 0.9 }}
            whileHover={{ scale: 1.05 }}
            className={cn("mt-1 w-5 h-5 rounded border-2 flex items-center justify-center transition-all shrink-0 cursor-pointer overflow-hidden", 
-             isDone ? "bg-emerald-500 border-emerald-500 text-white" : "border-surface-300 hover:border-primary-500" )}
+             isDone ? "bg-state-success-solid border-state-success text-white" : "border-surface-300 hover:border-primary-500" )}
         >
           <AnimatePresence initial={false} mode="wait">
             {isDone ? (
@@ -315,7 +315,7 @@ const SortableTaskItem = ({
             {!isSubtask && subtaskCount > 0 && (
               <Badge variant="outline" className={cn(
                 "text-[10px] px-1.5 py-0 border font-normal",
-                incompleteSubtaskCount > 0 ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                incompleteSubtaskCount > 0 ? "bg-state-warning-bg text-state-warning border-state-warning-border" : "bg-state-success-bg text-state-success border-state-success-border"
               )}>
                 <ListChecks className="w-2.5 h-2.5 mr-1" />
                 {subtaskCount - incompleteSubtaskCount}/{subtaskCount} Subtasks
@@ -339,7 +339,7 @@ const SortableTaskItem = ({
             <Button variant="ghost" size="icon" aria-label="Edit task" className="h-8 w-8 text-surface-400 hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={() => setIsEditing(true)}>
               <Edit2 className="h-3.5 w-3.5" />
             </Button>
-            <Button variant="ghost" size="icon" aria-label="Delete task" className="h-8 w-8 text-surface-400 hover:text-rose-600 hover:bg-rose-50 shrink-0" onClick={() => onDeleteRequest(task.id)}>
+            <Button variant="ghost" size="icon" aria-label="Delete task" className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error/15 shrink-0" onClick={() => onDeleteRequest(task.id)}>
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -600,7 +600,7 @@ export const TasksPage = () => {
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     filterPriority === p 
-                      ? "bg-surface-50 text-amber-600 shadow-sm ring-1 ring-surface-200" 
+                      ? "bg-surface-50 text-state-warning shadow-sm ring-1 ring-surface-200" 
                       : "text-surface-400 hover:text-surface-600"
                   )}
                 >
@@ -693,8 +693,8 @@ export const TasksPage = () => {
       <Dialog open={!!taskToDelete} onOpenChange={(open) => !open && setTaskToDelete(null)}>
         <DialogContent>
           <DialogHeader>
-            <div className="mx-auto w-12 h-12 rounded-full bg-rose-100 flex items-center justify-center mb-4">
-              <AlertTriangle className="h-6 w-6 text-rose-600" />
+            <div className="mx-auto w-12 h-12 rounded-full bg-state-error-bg flex items-center justify-center mb-4">
+              <AlertTriangle className="h-6 w-6 text-state-error" />
             </div>
             <DialogTitle className="text-center text-xl">Delete Task</DialogTitle>
             <DialogDescription className="text-center pt-2">

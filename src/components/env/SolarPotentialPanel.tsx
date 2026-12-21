@@ -170,25 +170,25 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
   const mwhPerYear = (roofArea * 0.2 * 1500) / 1000;
 
   return (
-    <Card className="p-4 bg-gradient-to-br from-amber-500/10 to-orange-500/5 border border-amber-500/20 shadow-sm">
+    <Card className="p-4 bg-gradient-to-br from-state-warning/10 to-state-warning/5 border border-state-warning/20 shadow-sm">
       <div className="flex items-center justify-between mb-3">
-         <div className="flex items-center gap-2 text-amber-500">
-           <Sun className="h-4 w-4 text-amber-500" />
+         <div className="flex items-center gap-2 text-state-warning">
+           <Sun className="h-4 w-4 text-state-warning" />
            <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-900 dark:text-surface-100">Solar Potential</h4>
          </div>
-          <span className="text-[9px] uppercase font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
+          <span className="text-[9px] uppercase font-bold text-state-warning bg-state-warning/10 px-1.5 py-0.5 rounded border border-state-warning/20">
             {solarBadgeLabel('available')}
           </span>
       </div>
 
       <div className="grid grid-cols-2 gap-3 mb-3">
          <div className="bg-surface-50 dark:bg-surface-900/60 p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 flex flex-col items-center text-center">
-            <Zap className="h-4 w-4 text-amber-500 mb-1" />
+            <Zap className="h-4 w-4 text-state-warning mb-1" />
             <span className="text-sm font-bold text-surface-900 dark:text-surface-100 font-mono">{kw.toFixed(1)} kW</span>
             <span className="text-[9px] uppercase text-surface-500 font-medium">Est. Max Capacity</span>
          </div>
          <div className="bg-surface-50 dark:bg-surface-900/60 p-2.5 rounded-lg border border-surface-200 dark:border-surface-800 flex flex-col items-center text-center">
-            <Battery className="h-4 w-4 text-emerald-500 mb-1" />
+            <Battery className="h-4 w-4 text-state-success mb-1" />
             <span className="text-sm font-bold text-surface-900 dark:text-surface-100 font-mono">{mwhPerYear.toFixed(1)} MWh</span>
             <span className="text-[9px] uppercase text-surface-500 font-medium">Annual Generation</span>
          </div>

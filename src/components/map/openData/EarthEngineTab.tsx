@@ -61,15 +61,15 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
   <div className={cn(
     'p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4',
     eeHealth?.status === 'ready'
-      ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-300'
-      : 'bg-amber-950/30 border-amber-500/40 text-amber-200'
+      ? 'bg-state-success/30 border-state-success/40 text-state-success'
+      : 'bg-state-warning/30 border-state-warning/40 text-state-warning'
   )}>
     <div className="flex items-start gap-3">
       <div className={cn(
         'w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border',
         eeHealth?.status === 'ready'
-          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
-          : 'bg-amber-500/20 border-amber-500/40 text-amber-400'
+          ? 'bg-state-success/20 border-state-success/40 text-state-success'
+          : 'bg-state-warning/20 border-state-warning/40 text-state-warning'
       )}>
         {eeHealth?.status === 'ready' ? (
           <CheckCircle2 className="w-5 h-5" />
@@ -85,8 +85,8 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
           <span className={cn(
             'text-[10px] font-mono px-2 py-0.5 rounded border uppercase font-bold',
             eeHealth?.status === 'ready'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-              : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+              ? 'bg-state-success/10 border-state-success/30 text-state-success'
+              : 'bg-state-warning/10 border-state-warning/30 text-state-warning'
           )}>
             {eeHealth?.status === 'ready' ? 'Configured & Active' : 'Service Account Unconfigured'}
           </span>
@@ -170,7 +170,7 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
               </div>
               <div>
                 <span className="text-surface-500 block font-mono text-[10px]">Projection</span>
-                <span className="text-emerald-400 font-mono font-medium block">EPSG:4326 / EPSG:3857</span>
+                <span className="text-state-success font-mono font-medium block">EPSG:4326 / EPSG:3857</span>
               </div>
             </div>
           </div>
